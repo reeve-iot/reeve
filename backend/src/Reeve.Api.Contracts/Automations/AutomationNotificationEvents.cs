@@ -22,4 +22,8 @@ public sealed record AutomationNotificationEvent(string Title, string Message, s
     /// <summary>The detection this is about, or null for every notification that is about nothing visual. New members
     /// belong here as init properties, so a client deserialising positionally is never what breaks.</summary>
     public CameraNotificationMedia? CameraMedia { get; init; }
+
+    /// <summary>The id of the stored message this frame announces, the same one GET /api/notifications returns. Null
+    /// when nothing was stored for it.</summary>
+    public long? Id { get; init; }
 }

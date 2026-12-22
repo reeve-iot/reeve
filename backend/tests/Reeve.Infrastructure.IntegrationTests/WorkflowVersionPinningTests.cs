@@ -118,8 +118,8 @@ public sealed class WorkflowVersionPinningTests
         var beta = Substitute.For<IWorkflowBlockPlugin>();
         beta.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["ran"] = "beta" });
-        var alphaF = Substitute.For<IWorkflowBlockFactory>(); alphaF.BlockTypeId.Returns("alpha"); alphaF.Create().Returns(alpha);
-        var betaF = Substitute.For<IWorkflowBlockFactory>(); betaF.BlockTypeId.Returns("beta"); betaF.Create().Returns(beta);
+        var alphaF = SubstituteBlockFactory.Create(); alphaF.BlockTypeId.Returns("alpha"); alphaF.Create().Returns(alpha);
+        var betaF = SubstituteBlockFactory.Create(); betaF.BlockTypeId.Returns("beta"); betaF.Create().Returns(beta);
 
         var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory(TimeProvider.System), alphaF, betaF], [], true);
         var resumer = TestWorkflowEngine.Resumer(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
@@ -176,8 +176,8 @@ public sealed class WorkflowVersionPinningTests
         var beta = Substitute.For<IWorkflowBlockPlugin>();
         beta.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["ran"] = "beta" });
-        var alphaF = Substitute.For<IWorkflowBlockFactory>(); alphaF.BlockTypeId.Returns("alpha"); alphaF.Create().Returns(alpha);
-        var betaF = Substitute.For<IWorkflowBlockFactory>(); betaF.BlockTypeId.Returns("beta"); betaF.Create().Returns(beta);
+        var alphaF = SubstituteBlockFactory.Create(); alphaF.BlockTypeId.Returns("alpha"); alphaF.Create().Returns(alpha);
+        var betaF = SubstituteBlockFactory.Create(); betaF.BlockTypeId.Returns("beta"); betaF.Create().Returns(beta);
         var registry = new WorkflowBlockRegistry([alphaF, betaF], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()),
@@ -219,11 +219,11 @@ public sealed class WorkflowVersionPinningTests
         beta.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["ran"] = "beta" });
 
-        var alphaF = Substitute.For<IWorkflowBlockFactory>();
+        var alphaF = SubstituteBlockFactory.Create();
         alphaF.BlockTypeId.Returns("alpha");
         alphaF.Create().Returns(alpha);
 
-        var betaF = Substitute.For<IWorkflowBlockFactory>();
+        var betaF = SubstituteBlockFactory.Create();
         betaF.BlockTypeId.Returns("beta");
         betaF.Create().Returns(beta);
 
@@ -257,8 +257,8 @@ public sealed class WorkflowVersionPinningTests
             changeMessage: null, isPublished: true, publishedAtUtc: now);
         db.WorkflowStore().WorkflowVersions.AddRange(v1, v2); workflow.SetCurrentVersion(v2, now); await db.SaveBothAsync();
 
-        var idemF = Substitute.For<IWorkflowBlockFactory>(); idemF.BlockTypeId.Returns("idem"); idemF.IsIdempotent.Returns(true);
-        var nonF = Substitute.For<IWorkflowBlockFactory>(); nonF.BlockTypeId.Returns("nonidem"); nonF.IsIdempotent.Returns(false);
+        var idemF = SubstituteBlockFactory.Create(); idemF.BlockTypeId.Returns("idem"); idemF.IsIdempotent.Returns(true);
+        var nonF = SubstituteBlockFactory.Create(); nonF.BlockTypeId.Returns("nonidem"); nonF.IsIdempotent.Returns(false);
         var registry = new WorkflowBlockRegistry([idemF, nonF], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
@@ -496,10 +496,10 @@ public sealed class WorkflowVersionPinningTests
         _serviceProvider.GetService(typeof(IWorkflowEngine)).Returns(innerEngine);
         _serviceProvider.GetService(typeof(Reeve.Infrastructure.Automations.IWorkflowEnabledGate)).Returns(TestWorkflowEnabledGate.AllEnabled);
 
-        var childalphaF = Substitute.For<IWorkflowBlockFactory>(); childalphaF.BlockTypeId.Returns("childalpha");
+        var childalphaF = SubstituteBlockFactory.Create(); childalphaF.BlockTypeId.Returns("childalpha");
         var childalphaBlock = Substitute.For<IWorkflowBlockPlugin>();
         childalphaF.Create().Returns(childalphaBlock);
-        var childbetaF = Substitute.For<IWorkflowBlockFactory>(); childbetaF.BlockTypeId.Returns("childbeta");
+        var childbetaF = SubstituteBlockFactory.Create(); childbetaF.BlockTypeId.Returns("childbeta");
         var childbetaBlock = Substitute.For<IWorkflowBlockPlugin>();
         childbetaF.Create().Returns(childbetaBlock);
 
@@ -644,7 +644,7 @@ public sealed class WorkflowVersionPinningTests
                 Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?>());
 
-        var childCurrentF = Substitute.For<IWorkflowBlockFactory>();
+        var childCurrentF = SubstituteBlockFactory.Create();
         childCurrentF.BlockTypeId.Returns("childcurrent");
         childCurrentF.Create().Returns(childCurrentBlock);
 

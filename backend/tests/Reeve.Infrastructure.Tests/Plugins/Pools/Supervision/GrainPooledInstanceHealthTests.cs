@@ -39,7 +39,7 @@ public sealed class GrainPooledInstanceHealthTests
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         clients.For(Pool).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
         var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System, _ => grains);
-        proxies = new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public sealed class GrainPooledInstanceHealthTests
         new(
             [],
             new InstanceBuild(Type, "sha", "digest", 1),
-            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
+            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(status, message, checkedAt),
             7);
 

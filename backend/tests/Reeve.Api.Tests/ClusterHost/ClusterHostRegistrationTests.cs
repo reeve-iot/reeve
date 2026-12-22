@@ -239,7 +239,7 @@ public sealed class ClusterHostRegistrationTests
 
     private static readonly string DeclaredKey = Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray());
 
-    private static IConfiguration ProductionConfiguration(bool trustedKeysManaged, bool clustered = false)
+    private static IConfiguration ProductionConfiguration(bool trustedKeysManaged)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -251,7 +251,6 @@ public sealed class ClusterHostRegistrationTests
             ["Redis:ConnectionString"] = "redis.invalid:6379",
         };
         if (trustedKeysManaged) settings["Managed:TrustedKeys:Trusted:0:Key"] = DeclaredKey;
-        if (clustered) settings["Coordination:Clustered"] = "true";
         return new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
     }
 
@@ -312,12 +311,10 @@ public sealed class ClusterHostRegistrationTests
         fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveWorkflowFireDedup>();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task The_production_composition_resolves_every_registration_without_a_circular_dependency(bool clustered)
+    [Fact]
+    public async Task The_production_composition_resolves_every_registration_without_a_circular_dependency()
     {
-        var configuration = ProductionConfiguration(trustedKeysManaged: false, clustered);
+        var configuration = ProductionConfiguration(trustedKeysManaged: false);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddInfrastructure(configuration, new StubEnvironment());
@@ -363,7 +360,7 @@ public sealed class ClusterHostRegistrationTests
     [Fact]
     public async Task The_limit_the_library_enforces_on_a_relay_request_is_the_limit_the_size_check_uses()
     {
-        var configuration = ProductionConfiguration(trustedKeysManaged: false, clustered: true);
+        var configuration = ProductionConfiguration(trustedKeysManaged: false);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddInfrastructure(configuration, new StubEnvironment());

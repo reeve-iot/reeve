@@ -11,7 +11,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Reeve.Application.Authorization;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Plugins;
 using Reeve.Application.Repositories;
 using Reeve.Cluster;
@@ -450,8 +449,6 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            hostBuilds: Substitute.For<IHostBuildConsensus>(),
-            rollFleet: Substitute.For<IPluginRollFleetGate>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,
@@ -461,7 +458,6 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
             configWriteCoordinator: Substitute.For<IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             timeProvider: timeProvider,

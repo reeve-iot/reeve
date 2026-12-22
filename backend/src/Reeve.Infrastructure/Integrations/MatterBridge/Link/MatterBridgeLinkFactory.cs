@@ -60,8 +60,7 @@ internal sealed class MatterBridgeLinkFactory(
     internal sealed record Cluster(
         IMatterBridgeLinkGate LinkGate,
         IClusterGenerations Generations,
-        IClusterScopeAccessor Scopes,
-        bool Clustered);
+        IClusterScopeAccessor Scopes);
 
     internal async Task<RunningLink> BuildLinkAsync(MatterBridgeLinkConfig config, CancellationToken ct)
     {
@@ -106,7 +105,7 @@ internal sealed class MatterBridgeLinkFactory(
                     Logger: services.LoggerFactory.CreateLogger($"MatterBridge.{instanceId:N}"),
                     DeviceEvents: eventSink,
                     IssueRegistry: issueRegistry,
-                    BuiltOn: config.Pin),
+                    BuiltOn: PluginConfigView.Of(config.Pin)),
                 ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
@@ -124,7 +123,6 @@ internal sealed class MatterBridgeLinkFactory(
                 relays.LiveStateReader,
                 cluster.Generations,
                 cluster.Scopes,
-                cluster.Clustered,
                 linkGate.EnsureOwner,
                 () => linkGate.IsOwner,
                 services.Metrics,

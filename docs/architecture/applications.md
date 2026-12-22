@@ -113,7 +113,6 @@ An update is refused, and starts nothing, when:
 | --- | --- | --- |
 | this build has no type of the application | `409 invalid` | run a build that has the type, or remove the application |
 | the application runs the build's version already, or a version whose recorded manifest is the build's, or its workload group records no version | `409 invalid` | nothing to update; with no version recorded, remove the application and deploy it again |
-| replicas run different builds of Reeve | `409 held` | update once every replica runs one build |
 | what the new version requires of a workload conflicts with its recorded consent (kind, network mode, node-local state, group or volumes) | `409 invalid` | remove the application and deploy it again |
 | another change to the application is in progress | `409 busy` | try again once it finishes |
 | the application is stopped | `409 invalid` | start it, then update it |
@@ -204,7 +203,7 @@ administrator user; otherwise the update waits for a review.
 
 | Request | Answer |
 | --- | --- |
-| `GET api/plugins/pools/update` (`integrations.manage`) | 200 with the preview (`fromVersion`, `toVersion`, `deploymentJson`, `automatic`, and `pools`, each with `applicationId`, `name`, `enabled`, `lastUpdateFailed`, `consent`, `requirementsFingerprint`, `widensConsent` and `requiresPrivilegedInstall`); 204 when there is nothing to update; 409 while the replicas run different builds |
+| `GET api/plugins/pools/update` (`integrations.manage`) | 200 with the preview (`fromVersion`, `toVersion`, `deploymentJson`, `automatic`, and `pools`, each with `applicationId`, `name`, `enabled`, `lastUpdateFailed`, `consent`, `requirementsFingerprint`, `widensConsent` and `requiresPrivilegedInstall`); 204 when there is nothing to update |
 | `POST api/plugins/pools/update` (also `workloads.approve`) with `{ pools: [{ applicationId, requirementsFingerprint }] }` | 202 with the `cohortId`; 400 when a pool is named twice; 409 when a pool was deployed or removed since the review, a pool is stopped (named), a workload provider switch is pending, or a fingerprint does not match. A widening into a privileged install needs the `privileged-install` switch |
 
 The generic `POST {id}/update` and `POST {id}/update/preview` refuse a pool. A new pool joins the deployed pools at

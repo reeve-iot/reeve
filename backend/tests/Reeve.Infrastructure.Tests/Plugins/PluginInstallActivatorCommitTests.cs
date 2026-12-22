@@ -29,26 +29,25 @@ public sealed class PluginInstallActivatorCommitTests : IDisposable
     }
 
     [Fact]
-    public async Task A_native_registration_the_commit_refused_reloads_and_starts_no_instance()
+    public async Task A_native_registration_the_commit_refused_starts_no_instance()
     {
         var dir = Stage("""{"pluginTypeId":"acme.native","dllAssetName":"plugin.dll","version":"5.0.0"}""");
-        _instances.GetRunningInstanceIds("acme.native").Returns(new[] { Guid.NewGuid() });
+        _enabled.Enable("acme.native", Guid.NewGuid());
         RegistryCommit commit = _ => false;
         _native.RegisterFromDirectoryAsync(dir, "5.0.0", commit, Arg.Any<CancellationToken>())
             .Returns(new NativeRegisterOutcome(false, "acme.native", "superseded") { Result = new CallResult.Cancelled() });
 
         var outcome = await Installer().EnsureLocalAndActivateAsync(Event("acme.native"), commit, CancellationToken.None);
 
-        await _instances.DidNotReceiveWithAnyArgs().ReloadPluginInstanceWithResultAsync(default, default);
         await _instances.DidNotReceiveWithAnyArgs().StartInstanceWithResultAsync(default, default);
         outcome.Calls.Should().ContainSingle().Which.Result.Should().BeOfType<CallResult.Cancelled>();
     }
 
     [Fact]
-    public async Task A_native_registration_that_was_declined_reloads_no_instance()
+    public async Task A_native_registration_that_was_declined_starts_no_instance()
     {
         var dir = Stage("""{"pluginTypeId":"acme.native","dllAssetName":"plugin.dll","version":"5.0.0"}""");
-        _instances.GetRunningInstanceIds("acme.native").Returns(new[] { Guid.NewGuid() });
+        _enabled.Enable("acme.native", Guid.NewGuid());
         RegistryCommit commit = write => { write(); return true; };
         _native.RegisterFromDirectoryAsync(dir, "5.0.0", commit, Arg.Any<CancellationToken>())
             .Returns(new NativeRegisterOutcome(false, "acme.native", "invalid_assembly")
@@ -58,40 +57,39 @@ public sealed class PluginInstallActivatorCommitTests : IDisposable
 
         var outcome = await Installer().EnsureLocalAndActivateAsync(Event("acme.native"), commit, CancellationToken.None);
 
-        await _instances.DidNotReceiveWithAnyArgs().ReloadPluginInstanceWithResultAsync(default, default);
         await _instances.DidNotReceiveWithAnyArgs().StartInstanceWithResultAsync(default, default);
         outcome.Calls.Should().ContainSingle().Which.Result.Should().BeOfType<CallResult.Failed>();
     }
 
     [Fact]
-    public async Task A_native_registration_that_committed_reloads_the_running_instances()
+    public async Task A_native_registration_that_committed_starts_the_enabled_instances()
     {
         var dir = Stage("""{"pluginTypeId":"acme.native","dllAssetName":"plugin.dll","version":"5.0.0"}""");
-        var running = Guid.NewGuid();
-        _instances.GetRunningInstanceIds("acme.native").Returns(new[] { running });
+        var enabled = Guid.NewGuid();
+        _enabled.Enable("acme.native", enabled);
         RegistryCommit commit = write => { write(); return true; };
         _native.RegisterFromDirectoryAsync(dir, "5.0.0", commit, Arg.Any<CancellationToken>())
             .Returns(new NativeRegisterOutcome(true, "acme.native", null) { Result = new CallResult.Ok("5.0.0") });
 
         await Installer().EnsureLocalAndActivateAsync(Event("acme.native"), commit, CancellationToken.None);
 
-        await _instances.Received(1).ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>());
+        await _instances.Received(1).StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task A_peer_activation_swaps_equal_blocks_through_its_commit_after_the_reloads()
+    public async Task A_peer_activation_swaps_equal_blocks_through_its_commit_after_the_starts()
     {
-        var running = Guid.NewGuid();
-        var (booted, incoming) = PrepareNativeSwap(running, TestBlockFactory.Int(Block, "Count"));
-        IWorkflowBlockFactory? atReload = null;
-        _instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>())
-            .Returns(_ => { atReload = _blocks.Find(Block); return new CallResult.Ok("5.0.0"); });
+        var enabled = Guid.NewGuid();
+        var (booted, incoming) = PrepareNativeSwap(enabled, TestBlockFactory.Int(Block, "Count"));
+        IWorkflowBlockFactory? atStart = null;
+        _instances.StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>())
+            .Returns(_ => { atStart = _blocks.Find(Block); return new CallResult.Ok("5.0.0"); });
         var writes = 0;
         RegistryCommit commit = write => { writes++; write(); return true; };
 
         await Installer().EnsureLocalAndActivateAsync(Event("acme.native"), commit, CancellationToken.None);
 
-        atReload.Should().BeSameAs(booted);
+        atStart.Should().BeSameAs(booted);
         _blocks.Find(Block).Should().BeSameAs(incoming);
         writes.Should().Be(1);
     }
@@ -99,9 +97,9 @@ public sealed class PluginInstallActivatorCommitTests : IDisposable
     [Fact]
     public async Task A_direct_broadcast_activation_swaps_equal_blocks_and_records_the_outcome()
     {
-        var running = Guid.NewGuid();
-        var (_, incoming) = PrepareNativeSwap(running, TestBlockFactory.Int(Block, "Count"));
-        _instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok("5.0.0"));
+        var enabled = Guid.NewGuid();
+        var (_, incoming) = PrepareNativeSwap(enabled, TestBlockFactory.Int(Block, "Count"));
+        _instances.StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok("5.0.0"));
 
         await Installer().EnsureLocalAndActivateAsync(Event("acme.native"), CancellationToken.None);
 
@@ -112,9 +110,9 @@ public sealed class PluginInstallActivatorCommitTests : IDisposable
     [Fact]
     public async Task A_peer_activation_whose_block_write_is_superseded_leaves_the_blocks()
     {
-        var running = Guid.NewGuid();
-        var (booted, _) = PrepareNativeSwap(running, TestBlockFactory.Int(Block, "Count"));
-        _instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok("5.0.0"));
+        var enabled = Guid.NewGuid();
+        var (booted, _) = PrepareNativeSwap(enabled, TestBlockFactory.Int(Block, "Count"));
+        _instances.StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok("5.0.0"));
 
         await Installer().EnsureLocalAndActivateAsync(Event("acme.native"), _ => false, CancellationToken.None);
 
@@ -123,12 +121,12 @@ public sealed class PluginInstallActivatorCommitTests : IDisposable
     }
 
     [Fact]
-    public async Task A_failed_reload_leaves_the_blocks_and_reports_the_fallback()
+    public async Task A_failed_start_leaves_the_blocks_and_reports_the_fallback()
     {
-        var running = Guid.NewGuid();
-        var (booted, _) = PrepareNativeSwap(running, TestBlockFactory.Int(Block, "Count"));
-        _instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>())
-            .Returns(new CallResult.Failed("the reload threw", "5.0.0"));
+        var enabled = Guid.NewGuid();
+        var (booted, _) = PrepareNativeSwap(enabled, TestBlockFactory.Int(Block, "Count"));
+        _instances.StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>())
+            .Returns(new CallResult.Failed("the start failed", "5.0.0"));
 
         await Installer().EnsureLocalAndActivateAsync(Event("acme.native"), CancellationToken.None);
 
@@ -139,9 +137,9 @@ public sealed class PluginInstallActivatorCommitTests : IDisposable
     [Fact]
     public async Task A_peer_that_cannot_read_its_enabled_instances_leaves_the_blocks()
     {
-        var running = Guid.NewGuid();
-        var (booted, _) = PrepareNativeSwap(running, TestBlockFactory.Int(Block, "Count"));
-        _instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok("5.0.0"));
+        var enabled = Guid.NewGuid();
+        var (booted, _) = PrepareNativeSwap(enabled, TestBlockFactory.Int(Block, "Count"));
+        _instances.StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok("5.0.0"));
         _enabled.Fault = () => new InvalidOperationException("the database is down");
 
         var outcome = await Installer().EnsureLocalAndActivateAsync(Event("acme.native"), CancellationToken.None);
@@ -170,12 +168,12 @@ public sealed class PluginInstallActivatorCommitTests : IDisposable
     }
 
     private (IWorkflowBlockFactory Booted, IWorkflowBlockFactory Incoming) PrepareNativeSwap(
-        Guid running, IWorkflowBlockFactory incoming)
+        Guid enabled, IWorkflowBlockFactory incoming)
     {
         var dir = Stage("""{"pluginTypeId":"acme.native","dllAssetName":"plugin.dll","version":"5.0.0"}""");
         var booted = TestBlockFactory.Int(Block, "Count");
         _blocks.ReplaceOwnedBlocks("acme.native", [booted]);
-        _instances.GetRunningInstanceIds("acme.native").Returns(new[] { running });
+        _enabled.Enable("acme.native", enabled);
         _native.RegisterFromDirectoryAsync(dir, "5.0.0", Arg.Any<RegistryCommit>(), Arg.Any<CancellationToken>())
             .Returns(_ => new NativeRegisterOutcome(true, "acme.native", null)
             {
@@ -188,14 +186,14 @@ public sealed class PluginInstallActivatorCommitTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_peer_activation_swaps_the_alert_subscribers_after_the_reloads_through_its_commit(bool current)
+    public async Task A_peer_activation_swaps_the_alert_subscribers_after_the_starts_through_its_commit(bool current)
     {
-        var running = Guid.NewGuid();
+        var enabled = Guid.NewGuid();
         var dir = Stage("""{"pluginTypeId":"acme.native","dllAssetName":"plugin.dll","version":"5.0.0"}""");
         var slots = new FakeAlertSubscriberSlots();
         IReadOnlyList<PluginAlertSubscriberType> subscribers =
             [new PluginAlertSubscriberType(typeof(object), "acme.native", PluginManifestPermissions.Empty)];
-        _instances.GetRunningInstanceIds("acme.native").Returns(new[] { running });
+        _enabled.Enable("acme.native", enabled);
         _native.RegisterFromDirectoryAsync(dir, "5.0.0", Arg.Any<RegistryCommit>(), Arg.Any<CancellationToken>())
             .Returns(_ => new NativeRegisterOutcome(true, "acme.native", null)
             {
@@ -203,9 +201,9 @@ public sealed class PluginInstallActivatorCommitTests : IDisposable
                 AlertSubscribers = NativeAlertSubscriberSwap.Prepare(
                     "acme.native", "5.0.0", subscribers, slots, new NativeBootLedger(), _records, NullLogger.Instance),
             });
-        var swapsAtReload = -1;
-        _instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>())
-            .Returns(_ => { swapsAtReload = slots.Replacements.Count; return new CallResult.Ok("5.0.0"); });
+        var swapsAtStart = -1;
+        _instances.StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>())
+            .Returns(_ => { swapsAtStart = slots.Replacements.Count; return new CallResult.Ok("5.0.0"); });
         RegistryCommit commit = write =>
         {
             if (current)
@@ -215,7 +213,7 @@ public sealed class PluginInstallActivatorCommitTests : IDisposable
 
         await Installer().EnsureLocalAndActivateAsync(Event("acme.native"), commit, CancellationToken.None);
 
-        swapsAtReload.Should().Be(0);
+        swapsAtStart.Should().Be(0);
         slots.Replacements.Should().ContainSingle();
         _records.Read("acme.native").AlertSubscribers.Should().Be(
             current ? AlertSubscriberSwapOutcome.Live("5.0.0") : null,

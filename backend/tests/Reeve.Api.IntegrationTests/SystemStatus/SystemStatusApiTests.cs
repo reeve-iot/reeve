@@ -355,7 +355,7 @@ public sealed class SystemStatusApiTests : IDisposable
         var report = new ReplicaStatusReport("reeve-remote", "1.0.0", factory.Clock.UtcNow, false, null, true, [], [], true, [], 0,
             factory.Clock.UtcNow, factory.Clock.UtcNow, [], null, null, [remoteError]);
         var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(ReplicaRoster.Compose(self, true, [],
+        roster.ReadAsync(default).ReturnsForAnyArgs(ReplicaRoster.Compose(self, [],
             [new ReplicaMember("reeve-remote", "1.0.0", factory.Clock.UtcNow)],
             new Dictionary<string, ReplicaStatusReport> { ["reeve-remote"] = report }, factory.Clock.UtcNow, TimeSpan.FromMinutes(5)));
         using var host = ManagedHost(["egress"], [], roster);

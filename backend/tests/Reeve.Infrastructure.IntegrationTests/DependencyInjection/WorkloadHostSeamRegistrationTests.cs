@@ -51,6 +51,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(NSubstitute.Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         return services.BuildServiceProvider();
     }
@@ -101,6 +102,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton<IConfiguration>(Configuration());
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
 
         Implementations<IWorkloadClusterBus>(services).Should().Equal(
             typeof(InProcessWorkloadClusterBus), typeof(WorkloadClusterBus));
@@ -118,31 +120,6 @@ public sealed class WorkloadHostSeamRegistrationTests
 
     private static IReadOnlyList<Type?> Implementations<TPort>(IServiceCollection services)
         => services.Where(d => d.ServiceType == typeof(TPort)).Select(d => d.ImplementationType).ToList();
-
-    [Fact]
-    public void The_reload_guard_seam_resolves_to_the_one_that_fences_workload_sessions()
-    {
-        using var provider = BuildProvider();
-
-        provider.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginReloadGuard>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.WorkloadSessionReloadGuard>();
-    }
-
-    [Fact]
-    public async Task The_plugin_manager_the_container_builds_actually_holds_the_reload_guard()
-    {
-        await using var provider = BuildProvider();
-        var manager = provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceManager>();
-
-        var captured = typeof(Reeve.Infrastructure.Plugins.PluginInstanceManager)
-            .GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-            .Where(f => f.FieldType == typeof(Reeve.Infrastructure.Plugins.IPluginReloadGuard))
-            .Select(f => f.GetValue(manager))
-            .ToList();
-
-        captured.Should().ContainSingle()
-            .Which.Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.WorkloadSessionReloadGuard>();
-    }
 
     [Fact]
     public void The_evacuator_is_the_very_registry_the_sessions_live_in()
@@ -172,6 +149,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
@@ -188,6 +166,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
@@ -205,6 +184,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(NSubstitute.Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         await using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
@@ -217,20 +197,19 @@ public sealed class WorkloadHostSeamRegistrationTests
     }
 
     [Fact]
-    public void The_drain_stops_before_the_broadcaster_and_the_bus()
+    public void The_drain_stops_before_the_broadcaster()
     {
         var services = BaseServices();
         services.AddSingleton<IConfiguration>(Configuration());
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
 
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType).ToList();
         hosted.Should().ContainSingle(t => t == typeof(PluginRollTurnDrain));
         hosted.IndexOf(typeof(PluginRollTurnDrain)).Should()
-            .BeGreaterThan(hosted.IndexOf(typeof(Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime)))
-            .And.BeGreaterThan(hosted.IndexOf(typeof(Reeve.Infrastructure.Cluster.RedisClusterBusLifetime)));
-        hosted.Should().Contain(typeof(Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime))
-            .And.Contain(typeof(Reeve.Infrastructure.Cluster.RedisClusterBusLifetime));
+            .BeGreaterThan(hosted.IndexOf(typeof(Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime)));
+        hosted.Should().Contain(typeof(Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime));
     }
 
     [Fact]
@@ -300,6 +279,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddScoped<ICurrentUserAccessor, StubCurrentUser>();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(Configuration());
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -314,6 +294,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         var services = BaseServices();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(Configuration());
         services.AddScoped<ICurrentUserAccessor, StubCurrentUser>();
         using var provider = services.BuildServiceProvider();
@@ -420,6 +401,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton<IConfiguration>(Configuration());
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
 
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType).ToList();
         hosted.Should().ContainSingle(t => t == typeof(ModuleSwapBootAnnouncer));
@@ -471,6 +453,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         var services = BaseServices();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         var report = Report(services);
 
         foreach (var port in report.Defaulted.Except(report.OnLibraryDefaults))
@@ -491,6 +474,7 @@ public sealed class WorkloadHostSeamRegistrationTests
             services = BaseServices();
             services.AddInfrastructure(Configuration(), new StubEnvironment());
             services.AddPermissivePluginGenerationGuard();
+            services.WithFixedBackendSilos();
         }
 
         return (Reeve.Infrastructure.Workloads.WorkloadDefaultedPortsReport)services
@@ -504,6 +488,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         var services = BaseServices();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
 
         services.Should().Contain(
             d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)

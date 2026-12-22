@@ -69,8 +69,6 @@ id, not a health response.
 | `postgresql-replica` | `degraded` | Open a connection to `ReplicaDatabase` and check `pg_is_in_recovery()`; healthy when none is configured | Replica-safe reads fall back to the primary |
 | `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the realtime backplane and the session store degrade meanwhile |
 | `discovery` | `degraded` | The last discovery scan completed within twice its `IntervalSeconds` | A stuck scan only delays new devices |
-| `coordination` | `degraded` | Another live replica has been present for longer than `Coordination:PeerGrace` while `Coordination:Clustered` is off | It names a configuration error the operator fixes on every replica |
-| `plugin-roll-fleet` | `degraded` | The plugin roll's fleet configuration is usable | Plugin updates are refused until it is configured |
 | `secret-provider-<id>` | `degraded` | Authenticated provider health request | A provider outage affects references, not the whole instance |
 | `observation-replication` | `degraded`, never unhealthy | In-process state only, never Redis ([details](running-multiple-replicas.md#health-sweep-and-diagnostics)) | Without replication, plugins do what they do on a single replica |
 
@@ -79,9 +77,8 @@ Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or 
 
 No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
 replica whose pool is
-not connected stays ready; its signals are the `Faulted` instances (on a host with `Coordination:Clustered` unset, or a
-clustered host whose roster read fails, the system status line of each pooled instance that found the pool away when it
-started, with the cause `Pool`, linking to the Pools tab; on a clustered host the cause `Pool` is read from the roster's
+not connected stays ready; its signals are the `Faulted` instances (on a host whose roster read fails, the system status line of each pooled instance that found the pool away when it
+started, with the cause `Pool`, linking to the Pools tab; otherwise the cause `Pool` is read from the roster's
 reports instead, for an instance of a pool that every serving replica reports a client fault of; an instance whose own
 call was running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which instances the pool's alert
 counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the alert
@@ -181,8 +178,8 @@ explains how to read them.
 | Rising `reeve_workload_observation_gaps_total{reason="trimmed-past"}` | Replicas fall behind by more than the history the share buys | More budget per instance, or find why the replica stalls |
 | Rising `…_gaps_total` with `writer-overflow`, `reader-overflow` or `entry-too-large` | Bursts larger than a queue, or frames larger than the entry limit | Raise the matching queue or entry limit, if the burst is normal for you |
 | `reeve_workload_observation_behind_owner_seconds` persistently above the configured reader interval | Replicas act on state that far behind | Check Redis latency and the poll loop; quiet `Adaptive` and `Interrupt` readers can add up to the idle interval |
-| `reeve_cluster_bus_received_total{channel="observation_appended"}` flat on a replica while `reeve_cluster_bus_published_total{channel="observation_appended"}` rises on another, under `Interrupt` or `Adaptive` | That replica's hint subscription is down; it reads only on its full round | Check the replica's Redis connection; nothing is lost |
-| `reeve_workload_observation_hints_published_total` rising faster than `reeve_cluster_bus_published_total{channel="observation_appended"}` on the same owner pod | The owner's bus fails to publish (it logs a warning per failure) | Check the owner's Redis connection; readers fall back to their full round |
+| `reeve_cluster_bus_received_total{channel="observation_appended"}` flat on a replica while `reeve_cluster_bus_published_total{channel="observation_appended"}` rises on another, under `Interrupt` or `Adaptive` | The hints do not reach that replica; it reads only on its full round | Check the silo port between the two replicas and the publisher's log (`failed to send a message on channel`); nothing is lost |
+| `reeve_workload_observation_hints_published_total` rising faster than `reeve_cluster_bus_published_total{channel="observation_appended"}` on the same owner pod | The owner sees no other active replica and so sends no hint, which is normal on a single replica | With several replicas, check that they reach each other's silo port; readers fall back to their full round |
 | `reeve_workload_observation_publish_delay_seconds` climbing | The owner's plugin is slow to handle frames, so the stream falls behind | Look at the plugin's dispatch, not at Redis; `behind_owner_seconds` does not show this |
 | `reeve_workload_observation_dispatch_gate_timeouts_total` increasing | A plugin call hung long enough that later sessions stopped waiting for it | Look at the plugin, not at replication |
 | Any increase in `reeve_workload_observation_taints_total{source="alive_lost"}` | No replica carrying the feature ran for two minutes, or Redis lost the liveness key; the next sweep marked every chain broken | Expected after a downgrade or full outage; otherwise check Redis persistence |
@@ -401,8 +398,8 @@ data, use `tools/sql-plan-compare`.
 | `reeve_discovery_candidates_total` | counter | `type` |
 | `reeve_discovery_scan_duration_seconds` | histogram | Per provider |
 | `reeve_matter_bridge_button_presses_total` | counter | `outcome` (`delivered \| deduplicated \| send_failed \| forwarded \| no_receiver \| dropped \| stale \| queue_full`) |
-| `reeve_cluster_bus_published_total` | counter | `channel` |
-| `reeve_cluster_bus_received_total` | counter | `channel`, counted after the own-origin skip |
+| `reeve_cluster_bus_published_total` | counter | `channel`, counted once per message that is sent to at least one other replica |
+| `reeve_cluster_bus_received_total` | counter | `channel`, counted once per subscriber |
 | `reeve_workload_instances` | observable gauge | `state`, read from the repository on every scrape |
 | `reeve_media_plane_viewer_negotiations_total` | counter | `result` (`connected \| fell-back \| no-fallback \| unreported`), `pair` (`lan \| public-port \| stun \| relay \| none`), `viewer_network` (`home \| outside \| unknown`), `plane_srflx`; counted by the replica that served the session, never an address, user or camera |
 | `reeve_helper_evaluations_triggered_total` | counter | `trigger_source` (`device \| helper \| user`) |
@@ -490,14 +487,6 @@ workflow.execute                          one span per execution
 ```
 
 The parent span is set to error status and tagged with `workflow.result` on non-success paths.
-
-**`Reeve.Infrastructure.Plugins.InstanceLane`** publishes one span per plugin instance lane operation, named
-`plugin.instance.<kind>` (`start`, `restart`, `stop`, `reload`, `reloadforgrant`, `reloadforpool`, `forget`) and tagged
-`reeve.plugin.instance_id`. The span covers the operation's wait behind earlier operations on that instance. It is the
-root of a trace of its own, because what a plugin starts in it outlives the caller; when a caller enqueued the
-operation inside a trace, the span carries a link to the caller's span. It is tagged `reeve.plugin.lane.result` (`ok`,
-`stopped`, `failed`, `failedtostop`, `cancelled`, `gone` and so on); `failed` and `failedtostop` set error status. The
-span carries no status description, because the failure's text comes from plugin code; the log line has it.
 
 The pool process exports no traces and no metrics of its own runtime. The HTTP client spans and the runtime metrics
 describe the backend process, so a native plugin's HTTP calls, threads and allocations are in neither, and the pool's

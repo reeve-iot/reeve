@@ -4,7 +4,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -45,7 +44,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     [Fact]
     public async Task A_fault_records_the_outage_and_the_next_start_lifts_it()
     {
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetStarting(_instanceId, TypeId);
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Faulted);
@@ -58,7 +57,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     [Fact]
     public async Task A_stop_asks_for_the_outage_only_once_it_has_completed()
     {
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
         await _outage.WaitForAsync(1);
@@ -72,7 +71,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     [Fact]
     public async Task The_drain_completes_only_after_the_stops_queued_before_it_are_recorded()
     {
-        Create(clustered: false);
+        Create();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _outage.HoldStopRecords(release.Task);
         using var stop = new CancellationTokenSource();
@@ -93,15 +92,15 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     [Fact]
     public async Task The_drain_of_an_empty_queue_completes()
     {
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         await _recorder!.WhenAppliedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [Fact]
-    public async Task A_fault_in_a_clustered_fleet_is_left_to_the_peers()
+    public async Task A_fault_of_an_instance_that_is_not_pooled_is_left_to_the_peers()
     {
-        await StartAsync(clustered: true);
+        await StartAsync(pooledIn: null);
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Faulted);
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
@@ -110,20 +109,9 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_fault_of_an_instance_of_a_pool_that_connects_is_recorded_in_a_clustered_fleet_and_the_next_start_lifts_it()
+    public async Task A_fault_of_an_instance_of_a_default_pool_that_connects_is_recorded()
     {
-        await StartAsync(clustered: true, pooledIn: "garage");
-
-        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Faulted);
-        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
-
-        (await _outage.WaitForAsync(2)).Should().Equal(("record", _instanceId), ("lift", _instanceId));
-    }
-
-    [Fact]
-    public async Task A_fault_of_an_instance_of_a_default_pool_that_connects_is_recorded_in_a_clustered_fleet()
-    {
-        await StartAsync(clustered: true, pooledIn: PoolIds.Default);
+        await StartAsync(pooledIn: PoolIds.Default);
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Faulted);
 
@@ -133,7 +121,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     [Fact]
     public async Task A_repeated_status_records_nothing_more()
     {
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
         _records.SetFinal(_instanceId, TypeId, "1.0.1", InstanceStatus.Running);
@@ -145,7 +133,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     [Fact]
     public async Task A_host_shutdown_records_no_outage()
     {
-        await StartAsync(clustered: false);
+        await StartAsync();
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
         await _outage.WaitForAsync(1);
 
@@ -165,7 +153,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     public async Task Running_NotSession_Lifts()
     {
         Reads(AdapterSessionReading.NotSessionInstance);
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
 
@@ -177,7 +165,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     {
         Reads(AdapterSessionReading.Present);
         Connected(ConnectedAt);
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
 
@@ -190,7 +178,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     {
         Reads(AdapterSessionReading.Present);
         Connected(null);
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
         await _recorder!.WhenAppliedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
@@ -205,7 +193,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     {
         Reads(reading);
         _presence.DeclaresSessionAsync(TypeId, "1.0.0", Arg.Any<CancellationToken>()).Returns(Task.FromResult<bool?>(true));
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
         await _recorder!.WhenAppliedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
@@ -218,7 +206,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     {
         Reads(AdapterSessionReading.Unknown);
         _presence.DeclaresSessionAsync(TypeId, "1.0.0", Arg.Any<CancellationToken>()).Returns(Task.FromResult<bool?>(false));
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
 
@@ -230,7 +218,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     {
         Reads(AdapterSessionReading.Unknown);
         _presence.DeclaresSessionAsync(TypeId, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<bool?>(null));
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
         await _recorder!.WhenAppliedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
@@ -246,7 +234,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         var other = Guid.NewGuid();
         _presence.ReadAsync(other, Arg.Any<CancellationToken>()).Returns(AdapterSessionReading.Present);
         _presence.LatestConnectedAtAsync(other, Arg.Any<CancellationToken>()).Returns(Task.FromResult<DateTimeOffset?>(ConnectedAt));
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
         _records.SetFinal(other, TypeId, "1.0.0", InstanceStatus.Running);
@@ -258,7 +246,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     public async Task A_faulted_start_in_a_session_plugin_stays_recorded_until_the_session_is_present()
     {
         Reads(AdapterSessionReading.Absent);
-        await StartAsync(clustered: false);
+        await StartAsync();
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Faulted);
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
@@ -279,13 +267,13 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     private void Reads(AdapterSessionReading reading) =>
         _presence.ReadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(reading));
 
-    private async Task StartAsync(bool clustered, string? pooledIn = null)
+    private async Task StartAsync(string? pooledIn = "garage")
     {
-        Create(clustered, pooledIn);
+        Create(pooledIn);
         await _recorder!.StartAsync(CancellationToken.None);
     }
 
-    private void Create(bool clustered, string? pooledIn = null)
+    private void Create(string? pooledIn = "garage")
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_hostStopping.Token);
@@ -302,17 +290,15 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
 
         var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
         _records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), new SafeModeState(isActive: false, reason: null),
+            registry, new NativeBootLedger(),
             identity, membership, Substitute.For<ISystemClock>(), lifetime);
 
         var services = new ServiceCollection();
         services.AddSingleton<IPluginInstanceOutage>(_outage);
         services.AddSingleton(_presence);
-        var coordination = Substitute.For<IOwnershipCoordinationMode>();
-        coordination.IsClustered.Returns(clustered);
         _recorder = new PluginInstanceOutageRecorder(
-            _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), coordination,
-            new PooledCopyRule(coordination, assignments),
+            _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            new PooledCopyRule(assignments),
             NullLogger<PluginInstanceOutageRecorder>.Instance);
     }
 

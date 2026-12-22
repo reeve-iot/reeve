@@ -34,7 +34,6 @@ public sealed class WorkloadOrchestratorSettingsWriter(
     IWorkloadSettingsRefresh refresh,
     IWorkloadOrchestratorSettingsChanges changes,
     IManagedWorkloadSettings managed,
-    IOwnershipCoordinationMode coordinationMode,
     ILogger<WorkloadOrchestratorSettingsWriter> logger,
     IDeploymentCapabilities capabilities) : IWorkloadOrchestratorSettingsWriter
 {
@@ -80,7 +79,7 @@ public sealed class WorkloadOrchestratorSettingsWriter(
                     ? ManagedWorkloadWrites.Judged(proposed, await managed.ServedAsync(cancellationToken).ConfigureAwait(false), managed)
                     : proposed;
                 WorkloadSettingsRefusal.ThrowIfRefused(
-                    await judge.JudgeAsync(judgedDocument, HostFacts(), cancellationToken).ConfigureAwait(false),
+                    await judge.JudgeAsync(judgedDocument, new WorkloadSettingsHostFacts(), cancellationToken).ConfigureAwait(false),
                     managed.ProvidersManaged ? judgedDocument.ConfiguredProviders : null);
             }
 
@@ -96,8 +95,6 @@ public sealed class WorkloadOrchestratorSettingsWriter(
     private bool AnyManaged =>
         managed.ProvidersManaged || managed.OrchestratorManaged
         || managed.HeldBySnapshot(FeatureKeys.WorkloadProviders) || managed.HeldBySnapshot(FeatureKeys.WorkloadOrchestrator);
-
-    private WorkloadSettingsHostFacts HostFacts() => WorkloadHostFactsFactory.For(coordinationMode.IsClustered);
 
     public async Task<bool> SeedIfNeverSavedAsync(
         WorkloadOrchestratorSettings settings, CancellationToken cancellationToken = default)

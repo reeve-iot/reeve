@@ -12,9 +12,11 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests.MultiReplicaPlugins;
 
@@ -130,10 +132,11 @@ public sealed class FlowSubmitOwnerApiTests : IAsyncLifetime
                         [PluginTypeId] = new StatefulPollingPluginFactory(name, log),
                     },
                     new DiscoveryMatcherIndex([])));
+                services.RemoveAll<IPluginFlows>();
+                services.AddSingleton<IPluginFlows, DirectPluginFlows>();
             },
         };
         replica.Settings["Workflow:Engine:ReplicaId"] = $"{name}-{Guid.NewGuid():N}";
-        replica.Settings["Coordination:Clustered"] = "true";
         return replica;
     }
 

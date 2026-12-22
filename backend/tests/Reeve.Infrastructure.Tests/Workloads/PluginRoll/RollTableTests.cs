@@ -26,11 +26,11 @@ public sealed class RollTableTests
 
     private static ReplicaTypeReport Report(
         string replica, Guid incarnation, ReplicaTypeState state, string? version, long sequence = 10,
-        SafeModeCause safeMode = SafeModeCause.Off, params FaultOccurrences[] occurrences) =>
-        new(replica, "zwave", incarnation, sequence, state, version, safeMode, occurrences);
+        params FaultOccurrences[] occurrences) =>
+        new(replica, "zwave", incarnation, sequence, state, version, occurrences);
 
     private static TypeRuntimeState Own(ReplicaTypeState state, string? version) =>
-        new("zwave", state, version, SafeModeCause.Off, []);
+        new("zwave", state, version, []);
 
     private static PluginRollRow ReleasedRow => new()
     {
@@ -45,15 +45,13 @@ public sealed class RollTableTests
         IntentId = Intent,
         TargetVersion = V,
         SelfId = Self,
-        SelfIncarnation = SelfInc,
         Stopping = false,
         Row = ReleasedRow,
         Census = [new(Peer, PeerInc), new(Self, SelfInc)],
-        MultiReplica = true,
         Own = Own(ReplicaTypeState.LoadedAt, Old),
         Reports = new Dictionary<string, ReplicaTypeReport?> { [Peer] = Report(Peer, PeerInc, ReplicaTypeState.LoadedAt, Old) },
         FaultWrite = RollFaultWriteResult.NothingToWrite,
-        FleetSize = 2,
+        ActiveSilos = 2,
     };
 
     private static RollFacts AtTarget => Walk with
@@ -199,16 +197,10 @@ public sealed class RollTableTests
         Failed(Decide(facts)).Detail.Should().Contain("alice");
     }
 
-    public static TheoryData<string> UnreadableFleets() => ["split", "census fault"];
-
-    [Theory]
-    [MemberData(nameof(UnreadableFleets))]
-    public void Give_up_wins_over_a_split_and_says_which_replicas_run_the_target_could_not_be_read(string cause)
+    [Fact]
+    public void Give_up_wins_over_an_unreadable_census_and_says_which_replicas_run_the_target_could_not_be_read()
     {
-        var facts = GivenUp(AtTarget);
-        facts = cause == "split"
-            ? facts with { Split = new HostBuildSplit("builds differ") }
-            : facts with { Census = null, CensusFault = "membership unreadable" };
+        var facts = GivenUp(AtTarget) with { Census = null, CensusFault = "membership unreadable" };
 
         var detail = Failed(Decide(facts)).Detail;
 
@@ -228,24 +220,10 @@ public sealed class RollTableTests
                 [Peer2] = Report(Peer2, Peer2Inc, ReplicaTypeState.LoadedAt, Old),
             },
             Own = Own(ReplicaTypeState.RegisteredAtNothingRunning, V),
-            FleetSize = 3,
+            ActiveSilos = 3,
         });
 
         Failed(Decide(facts)).Detail.Should().Contain($"replicas {Peer}, {Self} report {V}");
-    }
-
-    [Fact]
-    public void Give_up_does_not_count_a_replica_in_safe_mode_as_running_the_target()
-    {
-        var facts = GivenUp(Walk with
-        {
-            Reports = new Dictionary<string, ReplicaTypeReport?>
-            {
-                [Peer] = Report(Peer, PeerInc, ReplicaTypeState.LoadedAt, V, safeMode: SafeModeCause.Manual),
-            },
-        });
-
-        Failed(Decide(facts)).Detail.Should().Contain($"no replica reports {V}");
     }
 
     [Fact]
@@ -259,9 +237,10 @@ public sealed class RollTableTests
     public static TheoryData<string, string> EachFault() => new()
     {
         { "pin commit", "pin-err" },
-        { "consensus read fault", "builds-unreadable" },
         { "census fault", "census-err" },
-        { "empty multi-replica census", "census is empty" },
+        { "silos fault", "the backend cluster is not readable: silos-err" },
+        { "silos not counted", "its active silos were not counted" },
+        { "empty census", "census is empty" },
         { "own read", "own-err" },
         { "report read", "report-err" },
         { "fault write threw", "write-err" },
@@ -274,9 +253,10 @@ public sealed class RollTableTests
         var facts = fault switch
         {
             "pin commit" => AtTarget with { PinCommitError = "pin-err" },
-            "consensus read fault" => AtTarget with { Split = new HostBuildSplit("builds-unreadable", IsReadFault: true) },
             "census fault" => AtTarget with { Census = null, CensusFault = "census-err" },
-            "empty multi-replica census" => AtTarget with { Census = [], Reports = new Dictionary<string, ReplicaTypeReport?>() },
+            "silos fault" => AtTarget with { ActiveSilos = null, SilosFault = "silos-err" },
+            "silos not counted" => AtTarget with { ActiveSilos = null },
+            "empty census" => AtTarget with { Census = [], Reports = new Dictionary<string, ReplicaTypeReport?>() },
             "own read" => AtTarget with { Own = null, OwnFault = "own-err" },
             "report read" => AtTarget with { Reports = null, ReportFault = "report-err" },
             _ => AtTarget with { FaultWrite = RollFaultWriteResult.Threw("write-err") },
@@ -288,21 +268,32 @@ public sealed class RollTableTests
     }
 
     [Fact]
-    public void A_split_read_fault_is_a_fault_not_a_split()
+    public void A_halt_still_shows_while_the_backend_cluster_cannot_be_read()
     {
-        var working = SendsNothing(Decide(Walk with { Split = new HostBuildSplit("builds-unreadable", IsReadFault: true) }));
+        var working = SendsNothing(Decide(AtTarget with { Row = HaltedRow(), ActiveSilos = null, SilosFault = "silos-err" }));
 
-        working.Detail.Should().Contain("could not be read").And.NotContain("different host builds");
+        working.Detail.Should().Contain("halted").And.NotContain("backend cluster");
+    }
+
+    [Fact]
+    public void A_running_turn_still_shows_while_the_backend_cluster_cannot_be_read()
+    {
+        var working = Decide(Walk with { Row = Walk.Row! with { Live = true, Age = TimeSpan.FromSeconds(3), SinceRelease = null }, ActiveSilos = null, SilosFault = "silos-err" });
+
+        working.Should().BeOfType<RollStep.Working>().Which.Detail.Should().Contain("turn").And.NotContain("backend cluster");
+    }
+
+    [Fact]
+    public void A_backend_cluster_that_cannot_be_read_waits_with_its_own_hint()
+    {
+        var working = SendsNothing(Decide(AtTarget with { ActiveSilos = null, SilosFault = "silos-err" }));
+
+        working.Lag.Hint.Should().Be(RollFixHint.WaitingBackendCluster);
     }
 
     [Fact]
     public void A_fault_write_that_matched_nothing_sends_nothing_and_decides_again() =>
         SendsNothing(Decide(Walk with { FaultWrite = RollFaultWriteResult.NoMatch })).Detail.Should().Contain("halt changed");
-
-    [Fact]
-    public void A_split_fleet_sends_nothing() =>
-        SendsNothing(Decide(Walk with { Split = new HostBuildSplit("builds differ") })).Detail
-            .Should().Contain("different host builds");
 
     [Fact]
     public void A_written_halt_sends_nothing_and_names_the_replica_the_reason_the_extra_faults_and_the_halt_id()
@@ -368,7 +359,7 @@ public sealed class RollTableTests
                 [Peer2] = null,
             },
             Row = HaltedRow("activation failed: boom"),
-            FleetSize = 3,
+            ActiveSilos = 3,
         };
 
         SendsNothing(Decide(facts)).Detail.Should().Contain("activation failed: boom");
@@ -511,25 +502,24 @@ public sealed class RollTableTests
     }
 
     [Fact]
-    public void A_census_below_the_fleet_size_sends_no_turn_and_answers_no_done()
+    public void A_census_below_the_active_silos_sends_no_turn_and_answers_no_done()
     {
-        SendsNothing(Decide(Walk with { FleetSize = 3 })).Detail.Should().Contain("waiting for the fleet: 2 of 3");
-        SendsNothing(Decide(AtTarget with { FleetSize = 3 }, AskedBefore(AtTarget)));
+        SendsNothing(Decide(Walk with { ActiveSilos = 3 })).Detail.Should().Contain("waiting for the fleet: 2 of 3");
+        SendsNothing(Decide(AtTarget with { ActiveSilos = 3 }, AskedBefore(AtTarget)));
     }
 
     [Fact]
-    public void A_census_at_the_fleet_size_goes_on() =>
-        Working(Decide(Walk with { FleetSize = 2 })).SendTurnTo.Should().Be(Peer);
+    public void A_census_at_the_active_silos_goes_on() =>
+        Working(Decide(Walk with { ActiveSilos = 2 })).SendTurnTo.Should().Be(Peer);
 
     [Fact]
-    public void A_fleet_size_of_one_with_self_walks()
+    public void One_active_silo_with_self_walks()
     {
         var facts = Walk with
         {
             Census = [new(Self, SelfInc)],
-            MultiReplica = false,
             Reports = new Dictionary<string, ReplicaTypeReport?>(),
-            FleetSize = 1,
+            ActiveSilos = 1,
         };
 
         Working(Decide(facts)).SendTurnTo.Should().Be(Self);
@@ -555,7 +545,7 @@ public sealed class RollTableTests
                 [Peer] = Report(Peer, PeerInc, ReplicaTypeState.LoadedAt, V, sequence: 10),
                 [Peer2] = Report(Peer2, Peer2Inc, ReplicaTypeState.RegisteredAtNothingRunning, V, sequence: 7),
             },
-            FleetSize = 3,
+            ActiveSilos = 3,
         };
         var memory = Fresh();
 
@@ -607,7 +597,7 @@ public sealed class RollTableTests
         {
             Reports = new Dictionary<string, ReplicaTypeReport?>
             {
-                [Peer] = Report(Peer, PeerInc, ReplicaTypeState.LoadedAt, V, 11, SafeModeCause.Off, fault),
+                [Peer] = Report(Peer, PeerInc, ReplicaTypeState.LoadedAt, V, 11, fault),
             },
         };
 
@@ -663,9 +653,8 @@ public sealed class RollTableTests
         var facts = AtTarget with
         {
             Census = [new(Self, SelfInc)],
-            MultiReplica = false,
             Reports = new Dictionary<string, ReplicaTypeReport?>(),
-            FleetSize = 1,
+            ActiveSilos = 1,
         };
         var memory = Fresh();
 
@@ -686,7 +675,7 @@ public sealed class RollTableTests
                 [Peer] = Report(Peer, PeerInc, ReplicaTypeState.LoadedAt, V),
                 [Peer2] = Report(Peer2, Peer2Inc, ReplicaTypeState.Starting, null),
             },
-            FleetSize = 3,
+            ActiveSilos = 3,
         };
 
         RollTable.Laggards(facts).Should().Equal(Peer2, Self);
@@ -770,21 +759,6 @@ public sealed class RollTableTests
     }
 
     [Fact]
-    public void A_replica_in_safe_mode_is_never_the_head()
-    {
-        var facts = Walk with
-        {
-            Reports = new Dictionary<string, ReplicaTypeReport?>
-            {
-                [Peer] = Report(Peer, PeerInc, ReplicaTypeState.NotRegistered, null, safeMode: SafeModeCause.Manual),
-            },
-        };
-
-        RollTable.Laggards(facts).Should().Equal(Self);
-        Working(Decide(facts)).SendTurnTo.Should().Be(Self);
-    }
-
-    [Fact]
     public void A_booting_head_that_never_starts_shows_has_not_started()
     {
         var facts = Walk with
@@ -812,7 +786,7 @@ public sealed class RollTableTests
         {
             Census = [new(Peer, PeerInc), new(Peer2, Peer2Inc), new(Self, SelfInc)],
             Reports = new Dictionary<string, ReplicaTypeReport?> { [Peer2] = Report(Peer2, Peer2Inc, ReplicaTypeState.LoadedAt, Old) },
-            FleetSize = 2,
+            ActiveSilos = 2,
         };
         var gone = withCrashed with { Census = [new(Peer2, Peer2Inc), new(Self, SelfInc)] };
 
@@ -828,33 +802,31 @@ public sealed class RollTableTests
         4 => facts with { Row = facts.Row! with { GivenUp = true, GivenUpBy = "alice", GivenUpAtUtc = T0 } },
         5 => facts with { PinCommitError = "pin-err" },
         6 => facts with { FaultWrite = RollFaultWriteResult.NoMatch },
-        7 => facts with { Split = new HostBuildSplit("builds differ") },
-        8 => facts with { Row = facts.Row! with { Halted = true, HaltedReplicaId = Peer, HaltedReason = "boom", HaltId = Halt, ShownHaltId = Halt } },
-        9 => facts with { Row = facts.Row! with { ReplicaId = Peer, SinceRelease = null, Live = true, Age = TimeSpan.FromSeconds(3) } },
-        10 => facts with { FleetSize = 3 },
+        7 => facts with { Row = facts.Row! with { Halted = true, HaltedReplicaId = Peer, HaltedReason = "boom", HaltId = Halt, ShownHaltId = Halt } },
+        8 => facts with { Row = facts.Row! with { ReplicaId = Peer, SinceRelease = null, Live = true, Age = TimeSpan.FromSeconds(3) } },
+        9 => facts with { ActiveSilos = 3 },
         _ => facts,
     };
 
     private static int RowOf(RollStep step) => step switch
     {
-        RollStep.Done => 11,
+        RollStep.Done => 10,
         RollStep.Failed => 4,
-        RollStep.Working { SendTurnTo: not null } => 13,
-        RollStep.Working { Nudge: true } => 12,
+        RollStep.Working { SendTurnTo: not null } => 12,
+        RollStep.Working { Nudge: true } => 11,
         RollStep.Working w when w.Detail.Contains("stopping") => 1,
         RollStep.Working w when w.Detail.Contains("row-fault") => 2,
         RollStep.Working w when w.Detail.Contains("belongs to update") => 3,
         RollStep.Working w when w.Detail.Contains("pin-err") => 5,
         RollStep.Working w when w.Detail.Contains("halt changed") => 6,
-        RollStep.Working w when w.Detail.Contains("different host builds") => 7,
-        RollStep.Working w when w.Detail.StartsWith("halted:", StringComparison.Ordinal) => 8,
-        RollStep.Working w when w.Detail.Contains("'s turn,") => 9,
-        RollStep.Working w when w.Detail.Contains("waiting for the fleet") => 10,
-        RollStep.Working w when w.Detail.Contains("fresh reports") => 12,
+        RollStep.Working w when w.Detail.StartsWith("halted:", StringComparison.Ordinal) => 7,
+        RollStep.Working w when w.Detail.Contains("'s turn,") => 8,
+        RollStep.Working w when w.Detail.Contains("waiting for the fleet") => 9,
+        RollStep.Working w when w.Detail.Contains("fresh reports") => 11,
         _ => 0,
     };
 
-    public static TheoryData<int> Rows() => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    public static TheoryData<int> Rows() => [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
     [Theory]
     [MemberData(nameof(Rows))]
@@ -866,7 +838,7 @@ public sealed class RollTableTests
         RowOf(Decide(Apply(row + 1, AtTarget), AskedBefore(AtTarget))).Should().Be(row + 1, "each row matches on its own");
     }
 
-    public static TheoryData<int> WorkingRows() => [1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 13];
+    public static TheoryData<int> WorkingRows() => [1, 2, 3, 5, 6, 7, 8, 9, 11, 12];
 
     [Theory]
     [MemberData(nameof(WorkingRows))]
@@ -874,20 +846,19 @@ public sealed class RollTableTests
     {
         var facts = row switch
         {
-            12 => AtTarget,
-            13 => Walk,
+            11 => AtTarget,
+            12 => Walk,
             _ => Apply(row, AtTarget),
         };
 
-        var working = Working(Decide(facts, row == 12 ? Fresh() : AskedBefore(AtTarget)));
+        var working = Working(Decide(facts, row == 11 ? Fresh() : AskedBefore(AtTarget)));
 
         RowOf(working).Should().Be(row);
         working.Lag.Should().NotBeNull();
         working.Lag.Hint.Should().Be(row switch
         {
-            7 => RollFixHint.WaitingHostRollout,
-            8 => RollFixHint.Halted,
-            10 => RollFixHint.WaitingFleet,
+            7 => RollFixHint.Halted,
+            9 => RollFixHint.WaitingFleet,
             _ => RollFixHint.Waiting,
         });
     }

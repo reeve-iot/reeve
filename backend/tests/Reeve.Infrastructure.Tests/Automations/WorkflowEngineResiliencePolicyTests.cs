@@ -113,7 +113,7 @@ public sealed class WorkflowEngineResiliencePolicyTests : IDisposable
                 Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<IReadOnlyDictionary<string, object?>>(exception));
 
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("fail-block");
         factory.DisplayName.Returns("Fail Block");
         factory.Create().Returns(plugin);
@@ -243,7 +243,7 @@ public sealed class WorkflowEngineResiliencePolicyTests : IDisposable
                 return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
             });
 
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("fail-block");
         factory.DisplayName.Returns("Fail Block");
         factory.Create().Returns(plugin);
@@ -310,12 +310,12 @@ public sealed class WorkflowEngineResiliencePolicyTests : IDisposable
                 Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?>());
 
-        var producerFactory = Substitute.For<IWorkflowBlockFactory>();
+        var producerFactory = SubstituteBlockFactory.Create();
         producerFactory.BlockTypeId.Returns("producer-block");
         producerFactory.DisplayName.Returns("Producer Block");
         producerFactory.Create().Returns(producer);
 
-        var consumerFactory = Substitute.For<IWorkflowBlockFactory>();
+        var consumerFactory = SubstituteBlockFactory.Create();
         consumerFactory.BlockTypeId.Returns("consumer-block");
         consumerFactory.DisplayName.Returns("Consumer Block");
         consumerFactory.Inputs.Returns([new BlockPortDefinition("Observed", "Observed", PortValueType.String, false)]);
@@ -380,12 +380,12 @@ public sealed class WorkflowEngineResiliencePolicyTests : IDisposable
                 Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?>());
 
-        var producerFactory = Substitute.For<IWorkflowBlockFactory>();
+        var producerFactory = SubstituteBlockFactory.Create();
         producerFactory.BlockTypeId.Returns("producer-block");
         producerFactory.DisplayName.Returns("Producer Block");
         producerFactory.Create().Returns(producer);
 
-        var consumerFactory = Substitute.For<IWorkflowBlockFactory>();
+        var consumerFactory = SubstituteBlockFactory.Create();
         consumerFactory.BlockTypeId.Returns("consumer-block");
         consumerFactory.DisplayName.Returns("Consumer Block");
         consumerFactory.Inputs.Returns([new BlockPortDefinition("Observed", "Observed", PortValueType.String, false)]);

@@ -70,14 +70,14 @@ public sealed class TryCatchIntegrationTests
         failPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<IReadOnlyDictionary<string, object?>>(new Exception("kaboom")));
 
-        var failFactory = Substitute.For<IWorkflowBlockFactory>();
+        var failFactory = SubstituteBlockFactory.Create();
         failFactory.BlockTypeId.Returns("fail-block");
         failFactory.Create().Returns(failPlugin);
 
         var testPlugin = Substitute.For<IWorkflowBlockPlugin>();
         testPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?>());
-        var testFactory = Substitute.For<IWorkflowBlockFactory>();
+        var testFactory = SubstituteBlockFactory.Create();
         testFactory.BlockTypeId.Returns("test-block");
         testFactory.Create().Returns(testPlugin);
 
@@ -243,14 +243,14 @@ public sealed class TryCatchIntegrationTests
         failPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<IReadOnlyDictionary<string, object?>>(new Exception("kaboom")));
 
-        var failFactory = Substitute.For<IWorkflowBlockFactory>();
+        var failFactory = SubstituteBlockFactory.Create();
         failFactory.BlockTypeId.Returns("fail-block");
         failFactory.Create().Returns(failPlugin);
 
         var testPlugin = Substitute.For<IWorkflowBlockPlugin>();
         testPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?>());
-        var testFactory = Substitute.For<IWorkflowBlockFactory>();
+        var testFactory = SubstituteBlockFactory.Create();
         testFactory.BlockTypeId.Returns("test-block");
         testFactory.Create().Returns(testPlugin);
 

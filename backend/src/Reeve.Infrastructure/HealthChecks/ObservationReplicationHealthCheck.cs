@@ -46,8 +46,7 @@ public sealed class ObservationReplicationHealthCheck : IHealthCheck
         var source = _replicationMode.Source switch
         {
             ObservationReplicationSettingSource.Explicit => "explicit",
-            ObservationReplicationSettingSource.Coordination => "from Coordination:Clustered",
-            _ => "default, Coordination:Clustered unset",
+            _ => "default",
         };
         var data = new Dictionary<string, object>
         {

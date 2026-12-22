@@ -22,7 +22,7 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
 - **Every backend replica is a client of it.** A pool is a cluster of its own, and each backend replica holds a client
   connection to its gateway, so any replica reaches the pool's instances directly and no replica hosts it. The pool shows
   as connected on a replica while that replica's client is connected
-  ([what a clustered install does with a pool][clustered]).
+  ([what a multi-replica install does with a pool][multi]).
 - **The backend's build.** The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` with the tag of the
   running Reeve version, which the release builds from the same source and Dockerfile as the backend's image. The
   clients connect to a silo of any build, so a rolling update can have two builds in one pool, and a pool that keeps
@@ -144,8 +144,8 @@ to `reeve-workloads` and its gateway URL to `ws://reeve-backend:8080` in the orc
 in the panel. The pool's container is on `reeve-workloads` and not on the stack's default network, so it reaches the
 backend and its egress proxy and not the database or Redis.
 
-The Docker provider serves one backend only ([running multiple
-replicas](running-multiple-replicas.md#the-docker-workload-provider)), so a stack with `docker-compose.multi.yml` deploys
+Only the backend that mounts the Docker socket drives the Docker provider ([running multiple
+replicas](running-multiple-replicas.md#the-docker-workload-provider)), and the replicas of `docker-compose.multi.yml` mount none, so a stack with it deploys
 its pools with the Manual provider ([below](#with-the-manual-provider)) or moves to Kubernetes. A pool of such a stack
 dials the balancer, `http://balancer:8080`, and each backend advertises its own egress proxy address (`backend`,
 `backend2`, `backend3`) on the stack's default network.
@@ -335,7 +335,6 @@ The review is `GET /api/plugins/pools/update`, which needs `integrations.manage`
 |---|---|
 | 200 | The preview: `fromVersion`, `toVersion`, `deploymentJson`, `automatic`, and `pools`, each with `applicationId`, `name`, `enabled`, `lastUpdateFailed`, `consent`, `requirementsFingerprint`, `widensConsent` and `requiresPrivilegedInstall` |
 | 204 | Nothing to update |
-| 409 | The replicas run different builds; update once every replica runs one |
 
 `POST /api/plugins/pools/update` starts the cohort and needs `workloads.approve` as well. Its body is
 `{ "pools": [{ "applicationId", "requirementsFingerprint" }] }`, one entry for every deployed pool, with the
@@ -467,7 +466,7 @@ pool is told the proxy's address by the backend, so the backend needs the sectio
   its instance are refused with `egress_proxy_not_configured`. An update of such
   a type whose reload is refused for the missing section leaves the instance on its previous version, and the install
   reports no restart remedy and no badge.
-- A clustered host takes the section like any other. Each backend advertises its own address, and a pool is told the
+- A multi-replica host takes the section like any other. Each backend advertises its own address, and a pool is told the
   address of a replica's listener it can reach. In safe mode the listener is not started.
 - The port is published on no host interface. In the Compose stack the services of the stack's default network, and
   with `docker-compose.docker-workloads.yml` every workload on `reeve-workloads`, can reach the port, so only the
@@ -502,7 +501,7 @@ gateway of any of its silos, whatever their build. It is not connected before th
 and from the moment the client loses it.
 
 - **Health.** An instance of a type assigned to the pool reads `Faulted` with the cause `Pool` and "The pool '<id>'
-  that runs this plugin is not connected." The system status lists it with a link to the Pools tab. On a clustered
+  that runs this plugin is not connected." The system status lists it with a link to the Pools tab. On a multi-replica
   backend the cause is read from the replicas' reports: it holds while every serving replica reports a fault of its
   client of the pool, the same input as the alert's lost-everywhere mark. On one replica it holds while that replica's
   client is not connected.
@@ -512,9 +511,7 @@ and from the moment the client loses it.
   pool and the replicas that report the fault ([how the alert is
   filled](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)). An instance whose start met the absent pool raises no
   `plugin.load_fault` of its own, and an instance with another fault keeps its own alert. The check runs every 30 seconds
-  and clears at the first pass after the pool is back. After a type is moved, an instance whose fault names the pool it
-  left is in neither list until its next start attempt, which is up to one recovery sweep
-  (`Plugins:InstanceSweepInterval`, 60 seconds by default).
+  and clears at the first pass after the pool is back.
 - **Devices of a running instance.** The proxies of a pool one replica cannot reach read Unknown with "pool unreachable"
   on that replica, and the instance stays recorded as running. The alert alone does not change the devices: the devices
   of the pool's instances read Offline only while the alert is marked as lost everywhere, which is the case when every serving
@@ -531,13 +528,8 @@ and from the moment the client loses it.
   the pool on one replica, in memory, from the first time it saw the other build. They restart when the replica restarts
   and when the client is built again (a rotated pool token, a renewed backend certificate once a year, or a pool that is
   deleted and created again), and they restart whenever the pool shows no silo of another build.
-- **The start.** A start for a pool that is not connected does not wait: it fails at once with
-  `pool_not_running` and the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected
-  (pool_not_running).", and the instance starts when the pool connects or at the first sweep after. The backend
-  logs one Information line per stretch, "Plugin instance <id> (<type>) waits for the pool <pool>, which is not
-  connected.". Whatever pass met the absent pool (the start pass after a boot, the restart after a
-  lost pool or the sweep) writes that one line and no Warning for the start, and the repeats of the stretch are
-  Debug; the instance's fault list records one occurrence for the stretch and not one per sweep.
+- **The start.** The backend starts no instance of a pool that is not connected. When the pool connects, the replica sends
+  it the set of instances to run, and the pool's supervisor starts them.
 - **Triggers, blocks and alerts.** A trigger and a block of a type in a pool do not wait for it, because a pool is away
   until its container runs again. The triggers of the types of a pool that is not connected are not armed until it is
   back: the trigger sync logs one Information line per trigger for the stretch and no Error,
@@ -592,7 +584,7 @@ the supervisors' sets and the instances' drain states are rebuilt or lost at the
 The pool calls `/api/pool-cluster/` on the backend, which the frontend's nginx and the chart's Ingress carry with the rest of
 `/api`. The backend's replicas dial the pool's gateway port directly, so no reverse proxy sits in that path.
 
-## A pool on a clustered backend
+## A pool on a multi-replica backend
 
 Every replica of the backend holds a client connection to every pool, and no replica hosts a pool.
 
@@ -619,7 +611,7 @@ Every replica of the backend holds a client connection to every pool, and no rep
   enable, or an edit that enables it answers once the replica that took it sees the instance running or failed, or after
   20 seconds. Configuration, options, action and repair flows of pooled types run on any replica: the replica that receives
   a start or a step opens a scope of the flow in the pool, and a submit that arrives at another replica than the one that
-  started the flow takes the flow over. An in-process plugin starts on every replica.
+  started the flow takes the flow over.
 - **A block and an alert of a pool.** A workflow block of a pooled type runs in the pool for a workflow that any replica
   runs: the run opens a scope in the pool from the replica it runs on and calls it there, and its secret inputs are
   revealed by that replica. A replica that stops while its run is going closes the run's scope in the pool, which the pool
@@ -628,7 +620,7 @@ Every replica of the backend holds a client connection to every pool, and no rep
   delivery fails; it is not repeated. Alerts are not kept in order across replicas, and an alert that more than one replica
   publishes reaches the subscriber once for each of them.
 - **Network egress.** Every backend takes the egress proxy section and advertises its own address, so a type whose
-  effective grant includes `http.outbound` runs in a pool on a clustered backend. A replica without the section refuses the
+  effective grant includes `http.outbound` runs in a pool. A replica without the section refuses the
   assignment and the start with `egress_proxy_not_configured`.
 - **A pool's outage and its devices.** When a pool is lost everywhere, the instances of its types stop there, and the
   replicas record an outage for their devices (the sources go Offline); the next start of an instance lifts it
@@ -796,7 +788,7 @@ its calls, each refusal of a pool or assignment request and each text of a pool'
 | An instance of a pooled type does not start or does not follow an upgrade, and a replica logs "This replica sends no desired set to the pool" at Information | That replica loaded another version of a type than the cluster installed, or has not loaded it, so it stays silent for the pool rather than send an old build; another replica that has loaded the build sends the set | Wait until the replica has applied the upgrade, or restart it. A pool no replica sends to keeps running what it ran |
 | The devices of a pooled instance read Offline while the instance runs | The pool was lost everywhere and the replicas queued an outage record for its devices. When the instance started before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |
 
-[clustered]: running-multiple-replicas.md#plugin-pools
+[multi]: running-multiple-replicas.md#plugin-pools
 [not-get]: ../architecture/plugins.md#what-a-pool-does-not-get-from-the-backend
 [proxy-limit]: ../architecture/security/known-limitations.md
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds

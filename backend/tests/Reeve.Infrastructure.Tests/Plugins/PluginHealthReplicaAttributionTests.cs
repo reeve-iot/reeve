@@ -130,13 +130,11 @@ public sealed class PluginHealthReplicaAttributionTests
             .Returns(new PluginRuntimeHealthSnapshot(health.Status, health.Message, null, 0, null, null, null));
 
         IReplicaIdentity identity = new ReplicaIdentity(replicaId);
-        var clustered = Substitute.For<IOwnershipCoordinationMode>();
-        clustered.IsClustered.Returns(true);
         var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => ReplicaRoster.Compose(replicaId, true, [],
+        roster.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => ReplicaRoster.Compose(replicaId, [],
             published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
             new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
-        var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, clustered, roster, workloads, sessions, presence, TimeProvider.System,
+        var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, roster, workloads, sessions, presence, TimeProvider.System,
             new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), () => new Reeve.Tests.Shared.NoPoolClients()), new Reeve.Infrastructure.Plugins.Pools.PoolFailures(), NullLogger<PluginHealthView>.Instance);
 
         var clock = Substitute.For<ISystemClock>();
@@ -149,7 +147,6 @@ public sealed class PluginHealthReplicaAttributionTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instanceManager,
-            Substitute.For<IPluginAssemblyChangeStore>(),
             Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
                 db,

@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -60,6 +61,7 @@ internal static class StartRefusals
         [typeof(WorkflowRunTimedOutException)] = "thrown by a running run its own timeout stopped",
         [typeof(WorkflowSupersededException)] = "a running run superseded by a newer Restart start",
         [typeof(WorkflowSuspendException)] = "thrown by a running run",
+        [typeof(MachineRunStoreException)] = "a refusal of the machine run store: a fault, not a verdict",
         [typeof(WorkflowExecutionNotFoundException)] = "the catalog's read, never a start's",
         [typeof(WorkflowVersionNotFoundException)] = "the catalog's read, never a start's",
         [typeof(ExpressionEvaluationException)] = "thrown by a running run",

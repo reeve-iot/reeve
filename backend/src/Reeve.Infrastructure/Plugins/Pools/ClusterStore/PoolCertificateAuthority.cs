@@ -20,16 +20,19 @@ public sealed class PoolCertificateAuthority(PoolCaStore store, TimeProvider clo
     {
         ArgumentException.ThrowIfNullOrEmpty(poolId);
         ArgumentException.ThrowIfNullOrEmpty(tokenFingerprint);
-        return IssueAsync(PoolCertificateSubjects.ForPool(poolId), tokenFingerprint, cancellationToken);
+        return IssueAsync(PoolCertificateSubjects.ForPool(poolId), tokenFingerprint, clock, cancellationToken);
     }
 
     public Task<IssuedCertificate> IssueBackendClientAsync(CancellationToken cancellationToken) =>
-        IssueAsync(PoolCertificateSubjects.Backend, null, cancellationToken);
+        IssueAsync(PoolCertificateSubjects.Backend, null, clock, cancellationToken);
 
-    private async Task<IssuedCertificate> IssueAsync(string subject, string? tokenFingerprint, CancellationToken cancellationToken)
+    public Task<IssuedCertificate> IssueBackendSiloAsync(CancellationToken cancellationToken) =>
+        IssueAsync(PoolCertificateSubjects.BackendSilo, null, TimeProvider.System, cancellationToken);
+
+    private async Task<IssuedCertificate> IssueAsync(string subject, string? tokenFingerprint, TimeProvider time, CancellationToken cancellationToken)
     {
         var ca = await Authority().WaitAsync(cancellationToken).ConfigureAwait(false);
-        var now = clock.GetUtcNow();
+        var now = time.GetUtcNow();
         var authorityEnds = new DateTimeOffset(ca.NotAfter.ToUniversalTime());
         if (authorityEnds <= now)
         {

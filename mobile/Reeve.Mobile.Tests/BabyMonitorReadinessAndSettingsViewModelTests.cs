@@ -488,13 +488,13 @@ public sealed class BabyMonitorSettingsViewModelTests
     }
 
     [Fact]
-    public void Settings_saved_before_the_volume_existed_read_as_the_default_level_with_the_rest_intact()
+    public void Settings_saved_before_the_volume_and_the_ring_for_broken_monitoring_existed_read_as_their_defaults_with_the_rest_intact()
     {
         const string before = "{\"style\":\"VibrationOnly\",\"sound\":\"Pulse\",\"autoStopAt\":\"06:30:00\"}";
 
         var settings = JsonSerializer.Deserialize<BabyMonitorPhoneSettings>(before, BabyMonitorStoreJson.Options);
 
-        settings.Should().Be(new BabyMonitorPhoneSettings(AlarmStyle.VibrationOnly, AlarmSound.Pulse, new TimeOnly(6, 30), AlarmVolume.DefaultPercent));
+        settings.Should().Be(new BabyMonitorPhoneSettings(AlarmStyle.VibrationOnly, AlarmSound.Pulse, new TimeOnly(6, 30), AlarmVolume.DefaultPercent, RingWhenBroken: true));
     }
 
     [Fact]
@@ -505,6 +505,22 @@ public sealed class BabyMonitorSettingsViewModelTests
         var read = JsonSerializer.Deserialize<BabyMonitorPhoneSettings>(JsonSerializer.Serialize(saved, BabyMonitorStoreJson.Options), BabyMonitorStoreJson.Options);
 
         read.Should().Be(saved);
+    }
+
+    [Fact]
+    public async Task The_ring_for_broken_monitoring_is_on_until_it_is_switched_off_and_stays_off_when_the_screen_reopens()
+    {
+        var store = new InMemoryBabyMonitorLocalStore();
+        var vm = new BabyMonitorSettingsViewModel(store, new FakeAlarmPlayer(), new RecordingAutoStop());
+        await vm.AppearingAsync();
+        vm.RingWhenBroken.Should().BeTrue();
+
+        vm.RingWhenBroken = false;
+
+        store.Settings.RingWhenBroken.Should().BeFalse();
+        var reopened = new BabyMonitorSettingsViewModel(store, new FakeAlarmPlayer(), new RecordingAutoStop());
+        await reopened.AppearingAsync();
+        reopened.RingWhenBroken.Should().BeFalse();
     }
 
     [Fact]

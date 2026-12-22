@@ -41,8 +41,8 @@ After a factory registers on install, update, replica activation or boot, the ho
 the type's stored settings, including disabled instances. A later activation or boot retries rows a failed
 pass could not migrate. Before creating an instance, the host also performs a blocking per-instance
 migration: it locks the instance and settings rows, verifies ciphertext before commit, and records the
-sensitive names for stale replicas. A failure leaves that instance stopped and faulted; the recovery
-sweep retries it. Sensitivity comes from the factory schema, so a field collected only by a configuration
+sensitive names for stale replicas. A failure leaves that instance stopped and faulted; its pool's
+supervisor retries the start. Sensitivity comes from the factory schema, so a field collected only by a configuration
 flow must also be declared there. An already-running older factory keeps its in-memory configuration
 until reload; the newer factory protects stored settings before its next create.
 
@@ -124,7 +124,7 @@ is one, still clamps that. A catalogue release that declares the same type id ne
 withdraws its grant nor hands it the grant of another repository. A type with no record that nothing loads, or that was
 uninstalled while its code is still loaded, takes its identity and requested set from the release that declares it, which
 is what the permissions panel shows before an install; with no such release it requests nothing.
-The start-time and reload-time compatibility judgements and the update feasibility gate read the same snapshot.
+The start-time compatibility judgement and the update feasibility gate read the same snapshot.
 
 Approving a parked update for a type with no instance requires `workloads.approve` when the candidate declares a
 deployment. The escalation diff the approve consults is addressed by instance, and an approve records the consented
@@ -158,8 +158,7 @@ The unattended auto-update sweep never reaches that refusal for a type with an o
 open intent of the type (a cohort has one per member) and judges the newest phase start among them: a member
 waiting its turn, or waiting at the commit barrier, keeps an old stamp while another member moves. While the
 newest start is within the time a healthy phase is expected to take, the sweep waits quietly at information
-level. That time is the larger of the roll's turn budget for each replica of the fleet (one on an unclustered
-host) and the orchestrator's sidecar and health-gate timeouts. Past it the update is stalled: every pass logs a
+level. That time is the larger of the roll's turn budget for each active silo of the backend cluster and the orchestrator's sidecar and health-gate timeouts. Past it the update is stalled: every pass logs a
 warning and writes a failed `plugin.autoupdate.applied` audit row (`update_stalled`), and takes no candidate
 behind it. A candidate equal to the version already rolling is not waited behind; the install joins it.
 
@@ -310,8 +309,7 @@ endpoints.
 | `artifact_not_stored` | 422 | The write returned successfully, but reading the object back found nothing, or the wrong size | Check the object-storage backend's health, then install again |
 | `artifact_store_migrating` | 503 | An object-storage backend migration is running, and a migration blocks writes for as long as it runs | Wait for the migration to finish, then install again. Nothing is wrong with the plugin |
 | `host_builds_mixed` | 409 | A workload update was requested while live replicas report different host builds | Wait for the host rollout to finish, then install again |
-| `fleet_size_unset` | 409 | A workload update was requested on a clustered host where `Workloads:PluginRoll:FleetSize` is not set; nothing was installed, pinned or adopted | Set `Workloads:PluginRoll:FleetSize` to the replica count on every replica, restart them, then install again |
-| `plugin_directory_not_writable` | 409 | The plugin folder of the replica that served the request, named in the detail, cannot be written; nothing was downloaded or installed | The detail carries the system's own error. On a full volume, free or add space. If no writable volume is mounted there: with the Helm chart, set `persistence.plugins.enabled: true` and `persistence.plugins.mode` to `ephemeral` or `perReplica`; with Docker Compose, mount a volume the application user can write and name its folder in `Plugins__CustomPluginsDirectory`. Then install again |
+| `plugin_directory_not_writable` | 409 | The plugin folder of the replica that served the request, named in the detail, cannot be written; nothing was downloaded or installed | The detail carries the system's own error. On a full volume, free or add space. If no writable volume is mounted there with Docker Compose, mount a volume the application user can write and name its folder in `Plugins__CustomPluginsDirectory`. Then install again |
 | `host_membership_unconfirmed` | 503 | Live membership does not contain this replica, so install safety cannot be confirmed | Check cluster membership and retry after this replica appears |
 | `no_plugin_pool` | 409 | No plugin pool exists, so no plugin can be installed or updated | Deploy a pool in Settings > Plugins > Pools and make it the default, then install again |
 | `install_pool_required` | 409 | A native type with no placement was installed and no pool is the default, and the request names none | Name a pool in `poolId`, or make a pool the default in Settings > Plugins > Pools |
@@ -324,8 +322,8 @@ clears when the switch finishes, and storage availability can recover when pool 
 The pool refusals above (`no_plugin_pool`, `install_pool_required`, `install_pool_differs`, `install_pool_unknown`) apply to
 an install and to an update, manual or automatic, and are decided before anything is installed. The request's optional
 `poolId` names the pool a type is placed in when it has no placement; without it the default pool takes the type.
-A type that already runs in a pool keeps it. The artifact-installation errors above are separate from workload update refusals: `host_builds_mixed`,
-`fleet_size_unset` and `host_membership_unconfirmed` refuse before installation begins because the host state is
+A type that already runs in a pool keeps it. The artifact-installation errors above are separate from workload update refusals: `host_builds_mixed`
+and `host_membership_unconfirmed` refuse before installation begins because the host state is
 uncertain or unconfigured.
 
 ### Two size caps, and they are not the same setting
@@ -489,16 +487,12 @@ target, or runs nothing before, prunes nothing.
 ## Recovery and boot behaviour
 
 Safe mode engages automatically after repeated failed boots, or from a startup flag. It skips all plugin loading,
-repository sync, the assembly watcher and workflow execution, so the host comes up with no plugins and the operator
+repository sync and workflow execution, so the host comes up with no plugins and the operator
 can disable the offending one from the Cluster tab of System status. The health endpoint reports safe mode and its
 reason. Safe mode cannot be toggled at runtime.
 
-Once a replica first serves, the boot pass starts the enabled instances up to four at a time and waits at most 30 seconds
-for each, so a slow start holds only its own slot. A start still running after that goes on in the background and the pass logs a warning naming the instance; the
-instance runs if the start completes (the plugin's `StartAsync` itself is abandoned and faulted after 30 s), and a failure is recorded like any other start failure. Until it ends, the replica's
-status report lists the instance as faulted ("The start has not completed after 30 s."), so `plugin.load_fault` is raised
-for it. The pass therefore always settles, which finishes boot and lets the convergences and the recovery sweep begin;
-a roll, hot install or catch-up of that instance's own type still joins the running start and waits for it. The startup watchdog and
+Once a replica first serves, the boot pass records why an enabled instance cannot run in a pool and finishes; it starts no
+instance. The pools' supervisors start the instances when a serving replica sends them the set. The startup watchdog and
 `Hosting:StartupTimeoutSeconds` cover the hosted services' `StartAsync`, not the artifact restore or the instance starts, which begin after it.
 
 Installed artifacts live on per-replica storage, so a fresh replica starts empty. Boot self-heal
@@ -575,14 +569,13 @@ dependency of it the pool cannot load is registered from its manifest like any o
 assembly in the pool, which answers with a judging code such as `assembly_not_loadable`, and the type is refused with
 that code and text and recorded as the type's registration occurrence ([first-use
 verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). An update that meets that
-refusal at the instance's reload or start is refused with the refusal's text, and the running copy keeps serving when
-the judgement refused the reload before it stopped the instance. What the install reads is in [the table of an install's
+refusal is refused with the refusal's text. What the install reads is in [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 A start or reload that fails at the installed version can leave no install marker (see
 [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)).
-The instance's health reads *Faulted* with the failure's reason, and the replica's recovery sweep re-attempts the start
-every `Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation writes no *Requires
+The instance's health reads *Faulted* with the failure's reason, and the pool's supervisor retries the
+start with back-off. A peer applying an install applied from the generation writes no *Requires
 restart* and no *Rejected* marker, and points at the instance's health on that replica with a warning when an activation
 that ran did not succeed; one that never ran only logs.
 

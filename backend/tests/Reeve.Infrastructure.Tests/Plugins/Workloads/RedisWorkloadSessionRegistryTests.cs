@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Workloads;
@@ -124,6 +125,43 @@ public sealed class RedisWorkloadSessionRegistryTests
         (await registry.GetLocalityAsync(InstanceA)).Should().Be(WorkloadSessionLocality.Remote);
     }
 
+
+    [Fact]
+    public async Task A_session_is_located_here_at_a_peer_nowhere_or_not_known_while_presence_cannot_be_read()
+    {
+        var registry = NewRegistry();
+        var peer = NewRegistryWith(commands, RemoteReplica);
+        (await registry.LocateAsync(InstanceA)).Should().Be(new AdapterSessionLocation.Nowhere());
+
+        await registry.RegisterAsync(NewHandle(InstanceA));
+        (await registry.LocateAsync(InstanceA)).Should().Be(new AdapterSessionLocation.Here());
+        (await peer.LocateAsync(InstanceA)).Should().Be(new AdapterSessionLocation.At(LocalReplica));
+
+        presence.FaultReads = true;
+        (await registry.LocateAsync(InstanceA)).Should().Be(new AdapterSessionLocation.NotKnownYet());
+    }
+
+    [Fact]
+    public async Task Listeners_hear_of_each_local_session_once_when_it_opens_is_replaced_and_closes()
+    {
+        var registry = NewRegistry();
+        var heard = new List<(string Change, Guid SessionId)>();
+        registry.LocalSessionOpened += _ => throw new InvalidOperationException("listener");
+        registry.LocalSessionOpened += session => heard.Add(("opened", session.SessionId));
+        registry.LocalSessionClosed += session => heard.Add(("closed", session.SessionId));
+        var first = NewHandle(InstanceA);
+        var second = NewHandle(InstanceA);
+
+        await registry.RegisterAsync(first);
+        await registry.RegisterAsync(second);
+        await registry.RemoveAsync(InstanceA, first.SessionId);
+        await registry.TerminateAsync(InstanceA, "revoked");
+        await registry.RemoveAsync(InstanceA, second.SessionId);
+
+        heard.Should().Equal(
+            ("opened", first.SessionId), ("opened", second.SessionId), ("closed", first.SessionId), ("closed", second.SessionId));
+        (await registry.GetSessionAsync(InstanceA)).Should().BeNull();
+    }
 
     [Fact]
     public async Task Register_writes_presence_with_this_replica_and_makes_the_instance_online()

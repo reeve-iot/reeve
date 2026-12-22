@@ -4,7 +4,6 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 
 internal sealed class MatterBridgeLiveStateHealer(
     Func<bool> linkActive,
-    bool clustered,
     IMatterBridgeSessionChannel sessionChannel,
     IMatterBridgeLiveStateReader liveStateReader,
     MatterBridgeStateDelivery delivery,
@@ -74,12 +73,10 @@ internal sealed class MatterBridgeLiveStateHealer(
     {
         try
         {
-            var session = clustered
-                ? await ObserveSessionAsync(forced, ct).ConfigureAwait(false)
-                : new SessionObservation(null, Settled: true, forced, Proceed: true);
+            var session = await ObserveSessionAsync(forced, ct).ConfigureAwait(false);
             var outcome = session.Proceed ? await SendChangedStatesAsync(session.Forced, ct).ConfigureAwait(false) : default;
 
-            if (clustered && session.Settled && !outcome.AllSendsFailed)
+            if (session.Settled && !outcome.AllSendsFailed)
             {
                 sessionObserved = true;
                 lastObservedSessionId = session.SessionId;

@@ -16,8 +16,7 @@ Fixed:
 
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
   answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
-  or a 403. A Helm install needs `persistence.plugins.enabled: true` and a mode to install plugins
-  ([plugin storage](docs/operations/helm-values.md#plugin-storage-across-replicas)).
+  or a 403.
 
 Upgrading:
 
@@ -80,6 +79,16 @@ Upgrading:
     setting for the default. The table `plugin_roll_turns` moves from the schema `cluster` to `integration` by a migration, so the
     application keeps nothing in `cluster`; `postgresql.clusterStore.database` selects a database of its own on Helm
     ([the cluster store](docs/operations/deployment.md#the-cluster-store)).
+  - **Every backend replica is a silo of the backend cluster.** The replicas form one Orleans cluster of their own
+    (`backend`), which stores its membership and reminders in the schema `cluster`, so the store revision is 2 and a
+    store of the earlier revision is dropped and installed again at this full stop. Each replica listens on
+    `BackendCluster:SiloPort` (11111) and advertises the first IPv4 address of its host that is neither loopback nor link-local, or
+    `BackendCluster:AdvertisedAddress`; the replicas must reach each other's port 11111 (the chart opens it as the
+    container port `silo` and sets the pod address, `backend.silo.port`; Compose needs nothing). The silo starts after
+    the host has started, never in safe mode, and a replica whose silo is down answers `/health/details` degraded
+    (`backend-silo`) and serves what does not need it. The silo runs Orleans' distributed grain directory, so a replica
+    that stops during a roll ends only the grains of its own silo and the replicas that stay keep theirs
+    ([the backend cluster](docs/architecture/cluster.md#the-backend-cluster)).
   - **A pool needs two ports.** `Reeve.PluginHost` requires `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT` and
     ends with exit code 2 without them. The `plugin-pool` workload sets them (11111 and 30000) and exposes both ports,
     so a pool Reeve deploys needs nothing more. Both ports speak mTLS with certificates the backend issues for the
@@ -139,6 +148,25 @@ Upgrading:
   `boostDuration` (a boost is one command: on only with the duration, the duration only with boost on; a scene
   captures neither), and a `MediaPlayer` an `isOn` power switch.
 - **Reeve SDK 1.10.0.** SDK 1.10.0 added the `AirPurifier` device type.
+- **The app always runs as a cluster, and `Coordination:Clustered` and `Workloads:PluginRoll:FleetSize` are removed.**
+  A single replica runs the Matter live-state relay, the plugin roll's census, observation replication (on unless
+  `Workloads:ObservationReplication:Enabled` is `false`) and the replica-id conflict check, as every replica of a fleet
+  does. A single replica now also drops a repeated identical Matter button press inside the 10 s dedup window. A plugin
+  roll waits for as many live replicas as the backend cluster has active silos, counted on every call, so it does not
+  wait for a replica that stopped gracefully, and waits with "the backend cluster is not readable" when it cannot count
+  them; the `fleet_size_unset` refusal, the `plugin-roll-fleet` and `coordination` health checks and the Docker refusal
+  at boot (exit code 75) are gone, and a plugin pool may not run more than one replica on a provider without the
+  workloads library's replicas feature, such as Docker. The chart drops `coordination.clustered` and
+  `workloads.pluginRoll.fleetSize`, and the backend Deployment renders `RollingUpdate` (`maxSurge: 0`,
+  `maxUnavailable: 1`) at every replica count unless `cluster.fullStopUpgrade` is set. The Compose files drop
+  `COORDINATION_CLUSTERED` and `WORKLOADS_PLUGINROLL_FLEETSIZE`. A leftover `Coordination:Clustered` or
+  `Workloads:PluginRoll:FleetSize` in your configuration is no longer read and does no harm; remove it when convenient
+  ([running multiple replicas](docs/operations/running-multiple-replicas.md),
+  [upgrading](docs/operations/upgrading.md#the-app-always-runs-as-a-cluster)).
+- **A replica that stopped cleanly stops being expected 5 minutes after its lease ended.** Alert clears and the
+  missing-replica count recover within minutes after a scale-down or a pod replacement, instead of waiting for
+  `Coordination:MissingReplicaWindow`. A crashed replica stays expected until the window ends, and a fenced one until its
+  id joins again ([alerts](docs/reference/alerts.md)).
 - **Air purifiers.** An `AirPurifier` device reports its fan, air readings, air quality and the life left and change
   indication of its HEPA and activated carbon filters, and takes the write-only verbs `reset_hepa_filter` and
   `reset_carbon_filter`. The web application shows its fan controls, readings and filters with a reset for each filter,

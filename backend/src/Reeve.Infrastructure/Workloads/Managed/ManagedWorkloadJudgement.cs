@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Configuration.Snapshots;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Workloads.HostSettings;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -10,8 +9,7 @@ namespace Reeve.Infrastructure.Workloads.Managed;
 
 public sealed class ManagedWorkloadJudgement(
     IServiceScopeFactory scopes,
-    IWorkloadOrchestratorSettingsSource served,
-    IOwnershipCoordinationMode coordinationMode)
+    IWorkloadOrchestratorSettingsSource served)
 {
     public const string DeclarationInvalidCode = "declaration_invalid";
 
@@ -69,7 +67,7 @@ public sealed class ManagedWorkloadJudgement(
         if (problems.Count > 0)
             return AppliedSnapshotVerdict.Pending(DeclarationInvalidCode, string.Join(' ', problems.Select(problem => problem.Message)));
         var verdict = await scope.ServiceProvider.GetRequiredService<IWorkloadOrchestratorSettingsJudge>()
-            .JudgeAsync(proposed, WorkloadHostFactsFactory.For(coordinationMode.IsClustered), cancellationToken).ConfigureAwait(false);
+            .JudgeAsync(proposed, new WorkloadSettingsHostFacts(), cancellationToken).ConfigureAwait(false);
         if (listChanged)
             verdict = verdict with { Blocks = [.. verdict.Blocks, .. await DroppedInUseAsync(scope.ServiceProvider, proposed, dropsFrom, verdict, cancellationToken).ConfigureAwait(false)] };
         return Map(verdict);

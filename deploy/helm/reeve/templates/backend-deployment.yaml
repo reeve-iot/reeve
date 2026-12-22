@@ -1,9 +1,10 @@
-{{- include "reeve.plugins.validateMode" . }}
 {{- include "reeve.redis.validateMode" . }}
 {{- include "reeve.errorReporting.validate" . }}
 {{- include "reeve.backend.validateShutdownBudget" . }}
 {{- include "reeve.managed.validate" . }}
-{{- if ne (include "reeve.plugins.mode" .) "perReplica" }}
+{{- if not (has .Values.backend.strategy (list "Recreate" "RollingUpdate")) }}
+{{- fail (printf "backend.strategy must be Recreate or RollingUpdate, got %q: Recreate stops every backend pod before the new ones start, RollingUpdate replaces them one by one for a release without a migration." (toString .Values.backend.strategy)) }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -16,18 +17,16 @@ metadata:
     "argocd.argoproj.io/sync-wave": "0"
   {{- end }}
 spec:
-  {{- $clustered := not (empty (include "reeve.backend.clustered" .)) }}
-  {{- /* Recreate never overlaps a replacement; rolling replaces one pod at a time with no spare.
+  {{- /* Recreate never overlaps two builds; RollingUpdate starts one extra pod and never goes below replicaCount.
          The null drops the defaulted rollingUpdate block when a client-side apply goes back to Recreate. */}}
   strategy:
-    {{- if or (not $clustered) .Values.cluster.fullStopUpgrade }}
-    type: Recreate
+    type: {{ .Values.backend.strategy }}
+    {{- if eq .Values.backend.strategy "Recreate" }}
     rollingUpdate: null
     {{- else }}
-    type: RollingUpdate
     rollingUpdate:
-      maxSurge: 0
-      maxUnavailable: 1
+      maxSurge: 1
+      maxUnavailable: 0
     {{- end }}
   replicas: {{ .Values.replicaCount }}
   selector:
@@ -35,4 +34,3 @@ spec:
       {{- include "reeve.selectorLabels" . | nindent 6 }}
       app.kubernetes.io/component: backend
   {{- include "reeve.backend.podSpec" . | nindent 2 }}
-{{- end }}

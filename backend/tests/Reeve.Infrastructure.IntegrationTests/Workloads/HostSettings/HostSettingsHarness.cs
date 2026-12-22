@@ -98,7 +98,7 @@ internal sealed class HostSettingsHarness
 
     public IWorkloadOrchestratorSettingsJudge Judge { get; private set; }
 
-    public WorkloadOrchestratorSettingsWriter OrchestratorWriter(bool clustered = false, bool managedProviders = false) => new(
+    public WorkloadOrchestratorSettingsWriter OrchestratorWriter(bool managedProviders = false) => new(
         Scope,
         Store,
         Rules,
@@ -108,7 +108,6 @@ internal sealed class HostSettingsHarness
         useSourceAsRefresh ? Source : Substitute.For<IWorkloadSettingsRefresh>(),
         Substitute.For<IWorkloadOrchestratorSettingsChanges>(),
         ManagedSettings(managedProviders),
-        new Clustering(clustered),
         NullLogger<WorkloadOrchestratorSettingsWriter>.Instance,
         Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
@@ -226,9 +225,4 @@ internal sealed class GatewayUrlsWriter(WorkloadSettingsWriteScope scope, IWorkl
         await write.CommitAsync(appendChangeEntry: true, cancellationToken);
         return urls;
     }
-}
-
-internal sealed class Clustering(bool clustered) : Reeve.Infrastructure.Cluster.IOwnershipCoordinationMode
-{
-    public bool IsClustered { get; } = clustered;
 }

@@ -6,14 +6,6 @@ frontend:
   replicaCount: null
   affinity: null
 
-persistence:
-  plugins:
-    enabled: false
-    mode: ""
-    size: 1Gi
-    storageClassName: ""
-    mountPath: /var/lib/reeve/plugins
-
 image:
   backend:
     repository: ghcr.io/reeve-iot/reeve-backend
@@ -52,8 +44,6 @@ workloads:
     clusterRole:
       enabled: false
   defaultStorageClassName: ""
-  pluginRoll:
-    fleetSize: null
   observationReplication:
     enabled: null
     perStreamBudgetBytes: 8388608
@@ -101,13 +91,7 @@ resources:
       cpu: 100m
       memory: 128Mi
 
-coordination:
-  clustered: null
-
 cluster:
-  fullStopUpgrade: false
-  rollingUpdate:
-    partition: 0
   leaseTtlSeconds: 30
   safetyMarginSeconds: 3
   stopBudgetSeconds: 5
@@ -140,7 +124,7 @@ nodeSelector: {}
 
 tolerations: []
 
-affinity: {}
+affinity: null
 
 clusterDomain: cluster.local
 
@@ -190,11 +174,15 @@ startupProbe:
   initialDelaySeconds: 10
   periodSeconds: 10
   timeoutSeconds: 5
-  failureThreshold: 41
+  # 180 x 10 s: half an hour, so the pod that migrates the database is not killed in the middle of a long migration.
+  failureThreshold: 180
   path: /health/ready
 
 backend:
   environment: Production
+  # Recreate stops every backend pod before the new ones start. RollingUpdate starts one extra pod and replaces the pods
+  # one by one: only for a release without a migration.
+  strategy: Recreate
   secretReferenceTimeoutSeconds: 240
   postgresStartupWaitSeconds: 90
   extraEnv: []
@@ -212,6 +200,12 @@ backend:
   # backend's own HTTP port, 8080.
   poolEgressProxy:
     port: 1080
+
+  # The port of the backend cluster's silo. Every backend pod is a silo of the cluster that runs the workflows and
+  # listens on it on every address; the other backend pods dial it on the pod address, so no Service carries it. It must
+  # not be the backend's own HTTP port, 8080, nor backend.poolEgressProxy.port.
+  silo:
+    port: 11111
 
 cameras:
   viewerStunUrls: []
@@ -245,7 +239,7 @@ postgresql:
     readReplica:
       enabled: false
       host: "reeve-db-ro"
-  # The cluster store holds the state of the plugin pools' clusters (membership and grain state). By default it lives in
+  # The cluster store holds the state of the plugin pools' clusters (membership and grain state) and the membership and reminders of the backend cluster. By default it lives in
   # the schema "cluster" of the application database, installed by the backend with the application role, and this block
   # stays as it is. Set database to keep the store in another database on the server of postgresql.external instead
   # (the schema is still "cluster"): the chart then builds the connection string from this database and user, and the
@@ -415,14 +409,6 @@ managed:
 ssrfGuard:
   connectTimeout: ""
   requestTimeout: ""
-
-databaseMigration:
-  enabled: true
-  serviceAccountName: ""
-  createServiceAccount: true
-  backoffLimit: 3
-  restartPolicy: Never
-  runMigrationsOnStartup: false
 
 metrics:
   prometheusEnabled: false

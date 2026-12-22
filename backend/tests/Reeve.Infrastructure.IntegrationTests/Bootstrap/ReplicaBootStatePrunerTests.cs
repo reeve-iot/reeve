@@ -43,7 +43,7 @@ public sealed class ReplicaBootStatePrunerTests
     private static ReplicaBootStatePruner PrunerOver(IReplicaBootStateStore store)
     {
         var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("self", true, [], [], new Dictionary<string, ReplicaStatusReport>(), Now, TimeSpan.FromHours(24))));
+        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("self", [], [], new Dictionary<string, ReplicaStatusReport>(), Now, TimeSpan.FromHours(24))));
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         return new ReplicaBootStatePruner(store, roster, clock, NullLogger<ReplicaBootStatePruner>.Instance);

@@ -96,9 +96,6 @@ public sealed record ModuleSwapAck(
     [JsonPropertyName("state")]
     public string? State { get; init; }
 
-    [JsonPropertyName("safeMode")]
-    public string? SafeMode { get; init; }
-
     [JsonPropertyName("occurrences")]
     public IReadOnlyList<ModuleSwapOccurrence>? Occurrences { get; init; }
 
@@ -120,8 +117,7 @@ public sealed record ModuleSwapAck(
     public ReplicaTypeReport? ToReport()
     {
         if (IsAnnounceNudge || Incarnation is not { } incarnation || Sequence is not { } sequence
-            || !Enum.TryParse<ReplicaTypeState>(State, ignoreCase: true, out var state)
-            || !Enum.TryParse<SafeModeCause>(SafeMode, ignoreCase: true, out var safeMode))
+            || !Enum.TryParse<ReplicaTypeState>(State, ignoreCase: true, out var state))
         {
             return null;
         }
@@ -136,7 +132,7 @@ public sealed record ModuleSwapAck(
         return new ReplicaTypeReport(
             ReplicaId, ModuleId, incarnation, sequence, state,
             string.Equals(LoadedVersion, Sentinel, StringComparison.Ordinal) ? null : LoadedVersion,
-            safeMode, occurrences)
+            occurrences)
         {
             Blocks = Blocks?.ToOutcome(),
             AlertSubscribers = AlertSubscribers?.ToOutcome(),

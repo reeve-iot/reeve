@@ -113,7 +113,7 @@ public sealed class StagedUpdateGrantTests
         var grant = StagedFromAnyHostToConfigToken();
         RolloutEnds(PluginUpdateOutcomeState.RolledBack);
         updates.ForTypeAsync(PluginTypeId, Arg.Any<CancellationToken>())
-            .Returns(new ActivePluginUpdate(Guid.NewGuid(), "3.0.0", SoonAfter, TimeSpan.FromMinutes(10)));
+            .Returns(new ActivePluginUpdate(Guid.NewGuid(), "3.0.0", SoonAfter));
 
         (await SettleAsync(grant)).Settlement.Should().Be(StagedUpdateGrantSettlement.Pending);
 

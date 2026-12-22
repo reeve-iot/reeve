@@ -220,8 +220,8 @@ Each replica reports its status every 3 seconds, and every 30 seconds Reeve rais
 those reports and the pools' membership, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when reports show the condition has gone, except `plugin.pool_degraded`, which clears when the pool's membership shows every replica active. A replica refused at start
 by the build window raises the warning `cluster.start_refused` for 10 minutes. A release inside the running build's
 window upgrades a multi-replica installation by a rolling update. A full-stop release keeps the full stop; see
-[upgrading](../operations/upgrading.md#upgrading-a-release-rolls-replica-by-replica). The chart's
-`cluster.fullStopUpgrade` is off by default.
+[upgrading](../operations/upgrading.md#upgrading-a-release-rolls-replica-by-replica). The chart stops every backend pod
+before the new ones start unless `backend.strategy` is `RollingUpdate`.
 
 The maintenance pass also raises `cluster.boot_failing` and `workload.volumes_awaiting_decision` (retained volumes no
 workload claims). A plugin roll alert is a warning while waiting and an error when halted, and clears when the roll ends.
@@ -574,7 +574,7 @@ Answers to `Sensitive` and `Password` fields in config, options, action and repa
 the flow is stored. The plugin gets the plain values only for its submit. Stored settings are migrated to the
 protected form when a factory registers and before an instance is created. Sensitivity is known only for fields
 the factory schema declares, so a field used only in a flow must also be declared there. A failed migration keeps
-the instance stopped and faulted until the recovery sweep retries.
+the instance stopped and faulted until its pool's supervisor retries the start.
 
 ### Distribution and compatibility
 
@@ -606,8 +606,8 @@ selected build of an installed type that has no signing information is refused.
 ### Updates and lifecycle
 
 - The entry assembly is resolved from the manifest, and the factory's declared type must match it.
-- Reload is always operator-approved. A file watcher only flags a pending change. A reload judges its target
-  before it stops the running instance, and a refused target leaves the running instance running.
+- A changed file never reloads an instance; that is an operator's action. A reload runs in the instance's pool, stops the running copy and starts the
+  installed build; a build that is refused leaves the instance faulted with the reason.
 - Auto-update subscriptions follow the latest patch or minor version. A candidate with an identity or privilege
   anomaly, or one that asks for a network host the installed release did not, parks for approval. So does
   installing an installed version again with different bytes or without a verified signature. Approving grants only
@@ -710,7 +710,7 @@ A plugin may declare container workloads. The platform reconciles them onto a pr
 | Provider | What it is |
 | --- | --- |
 | Kubernetes | The platform applies the workloads to a cluster |
-| Docker | One backend instance on one host. A clustered host refuses it |
+| Docker | The one daemon the backend reaches; no replicas |
 | Manual | The platform renders artifacts and the operator runs them |
 
 A feature that only one provider supports fails at that provider's preflight with a named error.
@@ -819,8 +819,7 @@ roll. The replicas not yet reached keep serving the old version. A halt stands u
 **Retry** or **Give up**, which ends the update where it stands and undoes nothing. Deleting an instance that is
 being updated, or the repository its update loads from, is refused until the update ends.
 
-A clustered roll needs `Workloads:PluginRoll:FleetSize`. Without it, a clustered host refuses to start a plugin
-update before anything changes. On an unclustered host the fleet is one. The health gate requires provider
+A roll's fleet is the active silos of the backend cluster, counted on every call. The health gate requires provider
 readiness and a gateway session established after the apply whose handshake echoes the applied spec hash.
 Parameters and the consented profile commit only on success.
 
@@ -1086,10 +1085,11 @@ minutes while it is active and unacknowledged.
 
 - A phone rings once per episode. The first alert it hears rings, even if it joined mid-episode. Later alerts are a
   quiet "nobody has answered yet" notification. The phone remembers the episode, so a restart does not ring again.
-- Only a detection rings: a new episode and the test alarm. Every failure is one quiet notification that follows
-  silent mode and Do Not Disturb, plus a status on the session screen. A problem sounds only the first time it
-  appears. If it comes back, it is shown silently until that room has been problem-free for ten minutes or the
-  session is restarted.
+- A new episode and the test alarm ring. Every failure is first one quiet notification that follows silent mode
+  and Do Not Disturb, plus a status on the session screen. Monitoring that stays broken for 5 minutes rings
+  once, for at most 20 seconds, and says what is wrong in which room; the phone's settings can turn that off. A
+  problem notification sounds only the first time it appears. If it comes back, it is shown silently until that
+  room has been problem-free for ten minutes or the session is restarted.
 - **OK** on a phone stops its ring and removes its notification, and tells the server, which stops the re-alerts.
   The episode itself continues.
 - A member can send a **test alarm** to their own phone. It is rate-limited, never reaches anyone else and is not
@@ -1115,10 +1115,11 @@ optional sound toggle, PTZ for members with device control, a status strip and r
   lock screen.
 - A readiness screen checks notifications, alarm volume, Do Not Disturb, battery optimisation and exact alarms. It
   never blocks Start.
-- Each phone chooses its alarm style, sound, alarm volume and an optional automatic stop time. It is told after
-  twelve hours that the monitor is still on. Alarm volume is 0 to 100 percent, 25 percent after install, set by a
-  slider or typed. It does not change the system alarm volume. At 0 percent the ring only vibrates and readiness
-  warns. The system alarm volume caps the level, and readiness warns when it is lower.
+- Each phone chooses its alarm style, sound, alarm volume, whether broken monitoring rings and an optional
+  automatic stop time. It is told after twelve hours that the monitor is still on. Alarm volume is 0 to 100
+  percent, 25 percent after install, set by a slider or typed. It does not change the system alarm volume. At 0
+  percent the ring only vibrates and readiness warns. The system alarm volume caps the level, and readiness
+  warns when it is lower.
 - If the app is killed or the phone restarts, the phone says once that the monitor stopped. It does not resume by
   itself. Signing out ends every session on the phone.
 - Managers see in the web app who is watching each profile.
@@ -1204,7 +1205,7 @@ The Overview tab has a status line, the ten worst open alerts and one box per ar
 | Security | secret provider health and unresolved references, the key ring, configured certificates with expiry highlighted, open egress denials |
 | Cluster (`home.manage`) | every replica with its boot state, build, unit kinds, safe-mode reason and last boot failure; Restart on a running replica and Remove from list on one that is not; each replica's log tail |
 
-On the Cluster tab a replica refused by the start-up window shows `Refused to start <time>` and the box needs attention for 10 minutes. A replica not seen live for `Coordination:MissingReplicaWindow` (default 24 hours) stays listed as stopped and is deleted after `Coordination:BootStateRetention` (default 7 days). While any replica is in safe mode, the tab lists plugin instances with enable switches.
+On the Cluster tab a replica refused by the start-up window shows `Refused to start <time>` and the box needs attention for 10 minutes. A replica that stopped cleanly, or that was not seen live for `Coordination:MissingReplicaWindow` (default 24 hours), stays listed as stopped and is deleted after `Coordination:BootStateRetention` (default 7 days). While any replica is in safe mode, the tab lists plugin instances with enable switches.
 
 In Advanced a bell lists what is new since the user last signed in, and each item can be dismissed for this user or silenced for everyone. An open Critical alert or a replica in safe mode raises a banner on every page for a user who may see it. Advanced shows the message and a link. Basic shows "Reeve needs an administrator's attention", linking to System status with no detail. An Advanced user who signs in while a Critical alert is open lands on System status once per sign-in.
 

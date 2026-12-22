@@ -28,6 +28,7 @@ public sealed class ReplicaIdCompositionTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment(), migrateOnly);
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         return services;
     }
 

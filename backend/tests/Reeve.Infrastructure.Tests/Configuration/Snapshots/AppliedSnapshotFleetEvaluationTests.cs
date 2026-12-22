@@ -34,14 +34,14 @@ public sealed class AppliedSnapshotFleetEvaluationTests
     private static AppliedSnapshotFleetView ViewOf(
         AppliedSnapshotHead? head, string[] running, IReadOnlyDictionary<string, ReplicaStatusReport> reports, string[] leaseLive) =>
         new(head, ReplicaRoster.Compose(
-            "r1", true, [], running.Select(id => new ReplicaMember(id, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(), reports,
+            "r1", [], running.Select(id => new ReplicaMember(id, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(), reports,
             DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1), leaseLive.ToHashSet(StringComparer.Ordinal)));
 
     private static AppliedSnapshotFleetEvaluation EvaluateAgreeing(
         AppliedSnapshotHead? head, string[] agreeing, string[] leaseLive, params (string Replica, ReplicaStatusReport? Report)[] replicas) =>
         AppliedSnapshotFleet.Evaluate(
             Feature, new AppliedSnapshotFleetView(head, ReplicaRoster.Compose(
-                "r1", true, [], replicas.Select(item => new ReplicaMember(item.Replica, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
+                "r1", [], replicas.Select(item => new ReplicaMember(item.Replica, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
                 replicas.Where(item => item.Report is not null).ToDictionary(item => item.Replica, item => item.Report!),
                 DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1), leaseLive.ToHashSet(StringComparer.Ordinal), agreeing.ToHashSet(StringComparer.Ordinal))));
 

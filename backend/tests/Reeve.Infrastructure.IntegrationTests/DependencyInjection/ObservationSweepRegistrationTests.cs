@@ -22,7 +22,7 @@ public sealed class ObservationSweepRegistrationTests
     [Fact]
     public async Task The_sweep_is_a_unit_kind_the_library_places_and_runs()
     {
-        var services = Registered(clustered: true);
+        var services = Registered();
         await using var provider = services.BuildServiceProvider();
 
         services.Should().ContainSingle(d => d.ImplementationInstance is ReeveUnitKind
@@ -32,31 +32,31 @@ public sealed class ObservationSweepRegistrationTests
     }
 
     [Fact]
-    public async Task Explicit_enablement_on_one_replica_reaches_redis_but_unset_does_not()
+    public async Task The_sweep_reaches_redis_by_default_but_not_when_explicitly_disabled()
     {
-        await using var enabled = Registered(clustered: false, enabled: true).BuildServiceProvider();
-        var enabledUnit = enabled.GetRequiredService<ObservationSweepOwnedUnit>();
-        await enabledUnit.StartAsync(CancellationToken.None);
+        await using var byDefault = Registered().BuildServiceProvider();
+        var defaultUnit = byDefault.GetRequiredService<ObservationSweepOwnedUnit>();
+        await defaultUnit.StartAsync(CancellationToken.None);
         try
         {
-            await EventuallyAsync(() => enabled.GetRequiredService<ObservationRedisConnection>().IsConnectionCreated,
-                "explicit enablement runs the sweep against Redis");
+            await EventuallyAsync(() => byDefault.GetRequiredService<ObservationRedisConnection>().IsConnectionCreated,
+                "the default runs the sweep against Redis");
         }
-        finally { await enabledUnit.StopAsync(CancellationToken.None); }
+        finally { await defaultUnit.StopAsync(CancellationToken.None); }
 
-        await using var unset = Registered(clustered: false).BuildServiceProvider();
-        var unsetUnit = unset.GetRequiredService<ObservationSweepOwnedUnit>();
-        await unsetUnit.StartAsync(CancellationToken.None);
-        await EventuallyAsync(() => unsetUnit.Passes > 0, "the owned unit still runs");
-        await unsetUnit.StopAsync(CancellationToken.None);
-        unset.GetRequiredService<ObservationRedisConnection>().IsConnectionCreated.Should().BeFalse(
-            "without opt-in on an unclustered host, the sweep does not touch Redis");
+        await using var disabled = Registered(enabled: false).BuildServiceProvider();
+        var disabledUnit = disabled.GetRequiredService<ObservationSweepOwnedUnit>();
+        await disabledUnit.StartAsync(CancellationToken.None);
+        await EventuallyAsync(() => disabledUnit.Passes > 0, "the owned unit still runs");
+        await disabledUnit.StopAsync(CancellationToken.None);
+        disabled.GetRequiredService<ObservationRedisConnection>().IsConnectionCreated.Should().BeFalse(
+            "with replication explicitly disabled, the sweep does not touch Redis");
     }
 
     [Fact]
-    public async Task A_multi_replica_host_with_the_feature_on_does_reach_redis()
+    public async Task A_host_with_the_feature_on_does_reach_redis()
     {
-        await using var provider = Registered(clustered: true, enabled: true).BuildServiceProvider();
+        await using var provider = Registered(enabled: true).BuildServiceProvider();
         var unit = provider.GetRequiredService<ObservationSweepOwnedUnit>();
         var connection = provider.GetRequiredService<ObservationRedisConnection>();
 
@@ -74,7 +74,7 @@ public sealed class ObservationSweepRegistrationTests
     [Fact]
     public async Task The_unit_sweeps_again_when_the_clock_it_was_given_says_the_interval_passed()
     {
-        await using var provider = Registered(clustered: false, enabled: true).BuildServiceProvider();
+        await using var provider = Registered(enabled: true).BuildServiceProvider();
         var clock = new ManualTimers();
         var unit = new ObservationSweepOwnedUnit(provider.GetRequiredService<ObservationSweeper>(),
             provider.GetRequiredService<IOptions<WorkloadObservationReplicationOptions>>(), clock,
@@ -103,11 +103,10 @@ public sealed class ObservationSweepRegistrationTests
         }
     }
 
-    private static ServiceCollection Registered(bool clustered, bool? enabled = null)
+    private static ServiceCollection Registered(bool? enabled = null)
     {
         var settings = new Dictionary<string, string?>
         {
-            ["Coordination:Clustered"] = clustered ? "true" : "false",
             ["Workflow:Engine:ReplicaId"] = "registration-test-replica",
             ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
             ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
@@ -124,6 +123,7 @@ public sealed class ObservationSweepRegistrationTests
         services.AddSingleton<Reeve.Application.Bootstrap.ISafeModeState>(new NotSafeMode());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         return services;
     }

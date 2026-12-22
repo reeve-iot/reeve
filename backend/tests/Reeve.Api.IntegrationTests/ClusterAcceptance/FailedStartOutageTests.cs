@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions.Cameras;
+using Reeve.Tests.Shared;
 
 using SourceHealth = Reeve.Domain.Entities.SourceHealth;
 
@@ -26,9 +27,9 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
     public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
 
     [Fact]
-    public async Task A_clustered_replicas_failed_start_leaves_the_sources_of_an_instance_a_peer_serves_online()
+    public async Task A_replicas_failed_start_leaves_the_sources_of_an_instance_a_peer_serves_online()
     {
-        await RunAsync("failed-start-clustered", clustered: true, async arrangement =>
+        await RunAsync("failed-start", async arrangement =>
         {
             await Waits.UntilAsync(() => arrangement.Barrier.Faulted.IsCompleted, "the replica's start of the camera instance faults");
             await Waits.UntilAsync(
@@ -43,22 +44,7 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
         });
     }
 
-    [Fact]
-    public async Task Unclustered_replicas_that_share_a_database_record_one_replicas_failed_start_as_an_outage_for_all()
-    {
-        await RunAsync("failed-start-unclustered", clustered: false, async arrangement =>
-        {
-            await Waits.UntilAsync(() => arrangement.Barrier.Faulted.IsCompleted, "the replica's start of the camera instance faults");
-            await Waits.UntilAsync(
-                async () => await SourceOfAsync(arrangement.Instance) is { Health: SourceHealth.Offline, OfflineByHost: true },
-                "the unclustered replica records the camera's source Offline");
-
-            using var snapshot = await arrangement.OnA.GetAsync($"api/devices/{arrangement.Camera}/camera/snapshot");
-            snapshot.StatusCode.Should().Be(HttpStatusCode.NotFound, "the Offline source is read by every replica");
-        });
-    }
-
-    private async Task RunAsync(string name, bool clustered, Func<Arrangement, Task> history)
+    private async Task RunAsync(string name, Func<Arrangement, Task> history)
     {
         await factory.ResetDatabaseAsync();
         await factory.AssertAllServingAsync(Waits.Deferred);
@@ -66,7 +52,7 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
         await AcceptanceSupport.AdministratorAsync(factory, name);
         await using var workload = await FakeCameraWorkload.StartAsync();
         using var onA = factory.CreateClient();
-        var manager = factory.Services.GetRequiredService<PluginInstanceManager>();
+        var added = factory.Services.GetRequiredService<AddedRemotePlugins>();
         var skipping = factory.Hosts.ToList();
         Guid? instanceId = null;
         FencedReplica? b = null;
@@ -80,7 +66,7 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
 
             instanceId = await factory.CreatePluginInstanceAsync(CameraType, "Fake Camera");
             var cameraId = await factory.CreateLogicalDeviceAsync("Camera", "Front Door", null, instanceId.Value, "camera-1");
-            await factory.RegisterTestPluginAsync(
+            await factory.AddTestPluginAsync(
                 factory.Services,
                 instanceId.Value,
                 new FakeCameraPlugin { Origin = new CameraMediaOrigin(workload.BaseUri, "/api/frame.jpeg", "/api/stream.mp4") },
@@ -95,12 +81,10 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
                     .ExecuteUpdateAsync(set => set.SetProperty(source => source.Health, SourceHealth.Offline).SetProperty(source => source.OfflineByHost, true));
             }
 
-            var settings = new Dictionary<string, string> { ["Coordination:Clustered"] = clustered ? "true" : "false" };
             b = await factory.StartReplicaAsync(
                 "failed-start-b",
                 services => services.AddSingleton<IHostedService>(provider => new FaultBarrier(
-                    provider.GetRequiredService<PluginRuntimeRecords>(), instanceId.Value, marker)),
-                settings);
+                    provider.GetRequiredService<PluginRuntimeRecords>(), instanceId.Value, marker)));
             await history(new Arrangement(instanceId.Value, cameraId, marker, onA, b.Services.GetServices<IHostedService>().OfType<FaultBarrier>().Single()));
         }
         catch (Exception exception)
@@ -121,7 +105,7 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
             {
                 if (instanceId is { } id)
                 {
-                    manager.UnregisterTestPlugin(id);
+                    added.Remove(id);
                     await DisableAsync(id);
                 }
 

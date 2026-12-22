@@ -348,7 +348,7 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
     {
         var h = await OwnersExampleAsync(nameof(An_update_to_another_version_in_flight_deletes_nothing));
         h.Updates.ForTypeAsync(TypeId, Arg.Any<CancellationToken>())
-            .Returns(new ActivePluginUpdate(Guid.NewGuid(), "1.4.0", Now, TimeSpan.FromMinutes(5)));
+            .Returns(new ActivePluginUpdate(Guid.NewGuid(), "1.4.0", Now));
 
         await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
 
@@ -426,7 +426,7 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
         h.OnAcquire = () =>
         {
             h.Updates.ForTypeAsync(TypeId, Arg.Any<CancellationToken>())
-                .Returns(new ActivePluginUpdate(Guid.NewGuid(), "1.0.0", Now, TimeSpan.FromMinutes(5)));
+                .Returns(new ActivePluginUpdate(Guid.NewGuid(), "1.0.0", Now));
             return Task.CompletedTask;
         };
         await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);

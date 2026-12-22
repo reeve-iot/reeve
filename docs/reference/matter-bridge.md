@@ -158,10 +158,10 @@ instead of de-duplicating commands. See
 - On any replica count, inbound `DATA` frames reach the link owner over the cluster bus channel
   `matter_bridge_inbound_frame`. The envelope is capped at 64 KiB, and an over-cap frame is dropped and logged. A
   forwarded frame has no database backstop, so one lost in transit is lost.
-- On a clustered deployment (`Coordination:Clustered`), live state and button presses travel on two more channels,
+- Live state and button presses travel on two more channels,
   `matter_bridge_live_state` and `matter_bridge_button_press`. The owner also reads exposed devices' state from the
-  database when the link starts, when the bus reconnects and every 45 seconds, and sends devices whose source or state
-  version differs from what the bridge holds. That heals a relay frame lost even while Redis is unavailable. The owner
+  database when the link starts, when a replica appears and every 45 seconds, and sends devices whose source or state
+  version differs from what the bridge holds. That heals a lost relay frame. The owner
   also forces a resend of every exposed device on the second consecutive probe that reads a new bridge session id, and
   at least 10 minutes after the previous forced pass. A single node uses its complete local feed and registers neither
   relay.

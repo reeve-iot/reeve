@@ -19,12 +19,12 @@ public sealed class ReplicaRosterTests
     private static ReplicaStatusReport ReportOf(string id) =>
         new(id, "5.6.0", Now, false, null, true, [], [], true, [], 0, Now, Now, []);
 
-    private static ReplicaRoster Roster(IReadOnlyList<ReplicaBootStateRow> rows, string[] members, string[]? reporting = null, bool clustered = true) =>
-        ReplicaRoster.Compose(Self, clustered, rows, members.Select(Member).ToArray(),
+    private static ReplicaRoster Roster(IReadOnlyList<ReplicaBootStateRow> rows, string[] members, string[]? reporting = null) =>
+        ReplicaRoster.Compose(Self, rows, members.Select(Member).ToArray(),
             (reporting ?? members).ToDictionary(id => id, ReportOf), Now, Window);
 
     [Fact]
-    public void Agreeing_defaults_to_the_running_members_when_clustered()
+    public void Agreeing_defaults_to_the_running_members()
     {
         var roster = Roster([Row(Self)], members: [Self, "reeve-1"]);
 
@@ -32,23 +32,13 @@ public sealed class ReplicaRosterTests
     }
 
     [Fact]
-    public void Agreeing_is_the_given_subset_of_the_running_members_when_clustered()
+    public void Agreeing_is_the_given_subset_of_the_running_members()
     {
-        var roster = ReplicaRoster.Compose(Self, true, [Row(Self)], [Member(Self), Member("reeve-1")],
+        var roster = ReplicaRoster.Compose(Self, [Row(Self)], [Member(Self), Member("reeve-1")],
             new Dictionary<string, ReplicaStatusReport>(), Now, Window, agreeing: new HashSet<string> { Self });
 
         roster.Running.Should().BeEquivalentTo([Self, "reeve-1"]);
         roster.Agreeing.Should().BeEquivalentTo([Self]);
-    }
-
-    [Fact]
-    public void A_single_node_agrees_as_itself_only()
-    {
-        var roster = ReplicaRoster.Compose(Self, false, [Row(Self)], [Member(Self), Member("reeve-1")],
-            new Dictionary<string, ReplicaStatusReport>(), Now, Window, agreeing: new HashSet<string> { "reeve-1" });
-
-        roster.Agreeing.Should().BeEquivalentTo([Self]);
-        roster.Running.Should().BeEquivalentTo([Self]);
     }
 
     [Fact]
@@ -86,6 +76,18 @@ public sealed class ReplicaRosterTests
         roster.LiveNow.Should().NotContain("reeve-1");
         roster.Silent.Should().Equal("reeve-1");
         roster.History.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_replica_that_has_left_is_history_however_recently_it_was_seen()
+    {
+        var roster = ReplicaRoster.Compose(Self, [Row(Self), Row("reeve-1", silentFor: TimeSpan.FromMinutes(1))], [Member(Self)],
+            new Dictionary<string, ReplicaStatusReport> { [Self] = ReportOf(Self) }, Now, Window,
+            departed: new HashSet<string> { "reeve-1" });
+
+        roster.IsExpected("reeve-1").Should().BeFalse();
+        roster.History.Should().Equal("reeve-1");
+        roster.Silent.Should().BeEmpty();
     }
 
     [Fact]
@@ -141,19 +143,6 @@ public sealed class ReplicaRosterTests
         ReplicaRoster.LastSeenLive(oldRow, member).Should().Be(Now);
         ReplicaRoster.LastSeenLive(oldRow, null).Should().Be(Now.AddDays(-2));
         ReplicaRoster.LastSeenLive(null, null).Should().BeNull();
-    }
-
-    [Fact]
-    public void A_single_node_expects_only_itself_however_many_containers_it_has_booted_as()
-    {
-        var roster = Roster([Row(Self), Row("old-container-1"), Row("old-container-2", silentFor: TimeSpan.FromMinutes(1))],
-            members: ["mqtt-id"], reporting: [Self, "old-container-1"], clustered: false);
-
-        roster.Expected.Should().BeEquivalentTo(Self);
-        roster.Candidates.Should().BeEquivalentTo(Self);
-        roster.BootRows.Select(row => row.ReplicaId).Should().BeEquivalentTo(Self);
-        roster.Reports.Keys.Should().BeEquivalentTo(Self);
-        roster.Silent.Should().BeEmpty();
     }
 
     [Fact]

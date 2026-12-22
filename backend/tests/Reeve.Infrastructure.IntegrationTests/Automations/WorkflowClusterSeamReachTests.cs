@@ -121,7 +121,7 @@ public sealed class WorkflowClusterSeamReachTests : IAsyncLifetime, IClassFixtur
         });
 
         var plugin = new CountingPlugin();
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("counting-block");
         factory.DisplayName.Returns("Counting");
         factory.Description.Returns("Counting");

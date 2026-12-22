@@ -41,7 +41,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     private static async Task<PressRig> PressRigAsync(
-        bool clustered = true, Func<bool>? isOwner = null, bool exposed = true, IMatterBridgeSessionChannel? channel = null)
+        Func<bool>? isOwner = null, bool exposed = true, IMatterBridgeSessionChannel? channel = null)
     {
         var controller = SummaryFor("Hallway Remote", DeviceType.SceneController);
         var read = Substitute.For<IDeviceReadAccess>();
@@ -54,7 +54,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
         var probe = new PressMetricsProbe();
         var link = BuildLink(read, Substitute.For<IDeviceControlAccess>(), scenes, exposeCoordinators: false,
-            channel: channel, time: time, clustered: clustered, isOwner: isOwner, metrics: probe.Metrics);
+            channel: channel, time: time, isOwner: isOwner, metrics: probe.Metrics);
         var frames = new List<MatterBridgeStateMessage>();
         link.SetPublishObserverForTest((_, payload) =>
         {
@@ -185,20 +185,6 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await rig.Local(OccurrencePress(rig.Id, 1, 1));
 
         rig.Buttons.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task On_a_single_node_identical_payload_named_presses_and_repeated_occurrences_are_all_delivered()
-    {
-        var rig = await PressRigAsync(clustered: false);
-
-        await rig.Local(ButtonEvent(rig.Id, 5));
-        await rig.Local(ButtonEvent(rig.Id, 5));
-        await rig.Local(OccurrencePress(rig.Id, 6, 0));
-        await rig.Local(OccurrencePress(rig.Id, 6, 0));
-
-        rig.Buttons.Should().Equal(5, 5, 6, 6);
-        rig.Metrics.Count("deduplicated").Should().Be(0);
     }
 
     [Fact]

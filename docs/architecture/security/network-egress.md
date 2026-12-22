@@ -209,7 +209,7 @@ IP address literal of at most 253 characters, and a bracketed IPv6 literal such 
 invalid section stops the backend at start with a message that names the key, as every option of `Plugins:Pools` does. A
 bind that fails stops the start of the host with one message that names `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port`, the address and the socket error, and counts as a failed boot toward safe mode. A
-clustered host takes the section on every replica, each advertising its own address: a binding's credentials are valid
+multi-replica host takes the section on every replica, each advertising its own address: a binding's credentials are valid
 on the replica that holds the binding only, so a pool is told the address of the replica the binding is bound at. A host
 without the section refuses a type whose effective grant includes `http.outbound` in such a pool
 (`egress_proxy_not_configured`). The options are read once, so a change needs a restart.

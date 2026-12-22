@@ -324,8 +324,8 @@ use of the type in a pool, the pool describes the assembly in its fetched copy o
 and the backend compares the answer with the section: an assembly that exports no plugin of the manifest's type id is
 refused `type_not_found`, one that differs anywhere is refused `declaration_mismatch` naming the member path, and either
 refusal is audited as `plugin.load.rejected`. A hand-edited on-disk manifest is obeyed as far as it matches its
-assembly, which is inside the trust model; a swapped artifact is still caught by the assembly watcher's hash (within an
-hour when its length and timestamp are preserved) and, in a pool that has not described it, by that comparison.
+assembly, which is inside the trust model; a swapped artifact is caught by
+that comparison in a pool that has not described it.
 
 ### One artefact, several builds
 
@@ -622,7 +622,7 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `install_pool_unknown` | The pool the request named does not exist. |
 | `plugin_directory_not_writable` | The replica's plugin folder cannot be written. The detail names the folder and the setting to change. |
 
-The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `host_builds_mixed`, `fleet_size_unset`, `plugin_directory_not_writable`, `instance_deleted`, `no_plugin_pool`, `install_pool_required` and `install_pool_differs` answer 409. `instance_not_named` answers 400. `host_membership_unconfirmed` and `artifact_store_migrating` answer 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
+The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `host_builds_mixed`, `plugin_directory_not_writable`, `instance_deleted`, `no_plugin_pool`, `install_pool_required` and `install_pool_differs` answer 409. `instance_not_named` answers 400. `host_membership_unconfirmed` and `artifact_store_migrating` answer 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
 
 ## What an operator will meet
 

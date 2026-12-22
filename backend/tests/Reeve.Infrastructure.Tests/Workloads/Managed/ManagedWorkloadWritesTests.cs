@@ -68,11 +68,11 @@ public sealed class ManagedWorkloadWritesTests
         var declared = new[] { DockerProvider.Id, ManualProvider.Id };
 
         var undeclared = () => WorkloadSettingsRefusal.ThrowIfRefused(notConfigured(KubernetesProvider.Id), declared);
-        var clusteredDocker = () => WorkloadSettingsRefusal.ThrowIfRefused(notConfigured(DockerProvider.Id), declared);
+        var declaredDocker = () => WorkloadSettingsRefusal.ThrowIfRefused(notConfigured(DockerProvider.Id), declared);
         var withoutList = () => WorkloadSettingsRefusal.ThrowIfRefused(notConfigured(KubernetesProvider.Id));
 
         undeclared.Should().Throw<WorkloadProviderNotDeclaredException>().Which.Provider.Should().Be(KubernetesProvider.Id);
-        clusteredDocker.Should().Throw<WorkloadOrchestratorSettingsValidationException>();
+        declaredDocker.Should().Throw<WorkloadOrchestratorSettingsValidationException>();
         withoutList.Should().Throw<WorkloadOrchestratorSettingsValidationException>();
     }
 
@@ -83,7 +83,7 @@ public sealed class ManagedWorkloadWritesTests
         var judge = Judge(served, [InstanceOn(DockerProvider.Id)]);
         var proposed = served with { Provider = KubernetesProvider.Id };
 
-        var verdict = await judge.JudgeAsync(proposed, WorkloadHostFactsFactory.For(false), CancellationToken.None);
+        var verdict = await judge.JudgeAsync(proposed, new WorkloadSettingsHostFacts(), CancellationToken.None);
         var act = () => WorkloadSettingsRefusal.ThrowIfRefused(verdict, served.ConfiguredProviders);
 
         verdict.Blocks.Select(block => block.Code).Should().Contain(WorkloadSettingsBlockCodes.ProviderSwitchBlocked);

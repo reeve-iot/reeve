@@ -20,7 +20,7 @@ internal static class BabyMonitorChannels
 
         var channel = new NotificationChannel(id, "Baby monitor alarm", NotificationImportance.High)
         {
-            Description = "Rings when the baby monitor detects crying or movement.",
+            Description = "Rings when the baby monitor detects crying or movement, or has not been working for a while.",
             LockscreenVisibility = NotificationVisibility.Public,
         };
         channel.SetSound(null, null);

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -40,7 +41,7 @@ public sealed class ModuleSwapCoordinatorTests
     private readonly CountedTime _time = new(T0);
 
     private ModuleSwapCoordinator NewCoordinator(
-        IPluginRollCensus? census = null, IOwnershipCoordinationMode? coordinationMode = null)
+        IPluginRollCensus? census = null)
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns(LeaderReplica);
@@ -49,7 +50,7 @@ public sealed class ModuleSwapCoordinatorTests
         return new ModuleSwapCoordinator(
             _bus, identity, _reporter, _walk, _clock,
             _scopes, NullLogger<ModuleSwapCoordinator>.Instance,
-            census ?? Substitute.For<IPluginRollCensus>(), coordinationMode ?? Substitute.For<IOwnershipCoordinationMode>(),
+            census ?? Substitute.For<IPluginRollCensus>(),
             Options.Create(new PluginRollOptions()), _time);
     }
 
@@ -66,11 +67,10 @@ public sealed class ModuleSwapCoordinatorTests
 
     private ModuleSwapAck Report(
         string replicaId, string version, long sequence, Guid? incarnation = null, DateTimeOffset? at = null,
-        string state = "loadedAt", string safeMode = "off", string plugin = Plugin) =>
+        string state = "loadedAt", string plugin = Plugin) =>
         new(replicaId, plugin, version, at ?? _clock.UtcNow)
         {
             State = state,
-            SafeMode = safeMode,
             Occurrences = [],
             Incarnation = incarnation ?? IncarnationOf(replicaId),
             Sequence = sequence,
@@ -152,7 +152,7 @@ public sealed class ModuleSwapCoordinatorTests
             """{"replicaId":"replica-A","pluginTypeId":"zwave","loadedVersion":"2.6.0","atUtc":"2026-07-06T12:00:00+00:00","isAnnounceNudge":false}""";
 
         var ack = System.Text.Json.JsonSerializer.Deserialize<ModuleSwapAck>(
-            previousBuildJson, Reeve.Infrastructure.Cluster.RedisClusterBus.JsonOptions);
+            previousBuildJson, ClusterBus.JsonOptions);
         await _bus.DeliverAsync("workload_module_swap_ack", ack);
 
         coord.ReadReport("replica-A", Plugin, IncarnationOf("replica-A")).Should().BeNull();
@@ -166,7 +166,7 @@ public sealed class ModuleSwapCoordinatorTests
 
         await DeliverAsync(new ModuleSwapAck("replica-A", ModuleSwapAck.AnnounceNudgePluginType, string.Empty, _clock.UtcNow)
         {
-            State = "loadedAt", SafeMode = "off", Occurrences = [], Incarnation = IncarnationOf("replica-A"), Sequence = 1,
+            State = "loadedAt", Occurrences = [], Incarnation = IncarnationOf("replica-A"), Sequence = 1,
         });
 
         coord.ReadReport("replica-A", ModuleSwapAck.AnnounceNudgePluginType, IncarnationOf("replica-A")).Should().BeNull();
@@ -283,15 +283,13 @@ public sealed class ModuleSwapCoordinatorTests
     }
 
     [Fact]
-    public async Task A_clustered_coordinator_with_no_roll_walking_forgets_a_departed_peer_on_its_own_timer()
+    public async Task A_coordinator_with_no_roll_walking_forgets_a_departed_peer_on_its_own_timer()
     {
         var census = Substitute.For<IPluginRollCensus>();
         census.ReadAsync(Arg.Any<CancellationToken>()).Returns(
             Task.FromResult<IReadOnlyList<RollCensusMember>>(
                 [new RollCensusMember(LeaderReplica, _leaderIncarnation), new RollCensusMember("peer-live", IncarnationOf("peer-live"))]));
-        var mode = Substitute.For<IOwnershipCoordinationMode>();
-        mode.IsClustered.Returns(true);
-        using var coord = NewCoordinator(census, mode);
+        using var coord = NewCoordinator(census);
         await ReportAsync("peer-live", Target);
         await ReportAsync("peer-gone", Target);
 
@@ -310,9 +308,7 @@ public sealed class ModuleSwapCoordinatorTests
         var census = Substitute.For<IPluginRollCensus>();
         census.ReadAsync(Arg.Any<CancellationToken>())
             .Returns<IReadOnlyList<RollCensusMember>>(_ => throw new InvalidOperationException("cluster members unreachable"));
-        var mode = Substitute.For<IOwnershipCoordinationMode>();
-        mode.IsClustered.Returns(true);
-        using var coord = NewCoordinator(census, mode);
+        using var coord = NewCoordinator(census);
         await ReportAsync("peer", Target);
 
         for (var tick = 1; tick <= 4; tick++)
@@ -321,20 +317,6 @@ public sealed class ModuleSwapCoordinatorTests
         }
 
         coord.ReadReport("peer", Plugin, IncarnationOf("peer")).Should().NotBeNull();
-    }
-
-    [Fact]
-    public void An_unclustered_coordinator_reads_no_census_on_a_timer()
-    {
-        var census = Substitute.For<IPluginRollCensus>();
-        var mode = Substitute.For<IOwnershipCoordinationMode>();
-        mode.IsClustered.Returns(false);
-        using var coord = NewCoordinator(census, mode);
-
-        _time.Advance(Liveness * 5);
-
-        _time.Timers.Should().Be(0, "no timer exists that could read the census");
-        census.ReceivedCalls().Should().BeEmpty();
     }
 
     private async Task TickAsync(IPluginRollCensus census, int expectedReads, Func<bool> expectedState)

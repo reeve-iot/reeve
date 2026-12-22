@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using AwesomeAssertions;
+using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using Xunit;
 
 namespace Reeve.Api.IntegrationTests;
@@ -17,10 +17,17 @@ public sealed class DerivedHostReleaseTests(ReeveApiFactory factory)
             _ = next.Services;
         }
 
+        await Waits.UntilAsync(
+            () => IsCollected(released),
+            "the disposed host is collected, at the latest once its silo's grace for closing connections to dead silos ends");
+    }
+
+    private static bool IsCollected(WeakReference released)
+    {
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        released.IsAlive.Should().BeFalse("nothing but the collection's factory held the disposed host");
+        return !released.IsAlive;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

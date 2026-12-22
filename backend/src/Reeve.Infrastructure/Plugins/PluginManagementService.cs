@@ -42,7 +42,6 @@ public sealed partial class PluginManagementService(
     PluginRegistry pluginRegistry,
     Reeve.Application.Secrets.ISecretProviderRegistry secretProviderRegistry,
     IPluginInstanceManager pluginInstanceManager,
-    IPluginAssemblyChangeStore assemblyChangeStore,
     IAuditWriter auditWriter,
     IntegrationSettingsStore settingsStore,
     IAuthorizationService authorizationService,
@@ -72,7 +71,7 @@ public sealed partial class PluginManagementService(
     Reeve.Workloads.Abstractions.IWorkloadDeploymentContextSource? workloadDeploymentContextSource = null,
     IInstalledPluginTypeResolver? typeResolver = null,
     Microsoft.Extensions.Options.IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions = null,
-    IConfigView<PluginTypeState>? pluginTypeStateView = null,
+    IConfigView<PluginConfig>? pluginConfig = null,
     Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
     NativeBlockRetirements? blockRetirements = null,
     PluginInstanceCacheJanitor? cacheJanitor = null,
@@ -102,7 +101,7 @@ public sealed partial class PluginManagementService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
-        var pluginTypeState = pluginTypeStateView?.TryGet();
+        var pluginTypeState = pluginConfig?.TryGet()?.Types;
         var factories = PluginTypeState.OfferedFactories(pluginRegistry, pluginTypeState).ToArray();
 
         var instanceSummaries = await dbContext.PluginInstances
@@ -1458,9 +1457,8 @@ public sealed partial class PluginManagementService(
         var replicaId = replicaIdentity.ReplicaId;
         var reloadedAtUtc = systemClock.UtcNow;
 
-        var snapshot = pluginInstanceManager.GetHealthSnapshot(instanceId);
-        var assemblyPath = snapshot.AssemblyPath;
-        var fromSha = assemblyPath is not null ? pluginInstanceManager.GetLoadedAssemblySha(assemblyPath) : null;
+        var assemblyPath = (pluginRegistry.Find(pluginTypeId) as PooledPluginFactory)?.AssemblyPath;
+        var fromSha = LoadedShaOf(instanceId);
         var toSha = assemblyPath is not null
             ? await PluginAssemblyShaHasher.TryComputeAsync(assemblyPath, ct)
             : null;
@@ -1532,10 +1530,7 @@ public sealed partial class PluginManagementService(
                 $"Plugin instance '{instanceId}' was disabled or removed before it could be reloaded; nothing was reloaded.");
         }
 
-        if (assemblyPath is not null)
-            assemblyChangeStore.ClearPendingSha(assemblyPath);
-
-        var newSha = assemblyPath is not null ? pluginInstanceManager.GetLoadedAssemblySha(assemblyPath) : null;
+        var newSha = LoadedShaOf(instanceId);
         await auditWriter.WriteAsync(new ApplicationAuditEntry(
             actorUserId,
             "plugin.reload.completed",
@@ -1558,8 +1553,6 @@ public sealed partial class PluginManagementService(
 
         var instance = await RequireManageableInstanceAsync(instanceId, ct);
 
-        var (buildKnown, loadedSha, pendingSha) = await ReadBuildAsync(instance, ct);
-
         string? fromVersion = null;
         string? toVersion = null;
 
@@ -1568,26 +1561,11 @@ public sealed partial class PluginManagementService(
             .Select(d => new AffectedDeviceDto(d.Id, d.FriendlyName))
             .ToListAsync(ct);
 
-        return new PluginReloadPreviewResponse(buildKnown, loadedSha, pendingSha, fromVersion, toVersion, affectedDevices);
+        return new PluginReloadPreviewResponse(true, LoadedShaOf(instanceId), null, fromVersion, toVersion, affectedDevices);
     }
 
-    private async Task<(bool BuildKnown, string? LoadedSha, string? PendingSha)> ReadBuildAsync(PluginInstance instance, CancellationToken ct)
-    {
-        if (pluginInstanceManager.GetPlugin(instance.Id) is Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance supervised)
-        {
-            return (true, supervised.LoadedSha, null);
-        }
-
-        return ReadBuildHere(instance.Id);
-    }
-
-    private (bool BuildKnown, string? LoadedSha, string? PendingSha) ReadBuildHere(Guid instanceId)
-    {
-        var assemblyPath = pluginInstanceManager.GetHealthSnapshot(instanceId).AssemblyPath;
-        return assemblyPath is null
-            ? (true, null, null)
-            : (true, pluginInstanceManager.GetLoadedAssemblySha(assemblyPath), assemblyChangeStore.GetPendingSha(assemblyPath));
-    }
+    private string? LoadedShaOf(Guid instanceId) =>
+        (pluginInstanceManager.GetPlugin(instanceId) as Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance)?.LoadedSha;
 
     private async Task<PluginInstallation?> FindInstallationAsync(string pluginTypeId, CancellationToken ct)
         => PluginInstallationPrecedence.Pick(
@@ -1595,20 +1573,6 @@ public sealed partial class PluginManagementService(
 
     private async Task<ComposedPluginHealth> ReadHealthAsync(PluginInstance instance, CancellationToken ct) =>
         (await pluginHealthView.ReadAsync([instance], ct))[instance.Id];
-
-    private (string? LoadedSha, string? PendingSha) BuildOf(Guid instanceId, string? assemblyPath)
-    {
-        if (assemblyPath is not null)
-        {
-            return (pluginInstanceManager.GetLoadedAssemblySha(assemblyPath), assemblyChangeStore.GetPendingSha(assemblyPath));
-        }
-
-        return pluginInstanceManager.GetPlugin(instanceId) switch
-        {
-            Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance supervised => (supervised.LoadedSha, null),
-            _ => (null, null),
-        };
-    }
 
     private PluginInstanceResponse MapInstanceResponse(
         PluginInstance instance,
@@ -1621,10 +1585,6 @@ public sealed partial class PluginManagementService(
         var factory = pluginRegistry.Find(instance.PluginTypeId);
 
         var snapshot = pluginInstanceManager.GetHealthSnapshot(instance.Id);
-        var (loadedSha, pendingSha) = BuildOf(instance.Id, snapshot.AssemblyPath);
-        var updateAvailable = loadedSha is not null && pendingSha is not null &&
-                              !string.Equals(loadedSha, pendingSha, StringComparison.OrdinalIgnoreCase);
-
         var restartReason = pluginInstanceManager.GetRequiresRestart(instance.Id);
         var hostUpgradeReason = pluginInstanceManager.GetHostUpgradeRequired(instance.Id);
         var artifactRejectedReason = pluginInstanceManager.GetArtifactRejected(instance.Id);
@@ -1641,9 +1601,9 @@ public sealed partial class PluginManagementService(
             instance.CreatedAtUtc,
             config,
             (PluginSignatureStatusDto)(int)(installation?.SignatureStatus ?? SignatureStatus.Unknown),
-            loadedSha,
-            pendingSha,
-            updateAvailable,
+            LoadedShaOf(instance.Id),
+            null,
+            false,
             BuildInstanceActions(instance.Id),
             RequiresRestart: restartReason is not null,
             RestartReason: restartReason,

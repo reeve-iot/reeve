@@ -5,9 +5,10 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using Orleans;
 using Orleans.Runtime;
-using Reeve.Infrastructure.Cluster.HostWindow;
+using Reeve.Infrastructure.IntegrationTests.Startup;
 using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
+using Reeve.Infrastructure.Startup;
 using Reeve.PluginHost.Grains.PoolCluster;
 using Xunit;
 
@@ -16,8 +17,8 @@ namespace Reeve.Infrastructure.IntegrationTests.OrleansStore;
 [Collection("InfrastructureIntegration")]
 public sealed class OrleansStoreInstallerTests : IAsyncLifetime
 {
-    private static readonly StoreVersion First = new("10.4.2+store.1");
-    private static readonly StoreVersion Second = new("10.4.2+store.2");
+    private static readonly StoreVersion First = new("sha256:scripts+1");
+    private static readonly StoreVersion Second = new("sha256:scripts+2");
 
     private readonly string databaseName = $"reeve_cluster_it_{Guid.NewGuid():N}";
 
@@ -60,21 +61,15 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
         }
     }
 
-    private OrleansStoreInstaller Installer(bool otherMembersLive = false) => Installer(ClusterConnectionString, otherMembersLive);
+    private OrleansStoreInstaller Installer() => Installer(ClusterConnectionString);
 
-    private static OrleansStoreInstaller Installer(string clusterConnectionString, bool otherMembersLive = false) => new(
+    private OrleansStoreInstaller Installer(string clusterConnectionString) => new(
         Options.Create(new OrleansDatabaseOptions { ConnectionString = clusterConnectionString }),
-        new FixedWindow(otherMembersLive),
+        TestLiveBackends.Over(StoreConnectionString, clusterConnectionString),
         NullLogger<OrleansStoreInstaller>.Instance);
 
-    private sealed class FixedWindow(bool otherMembersLive) : IHostWindowCheck
-    {
-        public Task DecideAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task RaiseFloorAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task<bool> OtherMembersLiveAsync(CancellationToken cancellationToken) => Task.FromResult(otherMembersLive);
-    }
+    private Task StartOtherReplicaAsync() =>
+        TestLiveBackends.InsertSiloAsync(StoreConnectionString, "backend/1.0.0/replica-other");
 
     private async Task<object?> ScalarAsync(string sql)
     {
@@ -145,7 +140,9 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
         (await TableExistsAsync("cluster.orleansmembershiptable")).Should().BeTrue();
         (await TableExistsAsync("cluster.orleansmembershipversiontable")).Should().BeTrue();
         (await TableExistsAsync("cluster.orleansstorage")).Should().BeTrue();
+        (await TableExistsAsync("cluster.orleansreminderstable")).Should().BeTrue();
         (await TableExistsAsync("cluster.orleansquery")).Should().BeTrue();
+        (await ScalarAsync("SELECT count(*) FROM cluster.orleansquery WHERE querykey = 'UpsertReminderRowKey'")).Should().Be(1L);
         (await ScalarAsync("SELECT version FROM cluster.reeve_cluster_store")).Should().Be(First.Value);
         (await ScalarAsync("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'"))
             .Should().Be(0L, "nothing of the store lands in the public schema");
@@ -301,6 +298,32 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_store_of_an_earlier_revision_is_recreated_by_the_current_build_with_the_reminders_table()
+    {
+        await Installer().EnsureAsync(First);
+        await ExecuteAsync("DROP TABLE cluster.orleansreminderstable");
+
+        var action = await Installer().EnsureAsync(StoreVersion.Current);
+
+        action.Should().Be(new OrleansStoreAction.Recreate());
+        (await TableExistsAsync("cluster.orleansreminderstable")).Should().BeTrue();
+        (await ScalarAsync("SELECT version FROM cluster.reeve_cluster_store")).Should().Be(StoreVersion.Current.Value);
+    }
+
+    [Fact]
+    public async Task A_store_whose_version_still_names_the_package_is_kept_by_the_build_with_the_same_scripts()
+    {
+        await Installer().EnsureAsync(new StoreVersion("10.4.2+store.2"));
+        await ExecuteAsync("CREATE TABLE cluster.marker (id int)");
+
+        var action = await Installer().EnsureAsync();
+
+        action.Should().Be(new OrleansStoreAction.Keep());
+        (await TableExistsAsync("cluster.marker")).Should().BeTrue();
+        await Installer().VerifyAsync();
+    }
+
+    [Fact]
     public async Task Concurrent_boots_against_an_empty_store_install_once()
     {
         var boots = Enumerable.Range(0, 4).Select(_ => Task.Run(() => Installer().EnsureAsync(First))).ToArray();
@@ -318,9 +341,11 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
         await Installer().EnsureAsync(First);
         await ExecuteAsync("CREATE TABLE cluster.marker (id int)");
 
-        var ensure = () => Installer(otherMembersLive: true).EnsureAsync(Second);
+        await StartOtherReplicaAsync();
 
-        await ensure.Should().ThrowAsync<HostWindowRefusedException>().WithMessage("*take the full stop*");
+        var ensure = () => Installer().EnsureAsync(Second);
+
+        await ensure.Should().ThrowAsync<StartRefusedException>().WithMessage("*take the full stop*");
         (await TableExistsAsync("cluster.marker")).Should().BeTrue("a refused recreate drops nothing");
         (await ScalarAsync("SELECT version FROM cluster.reeve_cluster_store")).Should().Be(First.Value);
     }
@@ -329,8 +354,9 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
     public async Task A_store_at_the_same_version_is_kept_while_other_replicas_are_live()
     {
         await Installer().EnsureAsync(First);
+        await StartOtherReplicaAsync();
 
-        var action = await Installer(otherMembersLive: true).EnsureAsync(First);
+        var action = await Installer().EnsureAsync(First);
 
         action.Should().Be(new OrleansStoreAction.Keep());
     }

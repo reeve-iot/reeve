@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Reeve.Api.IntegrationTests.Bootstrap;
 using Reeve.Api.IntegrationTests.ClusterHost;
@@ -53,16 +54,14 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
     }
 
     [Fact]
-    public async Task with_Redis_cut_the_status_page_lists_every_replica_with_its_safe_mode_and_plugin_faults()
+    public async Task with_Redis_cut_the_status_page_lists_every_replica_with_its_plugin_faults()
     {
         await PrepareAsync("status-redis");
         var (b, c) = await factory.PeersAsync();
-        FencedReplica? safe = null;
         Guid? instance = null;
         Exception? failure = null;
         try
         {
-            safe = await StartSafeModePeerAsync("st-safe");
             var absent = await factory.CreatePluginInstanceAsync($"acc-absent-{Guid.NewGuid():N}", "Absent plugin");
             instance = absent;
             await factory.PublishPluginInstanceAsync(absent);
@@ -71,25 +70,18 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
 
             var cutAt = DateTimeOffset.UtcNow;
             await factory.CutRedisAsync();
-            var everyone = faulting.Append(safe.ReplicaId).ToArray();
             var shown = await PageWhenAsync(
-                page => everyone.All(id => ReportOf(page, id) > cutAt),
+                page => faulting.All(id => ReportOf(page, id) > cutAt),
                 "every replica's report written after the cut reaches A", ReportStaleAfter);
 
             var listed = ReplicasOf(shown);
-            foreach (var id in everyone)
+            foreach (var id in faulting)
             {
                 listed[id].GetProperty("expectedToReport").GetBoolean().Should().BeTrue($"{id} is live, so its silence would count");
             }
 
-            listed[safe.ReplicaId].GetProperty("safeMode").GetBoolean().Should().BeTrue("the peer booted past its threshold");
-            foreach (var id in faulting)
-            {
-                listed[id].GetProperty("safeMode").GetBoolean().Should().BeFalse($"{id} booted normally");
-            }
-
-            FaultsOf(shown, absent).Should().BeEquivalentTo(faulting, "a safe-mode host starts no plugins and records no fault");
-            IncompleteOf(shown).Intersect(everyone).Should().BeEmpty("every replica of the history has a fresh report");
+            FaultsOf(shown, absent).Should().BeEquivalentTo(faulting, "every host lacks the plugin");
+            IncompleteOf(shown).Intersect(faulting).Should().BeEmpty("every replica of the history has a fresh report");
         }
         catch (Exception exception)
         {
@@ -98,17 +90,10 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         }
         finally
         {
-            try
+            await factory.RestoreFleetAsync(failure);
+            if (instance is { } retired)
             {
-                await factory.RestoreFleetAsync(failure);
-                if (instance is { } retired)
-                {
-                    await RetireAsync(retired, failure);
-                }
-            }
-            finally
-            {
-                await StopAllAsync(failure, safe);
+                await RetireAsync(retired, failure);
             }
         }
     }
@@ -250,7 +235,8 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         environment["Cluster__StabilisationWindow"] = Interval(fleet.StabilisationWindow);
         environment["Cluster__ReconcileTimeout"] = Interval(fleet.ReconcileTimeout!.Value);
         environment["Cluster__RejoinBackoff"] = Interval(fleet.RejoinBackoff);
-        var child = ChildHost.Start(environment, ["--roll-from-for-testing", "0.0.0"]);
+        var contentRootOfTheFleet = factory.Services.GetRequiredService<IHostEnvironment>().ContentRootPath;
+        var child = ChildHost.Start(environment, ["--roll-from-for-testing", "0.0.0"], contentRootOfTheFleet);
         Exception? failure = null;
         try
         {
@@ -319,7 +305,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         Exception? failure = null;
         try
         {
-            const int fleet = ClusterAcceptanceFactory.FleetSize;
+            const int fleet = ClusterAcceptanceFactory.ReplicaCount;
             var id = $"aaa-roll-{Guid.NewGuid():N}";
             var first = new RecordingActivator();
             restarted = await factory.StartReplicaAsync("st-roll", first.Install, replicaId: id);
@@ -344,10 +330,14 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
 
             await factory.StopReplicaAsync(restarted);
             restarted = null;
+            await UntilReportingAsync(
+                async note => await CensusOrNullAsync(census, note) is { } members && members.Count == fleet - 1 && !members.Any(member => member.ReplicaId == id),
+                "a stopped replica leaves the census");
             await Waits.UntilAsync(
                 async () => (await stage.UpAsync(context, CancellationToken.None)).Detail is { } detail
-                    && detail.Contains($"waiting for the fleet: {fleet - 1} of {fleet}", StringComparison.Ordinal),
-                "a stopped replica leaves the census and the roll holds");
+                    && detail.Contains("'s turn", StringComparison.Ordinal)
+                    && !detail.Contains(id, StringComparison.Ordinal),
+                "the roll moves on to the turn of a replica that is still running, without waiting for the stopped one");
             await PageWhenAsync(
                 page => ReplicasOf(page).TryGetValue(id, out var row) && row.GetProperty("bootState").GetString() == "Stopped",
                 "A lists the cleanly stopped replica as stopped, not running");

@@ -16,6 +16,7 @@ namespace Reeve.PluginHost.Types;
 public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, Envelope.IScopeHost
 {
     private readonly IPoolCaller host;
+    private readonly Envelope.IHostReplicas replicas;
     private readonly PoolPluginFiles files;
     private readonly PoolInstanceHost instances;
     private readonly TimeProvider timeProvider;
@@ -29,9 +30,10 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
     private bool stopping;
     private TeardownClock? shutdownClock;
 
-    internal PoolTypeHost(IPoolCaller host, PoolPluginFiles files, PoolInstanceHost instances, TimeProvider timeProvider, ILoggerFactory loggerFactory)
+    internal PoolTypeHost(IPoolCaller host, Envelope.IHostReplicas replicas, PoolPluginFiles files, PoolInstanceHost instances, TimeProvider timeProvider, ILoggerFactory loggerFactory)
     {
         this.host = host;
+        this.replicas = replicas;
         this.files = files;
         this.instances = instances;
         this.timeProvider = timeProvider;
@@ -240,7 +242,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
 
         var build = await files.EnsureAsync(grant.PluginTypeId, grant.FilesDigest, cancellationToken).ConfigureAwait(false);
         var identity = new HostCallIdentity(request.SubjectId, request.BindingId, PoolOwners.Type(grant.PluginTypeId), ForInstance: false);
-        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, outputPlugins: instances.OutputPluginsOf(grant.PluginTypeId));
+        var services = new PoolHostServices(identity, grant, host, replicas, timeProvider, loggerFactory, outputPlugins: instances.OutputPluginsOf(grant.PluginTypeId));
         List<PoolTypeContext> retired = [];
         try
         {

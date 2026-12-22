@@ -18,8 +18,6 @@ public sealed class PluginRollOptions
 
     public int TurnDrainSeconds { get; set; } = 10;
 
-    public int? FleetSize { get; set; }
-
     public TimeSpan TurnBudget => TimeSpan.FromSeconds(TurnBudgetSeconds);
 
     public TimeSpan NudgeRetry => TimeSpan.FromSeconds(NudgeRetrySeconds);
@@ -29,12 +27,6 @@ public sealed class PluginRollOptions
     public TimeSpan ReplicaLiveness => TimeSpan.FromSeconds(ReplicaLivenessSeconds);
 
     public TimeSpan TurnDrain => TimeSpan.FromSeconds(TurnDrainSeconds);
-}
-
-public static class PluginRollFleet
-{
-    public static int SizeOf(PluginRollOptions roll, bool clustered = true)
-        => !clustered ? 1 : roll.FleetSize ?? 1;
 }
 
 public sealed class PluginRollOptionsValidator(IOptions<HostingOptions> hosting)
@@ -65,9 +57,6 @@ public sealed class PluginRollOptionsValidator(IOptions<HostingOptions> hosting)
             failures.Add(
                 $"{PluginRollOptions.SectionName}:TurnDrainSeconds ({options.TurnDrainSeconds}) must be at most half of "
                 + $"{HostingOptions.SectionName}:ShutdownTimeoutSeconds ({hostingOptions.ShutdownTimeoutSeconds}), which every hosted service shares.");
-
-        if (options.FleetSize is < 1)
-            failures.Add($"{PluginRollOptions.SectionName}:FleetSize must be at least 1 when set (it is {options.FleetSize}).");
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }

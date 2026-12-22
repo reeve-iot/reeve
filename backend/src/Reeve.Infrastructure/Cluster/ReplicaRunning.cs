@@ -20,6 +20,11 @@ public static class ReplicaRunning
     public static bool CountsForAgreement(ClusterMemberStatus? member, DateTimeOffset readAt) =>
         IsRunning(member) && !(member is { State: "fenced" } && readAt - member.LeaseExpiresAt > FencedAgreementGrace);
 
+    public static readonly TimeSpan DepartureGrace = FencedAgreementGrace;
+
+    public static bool HasLeft(ClusterMemberStatus member, DateTimeOffset readAt) =>
+        member is { State: "draining", LeaseValid: false } && readAt - member.LeaseExpiresAt > DepartureGrace;
+
     public static IReadOnlyList<string> RunningPeers(ClusterStatusRead roster, string localReplicaId) =>
         roster.Members
             .Where(member => !string.Equals(member.ReplicaId, localReplicaId, StringComparison.Ordinal) && IsRunning(member))

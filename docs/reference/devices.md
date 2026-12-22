@@ -81,14 +81,14 @@ Once a request is valid, every command endpoint answers the same way.
 |---|---|
 | `200` with the command-log entry | The plugin took the command. |
 | `502`, `errorCode` `device.command.failed` | The plugin reported the command was not carried out. `detail` carries the plugin's reason, the message of the exception it threw without the exception's class name (a plugin in a pool logs the class on the backend; an exception for a file that cannot be loaded, such as a `FileNotFoundException`, is the exception: its reason names the class and, when the exception carries one, the file name), and `commandLogId` names the log entry, recorded as `Failed`. |
-| `504` | The adapter did not answer in time. Recorded as `TimedOut`. The command was sent, so the device may still have applied it. |
+| `504` | The adapter did not answer in time. Recorded as `TimedOut`. The command was sent, so the device may still have applied it. The same answer comes when the whole command took longer than 30 seconds: "No confirmation in time. Check the device before you repeat." |
 | `400` | The device has no active source (all sources offline), or the command was refused for its target (below). |
 | `422` | The plugin has not opted in to typed commands. |
 
 Callers inside the backend (`IDeviceService`, scripts) and plugins through their device-control facade receive a
 `DeviceCommandResponse` and must treat `Status == "Failed"` as not carried out.
 
-A repeated `Idempotency-Key` within five minutes answers what the first request did: `504` for a timed-out entry, a repeated refusal or `502` for a failed one, `200` otherwise. The `502` and `504` of these endpoints are logged as warnings and do not count towards the `HighErrorRate` alert.
+A command runs to its end even when the client closes the connection. Every request is a command of its own, so read the device's state before you repeat one whose answer you did not see. The `502` and `504` of these endpoints are logged as warnings and do not count towards the `HighErrorRate` alert.
 
 ### Refusal codes
 
@@ -166,7 +166,7 @@ Automation triggers do not read the label. They skip a change whose source times
 
 ### Offline recording by the host
 
-When a plugin instance is disabled, or fails to start on a single-node host, Reeve records each of its sources as Offline and marks them as held by the host. Sources of the same device on another instance take over through failover. The next successful start returns held sources to Online without waiting for the driver. A source the driver reported on in the meantime keeps that report, one the driver had reported Offline stays Offline, and a Degraded one returns as Online. A stop of an enabled instance (reload, update, grant change) and a host shutdown record nothing. In a cluster a failed start on one replica records nothing, because a peer may still run the instance.
+When a plugin instance is disabled or fails to start, Reeve records each of its sources as Offline and marks them as held by the host. Sources of the same device on another instance take over through failover. The next successful start returns held sources to Online without waiting for the driver. A source the driver reported on in the meantime keeps that report, one the driver had reported Offline stays Offline, and a Degraded one returns as Online. A stop of an enabled instance (reload, update, grant change) and a host shutdown record nothing. The failed start of an instance of a type with no pool assignment on one replica records nothing, because a peer may still run the instance.
 
 A plugin whose workload declares `health.mode: adapter-session` (Virtual Devices, Bluetooth, Matter) reaches its devices only through that session. When every session workload of an instance has been absent for the grace period, its sources become Offline and held by the host. The grace period is `Workloads:Gateway:InstallFenceMaxHoldSeconds` (120 s) plus the 30 s reconnect backoff cap plus `PresenceSweepSeconds` (30 s), 180 s by default. A clean stop reaches Offline within 210 s and a crash within 300 s of the last heartbeat. Faults reading presence postpone the mark and never write one.
 
@@ -335,7 +335,7 @@ A re-home re-identifies every endpoint of the old device. A collapse into an exp
 
 The job has a `state` and a failure `reason`. Its `revalidation` is `pending` until the scan that follows the applied
 model event is `done`, and absent when no event was applied. The deadline is `DeviceModel:RedescribeCallTimeout` (2
-minutes), plus `Cluster:LeaseTtl` when clustered. A plugin instance this replica does not run is asked through a peer
+minutes), plus `Cluster:LeaseTtl`. A plugin instance this replica does not run is asked through a peer
 replica; a native instance runs only in its pool.
 
 | Failure reason | Meaning |

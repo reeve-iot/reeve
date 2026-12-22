@@ -100,7 +100,7 @@ public sealed class WorkflowWrittenByAnotherHandTests
                 Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["output1"] = "val1" });
 
-        var blockFactory = Substitute.For<IWorkflowBlockFactory>();
+        var blockFactory = SubstituteBlockFactory.Create();
         blockFactory.BlockTypeId.Returns("test-block");
         blockFactory.DisplayName.Returns("Test Block");
         blockFactory.Create().Returns(blockPlugin);

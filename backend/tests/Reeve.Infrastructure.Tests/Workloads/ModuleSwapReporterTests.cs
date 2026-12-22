@@ -6,10 +6,10 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Versioning;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -51,7 +51,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         _records = new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(false, null), identity, _process,
+            _registry, new NativeBootLedger(), identity, _process,
             Substitute.For<ISystemClock>(), lifetime);
     }
 
@@ -392,7 +392,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
     }
 
     [Fact]
-    public async Task A_publish_carries_the_state_the_safe_mode_the_incarnation_and_a_growing_sequence()
+    public async Task A_publish_carries_the_state_the_incarnation_and_a_growing_sequence()
     {
         var reporter = await BootedAsync(TypeId);
         Register(TypeId, V);
@@ -405,7 +405,6 @@ public sealed class ModuleSwapReporterTests : IDisposable
         first.ReplicaId.Should().Be(ReplicaId);
         first.LoadedVersion.Should().Be(V);
         first.State.Should().Be("loadedAt");
-        first.SafeMode.Should().Be("off");
         first.Incarnation.Should().Be(Incarnation);
         second.Sequence.Should().BeGreaterThan(first.Sequence!.Value);
     }
@@ -442,8 +441,8 @@ public sealed class ModuleSwapReporterTests : IDisposable
         _time.Advance(Window);
         await Eventually(() => Acks().Count == 1);
 
-        var wire = JsonSerializer.Serialize(Acks().Single(), RedisClusterBus.JsonOptions);
-        var blocks = JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!.Blocks!;
+        var wire = JsonSerializer.Serialize(Acks().Single(), ClusterBus.JsonOptions);
+        var blocks = JsonSerializer.Deserialize<ModuleSwapAck>(wire, ClusterBus.JsonOptions)!.ToReport()!.Blocks!;
         blocks.Should().Match<BlockSwapOutcome>(b => b.Result == PartSwapResult.Swapped && b.Version == V);
         blocks.Refused.Should().Equal("foreign.block");
         blocks.Describe().Should().Be(outcome.Describe());
@@ -455,9 +454,9 @@ public sealed class ModuleSwapReporterTests : IDisposable
     public void A_block_outcome_that_fell_back_keeps_its_result_and_reason_on_the_wire(BlockSwapOutcome outcome)
     {
         var ack = ReportingAck() with { Blocks = ModuleSwapBlocks.Of(outcome) };
-        var wire = JsonSerializer.Serialize(ack, RedisClusterBus.JsonOptions);
+        var wire = JsonSerializer.Serialize(ack, ClusterBus.JsonOptions);
 
-        JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!.Blocks.Should().Be(outcome);
+        JsonSerializer.Deserialize<ModuleSwapAck>(wire, ClusterBus.JsonOptions)!.ToReport()!.Blocks.Should().Be(outcome);
     }
 
     public static TheoryData<BlockSwapOutcome> BlockOutcomesThatFellBack => new()
@@ -487,8 +486,8 @@ public sealed class ModuleSwapReporterTests : IDisposable
         _time.Advance(Window);
         await Eventually(() => Acks().Count == 1);
 
-        var wire = JsonSerializer.Serialize(Acks().Single(), RedisClusterBus.JsonOptions);
-        JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!.AlertSubscribers
+        var wire = JsonSerializer.Serialize(Acks().Single(), ClusterBus.JsonOptions);
+        JsonSerializer.Deserialize<ModuleSwapAck>(wire, ClusterBus.JsonOptions)!.ToReport()!.AlertSubscribers
             .Should().Be(outcome);
         ReportingAck().ToReport()!.AlertSubscribers.Should().BeNull("a build that does not report alert subscribers sends no outcome");
         GC.KeepAlive(reporter);
@@ -511,8 +510,8 @@ public sealed class ModuleSwapReporterTests : IDisposable
         _time.Advance(Window);
         await Eventually(() => Acks().Count == 1);
 
-        var wire = JsonSerializer.Serialize(Acks().Single(), RedisClusterBus.JsonOptions);
-        var report = JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!;
+        var wire = JsonSerializer.Serialize(Acks().Single(), ClusterBus.JsonOptions);
+        var report = JsonSerializer.Deserialize<ModuleSwapAck>(wire, ClusterBus.JsonOptions)!.ToReport()!;
         report.PluginTypeId.Should().Be("gone-type");
         report.Retirement.Should().BeEquivalentTo(new BlockRetirementReport(BlockRetirementResult.Kept, 1, null) { BlockTypeIds = ["gone-type.send"] },
             "a peer's view of the plugin's runs needs the block ids this replica kept");
@@ -561,15 +560,15 @@ public sealed class ModuleSwapReporterTests : IDisposable
     }
 
     private ModuleSwapAck ReportingAck() =>
-        new("replica-B", TypeId, V, Now) { State = "loadedAt", SafeMode = "off", Incarnation = Incarnation, Sequence = 1 };
+        new("replica-B", TypeId, V, Now) { State = "loadedAt", Incarnation = Incarnation, Sequence = 1 };
 
     [Fact]
     public void A_peer_report_with_the_restart_state_is_read()
     {
         var ack = ReportingAck() with { State = "loadedAtNeedsRestart" };
-        var wire = JsonSerializer.Serialize(ack, RedisClusterBus.JsonOptions);
+        var wire = JsonSerializer.Serialize(ack, ClusterBus.JsonOptions);
 
-        JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!.State
+        JsonSerializer.Deserialize<ModuleSwapAck>(wire, ClusterBus.JsonOptions)!.ToReport()!.State
             .Should().Be(ReplicaTypeState.LoadedAtNeedsRestart);
     }
 
@@ -578,7 +577,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
     {
         new ModuleSwapAck("replica-B", TypeId, V, Now).ToReport().Should().BeNull();
         Nudge().ToReport().Should().BeNull();
-        (Nudge() with { State = "loadedAt", SafeMode = "off", Incarnation = Incarnation, Sequence = 1 })
+        (Nudge() with { State = "loadedAt", Incarnation = Incarnation, Sequence = 1 })
             .ToReport().Should().BeNull("the nudge is a request, never a report");
     }
 
@@ -591,7 +590,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
     [InlineData(ReplicaTypeState.Mixed, false)]
     [InlineData(ReplicaTypeState.NotRegistered, false)]
     public void Only_a_state_that_names_one_version_carries_it(ReplicaTypeState state, bool carries) =>
-        ModuleSwapReporter.VersionOf(new TypeRuntimeState(TypeId, state, V, SafeModeCause.Off, []))
+        ModuleSwapReporter.VersionOf(new TypeRuntimeState(TypeId, state, V, []))
             .Should().Be(carries ? V : null);
 
     [Fact]
