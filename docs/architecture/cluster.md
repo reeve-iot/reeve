@@ -38,13 +38,13 @@ database clock. Reeve builds on these primitives:
 | Change log and generations | PostgreSQL | Configuration state rebuilt on every replica |
 | Status registry (`reeve_cluster.member_status`) | PostgreSQL | Each replica's status report |
 | Claims | Redis | At-most-once windows |
-| Member ask and keyed ask | Redis | Requests between replicas |
+| Member ask | Redis | Requests between replicas |
 
 The `reeve_cluster` schema belongs to the library. Reeve reads it for diagnosis and through the library's API, and writes
 it only through the library. The one direct read is the start-up window check ([rolling upgrades](#rolling-upgrades)).
 
 The app always runs as a cluster, with one replica or many. Owned work, held mutexes, fire de-duplication, the
-host-build check, requests between replicas, configuration writes, the Matter bridge's live-state relay and the plugin
+host-build check, requests between replicas, configuration writes, the Matter bridge's state messages and the plugin
 roll's census run at every replica count. No setting switches any of them off or declares a replica count: the
 replicas that count are the active silos of the backend cluster.
 
@@ -258,8 +258,8 @@ list is advisory, because a kind can show on two replicas for a moment while it 
 
 Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
 triggers only), the OAuth token
-refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
-workload orphan sweep and the demo content runs.
+refresh, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the workload orphan sweep and
+the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
 
@@ -389,11 +389,11 @@ A command for a session on another replica goes there as one request, and the an
 is sent once and stored nowhere. A replica that is gone gives no session, and one that does not answer gives a timeout:
 the adapter may have carried the command out. The workloads side is in [workloads](workloads.md).
 
-### A forwarded button press is a bus message with a holder-side dedup
+### A button press for the Matter bridge is a bus message the link de-duplicates
 
-A Matter button press ingested on a replica that does not hold the bridge link goes to the holder on its own channel,
-`matter_bridge_button_press`. The holder keeps the last 10 s of fire keys and admits a press once. A press is at-most-once
-on this transport and is dropped after 3 s.
+A button press seen by a replica the Matter bridge is not connected to is published on its own channel,
+`matter_bridge_button_press`. The link keeps the last 10 s of fire keys and admits a press once. A press is at-most-once
+on this transport.
 
 ## Configuration writes
 
@@ -498,8 +498,7 @@ ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-r
 | `SendToReplicaAsync` | A replica id, no process check | Replica logs, the recovery restart, the redescribe walk, a plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
 
-A request for a unit kind's holder (the Matter link's verbs and its holder question) goes over the library's keyed ask to
-the `matter-bridge-link` unit instead.
+The Matter bridge's pairing actions and its resync go through `IReplicaRequests` to the replica the bridge is connected to.
 
 **Sealed.** Every request and answer is a format byte followed by JSON sealed with ASP.NET Data Protection (purpose
 `Reeve.ReplicaRequestRelay`, one sub-purpose per direction) on the key ring the replicas share. The library keeps both

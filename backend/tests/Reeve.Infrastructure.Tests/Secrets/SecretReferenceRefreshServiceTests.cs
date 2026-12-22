@@ -45,9 +45,6 @@ public sealed class SecretReferenceRefreshServiceTests
                     await handler(payload!, cancellationToken);
         }
 
-        public Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
         public IDisposable Subscribe<T>(string channel, Func<T, CancellationToken, Task> handler,
             Func<CancellationToken, Task>? onReconcile = null)
         {

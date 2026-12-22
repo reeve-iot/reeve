@@ -4,7 +4,7 @@ Read this page before scaling the backend out. It covers what you configure, wha
 
 The backend always runs as a cluster, whether it has one replica or many. No setting declares it, and nothing is switched off for a single replica. What the cluster needs runs at every replica count:
 
-- the Matter bridge's live-state relay
+- the Matter bridge's state and button-press messages between replicas
 - the plugin roll's census of live replicas, and its fleet, which is the active silos of the backend cluster
 - the membership reads behind the status page
 - the `Cluster:LeaseTtl` allowance in the redescribe deadline
@@ -38,7 +38,7 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 
 ## Requests between replicas
 
-A request one replica sends another travels over the cluster library's member ask, at every replica count. Examples are a flow step submitted to a replica that does not run the flow, a flow's end, a manual redescribe, a replica's logs and a recovery restart. The Matter bridge's commissioning verbs, its resync and the question of which replica holds its link use the library's keyed ask, which reaches whichever replica holds the `matter-bridge-link` unit.
+A request one replica sends another travels over the cluster library's member ask, at every replica count. Examples are a flow step submitted to a replica that does not run the flow, a flow's end, a manual redescribe, a replica's logs and a recovery restart. The Matter bridge's pairing actions and its resync go to the replica the bridge is connected to.
 
 Each request and its answer are sealed with the replicas' shared Data Protection key ring before they reach Redis, and a handler's failure carries no text. Underneath, the relay authenticates every message with `Cluster:Redis:AskAuthenticationKey`, which every replica must share, so a writer of Redis can neither make a replica run a handler nor forge an answer or a decline ([authenticating requests between replicas](configuration.md#authenticating-requests-between-replicas)). A replica with another key sees none of the fleet's requests, and a keyed fleet ignores the requests of a replica with another key or none: they end `NotTaken`. The relay uses the Redis channels `reeve:ask:q:*` and `reeve:ask:r:*` and the keys `reeve:ask:c:*`, which a Redis ACL must allow.
 
@@ -132,14 +132,14 @@ Plugin install and instance changes, config and repair flows, the recovery resta
 
 | Area | Effect behind round-robin |
 |---|---|
-| Replica-count consumers | The plugin roll and the device event sink read the declared count. Workload session relays, Matter bridge frame relays and defaulted cluster-port warnings run on every replica. The Matter live-state relay, forwarder and owner-side primary-database probe run on every replica. |
+| Replica-count consumers | The plugin roll and the device event sink read the declared count. Workload session relays and defaulted cluster-port warnings run on every replica. The Matter state publisher runs on every replica, and the database probe on the one the bridge is connected to. |
 | Matter bridge | State and button presses behind round-robin are in [the Matter bridge guide](matter-bridge.md#how-commands-behave-across-replicas). |
 | Device and energy access | Every access check (device reads, lists and commands, camera media, analytics and utility meters) and every realtime push is decided from the `access` configuration state, which each replica rebuilds when an access change is applied. A role, override, time window or user-status change is honoured on a replica once the write that made it is acknowledged. A replica that does not serve (starting, or fenced) refuses an access check with `ReplicaNotServingException` and sends no push. |
 | Automations and helpers | An automation or trigger edit wakes every replica's trigger sync when the `automation` or `workflow` generation holding it is applied there, so arming follows within moments. A replica that has not applied it yet waits for the generation or for the next 30 s cycle of the owning path (the trigger host's for leader-owned trigger types, which are the triggers of pooled plugins too, and the replica's own for feed-driven ones). In that window the old trigger's fires start no run. A webhook served by the trigger leader can keep the previous secret or enabled state for at most the 30 s sync. A workflow, inputs or debug-mode edit applies from the next run without re-arming. A helper edit or a device rename re-wires every serving replica's helper graph once the write is acknowledged. |
 | Egress allowlist | Follows the `egress` generation applied by each serving replica. |
 | Plugin instance page | The blocked-outcome fields (*Requires restart*, *Rejected*, *Backend too old*) describe the replica that served the page; for an instance that runs in a pool they are empty there. The loaded and pending build and update-available come from the host's status report for such an instance, one or two status intervals after the host reads them, and are empty while that report is not read. The health badge names the replica the health comes from. Reload completion is reported once the replica that ran the reload, the host for such an instance, reports healthy or running in the fleet health. A workload the operator switched to Manual keeps its Docker binding, so its logs and status are unavailable on every replica that mounts no Docker socket until it is reinstalled on Kubernetes or run on a backend that mounts the Docker socket. |
 | Install remedy badges | Remedy bookkeeping is in memory, per replica, one slot per instance. *Requires restart*: a restart of this replica could complete the install. *Backend too old*: this backend is outside the host range the version declares, or does not support the build; a restart does not change what this backend supports, and the reason names the bound or the .NET version the build requires. *Rejected*: the replica refused the artifact in a way that repeats on boot, so a restart is not a promise, although it clears the badge. A successful start of the instance clears a marker and a later judgement of an install replaces or clears it. A peer's activation of an install writes no *Requires restart* and no *Rejected* marker, but a start or reload on any replica can write *Backend too old* ([the outcome table](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help) holds the conditions). A start of the instance after the install clears a badge only when that start succeeds. |
-| Cross-replica commands | Opening a Matter bridge pairing window, rotating its code and removing a fabric answer 200 only once the bridge's own report shows the result, whichever replica served the call and whichever holds the bridge link. A resync answers 200 once the link holder has requested the rebuild. A replica that holds the link unit without a live link answers 400. When no replica holds the unit (as on a single node in safe mode), the call waits up to 10 s and answers 503. A 504 means the bridge did not report in time and the outcome is unknown. A 503 with `Retry-After: 1` means no replica held the link, or its holder was busy or unreachable, so nothing ran. A plugin configuration change, disable or uninstall is answered once every serving replica has applied it. |
+| Cross-replica commands | Opening a Matter bridge pairing window, rotating its code and removing a fabric answer 200 only once the bridge's own report shows the result, whichever replica served the call and whichever the bridge is connected to. A resync answers 200 once the link has requested the rebuild. A 400 means the bridge is not connected or its link does not run. A 503 with `Retry-After: 1` means the replica does not know yet where the bridge is connected, so nothing ran. A 504 means no confirmation came in time and the outcome is unknown. A plugin configuration change, disable or uninstall is answered once every serving replica has applied it. |
 | Device source removal notice | When an operator removes a device source or a whole device, the replica that served the DELETE tells the owning plugin (if it implements `IDeviceSourceRemovalHandler`) once the removal has committed, from a detached task bounded to 30 s. A replica that stops between the commit and the call, a timeout or a plugin failure leaves the plugin untold, and nothing retries. |
 | Plugin permission grants | A permission change reaches every replica through the `plugin_grant` generation, in effect on a serving replica when the write is acknowledged. Each replica reloads every instance of that type that disagrees with the row, and rebuilds disagreeing plugin alert subscribers. Until the reload runs, the replica does not dispatch to a disagreeing facade. The convergence repeats at doubling intervals (`Plugins:TypeCatchUpRetryDelay` up to `Plugins:TypeCatchUpRetryMaxDelay`) until everything agrees. A reload that failed after it stopped the instance is left to the recovery sweep (`Plugins:InstanceSweepInterval`, 60 s). An unreadable grant row keeps the old grant until the database answers. A start whose grant identity could not be resolved runs on an empty grant until the next generation or restart corrects it. The reload is a stop and start, so a plugin holding work between calls loses it. |
 | Object-storage backend switch | Writes are refused from the moment a switch is accepted, while reads continue from the source through the claim. Cutover changes the active backend only after all storage leases drain, and long leases postpone a drain to a later scan. |
@@ -184,10 +184,9 @@ These unit kinds are registered on every replica and placed by the cluster libra
 
 | Group | Kinds |
 |---|---|
-| Workloads and devices | the presence sweep, the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
+| Workloads and devices | the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
 | Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
-| Matter | the Matter bridge link (`matter-bridge-link`) |
 | Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
 | Alerts and status (leader jobs) | `alert-maintenance`, `alert-delivery`, `cluster-workload-alert`, `replica-status-alert`, `replica-id-conflict-alert` |
 | Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `command-cleanup`, `device-model-retention`, `onboarding-session-maintenance`, `plugin-grant-restore`, `secret-reference-refresh`, `trusted-keys-revalidation` |
@@ -240,7 +239,7 @@ The OAuth token refresh checks ownership immediately before every refresh reques
 
 The trigger host stops firing its schedule-driven and inbound triggers when the stop begins and disarms them when it loses the kind. Triggers fed by a per-replica ingest feed stay armed on every replica.
 
-The Matter bridge link holds the tenure itself. How its commands behave across replicas is in [the Matter bridge guide](matter-bridge.md#how-commands-behave-across-replicas).
+The Matter bridge link is not one of these jobs: it runs on the replica the bridge is connected to. How its commands behave across replicas is in [the Matter bridge guide](matter-bridge.md#how-commands-behave-across-replicas).
 
 ### The workloads engine
 
@@ -278,7 +277,7 @@ A readmitted replica takes new tenures. The units it held start again only if th
 
 **What can overlap a peer after a fence.** A peer can start once fence step 3 has passed. Work on the fenced replica that has not stopped by then overlaps it:
 
-- a unit with an effect outside the cluster (the Matter bridge link, the OAuth refresh, alert delivery, the recovery override announcement, the secret fetch): one call already past its ownership check
+- a unit with an effect outside the cluster (the OAuth refresh, alert delivery, the recovery override announcement, the secret fetch): one call already past its ownership check
 - the workloads engine: it follows the backend cluster and not this fence, so it runs on until its grain leaves the replica
 - a plugin connection: its close time when it observes `Lost`, or its poll interval plus its close time when it polls `IsStillOwnedAsync`
 - a `Single` workflow run: up to 10 s of non-dispatch steps after step 0, plus the step's cancel time
@@ -520,7 +519,7 @@ A replica in safe mode is fenced on the host side. `/health/ready` answers 503, 
 
 - It starts no silo, so it never runs the workloads engine. It advertises the `safe-mode` capability before it joins, and the placer
   gives it no kind that forbids it. The trigger host, alert delivery, the OAuth refresh, the secret rotation, the
-  blueprint, widget and resource-index syncs, the artifact-store repair, the Matter bridge link, the config-flow
+  blueprint, widget and resource-index syncs, the artifact-store repair, the config-flow
   reconciliation, the baby monitor and `plugin-pool-follower` run on a peer. A lone replica in safe mode leaves those unowned and keeps running
   the database-only kinds.
 - It runs no plugins, so a request that needs a plugin type loaded (starting a flow, creating an instance) is refused.

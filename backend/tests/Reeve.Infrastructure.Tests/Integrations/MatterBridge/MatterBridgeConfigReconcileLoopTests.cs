@@ -13,7 +13,7 @@ public sealed class MatterBridgeConfigReconcileLoopTests
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
     [Fact]
-    public async Task A_wake_and_a_tick_each_run_a_pass_and_stopping_ends_the_loop_without_a_warning()
+    public async Task The_start_a_wake_and_a_tick_each_run_a_pass_and_stopping_ends_the_loop_without_a_warning()
     {
         var time = new FakeTimeProvider();
         var passes = Channel.CreateUnbounded<bool>();
@@ -29,6 +29,7 @@ public sealed class MatterBridgeConfigReconcileLoopTests
             log);
 
         loop.Start();
+        (await passes.Reader.ReadAsync().AsTask().WaitAsync(HangGuard)).Should().BeTrue();
         loop.Wake();
         (await passes.Reader.ReadAsync().AsTask().WaitAsync(HangGuard)).Should().BeFalse();
 

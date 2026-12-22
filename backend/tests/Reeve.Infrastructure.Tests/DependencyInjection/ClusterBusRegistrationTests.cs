@@ -38,7 +38,7 @@ public sealed class ClusterBusRegistrationTests
             });
         await reconciled.Task.WaitAsync(Generous);
 
-        (await bus.PublishCountedAsync("channel", "hello")).Should().Be(0);
+        await bus.PublishAsync("channel", "hello");
         received.Should().Be(0);
         services.GetRequiredService<Lazy<IClusterBus>>().Value.Should().BeSameAs(bus);
     }

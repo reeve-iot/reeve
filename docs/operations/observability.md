@@ -372,7 +372,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_signalr_messages_sent_total` | counter | `filtered` (`true \| false`; `true` marks a send that reached fewer users than were eligible) |
 | `reeve_discovery_candidates_total` | counter | `type` |
 | `reeve_discovery_scan_duration_seconds` | histogram | Per provider |
-| `reeve_matter_bridge_button_presses_total` | counter | `outcome` (`delivered \| deduplicated \| send_failed \| forwarded \| no_receiver \| dropped \| stale \| queue_full`) |
+| `reeve_matter_bridge_button_presses_total` | counter | `outcome` (`delivered \| deduplicated \| send_failed \| forwarded`) |
 | `reeve_cluster_bus_published_total` | counter | `channel`, counted once per message that is sent to at least one other replica |
 | `reeve_cluster_bus_received_total` | counter | `channel`, counted once per subscriber |
 | `reeve_workload_instances` | observable gauge | `state`, read from the repository on every scrape |
