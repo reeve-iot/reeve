@@ -49,13 +49,7 @@ internal sealed class RecordingScopeHost : IScopeHost
         }
     }
 
-    public async Task OpenedAsync(params Task[] opens)
-    {
-        var firstToEnd = await Task.WhenAny([EnteredAsync(opens.Length), .. opens]).ConfigureAwait(false);
-        await firstToEnd.ConfigureAwait(false);
-    }
-
-    private async Task EnteredAsync(int count)
+    public async Task OpenedAsync(int count)
     {
         for (var seen = 0; seen < count; seen++)
         {

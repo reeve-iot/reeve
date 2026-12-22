@@ -100,7 +100,7 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         scopeHost.HoldOpensUntil(release.Task);
 
         var opening = bindings.Select(binding => replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(60), CancellationToken.None)).ToArray();
-        await scopeHost.OpenedAsync(opening).WaitAsync(Guard);
+        await AllOpeningInThePool(opening);
         release.SetResult();
         await Task.WhenAll(opening).WaitAsync(Guard);
         foreach (var binding in bindings)
@@ -166,7 +166,7 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         var release = new TaskCompletionSource();
         scopeHost.HoldOpensUntil(release.Task);
         var opening = replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(60), CancellationToken.None);
-        await scopeHost.OpenedAsync(opening).WaitAsync(Guard);
+        await AllOpeningInThePool(opening);
         await replica.Caller().CloseScopeAsync(binding, TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
 
         release.SetResult();
@@ -194,6 +194,12 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
             Task.FromResult(new PoolPingResponse(1, $"{context.Meta[PoolRequestMeta.Binding]}|{context.Meta[PoolRequestMeta.Subject]}|{context.Meta[PoolRequestMeta.Type]}")));
 
     private static ScopeOpen Open(PooledBinding binding, string home) => new(binding.BindingId, ScopeKind.Flow, home, Opening, binding.SubjectId, false);
+
+    private async Task AllOpeningInThePool(params Task[] opens)
+    {
+        var firstToEnd = await Task.WhenAny([scopeHost.OpenedAsync(opens.Length), .. opens]).WaitAsync(Guard);
+        await firstToEnd;
+    }
 
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding) =>
         replica.Caller().CallAsync("test.scope.probe", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolPingJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
