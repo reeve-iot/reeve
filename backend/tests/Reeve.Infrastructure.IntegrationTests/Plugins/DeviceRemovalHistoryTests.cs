@@ -562,7 +562,6 @@ public sealed class DeviceRemovalHistoryTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instanceManager,
-            Substitute.For<IPluginAssemblyChangeStore>(),
             Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance),
             Substitute.For<IAuthorizationService>(),

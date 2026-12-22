@@ -10,16 +10,10 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class PluginsOptionsValidatorTests
 {
-    private static Microsoft.Extensions.Options.ValidateOptionsResult Validate(TimeSpan interval) =>
-        new PluginsOptionsValidator().Validate(null, new PluginsOptions { InstanceSweepInterval = interval });
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-5)]
-    [InlineData(3601)]
-    public void An_interval_outside_the_stated_range_is_refused(int seconds)
+    [Fact]
+    public void The_defaults_are_accepted()
     {
-        Validate(TimeSpan.FromSeconds(seconds)).Failed.Should().BeTrue();
+        new PluginsOptionsValidator().Validate(null, new PluginsOptions()).Failed.Should().BeFalse();
     }
 
     [Fact]
@@ -28,50 +22,25 @@ public sealed class PluginsOptionsValidatorTests
         new PluginsOptionsValidator().Validate(null, new PluginsOptions { CacheMaxEntries = 0 }).Failed.Should().BeTrue();
     }
 
-    [Fact]
-    public void The_default_interval_is_accepted()
-    {
-        Validate(new PluginsOptions().InstanceSweepInterval).Failed.Should().BeFalse();
-    }
-
-    [Fact]
-    public void The_shortest_allowed_interval_is_accepted()
-    {
-        Validate(TimeSpan.FromSeconds(1)).Failed.Should().BeFalse();
-    }
-
     [Theory]
-    [InlineData("00:00:00")]
-    [InlineData("-00:00:01")]
-    [InlineData("01:00:01")]
-    public async Task An_interval_outside_the_stated_range_refuses_the_boot(string interval)
-    {
-        using var provider = ProviderFor(interval);
-
-        var act = () => StartupOptionsValidation.ValidateAsync(provider);
-
-        await act.Should().ThrowAsync<OptionsValidationException>();
-    }
-
-    [Fact]
-    public async Task An_interval_inside_the_stated_range_boots()
-    {
-        using var provider = ProviderFor("00:00:30");
-
-        var act = () => StartupOptionsValidation.ValidateAsync(provider);
-
-        await act.Should().NotThrowAsync();
-    }
-
-    private static ServiceProvider ProviderFor(string interval)
+    [InlineData("0", false)]
+    [InlineData("16", true)]
+    public async Task The_host_boots_only_with_a_plugin_cache_that_holds_something(string entries, bool boots)
     {
         var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Plugins:InstanceSweepInterval"] = interval,
-            })
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Plugins:CacheMaxEntries"] = entries })
             .Build();
+        await using var provider = new ServiceCollection().AddPluginsOptions(config).BuildServiceProvider();
 
-        return new ServiceCollection().AddPluginsOptions(config).BuildServiceProvider();
+        var act = () => StartupOptionsValidation.ValidateAsync(provider);
+
+        if (boots)
+        {
+            await act.Should().NotThrowAsync();
+        }
+        else
+        {
+            await act.Should().ThrowAsync<OptionsValidationException>();
+        }
     }
 }

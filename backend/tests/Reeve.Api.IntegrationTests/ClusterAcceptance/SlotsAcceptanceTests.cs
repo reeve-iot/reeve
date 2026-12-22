@@ -140,10 +140,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
         await StartFleetAsync("slots-fenced");
         var (b, _) = await factory.PeersAsync();
         var instance = await factory.CreatePluginInstanceAsync("virtual-devices", "Dispatch target");
-        await factory.PublishPluginInstanceAsync(instance);
-        await Waits.UntilAsync(
-            () => factory.Hosts.All(host => host.GetRequiredService<IPluginInstanceManager>().IsInstanceRunning(instance)),
-            "every host runs the dispatch target");
+        await factory.RunPluginInstanceAsync(instance, factory.Hosts);
 
         var slack = Cluster.RenewTimeout;
         var beat = HeldWorkflow.HeartbeatOf(factory.Services);

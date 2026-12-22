@@ -37,30 +37,9 @@ public sealed class ReservedPluginTypeIdBootLaneTests
             && e.Contains("api/plugins", StringComparison.Ordinal));
     }
 
-    private static PluginRegistry EmptyPluginRegistry() =>
-        new(new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new DiscoveryMatcherIndex([]));
-
     private static PluginInstanceManager NewInstanceManager(ReeveDbContext db, ILogger<PluginInstanceManager> logger) =>
-        new(
-            EmptyPluginRegistry(),
-            Options.Create(new PluginsOptions()),
-            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
-            ScopeFactoryForTests.Handing(db),
-            NullLoggerFactory.Instance,
-            Substitute.For<IPluginHostServicesFactory>(),
-            Substitute.For<IPluginSystemUserResolver>(),
-            Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
-            logger,
-            TestDomainMetrics.Create(),
-            new TablePluginInstanceRowStore(ScopeFactoryForTests.Handing(db)),
-            TimeProvider.System,
-            new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
-            Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            poolHostRule: FixedPooledCopyRule.Never(), assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), ScopeFactoryForTests.Handing(db), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance), remotePlugins: Reeve.Tests.Shared.NoRemotePlugins.Lookup);
+        TestPluginInstanceManagers.Build(
+            scopes: ScopeFactoryForTests.Handing(db), rows: new TablePluginInstanceRowStore(ScopeFactoryForTests.Handing(db)), logger: logger);
 
     private sealed class RecordingLogger<T> : ILogger<T>
     {

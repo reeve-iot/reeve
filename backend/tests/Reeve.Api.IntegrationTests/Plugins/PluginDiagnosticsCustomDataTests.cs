@@ -38,12 +38,7 @@ public sealed class PluginDiagnosticsCustomDataTests
             ["ClientId"] = $"probe-200-{instanceId:N}",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
-        using (var scope = factory.Services.CreateScope())
-        {
-            var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
-            await manager.StartInstanceAsync(instanceId, CancellationToken.None);
-        }
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var response = await client.GetAsync($"/api/plugins/instances/{instanceId}/diagnostics");
 
@@ -132,12 +127,7 @@ public sealed class PluginDiagnosticsCustomDataTests
             ["MdnsScanIntervalMinutes"] = "5",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
-        using (var scope = factory.Services.CreateScope())
-        {
-            var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
-            await manager.StartInstanceAsync(instanceId, CancellationToken.None);
-        }
+        await factory.RunPluginInstanceAsync(instanceId);
 
         for (var run = 1; run <= 3; run++)
         {
@@ -184,12 +174,7 @@ public sealed class PluginDiagnosticsCustomDataTests
             [k4] = $"{v4}-{instanceId:N}",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
-        using (var scope = factory.Services.CreateScope())
-        {
-            var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
-            await manager.StartInstanceAsync(instanceId, CancellationToken.None);
-        }
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var response = await client.GetAsync($"/api/plugins/instances/{instanceId}/diagnostics");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -239,12 +224,7 @@ public sealed class PluginDiagnosticsCustomDataTests
             ["MdnsScanIntervalMinutes"] = "5",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
-        using (var scope = factory.Services.CreateScope())
-        {
-            var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
-            await manager.StartInstanceAsync(instanceId, CancellationToken.None);
-        }
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var response = await client.GetAsync($"/api/plugins/instances/{instanceId}/diagnostics");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -293,14 +273,8 @@ public sealed class PluginDiagnosticsCustomDataTests
             ["ClientId"] = $"isolation-ha-{haId:N}",
         });
 
-        await factory.PublishPluginInstanceAsync(z2mId);
-        await factory.PublishPluginInstanceAsync(haId);
-        using (var scope = factory.Services.CreateScope())
-        {
-            var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
-            await manager.StartInstanceAsync(z2mId, CancellationToken.None);
-            await manager.StartInstanceAsync(haId, CancellationToken.None);
-        }
+        await factory.RunPluginInstanceAsync(z2mId);
+        await factory.RunPluginInstanceAsync(haId);
 
         var z2mResponse = await client.GetAsync($"/api/plugins/instances/{z2mId}/diagnostics");
         var haResponse = await client.GetAsync($"/api/plugins/instances/{haId}/diagnostics");

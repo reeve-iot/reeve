@@ -483,14 +483,6 @@ workflow.execute                          one span per execution
 
 The parent span is set to error status and tagged with `workflow.result` on non-success paths.
 
-**`Reeve.Infrastructure.Plugins.InstanceLane`** publishes one span per plugin instance lane operation, named
-`plugin.instance.<kind>` (`start`, `restart`, `stop`, `reload`, `reloadforgrant`, `reloadforpool`, `forget`) and tagged
-`reeve.plugin.instance_id`. The span covers the operation's wait behind earlier operations on that instance. It is the
-root of a trace of its own, because what a plugin starts in it outlives the caller; when a caller enqueued the
-operation inside a trace, the span carries a link to the caller's span. It is tagged `reeve.plugin.lane.result` (`ok`,
-`stopped`, `failed`, `failedtostop`, `cancelled`, `gone` and so on); `failed` and `failedtostop` set error status. The
-span carries no status description, because the failure's text comes from plugin code; the log line has it.
-
 The pool process exports no traces and no metrics of its own runtime. The HTTP client spans and the runtime metrics
 describe the backend process, so a native plugin's HTTP calls, threads and allocations are in neither, and the pool's
 memory is visible only as the container's. A plugin's own meters are collected ([plugin meters](#plugin-meters)); an

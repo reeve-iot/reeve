@@ -42,7 +42,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
         records = TestPluginRuntimeRecords.Create(registry);
         resyncs = new ResyncRequests();
         ingestion = new RealWorkloadIngestion(Guid.NewGuid(), instance, Type);
-        manager = SupervisionManagers.Build(records, scopes: new ServiceCollection()
+        manager = TestPluginInstanceManagers.Build(records, scopes: new ServiceCollection()
             .AddSingleton<IWorkloadSessionResyncRequester>(resyncs)
             .AddSingleton<IWorkloadDeviceIngestionResolver>(ingestion.Resolver)
             .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
