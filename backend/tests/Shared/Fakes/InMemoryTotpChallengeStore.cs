@@ -18,76 +18,77 @@ public sealed class InMemoryTotpChallengeStore : ITotpChallengeStore
         _cache = cache;
     }
 
-    public string CreateChallenge(Guid userId, string primaryMethod, string? bindingChallenge = null, FederatedSessionLink? federation = null)
+    public Task<string> CreateChallengeAsync(Guid userId, string primaryMethod, string? bindingChallenge = null, FederatedSessionLink? federation = null, CancellationToken cancellationToken = default)
     {
         var tokenBytes = new byte[32];
         System.Security.Cryptography.RandomNumberGenerator.Fill(tokenBytes);
         var token = Convert.ToBase64String(tokenBytes)
             .Replace('+', '-').Replace('/', '_').TrimEnd('=');
 
-        var entry = new TotpChallengeEntry(userId, primaryMethod, 0, bindingChallenge, federation);
+        var entry = new CountedChallenge(new TotpChallengeEntry(userId, primaryMethod, bindingChallenge, federation), 0);
         _cache.Set(CacheKey(token), entry, new MemoryCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = Expiry,
             Priority = CacheItemPriority.Normal
         });
 
-        return token;
+        return Task.FromResult(token);
     }
 
-    public TotpChallengeResolution? Resolve(string token)
+    public Task<TotpChallengeResolution?> ResolveAsync(string token, CancellationToken cancellationToken = default)
     {
         var key = CacheKey(token);
         lock (_gate)
         {
-            return ResolveLocked(key);
+            return Task.FromResult(ResolveLocked(key));
         }
     }
 
     private TotpChallengeResolution? ResolveLocked(string key)
     {
-        if (!_cache.TryGetValue(key, out TotpChallengeEntry? entry) || entry is null)
+        if (!_cache.TryGetValue(key, out CountedChallenge? counted) || counted is null)
         {
             return null;
         }
 
-        var attempts = entry.Attempts + 1;
+        var attempts = counted.Attempts + 1;
         if (attempts > MaxAttempts)
         {
             _cache.Remove(key);
-            return new TotpChallengeResolution(entry.UserId, entry.PrimaryMethod, RateLimitExceeded: true, entry.BindingChallenge, entry.Federation);
+            return Resolution(counted.Entry, rateLimitExceeded: true);
         }
 
-        var updated = entry with { Attempts = attempts };
+        var updated = counted with { Attempts = attempts };
         _cache.Set(key, updated, new MemoryCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = Expiry,
             Priority = CacheItemPriority.Normal
         });
 
-        return new TotpChallengeResolution(entry.UserId, entry.PrimaryMethod, RateLimitExceeded: false, entry.BindingChallenge, entry.Federation);
+        return Resolution(counted.Entry, rateLimitExceeded: false);
     }
 
-    public TotpChallengeResolution? Peek(string token)
+    public Task<TotpChallengeResolution?> PeekAsync(string token, CancellationToken cancellationToken = default)
     {
-        if (!_cache.TryGetValue(CacheKey(token), out TotpChallengeEntry? entry) || entry is null)
-        {
-            return null;
-        }
-
-        return new TotpChallengeResolution(entry.UserId, entry.PrimaryMethod, RateLimitExceeded: false, entry.BindingChallenge, entry.Federation);
+        var counted = _cache.Get<CountedChallenge>(CacheKey(token));
+        return Task.FromResult(counted is null ? null : Resolution(counted.Entry, rateLimitExceeded: false));
     }
 
-    public bool Invalidate(string token)
+    public Task<bool> InvalidateAsync(string token, CancellationToken cancellationToken = default)
     {
         var key = CacheKey(token);
         lock (_gate)
         {
             var present = _cache.TryGetValue(key, out _);
             _cache.Remove(key);
-            return present;
+            return Task.FromResult(present);
         }
     }
+
+    private static TotpChallengeResolution Resolution(TotpChallengeEntry entry, bool rateLimitExceeded) =>
+        new(entry.UserId, entry.PrimaryMethod, rateLimitExceeded, entry.BindingChallenge, entry.Federation);
+
+    private sealed record CountedChallenge(TotpChallengeEntry Entry, int Attempts);
 
     private static string CacheKey(string token) => $"totp_challenge:{token}";
 }

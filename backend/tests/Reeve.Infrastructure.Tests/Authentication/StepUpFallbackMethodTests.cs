@@ -91,7 +91,7 @@ public sealed class StepUpFallbackMethodTests
         var token = await f.Sut.VerifyPasswordAsync(
             f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "hunter2-long-enough");
         token.Should().NotBeNull();
-        f.Sut.TryPeek(token!, f.UserId, StepUpPurpose.AddFactor).Should().BeTrue();
+        (await f.Sut.TryPeekAsync(token!, f.UserId, StepUpPurpose.AddFactor)).Should().BeTrue();
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class StepUpFallbackMethodTests
         var token = await f.Sut.VerifyPasswordAsync(
             f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "hunter2-long-enough");
         token.Should().NotBeNull();
-        f.Sut.TryPeek(token!, f.UserId, StepUpPurpose.AddFactor).Should().BeTrue();
+        (await f.Sut.TryPeekAsync(token!, f.UserId, StepUpPurpose.AddFactor)).Should().BeTrue();
     }
 
     [Fact]

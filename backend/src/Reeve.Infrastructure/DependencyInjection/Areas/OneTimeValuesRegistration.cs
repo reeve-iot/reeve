@@ -10,10 +10,10 @@ public static partial class ServiceCollectionExtensions
     private static void RegisterOneTimeValues(IServiceCollection services)
     {
         services.AddScoped<IOneTimeTokens, PostgresOneTimeTokens>();
-        services.AddSingleton<ITotpResetTokenService, RedisTotpResetTokenService>();
-        services.AddSingleton<ITotpChallengeStore, RedisTotpChallengeStore>();
-        services.AddSingleton<IStepUpTokenStore, RedisStepUpTokenStore>();
-        services.AddSingleton<IWebAuthnChallengeStore, RedisWebAuthnChallengeStore>();
-        services.AddSingleton<IOidcHandoffStore, RedisOidcHandoffStore>();
+        services.AddScoped<ITotpResetTokenService, TotpResetTokenService>();
+        services.AddScoped<ITotpChallengeStore, TotpChallengeStore>();
+        services.AddScoped<IStepUpTokenStore, StepUpTokenStore>();
+        services.AddScoped<IWebAuthnChallengeStore, WebAuthnChallengeStore>();
+        services.AddScoped<IOidcHandoffStore, OidcHandoffStore>();
     }
 }

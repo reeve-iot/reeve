@@ -36,7 +36,7 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task An_assertion_from_an_unlisted_android_origin_is_refused_with_origin_not_allowed()
     {
-        var harness = Arrange(DebugOrigin);
+        var harness = await ArrangeAsync(DebugOrigin);
 
         var act = async () => await harness.Service.VerifyAssertionAsync(
             harness.ParentChallengeToken, harness.Verifier, BuildAssertionJson(harness.UserId, harness.CredentialId, ForeignOrigin));
@@ -50,7 +50,7 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task The_refusal_records_the_origin_that_was_actually_received_and_the_ones_that_would_have_worked()
     {
-        var harness = Arrange(DebugOrigin);
+        var harness = await ArrangeAsync(DebugOrigin);
 
         await harness.Service.Invoking(s => s.VerifyAssertionAsync(
                 harness.ParentChallengeToken, harness.Verifier, BuildAssertionJson(harness.UserId, harness.CredentialId, ForeignOrigin)))
@@ -72,7 +72,7 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task A_case_mangled_android_origin_is_refused()
     {
-        var harness = Arrange(DebugOrigin);
+        var harness = await ArrangeAsync(DebugOrigin);
 
         var act = async () => await harness.Service.VerifyAssertionAsync(
             harness.ParentChallengeToken, harness.Verifier,
@@ -87,7 +87,7 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task A_listed_android_origin_gets_past_the_gate()
     {
-        var harness = Arrange(DebugOrigin, ForeignOrigin);
+        var harness = await ArrangeAsync(DebugOrigin, ForeignOrigin);
 
         var act = async () => await harness.Service.VerifyAssertionAsync(
             harness.ParentChallengeToken, harness.Verifier, BuildAssertionJson(harness.UserId, harness.CredentialId, DebugOrigin));
@@ -100,7 +100,7 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task The_official_released_app_gets_past_the_gate_on_a_host_that_configured_nothing_but_RpId()
     {
-        var harness = Arrange(configuredOrigins: [], includeWebOrigin: false);
+        var harness = await ArrangeAsync(configuredOrigins: [], includeWebOrigin: false);
 
         var act = async () => await harness.Service.VerifyAssertionAsync(
             harness.ParentChallengeToken, harness.Verifier,
@@ -114,7 +114,7 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task A_web_origin_is_left_entirely_to_Fido2NetLib()
     {
-        var harness = Arrange(DebugOrigin);
+        var harness = await ArrangeAsync(DebugOrigin);
 
         var act = async () => await harness.Service.VerifyAssertionAsync(
             harness.ParentChallengeToken, harness.Verifier,
@@ -128,7 +128,7 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task An_unbound_caller_is_still_refused_for_the_BINDING_even_when_its_origin_is_also_wrong()
     {
-        var harness = Arrange(DebugOrigin);
+        var harness = await ArrangeAsync(DebugOrigin);
 
         var act = async () => await harness.Service.VerifyAssertionAsync(
             harness.ParentChallengeToken,
@@ -147,20 +147,20 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task An_origin_refusal_does_not_spend_the_single_shot_assertion_challenge()
     {
-        var harness = Arrange(DebugOrigin);
+        var harness = await ArrangeAsync(DebugOrigin);
 
         await harness.Service.Invoking(s => s.VerifyAssertionAsync(
                 harness.ParentChallengeToken, harness.Verifier, BuildAssertionJson(harness.UserId, harness.CredentialId, ForeignOrigin)))
             .Should().ThrowAsync<WebAuthnVerificationException>();
 
-        harness.ChallengeStore.ConsumeAssertionChallenge(harness.ParentChallengeToken).Should().NotBeNull(
+        (await harness.ChallengeStore.ConsumeAssertionChallengeAsync(harness.ParentChallengeToken)).Should().NotBeNull(
             "the refusal must land BEFORE the single-shot consume, exactly as the binding refusal does");
     }
 
     [Fact]
     public async Task An_enrollment_from_an_unlisted_android_origin_is_refused_and_audited_as_enrollment()
     {
-        var harness = Arrange(DebugOrigin);
+        var harness = await ArrangeAsync(DebugOrigin);
         var begin = await harness.Service.BeginEnrollmentAsync(harness.UserId, "Pixel");
 
         var act = async () => await harness.Service.FinishEnrollmentAsync(
@@ -179,7 +179,7 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task Enrolment_options_ask_for_a_discoverable_credential_by_default()
     {
-        var harness = Arrange(OfficialReleaseOrigin);
+        var harness = await ArrangeAsync(OfficialReleaseOrigin);
 
         var begin = await harness.Service.BeginEnrollmentAsync(harness.UserId, "Pixel 8");
 
@@ -192,7 +192,7 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task An_operator_can_restore_the_discouraged_resident_key_requirement()
     {
-        var harness = Arrange(WebAuthnResidentKeyRequirement.Discouraged, OfficialReleaseOrigin);
+        var harness = await ArrangeAsync(WebAuthnResidentKeyRequirement.Discouraged, OfficialReleaseOrigin);
 
         var begin = await harness.Service.BeginEnrollmentAsync(harness.UserId, "YubiKey");
 
@@ -202,7 +202,7 @@ public sealed class WebAuthnAndroidOriginTests
     [Fact]
     public async Task A_host_that_demands_a_discoverable_credential_says_so_on_the_wire()
     {
-        var harness = Arrange(WebAuthnResidentKeyRequirement.Required, OfficialReleaseOrigin);
+        var harness = await ArrangeAsync(WebAuthnResidentKeyRequirement.Required, OfficialReleaseOrigin);
 
         var begin = await harness.Service.BeginEnrollmentAsync(harness.UserId, "Managed phone");
 
@@ -227,13 +227,13 @@ public sealed class WebAuthnAndroidOriginTests
         string ParentChallengeToken,
         string Verifier);
 
-    private static Harness Arrange(params string[] configuredOrigins) =>
-        Arrange(configuredOrigins, includeWebOrigin: true);
+    private static Task<Harness> ArrangeAsync(params string[] configuredOrigins) =>
+        ArrangeAsync(configuredOrigins, includeWebOrigin: true);
 
-    private static Harness Arrange(WebAuthnResidentKeyRequirement residentKey, params string[] configuredOrigins) =>
-        Arrange(configuredOrigins, includeWebOrigin: true, residentKey);
+    private static Task<Harness> ArrangeAsync(WebAuthnResidentKeyRequirement residentKey, params string[] configuredOrigins) =>
+        ArrangeAsync(configuredOrigins, includeWebOrigin: true, residentKey);
 
-    private static Harness Arrange(
+    private static async Task<Harness> ArrangeAsync(
         string[] configuredOrigins,
         bool includeWebOrigin,
         WebAuthnResidentKeyRequirement? residentKey = null)
@@ -290,7 +290,7 @@ public sealed class WebAuthnAndroidOriginTests
             options);
 
         var verifier = NewVerifier();
-        var parentToken = totpChallengeStore.CreateChallenge(userId, "password", ChallengeBinding.Compute(verifier));
+        var parentToken = await totpChallengeStore.CreateChallengeAsync(userId, "password", ChallengeBinding.Compute(verifier));
         var assertionOptions = new AssertionOptions
         {
             Challenge = new byte[32],
@@ -298,7 +298,7 @@ public sealed class WebAuthnAndroidOriginTests
             AllowCredentials = [new PublicKeyCredentialDescriptor(credentialId)],
             UserVerification = UserVerificationRequirement.Preferred,
         };
-        challengeStore.CreateAssertionChallenge(parentToken, userId, "password", assertionOptions.ToJson());
+        await challengeStore.CreateAssertionChallengeAsync(parentToken, userId, "password", assertionOptions.ToJson());
 
         return new Harness(service, userId, credentialId, auditWriter, challengeStore, parentToken, verifier);
     }

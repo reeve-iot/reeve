@@ -119,13 +119,13 @@ internal sealed class WebAuthnFixture : IDisposable
             totpChallengeStore,
             cache,
             userId,
-            MintLoginChallenge(totpChallengeStore, userId),
-            MintStepUpChallenge(totpChallengeStore, userId));
+            await MintLoginChallengeAsync(totpChallengeStore, userId),
+            await MintStepUpChallengeAsync(totpChallengeStore, userId));
     }
 
     public async Task<WebAuthnVerifyAssertionResult> AssertOnceAsync()
     {
-        var token = MintLoginChallenge(totpChallengeStore, UserId);
+        var token = await MintLoginChallengeAsync(totpChallengeStore, UserId);
         var begin = await Sut.BeginAssertionAsync(token, Verifier);
         var assertion = Authenticator.CreateAssertionResponse(begin.OptionsJson, RpId, Origin, userVerified: true);
         return await Sut.VerifyAssertionAsync(token, Verifier, assertion);
@@ -151,11 +151,11 @@ internal sealed class WebAuthnFixture : IDisposable
         cache.Dispose();
     }
 
-    private static string MintLoginChallenge(InMemoryTotpChallengeStore store, Guid userId) =>
-        store.CreateChallenge(userId, "password", ChallengeBinding.Compute(VerifierValue));
+    private static Task<string> MintLoginChallengeAsync(InMemoryTotpChallengeStore store, Guid userId) =>
+        store.CreateChallengeAsync(userId, "password", ChallengeBinding.Compute(VerifierValue));
 
-    private static string MintStepUpChallenge(InMemoryTotpChallengeStore store, Guid userId) =>
-        store.CreateChallenge(
+    private static Task<string> MintStepUpChallengeAsync(InMemoryTotpChallengeStore store, Guid userId) =>
+        store.CreateChallengeAsync(
             userId,
             StepUpChallengeMarker.PrimaryMethodPrefix + StepUpPurpose.RegenerateBackupCodes,
             ChallengeBinding.Compute(VerifierValue));

@@ -185,9 +185,9 @@ because its token can be minted by an account holding no second factor at all.
 only at the final commit, so a typo or a policy-rejected password does not burn a proof that may have cost
 a forced identity-provider round trip, and a caller without a proof cannot destroy the real browser's
 in-flight challenge. The peek precedes any password check, so a hijacked session cannot use the endpoint
-as a password oracle. If the commit fails after the redeem, the proof stays spent: it is spent exactly
-when the account changes. A request with no body reaches the handler and gets `step_up_required` rather
-than a binding 400.
+as a password oracle. The redeem and the account change share one transaction, so the proof is spent exactly
+when the account changes: a commit that fails gives it back. A request with no body reaches the handler and
+gets `step_up_required` rather than a binding 400.
 
 A step-up challenge shares a store with login challenges and is told apart in both directions by ordinal
 comparison: a login door that answered a step-up challenge would mint a full session from a narrow proof,
@@ -365,28 +365,31 @@ bounding guesses at one account to `MaxAttempts` per window, about 480 a day, fr
 Behind a balancer with no session affinity, concurrent requests for one account land on different
 replicas. Every piece of security state is therefore counted or consumed in one atomic step in shared
 storage, never read, changed in memory and written back, which lets two requests read the same value.
-Stores live in Redis because the halves of a ceremony may land on different pods.
+The halves of a ceremony may land on different pods. One-time values are therefore rows in
+`auth.one_time_tokens`: the key is the SHA-256 of the token, the payload is encrypted with data protection,
+and a row past its expiry is never returned. Storing a value deletes expired rows, so there is no cleanup job.
 
 | State | Where | How it is spent |
 |---|---|---|
-| Second-factor attempts on a challenge | Redis | One `INCR` on a counter beside the entry, in a transaction that runs only while the entry exists; the attempt past five deletes the challenge; an aborted `EXEC` is retried a few times |
-| Second-factor challenge, on success | Redis | A delete that reports whether it removed the entry; only the request that removed it (TOTP, backup code, passkey, password or provider) signs in or mints a step-up token |
+| Second-factor attempts on a challenge | PostgreSQL | One `UPDATE ... RETURNING` that adds one to the counter in the row and commits on its own; the attempt past five deletes the challenge |
+| Second-factor challenge, on success | PostgreSQL | A delete that reports whether it removed the row; only the request that removed it (TOTP, backup code, passkey, password or provider) signs in or mints a step-up token |
 | TOTP step counter | PostgreSQL | A concurrency token: of two verifies that read one step, the second to save is a replay |
 | Backup codes | PostgreSQL | A concurrency token on the set; a conflicting consume re-reads and re-matches, so a code is spent once and no concurrent consume undoes another |
-| Passkey enrolment and assertion challenges | Redis | `GETDEL` |
-| Step-up proof | Redis | `GETDEL` |
-| Admin-issued TOTP reset link | Redis | `GETDEL` |
-| OIDC hand-off | Redis | `GETDEL`; a wrong verifier burns the hand-off |
+| Passkey enrolment and assertion challenges | PostgreSQL | `DELETE ... RETURNING`; beginning an assertion again on one parent challenge replaces the earlier assertion challenge |
+| Step-up proof | PostgreSQL | `DELETE ... RETURNING` in the transaction of the account change it pays for, so a change that rolls back leaves the proof usable; revealing a stored secret has no such transaction and spends the proof first |
+| Admin-issued TOTP reset link | PostgreSQL | `DELETE ... RETURNING` |
+| OIDC hand-off | PostgreSQL | `DELETE ... RETURNING`; a wrong verifier burns the hand-off |
 | An OIDC session's identity-provider refresh token | Redis, in the session entry | Refreshed under a PostgreSQL slot lease of limit one per session; the token the provider issues is written as soon as it answers, and a refused one deletes the session, by a transaction conditioned on the entry still holding the token spent |
 | Failed-login permits per source address | Redis, through the rate-limit storage | `INCR` and `PEXPIRE ... NX` in one transaction take a permit and start the window; a `DECR` in a transaction conditioned on the key existing and being above zero returns one |
 
-Single-use always means one `GETDEL`, never a `GET` then a `DEL`, and a malformed payload counts as
-absent. The passkey, step-up, admin-reset-link and OIDC hand-off stores live in Redis on every replica
-count; there is no in-memory variant. Every named rate-limit policy counts through the rate-limit storage
+Single-use always means one `DELETE ... RETURNING`, never a read and then a delete. The challenge, passkey,
+step-up, admin-reset-link and OIDC hand-off stores use PostgreSQL on every replica count; there is no
+in-memory variant. Every named rate-limit policy counts through the rate-limit storage
 in Redis, shared by every replica (see [rate limiting](authorization.md#rate-limiting)).
 
-When Redis is unreachable these doors fail closed: the rate limiter, the failed-login lock and the
-challenge stores throw, and the request is answered with an error rather than let through uncounted. A
+These doors fail closed. When Redis is unreachable the rate limiter and the failed-login lock throw, and when
+PostgreSQL is unreachable the one-time stores throw: the request is answered with an error, never let through
+uncounted and never reported as a wrong code or an expired challenge. A
 factor change that races a verify on the same account (a disable, an admin reset or a code-sheet
 regeneration saved just after a verify spent a step or a code) is answered 409, and repeating it succeeds.
 
@@ -597,7 +600,7 @@ The backend returns to the app through a custom URI scheme with no path (the pla
 rebuilds the result as `{scheme}://{host}?{query}` and drops a path). Only a top-level navigation can
 follow a redirect to a custom scheme, so only a navigation gets the 302. Any installed app can register
 that scheme, so the value it carries is an opaque one-time hand-off, never a challenge token, useless
-without the verifier. The hand-off is a verifier-hash-bound Redis record, because the browser leg and the
+without the verifier. The hand-off is a verifier-hash-bound PostgreSQL row, because the browser leg and the
 app's redemption may reach different replicas, and the app redeems it on its own HTTP client, since the
 system browser has a separate cookie jar. This is the only native call that sets a keepable cookie; the
 phone has no equivalent of the web application's OIDC challenge entry point. The app does not use an Android App Link for this

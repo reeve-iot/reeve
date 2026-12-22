@@ -59,10 +59,11 @@ nothing whose loss breaks correctness. Each Redis use states what happens when R
 
 ### State kept in Redis has no in-memory twin
 
-The second-factor, passkey, step-up and OIDC hand-off stores, repair-flow sessions and widget previews live in Redis at
-every replica count. There is no in-memory implementation in production and no backend switch. Nothing pins a follow-up
-request to the replica that served the first one, so a per-replica store would break the flow. While Redis is down these
-flows fail closed, as sessions do. A new store for cross-request state is written against Redis or PostgreSQL
+Repair-flow sessions and widget previews live in Redis at every replica count. There is no in-memory implementation in
+production and no backend switch. Nothing pins a follow-up request to the replica that served the first one, so a
+per-replica store would break the flow. While Redis is down these flows fail closed, as sessions do. The second-factor,
+passkey, step-up and OIDC hand-off stores follow the same rule on PostgreSQL. A new store for cross-request state is
+written against Redis or PostgreSQL
 ([no correctness-critical state in one replica's memory](constraints.md#no-correctness-critical-state-in-one-replicas-memory)).
 
 ## The backend cluster
