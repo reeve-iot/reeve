@@ -203,15 +203,12 @@ When a fault clears, the reason leaves `State.Health` and the phone withdraws it
 next heartbeat. Camera faults reach the phone only through `State.Health`, never as a message, so a fault can stay shown for
 up to one heartbeat interval after recovery.
 
-### Disabling the camera's plugin is quiet
+### Disabling the camera's plugin is a camera fault
 
-A camera is operator-stopped, and not judged, when the instance row of its active source is disabled or missing; with no
-active source (an offline source is never active), when no source belongs to an enabled instance row. Then there is no
-`camera-offline` and no `no-picture`, an earlier reason clears, and the phone is told nothing. Disabling the plugin is the
-operator's deliberate action and must not wake the parents; while it stays disabled the monitor is blind and shows nothing.
-A plugin that is enabled but not running (crashed, failed to start, held by a host marker), and operator actions that keep
-the instance enabled (pausing, restarting or updating the workload), are faults and give the quiet notice. This is the one
-exception to "an operator's deliberate action ends in one quiet notification".
+A camera is operator-stopped when the instance row of its active source is disabled or missing; with no active source (an
+offline source is never active), when no source belongs to an enabled instance row. Its availability then counts as
+failing, so the phone shows `camera-offline` like for any other fault. While the plugin is off the room is blind, and a phone
+that said "watching" would mislead the parents. The picture of such a camera is not probed.
 
 ### A retired camera is treated as deleted
 
