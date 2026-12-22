@@ -14,6 +14,7 @@ internal sealed partial class WorkflowRunGrain(
     IWorkflowRunKernels kernels,
     WorkflowRunStop stop,
     ISiloStatusOracle silos,
+    WorkflowRunCalls calls,
     IOptions<WorkflowRunGrainOptions> options,
     ILogger<WorkflowRunGrain> logger) : Grain, IWorkflowRunGrain, IRemindable, IWorkflowRunAlarms
 {
@@ -446,15 +447,8 @@ internal sealed partial class WorkflowRunGrain(
         }
     }
 
-    private void Send(Func<IWorkflowRunGrain, Task> call)
-    {
-        var executionId = ExecutionId;
-        _ = call(GrainFactory.GetGrain<IWorkflowRunGrain>(executionId)).ContinueWith(
-            failed => LogSendFailed(logger, failed.Exception!, executionId),
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
-            TaskScheduler.Default);
-    }
+    private void Send(Func<IWorkflowRunGrain, Task> call) =>
+        calls.Send(GrainFactory.GetGrain<IWorkflowRunGrain>(ExecutionId), ExecutionId, call);
 
     private void ReportPromotion(bool promote, IWorkflowRunKernel open)
     {
@@ -483,9 +477,6 @@ internal sealed partial class WorkflowRunGrain(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The delivery {Key} at wait {WaitSequence} of the workflow run {ExecutionId} is dropped: two activations in a row lost the run to another writer.")]
     private static partial void LogDeliveryDropped(ILogger logger, Guid executionId, string key, long waitSequence);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A call of the workflow run {ExecutionId} did not reach its next activation. The run goes on, by its reminders or when a silo starts. A cancel or a delivery the call carried is lost, and a cancel has to be sent again.")]
-    private static partial void LogSendFailed(ILogger logger, Exception exception, Guid executionId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "This silo is stopping and no other is active, so what was queued for the workflow run {ExecutionId} is lost (cancel lost: {CancelLost}, deliveries lost: {Deliveries}). The run goes on when a silo is back; a lost cancel has to be sent again.")]
     private static partial void LogHandBackLost(ILogger logger, Guid executionId, bool cancelLost, int deliveries);

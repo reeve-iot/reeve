@@ -37,6 +37,11 @@ Upgrading:
   call to a workflow that has them, is refused with `subworkflow-callee-run-policy`. Workflows already in this state
   save, publish and run as before, and their save shows the finding
   ([called workflows](docs/reference/automation-and-workflows.md#a-called-workflow-has-no-run-policy-of-its-own)).
+- **A `WaitForTrigger` or `WaitTemplate` with a timeout of zero or less no longer compiles.** Such a workflow, which used
+  to fail when the node ran, is refused at publish and at start with `wait-bound-required`. A run already parked on a
+  version that holds such a node ends at its next wake with `pinned_version_uncompilable`, whichever wait it is in. Write a
+  timeout above zero on the node, then publish and start the workflow again
+  ([wait blocks](docs/reference/automation-and-workflows.md#wait-blocks)).
 - **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
   stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
 - **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that
