@@ -55,7 +55,8 @@ Inspecting a remote cluster degrades per read. A `403` means the identity is RBA
 Reeve registers Docker's auto-detect probe on every backend, so Automatic resolves to Docker where the socket is
 reachable, and accepts a settings save that selects Docker. Docker has no replicas, and Reeve writes no rule of its own
 about it. Only the leader applies container workloads, and a leader that moves to a machine with another daemon cannot
-adopt the previous host's containers or volumes. Run Docker where every backend replica reaches the same daemon.
+adopt the previous host's containers or volumes. Either every backend replica
+reaches the same Docker socket, or only one replica runs.
 
 ## The manifest
 
@@ -426,50 +427,37 @@ A plugin reload leaves the adapter sessions of the instance open and refuses no 
 starts, session resync sends a CLOSE frame to each session this replica holds so each sidecar reconnects
 with a full snapshot. For a pooled plugin every replica sends it for the sessions it holds when the pool's observation first lists the instance as running, or in another incarnation than before ([the supervisor's observation](plugins.md#the-pool-supervisor-and-the-instance-lifecycle)). Before it does, the replica lifts the block it put on the instance's workload frames when it stopped the instance or when the pool released the binding this replica had issued. The pool may take the new spec from a peer, and only the replica that answers a spec lifts the block itself, so without this the sessions held here would reconnect into a replica that drops every frame they send. An instance the observation lists as running again in the same incarnation once its pool is reached again has the block lifted without a resync. A frame that reaches the instance while it is reloading or restarting fails its call and is dropped with the sink's rate-limited log line, and the resync that follows the start re-asserts it. How the swap is placed across replicas is on [cluster](cluster.md).
 
-### Presence is shared; the socket is local
+### Every replica knows where a session is
 
-A session terminates on exactly one replica, but presence lives in Redis. The health gate and the
-reconciler read presence as ground truth, never local socket state.
+A session terminates on exactly one replica, and only that replica holds its socket. Each replica keeps its own
+sessions and the last list of every other active replica in memory; nothing about a session is in Redis or the
+database ([cluster](cluster.md#every-replica-knows-which-replica-holds-an-adapter-session)). A session is *here*, *at*
+a named replica, *nowhere* or *not known yet*. The health gate, the reconciler and the device state read that answer.
 
-- A presence read fault is never mistaken for absence.
-- An unreachable store is not a missed heartbeat. After a faulted read the sweep evicts nothing until the
-  store has answered for one liveness window.
-- Superseding is ordered: the previous owner is told to drop its socket before presence is overwritten,
-  and heartbeat and removal are conditional on the stored session id, so a superseded session cannot
-  clobber the new owner.
-- A local socket whose presence is gone, or names another replica or session, is force-closed only after
-  two consecutive known-good orphan observations.
+- Not known yet is never taken for absence. It is the answer while a replica that has just started has not heard from
+  every other one.
+- When a sidecar reconnects, the newest session wins. A replica that holds an older one closes it when it hears of the
+  new one, or when it misses its heartbeats.
+- The replica that holds the socket ends a session that missed its heartbeats. When a replica stops, its sessions end
+  with it and their sidecars reconnect to another one.
 - The server's own work is not peer silence. A sink call still running after three liveness windows (270 s
   at the default heartbeat) is stalled: the session closes with the cause `DispatchStalled`.
-- Locality is Unknown on a fault, never Remote. Callers of a locality query fail open.
 
 The adapter outage singleton runs the session-outage pass every 30 s on one replica of the home. It marks a session
 plugin's devices offline once the session has been absent for 90 s, and it lifts the marks when the session is back
-by the time they are written. A reading that fails counts as unknown and starts the count again.
+by the time they are written. A reading that is not known or fails starts the count again.
 
-### Commands cross replicas through durable rows
+### A command is sent once
 
-A command to an adapter whose session another replica holds uses a durable row in
-`integration.workload_commands` plus hint-grade bus nudges. The caller writes a Pending row, nudges the
-owner and awaits the terminal row.
+A command to an adapter goes to the replica that holds its session: over the local socket, or as one request to the
+other replica, whose answer carries the adapter's response. It is stored nowhere and never sent again.
 
-- Payloads and responses are encrypted with Data Protection under their own purpose, because they can
-  carry secrets such as a Matter setup code
-  ([secrets at rest](constraints.md#secrets-at-rest-use-purpose-isolated-protectors)). An undecryptable
-  value comes back Failed. A payload is never logged.
-- Delivery is an atomic claim: one conditional Pending-to-Delivered UPDATE wins for exactly one caller.
-  Delivered rows are never re-sent. The message id is the row id, so the sidecar's de-duplication stops a
-  redelivered row from executing twice.
-- The nudge is lossy and the poll is the backstop. Every row carries the caller's deadline (the command's
-  own expiry when earlier), judged on the database's clock, and an owner neither claims nor keeps a
-  Pending row past it. When the session a row was written to closes, the owner fails the row as session
-  lost. A retention sweep deletes terminal and abandoned rows after `CompletedCommandRetentionHours`
-  (default 24).
-- A local socket is used only while presence names this replica and session. A half-dead socket that
-  lingers after the sidecar reconnected to a peer fails the gate, and the command goes through the
-  durable plane. Only a genuinely offline instance answers NoSession.
+- When the session ends, or the replica that holds it stops, before the response arrives, the caller gets no session.
+  The adapter may have carried the command out.
+- A replica that does not answer in time gives a timeout, with the same doubt.
+- While it is not known where the session is, the caller gets no session after at most 2 s and nothing was sent.
 
-Cluster messages use pinned wire names, because a mixed-version fleet drops a hint whose key moved.
+A payload is never logged, because it can carry secrets such as a Matter setup code.
 
 ### Adapter frames enter the device pipeline
 
@@ -569,14 +557,14 @@ echoes the applied spec hash. Protocol compatibility is checked against the runn
 module. A workload that never opens a session is certified by its declared health contract (provider-ready,
 or the apply itself for scan-style workloads).
 
-The rollout certifier reads the presence store and is required for `adapter-session`. It is asked under
+The rollout certifier reads the session registry and is required for `adapter-session`. It is asked under
 every mode, so a session with the wrong identity fails the gate under provider-ready too. It reports the
 first failing reason of `SpecHashMismatch`, `AppVersionMismatch`, `ApiSchemaMismatch`,
 `ProtocolIncompatible`.
 
 A session that echoes the outgoing spec hash is the replaced workload still answering. It is neither a
 failure nor a pass: under `adapter-session` the gate keeps waiting, under a provider-ready mode it passes
-on provider Ready. A presence store fault pauses the gate's clock.
+on provider Ready. While it is not known where the session is, the gate's clock is paused.
 
 ### Parameters and the profile commit last
 
@@ -841,7 +829,7 @@ an empty one, which heals itself at boot by pulling the recorded installed set a
 Only the leader applies container workloads: the replica that holds the engine's home singleton
 ([running multiple replicas](../operations/running-multiple-replicas.md#the-workloads-engine)). The leadership can move
 to any replica, and a leader on another machine that talks to a different daemon could not adopt the previous
-host's containers or volumes, so run several replicas only where every one of them reaches the same daemon
+host's containers or volumes, so either every backend replica reaches the same daemon, or only one replica runs
 ([above](#the-docker-provider-drives-the-one-daemon-its-backend-reaches)). A remote TCP daemon is
 not supported. Capabilities start from a full drop and add back exactly the consented set. With root not
 consented, the image default decides the user.

@@ -22,7 +22,7 @@ Node-local workload state lives under `/var/lib/reeve/workloads/{pluginTypeId}/{
 
 ## The workload gateway
 
-`Workloads:Gateway` needs no configuration for a stock deployment. A value out of range, or a pair that breaks a rule below, stops the start.
+`Workloads:Gateway` needs no configuration for a stock deployment. A value out of range stops the start.
 
 | Setting | Default | Range | Effect |
 |---|---|---|---|
@@ -31,12 +31,8 @@ Node-local workload state lives under `/var/lib/reeve/workloads/{pluginTypeId}/{
 | `HandshakeRateLimitPermits` | `20` | 1-10000 | Handshakes one source may attempt per window |
 | `HandshakeRateLimitWindowSeconds` | `60` | 1-3600 | The window |
 | `ReauthWindowSeconds` | `300` | 30-86400 | A session this close to its token's expiry is sent one reauth frame |
-| `CommandTimeoutSeconds` | `30` | 1-300 | How long a command sent from another replica waits for its response before it is marked timed out. It is also the answer budget of a plugin call passed to the replica that holds the plugin's connection lease, capped at `Cluster:ActionTimeBudget` minus 2 s |
-| `CommandPollIntervalMilliseconds` | `250` | 50-10000 | How often the waiting replica polls for the response |
-| `PresenceSweepSeconds` | `30` | 5-600 | How often the shared presence store is scanned for sessions that missed their heartbeat |
-| `CompletedCommandRetentionHours` | `24` | 1-8760 | How long command rows are kept after their outcome (after creation for rows still pending) |
-| `InstallEvacuationTimeoutSeconds` | `15` | 1-600 | No effect. Still checked against its range and against `InstallFenceMaxHoldSeconds` |
-| `InstallFenceMaxHoldSeconds` | `120` | 1-3600 | Part of the lease arithmetic of [the plugin roll](#the-plugin-roll) and of the grace period after which a session plugin's devices show offline. Must exceed `InstallEvacuationTimeoutSeconds`. Keep it the same on every replica, and change it only while no update is at its plugin roll |
+| `CommandTimeoutSeconds` | `30` | 1-300 | How long a command sent from another replica waits for its response before it times out. It is also the answer budget of a plugin call passed to the replica that holds the plugin's connection lease, capped at `Cluster:ActionTimeBudget` minus 2 s |
+| `InstallFenceMaxHoldSeconds` | `120` | 1-3600 | Part of the lease arithmetic of [the plugin roll](#the-plugin-roll). Keep it the same on every replica, and change it only while no update is at its plugin roll |
 | `RecentHandshakeFailureWindowHours` | `24` | 1-8760 | How long a failed handshake counts as recent on System status and in the gateway-status endpoint. Older failures are not counted or listed |
 
 ### Sidecar environment
