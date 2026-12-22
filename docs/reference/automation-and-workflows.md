@@ -847,6 +847,13 @@ compare-and-swap decides which replica wakes the run.
 A wait's timeout counts on the system clock, the one the waker compares with the database's time, not on the host's
 workflow clock.
 
+**A wait needs a bound.** A `WaitForTrigger` or `WaitTemplate` node whose `TimeoutSeconds` is empty, or is a written
+number of zero or less, does not compile (`wait-bound-required`): the draft is kept with the finding, and a publish and a
+start are refused. A run already parked on a version that holds such a node ends at its next wake with
+`pinned_version_uncompilable`, whichever wait it is in. There is no upper limit. A bound that comes from a wire or an
+expression is checked when the node runs. An empty `TimeoutSeconds` on a `WaitForProperty` means 300 seconds, so that node
+compiles; zero or less fails it when it runs.
+
 **A wait must sit on the root canvas.** A wait inside a loop, a try/catch or any other container is refused by name.
 Move it out of the container.
 

@@ -154,5 +154,7 @@ public sealed class WaitForTriggerBlockFactory(TimeProvider time) : IWorkflowBlo
 
     public bool CanSuspend => true;
 
+    public string? WaitBoundFrom => "TimeoutSeconds";
+
     public IWorkflowBlockPlugin Create() => new WaitForTriggerBlock(time);
 }
