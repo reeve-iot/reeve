@@ -9,6 +9,7 @@ using Orleans;
 using Orleans.Configuration;
 using Orleans.Hosting;
 using Orleans.Runtime;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Grains.PoolCluster;
 
@@ -114,6 +115,8 @@ internal sealed partial class BackendSilo : IAsyncDisposable
 #pragma warning disable ORLEANSEXP003
         silo.AddDistributedGrainDirectory();
 #pragma warning restore ORLEANSEXP003
+        silo.Services.AddSingleton<ReplicaLinkClient>();
+        silo.AddGrainService<ReplicaLinkService>();
         BackendSiloTls.Configure(
             silo,
             plan.Certificate,

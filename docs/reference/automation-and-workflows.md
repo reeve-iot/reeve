@@ -824,7 +824,7 @@ list every 15 seconds and after each cancel.
 
 **Crash recovery.** Every replica runs the library's recovery sweep, and a row two replicas see is taken by exactly
 one. The interval, batch size, abandonment cutoff and give-up bound come from the `Workflow:Engine` settings. Signals
-between replicas (a `Restart` superseding their runs, a debugger command) travel on the cluster bus. A missed signal
+between replicas (a `Restart` superseding their runs, a debugger command) travel over Redis publish/subscribe. A missed signal
 is not a correctness failure, because the durable state is in Postgres. The cost is a takeover or a step, never a run
 that should not have started.
 

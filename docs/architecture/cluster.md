@@ -16,12 +16,13 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
           balancer / ingress (no affinity)
           /           |            \
     replica r1    replica r2    replica r3     each: every plugin, every hub, an applier,
-          \           |            /           a silo of the backend cluster (silo port, mTLS)
+          \           |            /           a silo of the backend cluster (silo port, mTLS),
+                                               which carries the hint bus
    PostgreSQL: members and leases, owned units, held slots, change log,
                command rows, roll turns,
                backend cluster membership and reminders (schema cluster)
-   Redis:      hint bus, member-ask transport, window claims, SignalR backplane,
-               sessions and sign-in flow stores, rate-limit counters
+   Redis:      member-ask transport, workflow signals, window claims,
+               SignalR backplane, sessions and sign-in flow stores, rate-limit counters
 ```
 
 ## The cluster library
@@ -323,14 +324,29 @@ the pool is not reachable, the call ended unconfirmed, or the instance holds no 
 
 ## The hint bus
 
-`IClusterBus` is one Redis pub/sub bus for every cross-replica hint. A broker fault never fails a caller. Publishes are best
-effort, and each channel has a database-authoritative backstop.
+`IClusterBus` carries every cross-replica hint over the [backend cluster](#the-backend-cluster). Each silo runs one grain
+service, the replica link, and a publish sends the message to the link of every other active silo. A publish never
+reaches the publishing replica, never fails a caller and does not wait for the replicas. Before the silo is active, on a
+single replica and in a composition without a silo it sends nothing.
+
+- **Order.** The messages of one sender reach a subscriber in the order they were published. The sender keeps a queue per
+  replica and sends the next message once that replica has taken the previous one, because Orleans does not keep the
+  order of calls that are under way at the same time. The receiver has a queue per subscription, so a slow
+  subscriber holds up nobody else.
+- **Loss.** A message that cannot be sent is logged and dropped, and nothing is repeated. A handler that throws is logged,
+  and the next message is handled. While a replica is frozen, the messages for it wait in the sender's memory and each
+  one is given up after 30 s; once the cluster declares the replica dead, its queue is dropped. The other replicas are
+  served meanwhile.
+- **Reconcile.** A subscriber that mirrors other state passes a callback that reads it again. It runs when it subscribes
+  and whenever a replica appears among the active ones.
+
+Publishes are best effort, and each channel has a database-authoritative backstop.
 
 | Hint | Backstop |
 |---|---|
 | Workload command nudge and completion | The caller's database poll of the command row |
 | Workload reconcile request | The leader's periodic drift pass |
-| Workload settings changed | The settings cache's short time to live and its reload on reconnect |
+| Workload settings changed | The settings cache's short time to live and its reload when a replica appears |
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Device ingest view changed | The view's absolute time to live |
 | Gateway presence events | The shared presence store |
@@ -339,9 +355,10 @@ effort, and each channel has a database-authoritative backstop.
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
 release with a migration ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)), or
-replicas of two builds silently drop each other's hints. Each message carries the sender's replica id and a schema version.
-A receiver skips its own origin and tolerates payload changes, which
+replicas of two builds silently drop each other's hints. A message is the payload as JSON, and its changes
 [stay additive](constraints.md#a-message-between-replicas-stays-additive).
+
+The workflow library sends its restart and debugger signals over its own Redis publish/subscribe, not over this bus.
 
 ### Adapter commands use durable rows plus lossy hints
 
@@ -495,6 +512,23 @@ read it as running until its drain writes `draining`.
 **No request is a durable command.** The host registers no handler for the library's durable commands. Opening a Matter
 pairing window, rotating its code and removing a fabric need their answer now, and a replay after the fact is wrong.
 Redescribe stays a durable job of its own, and workload commands stay durable in the workloads library.
+
+### A request over the replica link
+
+`IReplicaRequests.AskAsync` asks one replica by its id over the replica link of the [backend cluster](#the-backend-cluster).
+A feature registers its handler with `AddReplicaRequestHandler<THandler, TRequest, TAnswer>()`. The request type is the
+key, a second handler for it is refused at registration, and the handler runs in a scope of its own in the main host. A
+request to the own replica runs the same handler without the network.
+
+| Answer | Meaning |
+|---|---|
+| `Answered` | The handler's answer, which may be null |
+| `Gone` | No active replica has the id, or the replica died before it answered |
+| `NoAnswer` | The timeout passed, the message was refused, or the replica has no handler or its handler failed. Both replicas log what they know |
+
+The caller's cancellation surfaces as an exception. The caller's timeout ends the wait, not the handler, and no
+caller waits longer than 10 minutes for another replica. A replica that crashed without a trace counts as active until the cluster declares it dead,
+so a request to it waits until then or until the timeout. Nothing is repeated: the caller decides whether to ask again.
 
 ### Flow submits are forwarded to the owning process
 
@@ -816,7 +850,7 @@ source repository, idempotently. It reloads nothing and never rolls back. Replic
 targetable type on `workload_module_swap_ack` and hand the same publish to their own coordinator, because the bus never
 delivers a replica its own publish. A blank version is the leader's re-announce nudge, not an acknowledgement. Reports of
 replicas the census has not listed for two intervals are forgotten, and a census fault skips the tick, so an unknown fleet
-never makes a peer look gone. After a reconnect a replica re-announces its own state and nudges the fleet to re-announce
+never makes a peer look gone. When a replica appears, each one re-announces its own state and nudges the fleet to re-announce
 theirs.
 
 **Halts, Retry and Give up.** A turn that fails, a turn that does not finish, and a fault at the new version reported from
