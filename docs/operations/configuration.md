@@ -1101,8 +1101,8 @@ its default.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `MaxViewersPerCamera` | `3` | Concurrent live viewers per camera. A distributed slot limiter on PostgreSQL: slots expire 30 seconds after the last renewal, and a live viewer renews every 10 seconds. The limiter admits rather than refuses when the database is unavailable |
-| `MaxEventMediaPerCamera` | `4` | Concurrent event media (clips) per camera. A budget of its own, never the viewer one: a clip is exempt from the API concurrency limiter, so this budget is what bounds it. Same limiter and same behaviour when the database is down |
+| `MaxViewersPerCamera` | `3` | Concurrent live viewers per camera on one replica. Each replica counts its own viewers, so three replicas together admit three times this number |
+| `MaxEventMediaPerCamera` | `4` | Concurrent event media (clips) per camera. A budget of its own, never the viewer one: a clip is exempt from the API concurrency limiter, so this budget is what bounds it. Counted per replica as well |
 | `SnapshotTimeoutSeconds` | `5` | End-to-end snapshot deadline. A snapshot takes no viewer slot |
 | `EventClipTimeoutSeconds` | `60` | Deadline of an event clip, body included |
 | `StreamHeadTimeoutSeconds` | `15` | How long a camera socket waits for a usable stream header, so a workload that answers headers and then goes quiet cannot hold a viewer slot |

@@ -758,7 +758,7 @@ erase the table at the next tick. A retention sweep repeats its expiry predicate
 renewed after the candidate scan is kept. A destructive delete-and-swap is gated on an explicit changed signal,
 never on a row count, and an unresolvable upstream leaves the live data untouched.
 
-A gate in front of a user-visible or safety-relevant effect (viewer slots, trigger cooldowns, window claims,
+A gate in front of a user-visible or safety-relevant effect (trigger cooldowns, window claims,
 baby-monitor alert checks, state freshness) admits on any answer it cannot act on and logs once. A step that
 deletes or rewrites durable data (the blueprint catalogue swap, the object-storage migration, the media-plane
 sweep, device-model rewrites) refuses on anything unconfirmed. Duplicates are preferred to silence, and inaction
@@ -905,7 +905,6 @@ How each kind of holder learns of the loss:
 - The applied snapshot executor, the plugin grant restore, the trusted keys revalidation and the object-storage migration use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect, reconcile or revalidation repeats.
 - Idempotent units and the trigger host rely on the stop token.
 - Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
-- Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
 - The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
 - A pooled plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
@@ -927,7 +926,7 @@ An endpoint that holds a request open until its client leaves (a WebSocket, a li
 
 Every ownership and liveness decision goes through PostgreSQL, judged on the database's clock. A unit kind's owner is its row in `reeve_cluster.owned` with a fencing token, and a held mutex is its row in `reeve_cluster.slot`. A new at-most-once or concurrency-limit decision uses one of the cluster library's primitives, and each use states its store and what it does when the store does not answer.
 
-Held slots on PostgreSQL are the workflow run slots, the camera viewer and event-media slots (they admit when the database does not answer), the OIDC refresh lease (it refuses then).
+Held slots on PostgreSQL are the workflow run slots (they admit when the database does not answer) and the OIDC refresh lease (it refuses then).
 
 Window claims (fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims) use the library's Redis claims with the `Grant` policy. They are taken per matching event, which does not justify a database write. While Redis does not answer, every replica that sees an event runs it. A replica that is not serving wins no claim and takes no slot.
 
