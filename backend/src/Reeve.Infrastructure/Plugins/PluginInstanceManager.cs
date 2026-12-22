@@ -786,7 +786,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (runningPlugins.TryGetValue(instanceId, out entry))
         {
-            using var view = generationGuard.OpenDispatch();
+            var view = generationGuard.OpenDispatch();
             if (Admitted(view, instanceId, entry.PluginTypeId))
                 return true;
         }
@@ -844,7 +844,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (!eligibility.IsEligible)
             return [];
-        using var view = generationGuard.OpenDispatch();
+        var view = generationGuard.OpenDispatch();
         return runningPlugins
             .Where(e => (pluginTypeId is null || string.Equals(e.Value.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
                 && Admitted(view, e.Key, e.Value.PluginTypeId))
@@ -868,7 +868,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (!eligibility.IsEligible)
             return [];
-        using var view = generationGuard.OpenDispatch();
+        var view = generationGuard.OpenDispatch();
         return runningPlugins
             .Select(e => (InstanceId: e.Key, e.Value.PluginTypeId, Handler: PluginCapabilities.Of<IPeerCallHandler>(e.Value.Plugin)))
             .Where(e => e.Handler is { ExposesPeerCalls: true } && Admitted(view, e.InstanceId, e.PluginTypeId))
@@ -880,7 +880,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (!eligibility.IsEligible)
             return [];
-        using var view = generationGuard.OpenDispatch();
+        var view = generationGuard.OpenDispatch();
         return runningPlugins
             .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
             .Select(e => PluginCapabilities.Of<IDiscoveryProvider>(e.Value.Plugin))
@@ -890,7 +890,7 @@ public sealed partial class PluginInstanceManager(
 
     public IReadOnlyCollection<IDeviceOnboardingProvider> GetOnboardingProviders()
     {
-        using var view = generationGuard.OpenDispatch();
+        var view = generationGuard.OpenDispatch();
         var local = runningPlugins
             .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
             .Select(e => (InstanceId: e.Key, Plugin: PluginCapabilities.Of<IDeviceOnboardingProvider>(e.Value.Plugin)))
@@ -1124,7 +1124,7 @@ public sealed partial class PluginInstanceManager(
 
     private IHttpEndpointPlugin? LocalEndpointPlugin(string pluginTypeId)
     {
-        using var view = generationGuard.OpenDispatch();
+        var view = generationGuard.OpenDispatch();
         foreach (var (instanceId, entry) in runningPlugins)
         {
             if (!string.Equals(entry.PluginTypeId, pluginTypeId, StringComparison.Ordinal))

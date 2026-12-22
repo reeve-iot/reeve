@@ -159,13 +159,13 @@ factory are local only. A start registers its instance only
 through `IPluginGenerationGuard.TryRegister`. This is what makes an acknowledged disable, edit or grant change
 hold on every path that reaches a plugin.
 
-### A component is built from the generation it begins against
+### A component is built from the configuration it begins against
 
 An instance start or reload, a trigger arm and an alert-subscriber build read the `plugin_instance`
-row, its configuration revision and the type's `plugin_grant` state from the generation recorded by
-`IPluginGenerationGuard.BeginBuild`, not from PostgreSQL. A request that writes one of those rows does not start,
-restart or re-arm a component itself. The generation that carries the write does, on every replica. A component
-is published only through `TryRegister` or `TryArm` with the generation it began on.
+row, its configuration revision and the type's `plugin_grant` state from the `PluginConfig` that
+`IPluginGenerationGuard.BeginBuild` returns, not from PostgreSQL. A request that writes one of those rows does not start,
+restart or re-arm a component itself. The convergence that follows the write does, on every replica. A component
+is published only through `TryRegister` or `TryArm` with the `PluginConfig` it began on.
 
 ### No lock is held across a plugin's `StartAsync` or `StopAsync`
 
@@ -1003,9 +1003,9 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 
 A request that writes configuration is answered after every serving replica has applied the generation holding the write. Controllers get the acknowledgement filter from the library, and a minimal-API group that writes configuration carries `AcknowledgeWrites()`. The stated exception is a write a pooled plugin makes through a host call (`host.device-event`, `host.devices.metadata` and `host.peers.invoke`, which can reach both): it runs in the dispatch of the host call at the binding's home replica, not in the request, so no acknowledgement covers it. That holds for a call of an instance and for a call of a type scope alike, and other replicas see the write once they apply its generation: at once when the library's wake-up over Redis reaches them, otherwise at their next poll. Do not wait for a component a generation converges (an instance start, a trigger arm) inside a request or a reconciler, because a reconciler that waits for a slow component stalls the applier and fences the replica. The library refuses to start unless `ReadIndexTimeout` + `ActionTimeBudget` + `AckTimeout` < `ProxyReadTimeout`.
 
-### Plugin type registry writes happen inside the swap, under the type's gate
+### Plugin type registry writes happen on the current entry, under the type's gate
 
-A registry write made by a generation's deferred work happens only inside `TryActivate`, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. Nothing under a lane gate calls the generation store. A plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
+A registry write made by the type catch-up happens only while the loaded configuration still holds the entry it was prepared for, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. Nothing under a lane gate waits for a configuration load. A plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
 
 ### The plugin roll
 
@@ -1076,7 +1076,7 @@ The directory `Plugins:CustomPluginsDirectory` names belongs to one replica, and
 
 A release is installed by a rolling update when every build in the fleet is inside its window. A full-stop release, and a jump from a build below the release's `ReeveRollFrom`, stop every replica of the previous release before any replica of the new one starts. A replica refuses to start while a member outside its window holds a lease.
 
-The window is the exact build unless the build stamps `ReeveRollFrom` in `backend/Directory.Build.props`. That widens it to every build at or above that version by SemVer precedence, build metadata ignored. `ReeveRollFrom` is a plain `X.Y.Z` without leading zeros and not above `<Version>`, or `Reeve.Api.csproj` fails the build. A prerelease whose core equals `ReeveRollFrom` is built without it, with the exact window and no version floor. Rolling is supported only while the cluster library's mixed-version harness and the host roll harness are green for the window, and the rules in this section are followed.
+The window is the exact build unless the build stamps `ReeveRollFrom` in `backend/Directory.Build.props`. That widens it to every build at or above that version by SemVer precedence, build metadata ignored. `ReeveRollFrom` is a plain `X.Y.Z` without leading zeros and not above `<Version>`, or `Reeve.Api.csproj` fails the build. A prerelease whose core equals `ReeveRollFrom` is built without it, with the exact window and no version floor. Rolling is supported only while the cluster library's mixed-version harness is green for the window and the rules in this section are followed.
 
 The check runs before the first migration, in the migration job too. A refusal exits with code 76 and records its reason in the replica's boot-state row behind the prefix `[window] ` without counting a failure.
 
@@ -1135,14 +1135,13 @@ A replacement is a new name, gated, and the old one goes by a contract step. A r
 slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. An
 owned-unit kind whose work no build needs any more is the exception: it is removed without a step, because the placer
 places a kind only on replicas that register it. Replicas of the earlier release keep it among themselves until the roll
-ends, and its row in `reeve_cluster.owned` stays behind. The host roll harness (see [end-to-end
-testing](../development/e2e-testing.md)) covers a mixed fleet and lists such a kind as removed (`REMOVED_UNIT_KINDS`).
+ends, and its row in `reeve_cluster.owned` stays behind.
 
 ### Releases and libraries
 
 The SemVer core of a host build is `<Version>` in `backend/Directory.Build.props`. A release build takes its version from the tag without the `v`, and the release commit raises the core. Builds that share a core must be able to roll among themselves, so a change that is not additive lands in a release commit and is tagged. A hotfix release is cut from `main`, never from an older tag. A deployment names one released chart version from OCI, which fixes the chart and every image.
 
-The cluster library keeps one release of overlap, so a window spans at most two adjacent releases of it. A library bump is measured against the library version of the build `ReeveRollFrom` names. When the library's notes do not say that jump rolls, the host release sets `ReeveRollFrom` to its own core. A bump of the workflow or workloads library inside a window needs the host roll harness green across that window, otherwise the release is a full stop.
+The cluster library keeps one release of overlap, so a window spans at most two adjacent releases of it. A library bump is measured against the library version of the build `ReeveRollFrom` names. When the library's notes do not say that jump rolls, the host release sets `ReeveRollFrom` to its own core. A bump of the workflow or workloads library is a full stop unless the library's notes say that the jump rolls.
 
 ## Testing conventions
 

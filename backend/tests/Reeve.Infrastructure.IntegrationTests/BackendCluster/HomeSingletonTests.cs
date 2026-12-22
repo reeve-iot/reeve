@@ -19,41 +19,23 @@ public sealed class HomeSingletonTests : IAsyncLifetime
 
     private readonly HomeSingletonRecorder recorder = new();
     private readonly FakeTimeProvider applicationTime = new(new DateTimeOffset(2031, 5, 4, 3, 2, 1, TimeSpan.Zero));
-    private readonly Dictionary<ClusterSilo, HomeSingletonStarter> starters = [];
 
     private BackendTestCluster cluster = null!;
 
-    public async ValueTask InitializeAsync()
-    {
-        cluster = await BackendTestCluster.StartAsync(
-            3,
-            new SiloSetup(
-                (services, _) =>
-                {
-                    services.AddSingleton<TimeProvider>(applicationTime);
-                    services.AddSingleton(recorder);
-                    services.AddBackendSiloService<HomeSingletonRecorder>();
-                    services.AddHomeSingleton<IHomeSingletonProbeGrain>();
-                },
-                [typeof(HomeSingletonProbeGrain).Assembly],
-                WithoutReminderDelivery));
-        foreach (var silo in cluster.Silos)
+    public async ValueTask InitializeAsync() =>
+        cluster = await BackendTestCluster.StartAsync(3, new SiloSetup
         {
-            var starter = ActivatorUtilities.CreateInstance<HomeSingletonStarter>(silo.Main, TimeProvider.System);
-            starters.Add(silo, starter);
-            await starter.StartAsync(CancellationToken.None);
-        }
-    }
+            Services = services =>
+            {
+                services.AddSingleton<TimeProvider>(applicationTime);
+                services.AddSingleton(recorder);
+                services.AddBackendSiloService<HomeSingletonRecorder>();
+                services.AddHomeSingleton<IHomeSingletonProbeGrain>();
+            },
+            Silo = WithoutReminderDelivery,
+        });
 
-    public async ValueTask DisposeAsync()
-    {
-        foreach (var silo in starters.Keys.ToList())
-        {
-            await StopStarterAsync(silo);
-        }
-
-        await cluster.DisposeAsync();
-    }
+    public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
     [Fact]
     public async Task A_registered_singleton_runs_on_exactly_one_of_three_silos()
@@ -71,9 +53,8 @@ public sealed class HomeSingletonTests : IAsyncLifetime
     {
         var before = await RunningAsync();
         var silo = SiloOf(before);
-        await StopStarterAsync(silo);
 
-        await cluster.StopGracefullyAsync(silo);
+        await cluster.StopAsync(silo);
 
         recorder.StepsOf(before).TakeLast(2).Should().Equal(HomeSingletonStep.EndlessEnded, HomeSingletonStep.Stopping);
         var after = await RunningAsync(except: before);
@@ -85,9 +66,8 @@ public sealed class HomeSingletonTests : IAsyncLifetime
     {
         var before = await RunningAsync();
         var silo = SiloOf(before);
-        await StopStarterAsync(silo);
 
-        await cluster.StopUngracefullyAsync(silo);
+        await cluster.KillAsync(silo);
 
         var after = await RunningAsync(except: before);
         after.Silo.Should().NotBe(before.Silo);
@@ -96,16 +76,21 @@ public sealed class HomeSingletonTests : IAsyncLifetime
     [Fact]
     public async Task A_failing_piece_of_work_is_reported_and_runs_again()
     {
-        recorder.Fault = "the bridge does not answer";
+        const string fault = "the bridge does not answer";
         var running = await RunningAsync();
         var singleton = Singleton(cluster.Silos.First(silo => silo.Name != running.Silo));
+        var succeeded = applicationTime.GetUtcNow();
+        await Spin.UntilAsync(async () => (await QuickAsync(singleton)).LastSuccess == succeeded, Generous);
+
+        recorder.Fault = fault;
 
         await Spin.UntilAsync(async () => (await QuickAsync(singleton)).LastError is not null, Generous);
-        (await QuickAsync(singleton)).Should().Be(new HomeSingletonWork(HomeSingletonProbeGrain.Quick, null, "the bridge does not answer"));
+        (await QuickAsync(singleton)).Should().Be(new HomeSingletonWork(HomeSingletonProbeGrain.Quick, succeeded, fault));
 
+        applicationTime.Advance(TimeSpan.FromMinutes(1));
         recorder.Fault = null;
 
-        await Spin.UntilAsync(async () => (await QuickAsync(singleton)).LastSuccess is not null, Generous);
+        await Spin.UntilAsync(async () => (await QuickAsync(singleton)).LastError is null, Generous);
         (await QuickAsync(singleton)).Should().Be(new HomeSingletonWork(HomeSingletonProbeGrain.Quick, applicationTime.GetUtcNow(), null));
         recorder.Activations.Should().ContainSingle();
     }
@@ -168,6 +153,7 @@ public sealed class HomeSingletonTests : IAsyncLifetime
         await Spin.UntilAsync(
             () =>
             {
+                applicationTime.Advance(HomeSingletonStarter.RetryDelay);
                 running = recorder.Activations.LastOrDefault(activation => activation != except);
                 return running is not null
                     && recorder.Count(running, HomeSingletonStep.Quick) > 0
@@ -179,13 +165,6 @@ public sealed class HomeSingletonTests : IAsyncLifetime
     }
 
     private ClusterSilo SiloOf(LocalProbeAnswer activation) => cluster.Silos.Single(silo => silo.Name == activation.Silo);
-
-    private async Task StopStarterAsync(ClusterSilo silo)
-    {
-        starters.Remove(silo, out var starter);
-        await starter!.StopAsync(CancellationToken.None);
-        starter.Dispose();
-    }
 
     private async Task DeleteRemindersAsync()
     {

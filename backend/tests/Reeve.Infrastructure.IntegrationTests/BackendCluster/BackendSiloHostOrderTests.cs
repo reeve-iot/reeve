@@ -1,4 +1,3 @@
-using System.Globalization;
 using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,7 +20,7 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
     private BackendTestCluster cluster = null!;
 
     public async ValueTask InitializeAsync() =>
-        cluster = await BackendTestCluster.StartAsync(0, new SiloSetup((_, _) => { }, BackendSilo.GrainAssemblies));
+        cluster = await BackendTestCluster.StartAsync(0);
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
@@ -61,7 +60,7 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
         {
             [ReplicaIdResolver.EnvironmentKey] = "replica-a",
             [BackendClusterOptions.AdvertisedAddressSetting] = "127.0.0.1",
-            [BackendClusterOptions.SiloPortSetting] = BackendTestCluster.FreePort().ToString(CultureInfo.InvariantCulture),
+            [BackendClusterOptions.SiloPortSetting] = SiloPorts.NextSetting(),
         });
         var version = Substitute.For<IAppVersionProvider>();
         version.InformationalVersion.Returns("2.0.0");

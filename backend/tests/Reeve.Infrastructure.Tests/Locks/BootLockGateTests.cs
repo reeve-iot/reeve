@@ -38,9 +38,9 @@ public sealed class BootLockGateTests
         }
 
         var logger = new RecordingLogger();
-        var first = BootLockGate.RunAsync(locks, "init", Work, logger, time, interval: Interval);
+        var first = BootLockGate.RunAsync(locks, "init", Work, logger, time);
         await started.Task.WaitAsync(Bound);
-        var second = BootLockGate.RunAsync(locks, "init", Work, logger, time, interval: Interval);
+        var second = BootLockGate.RunAsync(locks, "init", Work, logger, time);
 
         await AdvanceUntilAsync(time, () => locks.Attempts >= 3);
         runs.Should().Be(1, "the second host does not start while the first holds the lock");
@@ -52,33 +52,30 @@ public sealed class BootLockGateTests
 
         overlap.Should().Be(0);
         runs.Should().Be(2, "the second host runs after the first, and finds the database initialised");
-        logger.Count(LogLevel.Warning).Should().Be(0, "a host that got the lock within the bound runs guarded");
     }
 
     [Fact]
-    public async Task A_host_that_cannot_get_the_lock_within_the_bound_runs_unguarded_and_warns()
+    public async Task A_host_waits_without_a_limit_logs_every_half_minute_and_never_works_without_the_lock()
     {
         var locks = new SharedBootLocks();
-        await using var holder = await locks.TryAcquireAsync("init");
+        var holder = await locks.TryAcquireAsync("init");
         var time = new CountingTime();
         var logger = new RecordingLogger();
         var ran = 0;
         var before = locks.Attempts;
 
         var run = BootLockGate.RunAsync(
-            locks, "init", () => { Interlocked.Increment(ref ran); return Task.CompletedTask; }, logger, time, attempts: 3, interval: Interval);
+            locks, "init", () => { Interlocked.Increment(ref ran); return Task.CompletedTask; }, logger, time);
+        await AdvanceUntilAsync(time, () => locks.Attempts - before > TimeSpan.FromMinutes(10) / Interval);
 
-        for (var attempt = 0; attempt < 3; attempt++)
-        {
-            await WaitForAsync(() => locks.Attempts - before >= attempt + 1 && time.Timers >= attempt + 1);
-            time.Advance(Interval);
-        }
+        ran.Should().Be(0, "the holder still has the lock after ten minutes");
+        run.IsCompleted.Should().BeFalse();
+        logger.Count(LogLevel.Information).Should().BeInRange(20, 21, "one line at once and then one every 30 seconds");
 
+        await holder!.DisposeAsync();
+        await AdvanceUntilAsync(time, () => run.IsCompleted);
         await run.WaitAsync(Bound);
-
-        (locks.Attempts - before).Should().Be(3, "the bound is three attempts");
-        ran.Should().Be(1, "after the bound the initialiser runs once, unguarded");
-        logger.Count(LogLevel.Warning).Should().Be(1);
+        ran.Should().Be(1);
     }
 
     [Fact]
@@ -104,8 +101,6 @@ public sealed class BootLockGateTests
             await Spin.UntilAsync(() => condition() || time.Timers > timers, Bound);
         }
     }
-
-    private static Task WaitForAsync(Func<bool> condition) => Spin.UntilAsync(condition, Bound);
 
     private sealed class SharedBootLocks : IBootLockProvider
     {

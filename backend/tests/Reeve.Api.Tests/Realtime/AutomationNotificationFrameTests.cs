@@ -85,7 +85,7 @@ public class AutomationNotificationFrameTests
     {
         OnTheWire(new CameraNotificationMedia(Owner, Detection, CameraNotificationMediaKind.Snapshot))
             .EnumerateObject().Select(property => property.Name)
-            .Should().BeEquivalentTo("title", "message", "level", "timestamp", "cameraMedia");
+            .Should().BeEquivalentTo("title", "message", "level", "timestamp", "cameraMedia", "id");
     }
 
     [Theory]
