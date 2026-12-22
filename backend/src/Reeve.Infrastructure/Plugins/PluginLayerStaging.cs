@@ -1,3 +1,5 @@
+using Reeve.Application.Plugins;
+
 namespace Reeve.Infrastructure.Plugins;
 
 internal sealed class PluginLayerStaging : IDisposable
@@ -22,16 +24,32 @@ internal sealed class PluginLayerStaging : IDisposable
 
     public static PluginLayerStaging Create(string stagingRoot)
     {
-        System.IO.Directory.CreateDirectory(stagingRoot);
-        Sweep(stagingRoot);
         var directory = Path.Combine(stagingRoot, Guid.NewGuid().ToString("N"));
-        System.IO.Directory.CreateDirectory(directory);
+        CreateOrRefuse(stagingRoot, stagingRoot);
+        Sweep(stagingRoot);
+        CreateOrRefuse(stagingRoot, directory);
         if (!OperatingSystem.IsWindows())
         {
             try { File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return new PluginLayerStaging(directory);
+    }
+
+    private static void CreateOrRefuse(string stagingRoot, string directory)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(directory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new PluginInstallFailedException(
+                PluginInstallFailedException.PluginDirectoryNotWritableReason,
+                $"The plugin folder '{Path.GetDirectoryName(stagingRoot)}' cannot be written on this replica: {ex.Message} "
+                + "The folder needs a writable volume with free space. If none is mounted there with Docker Compose, mount a volume the application user can write and name its folder in Plugins__CustomPluginsDirectory.",
+                ex);
+        }
     }
 
     public void Promote(string versionDirectory)
