@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration;
@@ -19,7 +21,8 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Application.ReplicaStatus.IReplicaRosterReader, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaRosterReader>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolAlertFacts>(sp => new Reeve.Infrastructure.Plugins.Pools.PoolAlertFactsReader(
             sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Supervision.PooledProxies>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaLivenessStamper>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaBootStatePruner>();
         services.TryAddSingleton<HeldUnitKinds>();
@@ -93,17 +96,12 @@ public static partial class ServiceCollectionExtensions
         services.TryAddSingleton<Reeve.Application.Telemetry.DomainMetrics>();
         services.AddOptions<Reeve.Infrastructure.Configuration.WorkflowOptions>();
 
-        services.AddSingleton<Reeve.Infrastructure.Cluster.RedisClusterBus>(sp =>
-            new Reeve.Infrastructure.Cluster.RedisClusterBus(
-                redis: sp.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>(),
-                replicaIdentity: sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
-                metrics: sp.GetRequiredService<Reeve.Application.Telemetry.DomainMetrics>(),
-                logger: sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cluster.RedisClusterBus>>()));
-        services.AddSingleton<Reeve.Application.Abstractions.IClusterBus>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.RedisClusterBus>());
+        services.AddBackendCluster();
+        services.AddSingleton<ClusterBus>();
+        services.AddSingleton<Reeve.Application.Abstractions.IClusterBus>(sp => sp.GetRequiredService<ClusterBus>());
+        services.AddSingleton<IReplicaRequests, ReplicaRequests>();
         services.AddSingleton(sp => new Lazy<Reeve.Application.Abstractions.IClusterBus>(
             () => sp.GetRequiredService<Reeve.Application.Abstractions.IClusterBus>()));
-        services.AddHostedService<Reeve.Infrastructure.Cluster.RedisClusterBusLifetime>();
         return services;
     }
 }

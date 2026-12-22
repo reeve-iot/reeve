@@ -59,7 +59,7 @@ public sealed class HostInstanceSpecsTests
         caller.Script(HostInstanceTargets.Spec, _ => new InstanceSpecResponse(create, "replica-a"));
         var specs = new HostInstanceSpecs(caller);
 
-        var result = await specs.PullAsync(instanceId, new InstanceBuild("fixture.plugin", "sha", null, 1), 1, new TypeDescription.Described(null), CancellationToken.None);
+        var result = await specs.PullAsync(instanceId, new InstanceBuild("fixture.plugin", "sha", null, 1), new TypeDescription.Described(null), CancellationToken.None);
         await specs.ReleaseAsync(instanceId, create.BindingId, CancellationToken.None);
 
         result.Should().BeOfType<InstanceSpecResult.Spec>().Which.Create.Should().BeSameAs(create);

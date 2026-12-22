@@ -18,109 +18,99 @@ public sealed class PoolDesiredSetsTests
     private readonly FakeBuilds builds = new();
 
     [Fact]
-    public async Task The_set_of_a_pool_holds_its_enabled_instances_of_the_types_assigned_to_it_stamped_with_the_head_it_was_read_from()
+    public async Task The_set_of_a_pool_holds_its_enabled_instances_of_the_types_assigned_to_it()
     {
         var inputs = Inputs(
-            head: 41,
             rows: new() { [first] = Row(Type, true, 3), [second] = Row(Type, false, 1), [Guid.NewGuid()] = Row("other.plugin", true, 1) },
             assignments: new() { [Type] = PoolA, ["other.plugin"] = "pool-b" });
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
-        var set = desired.Should().BeOfType<PoolDesired.Ready>().Which.Set;
-        set.Generation.Should().Be(41);
+        var set = desired.Set;
         set.Instances.Should().ContainSingle().Which.Should().Be(new DesiredInstance(first, new InstanceBuild(Type, "sha-1", "digest-1", 3, "Plugin.dll", PoolDesiredSets.GrantFingerprintOf(PluginGrantTypeState.None))));
     }
 
     [Fact]
     public async Task A_pool_that_holds_no_instance_gets_an_empty_set_so_that_its_supervisor_stops_what_moved_away()
     {
-        var inputs = Inputs(41, new() { [first] = Row(Type, true, 1) }, new() { [Type] = "pool-b" });
+        var inputs = Inputs(new() { [first] = Row(Type, true, 1) }, new() { [Type] = "pool-b" });
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
-        desired.Should().BeOfType<PoolDesired.Ready>().Which.Set.Instances.Should().BeEmpty();
+        desired.Set.Instances.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_type_the_committed_generation_names_at_another_version_than_this_replica_loaded_keeps_the_replica_silent()
+    public async Task A_type_installed_at_another_version_than_this_replica_loaded_leaves_its_instances_as_they_are()
     {
-        var inputs = Inputs(41, new() { [first] = Row(Type, true, 1) }, new() { [Type] = PoolA }, installed: new() { [Type] = "2.0.0" });
+        var inputs = Inputs(new() { [first] = Row(Type, true, 1) }, new() { [Type] = PoolA }, installed: new() { [Type] = "2.0.0" });
         builds.Loaded[Type] = new PooledTypeLoad.Loaded("1.0.0");
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
-        desired.Should().BeOfType<PoolDesired.Silent>().Which.Reason.Should().Contain("1.0.0").And.Contain("2.0.0");
+        desired.Set.Instances.Should().BeEmpty();
+        desired.Set.Unready.Should().Equal(first);
+        desired.Unready.Should().ContainSingle().Which.Reason.Should().Contain("1.0.0").And.Contain("2.0.0");
         builds.Built.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_replica_that_loaded_the_version_the_generation_names_sends_the_build_it_holds()
+    public async Task A_replica_that_loaded_the_installed_version_sends_the_build_it_holds()
     {
-        var inputs = Inputs(41, new() { [first] = Row(Type, true, 1) }, new() { [Type] = PoolA }, installed: new() { [Type] = "2.0.0" });
+        var inputs = Inputs(new() { [first] = Row(Type, true, 1) }, new() { [Type] = PoolA }, installed: new() { [Type] = "2.0.0" });
         builds.Loaded[Type] = new PooledTypeLoad.Loaded("2.0.0");
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
-        desired.Should().BeOfType<PoolDesired.Ready>().Which.Set.Instances.Should().ContainSingle();
+        desired.Set.Instances.Should().ContainSingle();
     }
 
     [Fact]
-    public async Task A_type_this_replica_has_not_loaded_at_all_keeps_the_replica_silent()
+    public async Task A_type_this_replica_has_not_loaded_is_unready_and_leaves_the_other_instances_of_the_pool_in_the_set()
     {
-        var inputs = Inputs(41, new() { [first] = Row(Type, true, 1) }, new() { [Type] = PoolA });
-        builds.Loaded.Clear();
+        var inputs = Inputs(new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA });
+        builds.Loaded.Remove(Type);
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
-        desired.Should().BeOfType<PoolDesired.Silent>();
+        desired.Set.Instances.Select(instance => instance.InstanceId).Should().Equal(second);
+        desired.Set.Unready.Should().Equal(first);
+        desired.Refused.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_type_refused_on_this_replica_leaves_its_instances_out_names_the_cause_and_does_not_silence_the_other_types_of_the_pool()
+    public async Task A_type_refused_on_this_replica_leaves_its_instances_out_names_the_cause_and_keeps_the_other_types_of_the_pool()
     {
-        var inputs = Inputs(41, new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA });
+        var inputs = Inputs(new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA });
         builds.Loaded[Type] = new PooledTypeLoad.Refused("The manifest of the plugin is missing.");
         builds.Loaded["kept.plugin"] = new PooledTypeLoad.Loaded("1.0.0");
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
-        var ready = desired.Should().BeOfType<PoolDesired.Ready>().Subject;
-        ready.Set.Instances.Select(instance => instance.InstanceId).Should().Equal(second);
-        ready.Refused.Should().ContainSingle().Which.Should().Be(new RefusedInstance(first, Type, "The manifest of the plugin is missing."));
+        desired.Set.Instances.Select(instance => instance.InstanceId).Should().Equal(second);
+        desired.Refused.Should().ContainSingle().Which.Should().Be(new RefusedInstance(first, Type, "The manifest of the plugin is missing."));
     }
 
     [Fact]
-    public async Task A_type_that_is_behind_on_this_replica_still_silences_the_pool_beside_a_type_that_is_refused()
+    public async Task An_uninstalled_type_leaves_the_set_and_is_not_unready()
     {
-        var inputs = Inputs(41, new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA });
-        builds.Loaded[Type] = new PooledTypeLoad.Refused("refused");
-        builds.Loaded.Remove("kept.plugin");
-
-        var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
-
-        desired.Should().BeOfType<PoolDesired.Silent>();
-    }
-
-    [Fact]
-    public async Task An_uninstalled_type_leaves_the_set_and_does_not_silence_the_pool()
-    {
-        var inputs = Inputs(41, new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA }, uninstalled: [Type]);
+        var inputs = Inputs(new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA }, uninstalled: [Type]);
         builds.Loaded["kept.plugin"] = new PooledTypeLoad.Loaded("1.0.0");
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
-        desired.Should().BeOfType<PoolDesired.Ready>().Which.Set.Instances.Select(instance => instance.InstanceId).Should().Equal(second);
+        desired.Set.Instances.Select(instance => instance.InstanceId).Should().Equal(second);
+        desired.Set.Unready.Should().BeEmpty();
     }
 
     [Fact]
     public async Task A_change_of_the_configuration_revision_or_of_the_grants_of_the_type_changes_the_build_and_nothing_else_does()
     {
-        var baseline = await BuildOfAsync(Inputs(41, new() { [first] = Row(Type, true, 3) }, new() { [Type] = PoolA }));
-        var sameLater = await BuildOfAsync(Inputs(99, new() { [first] = Row(Type, true, 3) }, new() { [Type] = PoolA }));
-        var revised = await BuildOfAsync(Inputs(42, new() { [first] = Row(Type, true, 4) }, new() { [Type] = PoolA }));
-        var granted = await BuildOfAsync(Inputs(42, new() { [first] = Row(Type, true, 3) }, new() { [Type] = PoolA }, grants: new() { [Type] = Grant("network") }));
-        var regranted = await BuildOfAsync(Inputs(42, new() { [first] = Row(Type, true, 3) }, new() { [Type] = PoolA }, grants: new() { [Type] = Grant("network", "devices") }));
+        var baseline = await BuildOfAsync(Inputs(new() { [first] = Row(Type, true, 3) }, new() { [Type] = PoolA }));
+        var sameLater = await BuildOfAsync(Inputs(new() { [first] = Row(Type, true, 3) }, new() { [Type] = PoolA }));
+        var revised = await BuildOfAsync(Inputs(new() { [first] = Row(Type, true, 4) }, new() { [Type] = PoolA }));
+        var granted = await BuildOfAsync(Inputs(new() { [first] = Row(Type, true, 3) }, new() { [Type] = PoolA }, grants: new() { [Type] = Grant("network") }));
+        var regranted = await BuildOfAsync(Inputs(new() { [first] = Row(Type, true, 3) }, new() { [Type] = PoolA }, grants: new() { [Type] = Grant("network", "devices") }));
 
         sameLater.Should().Be(baseline);
         revised.Should().NotBe(baseline);
@@ -131,11 +121,11 @@ public sealed class PoolDesiredSetsTests
     [Fact]
     public async Task A_new_build_of_the_files_changes_the_build_of_every_instance_of_the_type()
     {
-        var inputs = Inputs(41, new() { [first] = Row(Type, true, 1), [second] = Row(Type, true, 1) }, new() { [Type] = PoolA });
-        var before = (await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None)).Should().BeOfType<PoolDesired.Ready>().Subject.Set.Instances;
+        var inputs = Inputs(new() { [first] = Row(Type, true, 1), [second] = Row(Type, true, 1) }, new() { [Type] = PoolA });
+        var before = (await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None)).Set.Instances;
         builds.Sha = "sha-2";
 
-        var after = (await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None)).Should().BeOfType<PoolDesired.Ready>().Subject.Set.Instances;
+        var after = (await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None)).Set.Instances;
 
         after.Select(instance => instance.Build.AssemblySha256).Should().OnlyContain(sha => sha == "sha-2");
         before.Select(instance => instance.Build.AssemblySha256).Should().OnlyContain(sha => sha == "sha-1");
@@ -143,7 +133,7 @@ public sealed class PoolDesiredSetsTests
     }
 
     private async Task<InstanceBuild> BuildOfAsync(DesiredInputs inputs) =>
-        (await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None)).Should().BeOfType<PoolDesired.Ready>().Subject.Set.Instances.Single().Build;
+        (await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None)).Set.Instances.Single().Build;
 
     private static PluginInstanceRowState Row(string type, bool enabled, long revision) => new(type, enabled, revision);
 
@@ -151,7 +141,6 @@ public sealed class PoolDesiredSetsTests
         new Dictionary<Guid, PluginGrantRow> { [Guid.Parse("00000000-0000-0000-0000-0000000000aa")] = new(Guid.Parse("00000000-0000-0000-0000-0000000000aa"), [.. codes], ImmutableArray<string>.Empty, ImmutableArray<string>.Empty) }.ToFrozenDictionary());
 
     private DesiredInputs Inputs(
-        long head,
         Dictionary<Guid, PluginInstanceRowState> rows,
         Dictionary<string, string> assignments,
         Dictionary<string, string>? installed = null,
@@ -175,7 +164,6 @@ public sealed class PoolDesiredSetsTests
         }
 
         return new DesiredInputs(
-            head,
             new PluginInstanceState(rows.ToFrozenDictionary()),
             new PluginPoolAssignmentState(assignments.ToFrozenDictionary(pair => pair.Key.ToLowerInvariant(), pair => pair.Value)),
             new PluginTypeState(types.ToFrozenDictionary(pair => pair.Key.ToLowerInvariant(), pair => pair.Value)),

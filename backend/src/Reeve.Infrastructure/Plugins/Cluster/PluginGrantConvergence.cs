@@ -1,18 +1,19 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginGrantConvergence
 {
-    Task RunAsync(IGeneration generation, CancellationToken superseded);
+    Task RunAsync(PluginConfig config, CancellationToken superseded);
 }
 
 internal sealed class PluginGrantConvergence(
     PluginGrantReconciler grantReconciler,
+    IPooledInstances pooledInstances,
     PluginRuntimeRecords runtimeRecords,
     IOptions<PluginsOptions> options,
     TimeProvider timeProvider,
@@ -21,16 +22,16 @@ internal sealed class PluginGrantConvergence(
 {
     public const string AggregateType = "plugin_grant";
 
-    public async Task RunAsync(IGeneration generation, CancellationToken superseded)
+    public async Task RunAsync(PluginConfig config, CancellationToken superseded)
     {
         try
         {
             using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
             if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
                 return;
-            grantReconciler.ResetRecoveryBackoffs();
+            pooledInstances.ResetBackoffs();
 
-            var store = new GenerationPluginGrantStore(generation.Get<PluginGrantState>(AggregateType));
+            var store = new GenerationPluginGrantStore(config.Grants);
             await DeferredWorkRetry.RunAsync(_ => WalkAsync(store, interrupted.Token), options.Value, timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }
@@ -48,7 +49,7 @@ internal sealed class PluginGrantConvergence(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Plugin grant convergence: re-checking the running instances failed; trying again later.");
+            logger.LogWarning(ex, "Plugin grant convergence: re-checking the alert subscribers failed; trying again later.");
             return true;
         }
     }

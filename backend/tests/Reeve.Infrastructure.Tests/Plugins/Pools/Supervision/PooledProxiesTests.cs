@@ -34,7 +34,7 @@ public sealed class PooledProxiesTests
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
-        proxies = new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers, new FixedPluginConfig(), TimeProvider.System);
     }
 
     [Fact]
@@ -128,29 +128,41 @@ public sealed class PooledProxiesTests
     [Fact]
     public async Task A_wait_for_a_start_ends_running_when_the_observation_lists_the_instance_running()
     {
-        var waiting = proxies.WhenStartedAsync(instance, 1, CancellationToken.None);
+        var waiting = proxies.WhenStartedAsync(instance, CancellationToken.None);
         waiting.IsCompleted.Should().BeFalse();
 
         proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Healthy, null)));
 
         (await waiting).Should().BeOfType<PooledStart.Running>();
-        (await proxies.WhenStartedAsync(instance, 1, CancellationToken.None)).Should().BeOfType<PooledStart.Running>();
+        (await proxies.WhenStartedAsync(instance, CancellationToken.None)).Should().BeOfType<PooledStart.Running>();
     }
 
     [Fact]
-    public async Task A_wait_for_a_start_ends_at_once_with_the_failure_an_observation_at_or_after_its_generation_lists()
+    public async Task A_wait_for_a_start_ends_with_the_failure_the_next_observation_lists()
     {
         var fault = new Fault(InstanceFaults.TypeNotFound, "type_not_found: no such type", new Dictionary<string, string>());
-        var waiting = proxies.WhenStartedAsync(instance, 3, CancellationToken.None);
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting())));
+        var waiting = proxies.WhenStartedAsync(instance, CancellationToken.None);
+        waiting.IsCompleted.Should().BeFalse();
 
-        proxies.Apply(Pool, new PoolObserved(2, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(fault))], ObservationStamps.Fixed));
-        var beforeItsGeneration = waiting.IsCompleted;
-        proxies.Apply(Pool, new PoolObserved(3, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(fault))], ObservationStamps.Fixed));
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Failed(fault))));
 
-        beforeItsGeneration.Should().BeFalse();
         (await waiting).Should().Be(new PooledStart.Failed(fault));
-        (await proxies.WhenStartedAsync(instance, 3, CancellationToken.None)).Should().Be(new PooledStart.Failed(fault));
-        proxies.WhenStartedAsync(instance, 4, CancellationToken.None).IsCompleted.Should().BeFalse();
+        (await proxies.WhenStartedAsync(instance, CancellationToken.None)).Should().Be(new PooledStart.Failed(fault));
+    }
+
+    [Fact]
+    public void The_instances_last_observed_starting_are_named_by_pool_until_an_observation_lists_them_otherwise()
+    {
+        var elsewhere = Guid.NewGuid();
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting())));
+        proxies.Apply("pool-b", Observed(new ObservedInstance(elsewhere, 0, new InstanceState.Starting())));
+        proxies.Starting()[Pool].Should().Equal(instance);
+        proxies.Starting()["pool-b"].Should().Equal(elsewhere);
+
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped())));
+
+        proxies.Starting().Should().NotContainKey(Pool);
     }
 
     [Fact]

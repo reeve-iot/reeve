@@ -27,7 +27,6 @@ public static class ReeveTracingRegistration
         {
             tracing
                 .AddSource(Reeve.Application.Abstractions.WorkflowTelemetryNames.ActivitySource)
-                .AddSource(Reeve.Infrastructure.Plugins.PluginLaneTelemetry.SourceName)
                 .AddProcessor(new KnownSecretActivityProcessor(knownSecrets))
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation(ReeveHttpClientTracing.Configure)

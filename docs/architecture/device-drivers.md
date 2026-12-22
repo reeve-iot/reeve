@@ -412,7 +412,7 @@ All three are published NuGet packages; a plugin compiles against a released ver
 ## See also
 
 - [device-model.md](device-model.md): the vocabulary and its invariants.
-- [plugins.md](plugins.md): plugin lanes, loading and distribution.
+- [plugins.md](plugins.md): plugin pools, loading and distribution.
 - [integrations.md](integrations.md): sidecars, the session plane and protocol-level traps.
 - [development/plugin-authoring.md](../development/plugin-authoring.md): the authoring guide, lifecycle,
   configuration and discovery matchers.

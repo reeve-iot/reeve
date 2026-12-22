@@ -76,7 +76,6 @@ internal sealed class PoolHostArrangement
         await AcceptanceSupport.AdministratorAsync(factory, name);
         var settings = new Dictionary<string, string>
         {
-            ["Plugins:InstanceSweepInterval"] = PoolHostBounds.InstanceSweep.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
         };
         FencedReplica? b = null;
         FencedReplica? c = null;
@@ -162,7 +161,7 @@ internal sealed class PoolHostArrangement
 
     private static bool OffersInstalledRelease(IServiceProvider replica, string typeId)
     {
-        var entry = replica.GetRequiredService<IConfigView<PluginTypeState>>().TryGet()?.Types.GetValueOrDefault(PluginTypeState.Fold(typeId));
+        var entry = replica.GetRequiredService<IConfigView<PluginConfig>>().TryGet()?.Types.Types.GetValueOrDefault(PluginTypeState.Fold(typeId));
         if (entry?.InstalledVersion != ReleaseVersion)
         {
             return false;

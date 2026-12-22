@@ -19,6 +19,8 @@ internal sealed partial class BackendReplicas(BackendSiloName self, ILogger<Back
 
     public IReadOnlyList<ReplicaInfo> Active => view.Active;
 
+    public IEnumerable<SiloAddress> OtherSilos => view.Others.Keys;
+
     public SiloAddress? AddressOf(string replicaId) => view.AddressOf(replicaId);
 
     public Task FollowAsync(SiloAddress own, IClusterMembershipService membership, CancellationToken cancellationToken)

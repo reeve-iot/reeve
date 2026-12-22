@@ -1,14 +1,11 @@
-using System.Collections.Frozen;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Application.Workloads;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads.Gateway;
@@ -31,7 +28,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     private readonly PluginRuntimeRecords records;
     private readonly List<Guid> stopCompleted = [];
     private readonly List<InstanceStatus> statuses = [];
-    private readonly Dictionary<Guid, PluginInstanceRowState> rows = [];
+    private readonly FixedPluginConfig config = new();
     private readonly PluginInstanceManager manager;
     private readonly ResyncRequests resyncs;
     private readonly RealWorkloadIngestion ingestion;
@@ -42,21 +39,14 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
         records = TestPluginRuntimeRecords.Create(registry);
         resyncs = new ResyncRequests();
         ingestion = new RealWorkloadIngestion(Guid.NewGuid(), instance, Type);
-        manager = SupervisionManagers.Build(records, scopes: new ServiceCollection()
+        manager = TestPluginInstanceManagers.Build(records, scopes: new ServiceCollection()
             .AddSingleton<IWorkloadSessionResyncRequester>(resyncs)
             .AddSingleton<IWorkloadDeviceIngestionResolver>(ingestion.Resolver)
             .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
         records.InstanceStopCompleted += stopCompleted.Add;
         records.InstanceStatusChanged += record => statuses.Add(record.Status);
-        rows[instance] = new PluginInstanceRowState(Type, true, 1);
-        var generations = Substitute.For<IClusterGenerations>();
-        generations.Current.Returns(_ =>
-        {
-            var generation = Substitute.For<IGeneration>();
-            generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(rows.ToFrozenDictionary()));
-            return generation;
-        });
-        applier = new PoolObservationApplier(() => manager, generations, NullLogger<PoolObservationApplier>.Instance);
+        config.Hold((instance, Type));
+        applier = new PoolObservationApplier(() => manager, config, NullLogger<PoolObservationApplier>.Instance);
     }
 
     [Fact]
@@ -175,7 +165,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     public void An_instance_whose_row_is_gone_loses_its_record_when_it_leaves_the_observation()
     {
         applier.Apply(Pool, Observed(Running(1)));
-        rows.Clear();
+        config.Hold();
 
         applier.Apply(Pool, Observed());
 
@@ -343,6 +333,22 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
 
         (await resyncs.NextAsync()).Should().Be(instance);
         resyncs.Asked.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_instance_observed_stopped_or_gone_takes_no_more_workload_frames_until_it_runs_again()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        (await ingestion.ResolvesAsync()).Should().BeTrue();
+
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped())));
+        (await ingestion.ResolvesAsync()).Should().BeFalse();
+
+        applier.Apply(Pool, Observed(Running(2)));
+        (await ingestion.ResolvesAsync()).Should().BeTrue();
+
+        applier.Apply(Pool, Observed());
+        (await ingestion.ResolvesAsync()).Should().BeFalse();
     }
 
     [Fact]

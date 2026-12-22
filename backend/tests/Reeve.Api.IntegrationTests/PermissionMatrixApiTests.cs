@@ -187,8 +187,7 @@ public sealed class PermissionMatrixApiTests : IDisposable
         createResponse.EnsureSuccessStatusCode();
         var created = await createResponse.Content.ReadFromJsonAsync<PluginInstanceResponse>();
         var instanceId = created!.Id;
-        var plugins = factory.Services.GetRequiredService<IPluginInstanceManager>();
-        await Waits.UntilAsync(() => plugins.GetOutputPlugin(instanceId) is not null, "the created instance is dispatchable as an output plugin");
+        await factory.RunPluginInstanceAsync(instanceId);
 
         TestAuthHandler.UserId = savedUserId;
         TestAuthHandler.ExcludedPermissions.Clear();

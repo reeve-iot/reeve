@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Xunit;
 
@@ -40,11 +39,8 @@ public sealed class PooledInstanceMoveAcrossPoolsTests(ClusterAcceptanceFactory 
             await rig.Probe.WaitForLineAsync("stopping");
             foreach (var replica in new[] { rig.B, rig.C })
             {
-                var head = replica.Services.GetRequiredService<IClusterGenerations>().Current!.Head;
-                await PoolHostArrangement.Within(
-                    replica.Services.GetRequiredService<PooledProxies>().WhenObservedAtAsync(to.Id, head, CancellationToken.None),
-                    PoolHostBounds.Settled,
-                    $"replica {replica.ReplicaId} sent the pool the type moved to its set of generation {head}");
+                var applied = await replica.Services.GetRequiredService<IPoolApplies>().ApplyAsync(to.Id, CancellationToken.None);
+                applied.Should().BeOfType<PoolApplied.Observed>().Which.Held.Should().Equal(instanceId);
                 replica.Services.GetRequiredService<PooledProxies>().PoolOf(instanceId).Should().Be(from.Id, "the copy in the pool the type left still holds the lease");
             }
 

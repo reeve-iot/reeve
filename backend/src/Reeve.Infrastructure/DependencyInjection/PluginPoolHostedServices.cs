@@ -15,9 +15,7 @@ internal static class PluginPoolHostedServices
             sp.GetRequiredService<IPooledInstanceHosts>(),
             replicaId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.PoolHostObservers>().PoolOf(replicaId),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<HostEndpoints>>()));
-        services.AddSingleton<GenerationInstanceFacts>();
-        services.AddSingleton<IPooledInstanceFacts>(sp => sp.GetRequiredService<GenerationInstanceFacts>());
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.IGenerationView>(sp => sp.GetRequiredService<GenerationInstanceFacts>());
+        services.AddSingleton<IPooledInstanceFacts, GenerationInstanceFacts>();
         services.AddSingleton<IPooledInstanceAssembly>(sp => new ManagerInstanceAssembly(
             () => sp.GetRequiredService<PluginInstanceManager>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ManagerInstanceAssembly>>()));

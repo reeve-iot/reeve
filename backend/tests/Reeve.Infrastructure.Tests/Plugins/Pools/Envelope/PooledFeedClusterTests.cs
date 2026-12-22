@@ -197,7 +197,7 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
                 new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
                 versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)),
             () => throw new InvalidOperationException("No proxy is built in this test."),
-            Substitute.For<Reeve.Cluster.IClusterGenerations>(),
+            new FixedPluginConfig(),
             TimeProvider.System);
 
         public Task StartAsync()

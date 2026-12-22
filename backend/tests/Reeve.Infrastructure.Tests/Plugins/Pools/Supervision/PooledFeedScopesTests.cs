@@ -1,8 +1,7 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
-using NSubstitute;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -22,7 +21,7 @@ public sealed class PooledFeedScopesTests
 
     private static readonly Guid Installed = Guid.NewGuid();
 
-    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
+    private readonly FixedPluginConfig config = new();
     private readonly PooledFeedScopes scopes;
 
     public PooledFeedScopesTests()
@@ -36,7 +35,7 @@ public sealed class PooledFeedScopesTests
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
-        scopes = new PooledFeedScopes(generations, registry);
+        scopes = new PooledFeedScopes(config, registry);
     }
 
     [Fact]
@@ -71,19 +70,19 @@ public sealed class PooledFeedScopesTests
     }
 
     [Fact]
-    public void A_type_without_devices_read_an_unknown_type_an_uninstalled_type_and_a_replica_before_its_first_generation_get_no_scope()
+    public void A_type_without_devices_read_an_unknown_type_an_uninstalled_type_and_a_replica_before_its_first_configuration_get_no_scope()
     {
         Arrange(Installed, (Installed, ["http.endpoints"], []));
         scopes.Of(Type).Should().BeNull();
         scopes.Of("unknown.plugin").Should().BeNull();
 
         Arrange(null);
-        generations.Current.Returns((IGeneration?)null);
+        config.Value = null;
         scopes.Of(Type).Should().BeNull();
     }
 
     [Fact]
-    public void A_revoked_grant_ends_the_scope_with_the_next_generation_without_a_new_observation()
+    public void A_revoked_grant_ends_the_scope_with_the_next_configuration_without_a_new_observation()
     {
         Arrange(Installed, (Installed, [Read], []));
         scopes.Of(Type).Should().NotBeNull();
@@ -94,16 +93,14 @@ public sealed class PooledFeedScopesTests
     }
 
     [Fact]
-    public void A_scope_is_resolved_once_per_generation()
+    public void A_scope_is_resolved_once_per_configuration()
     {
         Arrange(Installed, (Installed, [Read], []));
-        var generation = generations.Current!;
 
         var first = scopes.Of(Type);
         var second = scopes.Of(Type);
 
-        second.Should().BeSameAs(first);
-        generation.Received(1).Get<PluginTypeState>(PluginTypeCatchUp.AggregateType);
+        second.Should().NotBeNull().And.BeSameAs(first);
     }
 
     private void Arrange(Guid? installedFrom, params (Guid Repository, string[] Codes, string[] DeviceTypes)[] rows)
@@ -119,9 +116,7 @@ public sealed class PooledFeedScopesTests
                     row => row.Repository,
                     row => new PluginGrantRow(row.Repository, [.. row.Codes], [.. row.DeviceTypes], ImmutableArray<string>.Empty)).ToFrozenDictionary()),
             }.ToFrozenDictionary();
-        var generation = Substitute.For<IGeneration>();
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(entries.ToFrozenDictionary()));
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(grants));
-        generations.Current.Returns(generation);
+        config.Install([.. entries.Values]);
+        config.Grant(grants);
     }
 }

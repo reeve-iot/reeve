@@ -166,6 +166,11 @@ internal sealed class ObserverHostCaller(IHostReplicas replicas, BindingHomes ho
         _ => home is null ? null : replicas.Find(home),
     };
 
-    private EnvelopeCall Send(HostCall call, LiveReplica replica, CancellationToken cancellationToken) =>
-        EnvelopeSend.Start(token => replica.Observer.HostCall(call, token), call.Deadline, clock, cancellationToken, homes.LostOf(replica.ReplicaId, replica.Incarnation), LossReach.EveryCall);
+    private EnvelopeCall Send(HostCall call, LiveReplica replica, CancellationToken cancellationToken)
+    {
+        var lost = homes.LostOf(replica.ReplicaId, replica.Incarnation);
+        return lost.IsCancellationRequested
+            ? new EnvelopeCall(Task.FromResult<CallResult>(new CallResult.Unreachable()), Task.CompletedTask)
+            : EnvelopeSend.Start(token => replica.Observer.HostCall(call, token), call.Deadline, clock, cancellationToken, lost, LossReach.EveryCall);
+    }
 }
