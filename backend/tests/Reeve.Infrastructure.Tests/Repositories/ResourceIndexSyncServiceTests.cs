@@ -46,6 +46,17 @@ public sealed class ResourceIndexSyncServiceTests : IDisposable
         }
     }
 
+    private sealed class RefuseAddedEntries(string? sqlState) : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<ResourceIndexEntry>().Any(e => e.State == EntityState.Added))
+                throw new DbUpdateException("save", sqlState is null ? null : new Npgsql.PostgresException("refused", "ERROR", "ERROR", sqlState));
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
     private readonly RefuseAddedPluginRepositories refusal = new();
     private readonly ReeveDbContext db;
 
@@ -61,18 +72,18 @@ public sealed class ResourceIndexSyncServiceTests : IDisposable
 
     public void Dispose() => db.Dispose();
 
-    private ResourceIndexSyncService Service(RouteHandler handler, IRepositoryCredentialStore? credentials = null, Reeve.Application.Blueprints.IBlueprintRepositoryService? blueprintRepos = null, Reeve.Application.Widgets.IWidgetRepositoryService? widgetRepos = null, Reeve.Infrastructure.Plugins.IActivePluginUpdates? activeUpdates = null)
+    private ResourceIndexSyncService Service(RouteHandler handler, IRepositoryCredentialStore? credentials = null, ReeveDbContext? context = null, Reeve.Application.Blueprints.IBlueprintRepositoryService? blueprintRepos = null, Reeve.Application.Widgets.IWidgetRepositoryService? widgetRepos = null, Reeve.Infrastructure.Plugins.IActivePluginUpdates? activeUpdates = null)
     {
         var factory = new SingleClientFactory(new HttpClient(handler));
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions()));
         var credStore = credentials ?? Substitute.For<IRepositoryCredentialStore>();
         var clock = new FixedClock(DateTimeOffset.UnixEpoch);
         var materialization = new ResourceIndexMaterializationService(
-            db, hostPolicy, clock, activeUpdates ?? NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(), NullLogger<ResourceIndexMaterializationService>.Instance, Reeve.Infrastructure.Tests.ObjectStorage.TestObjectStorageHelpers.CreateProvider(new Reeve.Infrastructure.Tests.ObjectStorage.InMemoryObjectStorageBackend()));
+            context ?? db, hostPolicy, clock, activeUpdates ?? NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(), NullLogger<ResourceIndexMaterializationService>.Instance, Reeve.Infrastructure.Tests.ObjectStorage.TestObjectStorageHelpers.CreateProvider(new Reeve.Infrastructure.Tests.ObjectStorage.InMemoryObjectStorageBackend()));
         var pluginRepos = Substitute.For<Reeve.Application.Plugins.IPluginRepositoryService>();
         blueprintRepos ??= Substitute.For<Reeve.Application.Blueprints.IBlueprintRepositoryService>();
         widgetRepos ??= Substitute.For<Reeve.Application.Widgets.IWidgetRepositoryService>();
-        return new ResourceIndexSyncService(db, factory, credStore, hostPolicy,
+        return new ResourceIndexSyncService(context ?? db, factory, credStore, hostPolicy,
             materialization, pluginRepos, blueprintRepos, widgetRepos, clock,
             NullLogger<ResourceIndexSyncService>.Instance);
     }
@@ -275,5 +286,31 @@ public sealed class ResourceIndexSyncServiceTests : IDisposable
         (await db.ResourceIndexes.AsNoTracking().SingleAsync(i => i.Id == index.Id)).LastSyncError.Should().BeNull();
         (await db.PluginRepositories.SingleAsync()).Slug.Should().Be("acme/thermostat",
             "the failed pass forgot the ETag, so the unchanged index is fetched and materialised again");
+    }
+
+    [Theory]
+    [InlineData("23505", true)]
+    [InlineData("22001", true)]
+    [InlineData("40001", false)]
+    [InlineData(null, false)]
+    public async Task Entries_the_database_refuses_are_the_index_sync_error_and_contention_is_not(string? sqlState, bool recorded)
+    {
+        var databaseName = Guid.NewGuid().ToString();
+        DbContextOptionsBuilder<ReeveDbContext> Options() => new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase(databaseName)
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning));
+        var index = new ResourceIndex(Guid.NewGuid(), "Acme", "https://github.com/acme/index/raw/master/index.json",
+            "master", priority: 0, credentialId: null, createdByUserId: Guid.NewGuid(), createdAtUtc: DateTimeOffset.UnixEpoch);
+        await using var reader = new ReeveDbContext(Options().Options);
+        reader.ResourceIndexes.Add(index);
+        await reader.SaveChangesAsync();
+        await using var refusing = new ReeveDbContext(Options().AddInterceptors(new RefuseAddedEntries(sqlState)).Options);
+        var handler = new RouteHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(SampleIndex) });
+
+        await Service(handler, context: refusing).Invoking(service => service.SyncAsync(index.Id)).Should().ThrowAsync<DbUpdateException>();
+
+        var error = (await reader.ResourceIndexes.AsNoTracking().SingleAsync()).LastSyncError;
+        if (recorded) error.Should().NotBeNullOrEmpty();
+        else error.Should().BeNull("contention or a connection fault is left to the next sync");
     }
 }

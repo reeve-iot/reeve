@@ -187,7 +187,7 @@ These unit kinds are registered on every replica and placed by the cluster libra
 | Group | Kinds |
 |---|---|
 | Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the observation sweep, the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
-| Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
+| Plugins and repositories | the plugin artifact store repair, the OAuth token refresh, `demo-content-seed` |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
 | Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
@@ -203,7 +203,7 @@ The placer assigns a kind to one serving replica, moves it when that replica dra
 
 **Leader jobs.** Each alert, status, maintenance and periodic kind has one owner that runs its loop. A single node starts them one placement pass after it serves, and the replica-id conflict alert is registered on every node (at one replica it finds no conflict). Every replica still writes its own buffered alert raises every 10 s and at shutdown. Only the snooze expiry and the purge belong to `alert-maintenance`.
 
-Each job asks the library whether the replica still owns the kind immediately before an effect outside the cluster (a send, an announcement, a delete, a validation, a fetch of an index, a call to the media plane, a fetch from the secret store). A replica whose stop has begun therefore does none of them, but a pass already past that check finishes. A pause longer than the member lease between that check and the effect can still produce one stale effect. A delivery row the old owner had claimed keeps its claim until it expires and is then sent by the new owner.
+Each job asks the library whether the replica still owns the kind immediately before an effect outside the cluster (a send, an announcement, a delete, a validation, a call to the media plane, a fetch from the secret store). A replica whose stop has begun therefore does none of them, but a pass already past that check finishes. A pause longer than the member lease between that check and the effect can still produce one stale effect. A delivery row the old owner had claimed keeps its claim until it expires and is then sent by the new owner.
 
 | Job | Schedule |
 |---|---|
@@ -213,8 +213,6 @@ Each job asks the library whether the replica still owns the kind immediately be
 | `trusted-keys-revalidation` | Once at the start of the tenure, then every 30 seconds. It revalidates the installed signatures only when the hash of the trusted and revoked keys differs from the last one it revalidated, and is the only writer of that hash. A key write through the API wakes it (a hint on the cluster bus), so the recorded verdicts follow within seconds. A failing pass is retried on the same list after 30 seconds, then after twice as long, to at most 15 minutes, and a changed list runs at once. |
 | `secret-reference-refresh` | One pass when the owner takes the kind, then its interval pass and every requested pass |
 | `discovery-cleanup` (daily), `media-plane-path-sweep` (hourly) | Once at the start of the tenure, then on the interval. The media-plane sweep also wakes when its owner applies a `media_plane` change. |
-| `resource-index-sync` | 25 s after the tenure starts, then on the interval |
-| `plugin-repository-sync` | 20 s after the tenure starts, then every `Plugins:SyncIntervalHours` (6 h) |
 | `device-history-orphan-sweep` | One minute after the tenure starts, then on the interval. A device removal on any replica publishes a hint on the cluster bus. |
 | `blueprint-validation` | At its configured hour of the day, so a hand-over does not repeat it |
 | `plugin-pool-follower` | Once at the start of the tenure, then every minute. It starts the plugin pools' update when it widens nothing ([updating the pools](plugin-pools.md#updating-the-pools)) |
@@ -686,7 +684,7 @@ A replica in safe mode is fenced on the host side. `/health/ready` answers 503, 
 
 - It does not take the workloads-engine mutex. It advertises the `safe-mode` capability before it joins, and the placer
   gives it no kind that forbids it. The trigger host, alert delivery, the OAuth refresh, the secret rotation, the
-  blueprint, widget and resource-index syncs, the artifact-store repair, the Matter bridge link, the config-flow
+  artifact-store repair, the Matter bridge link, the config-flow
   reconciliation, the baby monitor and `plugin-pool-follower` run on a peer. A lone replica in safe mode leaves those unowned and keeps running
   the database-only kinds.
 - It runs no plugins, so a request that needs a plugin type loaded (starting a flow, creating an instance) is refused.

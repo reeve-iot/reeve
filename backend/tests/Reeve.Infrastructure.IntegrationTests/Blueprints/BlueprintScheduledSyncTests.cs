@@ -4,14 +4,12 @@ using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Blueprints;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Blueprints;
@@ -29,7 +27,7 @@ using Reeve.Tests.Shared;
 namespace Reeve.Infrastructure.IntegrationTests.Blueprints;
 
 [Collection("InfrastructureIntegration")]
-public sealed class BlueprintRepositorySyncRunnerTests
+public sealed class BlueprintScheduledSyncTests
 {
     private static readonly Guid OwnerUserId = Guid.NewGuid();
 
@@ -49,16 +47,16 @@ public sealed class BlueprintRepositorySyncRunnerTests
             Files = { ["motion-lights.json"] = WorkflowContent("Motion Lights") },
         };
 
-        var runner = BuildRunner(db, storageDb, handler);
+        var syncs = BuildSyncs(db, storageDb, handler);
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
 
         db.ClearBoth();
         var afterFirst = await db.BlueprintCacheEntries.Where(e => e.RepositoryId == repo.Id).ToListAsync();
         afterFirst.Should().ContainSingle("the first cycle must populate the live cache from the changed upstream");
         var firstEntryId = afterFirst[0].Id;
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
 
         db.ClearBoth();
         var afterSecond = await db.BlueprintCacheEntries.Where(e => e.RepositoryId == repo.Id).ToListAsync();
@@ -83,9 +81,9 @@ public sealed class BlueprintRepositorySyncRunnerTests
             ManifestJson = ManifestWith(("motion-lights", "1.0.0", "motion-lights.json")),
             Files = { ["motion-lights.json"] = WorkflowContent("Motion Lights") },
         };
-        var runner = BuildRunner(db, storageDb, handler);
+        var syncs = BuildSyncs(db, storageDb, handler);
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
         db.ClearBoth();
         (await db.BlueprintCacheEntries.CountAsync(e => e.RepositoryId == repo.Id))
             .Should().Be(1, "the first cycle must populate the live cache");
@@ -94,7 +92,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
         handler.ManifestJson = ManifestWith();
         handler.Files.Clear();
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
 
         db.ClearBoth();
         (await db.BlueprintCacheEntries.CountAsync(e => e.RepositoryId == repo.Id))
@@ -117,9 +115,9 @@ public sealed class BlueprintRepositorySyncRunnerTests
             ManifestJson = ManifestWith(("motion-lights", "1.0.0", "motion-lights.json")),
             Files = { ["motion-lights.json"] = WorkflowContent("Motion Lights") },
         };
-        var runner = BuildRunner(db, storageDb, handler);
+        var syncs = BuildSyncs(db, storageDb, handler);
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
         db.ClearBoth();
         var afterFirst = await db.BlueprintCacheEntries.Where(e => e.RepositoryId == repo.Id).ToListAsync();
         afterFirst.Should().ContainSingle("the first cycle must populate the live cache");
@@ -129,7 +127,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
         handler.ManifestJson = ManifestWith();
         handler.Files.Clear();
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
 
         db.ClearBoth();
         var afterSecond = await db.BlueprintCacheEntries.Where(e => e.RepositoryId == repo.Id).ToListAsync();
@@ -161,8 +159,8 @@ public sealed class BlueprintRepositorySyncRunnerTests
             },
         };
 
-        var runner1 = BuildRunner(db, storageDb, handler, backendDecorator: null, out var provider);
-        await runner1.RunCycleAsync(CancellationToken.None);
+        var syncs1 = BuildSyncs(db, storageDb, handler, backendDecorator: null, out var provider);
+        await SyncAsScheduledAsync(syncs1, repo.Id);
 
         db.ClearBoth();
         (await db.BlueprintCacheEntries.CountAsync(e => e.RepositoryId == repo.Id))
@@ -192,14 +190,13 @@ public sealed class BlueprintRepositorySyncRunnerTests
                 }
             });
 
-        var runner2 = BuildRunner(db, storageDb, handler, crashDecorator, out _);
-        var crash = await Record.ExceptionAsync(() => runner2.RunCycleAsync(CancellationToken.None));
-        crash.Should().BeNull(
-            "RunCycleAsync swallows the per-repo error, but the promotion for door-notify was aborted");
+        var syncs2 = BuildSyncs(db, storageDb, handler, crashDecorator, out _);
+        (await SyncAsScheduledAsync(syncs2, repo.Id)).Should().BeOfType<RepositorySyncResult.Failed>(
+            "the promotion for door-notify was aborted");
         faulted.Should().BeTrue("the injected fault must have fired on the door-notify content promotion");
 
-        var runner3 = BuildRunner(db, storageDb, handler, backendDecorator: null, out var provider3);
-        await runner3.RunCycleAsync(CancellationToken.None);
+        var syncs3 = BuildSyncs(db, storageDb, handler, backendDecorator: null, out var provider3);
+        await SyncAsScheduledAsync(syncs3, repo.Id);
 
         db.ClearBoth();
         var cache3 = provider3.ForCore("blueprint-cache");
@@ -232,15 +229,15 @@ public sealed class BlueprintRepositorySyncRunnerTests
             ManifestJson = ManifestWith(("motion-lights", "1.0.0", "motion-lights.json")),
             Files = { ["motion-lights.json"] = WorkflowContent("Motion Lights") },
         };
-        var runner = BuildRunner(db, storageDb, handler);
+        var syncs = BuildSyncs(db, storageDb, handler);
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
         db.ClearBoth();
         var afterFirst = await db.BlueprintCacheEntries.Where(e => e.RepositoryId == repo.Id).ToListAsync();
         afterFirst.Should().ContainSingle("the first cycle must populate the live cache");
         var firstEntryId = afterFirst[0].Id;
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
         db.ClearBoth();
         var afterSecond = await db.BlueprintCacheEntries.Where(e => e.RepositoryId == repo.Id).ToListAsync();
         afterSecond.Should().ContainSingle(
@@ -271,8 +268,8 @@ public sealed class BlueprintRepositorySyncRunnerTests
             },
         };
 
-        var runner = BuildRunner(db, storageDb, handler, backendDecorator: null, out var provider);
-        await runner.RunCycleAsync(CancellationToken.None);
+        var syncs = BuildSyncs(db, storageDb, handler, backendDecorator: null, out var provider);
+        await SyncAsScheduledAsync(syncs, repo.Id);
 
         var cache = provider.ForCore("blueprint-cache");
         var doorManifestKey = $"{repo.Id}/door-notify/manifest";
@@ -284,7 +281,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
         handler.ManifestJson = ManifestWith(("motion-lights", "1.0.0", "motion-lights.json"));
         handler.Files.Remove("door-notify.json");
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
 
         db.ClearBoth();
         (await db.BlueprintCacheEntries.CountAsync(e => e.RepositoryId == repo.Id))
@@ -310,9 +307,9 @@ public sealed class BlueprintRepositorySyncRunnerTests
             ManifestJson = ManifestWith(("motion-lights", "1.0.0", "motion-lights.json")),
             Files = { ["motion-lights.json"] = WorkflowContent("Motion Lights") },
         };
-        var runner = BuildRunner(db, storageDb, handler, backendDecorator: null, out var provider);
+        var syncs = BuildSyncs(db, storageDb, handler, backendDecorator: null, out var provider);
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
         db.ClearBoth();
         (await db.BlueprintCacheEntries.CountAsync(e => e.RepositoryId == repo.Id))
             .Should().Be(1, "the first cycle must populate the live cache");
@@ -325,7 +322,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
         (await db.BlueprintRepositories.AsNoTracking().SingleAsync(r => r.Id == repo.Id)).LastCommitSha
             .Should().Be("sha-head", "the precondition is a CURRENT SHA over an EMPTY catalog");
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
 
         db.ClearBoth();
         var healed = await db.BlueprintCacheEntries.Where(e => e.RepositoryId == repo.Id).ToListAsync();
@@ -352,9 +349,9 @@ public sealed class BlueprintRepositorySyncRunnerTests
             ManifestJson = ManifestWith(("motion-lights", "1.0.0", "motion-lights.json")),
             Files = { ["motion-lights.json"] = WorkflowContent("Motion Lights") },
         };
-        var runner = BuildRunner(db, storageDb, handler, backendDecorator: null, out var provider);
+        var syncs = BuildSyncs(db, storageDb, handler, backendDecorator: null, out var provider);
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
         db.ClearBoth();
         var live = await db.BlueprintCacheEntries.SingleAsync(e => e.RepositoryId == repo.Id);
 
@@ -362,7 +359,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
         await cache.DeleteAsync(live.ManifestKey, CancellationToken.None);
         await cache.DeleteAsync(live.ContentKey, CancellationToken.None);
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
 
         db.ClearBoth();
         var healed = await db.BlueprintCacheEntries.SingleAsync(e => e.RepositoryId == repo.Id);
@@ -414,10 +411,10 @@ public sealed class BlueprintRepositorySyncRunnerTests
     }
 
     [Fact]
-    public async Task A_rolled_back_cycle_leaves_no_staging_blob_when_storage_shares_the_runners_context()
+    public async Task A_rolled_back_cycle_leaves_no_staging_blob_when_storage_shares_the_context_of_the_sync()
     {
         using var db = await TestDbContextFactory.CreateAsync(
-            nameof(A_rolled_back_cycle_leaves_no_staging_blob_when_storage_shares_the_runners_context));
+            nameof(A_rolled_back_cycle_leaves_no_staging_blob_when_storage_shares_the_context_of_the_sync));
 
         var repo = await SeedRepositoryAsync(db);
 
@@ -428,18 +425,18 @@ public sealed class BlueprintRepositorySyncRunnerTests
             Files = { ["alpha.json"] = WorkflowContent("alpha") },
         };
 
-        var runner = BuildRunner(db, db, handler);
+        var syncs = BuildSyncs(db, db, handler);
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
 
         db.ClearBoth();
         (await db.BlueprintRepositoryReleasesStagings.CountAsync(s => s.RepositoryId == repo.Id))
             .Should().Be(0, "the aborted cycle's transaction must roll the staging rows back");
 
         (await StagingBlobKeysAsync(
-            nameof(A_rolled_back_cycle_leaves_no_staging_blob_when_storage_shares_the_runners_context), repo.Id))
+            nameof(A_rolled_back_cycle_leaves_no_staging_blob_when_storage_shares_the_context_of_the_sync), repo.Id))
             .Should().BeEmpty(
-                "alpha's staging blobs were written through the runner's own context, so the rollback that " +
+                "alpha's staging blobs were written through the context of the sync, so the rollback that " +
                 "removed its row removed them too — rows and blobs abort together");
     }
 
@@ -459,9 +456,9 @@ public sealed class BlueprintRepositorySyncRunnerTests
             Files = { ["alpha.json"] = WorkflowContent("alpha") },
         };
 
-        var runner = BuildRunner(db, storageDb, handler);
+        var syncs = BuildSyncs(db, storageDb, handler);
 
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(syncs, repo.Id);
 
         db.ClearBoth();
         (await db.BlueprintRepositoryReleasesStagings.CountAsync(s => s.RepositoryId == repo.Id))
@@ -539,11 +536,11 @@ public sealed class BlueprintRepositorySyncRunnerTests
         return new ReeveDbContext(options);
     }
 
-    private static BlueprintRepositorySyncRunner BuildRunner(
+    private static DirectRepositorySyncs BuildSyncs(
         ReeveDbContext db, ReeveDbContext storageDb, FakeUpstreamHandler handler) =>
-        BuildRunner(db, storageDb, handler, backendDecorator: null, out _);
+        BuildSyncs(db, storageDb, handler, backendDecorator: null, out _);
 
-    private static BlueprintRepositorySyncRunner BuildRunner(
+    private static DirectRepositorySyncs BuildSyncs(
         ReeveDbContext db, ReeveDbContext storageDb, FakeUpstreamHandler handler,
         Func<IObjectStorageBackend, IObjectStorageBackend>? backendDecorator,
         out IObjectStorageProvider provider)
@@ -554,12 +551,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
             ? unitDb => ProviderOver(unitDb, backendDecorator)
             : _ => sharedProvider;
 
-        var scopeFactory = ScopeFactoryFor(db, SyncsFor(db, handler, unitStorage));
-        var safeMode = Substitute.For<ISafeModeState>();
-        safeMode.IsActive.Returns(false);
-
-        return new BlueprintRepositorySyncRunner(
-            scopeFactory, safeMode, NullLogger<BlueprintRepositorySyncRunner>.Instance);
+        return SyncsFor(db, handler, unitStorage);
     }
 
     private static IObjectStorageProvider ProviderOver(
@@ -611,19 +603,9 @@ public sealed class BlueprintRepositorySyncRunnerTests
             return BuildService(unitDb, unitStorage(unitDb), handler, unitStorage);
         });
 
-    private static IServiceScopeFactory ScopeFactoryFor(ReeveDbContext db, IRepositorySyncs repositorySyncs)
-    {
-        var sp = Substitute.For<IServiceProvider>();
-        WorkflowContextForTests.ServedBy(sp, db);
-        sp.GetService(typeof(IRepositorySyncs)).Returns(repositorySyncs);
-
-        var scope = Substitute.For<IServiceScope>();
-        scope.ServiceProvider.Returns(sp);
-
-        var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        scopeFactory.CreateScope().Returns(scope);
-        return scopeFactory;
-    }
+    private static Task<RepositorySyncResult> SyncAsScheduledAsync(DirectRepositorySyncs syncs, Guid repositoryId) =>
+        syncs.SyncAsync(
+            RepositorySyncKind.Blueprint, repositoryId, actorUserId: null, RepositorySyncTrigger.Scheduled, CancellationToken.None);
 
     private sealed class FaultInjectingBackend : IObjectStorageBackend
     {

@@ -176,7 +176,6 @@ internal sealed class ManagedHarness : IDisposable
             services.AddSingleton<Reeve.Infrastructure.Observability.KnownSecretRegistry>();
             services.AddSingleton<Reeve.Application.Abstractions.IKnownSecretRegistry>(
                 sp => sp.GetRequiredService<Reeve.Infrastructure.Observability.KnownSecretRegistry>());
-            services.AddSingleton<Reeve.Infrastructure.Repositories.ManagedIndexesSignal>();
             services.AddSingleton<IConfigView<IndexesConfig>>(new EmptyConfigView<IndexesConfig>());
             services.AddFeatureConfig(
                 FeatureKeys.Indexes, Configuration, Reeve.Infrastructure.Repositories.ManagedIndexes.CreateBinding(Configuration));
@@ -187,9 +186,6 @@ internal sealed class ManagedHarness : IDisposable
 
     public Reeve.Infrastructure.Observability.KnownSecretRegistry Secrets =>
         Provider!.GetRequiredService<Reeve.Infrastructure.Observability.KnownSecretRegistry>();
-
-    public Reeve.Infrastructure.Repositories.ManagedIndexesSignal IndexesSignal =>
-        Provider!.GetRequiredService<Reeve.Infrastructure.Repositories.ManagedIndexesSignal>();
 
     public void BootOidc()
     {

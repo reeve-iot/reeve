@@ -332,15 +332,15 @@ token on it is sent only to the index and its child repositories.
 While `Managed:Indexes` is present:
 
 - A managed index keeps its database row. The row id is derived from the `Key`, so every replica agrees on it.
-- The job that syncs indexes writes the declared settings into the rows before it syncs.
+- The maintenance step that syncs indexes writes the declared settings into the rows before it syncs.
 - Rows of indexes the section does not declare are ignored: their entries are not offered, the panel does not list them, and their repositories are disabled.
-- When a declared index has the URL of such a row, for example the official index, the sync job moves that row's repositories to the declared index.
+- When a declared index has the URL of such a row, for example the official index, the step moves that row's repositories to the declared index.
 - The official index is not seeded on the first start.
 - The index API refuses to add, change or delete an index.
 - Editing or disabling a widget or blueprint repository that an index owns is refused, and so is deleting a plugin, widget or blueprint repository that a declared index owns.
 - Syncing an index by hand and the repository credentials stay available.
 
-Adding or removing an index in the section applies without a restart. The sync job runs again within the poll interval.
+Adding, removing or changing an index in the section applies without a restart. The step syncs the declared indexes within a minute of the reload.
 
 To hand the indexes back, remove the section and restart.
 

@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -65,31 +64,6 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
         }
 
         await rig.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task The_sync_loop_syncs_every_enabled_repository()
-    {
-        await using (var seed = NewDb())
-        {
-            seed.PluginRepositories.Add(new PluginRepository(
-                Guid.NewGuid(), $"{OciHost}/reeve/other", "Other", null, true, PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch));
-            await seed.SaveChangesAsync();
-        }
-
-        ociClient.ListTagsAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<string>());
-        var services = new ServiceCollection();
-        services.AddScoped(_ => NewDb());
-        services.AddScoped(_ => Service(rig.Provider));
-        await using var provider = services.BuildServiceProvider();
-        var job = new PluginRepositorySyncJob(
-            provider.GetRequiredService<IServiceScopeFactory>(), Options.Create(new PluginsOptions()),
-            TimeProvider.System, NullLogger<PluginRepositorySyncJob>.Instance);
-
-        await job.SyncAllRepositoriesAsync(new Reeve.Tests.Shared.TestOwnedContext(PluginRepositorySyncJob.Key), CancellationToken.None);
-
-        (await ReadDb(db => db.PluginRepositories.AsNoTracking().Select(r => r.LastSyncedAtUtc).ToListAsync()))
-            .Should().Equal(Now, Now);
     }
 
     [Fact]

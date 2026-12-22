@@ -520,9 +520,11 @@ they are not read as that administrator's own action; the sweep's own rows carry
 
 ## Sync, rate limits and removal
 
-The periodic sync is the `plugin-repository-sync` unit kind, which one replica owns: it walks every enabled repository,
-index-owned ones included, every `Plugins:SyncIntervalHours`, and runs the auto-update sweep after each walk. An OCI tag
-whose manifest digest is the one the owner's previous walk recorded is checked with one manifest `HEAD` and keeps its
+The periodic sync is the maintenance step `catalogue`. Once a minute it looks for enabled repositories and indexes that
+are due and syncs them one after the other, indexes first. A repository is due when it was never synced, six hours after
+a success, and 5, 10, 20 minutes and so on, up to six hours, after failures in a row. A restart starts the retries at
+5 minutes again. Every plugin repository sync ends with the auto-update sweep of that repository. An OCI tag
+whose manifest digest is the one the previous walk recorded is checked with one manifest `HEAD` and keeps its
 release row; only a new or re-pushed tag is fetched again. The memory of walked digests lives in the process of the
 replica that runs the repository's sync, so a restart or a sync that runs on another replica walks every tag once.
 One grain per repository runs every sync of it, the periodic one, a manual one and one a resource index starts, and

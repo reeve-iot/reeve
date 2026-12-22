@@ -38,12 +38,8 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs, Reeve.Infrastructure.Repositories.Sync.RepositorySyncs>();
         services.AddScoped<Reeve.Infrastructure.Repositories.Sync.RepositorySyncWork>();
         services.AddScoped<Reeve.Infrastructure.Repositories.ManagedIndexRows>();
-        services.AddSingleton<Reeve.Infrastructure.Repositories.ManagedIndexesSignal>();
         services.AddScoped<Reeve.Application.Repositories.IResourceIndexService,
             Reeve.Infrastructure.Repositories.ResourceIndexService>();
-        services.Configure<Reeve.Infrastructure.Repositories.ResourceIndexOptions>(
-            configuration.GetSection(Reeve.Infrastructure.Repositories.ResourceIndexOptions.SectionName));
-        services.AddReeveJob<Reeve.Infrastructure.Repositories.ResourceIndexSyncJob>(Reeve.Infrastructure.Repositories.ResourceIndexSyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
     }
 
     private static void RegisterBlueprints(IServiceCollection services, IConfiguration configuration)
@@ -88,17 +84,11 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<BlueprintRepositoryService>();
         services.AddScoped<IBlueprintRepositoryService>(sp => sp.GetRequiredService<BlueprintRepositoryService>());
         services.AddScoped<IBlueprintMarketplaceService, BlueprintMarketplaceService>();
-        services.AddSingleton<Reeve.Infrastructure.Blueprints.BlueprintRepositorySyncRunner>();
-        services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.BlueprintRepositorySyncOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.BlueprintRepositorySyncOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
         services.AddReeveJob<BlueprintValidationJob>(BlueprintValidationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
     }
 
     private static void RegisterWidgets(IServiceCollection services, IConfiguration configuration)
     {
-        services
-            .AddOptions<WidgetsOptions>()
-            .Bind(configuration.GetSection(WidgetsOptions.SectionName));
         services
             .AddOptions<WidgetGalleryOptions>()
             .Bind(configuration.GetSection(WidgetGalleryOptions.SectionName))
@@ -119,9 +109,6 @@ public static partial class ServiceCollectionExtensions
             });
         services.AddScoped<WidgetRepositoryService>();
         services.AddScoped<IWidgetRepositoryService>(sp => sp.GetRequiredService<WidgetRepositoryService>());
-        services.AddSingleton<Reeve.Infrastructure.Widgets.WidgetRepositorySyncRunner>();
-        services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.WidgetRepositorySyncOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.WidgetRepositorySyncOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
         services.AddScoped<IWidgetGalleryService, WidgetGalleryService>();
         services.AddSingleton<IWidgetPreviewSessionService, Reeve.Infrastructure.Widgets.RedisWidgetPreviewSessionService>();
     }

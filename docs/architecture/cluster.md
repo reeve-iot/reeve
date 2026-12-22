@@ -264,7 +264,7 @@ The unit host retries a start that threw, with a backoff growing from 1 s to 30 
 placement pass after it serves. The kinds a replica holds are in its `reeve` status section and on the Cluster tab. The
 list is advisory, because a kind can show on two replicas for a moment while it moves.
 
-Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
+Singleton work placed this way includes the trigger host (which arms the leader-owned and feed
 triggers only), the OAuth token
 refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
 workload presence, orphan and observation sweeps and the demo content runs.
@@ -272,7 +272,7 @@ workload presence, orphan and observation sweeps and the demo content runs.
 ### Each single-runner job is a unit kind of its own
 
 Every job that needs a single runner (alert maintenance and delivery, command cleanup, device-model retention, discovery
-cleanup, resource-index sync, object-storage migration, the device-history orphan sweep and similar) is its own unit kind,
+cleanup, object-storage migration, the device-history orphan sweep and similar) is its own unit kind,
 run only while its replica owns the kind. One kind per job lets the placer spread jobs over the fleet and hand each over on
 its own.
 
