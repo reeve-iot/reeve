@@ -129,7 +129,8 @@ and started them again. Their calls to the backend fail, because their silo is g
 kept by the pool process itself, so a frozen copy still holds the leases it granted itself and the backend cannot take them. What they do on their own,
 over a device connection of the plugin's own, the backend does not see. It is accepted because a process in another
 container cannot be ended from the backend, and a frozen process that thaws finds its silo declared dead, stops that
-silo with its old copies and starts a new one. Mitigation: do not pause a pool container, and give it a restart policy.
+silo with its old copies and starts a new one. A plugin that does not stop within 5 s keeps running until the process is
+replaced. Mitigation: do not pause a pool container, and give it a restart policy.
 
 ### The mirrored meters of a pool grow until the pool leaves the roster
 
