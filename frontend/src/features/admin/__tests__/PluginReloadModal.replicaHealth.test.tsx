@@ -43,7 +43,7 @@ async function reload() {
       </QueryClientProvider>
     </ThemeProvider>,
   )
-  await screen.findByText(/Assembly versions/i)
+  await screen.findByText(/Devices that will be transiently offline/i)
   await user.click(screen.getByRole('checkbox', { name: /acknowledge-devices-offline|I understand/i }))
   await user.click(screen.getByRole('button', { name: /confirm-reload|^Reload$/i }))
   await screen.findByText(/Waiting for plugin to come back online/i)
@@ -161,38 +161,5 @@ describe('PluginReloadModal confirmation', () => {
     const { onReloadSuccess } = await reload()
 
     await waitFor(() => expect(onReloadSuccess).toHaveBeenCalledTimes(1))
-  })
-
-  it('shows the build as unknown, not as absent, when the hosting replica could not be asked', async () => {
-    serve({ replicaId: 'reeve-backend-1' }, REPLICA_ID, { buildKnown: false, loadedSha: null, pendingSha: null })
-    render(
-      <ThemeProvider theme={theme}>
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
-          <MemoryRouter>
-            <PluginReloadModal open instance={instance()} onClose={vi.fn()} onReloadSuccess={vi.fn()} onReloadFailure={vi.fn()} onReloadUnconfirmed={vi.fn()} />
-          </MemoryRouter>
-        </QueryClientProvider>
-      </ThemeProvider>,
-    )
-
-    expect(await screen.findByText(/could not be read from the replica that hosts this instance/i)).toBeInTheDocument()
-    expect(screen.queryByText(/No pending SHA/i)).toBeNull()
-    expect(screen.queryByText(/Loaded SHA:/i)).toBeNull()
-  })
-
-  it('reads a preview from a backend that does not write buildKnown as a known build', async () => {
-    serve({ replicaId: 'reeve-backend-1' }, REPLICA_ID, { loadedSha: 'a'.repeat(64), pendingSha: null })
-    render(
-      <ThemeProvider theme={theme}>
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
-          <MemoryRouter>
-            <PluginReloadModal open instance={instance()} onClose={vi.fn()} onReloadSuccess={vi.fn()} onReloadFailure={vi.fn()} onReloadUnconfirmed={vi.fn()} />
-          </MemoryRouter>
-        </QueryClientProvider>
-      </ThemeProvider>,
-    )
-
-    expect(await screen.findByText(/Loaded SHA:/i)).toBeInTheDocument()
-    expect(screen.queryByText(/could not be read from the replica that hosts this instance/i)).toBeNull()
   })
 })

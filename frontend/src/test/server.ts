@@ -1020,9 +1020,7 @@ export function createDefaultHandlers() {
         },
       ]),
     ),
-    http.get('/api/plugins/types/:pluginTypeId/replica-outcomes', ({ params }) =>
-      HttpResponse.json({ pluginTypeId: String(params.pluginTypeId), replicas: [] }),
-    ),
+    http.get('/api/plugins/operations', () => HttpResponse.json([])),
 
     http.get('/api/plugins/instances/:instanceId', ({ params }) =>
       HttpResponse.json({

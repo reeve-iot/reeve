@@ -83,7 +83,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
 
   it('sends the EXISTING instance name, never the manifest default', async () => {
     const install = vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
     renderUpdate()
 
     await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
@@ -95,7 +95,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
 
   it('omits config until the operator edits a field', async () => {
     const install = vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
     renderUpdate()
 
     await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
@@ -107,7 +107,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
 
   it('sends config once the operator edits a field', async () => {
     const install = vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
     renderUpdate()
 
     await userEvent.clear(screen.getByLabelText(/Endpoint/))
@@ -124,7 +124,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
       { pluginTypeId: 'acme.foo', displayName: 'Foo', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: 'garage', runsInPool: true },
     ])))
     const install = vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
     renderUpdate()
 
     const readOnly = await screen.findByTestId('pool-picker-readonly')
@@ -142,7 +142,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
       { pluginTypeId: 'acme.foo', displayName: 'Foo', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: null, runsInPool: true },
     ])))
     const install = vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
     renderUpdate()
 
     await screen.findByTestId('pool-picker')
@@ -156,7 +156,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
 
   it('anUpdateOfATypeMissingFromTheTypeListShowsNoPickerAndSendsNoPool', async () => {
     const install = vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
     renderUpdate()
 
     await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
@@ -173,7 +173,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
       { pluginTypeId: 'acme.foo', displayName: 'Foo', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: null, runsInPool: false },
     ])))
     const install = vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
     renderUpdate()
 
     await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
@@ -203,7 +203,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
 
   it('still sends the manifest default name and the seeded config for a FRESH install', async () => {
     const install = vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, pluginTypeId: 'acme.foo', artifactRejectedReason: null } as never)
+      .mockResolvedValue({ pluginTypeId: 'acme.foo', artifactRejectedReason: null } as never)
     const createInstance = vi.spyOn(apiClient.plugins, 'createInstance')
       .mockResolvedValue({ id: INSTANCE_ID } as never)
     wrap(

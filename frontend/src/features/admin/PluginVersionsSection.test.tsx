@@ -366,13 +366,12 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     expect(screen.queryByRole('dialog', { name: /Install version 1\.0\.0/i })).not.toBeInTheDocument()
   })
 
-  it('installs (rolls back to) the chosen version and shows the requires-restart snackbar', async () => {
+  it('installs (rolls back to) the chosen version', async () => {
     mockApis()
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'acme-foo',
       version: '2.8.0',
       assemblyPath: '/plugins/acme-foo/Reeve.Plugins.AcmeFoo.dll',
-      requiresRestart: true,
       artifactRejectedReason: null,
     })
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
@@ -387,7 +386,6 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     expect(installSpy.mock.calls[0][0]).toBe(repoId)
     expect(installSpy.mock.calls[0][1].version).toBe('2.8.0')
 
-    expect(await screen.findByTestId('install-requires-restart-snackbar')).toBeInTheDocument()
   })
 
   it('marks the installed version from the record when no instance remains', async () => {

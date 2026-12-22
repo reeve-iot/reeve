@@ -431,9 +431,11 @@ Other rules:
 
 - A plugin whose manifest has a `deployment` section with workloads goes through the consent wizard and sends the workload-consent acknowledgement. A deep link is navigation, never consent.
 - A 409 `requires_confirmation` opens the anomaly dialog (changed signing key, dropped signature, changed DLL name). The retry carries the same grant plus the acknowledged codes.
-- "Installed but outside this backend's version range" and "refused on this replica until the artifact changes or the
-  backend restarts" are persistent, and a restart is no promise to end the second. Never show them with restart
-  prompts.
+- An install, update or removal is one operation per plugin type (`GET api/plugins/operations`). `usePluginOperations`
+  reads it once per page and every 3 s while one runs. The plugin's page and the plugin list show its phase or its
+  failure, and install, update and uninstall of that plugin are disabled while it runs.
+- "Installed but outside this backend's version range" and "the backend refused the artifact" are persistent. Never show
+  them with restart prompts.
 - The fleet verdict is the same from every replica. Name a replica only when its own report decided it.
 
 ### Plugin-supplied content
@@ -608,7 +610,7 @@ Unit rules in the meter form mirror the backend. Offer only properties that can 
 
 Permission checks are mirrored client-side only to avoid dead clicks (disable and explain). The server enforces them.
 
-- `workloads.approve` gates revealing a manual-mode token, widening a host or device path, the provider test, force-adopt, retained-volume purge, execute-relocate, the update escape, and the plugin roll Retry and Give up.
+- `workloads.approve` gates revealing a manual-mode token, widening a host or device path, the provider test, force-adopt, retained-volume purge, execute-relocate, and the update escape.
 - `integrations.manage` gates observe-only and the lifecycle commands.
 - Consent and preflight steps fail closed. Loading, error, a blocked preview or no provider never advances. The preview fetch has no silent retry.
 - The install path re-derives the privilege profile and refuses an unacknowledged privileged deployment. A transient failure of a disclosure panel must not strand the operator on the last step.

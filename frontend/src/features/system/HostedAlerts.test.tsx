@@ -34,17 +34,15 @@ afterEach(() => {
 
 const ALL_PERMISSIONS = [...SYSTEM_VIEW_PERMISSIONS, 'workloads.approve']
 const WALK = BOX_IDS.flatMap((id) => (['Attention', 'Unavailable'] as const)
-  .filter((state) => id !== 'roll' || state === 'Attention')
   .map((state) => ({ id, state, area: boxInfo(id).area })))
-const kindUnder = (id: string) => (id === 'roll' ? 'workload.rollback_failed' : 'test.filed_under_box')
 
 describe('Alerts a tab badge counts', () => {
   it.each(WALK)('shows an alert filed under the $id box once when the box is $state', async ({ id, state, area }) => {
     const tab = SYSTEM_TABS.find((candidate) => candidate.area === area)!
     const message = `Alert filed under ${id} while ${state}.`
-    const alert = wireAlert({ kind: kindUnder(id), box: area, severity: 'Warning', lifecycle: 'Event', message })
+    const alert = wireAlert({ kind: 'test.filed_under_box', box: area, severity: 'Warning', lifecycle: 'Event', message })
     const boxes = [
-      ...(id === 'roll' ? [] : [wireBox(id, state, state === 'Attention' ? '1 item needs attention' : 'Reports are unavailable')]),
+      wireBox(id, state, state === 'Attention' ? '1 item needs attention' : 'Reports are unavailable'),
       ...(area === 'Cluster' && id !== 'cluster' ? [wireBox('cluster', 'Ok', '1 replicas', { replicas: [wireReplica()] })] : []),
     ]
     server.use(filedAlerts([{ boxId: id, alert }]), http.get('/api/system/status', () => HttpResponse.json(statusResponse({ boxes }))))

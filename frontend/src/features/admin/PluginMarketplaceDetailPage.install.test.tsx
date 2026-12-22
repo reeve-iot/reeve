@@ -340,20 +340,6 @@ describe('PluginMarketplaceDetailPage first-time install', () => {
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(2))
     expect(installSpy.mock.calls[1][1].acknowledgedAnomalies).toEqual(['dll_name_changed'])
   })
-
-  it('shows the requires-restart snackbar when the marketplace install response RequiresRestart is true', async () => {
-    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
-    vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ ...installResponse, requiresRestart: true, artifactRejectedReason: null })
-
-    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?install=1` })
-
-    await screen.findByTestId('install-submit')
-    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
-    await userEvent.click(screen.getByTestId('install-submit'))
-
-    expect(await screen.findByTestId('install-requires-restart-snackbar')).toBeInTheDocument()
-  })
 })
 
 describe('PluginMarketplaceDetailPage source switch', () => {

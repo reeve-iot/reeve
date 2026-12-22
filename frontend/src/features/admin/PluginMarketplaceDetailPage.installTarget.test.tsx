@@ -98,7 +98,7 @@ function typeEntry(pluginTypeId: string, poolId: string | null) {
 }
 
 function installResponseFor(pluginTypeId: string) {
-  return { pluginTypeId, version: '2.0.0', assemblyPath: 'x', requiresRestart: false, artifactRejectedReason: null }
+  return { pluginTypeId, version: '2.0.0', assemblyPath: 'x', artifactRejectedReason: null }
 }
 
 function stubDetail(detail: PluginMarketplaceDetail, pluginTypeId: string) {
