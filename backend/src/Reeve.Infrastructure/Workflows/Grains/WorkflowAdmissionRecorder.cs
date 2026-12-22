@@ -158,8 +158,7 @@ internal sealed partial class WorkflowAdmissionRecorder(
             MachineRunRefusal.Dropped => (WorkflowAuditEventKinds.RunDropped, refused.Reason),
             MachineRunRefusal.Errored => (
                 WorkflowAuditEventKinds.RunDropped,
-                $"Workflow '{workflowId}' rejected trigger in {mode} mode: {refused.Reason}. "
-                + "Increase MaxConcurrentRuns/MaxQueuedRuns or change OverflowBehavior to Drop or Log."),
+                WorkflowRefusals.Rejected(workflowId, mode, refused.Reason)),
             _ => throw new InvalidOperationException($"Unknown run refusal {refused.Refusal}."),
         };
         if (refused.Refusal != MachineRunRefusal.Errored)

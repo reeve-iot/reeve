@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Starts;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -44,6 +45,8 @@ internal sealed record WorkflowRunWorldSettings
 
     public bool StoredPrograms { get; init; }
 
+    public bool RealWorkflowGrain { get; init; }
+
     public IReadOnlyList<(string Id, string BlockTypeId)>? Callee { get; init; }
 }
 
@@ -68,6 +71,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     private readonly Dictionary<Guid, Guid> pins = [];
     private readonly ConcurrentDictionary<string, ReplicaEligibility> eligibility = new();
     private readonly ConcurrentDictionary<string, WorkflowBlockRegistry> registries = new();
+    private readonly List<ServiceProvider> frontDoors = [];
     private MachineCompiledWorkflow compiled = null!;
 
     private WorkflowRunWorld(WorkflowRunWorldSettings settings) => this.settings = settings;
@@ -214,6 +218,91 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 
     public ServiceProvider HostProvider(string name) => BuildMain(name);
 
+    public IWorkflowStarts FrontDoor(ClusterSilo silo, string replicaId = "replica-a")
+    {
+        var services = new ServiceCollection();
+        Register(services, $"front-door-{frontDoors.Count}");
+        var cluster = Substitute.For<IBackendCluster>();
+        cluster.Grains.Returns(silo.Grains);
+        services.AddSingleton(cluster);
+        var replica = Substitute.For<IReplicaIdentity>();
+        replica.ReplicaId.Returns(replicaId);
+        services.AddSingleton(replica);
+        services.Configure<WorkflowOptions>(options =>
+        {
+            options.TraceMode = WorkflowTraceMode.Full;
+            options.Engine.FireDedupWindowSeconds = 300;
+        });
+        services.AddSingleton<IWorkflowStartAdmission>(
+            new ReeveWorkflowStartAdmission(Enablement, new NothingScripted(), new NothingRetiring()));
+        var validator = Substitute.For<IWorkflowNodeValidator>();
+        validator.ValidateAsync(Arg.Any<WorkflowNodeValidationRequest>(), Arg.Any<CancellationToken>()).Returns([]);
+        services.AddSingleton(validator);
+        services.AddWorkflowStarts();
+        var provider = services.BuildServiceProvider();
+        frontDoors.Add(provider);
+        return provider.GetRequiredService<IWorkflowStarts>();
+    }
+
+    public EnablementBook Enablement { get; } = new();
+
+    public async Task ConfigureWorkflowAsync(
+        Guid workflowId,
+        WorkflowMode mode = WorkflowMode.Parallel,
+        int maxConcurrentRuns = 10,
+        WorkflowOverflowBehavior overflow = WorkflowOverflowBehavior.Drop,
+        int? executionTimeoutSeconds = null)
+    {
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().Workflows
+            .Where(workflow => workflow.Id == workflowId)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(workflow => workflow.Mode, mode)
+                .SetProperty(workflow => workflow.MaxConcurrentRuns, maxConcurrentRuns)
+                .SetProperty(workflow => workflow.OverflowBehavior, overflow)
+                .SetProperty(workflow => workflow.ExecutionTimeoutSeconds, executionTimeoutSeconds));
+    }
+
+    public async Task<IReadOnlyList<Guid>> RunIdsAsync(Guid workflowId)
+    {
+        await using var connection = new NpgsqlConnection(Cluster.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            $"SELECT execution_id FROM automation.machine_runs WHERE workflow_id = '{workflowId}'", connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        var ids = new List<Guid>();
+        while (await reader.ReadAsync())
+        {
+            ids.Add(reader.GetGuid(0));
+        }
+
+        return ids;
+    }
+
+    public async Task<RunImage> ImageAsync(Guid id)
+    {
+        await using var provider = DatabaseProvider();
+        var store = new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>());
+        return RunImageSerializer.Deserialize((await store.FindAsync(id))!.Image);
+    }
+
+    public async Task<IReadOnlyList<WorkflowExecutionLog>> HistoryAsync(Guid workflowId)
+    {
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionLogs.AsNoTracking()
+            .Where(log => log.WorkflowId == workflowId).ToListAsync();
+    }
+
+    public async Task<IReadOnlyList<string?>> EntryMessagesAsync(Guid executionLogId)
+    {
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionLogEntries.AsNoTracking()
+            .Where(entry => entry.ExecutionLogId == executionLogId).Select(entry => (string?)entry.Message).ToListAsync();
+    }
+
     public async Task RewriteVersionAsync(Guid workflowId, IReadOnlyList<(string Id, string BlockTypeId)> nodes)
     {
         var json = JsonSerializer.Serialize(GraphOf(nodes));
@@ -333,6 +422,11 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Board.ReleaseAll();
+        foreach (var frontDoor in frontDoors)
+        {
+            await frontDoor.DisposeAsync();
+        }
+
         await Cluster.DisposeAsync();
     }
 
@@ -354,7 +448,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                 return new NoLifecycle();
             });
             silo.Services.PostConfigure<GrainTypeOptions>(options => options.Classes.RemoveWhere(
-                type => typeof(IWorkflowGrain).IsAssignableFrom(type) && type != typeof(RecordingWorkflowGrain)
+                type => typeof(IWorkflowGrain).IsAssignableFrom(type)
+                    && type != (settings.RealWorkflowGrain ? typeof(WorkflowGrain) : typeof(RecordingWorkflowGrain))
                     || typeof(IWorkflowRunGrain).IsAssignableFrom(type) && type != typeof(WorkflowRunGrain)));
         },
         Logs);
@@ -479,6 +574,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             await database.SaveChangesAsync();
         }
 
+        await ExecuteAsync($"UPDATE automation.workflows SET current_version_id = '{versionId}' WHERE id = '{workflowId}'");
         await ExecuteAsync($"UPDATE automation.workflows SET mode = {(int)WorkflowMode.Parallel}, max_concurrent_runs = 10, max_queued_runs = 10 WHERE id = '{workflowId}'");
         await ExecuteAsync($"INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{workflowId}') ON CONFLICT DO NOTHING");
     }
