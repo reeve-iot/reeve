@@ -28,7 +28,7 @@ public sealed class NativeHotInstallTypeVisibilityTests
 
     private readonly IAuthorizationService authorizationService = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pluginInstanceManager = Substitute.For<IPluginInstanceManager>();
-    private readonly IPluginAssemblyChangeStore assemblyChangeStore = Substitute.For<IPluginAssemblyChangeStore>();
+    private readonly Reeve.Infrastructure.Plugins.Operations.IPluginOperations operations = Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>();
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly ISystemClock systemClock = Substitute.For<ISystemClock>();
     private readonly Guid actorUserId = Guid.NewGuid();
@@ -212,7 +212,7 @@ public sealed class NativeHotInstallTypeVisibilityTests
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             pluginInstanceManager,
-            assemblyChangeStore,
+            operations,
             auditWriter,
             settingsStore,
             authorizationService,
@@ -227,7 +227,7 @@ public sealed class NativeHotInstallTypeVisibilityTests
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             flows: TestPluginFlows.InProcess(pluginInstanceManager));

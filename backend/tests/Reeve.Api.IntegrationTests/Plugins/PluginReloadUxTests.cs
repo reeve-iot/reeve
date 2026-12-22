@@ -25,82 +25,6 @@ public sealed class PluginReloadUxTests
     }
 
     [Fact]
-    public async Task GetInstance_includes_sha_fields_in_response()
-    {
-        var adminId = await factory.CreateUserAsync("reload-ux-sha-fields", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
-        TestAuthHandler.UserId = adminId;
-
-        var instanceId = await factory.CreatePluginInstanceAsync("unregistered-plugin", "SHA Fields Test");
-
-        var response = await client.GetAsync($"/api/plugins/instances/{instanceId}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var instance = await response.Content.ReadFromJsonAsync<PluginInstanceResponse>();
-        instance.Should().NotBeNull();
-        instance!.Id.Should().Be(instanceId);
-
-        instance.UpdateAvailable.Should().BeFalse(
-            "updateAvailable must be false when no pending SHA is stored");
-        instance.PendingAssemblySha256.Should().BeNull(
-            "no change store entry means no pending SHA");
-    }
-
-    [Fact]
-    public async Task GetInstance_shows_updateAvailable_when_change_store_has_pending_sha()
-    {
-        var adminId = await factory.CreateUserAsync("reload-ux-pending-sha", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
-        TestAuthHandler.UserId = adminId;
-
-        var instanceId = await factory.CreatePluginInstanceAsync("unregistered-plugin", "Pending SHA Test", isEnabled: false);
-
-        var enableResponse = await client.PutAsJsonAsync(
-            $"/api/plugins/instances/{instanceId}/enabled",
-            new SetPluginInstanceEnabledRequest(true));
-        enableResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        await Task.Delay(300);
-
-        using var scope = factory.Services.CreateScope();
-        var pluginManager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
-        var changeStore = scope.ServiceProvider.GetRequiredService<IPluginAssemblyChangeStore>();
-
-        var snapshot = pluginManager.GetHealthSnapshot(instanceId);
-        var assemblyPath = snapshot.AssemblyPath;
-
-        var testAssemblyPath = string.IsNullOrEmpty(assemblyPath)
-            ? $"test-path/{instanceId}.dll"
-            : assemblyPath;
-
-        const string fakePendingSha = "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890";
-        changeStore.SetPendingSha(testAssemblyPath, fakePendingSha);
-
-        try
-        {
-            var response = await client.GetAsync($"/api/plugins/instances/{instanceId}");
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
-
-            var instance = await response.Content.ReadFromJsonAsync<PluginInstanceResponse>();
-            instance.Should().NotBeNull();
-
-            if (string.IsNullOrEmpty(assemblyPath))
-            {
-                instance!.UpdateAvailable.Should().BeFalse(
-                    "updateAvailable must not be a false positive when assembly path is empty");
-            }
-            else
-            {
-                instance!.UpdateAvailable.Should().BeTrue(
-                    "updateAvailable must be true when the change store has a pending SHA");
-                instance.PendingAssemblySha256.Should().Be(fakePendingSha,
-                    "pending SHA in DTO must match the value seeded in the change store");
-            }
-        }
-        finally
-        {
-            changeStore.ClearPendingSha(testAssemblyPath);
-        }
-    }
-
-    [Fact]
     public async Task Reload_emits_plugin_reload_requested_and_completed_audit_events()
     {
         var adminId = await factory.CreateUserAsync("reload-ux-audit-ok", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
@@ -137,10 +61,8 @@ public sealed class PluginReloadUxTests
         instanceIdProp.GetGuid().Should().Be(instanceId,
             "plugin.reload.requested metadata instanceId must match the reloaded instance");
 
-        requestedMetadata.RootElement.TryGetProperty("fromSha", out _).Should().BeTrue(
-            "plugin.reload.requested must include fromSha field");
-        requestedMetadata.RootElement.TryGetProperty("toSha", out _).Should().BeTrue(
-            "plugin.reload.requested must include toSha field");
+        requestedMetadata.RootElement.TryGetProperty("version", out _).Should().BeTrue(
+            "plugin.reload.requested must include the version the instance ran");
 
         var completedEntry = await db.AuditEntries
             .Where(a => a.EventType == "plugin.reload.completed")
@@ -157,8 +79,8 @@ public sealed class PluginReloadUxTests
 
         completedMetadata.RootElement.TryGetProperty("durationMs", out _).Should().BeTrue(
             "plugin.reload.completed metadata must include durationMs");
-        completedMetadata.RootElement.TryGetProperty("newSha", out _).Should().BeTrue(
-            "plugin.reload.completed metadata must include newSha");
+        completedMetadata.RootElement.TryGetProperty("version", out _).Should().BeTrue(
+            "plugin.reload.completed metadata must include the version it loaded");
     }
 
     [Fact]
@@ -287,7 +209,7 @@ public sealed class PluginReloadUxTests
     }
 
     [Fact]
-    public async Task GetReloadPreview_shows_null_sha_fields_for_test_env_plugin()
+    public async Task GetReloadPreview_shows_no_loaded_sha_for_a_plugin_that_is_not_loaded()
     {
         var adminId = await factory.CreateUserAsync("reload-ux-preview-null-sha", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         TestAuthHandler.UserId = adminId;
@@ -300,9 +222,7 @@ public sealed class PluginReloadUxTests
         var preview = await response.Content.ReadFromJsonAsync<PluginReloadPreviewResponse>();
         preview.Should().NotBeNull();
         preview!.LoadedSha.Should().BeNull(
-            "loadedSha is null when no DLL assembly path is tracked for this plugin in test env");
-        preview.PendingSha.Should().BeNull(
-            "pendingSha is null when no pending change is recorded for this plugin in test env");
+            "nothing is loaded for this plugin");
         preview.FromVersion.Should().BeNull("fromVersion is null until manifest integration");
         preview.ToVersion.Should().BeNull("toVersion is null until manifest integration");
     }

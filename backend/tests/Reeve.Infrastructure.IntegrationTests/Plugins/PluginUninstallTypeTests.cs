@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -9,12 +10,14 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Plugins;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.PluginAbstractions;
@@ -320,6 +323,88 @@ public sealed class PluginUninstallTypeTests
             "the unrelated type's record has nothing to do with the id that was not found");
     }
 
+    [Fact]
+    public async Task It_is_refused_while_an_install_of_the_type_is_open_and_removes_nothing()
+    {
+        var database = Guid.NewGuid().ToString("n");
+        await using var db = await TestDbContextFactory.CreateAsync(database);
+        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
+        db.PluginGrants.Add(NewGrant(PluginTypeId));
+        await db.SaveChangesAsync();
+        await using var services = new ServiceCollection()
+            .AddScoped(_ => TestDbContextFactory.Create(database, ensureFresh: false))
+            .BuildServiceProvider();
+        var operations = new PluginOperations(
+            services.GetRequiredService<IServiceScopeFactory>(), new FakeBackendReplicas(), TimeProvider.System);
+        var install = await operations.BeginAsync(
+            new PluginOperationStart(PluginOperationKind.Install, PluginTypeId, null, null, "1.0.0", Guid.NewGuid()), CancellationToken.None);
+        var registry = NewRegistry(NewFactory(PluginTypeId));
+
+        var act = () => CreateService(db, registry, operations: operations)
+            .UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PluginOperationRunningException>())
+            .Which.Reason.Should().Be(PluginInstallFailedException.InstallInProgressReason);
+        db.ChangeTracker.Clear();
+        (await db.PluginInstallations.CountAsync()).Should().Be(1);
+        (await db.PluginGrants.CountAsync()).Should().Be(1);
+        registry.IsLoaded(PluginTypeId).Should().BeTrue();
+        (await operations.OpenAsync(CancellationToken.None)).Should().ContainSingle().Which.Id.Should().Be(install.Id);
+    }
+
+    [Fact]
+    public async Task It_finishes_its_operation_after_the_type_view_was_refreshed_even_when_the_caller_has_gone()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var installation = NewInstallation(PluginTypeId);
+        db.PluginInstallations.Add(installation);
+        await db.SaveChangesAsync();
+        var operations = new InMemoryPluginOperations();
+        using var request = new CancellationTokenSource();
+        var pluginTypes = Substitute.For<IPluginTypeView>();
+        int? rowsAtRefresh = null;
+        pluginTypes.RefreshAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            rowsAtRefresh = await db.PluginInstallations.AsNoTracking().CountAsync();
+            await request.CancelAsync();
+        });
+        var actorUserId = Guid.NewGuid();
+
+        await CreateService(db, operations: operations, pluginTypes: pluginTypes)
+            .UninstallTypeAsync(actorUserId, PluginTypeId, request.Token);
+
+        rowsAtRefresh.Should().Be(0, "the view reads the committed rows");
+        var operation = operations.All.Should().ContainSingle().Subject;
+        operation.Kind.Should().Be(PluginOperationKind.Uninstall);
+        operation.Phase.Should().Be(PluginOperationPhase.Done);
+        operation.RepositoryId.Should().Be(installation.RepositoryId);
+        operation.FromVersion.Should().Be("1.0.0");
+        operation.ActorUserId.Should().Be(actorUserId);
+    }
+
+    [Fact]
+    public async Task A_fault_closes_its_operation_as_failed_and_keeps_the_type_installed()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
+        await db.SaveChangesAsync();
+        var consentStore = Substitute.For<IDeploymentConsentStore>();
+        consentStore.RemoveAsync(PluginTypeId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("the consent store is unreachable")));
+        var operations = new InMemoryPluginOperations();
+
+        var act = () => CreateService(db, consentStore: consentStore, operations: operations)
+            .UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        var operation = operations.All.Should().ContainSingle().Subject;
+        operation.Phase.Should().Be(PluginOperationPhase.Failed);
+        operation.ReasonCode.Should().Be("uninstall_failed");
+        operation.Reason.Should().Be("the consent store is unreachable");
+        db.ChangeTracker.Clear();
+        (await db.PluginInstallations.CountAsync()).Should().Be(1);
+    }
+
     private static PluginInstallation NewInstallation(string pluginTypeId) =>
         new(Guid.NewGuid(), pluginTypeId, "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
@@ -356,7 +441,9 @@ public sealed class PluginUninstallTypeTests
         PluginRuntimeRecords? runtimeRecords = null,
         Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
         NativeBlockRetirements? blockRetirements = null,
-        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null)
+        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null,
+        Reeve.Infrastructure.Plugins.Operations.IPluginOperations? operations = null,
+        IPluginTypeView? pluginTypes = null)
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
@@ -369,7 +456,7 @@ public sealed class PluginUninstallTypeTests
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
-            Substitute.For<IPluginAssemblyChangeStore>(),
+            operations ?? new InMemoryPluginOperations(),
             Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
                 db, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance),
@@ -386,7 +473,7 @@ public sealed class PluginUninstallTypeTests
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
             activationGate: activationGate ?? new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            pluginTypes: pluginTypes ?? Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
             runtimeRecords: runtimeRecords ?? TestPluginRuntimeRecords.Create(registry),
             alertSubscribers: alertSubscribers,

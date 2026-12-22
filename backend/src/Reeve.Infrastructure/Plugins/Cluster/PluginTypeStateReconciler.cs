@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Cluster;
+using Reeve.Contracts;
 using Reeve.Infrastructure.Cluster.Generations;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
@@ -15,9 +16,11 @@ public sealed partial class PluginTypeStateReconciler(ReconcileDbContextFactory 
         await using var db = dbFactory.Create(context);
         var installations = await db.PluginInstallations.ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var uninstalled = await db.PluginUninstallTombstones
-            .Where(tombstone => !db.PluginInstallations.Any(installation => installation.PluginTypeId == tombstone.TypeId))
-            .Select(tombstone => new { tombstone.TypeId, tombstone.UninstalledUtc })
+        var uninstalled = await db.PluginOperations
+            .Where(operation => operation.Kind == PluginOperationKind.Uninstall
+                && !db.PluginInstallations.Any(installation => installation.PluginTypeId == operation.PluginTypeId))
+            .GroupBy(operation => operation.PluginTypeId)
+            .Select(ofType => new { TypeId = ofType.Key, UninstalledUtc = ofType.Max(operation => operation.StartedUtc) })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var state = PluginTypeState.Build(

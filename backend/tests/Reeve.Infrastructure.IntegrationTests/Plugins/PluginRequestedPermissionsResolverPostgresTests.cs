@@ -62,7 +62,8 @@ public sealed class PluginRequestedPermissionsResolverPostgresTests
     {
         await using var db = TestDbContextFactory.Create(
             nameof(An_uninstalled_type_whose_code_is_still_loaded_is_granted_nothing_it_declares));
-        db.PluginUninstallTombstones.Add(new PluginUninstallTombstone(Type));
+        db.PluginOperations.Add(new PluginOperation(
+            Reeve.Contracts.PluginOperationKind.Uninstall, Type, null, "1.0.0", null, Guid.NewGuid(), "replica-1", DateTimeOffset.UnixEpoch));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 

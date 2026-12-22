@@ -28,14 +28,12 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
 {
     private const string PluginTypeId = "camera-go2rtc";
     private const string WorkloadId = "camera";
-    private const string DeleteHolder = "delete-holder";
 
     private readonly IAuthorizationService authorizationService = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pluginInstanceManager = Substitute.For<IPluginInstanceManager>();
     private readonly ISystemClock systemClock = Substitute.For<ISystemClock>();
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly Guid actorUserId = Guid.NewGuid();
-    private readonly Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider updateStartLocks = HeldUpdateStart();
 
     public PluginInstanceDeleteWorkloadTeardownTests()
     {
@@ -229,28 +227,59 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     }
 
     [Fact]
-    public async Task A_meter_written_through_the_guard_once_the_delete_has_marked_the_instance_is_refused_before_the_delete_checks_meters()
+    public async Task A_meter_created_while_the_delete_holds_the_instance_row_is_refused_and_the_delete_completes()
     {
-        const string testName = nameof(A_meter_written_through_the_guard_once_the_delete_has_marked_the_instance_is_refused_before_the_delete_checks_meters);
-        var deviceId = Guid.NewGuid();
-        var probe = new MeterWriteAtMeterCheck(testName, deviceId, DeleteHolder);
+        const string testName = nameof(A_meter_created_while_the_delete_holds_the_instance_row_is_refused_and_the_delete_completes);
+        var paused = new PausedAtMeterCheck();
         var (service, dbContext, instanceId, _) = await ArrangeAsync(
-            testName, lifecycle: db => new TerminatingLifecycle(db), interceptors: [probe]);
-        dbContext.LogicalDevices.Add(new LogicalDevice(deviceId, "EnergyMeter", "Mains",
-            null, new DeviceSource(instanceId, "mains", "EnergyMeter", "1.0.0", systemClock.UtcNow), systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-        probe.Arm();
+            testName, lifecycle: db => new TerminatingLifecycle(db), interceptors: [paused]);
+        var deviceId = await SeedMeteredDeviceAsync(dbContext, instanceId);
+        await using var meterContext = TestDbContextFactory.Create(testName, ensureFresh: false);
+        Task? create = null;
+        paused.Arm(async () =>
+        {
+            create = CreateMeterAsync(meterContext, deviceId);
+            await Utility.MeterSourceWriteGuardTests.UntilWaitingOnALockAsync(meterContext, create);
+        });
 
         await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
-        probe.Outcome.Should().BeOfType<Reeve.Application.Utility.UtilityMeterSourceBeingDeletedException>();
+        await create!.Awaiting(task => task.WaitAsync(TimeSpan.FromSeconds(30)))
+            .Should().ThrowAsync<Reeve.Application.Utility.UtilityMeterSourceBeingDeletedException>();
         (await dbContext.PluginInstances.AsNoTracking().AnyAsync(pi => pi.Id == instanceId)).Should().BeFalse();
+        (await dbContext.UtilityMeters.AsNoTracking().AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_meter_refused_delete_clears_its_mark_and_leaves_the_instance_enabled_and_not_Deleting()
+    public async Task A_delete_started_while_a_new_meter_holds_the_instance_row_is_refused_and_the_meter_stays()
     {
-        const string testName = nameof(A_meter_refused_delete_clears_its_mark_and_leaves_the_instance_enabled_and_not_Deleting);
+        const string testName = nameof(A_delete_started_while_a_new_meter_holds_the_instance_row_is_refused_and_the_meter_stays);
+        var (service, dbContext, instanceId, _) = await ArrangeAsync(testName, lifecycle: db => new TerminatingLifecycle(db));
+        var deviceId = await SeedMeteredDeviceAsync(dbContext, instanceId);
+        var paused = new PausedAfterMeterInsert();
+        await using var meterContext = TestDbContextFactory.Create(testName, ensureFresh: false, interceptors: [paused]);
+        await using var observer = TestDbContextFactory.Create(testName, ensureFresh: false);
+        var create = CreateMeterAsync(meterContext, deviceId);
+        await paused.Inserted.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var delete = service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+        await Utility.MeterSourceWriteGuardTests.UntilWaitingOnALockAsync(observer, delete);
+        paused.Release();
+        await create.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await delete.Awaiting(task => task.WaitAsync(TimeSpan.FromSeconds(30)))
+            .Should().ThrowAsync<PluginInstanceFeedsUtilityMetersException>();
+        var row = await dbContext.PluginInstances.AsNoTracking().SingleAsync(pi => pi.Id == instanceId);
+        row.IsDeleting.Should().BeFalse("the refusal rolled the start of the delete back");
+        row.IsEnabled.Should().BeTrue();
+        (await dbContext.UtilityMeters.AsNoTracking().SingleAsync()).SourceDeviceId.Should().Be(deviceId);
+        await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_meter_refused_delete_leaves_the_instance_enabled_and_not_Deleting()
+    {
+        const string testName = nameof(A_meter_refused_delete_leaves_the_instance_enabled_and_not_Deleting);
         var (service, dbContext, instanceId, _) = await ArrangeAsync(testName, lifecycle: db => new TerminatingLifecycle(db));
         var deviceId = Guid.NewGuid();
         dbContext.LogicalDevices.Add(new LogicalDevice(deviceId, "EnergyMeter", "Mains",
@@ -265,7 +294,6 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         var row = await dbContext.PluginInstances.AsNoTracking().SingleAsync(pi => pi.Id == instanceId);
         row.IsDeleting.Should().BeFalse();
         row.IsEnabled.Should().BeTrue();
-        row.DeletionHolder.Should().BeNull();
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
@@ -336,7 +364,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         }
 
         await new PluginInstanceLifecycleWriter(dbContext, changeLog)
-            .BeginDeletingAsync(instanceId, DeleteHolder, systemClock.UtcNow, CancellationToken.None);
+            .BeginDeletingAsync(instanceId, systemClock.UtcNow, CancellationToken.None);
 
         dbContext.ChangeTracker.Clear();
         await AssertDeletingAndDisabledAsync(dbContext, instanceId);
@@ -515,7 +543,6 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         (await dbContext.PluginInstances.AsNoTracking().AnyAsync(pi => pi.Id == instanceId)).Should().BeTrue();
         (await dbContext.LogicalDevices.AsNoTracking().AnyAsync(device => device.Id == deviceId)).Should().BeTrue();
         (await dbContext.UtilityMeters.AsNoTracking().AnyAsync(meter => meter.Id == meterId)).Should().BeTrue();
-        (await DeletionHolderOfAsync(dbContext, instanceId)).Should().BeNull("a refused delete clears its mark");
         (await dbContext.PluginInstances.AsNoTracking().SingleAsync(pi => pi.Id == instanceId)).IsDeleting
             .Should().BeFalse("nothing was torn down, so the instance is not Deleting");
     }
@@ -558,50 +585,20 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         dbContext.LogicalDevices.Add(new LogicalDevice(deviceId, "EnergyMeter", "Mains",
             null, new DeviceSource(instanceId, "mains", "EnergyMeter", "1.0.0", systemClock.UtcNow), systemClock.UtcNow));
         await dbContext.SaveAllAsync();
-        var slots = Substitute.For<Reeve.Cluster.IClusterSlots>();
-        slots.ReadHoldersAsync(PluginInstallLocks.UpdateStartLockKey(PluginTypeId), Arg.Any<CancellationToken>())
-            .Returns([new Reeve.Cluster.SlotHolder { Id = DeleteHolder, ReplicaId = "replica-a", Epoch = 1 }]);
         Exception? meterRefusal = null;
-        string? holderDuringStop = null;
         pluginInstanceManager.StopInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(async _ =>
         {
             await using var concurrentWriter = TestDbContextFactory.Create(testName, ensureFresh: false);
-            holderDuringStop = await DeletionHolderOfAsync(concurrentWriter, instanceId);
-            var meters = new Reeve.Infrastructure.Utility.UtilityMeterService(concurrentWriter, systemClock,
-                TestAccessContexts.Create(concurrentWriter), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
-                new Reeve.Infrastructure.Utility.PluginDeletionMeterSourceGuard(concurrentWriter, new Lazy<Reeve.Cluster.IClusterSlots>(slots)));
-            meterRefusal = await Record.ExceptionAsync(() => meters.CreateMeterAsync(Guid.NewGuid(), new Reeve.Contracts.CreateUtilityMeterRequest(
-                "Main meter", "Electricity", deviceId, "energy", "kWh", "CumulativeCounter", null, null, true, null)));
+            meterRefusal = await Record.ExceptionAsync(() => CreateMeterAsync(concurrentWriter, deviceId));
         });
 
         await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
-        holderDuringStop.Should().Be(DeleteHolder);
         meterRefusal.Should().BeOfType<Reeve.Application.Utility.UtilityMeterSourceBeingDeletedException>();
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
         (await dbContext.PluginInstances.AsNoTracking().AnyAsync(pi => pi.Id == instanceId)).Should().BeFalse();
         (await dbContext.LogicalDevices.AsNoTracking().AnyAsync(device => device.Id == deviceId)).Should().BeFalse();
         (await dbContext.UtilityMeters.AsNoTracking().AnyAsync()).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_delete_whose_update_start_mutex_is_lost_is_refused_before_the_stop_and_leaves_the_row_Deleting()
-    {
-        var (service, dbContext, instanceId, workloadInstanceId) = await ArrangeAsync(
-            nameof(A_delete_whose_update_start_mutex_is_lost_is_refused_before_the_stop_and_leaves_the_row_Deleting),
-            lifecycle: db => new TerminatingLifecycle(db));
-        var lostMutex = Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutex>();
-        lostMutex.Token.Returns(DeleteHolder);
-        lostMutex.Lost.Returns(new CancellationToken(canceled: true));
-        updateStartLocks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(lostMutex);
-
-        var act = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be(PluginInstallFailedException.InstallInProgressReason);
-        await pluginInstanceManager.DidNotReceive().StopInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-        (await StateOfAsync(dbContext, workloadInstanceId)).Should().Be(WorkloadInstanceState.Healthy);
-        await AssertDeletingAndDisabledAsync(dbContext, instanceId);
-        (await DeletionHolderOfAsync(dbContext, instanceId)).Should().BeNull();
     }
 
     [Fact]
@@ -662,7 +659,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             pluginInstanceManager,
-            Substitute.For<IPluginAssemblyChangeStore>(),
+            Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>(),
             auditWriter,
             Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
                 settingsContext ?? dbContext, TestDbContextFactory.DataProtectionProvider,
@@ -680,22 +677,13 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: updateStartLocks,
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             cacheJanitor: cacheJanitor,
             flows: TestPluginFlows.InProcess(pluginInstanceManager));
 
         return (service, dbContext, instanceId, workloadInstanceId);
-    }
-
-    private static Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider HeldUpdateStart()
-    {
-        var mutex = Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutex>();
-        mutex.Token.Returns(DeleteHolder);
-        var provider = Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>();
-        provider.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(mutex);
-        return provider;
     }
 
     private static Reeve.Application.Devices.ModelChanges.IDeviceModelGate FaultingModelGate(Func<bool> faulting)
@@ -713,8 +701,21 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         row.IsEnabled.Should().BeFalse();
     }
 
-    private static Task<string?> DeletionHolderOfAsync(ReeveDbContext dbContext, Guid instanceId) =>
-        dbContext.PluginInstances.AsNoTracking().Where(pi => pi.Id == instanceId).Select(pi => pi.DeletionHolder).SingleAsync();
+    private Task CreateMeterAsync(ReeveDbContext dbContext, Guid deviceId) =>
+        new Reeve.Infrastructure.Utility.UtilityMeterService(dbContext, systemClock, TestAccessContexts.Create(dbContext),
+                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+                new Reeve.Infrastructure.Utility.PluginDeletionMeterSourceGuard(dbContext))
+            .CreateMeterAsync(Guid.NewGuid(), new Reeve.Contracts.CreateUtilityMeterRequest(
+                "Main meter", "Electricity", deviceId, "energy", "kWh", "CumulativeCounter", null, null, true, null));
+
+    private async Task<Guid> SeedMeteredDeviceAsync(ReeveDbContext dbContext, Guid instanceId)
+    {
+        var deviceId = Guid.NewGuid();
+        dbContext.LogicalDevices.Add(new LogicalDevice(deviceId, "EnergyMeter", "Mains",
+            null, new DeviceSource(instanceId, "mains", "EnergyMeter", "1.0.0", systemClock.UtcNow), systemClock.UtcNow));
+        await dbContext.SaveAllAsync();
+        return deviceId;
+    }
 
     private static WorkloadInstance HealthyWorkload(Guid workloadInstanceId, Guid pluginInstanceId, string workloadId = WorkloadId)
     {
@@ -744,40 +745,40 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             "a workload row that is not Terminating and whose plugin instance is gone is reconciled by nobody");
     }
 
-    private sealed class MeterWriteAtMeterCheck(string testName, Guid deviceId, string holder) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    private sealed class PausedAtMeterCheck : DbCommandInterceptor
     {
-        private int armed;
+        private Func<Task>? whilePaused;
 
-        public Exception? Outcome { get; private set; }
-
-        public void Arm() => armed = 1;
+        public void Arm(Func<Task> action) => whilePaused = action;
 
         public override async ValueTask<InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
             System.Data.Common.DbCommand command, CommandEventData eventData,
             InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
         {
             if (command.CommandText.Contains("utility_meters", StringComparison.OrdinalIgnoreCase)
-                && Interlocked.CompareExchange(ref armed, 0, 1) == 1)
+                && Interlocked.Exchange(ref whilePaused, null) is { } action)
             {
-                var slots = Substitute.For<Reeve.Cluster.IClusterSlots>();
-                slots.ReadHoldersAsync(PluginInstallLocks.UpdateStartLockKey(PluginTypeId), Arg.Any<CancellationToken>())
-                    .Returns([new Reeve.Cluster.SlotHolder { Id = holder, ReplicaId = "replica-a", Epoch = 1 }]);
-                await using var concurrentWriter = TestDbContextFactory.Create(testName, ensureFresh: false);
-                var guard = new Reeve.Infrastructure.Utility.PluginDeletionMeterSourceGuard(concurrentWriter, new Lazy<Reeve.Cluster.IClusterSlots>(slots));
-                try
-                {
-                    await guard.WriteAsync(deviceId, async () =>
-                    {
-                        concurrentWriter.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Late meter", UtilityType.Electricity, deviceId, "energy", "kWh",
-                            MeasurementKind.CumulativeCounter, null, null, true, null, DateTimeOffset.UtcNow));
-                        await concurrentWriter.SaveChangesAsync(cancellationToken);
-                    }, cancellationToken);
-                }
-                catch (Exception exception)
-                {
-                    Outcome = exception;
-                }
+                await action();
             }
+
+            return result;
+        }
+    }
+
+    private sealed class PausedAfterMeterInsert : SaveChangesInterceptor
+    {
+        private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource inserted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Inserted => inserted.Task;
+
+        public void Release() => release.TrySetResult();
+
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            inserted.TrySetResult();
+            await release.Task.WaitAsync(cancellationToken);
             return result;
         }
     }

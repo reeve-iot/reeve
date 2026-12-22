@@ -357,7 +357,8 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
     [Fact]
     public async Task An_uninstalled_type_whose_releases_are_gone_is_rebuilt_onto_the_baseline_not_its_request()
     {
-        _db.PluginUninstallTombstones.Add(new PluginUninstallTombstone(TypeId));
+        _db.PluginOperations.Add(new PluginOperation(
+            Reeve.Contracts.PluginOperationKind.Uninstall, TypeId, null, "1.0.0", null, Guid.NewGuid(), "replica-1", DateTimeOffset.UnixEpoch));
         var repositoryId = await SeedReleaseAsync();
 
         using (var probe = _provider.CreateScope())

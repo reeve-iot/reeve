@@ -281,16 +281,16 @@ written after a failed reload on the origin still reaches the peers, so a native
 there is applied on every peer at once: each peer loads the type, and the pool's supervisor reloads the instances. A
 plugin without workloads has no staged rollout.
 
-### Uninstall convergence requires a tombstone
+### Uninstall convergence requires a recorded uninstall
 
-A replica deletes and evicts a loaded install-root type only when the type's normalized id has a durable
-uninstall tombstone and no installation record. The tombstone is written in the same save that deletes the
-installation rows and cleared by the next write of an installation record. An absent row alone is not
+A replica deletes and evicts a loaded install-root type only when the type has a recorded
+uninstall operation and no installation record. The operation is opened before the installation rows are deleted, and
+the next write of an installation record outweighs it. An absent row alone is not
 evidence: it is the state of a development drop and of plugins a workload plane uses that the type sweep does
-not inspect, and acting on it would delete a live plugin. The `plugin_type` generation hands each tombstoned
-type to every replica's sweep, which protects in-flight installs and re-reads the tombstone under the locks
+not inspect, and acting on it would delete a live plugin. The `plugin_type` generation hands each uninstalled
+type to every replica's sweep, which protects in-flight installs and re-reads the uninstall under the locks
 before it deletes; a replica that missed the uninstall converges at its next generation and by its own
-retries. Artifact and manifest timestamps are compared with the tombstone time, so copied files that kept
+retries. Artifact and manifest timestamps are compared with the start of the uninstall, so copied files that kept
 older timestamps can be removed, and a filesystem clock ahead of PostgreSQL can preserve an artifact for
 operator review. Two observations of an absent row would not be enough either, because the second can
 still delete a live artifact whose record never existed.
@@ -414,7 +414,7 @@ without instances has no badge: the response and each replica's log carry the ou
 from a peer builds its own activation, which can carry a host failure too. Rolling the
 deployment converges the replicas.
 
-At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install response and
+At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install response, and at most one of the last two
 on the instance badge, so no surface reconciles a restart promise with a deterministic refusal. The markers live in
 memory on each replica, and a successful start of the instance clears them. Only the install path of the replica that
 served the install writes *Requires restart* and *Rejected*. A peer's activation writes neither: a surface reads the

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Plugins;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workloads;
@@ -71,7 +72,8 @@ internal static class PluginRequestedPermissionsResolver
     }
 
     private static Task<bool> UninstalledAsync(ReeveDbContext db, string pluginTypeId, CancellationToken cancellationToken) =>
-        db.PluginUninstallTombstones.AsNoTracking().AnyAsync(tombstone => tombstone.TypeId == pluginTypeId, cancellationToken);
+        db.PluginOperations.AsNoTracking().AnyAsync(
+            operation => operation.Kind == PluginOperationKind.Uninstall && operation.PluginTypeId == pluginTypeId, cancellationToken);
 
     private static async Task<(Guid RepositoryId, PluginManifestPermissions Requested)> FromCatalogueAsync(
         ReeveDbContext db, string pluginTypeId, CancellationToken cancellationToken)

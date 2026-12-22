@@ -24,7 +24,6 @@ using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Testing;
 using Xunit;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -387,10 +386,6 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
         var providers = new SecretProviderRegistry([provider]);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
-        var updateLockProvider = Substitute.For<IClusterMutexProvider>();
-        var updateLock = Substitute.For<IClusterMutex>();
-        updateLock.IsValidAsync(Arg.Any<CancellationToken>()).Returns(true);
-        updateLockProvider.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(updateLock);
         var instanceManager = instances ?? Substitute.For<IPluginInstanceManager>();
         instanceManager.GetHealth(Arg.Any<Guid>()).Returns(new PluginHealthReport(PluginHealthStatus.Unknown, null, DateTimeOffset.UnixEpoch));
         instanceManager.GetHealthSnapshot(Arg.Any<Guid>()).ReturnsForAnyArgs(new Reeve.Infrastructure.Plugins.PluginRuntimeHealthSnapshot(
@@ -405,7 +400,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             new PluginRegistry(factoryLoaded ? new Dictionary<string, IPluginFactory> { [TypeId] = factory } : new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             providers,
             instanceManager,
-            Substitute.For<IPluginAssemblyChangeStore>(),
+            Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>(),
             auditWriter ?? Substitute.For<IAuditWriter>(),
             settings,
             Substitute.For<IAuthorizationService>(),
@@ -419,7 +414,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             workloadLifecycle: lifecycle,
             replicaIdentity: Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()),
-            distributedLockProvider: updateLockProvider,
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(instanceManager),
             workloadDeploymentContextSource: source,
             secretReferenceOptions: new StaticOptionsMonitor<SecretReferenceOptions>(new() { RequireReferences = true }), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
@@ -433,13 +428,9 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
 
     private sealed class InMemoryLifecycleWriter(ReeveDbContext db) : IPluginInstanceLifecycleWriter
     {
-        public Task<bool> MarkDeletionAsync(Guid instanceId, string holder, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> BeginDeletingAsync(Guid instanceId, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<bool> ClearDeletionMarkAsync(Guid instanceId, string holder, string? priorMark, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<bool> BeginDeletingAsync(Guid instanceId, string holder, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<bool> RecordDeletionCauseAsync(Guid instanceId, string cause, string holder, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> RecordDeletionCauseAsync(Guid instanceId, string cause, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
 
         public Task EnableAsync(Guid instanceId, DateTimeOffset now, CancellationToken ct) => SetAsync(instanceId, true, now, ct);
 

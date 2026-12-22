@@ -72,9 +72,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IScheduledCoefficientResolver, ScheduledCoefficientResolver>();
         services.AddScoped<ITariffEvaluationService, TariffEvaluationService>();
         services.AddScoped<IUtilityMeterService, UtilityMeterService>();
-        services.AddScoped<IMeterSourceWriteGuard>(sp => new PluginDeletionMeterSourceGuard(
-            sp.GetRequiredService<ReeveDbContext>(),
-            new Lazy<Reeve.Cluster.IClusterSlots>(() => sp.GetRequiredService<Reeve.Cluster.IClusterSlots>())));
+        services.AddScoped<IMeterSourceWriteGuard, PluginDeletionMeterSourceGuard>();
         services.AddSingleton<DeltaUsageMeterIndex>();
         services.AddScoped<ITariffService, TariffService>();
         services.AddScoped<UtilityDeviceAccessFilter>();

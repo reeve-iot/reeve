@@ -25,16 +25,12 @@ public sealed class PluginInstanceLifecycleCaptureTests(ClusterCaptureWorld worl
     }
 
     [Fact]
-    public async Task Marking_clearing_beginning_and_recording_a_deletion_each_append_exactly_one_entry()
+    public async Task Beginning_and_recording_a_deletion_each_append_exactly_one_entry()
     {
         var id = await NewInstanceAsync();
-        var marked = await world.CapturedByServicesAsync(sp => Writer(sp).MarkDeletionAsync(id, "holder", CancellationToken.None));
-        var cleared = await world.CapturedByServicesAsync(sp => Writer(sp).ClearDeletionMarkAsync(id, "holder", null, CancellationToken.None));
-        var begun = await world.CapturedByServicesAsync(sp => Writer(sp).BeginDeletingAsync(id, "holder", Moment, CancellationToken.None));
-        var recorded = await world.CapturedByServicesAsync(sp => Writer(sp).RecordDeletionCauseAsync(id, "cause", "holder", Moment, CancellationToken.None));
+        var begun = await world.CapturedByServicesAsync(sp => Writer(sp).BeginDeletingAsync(id, Moment, CancellationToken.None));
+        var recorded = await world.CapturedByServicesAsync(sp => Writer(sp).RecordDeletionCauseAsync(id, "cause", Moment, CancellationToken.None));
 
-        marked.Should().Equal(Entry(id));
-        cleared.Should().Equal(Entry(id));
         begun.Should().Equal(Entry(id));
         recorded.Should().Equal(Entry(id));
     }
