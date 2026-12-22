@@ -12,18 +12,11 @@ public sealed class DeviceUpdatesClientListRefreshTests
         var clock = new FakeTimeProvider();
         var client = new DeviceUpdatesClient(
             new FakeSessionManager { BaseUrl = "https://home.example.com" }, new FakeCookieSessionStore(), factory,
-            new FakeMainThreadDispatcher(), new RecordingLogger<DeviceUpdatesClient>())
+            new FakeMainThreadDispatcher(), new FakeNetworkAvailability(), clock, new RecordingLogger<DeviceUpdatesClient>())
         {
-            ListRefreshClock = clock,
             ListRefreshSpreadFraction = () => spreadFraction,
         };
         return (client, factory, clock);
-    }
-
-    private static async Task ReconnectAsync(DeviceUpdatesClient client, FakeDeviceHubConnectionFactory factory)
-    {
-        factory.Created[0].SimulateReconnected();
-        await client.SetAppVisibleAsync(true);
     }
 
     private static async Task ForegroundResumeAsync(DeviceUpdatesClient client)
@@ -42,7 +35,7 @@ public sealed class DeviceUpdatesClientListRefreshTests
         client.ListRefreshDue += () => listRefreshes++;
         await client.StartAsync();
 
-        await ReconnectAsync(client, factory);
+        await factory.LoseAndReplaceAsync(client, visible: true);
         resyncs.Should().Be(1, "the baby monitor and the controls feed catch up straight away");
         listRefreshes.Should().Be(0, "every phone reloading its lists at the same instant is what the spread prevents");
 
@@ -61,16 +54,16 @@ public sealed class DeviceUpdatesClientListRefreshTests
         client.ListRefreshDue += () => listRefreshes++;
         await client.StartAsync();
 
-        await ReconnectAsync(client, factory);
+        await factory.LoseAndReplaceAsync(client, visible: true);
         clock.Advance(TimeSpan.FromSeconds(2));
-        await ReconnectAsync(client, factory);
+        await factory.LoseAndReplaceAsync(client, visible: true);
         clock.Advance(TimeSpan.FromSeconds(3));
         listRefreshes.Should().Be(1, "the second reconnect joined the refresh already pending");
 
         clock.Advance(TimeSpan.FromSeconds(10));
         listRefreshes.Should().Be(1);
 
-        await ReconnectAsync(client, factory);
+        await factory.LoseAndReplaceAsync(client, visible: true);
         clock.Advance(TimeSpan.FromSeconds(5));
         listRefreshes.Should().Be(2);
     }
@@ -83,11 +76,11 @@ public sealed class DeviceUpdatesClientListRefreshTests
         client.ListRefreshDue += () => listRefreshes++;
         await client.StartAsync();
 
-        await ReconnectAsync(client, factory);
+        await factory.LoseAndReplaceAsync(client, visible: true);
         clock.Advance(TimeSpan.Zero);
         listRefreshes.Should().Be(1);
 
-        await ReconnectAsync(client, factory);
+        await factory.LoseAndReplaceAsync(client, visible: true);
         clock.Advance(TimeSpan.Zero);
         listRefreshes.Should().Be(2);
     }
@@ -99,7 +92,7 @@ public sealed class DeviceUpdatesClientListRefreshTests
         var listRefreshes = 0;
         client.ListRefreshDue += () => listRefreshes++;
         await client.StartAsync();
-        await ReconnectAsync(client, factory);
+        await factory.LoseAndReplaceAsync(client, visible: true);
 
         await client.DisposeAsync();
         clock.Advance(TimeSpan.FromSeconds(10));
@@ -114,7 +107,7 @@ public sealed class DeviceUpdatesClientListRefreshTests
         var listRefreshes = 0;
         client.ListRefreshDue += () => listRefreshes++;
         await client.StartAsync();
-        await ReconnectAsync(client, factory);
+        await factory.LoseAndReplaceAsync(client, visible: true);
 
         await client.StopAsync();
         clock.Advance(TimeSpan.FromSeconds(10));
@@ -149,7 +142,7 @@ public sealed class DeviceUpdatesClientListRefreshTests
         await client.StartAsync();
         await client.SetAppVisibleAsync(false);
 
-        factory.Created[0].SimulateReconnected();
+        await factory.LoseAndReplaceAsync(client, visible: false);
         clock.Advance(TimeSpan.FromSeconds(10));
         listRefreshes.Should().Be(0, "nothing is reloaded while the app is hidden");
 
@@ -164,7 +157,7 @@ public sealed class DeviceUpdatesClientListRefreshTests
         var listRefreshes = 0;
         client.ListRefreshDue += () => listRefreshes++;
         await client.StartAsync();
-        await ReconnectAsync(client, factory);
+        await factory.LoseAndReplaceAsync(client, visible: true);
 
         await ForegroundResumeAsync(client);
         listRefreshes.Should().Be(1);
