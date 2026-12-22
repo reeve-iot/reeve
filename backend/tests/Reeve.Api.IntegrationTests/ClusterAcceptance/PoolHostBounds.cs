@@ -7,7 +7,7 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
 internal static class PoolHostBounds
 {
-    public static readonly TimeSpan InstanceSweep = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan StartOverrun = TimeSpan.FromSeconds(5);
 
     public static readonly TimeSpan Convergence = PoolDeadlines.Call;
 
@@ -21,7 +21,7 @@ internal static class PoolHostBounds
 
     public static readonly TimeSpan Admission = PoolDeadlines.Call + TimeSpan.FromSeconds(30);
 
-    public static readonly TimeSpan PoolStart = InstanceSweep + PoolDeadlines.Call;
+    public static readonly TimeSpan PoolStart = StartOverrun + PoolDeadlines.Call;
 
     public static readonly TimeSpan Settled = Registered;
 

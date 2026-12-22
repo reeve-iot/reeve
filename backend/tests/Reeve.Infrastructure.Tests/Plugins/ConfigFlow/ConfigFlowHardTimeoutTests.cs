@@ -112,7 +112,7 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
             .Options;
         var dbContext = new ReeveDbContext(dbOpts);
 
-        var flows = new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager);
+        var flows = new Reeve.Tests.Shared.DirectPluginFlows(registry, instanceManager);
         return new ConfigFlowOrchestrator(
             store.Cluster,
             registry,

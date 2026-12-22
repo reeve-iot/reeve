@@ -209,13 +209,6 @@ public sealed partial class OAuthStepHandler(
         return Read<PendingOAuthTokens>(await oneTimeTokens.TakeAsync(PendingTokensPurpose, BuildPendingTokensKey(flowId, stepId), cancellationToken));
     }
 
-    public async Task<bool> HasPendingTokensAsync(string flowId, string stepId, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(flowId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
-        return await oneTimeTokens.PeekAsync(PendingTokensPurpose, BuildPendingTokensKey(flowId, stepId), cancellationToken) is not null;
-    }
-
     private static T? Read<T>(byte[]? payload) where T : class =>
         payload is null ? null : JsonSerializer.Deserialize<T>(payload, JsonOpts);
 

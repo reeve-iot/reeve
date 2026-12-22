@@ -96,7 +96,6 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
         phase.Set(ReplicaPhase.Serving);
 
         await _manager.DidNotReceiveWithAnyArgs().StartInstanceAsync(default, default);
-        await _manager.Received(1).StopAllAsync(Arg.Any<CancellationToken>());
         _startup.IsSettled.Should().BeFalse();
         phase.Waiting.Should().Be(0, "the wait on the phase ended with the stop");
     }
@@ -139,7 +138,7 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
             new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(), NullLogger<PluginArtifactBootReconciler>.Instance),
             new PluginOrphanArtifactBootReporter(
                 new Reeve.Tests.Shared.Fakes.FakePluginInstallationRecords(), options, NullLogger<PluginOrphanArtifactBootReporter>.Instance),
-            scopes, _rows, _startup, phase, TimeProvider.System, NullLogger<PluginHostedService>.Instance);
+            scopes, _rows, _startup, phase, NullLogger<PluginHostedService>.Instance);
     }
 
     private static PluginRuntimeRecords Records(PluginRegistry? registry = null)

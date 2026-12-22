@@ -197,7 +197,7 @@ Each produces a system that looks healthy and is wrong, with no error to follow:
 | [constraints.md](constraints.md) | the rule catalogue: layering, plugins, devices, data, concurrency, rolling upgrades, host composition, testing |
 | [device-model.md](device-model.md) | the canonical vocabulary, physical and logical layers, sources and merging, availability, state, model changes |
 | [device-drivers.md](device-drivers.md) | the driver contract: what a plugin must do to expose a device |
-| [plugins.md](plugins.md) | the plugin host: lanes, install convergence, grants, distribution, flows, health |
+| [plugins.md](plugins.md) | the plugin host: pools, install convergence, grants, distribution, flows, health |
 | [workloads.md](workloads.md) | the workload abstraction, providers, consent, updates, the gateway session, observation replication |
 | [applications.md](applications.md) | workload groups Reeve deploys itself, such as the Matter bridge: types, deploying, consent, enforcement |
 | [integrations.md](integrations.md) | integration topology, the session plane, discovery, Bluetooth; the Matter bridge is in [reference](../reference/matter-bridge.md) |

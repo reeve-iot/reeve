@@ -484,9 +484,7 @@ and from the moment the client loses it.
   pool and the replicas that report the fault ([how the alert is
   filled](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)). An instance whose start met the absent pool raises no
   `plugin.load_fault` of its own, and an instance with another fault keeps its own alert. The check runs every 30 seconds
-  and clears at the first pass after the pool is back. After a type is moved, an instance whose fault names the pool it
-  left is in neither list until its next start attempt, which is up to one recovery sweep
-  (`Plugins:InstanceSweepInterval`, 60 seconds by default).
+  and clears at the first pass after the pool is back.
 - **Devices of a running instance.** The proxies of a pool one replica cannot reach read Unknown with "pool unreachable"
   on that replica, and the instance stays recorded as running. The alert alone does not change the devices: the devices
   of the pool's instances read Offline only while the alert is marked as lost everywhere, which is the case when every serving
@@ -503,13 +501,8 @@ and from the moment the client loses it.
   the pool on one replica, in memory, from the first time it saw the other build. They restart when the replica restarts
   and when the client is built again (a rotated pool token, a renewed backend certificate once a year, or a pool that is
   deleted and created again), and they restart whenever the pool shows no silo of another build.
-- **The start.** A start for a pool that is not connected does not wait: it fails at once with
-  `pool_not_running` and the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected
-  (pool_not_running).", and the instance starts when the pool connects or at the first sweep after. The backend
-  logs one Information line per stretch, "Plugin instance <id> (<type>) waits for the pool <pool>, which is not
-  connected.". Whatever pass met the absent pool (the start pass after a boot, the restart after a
-  lost pool or the sweep) writes that one line and no Warning for the start, and the repeats of the stretch are
-  Debug; the instance's fault list records one occurrence for the stretch and not one per sweep.
+- **The start.** The backend starts no instance of a pool that is not connected. When the pool connects, the replica sends
+  it the set of instances to run, and the pool's supervisor starts them.
 - **Triggers, blocks and alerts.** A trigger and a block of a type in a pool do not wait for it, because a pool is away
   until its container runs again. The triggers of the types of a pool that is not connected are not armed until it is
   back: the trigger sync logs one Information line per trigger for the stretch and no Error,
@@ -590,7 +583,7 @@ Every replica of the backend holds a client connection to every pool, and no rep
   answers 503 `plugin_pool_unreachable`. Enabling an instance writes its row and the supervisor starts it; the create, the
   enable, or an edit that enables it answers once the replica that took it sees the instance running or failed, or after
   20 seconds. Configuration, options, action and repair flows of pooled types run on any replica: the replica that receives
-  a start or a step opens a scope of the flow in the pool. An in-process plugin starts on every replica.
+  a start or a step opens a scope of the flow in the pool.
 - **A block and an alert of a pool.** A workflow block of a pooled type runs in the pool for a workflow that any replica
   runs: the run opens a scope in the pool from the replica it runs on and calls it there, and its secret inputs are
   revealed by that replica. A replica that stops while its run is going closes the run's scope in the pool, which the pool

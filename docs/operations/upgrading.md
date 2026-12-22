@@ -642,7 +642,7 @@ A restore needs the backup's TimescaleDB version on the target server ([backup a
 - Open tabs keep the web app they loaded, and the API keeps the shape the previous app expects.
 - A tab whose lazy chunk a deploy removed reloads once. A repeat within its guard window is left to the error boundary, so a missing chunk cannot loop.
 - An older backend inside the window may answer 404 without an error code, which the client reads as "the row is gone". An enum value the client does not know renders as its raw token.
-- A configuration-flow submit that lands while another replica takes the flow over, or while its plugin type is still loading, is retried for a window that outlasts a replica stop: the chart's 214 s grace period, a 30 s lease that outlives a kill, and 5 s to spare. A deployment that shortens those values shortens that guarantee.
+- A configuration-flow submit that lands while its plugin type is still loading is retried for a window that outlasts a replica stop: the chart's 214 s grace period, a 30 s lease that outlives a kill, and 5 s to spare. A deployment that shortens those values shortens that guarantee.
 - A cluster refusal at admission is retried once after its `Retry-After` (5 s).
 - The mobile app's HTTP timeout is 130 s, and long actions such as an action-flow submit wait past the host's 180 s polling-submit budget, so the client never gives up first.
 
@@ -805,7 +805,7 @@ Auto-update is stricter: `Warn` is an override for an operator's own install. Au
 
 A native plugin instance whose version loaded only because of `Warn` and whose start then throws is faulted as `sdk_too_old`, naming the SDK floor, the SDK this backend provides and the start error. The host does not fall back to an earlier version, because the installation record pins one version and loading another would run code the cluster did not install. Run a backend the version supports, or install a release this host supports from the marketplace page. What an install reads for such an instance is in [the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 
-A reload the judgement refuses before it stops the instance leaves the running copy serving. [The table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help) holds the conditions.
+[The table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help) holds the conditions.
 
 A plugin's floor, `minSdkVersion`, is derived from the plugin SDK its build resolved. Bumping the SDK raises that floor silently: nothing fails at build or publish, and the plugin refuses to install on a Reeve that provides an older SDK (`sdk_too_old`). A freshly published plugin that will not install on a Reeve that ran it before is almost always this; upgrade Reeve to a release that provides the SDK.
 
@@ -817,7 +817,7 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 ### Hot installs and live swaps
 
-What a hot native install reads is stated once, in [the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help), in the order the classifier decides. An instance whose start or reload fails at the new version can leave the install with no outcome; its health shows the fault and the recovery sweep retries.
+What a hot native install reads is stated once, in [the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help), in the order the classifier decides. An instance whose start or reload fails at the new version can leave the install with no outcome; its health shows the fault and the pool's supervisor retries the start.
 
 The backend registers the blocks, triggers and alert subscribers of a native plugin from its declaration, so a changed or dropped block needs no restart; the table names the part that can.
 
@@ -894,7 +894,7 @@ A pod stopped during its turn lets the turn finish for up to `TurnDrainSeconds` 
 A halt whose faults carry a refusal of the build itself (`declaration_mismatch`, `assembly_not_loadable`, `type_not_found`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`, `response_too_large` or `malformed_response` as the start of the fault's reason) is a release the pool refuses. Retry does not change that: it acknowledges the refusal, and when every replica then reports the type registered at the target version, the roll ends with the refused version pinned. A release is refused when its declaration does not describe its code, when its factory fails in the pool, or when its assembly does not load. A package made by hand or broken reaches this, and so does a release whose declaration or factory depends on the host's environment, on the hosts where it differs ([declarations](../development/plugin-authoring.md)). An update of a deployment-bearing plugin does not judge the code at the install, so the refusal shows when the roll's first turn asks the pool for the new build. The alert's fix hint says what Retry does and names the way out.
 
 The way out is Give up, then an install of the version the type had before. The give-up reason names the replicas that refused the build and the code each refused it with, and carries the clause `install the version the type had before {version}`, after which the stored error has a further clause, the stage's irreversibility note. Until the update has ended:
-- Read the instance's health and the roll's faults rather than assume which code runs. A refused reload drops the adapter session of its workload, so the instance can read Unhealthy. A reload whose judgement could not reach the pool, or overran, has stopped the old copy, and the instance then reads Faulted with the refusal.
+- Read the instance's health and the roll's faults rather than assume which code runs. A reload stops the old copy before the pool judges the new build, so after a refusal no copy runs and the instance reads Faulted with the refusal.
 - A restart of the replica, or a disable and enable of the instance, starts it at the registered version, which the pool refuses: the instance faults with the refusal and its devices go Offline.
 - An install of the previous version answers 409, because the update has not ended. Give up first, and wait for the update to end.
 
@@ -915,7 +915,7 @@ Retry acknowledges the faults the halt lists and clears the halt, and the walk s
 
 **A halt from a turn that did not finish** (`did not finish its turn`). Restart the named replica first, if it is still running. A hung turn holds that replica's install lock until its process ends. Without the restart, the retried turn does not start and the detail becomes "has not started its turn".
 
-**A fault that repeats.** Retry means "the cause is fixed". An acknowledged fault that recurs with a higher sequence halts again, and the recovery sweep re-records a persisting one every 60 seconds. The fix hint then offers: fix it and retry, disable the failing plugin instance and retry, or Give up.
+**A fault that repeats.** Retry means "the cause is fixed". An acknowledged fault that recurs with a higher sequence halts again. The fix hint then offers: fix it and retry, disable the failing plugin instance and retry, or Give up.
 
 ### Give up, and fix forward
 

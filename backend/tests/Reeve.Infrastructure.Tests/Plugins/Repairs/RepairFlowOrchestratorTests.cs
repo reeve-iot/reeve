@@ -53,7 +53,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
     }
 
     private RepairFlowOrchestrator Build(PluginRegistry registry, InMemoryDialogs? dialogs = null, Reeve.Infrastructure.Plugins.Flows.IPluginFlows? pluginFlows = null) =>
-        new(pluginFlows ?? new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager),
+        new(pluginFlows ?? new Reeve.Tests.Shared.DirectPluginFlows(registry, instanceManager),
             services.GetRequiredService<IServiceScopeFactory>(), clock,
             NullLogger<RepairFlowOrchestrator>.Instance, dialogs ?? new InMemoryDialogs(),
             new EphemeralDataProtectionProvider(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
@@ -69,10 +69,10 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         return flow;
     }
 
-    private static IRepairFlowFactory FakeFactory(params IRepairFlow[] flows)
+    private static IReevePlugin FakeFactory(params IRepairFlow[] flows)
     {
-        var factory = Substitute.For<IRepairFlowFactory>();
-        factory.RepairFlows.Returns(flows);
+        var factory = Substitute.For<IReevePlugin, IRepairFlowFactory>();
+        ((IRepairFlowFactory)factory).RepairFlows.Returns(flows);
         return factory;
     }
 
@@ -94,7 +94,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
 
         var flow = FakeFlow("reinterview_node", "confirm-reinterview");
         var creatingFactory = FakeFactory(flow);
-        instanceManager.GetRepairFlowFactory(instanceId).Returns(creatingFactory);
+        instanceManager.GetPlugin(instanceId).Returns(creatingFactory);
 
         var orchestrator = Build(EmptyRegistry());
 
@@ -110,7 +110,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
     {
         var (instanceId, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
 
-        instanceManager.GetRepairFlowFactory(instanceId).Returns((IRepairFlowFactory?)null);
+        instanceManager.GetPlugin(instanceId).Returns((IReevePlugin?)null);
 
         var flow = FakeFlow("restart_adapter", "confirm-restart");
         var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
@@ -189,7 +189,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var clientValueStep = ConfigFlowStep.ClientValue("cv", "Value", "test.kind");
         flow.StartStep.Returns(clientValueStep);
         var creatingFactory = FakeFactory(flow);
-        instanceManager.GetRepairFlowFactory(instanceId).Returns(creatingFactory);
+        instanceManager.GetPlugin(instanceId).Returns(creatingFactory);
         var dialogs = new InMemoryDialogs();
         var orchestrator = Build(EmptyRegistry(), dialogs);
 
@@ -207,7 +207,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
             .Returns((ConfigFlowResult)clientValueNext);
         var creatingFactory = FakeFactory(flow);
-        instanceManager.GetRepairFlowFactory(instanceId).Returns(creatingFactory);
+        instanceManager.GetPlugin(instanceId).Returns(creatingFactory);
         var hostServices = Substitute.For<IPluginHostServices>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
@@ -231,14 +231,14 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
             .Returns((ConfigFlowResult)new ConfigFlowResult.NextStep(ConfigFlowStep.ClientValue("cv", "Value", "test.kind")));
         var creatingFactory = FakeFactory(flow);
-        instanceManager.GetRepairFlowFactory(instanceId).Returns(creatingFactory);
+        instanceManager.GetPlugin(instanceId).Returns(creatingFactory);
         var hostServices = Substitute.For<IPluginHostServices>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
         var logger = Substitute.For<ILogger<RepairFlowOrchestrator>>();
         logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         var orchestrator = new RepairFlowOrchestrator(
-            new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(EmptyRegistry(), instanceManager),
+            new Reeve.Tests.Shared.DirectPluginFlows(EmptyRegistry(), instanceManager),
             services.GetRequiredService<IServiceScopeFactory>(), clock, logger, new InMemoryDialogs(),
             new EphemeralDataProtectionProvider(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
         var userId = Guid.NewGuid();
@@ -260,7 +260,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
             .Returns((ConfigFlowResult)new ConfigFlowResult.Retry("Try again"));
         var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
-        instanceManager.GetRepairFlowFactory(instanceId).Returns((IRepairFlowFactory?)null);
+        instanceManager.GetPlugin(instanceId).Returns((IReevePlugin?)null);
 
         var hostServices = Substitute.For<IPluginHostServices, IAsyncDisposable>();
         var hostServicesFactory = services.GetRequiredService<IRepairFlowHostServicesFactory>();
@@ -320,7 +320,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
                 return Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Finish(new Dictionary<string, object?>()));
             });
         var creatingFactory = FakeFactory(flow);
-        instanceManager.GetRepairFlowFactory(instanceId).Returns(creatingFactory);
+        instanceManager.GetPlugin(instanceId).Returns(creatingFactory);
         var hostServices = Substitute.For<IPluginHostServices>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
@@ -356,7 +356,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("confirm", "Confirm"))));
         var creatingFactory = FakeFactory(flow);
-        instanceManager.GetRepairFlowFactory(instanceId).Returns(creatingFactory);
+        instanceManager.GetPlugin(instanceId).Returns(creatingFactory);
         var hostServices = Substitute.For<IPluginHostServices>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
@@ -417,7 +417,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
     {
         var (instanceId, issueId) = SeedInstanceWithOpenIssue("isolated-plugin", "fix");
         var creatingFactory = FakeFactory(FakeFlow("fix", "first"));
-        instanceManager.GetRepairFlowFactory(instanceId).Returns(creatingFactory);
+        instanceManager.GetPlugin(instanceId).Returns(creatingFactory);
         var hostServices = Substitute.For<IPluginHostServices, IAsyncDisposable>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
@@ -425,7 +425,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var orchestrator = Build(EmptyRegistry(), dialogs);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
-        instanceManager.GetRepairFlowFactory(instanceId).Returns((IRepairFlowFactory?)null);
+        instanceManager.GetPlugin(instanceId).Returns((IReevePlugin?)null);
 
         var result = await orchestrator.SubmitAsync(userId, started.FlowId, "first",
             new Dictionary<string, object?>(), CancellationToken.None);
@@ -441,7 +441,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
     {
         var (instanceId, issueId) = SeedInstanceWithOpenIssue("isolated-plugin", "fix");
         var publishing = FakeFactory(FakeFlow("fix", "first"));
-        instanceManager.GetRepairFlowFactory(instanceId).Returns(publishing);
+        instanceManager.GetPlugin(instanceId).Returns(publishing);
         var hostServices = Substitute.For<IPluginHostServices, IAsyncDisposable>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
@@ -450,7 +450,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
         var republished = FakeFactory(FakeFlow("other", "first"));
-        instanceManager.GetRepairFlowFactory(instanceId).Returns(republished);
+        instanceManager.GetPlugin(instanceId).Returns(republished);
 
         var result = await orchestrator.SubmitAsync(userId, started.FlowId, "first",
             new Dictionary<string, object?>(), CancellationToken.None);
@@ -469,7 +469,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<ConfigFlowResult>(null!));
         var creating = FakeFactory(flow);
-        instanceManager.GetRepairFlowFactory(instanceId).Returns(creating);
+        instanceManager.GetPlugin(instanceId).Returns(creating);
         var plainHostServices = Substitute.For<IPluginHostServices>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(plainHostServices);

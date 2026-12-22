@@ -450,7 +450,7 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         var late = async () => await submit.WaitAsync(Patience);
         await late.Should().ThrowAsync<ConfigFlowNotFoundException>();
-        (await popup.Handler.HasPendingTokensAsync(flowId, "oauth-step", CancellationToken.None))
-            .Should().BeFalse("a flow that is over has no next submit to hand its tokens to");
+        (await popup.Handler.ConsumePendingTokensAsync(flowId, "oauth-step", CancellationToken.None))
+            .Should().BeNull("a flow that is over has no next submit to hand its tokens to");
     }
 }

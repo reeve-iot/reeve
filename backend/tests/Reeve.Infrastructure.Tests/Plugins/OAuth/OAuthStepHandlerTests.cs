@@ -74,8 +74,7 @@ public sealed class OAuthStepHandlerTests
         await BuildHandler().SavePendingTokensAsync("flow", "oauth", parked, CancellationToken.None);
         var other = BuildHandler();
 
-        (await other.HasPendingTokensAsync("flow", "another-step", CancellationToken.None)).Should().BeFalse();
-        (await other.HasPendingTokensAsync("flow", "oauth", CancellationToken.None)).Should().BeTrue();
+        (await other.ConsumePendingTokensAsync("flow", "another-step", CancellationToken.None)).Should().BeNull();
         (await other.ConsumePendingTokensAsync("flow", "oauth", CancellationToken.None)).Should().Be(parked);
         (await other.ConsumePendingTokensAsync("flow", "oauth", CancellationToken.None)).Should().BeNull();
     }

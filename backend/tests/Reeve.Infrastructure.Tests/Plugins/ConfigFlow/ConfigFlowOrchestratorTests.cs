@@ -142,7 +142,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         scopeFactory.CreateScope().ServiceProvider.GetService(typeof(IAuditWriter)).Returns(auditWriter);
 
         var resolver = typeResolver ?? new RegistryTypeResolver(registry);
-        var flows = pluginFlows ?? new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager);
+        var flows = pluginFlows ?? new Reeve.Tests.Shared.DirectPluginFlows(registry, instanceManager);
         var endHook = new ConfigFlowEndHook(
             flows, resolver, lifetime ?? Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
             options, time ?? TimeProvider.System, loggerFactory.CreateLogger<ConfigFlowEndHook>());
