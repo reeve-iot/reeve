@@ -81,6 +81,22 @@ public sealed class BabyMonitorCopyTests
         many.Body.Split('\n').Should().HaveCount(kinds.Length);
     }
 
+    [Theory]
+    [InlineData(LossKind.CameraOffline)]
+    [InlineData(LossKind.NotListening)]
+    [InlineData(LossKind.NoPicture)]
+    [InlineData(LossKind.CameraHealth)]
+    [InlineData(LossKind.EvaluatorStale)]
+    public void A_loss_of_one_room_gives_the_ring_and_the_quiet_notice_the_same_cause_with_the_room(LossKind loss)
+    {
+        BabyMonitorProblemItem[] items = [new(Guid.NewGuid(), "Nursery", loss, true)];
+
+        var ring = BabyMonitorCopy.LossRing(items);
+
+        ring.Body.Should().Contain("Nursery").And.Be(BabyMonitorCopy.Problem(items).Title);
+        ring.Title.Should().NotBe(ring.Body);
+    }
+
     public static TheoryData<NoticeKind> NoticeKinds() => new(Enum.GetValues<NoticeKind>());
 
     public static TheoryData<RuntimeNotice> RuntimeNotices() => new(Enum.GetValues<RuntimeNotice>());

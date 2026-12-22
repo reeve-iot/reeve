@@ -15,7 +15,8 @@ public static class BabyMonitorCopy
                 => new($"Movement in {profileName}", $"Motion · {time}"),
             RingKind.Episode
                 => new($"{SoundTitle(soundClass)} in {profileName}", $"Sound: {soundClass ?? "detected"} · {time}"),
-            _ => new($"Test alarm — {profileName}", "This is only a test"),
+            RingKind.Test => new($"Test alarm — {profileName}", "This is only a test"),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "This ring has no alarm text."),
         };
     }
 
@@ -48,7 +49,7 @@ public static class BabyMonitorCopy
     public const string EnterFullScreen = "Full screen";
     public const string ExitFullScreen = "Exit full screen";
 
-    public static string? Attention(string profileName, string? alarm, bool unanswered, bool cameraLost, bool pictureLost)
+    public static string? Attention(string profileName, string? alarm, bool unanswered, bool cameraLost, bool pictureLost, bool soundLost)
     {
         var parts = new List<string>();
         if (alarm is not null)
@@ -71,6 +72,11 @@ public static class BabyMonitorCopy
             parts.Add("no picture");
         }
 
+        if (soundLost)
+        {
+            parts.Add("nobody hears");
+        }
+
         return parts.Count == 0 ? null : $"{profileName}: {string.Join(", ", parts)}";
     }
 
@@ -79,16 +85,24 @@ public static class BabyMonitorCopy
 
     public static BabyMonitorText Problem(IReadOnlyList<BabyMonitorProblemItem> items)
     {
-        var lines = items.Select(Line).ToList();
+        var lines = Causes(items);
         return lines.Count == 1
             ? new(lines[0], string.Empty)
             : new("Baby monitor needs attention", string.Join('\n', lines));
     }
 
+    public static BabyMonitorText LossRing(IReadOnlyList<BabyMonitorProblemItem> items)
+        => new("The baby monitor is not working", string.Join('\n', Causes(items)));
+
+    private static List<string> Causes(IReadOnlyList<BabyMonitorProblemItem> items) => [.. items.Select(Line).Distinct()];
+
     private static string Line(BabyMonitorProblemItem item) => item.Kind switch
     {
         LossKind.SignInRequired => "Sign in to Reeve again",
         LossKind.EvaluatorStale => $"Not watching {item.ProfileName}",
+        LossKind.CameraOffline => $"The camera in {item.ProfileName} is offline",
+        LossKind.NotListening => $"Nobody hears {item.ProfileName} — check the sound source",
+        LossKind.NoPicture => $"No picture from {item.ProfileName}",
         LossKind.CameraHealth => $"Camera problem in {item.ProfileName}",
         _ => "Lost the server",
     };

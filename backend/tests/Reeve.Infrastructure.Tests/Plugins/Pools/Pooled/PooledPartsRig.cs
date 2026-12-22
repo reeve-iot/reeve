@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.OAuth;
@@ -147,12 +146,12 @@ internal sealed class PooledPartsRig : IDisposable
         IPluginAssemblyPaths paths, WorkflowBlockRegistry blocks, NativeBootLedger ledger, PluginRuntimeRecords records, Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots slots) =>
         new(
             paths, TestTypeRegistry.Create(), blocks, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), ledger, records,
-            new SafeModeState(false, null), InertTriggerServices.Create(), FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds), slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
+            InertTriggerServices.Create(), FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds), slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
 
-    public PooledPartsRegistrar Registrar(IReadOnlyList<PooledPartsOwner>? bootOwners = null, bool safeMode = false) =>
+    public PooledPartsRegistrar Registrar(IReadOnlyList<PooledPartsOwner>? bootOwners = null) =>
         new(
             Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records,
-            new SafeModeState(safeMode, safeMode ? "test" : null), InertTriggerServices.Create(), Assignments, AlertSubscribers, Gate, Log, bootOwners ?? []);
+            InertTriggerServices.Create(), Assignments, AlertSubscribers, Gate, Log, bootOwners ?? []);
 
     public PooledTypeRelease Release(IPoolTypeReleases releases, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
         new(releases, InertTypeVerification.Instance, registrar, TriggerTypes, Reloader, log);

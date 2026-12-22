@@ -25,7 +25,7 @@
    https://github.com/reeve-iot/reeve
 
 4. Monitor the deployment:
-   kubectl rollout status {{ if eq (include "reeve.plugins.mode" .) "perReplica" }}statefulset{{ else }}deployment{{ end }}/{{ include "reeve.fullname" . }}-backend -n {{ .Release.Namespace }}
+   kubectl rollout status deployment/{{ include "reeve.fullname" . }}-backend -n {{ .Release.Namespace }}
    kubectl rollout status deployment/{{ include "reeve.fullname" . }}-frontend -n {{ .Release.Namespace }}
 
 5. View logs:
@@ -44,18 +44,4 @@
    namespace instead — AND set the same namespace under Integrations → Workloads.
    The chart value only moves the RBAC; the backend reads its target namespace
    from the settings row, so if the two disagree every API call 403s.
-{{- end }}
-{{- if eq (include "reeve.plugins.mode" .) "perReplica" }}
-{{- if .Values.cluster.fullStopUpgrade }}
-
-Next upgrade: the backend is a StatefulSet and cluster.fullStopUpgrade is on, so a new chart or image replaces no pod.
-For a full-stop release, scale it to 0 and wait until every backend pod is gone before upgrading, then scale back to replicaCount ({{ .Values.replicaCount }}).
-  kubectl scale statefulset/{{ include "reeve.fullname" . }}-backend --replicas=0 --namespace {{ .Release.Namespace }}
-  kubectl wait --for=delete pod --selector=app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=backend --timeout=240s --namespace {{ .Release.Namespace }}
-  kubectl scale statefulset/{{ include "reeve.fullname" . }}-backend --replicas={{ .Values.replicaCount }} --namespace {{ .Release.Namespace }}
-{{- else }}
-
-Next upgrade: the backend is a StatefulSet and rolls one pod at a time. A release inside this build's window needs no stop;
-a full-stop release, or a jump from below the window, needs cluster.fullStopUpgrade=true and the steps in docs/operations/upgrading.md.
-{{- end }}
 {{- end }}
