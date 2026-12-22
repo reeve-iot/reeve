@@ -39,7 +39,7 @@ Upgrading:
 - **A pool's supervisor and the backend react at once when a replica dies.** The supervisor starts the instances of a
   silo that the membership shows Dead, and a backend replica registers its host observer again and asks for an ensure
   when the pool's membership shows a silo gone, so failover no longer waits for the 30 s ensure
-  ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
+  ([plugin pools](docs/operations/plugin-pools.md#when-a-replica-dies)).
 
 - **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
   process that stops gracefully move to a surviving replica with their build, generation and drain, and the stopping

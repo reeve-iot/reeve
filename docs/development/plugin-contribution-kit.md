@@ -117,8 +117,8 @@ On every `.cs` save the tool runs `dotnet build` and, on success, POSTs to
 button uses. The reload first judges the target (the host's version floor, the manifest's
 selection and the pool's verification of the build against its declaration), drains
 any in-flight state (if your plugin implements `IPluginDrainable`), swaps the
-assembly, and replays state into the new instance. Drain state survives a pool that
-stops gracefully and is lost when the pool process crashes or is killed.
+assembly, and replays state into the new instance. The pool also saves drain
+state when it stops gracefully; a pool process that crashes or is killed loses it.
 
 If the reload refuses the candidate (manifest missing, declaration that differs from
 the build, a build the pool cannot load, a floor above the host) the backend answers

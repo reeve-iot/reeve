@@ -944,9 +944,11 @@ sources of handlers are never disposed, so a cancel that is still running cannot
 - A process a plugin starts is not ended by the backend, which holds no handle on the pool's processes. It keeps running
   until it ends on its own or the pool's container is replaced.
 - One plugin that crashes its pool process ends every instance on that replica. They start again on the surviving
-  replicas, the one that caused the crash included, so it can end those one after another. A crash during the start is
-  held back by the start's back-off, whose attempts are stored. A crash after a successful start has no brake but the
-  workload provider's restart of the process ([pool replicas](security/known-limitations.md#pool-replicas)).
+  replicas, the one that caused the crash included, so it can end those one after another. The start's back-off holds a
+  crash during the start back only while the supervisor lives on another replica: a start in flight is stored without
+  its attempts, so a supervisor that died with the process begins at none. That is always so in a pool with one replica.
+  For that case, and for a crash after a successful start, the only brake is the workload provider's restart of the
+  process ([pool replicas](security/known-limitations.md#pool-replicas)).
 - A plugin whose `StartAsync`, `StopAsync` or constructor never returns keeps its instance id refused
   (`previous_copy_running`, `instance_exists`) until the pool process is replaced. The backend treats those refusals
   like any failed start and tries again with its backoff, so the instance stays faulted until the pool restarts.

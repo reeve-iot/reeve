@@ -128,8 +128,8 @@ exited by then. A pool that is frozen for longer than that, such as a paused con
 and started them again. Their calls to the backend fail, because their silo is gone, and their connection leases are not lost either: a pooled lease is
 kept by the pool process itself, so a frozen copy still holds the leases it granted itself and the backend cannot take them. What they do on their own,
 over a device connection of the plugin's own, the backend does not see. It is accepted because a process in another
-container cannot be ended from the backend, and a frozen process that thaws finds its silo declared dead and exits within its
-bound. Mitigation: do not pause a pool container, and give it a restart policy.
+container cannot be ended from the backend, and a frozen process that thaws finds its silo declared dead, stops that
+silo with its old copies and starts a new one. Mitigation: do not pause a pool container, and give it a restart policy.
 
 ### The mirrored meters of a pool grow until the pool leaves the roster
 
@@ -592,12 +592,14 @@ What holds for every pool, with one replica or several:
   backend is answered 401 (exit code 5). Each replica calls at least about once a minute, so until then the plugins of
   each old replica go on acting on their own connections, beside the copies a replica on the new token has started. A
   rotation replaces all replicas without a hand-over ([the token and its
-  rotation](../../operations/plugin-pools.md#the-token-and-its-rotation)). The replicas of a deleted pool stop
-  themselves, because their membership rows are marked dead first, within the same time.
+  rotation](../../operations/plugin-pools.md#the-token-and-its-rotation)). The replicas of a deleted pool end the
+  same way, because the delete revokes the token first.
 - **A plugin that crashes its process takes the pool's replicas down one after another.** Its instance starts again on a
   surviving replica and can end that one too, with every other instance there. A crash during the start is held back by
-  the growing delay between start attempts; a crash after a successful start is not, and only the workload provider's
-  restart delay slows it. Mitigation: disable the instance, and give a plugin you do not trust to stay up a pool of its
+  the growing delay between start attempts, but only while the pool's supervisor runs on another replica. When the
+  supervisor dies with the process, which is always so in a pool with one replica, the attempts are counted from the
+  beginning. Then, and for a crash after a successful start, only the workload provider's restart delay slows the
+  crashes. Mitigation: disable the instance, and give a plugin you do not trust to stay up a pool of its
   own.
 
 What comes with several replicas:

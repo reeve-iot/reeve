@@ -173,7 +173,8 @@ runs it ([the Manual provider](../architecture/workloads.md)). Reeve neither sta
 - Run the container with a restart policy such as `--restart unless-stopped`. A pool ends when its token is revoked or it is
   stopped, and expects to be started again.
 - Give the container a stop timeout longer than 25 s, for example `--stop-timeout 30`. Docker's default of 10 s cuts the
-  stop short ([stopping a replica](#stopping-a-replica)).
+  stop short ([stopping a replica](#stopping-a-replica)). The `compose` artifact sets none, so add
+  `stop_grace_period: 30s` to its service.
 
 Point the provider's external gateway URL at an address
 that machine reaches: the pool calls `/api/pool-cluster/` there, which the frontend's nginx proxies to the backend with the
@@ -282,7 +283,7 @@ updated raises nothing. The text is written by the replica that sees the fault, 
   replica reaches and another does not names the second replica only; check the network between that replica and the
   address.
 - "Replica reeve-0 refuses the certificate of a silo of pool 'garage': StaleToken ..." The silo still runs on a token
-  that was rotated out, or its certificate expired. Restart the pool so it fetches a new certificate.
+  that was rotated out. With `Expired` in its place, the silo's certificate has expired. In both cases restart the pool so it fetches a new certificate.
 - "Replica reeve-0 refuses the certificate of a silo of pool 'garage': NotIssuedByTheCa ..." The silo's certificate was
   issued by a pool certificate authority the backend no longer holds: its row in `integration.integration_settings`
   (`poolCluster`, `ca`) was deleted or the database was restored from a backup older than it, and the backend made a
@@ -363,7 +364,7 @@ token again once the update ends.
 
 A rotation is not a rolling update, whatever the pool's replica count: a replica on the old token and one on the new
 token refuse each other's certificate, so no instance moves between them. The pool is away until a replica runs on the
-new token, and its instances start there without the drain of their last run. An old replica ends at its next call to
+new token, and the instances that were running start there without the drain of their last run. An old replica ends at its next call to
 the backend, which each replica makes at least about once a minute.
 Deploying a pool, rotating its token and deleting it are configuration writes: the answer comes once every running
 backend has applied them. When that wait runs out the answer is `202 write_unconfirmed`. The change is made. How a write
@@ -704,6 +705,7 @@ depends on the new count:
   answer its [readiness probe](#the-pools-health-endpoint) before an old one is stopped, so the pool keeps serving. Each
   old pod hands its instances to the pods that are active then ([stopping a replica](#stopping-a-replica)), which can be
   another old one, so an instance can move more than once in one update. Each move is a stop and a start of the instance.
+  When the count is lowered, the surplus pods stop first and all at once, and the rest are replaced after them.
 - **1** uses `Recreate`: the old pods stop first and the new one starts after them, so the pool is away until the new
   pod's silo is active. Lowering the count to 1 does this too.
 
