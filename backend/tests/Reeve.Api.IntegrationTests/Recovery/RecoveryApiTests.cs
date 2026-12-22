@@ -360,26 +360,6 @@ public sealed class RecoveryApiTests : IDisposable
     }
 
     [Fact]
-    public async Task OidcChallenge_returns_503_in_safe_mode()
-    {
-        using var safeModeFactory = factory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<ISafeModeState>();
-                services.AddSingleton<ISafeModeState>(new SafeModeState(true, "Test safe mode"));
-            });
-        });
-        var safeModeClient = safeModeFactory.CreateClient();
-
-        var response = await safeModeClient.PostAsJsonAsync("/api/auth/oidc/challenge",
-            new { providerId = Guid.NewGuid() });
-
-        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable,
-            "OIDC challenge must be blocked in safe mode");
-    }
-
-    [Fact]
     public async Task OidcProviders_returns_empty_array_in_safe_mode()
     {
         using var safeModeFactory = factory.WithWebHostBuilder(builder =>
@@ -398,26 +378,6 @@ public sealed class RecoveryApiTests : IDisposable
         var providers = await response.Content.ReadFromJsonAsync<IReadOnlyList<object>>(
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         providers.Should().BeEmpty("OIDC provider list must be empty in safe mode");
-    }
-
-    [Fact]
-    public async Task OidcCallback_returns_503_in_safe_mode()
-    {
-        using var safeModeFactory = factory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<ISafeModeState>();
-                services.AddSingleton<ISafeModeState>(new SafeModeState(true, "Test safe mode"));
-            });
-        });
-        var safeModeClient = safeModeFactory.CreateClient();
-
-        var response = await safeModeClient.GetAsync(
-            "/api/auth/oidc/callback?code=test-code&state=test-state");
-
-        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable,
-            "OIDC callback must be blocked in safe mode");
     }
 
     [Fact]

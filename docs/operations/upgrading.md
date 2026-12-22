@@ -675,8 +675,7 @@ the same between an old and a new build for a roll to work. A release that renam
 through a contract step, adding the new name for a rename, or becomes a full-stop release by raising `ReeveRollFrom` to
 its own core. An owned-unit kind whose work no build needs any more is removed without a step: the placer places a kind
 only on replicas that register it, so replicas of the earlier release keep it among themselves until the roll ends, and
-its row in `reeve_cluster.owned` stays behind. The [host roll harness](../development/e2e-testing.md#host-roll-harness)
-rolls forwards and back between the release a build's `ReeveRollFrom` names and the candidate.
+its row in `reeve_cluster.owned` stays behind.
 
 ## The full stop
 

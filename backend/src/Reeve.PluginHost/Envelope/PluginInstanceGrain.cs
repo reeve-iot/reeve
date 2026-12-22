@@ -80,7 +80,7 @@ internal sealed class PluginInstanceGrain(
         if (state is InstanceState.Running)
         {
             DelayDeactivation(TimeSpan.MaxValue);
-            migrants.Add(this.GetGrainId());
+            migrants.Add(((IGrainBase)this).GrainContext);
         }
         else
         {
