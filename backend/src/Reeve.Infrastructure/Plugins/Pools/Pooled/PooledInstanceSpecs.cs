@@ -205,7 +205,7 @@ internal sealed partial class PooledInstanceSpecs(
 
         var builtOn = read.BuiltOn;
 
-        var factory = FactoryOf(instanceId, request.PluginTypeId);
+        var factory = FactoryOf(request.PluginTypeId);
         var source = await factory.SourceAsync(cancellationToken).ConfigureAwait(false);
         SpecVerification.Check(judge, request, read, source, askingPoolId!);
         manager.RuntimeRecords.SetStartingVersion(instanceId, request.PluginTypeId, factory.Version);
@@ -267,21 +267,12 @@ internal sealed partial class PooledInstanceSpecs(
         }
     }
 
-    private PooledPluginFactory FactoryOf(Guid instanceId, string pluginTypeId)
+    private PooledPluginFactory FactoryOf(string pluginTypeId) => manager.Registry.Find(pluginTypeId) switch
     {
-        var resolved = manager.ResolveAssemblyPathAndPin(pluginTypeId);
-        return resolved switch
-        {
-            PluginAssemblyPathSelection.Resolved selected => manager.SelectNativeType(instanceId, pluginTypeId, selected.Path) switch
-            {
-                PooledTypeSelection.Selected { Factory: PooledPluginFactory pooled } => pooled,
-                PooledTypeSelection.Refused refused => throw InstanceSpecAdmission.Unavailable(refused.Problem),
-                _ => throw InstanceSpecAdmission.Unavailable($"The plugin type '{pluginTypeId}' does not run in a pool."),
-            },
-            PluginAssemblyPathSelection.Refused refused => throw InstanceSpecAdmission.Unavailable(PluginInstanceManager.DescribeEntryRefusal(refused.Reason).Reason),
-            _ => throw InstanceSpecAdmission.Unavailable(manager.NotLoadedText(pluginTypeId)),
-        };
-    }
+        PooledPluginFactory pooled => pooled,
+        null => throw InstanceSpecAdmission.Unavailable(manager.NotLoadedText(pluginTypeId)),
+        _ => throw InstanceSpecAdmission.Unavailable($"The plugin type '{pluginTypeId}' does not run in a pool."),
+    };
 
     private Task DisposeAsync((IPluginHostServices Host, IAsyncDisposable Sink)? held) =>
         held is { } both ? DisposeAsync(both.Host, both.Sink) : Task.CompletedTask;

@@ -24,7 +24,6 @@ internal sealed class PluginInstanceConvergence(
     IPluginInstanceRowReconciler rowReconciler,
     IPluginInstanceStarter starter,
     PluginRuntimeRecords runtimeRecords,
-    IOptions<PluginsOptions> options,
     TimeProvider timeProvider,
     ILogger<PluginInstanceConvergence> logger,
     IHostApplicationLifetime lifetime) : IPluginInstanceConvergence
@@ -40,7 +39,7 @@ internal sealed class PluginInstanceConvergence(
                 return;
 
             var state = config.Instances;
-            await DeferredWorkRetry.RunAsync(_ => WalkAsync(state, readSeq, interrupted.Token), options.Value, timeProvider, interrupted.Token)
+            await DeferredWorkRetry.RunAsync(_ => WalkAsync(state, readSeq, interrupted.Token), timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (superseded.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested)

@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions.Reload;
@@ -22,23 +23,7 @@ internal sealed class PluginInstanceReload(
         PluginInstanceManager.LogStartingReloadPluginInstance(owner.Logger, instanceId);
 
         var oldVersion = owner.RunningVersionOf(instanceId);
-        var target = owner.ResolveAssemblyPathAndPin(pluginTypeId);
-        if (target is PluginAssemblyPathSelection.Refused refused)
-        {
-            var (code, reason) = PluginInstanceManager.DescribeEntryRefusal(refused.Reason);
-            await owner.AuditEntryRefusalAsync(instanceId, pluginTypeId, code, refused.Reason.RequiredRuntimeMajor, cancellationToken);
-            return RefuseReload(refused.Pin, reason, code, refused.Reason.UpgradeHostCures, repeatsOnBoot: true);
-        }
-        var targetEntry = target as PluginAssemblyPathSelection.Resolved;
-        var pinReadFailed = targetEntry?.PinReadFailed
-            ?? ((PluginAssemblyPathSelection.Missing)target).PinReadFailed;
-        if (pinReadFailed)
-        {
-            owner.RuntimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), null,
-                "the installed version could not be read; the newest version on disk was used");
-        }
-
-        if (await JudgeTargetAsync(targetEntry) is { } refusedTarget)
+        if (await JudgeTargetAsync().ConfigureAwait(false) is { } refusedTarget)
             return refusedTarget;
 
         return await SwapAsync(oldVersion).ConfigureAwait(false);
@@ -79,30 +64,22 @@ internal sealed class PluginInstanceReload(
             ExceptionDispatchInfo.Capture(new InvalidOperationException(reason)));
     }
 
-    private async Task<PluginInstanceManager.CallExit?> JudgeTargetAsync(PluginAssemblyPathSelection.Resolved? targetEntry)
+    private async Task<PluginInstanceManager.CallExit?> JudgeTargetAsync()
     {
-        var assemblyPath = targetEntry?.Path ?? "";
-        var judgeAt = targetEntry?.Pin;
-        var compatibilityWarning = PluginInstanceManager.UnmetFloorWarning(targetEntry);
-
-        if (string.IsNullOrEmpty(assemblyPath))
-            return null;
-
-        switch (owner.SelectNativeType(instanceId, pluginTypeId, assemblyPath))
+        if (owner.Registry.RefusalOf(pluginTypeId) is { } refusal)
         {
-            case PooledTypeSelection.Refused typeRefusal:
-                return RefuseReload(
-                    judgeAt, typeRefusal.Problem, typeRefusal.Occurrence, hostUpgradeCures: typeRefusal.UpgradeHostCures,
-                    repeatsOnBoot: typeRefusal.RepeatsOnBoot);
-            case PooledTypeSelection.Selected { Factory: PooledPluginFactory pooled }:
-                return await JudgePooledTargetAsync(pooled, judgeAt, compatibilityWarning).ConfigureAwait(false);
+            return RefuseReload(
+                refusal.Version, refusal.Problem, NativePluginRefusals.Occurrence(refusal.Code, refusal.Problem),
+                refusal.UpgradeHostCures, repeatsOnBoot: true);
         }
 
-        return null;
+        return owner.Registry.FindRegistered(pluginTypeId) is { Factory: PooledPluginFactory pooled } registered
+            ? await JudgePooledTargetAsync(pooled, registered.Version).ConfigureAwait(false)
+            : null;
     }
 
     private async Task<PluginInstanceManager.CallExit?> JudgePooledTargetAsync(
-        PooledPluginFactory pooled, string? judgeAt, string? compatibilityWarning)
+        PooledPluginFactory pooled, string? judgeAt)
     {
         if (pooled.AssignedPool is not { } assignedPool)
             return null;
@@ -128,9 +105,9 @@ internal sealed class PluginInstanceReload(
         }
         catch (PooledPluginCallException verdict) when (verdict.IsVerificationVerdict)
         {
-            var refusal = PluginInstanceManager.StartRefusalOf(verdict, compatibilityWarning);
+            var refusal = PluginInstanceManager.StartRefusalOf(verdict);
             return RefuseReload(
-                judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures, repeatsOnBoot: true);
+                judgeAt, refusal.Failure, refusal.Occurrence!, hostUpgradeCures: false, repeatsOnBoot: true);
         }
         catch (Exception ex) when (!owner.IsCallerCancellation(ex, cancellationToken))
         {

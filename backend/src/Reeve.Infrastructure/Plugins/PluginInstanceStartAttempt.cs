@@ -3,7 +3,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Auditing;
 using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
@@ -14,8 +16,6 @@ namespace Reeve.Infrastructure.Plugins;
 internal sealed class PluginInstanceStartAttempt(
     PluginInstanceManager owner, Guid instanceId, PluginInstanceManager.InstanceLane lane, PluginInstanceManager.LaneOperation op)
 {
-    private const string PinUnreadable = "the installed version could not be read; the newest version on disk was used";
-
     private readonly CancellationToken cancellationToken = op.StartToken;
     private string? priorFaultMessage;
     private StandingFault priorFault;
@@ -31,14 +31,11 @@ internal sealed class PluginInstanceStartAttempt(
     private bool started;
     private bool inPluginCode;
     private string? loadedVersion;
-    private string? compatibilityWarning;
     private long startedOnRevision;
     private long startedOnReadSeq;
     private PluginConfig? builtOn;
 
-    private PluginAssemblyPathSelection resolved = new PluginAssemblyPathSelection.Missing(false);
     private string assemblyPath = "";
-    private string? pin;
 
     private PluginInstanceConfig startConfig = null!;
     private IReadOnlyDictionary<string, string> config = new Dictionary<string, string>();
@@ -77,9 +74,9 @@ internal sealed class PluginInstanceStartAttempt(
             return unstartable;
         if (LeftToSupervisor() is { } supervised)
             return supervised;
-        if (await ResolveFactoryAsync().ConfigureAwait(false) is { } unresolved)
+        if (ResolveFactory() is { } unresolved)
             return unresolved;
-        if (factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory && owner.SupervisorHolds)
+        if (factory is PooledPluginFactory && owner.SupervisorHolds)
             return LeftToSupervisorExit();
 
         owner.RuntimeRecords.SetStartingVersion(instanceId, pluginTypeId, loadedVersion);
@@ -105,7 +102,7 @@ internal sealed class PluginInstanceStartAttempt(
     }
 
     private PluginInstanceManager.CallExit? LeftToSupervisor() =>
-        owner.SupervisorHolds && owner.Registry.FindRegistered(pluginTypeId)?.Factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory
+        owner.SupervisorHolds && owner.Registry.FindRegistered(pluginTypeId)?.Factory is PooledPluginFactory
             ? LeftToSupervisorExit()
             : null;
 
@@ -213,98 +210,26 @@ internal sealed class PluginInstanceStartAttempt(
         return new PluginInstanceManager.CallExit(new CallResult.NotApplicable(), null);
     }
 
-    private async Task<PluginInstanceManager.CallExit?> ResolveFactoryAsync()
+    private PluginInstanceManager.CallExit? ResolveFactory()
     {
-        resolved = owner.ResolveAssemblyPathAndPin(pluginTypeId);
-        if (resolved is PluginAssemblyPathSelection.Refused frameworkRefusal)
+        if (owner.Registry.FindRegistered(pluginTypeId) is { } registered)
         {
-            return await RefuseEntryAsync(frameworkRefusal).ConfigureAwait(false);
+            factory = registered.Factory;
+            loadedVersion = registered.Version;
+            assemblyPath = factory is PooledPluginFactory { Build: PluginBuildRef.InDirectory build } ? build.EntryPath : "";
+            return null;
         }
-        TakeSelectedEntry();
 
-        compatibilityWarning = PluginInstanceManager.UnmetFloorWarning(resolved as PluginAssemblyPathSelection.Resolved);
-        var refusal = string.IsNullOrEmpty(assemblyPath)
-            ? SelectRegisteredFactory(owner.Registry.FindRegistered(pluginTypeId))
-            : SelectNativeFactory();
-        if (refusal is not null)
-            return refusal;
-
-        if (factory == null)
-        {
-            if (owner.Registry.IsInstanceless(pluginTypeId))
-            {
-                return SkipInstanceless();
-            }
-
+        if (owner.Registry.RefusalOf(pluginTypeId) is not { } refusal)
             throw new InvalidOperationException(owner.NotLoadedText(pluginTypeId));
-        }
 
-        return null;
-    }
-
-    private async Task<PluginInstanceManager.CallExit> RefuseEntryAsync(PluginAssemblyPathSelection.Refused frameworkRefusal)
-    {
-        var (code, reason) = PluginInstanceManager.DescribeEntryRefusal(frameworkRefusal.Reason);
-        await owner.AuditEntryRefusalAsync(instanceId, pluginTypeId, code, frameworkRefusal.Reason.RequiredRuntimeMajor, cancellationToken);
-        owner.FaultedPlugins[instanceId] = new StandingFault(pluginTypeId, reason);
-        if (frameworkRefusal.Reason.UpgradeHostCures)
-            owner.MarkHostUpgradeRequired(instanceId, reason);
-        return owner.Faulted(instanceId, pluginTypeId, frameworkRefusal.Pin, frameworkRefusal.Pin, reason,
-            occurrenceReason: code, repeatsOnBoot: true, upgradeHostCures: frameworkRefusal.Reason.UpgradeHostCures);
-    }
-
-    private void TakeSelectedEntry()
-    {
-        if (resolved is PluginAssemblyPathSelection.Resolved selectedEntry)
-        {
-            assemblyPath = selectedEntry.Path;
-            pin = selectedEntry.Pin;
-            if (selectedEntry.PinReadFailed)
-            {
-                owner.RuntimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), null, PinUnreadable);
-            }
-        }
-        else
-        {
-            assemblyPath = "";
-            pin = null;
-            if (((PluginAssemblyPathSelection.Missing)resolved).PinReadFailed)
-                owner.RuntimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), null, PinUnreadable);
-        }
-    }
-
-    private PluginInstanceManager.CallExit? SelectNativeFactory()
-    {
-        switch (owner.SelectNativeType(instanceId, pluginTypeId, assemblyPath))
-        {
-            case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
-                owner.FaultedPlugins[instanceId] = new StandingFault(pluginTypeId, typeRefusal.Problem);
-                if (typeRefusal.UpgradeHostCures)
-                    owner.MarkHostUpgradeRequired(instanceId, typeRefusal.Problem);
-                return owner.FaultedByRefusal(instanceId, pluginTypeId, pin, typeRefusal);
-            case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected selected:
-                factory = selected.Factory;
-                loadedVersion = selected.Version ?? pin;
-                break;
-        }
-
-        return null;
-    }
-
-    private PluginInstanceManager.CallExit? SelectRegisteredFactory(RegisteredFactory? registered)
-    {
-        if (PluginInstanceManager.RunsInPool(resolved, registered))
-        {
-            var version = registered?.Version;
-            var missing = Catalogue.NativePluginRefusals.AssemblyMissingProblem(pluginTypeId, version);
-            owner.FaultedPlugins[instanceId] = new StandingFault(pluginTypeId, missing);
-            return owner.Faulted(instanceId, pluginTypeId, version, version, missing,
-                occurrenceReason: $"{Catalogue.NativePluginRefusals.AssemblyMissing}: {missing}");
-        }
-
-        factory = registered?.Factory;
-        loadedVersion = registered?.Version;
-        return null;
+        owner.FaultedPlugins[instanceId] = new StandingFault(pluginTypeId, refusal.Problem);
+        if (refusal.UpgradeHostCures)
+            owner.MarkHostUpgradeRequired(instanceId, refusal.Problem);
+        return owner.Faulted(
+            instanceId, pluginTypeId, refusal.Version, refusal.Version, refusal.Problem,
+            occurrenceReason: Catalogue.NativePluginRefusals.Occurrence(refusal.Code, refusal.Problem),
+            repeatsOnBoot: true, upgradeHostCures: refusal.UpgradeHostCures);
     }
 
     private async Task VerifyDeclaredTypeAsync()
@@ -490,28 +415,26 @@ internal sealed class PluginInstanceStartAttempt(
 
     private PluginInstanceManager.CallExit Failed(Exception ex)
     {
-        var refusal = PluginInstanceManager.StartRefusalOf(ex, compatibilityWarning);
+        var refusal = PluginInstanceManager.StartRefusalOf(ex);
         var failure = refusal.Failure;
         var callFailure = ex as Pools.Pooled.PooledPluginCallException;
         var awayPoolId = callFailure?.AwayPoolId;
         var firstOfStretch = !Pools.Pooled.PooledCallFailures.WaitsForPool(ex) || owner.RecoveryBackoff.ReportNoPool(instanceId);
         var startFailureLevel = StartFailureLevel(firstOfStretch, awayPoolId, Pools.Pooled.PooledCallFailures.MetUnplacedType(ex));
-        LogStartFailure(startFailureLevel, ex, failure, awayPoolId);
+        LogStartFailure(startFailureLevel, ex, awayPoolId);
 
         if (!string.IsNullOrEmpty(pluginTypeId) && startFailureLevel == LogLevel.Error)
             owner.Metrics.RecordPluginError(pluginTypeId, ex.GetType().Name);
         owner.FaultedPlugins[instanceId] = new StandingFault(pluginTypeId, failure, awayPoolId);
-        if (refusal.HostUpgradeCures)
-            owner.MarkHostUpgradeRequired(instanceId, failure);
 
         var occurrenceVersion = inPluginCode && !Pools.Pooled.PooledCallFailures.CarriesNoVersion(ex) ? loadedVersion : null;
         if (string.IsNullOrEmpty(pluginTypeId))
-            return new PluginInstanceManager.CallExit(new CallResult.Failed(failure, null) { UpgradeHostCures = refusal.HostUpgradeCures }, ExceptionDispatchInfo.Capture(ex));
+            return new PluginInstanceManager.CallExit(new CallResult.Failed(failure, null), ExceptionDispatchInfo.Capture(ex));
 
         var faulted = owner.Faulted(
             instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure, refusal.Occurrence,
             repeatsOnBoot: callFailure?.IsVerificationVerdict == true,
-            upgradeHostCures: refusal.HostUpgradeCures, awayPoolId: awayPoolId, unsettledPoolId: callFailure?.UnsettledPoolId,
+            awayPoolId: awayPoolId, unsettledPoolId: callFailure?.UnsettledPoolId,
             occurrenceAlreadyRecorded: !firstOfStretch && awayPoolId is not null);
         return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
     }
@@ -523,18 +446,13 @@ internal sealed class PluginInstanceStartAttempt(
         return awayPoolId is null && !unplaced ? LogLevel.Error : LogLevel.Information;
     }
 
-    private void LogStartFailure(LogLevel startFailureLevel, Exception ex, string failure, string? awayPoolId)
+    private void LogStartFailure(LogLevel startFailureLevel, Exception ex, string? awayPoolId)
     {
         if (startFailureLevel == LogLevel.Information && awayPoolId is null)
             PluginInstanceManager.LogStartWaitsForPlacement(Logger, instanceId, pluginTypeId);
         else if (startFailureLevel == LogLevel.Information)
             PluginInstanceManager.LogStartWaitsForPool(Logger, instanceId, pluginTypeId, awayPoolId!, (ex as Pools.Pooled.PooledPluginCallException)?.Absence!);
-        else if (Logger.IsEnabled(startFailureLevel))
-        {
-            if (compatibilityWarning is null)
-                Logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}).", instanceId, pluginTypeId);
-            else
-                Logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}): {Failure}", instanceId, pluginTypeId, failure);
-        }
+        else
+            Logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}).", instanceId, pluginTypeId);
     }
 }

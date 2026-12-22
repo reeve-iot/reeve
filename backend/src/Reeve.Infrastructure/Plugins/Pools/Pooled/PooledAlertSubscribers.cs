@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
 

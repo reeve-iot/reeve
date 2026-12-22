@@ -98,36 +98,4 @@ public sealed class VerifiedBuildFloorBoundTests : IDisposable
             EntryPath, new Dictionary<string, InstalledPluginFiles.DllSigningInfo> { [Path.GetFullPath(EntryPath)] = info },
             installedOwnerTypeId: null, out reason);
     }
-
-    [Fact]
-    public void A_load_of_a_verified_build_whose_floor_is_below_its_deps_file_is_refused_with_the_floor_code()
-    {
-        var manifest = SignedBuild("1.3.0", "1.4.0");
-
-        Load(manifest, "1.3.0", out var reason).Should().BeFalse();
-
-        reason.Should().Be("sdk_floor_below_build");
-    }
-
-    [Fact]
-    public void A_load_of_a_verified_build_whose_floor_covers_its_deps_file_is_admitted()
-    {
-        var manifest = SignedBuild("1.4.0", "1.4.0");
-
-        Load(manifest, "1.4.0", out var reason).Should().BeTrue();
-
-        reason.Should().BeNull();
-    }
-
-    [Fact]
-    public void The_catalogue_reports_the_floor_code_and_not_signature_rejected_for_a_floor_below_the_build()
-    {
-        var manifest = new InstalledPluginManifest("p", Entry, layer);
-
-        var floor = Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue.SignatureRefusal(manifest, "sdk_floor_below_build");
-        var signature = Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue.SignatureRefusal(manifest, "signature_invalid");
-
-        floor.Code.Should().Be("sdk_floor_below_build");
-        signature.Code.Should().Be(Reeve.Infrastructure.Plugins.Catalogue.NativePluginRefusals.SignatureRejected);
-    }
 }

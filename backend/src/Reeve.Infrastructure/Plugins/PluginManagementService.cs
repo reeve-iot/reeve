@@ -60,12 +60,10 @@ public sealed partial class PluginManagementService(
     Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts deviceAlerts,
     Reeve.Workloads.Core.WorkloadParameterSecretCodec workloadParameterSecretCodec,
     Reeve.Cluster.IChangeLog changeLog,
-    PluginTypeActivationGate activationGate,
     IPluginArtifactStore artifactStore,
     IPluginTypeView pluginTypes,
     IPluginHealthView pluginHealthView,
     Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
-    Runtime.PluginRuntimeRecords runtimeRecords,
     IDeploymentCapabilities capabilities,
     Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
     IPluginInstalledArtifactDeleter? artifactDeleter = null,
@@ -74,12 +72,9 @@ public sealed partial class PluginManagementService(
     Reeve.Workloads.Abstractions.IWorkloadDeploymentContextSource? workloadDeploymentContextSource = null,
     IInstalledPluginTypeResolver? typeResolver = null,
     Microsoft.Extensions.Options.IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions = null,
-    IConfigView<PluginConfig>? pluginConfig = null,
-    Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
     NativeBlockRetirements? blockRetirements = null,
     PluginInstanceCacheJanitor? cacheJanitor = null,
-    IPluginInstanceLifecycleWriter? lifecycleWriter = null,
-    Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null)
+    IPluginInstanceLifecycleWriter? lifecycleWriter = null)
     : IPluginManagementService
 {
     private const string PluginInstanceEntityType = "PluginInstance";
@@ -106,8 +101,7 @@ public sealed partial class PluginManagementService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
-        var pluginTypeState = pluginConfig?.TryGet()?.Types;
-        var factories = PluginTypeState.OfferedFactories(pluginRegistry, pluginTypeState).ToArray();
+        var factories = pluginRegistry.GetAll();
 
         var instanceSummaries = await dbContext.PluginInstances
             .GroupBy(pi => pi.PluginTypeId)
@@ -1143,7 +1137,8 @@ public sealed partial class PluginManagementService(
             var freedArtifacts = await FreedArtifactsAsync(installations, deadline.Token);
             await RemoveTypeRowsAsync(actorUserId, pluginTypeId, installations, deadline.Token);
             await pluginTypes.RefreshAsync(deadline.Token);
-            retirement = await WithdrawTypeHereAsync(pluginTypeId);
+            retirement = pluginRegistry.IsLoaded(pluginTypeId) || pluginRegistry.IsInstanceless(pluginTypeId) ? null : blockRetirements?.Begin(pluginTypeId);
+            artifactDeleter?.TryDeleteInstalledArtifact(pluginTypeId);
             await ReclaimFreedArtifactsAsync(actorUserId, pluginTypeId, freedArtifacts, deadline.Token);
             await operations.DoneAsync(operation.Id, CancellationToken.None);
         }
@@ -1186,20 +1181,6 @@ public sealed partial class PluginManagementService(
             new ApplicationAuditEntry(actorUserId, TypeUninstalledAuditEvent, "PluginInstallation", null, new { pluginTypeId = pluginTypeId }),
             systemClock.UtcNow));
         await dbContext.SaveChangesAsync(ct);
-    }
-
-    private async Task<Task<Runtime.BlockRetirementOutcome>?> WithdrawTypeHereAsync(string pluginTypeId)
-    {
-        using var exclusive = await activationGate.EnterAsync(pluginTypeId, CancellationToken.None);
-        artifactDeleter?.TryDeleteInstalledArtifact(pluginTypeId);
-        pluginRegistry.Unregister(pluginTypeId);
-        pluginRegistry.ClearInstanceless(pluginTypeId);
-        pooledTypeRelease?.Release(pluginTypeId);
-        var retirement = blockRetirements?.Begin(pluginTypeId);
-        runtimeRecords.ForgetPartSwaps(pluginTypeId);
-        if (alertSubscribers is not null)
-            await alertSubscribers.WithdrawOwnedAsync(pluginTypeId);
-        return retirement;
     }
 
     private async Task ReclaimFreedArtifactsAsync(

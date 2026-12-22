@@ -53,10 +53,6 @@ public interface IPluginInstanceManager
 
     IEnumerable<string> GetLoadedAssemblyPaths();
 
-    void MarkRequiresRestart(Guid instanceId, string? reason);
-
-    string? GetRequiresRestart(Guid instanceId);
-
     void MarkHostUpgradeRequired(Guid instanceId, string? reason);
 
     string? GetHostUpgradeRequired(Guid instanceId);

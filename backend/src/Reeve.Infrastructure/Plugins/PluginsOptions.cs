@@ -18,15 +18,9 @@ public sealed class PluginsOptions
 
     public long MaxAssetSizeBytes { get; set; } = 50L * 1024L * 1024L;
 
-    public string PluginsDirectory { get; set; } = "plugins";
+    public string PluginsDirectory { get; set; } = string.Empty;
 
     public string? CustomPluginsDirectory { get; set; }
-
-    public TimeSpan TypeCatchUpTimeout { get; set; } = TimeSpan.FromSeconds(20);
-
-    public TimeSpan TypeCatchUpRetryDelay { get; set; } = TimeSpan.FromSeconds(15);
-
-    public TimeSpan TypeCatchUpRetryMaxDelay { get; set; } = TimeSpan.FromMinutes(5);
 
     public TimeSpan RuntimePublishWindow { get; set; } = TimeSpan.FromMilliseconds(250);
 
@@ -65,6 +59,14 @@ internal sealed class PluginsOptionsValidator(Func<bool>? mlDsaSupported = null)
             return ValidateOptionsResult.Fail(
                 $"Plugins:InstanceSweepInterval must be between 00:00:01 and 01:00:00; it sets how often an enabled "
                 + $"instance that is not running is started again. Got '{interval}'.");
+        }
+
+        if (PluginInstalledArtifacts.ResolveDevelopmentDirectory(options) is { } development
+            && PluginOrphanArtifactBootReporter.IsSameOrNested(development, PluginInstalledArtifacts.ResolveInstallRoot(options)))
+        {
+            return ValidateOptionsResult.Fail(
+                $"Plugins:PluginsDirectory '{options.PluginsDirectory}' contains the directory that installed plugins are written to. "
+                + "It names a directory of development builds, which win over installed plugins. Leave it empty, or name a directory that holds only development builds.");
         }
 
         return ValidateOptionsResult.Success;

@@ -198,7 +198,7 @@ internal sealed class PluginArtifactStaging(
             manifest.Version,
             PluginReleaseManifest.AnomalyDigest(manifest, release.Sha256));
 
-        var previousSnapshot = await snapshots.BuildPreviousSnapshotAsync(repo.Id, manifest.PluginTypeId, release.Version, cancellationToken);
+        var previousSnapshot = await snapshots.BuildPreviousSnapshotAsync(manifest.PluginTypeId, cancellationToken);
         var anomalies = PluginUpdateAnomalyDetector.Detect(previousSnapshot, candidateSnapshot)
             .Concat(await snapshots.SourceChangeAnomaliesAsync(repo.Id, manifest.PluginTypeId, cancellationToken))
             .ToList();
@@ -254,7 +254,7 @@ internal sealed class PluginArtifactStaging(
         }
 
         var described = partsDescriber.Describe(
-            new Pools.Pooled.PooledPartsOwner(manifest.PluginTypeId, stagedPath, manifest.Version, manifest.Permissions, declared));
+            new Pools.Pooled.PooledPartsOwner(manifest.PluginTypeId, new Builds.PluginBuildRef.InDirectory(stagedPath), manifest.Version, manifest.Permissions, declared));
         if (described.Refused.Count > 0)
         {
             throw await DeclarationRefusalAsync(

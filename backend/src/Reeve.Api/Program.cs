@@ -229,9 +229,7 @@ app.UseReevePipeline(allowedOrigins);
 
 try
 {
-    _ = app.Services.GetRequiredService<PluginRegistry>();
-    await app.Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPartsBoot>()
-        .RegisterBootAsync(CancellationToken.None);
+    await app.Services.GetRequiredService<IPluginTypeView>().RefreshAsync(CancellationToken.None);
 }
 catch (Exception ex)
 {

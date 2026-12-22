@@ -83,8 +83,8 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         Reeve.Application.Repositories.IOciArtifactClient ociClient,
         Reeve.Application.Repositories.IRepositoryCredentialStore credentialStore,
         Reeve.Infrastructure.Repositories.RepositoryHostPolicy hostPolicy,
-        IPluginSensitiveConfigMigrationRunner sensitiveConfigMigration,
-        INativePluginTypeRegistrar nativePluginTypeRegistrar,
+        IPluginTypeView pluginTypes,
+        PluginRegistry pluginRegistry,
         Pools.Pooled.PooledPartsDescriber partsDescriber,
         IClusterBus clusterBus,
         Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator workloadUpdateInitiator,
@@ -104,7 +104,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         Reeve.Infrastructure.Workloads.Update.IWorkloadAutoUpdateParkStore? autoUpdatePark,
         Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator configWriteCoordinator,
         RejectedOciTagMemo rejectedOciTags,
-        Runtime.PluginRuntimeRecords runtimeRecords,
         IPluginInstallGate pluginInstallGate,
         Operations.IPluginOperations operations,
         PluginPoolCheck poolCheck,
@@ -116,7 +115,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         IDeploymentCapabilities capabilities,
         Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle = null,
         Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsService? workloadOrchestratorSettings = null,
-        PluginRegistry? pluginRegistry = null,
         IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions = null,
         IPluginVersionPruner? versionPruner = null,
         IPluginArtifactRetention? artifactRetention = null,
@@ -132,8 +130,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
             gitHubProvider, gitLabProvider, ociClient, artifactStore, options, logger);
         var workloadGates = new PluginInstallWorkloadGates(
             db, consentStore, auditWriter, workloadInstanceRepository, logger, networkAttachmentEvaluator, networkAttachmentEnumeration, providerRegistry, workloadOrchestratorSettings);
-        snapshots = new PluginUpdateSnapshots(
-            db, trustedKeysSource, logger, options);
+        snapshots = new PluginUpdateSnapshots(db, trustedKeysSource, logger);
         stager = new PluginWorkloadUpdateStager(
             db, consentStore, auditWriter, clock, workloadUpdateInitiator, workloadInstanceRepository, workloadParameterSecretCodec, logger, attachmentPins, activeUpdates, workloadRequirements, updateReview, autoUpdatePark);
         installCounts = new PluginInstallCounts(db, logger);
@@ -150,7 +147,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
             new PluginInstallWorkloadUpdate(
                 db, auditWriter, activeUpdates, logger, workloadGates, stager, installCounts),
             new PluginInstallActivation(
-                auditWriter, pluginInstanceManager, sensitiveConfigMigration, nativePluginTypeRegistrar, workloadInstanceRepository, logger, consentEnforcer, runtimeRecords, workloadLifecycle, workloadGates),
+                auditWriter, pluginInstanceManager, pluginTypes, pluginRegistry, workloadInstanceRepository, logger, consentEnforcer, workloadLifecycle, workloadGates),
             installCounts);
         autoUpdates = new PluginAutoUpdateProcessor(
             db, auditWriter, clock, logger, activeUpdates, hostRuntime, options, installer, snapshots, stager);
@@ -169,8 +166,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
     internal PluginWorkloadUpdateStager WorkloadUpdates => stager;
 
     public static string ResolveInstallRoot(PluginsOptions options) => PluginInstalledArtifacts.ResolveInstallRoot(options);
-
-    public static IReadOnlyList<string> ResolveLoadRoots(PluginsOptions options) => PluginInstalledArtifacts.ResolveLoadRoots(options);
 
     public Task<IReadOnlyCollection<PluginRepositoryDto>> ListRepositoriesAsync(Guid actorUserId, CancellationToken cancellationToken = default)
         => repositories.ListRepositoriesAsync(actorUserId, cancellationToken);
@@ -225,15 +220,11 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         Guid repositoryId, string version, CancellationToken cancellationToken, string? previousVerifyingKey = null)
         => snapshots.BuildCandidateSnapshotForVersionAsync(repositoryId, version, cancellationToken, previousVerifyingKey);
 
-    internal Task<PluginSnapshot?> BuildPreviousSnapshotAsync(
-        Guid repositoryId, string pluginTypeId, string candidateVersion, CancellationToken cancellationToken)
-        => snapshots.BuildPreviousSnapshotAsync(repositoryId, pluginTypeId, candidateVersion, cancellationToken);
+    internal Task<PluginSnapshot?> BuildPreviousSnapshotAsync(string pluginTypeId, CancellationToken cancellationToken)
+        => snapshots.BuildPreviousSnapshotAsync(pluginTypeId, cancellationToken);
 
     public int TryDeleteInstalledArtifact(string pluginTypeId)
         => PluginInstalledArtifacts.TryDeleteInstalledArtifact(options, pluginTypeId, logger);
-
-    public int TryDeleteInstalledArtifactsBefore(string pluginTypeId, DateTimeOffset artifactAgeCutoffUtc)
-        => PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(options, pluginTypeId, artifactAgeCutoffUtc, logger);
 
     public Task<string> EnsureArtifactPresentAsync(Guid repositoryId, string version, CancellationToken cancellationToken)
         => rePuller.EnsureArtifactPresentAsync(repositoryId, version, cancellationToken);

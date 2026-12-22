@@ -110,37 +110,6 @@ public sealed class BootWaitTests : IDisposable
     }
 
     [Fact]
-    public async Task The_type_catch_up_waits_and_answers_not_loaded_when_stopped()
-    {
-        var applier = Substitute.For<IPluginInstallApplier>();
-        var records = new FakePluginInstallationRecords();
-        var resolve = Resolver(applier, records).ResolveAsync(TypeId, CancellationToken.None);
-
-        await BootWaitParkedAsync();
-        resolve.IsCompleted.Should().BeFalse();
-        _stopping.Cancel();
-
-        await FluentActions.Awaiting(() => resolve.WaitAsync(Bound)).Should().ThrowAsync<PluginTypeNotLoadedException>();
-        records.Reads.Should().Be(0, "the catch-up claims nothing before boot has finished");
-        await applier.DidNotReceiveWithAnyArgs().ApplyInstallAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task The_type_catch_up_resolves_once_boot_has_finished()
-    {
-        var factory = Substitute.For<IPluginFactory>();
-        factory.PluginTypeId.Returns(TypeId);
-        var resolve = Resolver(Substitute.For<IPluginInstallApplier>(), new FakePluginInstallationRecords())
-            .ResolveAsync(TypeId, CancellationToken.None);
-        await BootWaitParkedAsync();
-        _registry.Register(factory, Version);
-
-        _records.MarkBootFinished();
-
-        (await resolve.WaitAsync(Bound)).Should().BeSameAs(factory);
-    }
-
-    [Fact]
     public async Task Boot_is_marked_finished_once_the_plugin_start_pass_has_settled()
     {
         var startup = new PluginStartupState();

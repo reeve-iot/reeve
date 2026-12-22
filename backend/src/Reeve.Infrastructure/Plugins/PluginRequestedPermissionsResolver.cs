@@ -65,15 +65,11 @@ internal static class PluginRequestedPermissionsResolver
         if (installed is { } recorded)
             return recorded;
 
-        if (loadedDeclaration is { } declared && !await UninstalledAsync(db, pluginTypeId, cancellationToken).ConfigureAwait(false))
+        if (loadedDeclaration is { } declared)
             return (PluginGrant.BundledRepositoryId, declared);
 
         return await FromCatalogueAsync(db, pluginTypeId, cancellationToken).ConfigureAwait(false);
     }
-
-    private static Task<bool> UninstalledAsync(ReeveDbContext db, string pluginTypeId, CancellationToken cancellationToken) =>
-        db.PluginOperations.AsNoTracking().AnyAsync(
-            operation => operation.Kind == PluginOperationKind.Uninstall && operation.PluginTypeId == pluginTypeId, cancellationToken);
 
     private static async Task<(Guid RepositoryId, PluginManifestPermissions Requested)> FromCatalogueAsync(
         ReeveDbContext db, string pluginTypeId, CancellationToken cancellationToken)

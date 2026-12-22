@@ -17,8 +17,7 @@ internal sealed partial class PluginVersionPruner(
     IOptions<PluginsOptions> options,
     IPluginInstallGate installGate,
     PluginDirectoriesInUse directoriesInUse,
-    ILogger<PluginVersionPruner> logger,
-    InstalledPluginManifestCache? manifestCache = null) : IPluginVersionPruner
+    ILogger<PluginVersionPruner> logger) : IPluginVersionPruner
 {
     private static readonly TimeSpan WriterWait = TimeSpan.FromMinutes(2);
 
@@ -85,14 +84,10 @@ internal sealed partial class PluginVersionPruner(
             return;
         }
 
-        var deleted = DeleteDirectories(
+        DeleteDirectories(
             superseded, directoriesInUse.Snapshot(),
             onDeleted: directory => LogPluginRetentionDeletedSupersededDirectory(logger, directory, pluginTypeId, target, replaced),
             onKept: (directory, why) => LogPluginRetentionKeptDirectory(logger, directory, pluginTypeId, why));
-        if (deleted > 0)
-        {
-            manifestCache?.Invalidate();
-        }
     }
 
     private async Task<IDisposable?> WaitForWritersAsync(string pluginTypeId, CancellationToken cancellationToken)

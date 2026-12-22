@@ -531,7 +531,6 @@ public sealed class TestController : ControllerBase
     [HttpPost("plugins/marketplace/seed-instance")]
     public async Task<IActionResult> SeedMarketplaceInstance(
         [FromBody] SeedMarketplaceInstanceRequest request,
-        [FromServices] IOptions<PluginsOptions> pluginsOptions,
         CancellationToken cancellationToken)
     {
         if (request == null)
@@ -562,8 +561,17 @@ public sealed class TestController : ControllerBase
                 row => row.RepositoryId == request.RepositoryId && row.PluginTypeId == pluginTypeId,
                 cancellationToken))
         {
-            _dbContext.PluginInstallations.Add(new Reeve.Domain.Entities.PluginInstallation(
-                request.RepositoryId, pluginTypeId, request.Version, Guid.Empty, _clock.UtcNow));
+            var installation = new Reeve.Domain.Entities.PluginInstallation(
+                request.RepositoryId, pluginTypeId, request.Version, Guid.Empty, _clock.UtcNow);
+            var manifestJson = BuildMarketplaceManifest(
+                pluginTypeId: pluginTypeId,
+                version: request.Version,
+                displayName: request.DisplayName,
+                description: $"{request.DisplayName} (seeded)",
+                author: "octocat",
+                capability: "lighting");
+            installation.SetArtifactSnapshot(E2EPluginFixture.StubBinarySha256Hex, manifestJson);
+            _dbContext.PluginInstallations.Add(installation);
         }
 
         if (!await _dbContext.PluginPoolAssignments.AnyAsync(row => row.PluginTypeId == pluginTypeId, cancellationToken))
@@ -572,28 +580,6 @@ public sealed class TestController : ControllerBase
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-
-        try
-        {
-            var pluginsRoot = PluginRepositoryService.ResolveInstallRoot(pluginsOptions.Value);
-
-            var versionDir = Path.Combine(pluginsRoot, request.RepositoryId.ToString("D"), request.Version);
-            Directory.CreateDirectory(versionDir);
-
-            var manifestJson = BuildMarketplaceManifest(
-                pluginTypeId: request.PluginTypeId,
-                version: request.Version,
-                displayName: request.DisplayName,
-                description: $"{request.DisplayName} (seeded)",
-                author: "octocat",
-                capability: "lighting");
-
-            var manifestPath = Path.Combine(versionDir, "reeve-plugin.json");
-            await System.IO.File.WriteAllTextAsync(manifestPath, manifestJson, cancellationToken);
-        }
-        catch
-        {
-        }
 
         return Ok(new { pluginInstanceId = instance.Id });
     }

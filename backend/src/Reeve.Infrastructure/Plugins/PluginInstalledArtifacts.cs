@@ -6,8 +6,6 @@ namespace Reeve.Infrastructure.Plugins;
 public interface IPluginInstalledArtifactDeleter
 {
     int TryDeleteInstalledArtifact(string pluginTypeId);
-
-    int TryDeleteInstalledArtifactsBefore(string pluginTypeId, DateTimeOffset artifactAgeCutoffUtc);
 }
 
 internal static partial class PluginInstalledArtifacts
@@ -32,80 +30,6 @@ internal static partial class PluginInstalledArtifacts
                         "Plugin uninstall: failed to delete on-disk artifact directory '{Dir}' for plugin type '{PluginTypeId}'; a boot rescan/reconcile may re-register it until the directory is removed.",
                         dir, LogValue.Safe(pluginTypeId));
             });
-
-    internal static int TryDeleteInstalledArtifactsBefore(
-        PluginsOptions options, string pluginTypeId, DateTimeOffset artifactAgeCutoffUtc,
-        ILogger? logger = null)
-    {
-        var root = PluginOrphanArtifactBootReporter.NormalizeRoot(ResolveInstallRoot(options));
-        var bundledRoot = PluginOrphanArtifactBootReporter.NormalizeRoot(ResolveLoadRoots(options)[0]);
-        if (PluginOrphanArtifactBootReporter.RootsOverlap(root, bundledRoot))
-        {
-            if (logger is not null && logger.IsEnabled(LogLevel.Information))
-            {
-                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-                LogUninstallSweepRootsOverlap(logger, root, bundledRoot, loggedPluginTypeId);
-            }
-
-            return -1;
-        }
-
-        var matching = InstalledPluginManifest.ScanInstallRoot(root)
-            .Where(manifest => string.Equals(manifest.PluginTypeId.Trim(), pluginTypeId.Trim(), StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        var tooNew = matching.FirstOrDefault(manifest => Directory.Exists(manifest.DirectoryPath)
-            && LatestArtifactPathWriteUtc(manifest) > artifactAgeCutoffUtc.UtcDateTime);
-        if (tooNew is not null)
-        {
-            if (logger is not null && logger.IsEnabled(LogLevel.Information))
-            {
-                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-                LogUninstallSweepArtifactTooNew(logger, tooNew.DirectoryPath, loggedPluginTypeId, artifactAgeCutoffUtc);
-            }
-
-            return -1;
-        }
-
-        var deleted = 0;
-        foreach (var manifest in matching.Where(manifest => Directory.Exists(manifest.DirectoryPath)))
-        {
-            DeleteSweptArtifact(manifest.DirectoryPath, pluginTypeId, logger);
-            deleted++;
-        }
-
-        return deleted;
-    }
-
-    private static void DeleteSweptArtifact(string directoryPath, string pluginTypeId, ILogger? logger)
-    {
-        try
-        {
-            Directory.Delete(directoryPath, recursive: true);
-            if (logger is not null && logger.IsEnabled(LogLevel.Information))
-            {
-                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-                LogPluginUninstallDeletedDiskArtifact(logger, directoryPath, loggedPluginTypeId);
-            }
-        }
-        catch (Exception ex)
-        {
-            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
-            {
-                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-                LogPluginUninstallDeleteDiskArtifactFailed(logger, ex, directoryPath, loggedPluginTypeId);
-            }
-
-            throw;
-        }
-    }
-
-    private static DateTime LatestArtifactPathWriteUtc(InstalledPluginManifest manifest)
-    {
-        var directoryTime = Directory.GetLastWriteTimeUtc(manifest.DirectoryPath);
-        var manifestPath = Path.Combine(manifest.DirectoryPath, InstalledPluginManifest.FileName);
-        var manifestTime = File.Exists(manifestPath) ? File.GetLastWriteTimeUtc(manifestPath) : DateTime.MinValue;
-        return directoryTime > manifestTime ? directoryTime : manifestTime;
-    }
 
     internal static int TryDeleteInstalledArtifactsByType(
         PluginsOptions options, string pluginTypeId, Action<string, Exception?>? onResult)
@@ -144,27 +68,14 @@ internal static partial class PluginInstalledArtifacts
     public static string ResolveInstallRoot(PluginsOptions options)
     {
         var custom = options.CustomPluginsDirectory;
-        var configured = !string.IsNullOrWhiteSpace(custom)
-            ? custom
-            : (string.IsNullOrWhiteSpace(options.PluginsDirectory) ? "plugins" : options.PluginsDirectory);
-
-        return Path.IsPathRooted(configured)
-            ? configured
-            : Path.Combine(AppContext.BaseDirectory, configured);
+        return UnderBaseDirectory(string.IsNullOrWhiteSpace(custom) ? "plugins" : custom);
     }
 
-    public static IReadOnlyList<string> ResolveLoadRoots(PluginsOptions options)
-    {
-        static string Resolve(string dir) => Path.IsPathRooted(dir)
-            ? dir
-            : Path.Combine(AppContext.BaseDirectory, dir);
+    internal static string? ResolveDevelopmentDirectory(PluginsOptions options) =>
+        string.IsNullOrWhiteSpace(options.PluginsDirectory) ? null : UnderBaseDirectory(options.PluginsDirectory);
 
-        var bundled = string.IsNullOrWhiteSpace(options.PluginsDirectory) ? "plugins" : options.PluginsDirectory;
-        var roots = new List<string> { Resolve(bundled) };
-        if (!string.IsNullOrWhiteSpace(options.CustomPluginsDirectory))
-            roots.Add(Resolve(options.CustomPluginsDirectory));
-        return roots;
-    }
+    private static string UnderBaseDirectory(string directory) =>
+        Path.IsPathRooted(directory) ? directory : Path.Combine(AppContext.BaseDirectory, directory);
 
     internal static void TrySetRestrictivePosixPermissions(string directory, ILogger logger)
     {
@@ -223,13 +134,4 @@ internal static partial class PluginInstalledArtifacts
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: deleted on-disk artifact directory '{Dir}' for evicted plugin type '{PluginTypeId}'.")]
     private static partial void LogPluginUninstallDeletedDiskArtifact(ILogger logger, string dir, string pluginTypeId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall sweep: install root '{InstallRoot}' overlaps bundled root '{BundledRoot}'; preserving artifacts for '{PluginTypeId}'.")]
-    private static partial void LogUninstallSweepRootsOverlap(ILogger logger, string installRoot, string bundledRoot, string pluginTypeId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall sweep: preserving '{Directory}' for '{PluginTypeId}' because its artifact timestamp is newer than the uninstall safety cutoff '{CutoffUtc}'.")]
-    private static partial void LogUninstallSweepArtifactTooNew(ILogger logger, string directory, string pluginTypeId, DateTimeOffset cutoffUtc);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin uninstall: failed to delete on-disk artifact directory '{Dir}' for plugin type '{PluginTypeId}'.")]
-    private static partial void LogPluginUninstallDeleteDiskArtifactFailed(ILogger logger, Exception exception, string dir, string pluginTypeId);
 }

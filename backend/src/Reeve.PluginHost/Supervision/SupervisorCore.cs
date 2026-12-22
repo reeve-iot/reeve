@@ -56,7 +56,8 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
                 return Observed();
             }
 
-            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), Math.Max(generation, desired.Generation));
+            var reached = desired.Unready.Count == 0 ? desired.Generation : desired.Generation - 1;
+            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), Math.Max(generation, reached));
             var now = clock.GetUtcNow();
             if (desired.Generation > generation)
             {
@@ -356,7 +357,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
                 Apply(instanceId, new InstanceEvent.Desire(build, desired.Generation), now);
             }
 
-            foreach (var instanceId in Entries.Keys.Where(known => !listed.ContainsKey(known)).ToList())
+            foreach (var instanceId in Entries.Keys.Where(known => !listed.ContainsKey(known) && !desired.Unready.Contains(known)).ToList())
             {
                 Apply(instanceId, new InstanceEvent.Dismiss(), now);
             }

@@ -171,7 +171,7 @@ internal sealed class PluginReleaseInstaller(
         if (attempt.InterceptForWorkloadUpdate)
             return await workloadUpdate.StageAsync(attempt, committed, cancellationToken);
 
-        var hotLoad = await activation.ActivateAsync(attempt, cancellationToken);
+        var refusal = await activation.ActivateAsync(attempt, cancellationToken);
 
         await installCounts.TryIncrementInstallCountAsync(repo.Id, release.Version, cancellationToken);
 
@@ -185,8 +185,9 @@ internal sealed class PluginReleaseInstaller(
             }),
             cancellationToken);
 
-        var (hostUpgradeReason, artifactRejectedReason) = PluginHotActivation.ResponseFields(hotLoad);
-        return attempt.Response(hostUpgradeReason: hostUpgradeReason, artifactRejectedReason: artifactRejectedReason);
+        return attempt.Response(
+            hostUpgradeReason: refusal is { UpgradeHostCures: true } ? refusal.Problem : null,
+            artifactRejectedReason: refusal is { UpgradeHostCures: false } ? refusal.Problem : null);
     }
 
     private async Task AuditRefusalAsync(PluginInstallAttempt attempt, Func<Task> step)

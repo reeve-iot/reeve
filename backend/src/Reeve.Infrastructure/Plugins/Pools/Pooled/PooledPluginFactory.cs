@@ -39,8 +39,6 @@ internal sealed class PooledPluginFactory(
 
     public PluginBuildRef Build => build;
 
-    public string? AssemblyPath => (build as PluginBuildRef.InDirectory)?.EntryPath;
-
     public string? Version => version;
 
     public PluginDeclaration Declared => declared;

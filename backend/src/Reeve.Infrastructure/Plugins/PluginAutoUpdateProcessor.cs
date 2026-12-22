@@ -206,7 +206,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
     private async Task<List<PluginUpdateAnomaly>> DetectParkAnomaliesAsync(
         Guid repositoryId, PluginAutoUpdateSubscription sub, string candidate, CancellationToken cancellationToken)
     {
-        var parkPrevious  = await snapshots.BuildPreviousSnapshotAsync(repositoryId, sub.PluginTypeId, candidate, cancellationToken);
+        var parkPrevious  = await snapshots.BuildPreviousSnapshotAsync(sub.PluginTypeId, cancellationToken);
         var parkCandidate = await snapshots.BuildCandidateSnapshotForVersionAsync(
             repositoryId, candidate, cancellationToken,
             parkPrevious?.SignatureStatus == SignatureStatus.Verified ? parkPrevious.VerifyingPublicKeyMlDsa65 : null);

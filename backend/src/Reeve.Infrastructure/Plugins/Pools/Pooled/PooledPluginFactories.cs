@@ -24,7 +24,7 @@ internal sealed class PooledPluginFactories(
     ViewerHomes viewerHomes)
 {
     public PooledPluginFactory Create(NativePluginEntry entry) =>
-        Create(entry.PluginTypeId, entry.Version, new PluginBuildRef.InDirectory(entry.AssemblyPath), entry.Declared);
+        Create(entry.PluginTypeId, entry.Version, entry.Build, entry.Declared);
 
     public PooledPluginFactory Create(string pluginTypeId, string? version, PluginBuildRef build, PluginDeclaration declared) =>
         new(

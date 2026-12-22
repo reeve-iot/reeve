@@ -563,7 +563,7 @@ public sealed partial class ConfigFlowOrchestrator(
     {
         var state = await LoadAndValidateFlowAsync(userId, flowId, ct);
         var stepTimeout = TimeSpan.FromMilliseconds(Math.Max(opts.SubmitTimeoutMs, opts.PollingSubmitTimeoutMs));
-        return new FlowPlacement(state.Owner, state.IsActionFlow ? stepTimeout : stepTimeout + typeResolver.CatchUpTimeout, flows.IsPooled(state.PluginTypeId));
+        return new FlowPlacement(state.Owner, stepTimeout, flows.IsPooled(state.PluginTypeId));
     }
 
     public async Task<bool> TryAdoptAsync(string flowId, ReplicaProcess? from, CancellationToken ct)

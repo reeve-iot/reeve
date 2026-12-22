@@ -15,7 +15,6 @@ internal sealed partial class PluginPoolAssignmentConvergence(
     IPoolTypeReleases releases,
     IPooledPartsPlacement parts,
     PluginRuntimeRecords runtimeRecords,
-    IOptions<PluginsOptions> options,
     TimeProvider timeProvider,
     ILogger<PluginPoolAssignmentConvergence> logger,
     IHostApplicationLifetime lifetime) : IPluginPoolAssignmentConvergence
@@ -30,7 +29,7 @@ internal sealed partial class PluginPoolAssignmentConvergence(
             if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
                 return;
 
-            await DeferredWorkRetry.RunAsync(_ => WalkAsync(interrupted.Token), options.Value, timeProvider, interrupted.Token)
+            await DeferredWorkRetry.RunAsync(_ => WalkAsync(interrupted.Token), timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (superseded.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested)

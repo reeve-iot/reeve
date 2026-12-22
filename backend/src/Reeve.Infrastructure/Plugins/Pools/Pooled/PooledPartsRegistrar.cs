@@ -1,136 +1,59 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
-using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Compilation;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed record PreparedPooledParts(NativeBlockSwap? Blocks, NativeAlertSubscriberSwap? AlertSubscribers);
-
-internal sealed class PooledPartsRegistrar : IPooledPartsBoot
+internal sealed class PooledPartsRegistrar(
+    PooledPartsDescriber describer,
+    WorkflowBlockRegistry blockRegistry,
+    PluginRuntimeRecords records,
+    IPoolAssignments assignments,
+    IAlertSubscriberSlots alertSlots,
+    PluginTypeApplyGate gate,
+    ILogger<PooledPartsRegistrar> logger)
 {
-    private readonly IPluginAssemblyPaths assemblyPaths;
-    private readonly PooledPartsDescriber describer;
-    private readonly WorkflowBlockRegistry blockRegistry;
-    private readonly NativeBootLedger ledger;
-    private readonly PluginRuntimeRecords records;
-    private readonly IPoolAssignments assignments;
-    private readonly Repairs.IAlertSubscriberSlots alertSlots;
-    private readonly PluginTypeActivationGate activationGate;
-    private readonly ILogger<PooledPartsRegistrar> logger;
-    private readonly IReadOnlyList<PooledPartsOwner> bootOwners;
     private readonly Lock sync = new();
     private readonly Dictionary<string, PooledPartsOwner> current = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Task> withdrawals = new(StringComparer.OrdinalIgnoreCase);
 
-    public PooledPartsRegistrar(
-        IPluginAssemblyPaths assemblyPaths,
-        IWorkflowTypeRegistry typeRegistry,
-        WorkflowBlockRegistry blockRegistry,
-        NativeBootLedger ledger,
-        PluginRuntimeRecords records,
-        IPoolAssignments assignments,
-        Repairs.IAlertSubscriberSlots alertSlots,
-        PluginTypeActivationGate activationGate,
-        ILogger<PooledPartsRegistrar> logger,
-        IReadOnlyList<PooledPartsOwner> bootOwners)
-    {
-        this.assemblyPaths = assemblyPaths;
-        describer = new PooledPartsDescriber(typeRegistry, logger);
-        this.blockRegistry = blockRegistry;
-        this.ledger = ledger;
-        this.records = records;
-        this.assignments = assignments;
-        this.alertSlots = alertSlots;
-        this.activationGate = activationGate;
-        this.logger = logger;
-        this.bootOwners = bootOwners;
-        foreach (var owner in bootOwners)
-        {
-            current[owner.PluginTypeId] = owner;
-        }
-    }
-
-    public PooledParts Describe(PooledPartsOwner owner)
+    public async Task RegisterAsync(PooledPartsOwner owner, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        if (SelectionRefusal(owner) is { } selectionRefusal)
+        var parts = describer.Describe(owner);
+        lock (sync)
         {
-            logger.LogError(
-                "The workflow blocks and alert subscribers of the pooled plugin type '{PluginTypeId}' are not registered: {Refusal}.",
-                owner.PluginTypeId, selectionRefusal);
-            return new PooledParts([], [], selectionRefusal);
-        }
-
-        return describer.Describe(owner);
-    }
-
-    public PreparedPooledParts Prepare(PooledPartsOwner owner, string? version)
-    {
-        ArgumentNullException.ThrowIfNull(owner);
-        var described = Describe(owner);
-        if (described.Refusal is { } refusal)
-        {
-            return RefusedParts(owner, version, refusal);
-        }
-
-        var blocks = NativeBlockSwap.Prepare(
-            owner.PluginTypeId, version, described.Blocks, described.Refused, blockRegistry, ledger, records, logger);
-        var subscribers = PrepareSubscribers(owner, version, described.AlertSubscribers);
-        return new PreparedPooledParts(blocks, subscribers);
-    }
-
-    public RegistryCommit CommitMakingCurrent(PooledPartsOwner owner, RegistryCommit commit)
-    {
-        ArgumentNullException.ThrowIfNull(owner);
-        ArgumentNullException.ThrowIfNull(commit);
-        return write => commit(() =>
-        {
-            lock (sync)
+            if (owner.Declared.Parts.Blocks.Count + owner.Declared.Parts.AlertSubscribers.Count == 0)
+            {
+                current.Remove(owner.PluginTypeId);
+            }
+            else
             {
                 current[owner.PluginTypeId] = owner;
             }
+        }
 
-            write();
-        });
-    }
-
-    public RegistryCommit CommitWhileCurrent(PooledPartsOwner owner, RegistryCommit commit)
-    {
-        ArgumentNullException.ThrowIfNull(owner);
-        ArgumentNullException.ThrowIfNull(commit);
-        return write =>
+        if (parts.Blocks.Count + parts.Refused.Count + blockRegistry.OwnedBy(owner.PluginTypeId).Count > 0)
         {
-            var written = false;
-            var committed = commit(() =>
-            {
-                if (!ReferenceEquals(CurrentOf(owner.PluginTypeId), owner))
-                {
-                    return;
-                }
+            var replaced = blockRegistry.ReplaceOwnedBlocks(owner.PluginTypeId, parts.Blocks);
+            Record(owner, BlockSwapOutcome.Live(owner.Version, [.. replaced.Refused, .. parts.Refused]));
+        }
 
-                write();
-                written = true;
-            });
-            return committed && written;
-        };
+        await ReplaceSubscribersAsync(owner, parts.AlertSubscribers, refusal: null, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task WithdrawAsync(string pluginTypeId, string? version, string assemblyPath, string reason)
+    public Task WithdrawAsync(PooledTypeRefusal refusal)
     {
-        ArgumentNullException.ThrowIfNull(pluginTypeId);
-        ArgumentNullException.ThrowIfNull(assemblyPath);
-        ArgumentNullException.ThrowIfNull(reason);
-        var withdrawal = CurrentOf(pluginTypeId) is { } owner && IsOwner(owner, version, assemblyPath)
-            ? WithdrawOwnerAsync(owner, version, assemblyPath, reason)
-            : Task.CompletedTask;
+        ArgumentNullException.ThrowIfNull(refusal);
+        var withdrawal = CurrentOf(refusal.PluginTypeId) is { } owner
+            && string.Equals(owner.Version, refusal.Version, StringComparison.Ordinal) && owner.Build == refusal.Build
+                ? WithdrawOwnerAsync(owner, PoolCallLimits.CutMessage(refusal.Problem))
+                : Task.CompletedTask;
         lock (sync)
         {
-            withdrawals[pluginTypeId] = withdrawal;
+            withdrawals[refusal.PluginTypeId] = withdrawal;
         }
 
         return withdrawal;
@@ -146,32 +69,9 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
 
     internal void Withdraw(PooledTypeRefusal refusal)
     {
-        if (!string.Equals(assignments.PoolOf(refusal.PluginTypeId), refusal.PoolId, StringComparison.Ordinal))
+        if (string.Equals(assignments.PoolOf(refusal.PluginTypeId), refusal.PoolId, StringComparison.Ordinal))
         {
-            return;
-        }
-
-        if (refusal.Build is Builds.PluginBuildRef.InDirectory build)
-        {
-            _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, build.EntryPath, PoolCallLimits.CutMessage(refusal.Problem));
-        }
-    }
-
-    public RegistryCommit CommitForgetting(string pluginTypeId, RegistryCommit commit)
-    {
-        ArgumentNullException.ThrowIfNull(commit);
-        return write => commit(() =>
-        {
-            Forget(pluginTypeId);
-            write();
-        });
-    }
-
-    public IReadOnlyCollection<string> CurrentAssemblyPaths()
-    {
-        lock (sync)
-        {
-            return [.. current.Values.Select(owner => owner.AssemblyPath)];
+            _ = WithdrawAsync(refusal);
         }
     }
 
@@ -199,50 +99,19 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         }
     }
 
-    public async Task RegisterBootAsync(CancellationToken cancellationToken)
-    {
-        foreach (var owner in bootOwners)
-        {
-            try
-            {
-                var prepared = Prepare(owner, owner.Version);
-                _ = prepared.Blocks?.Complete([], null, RegistryCommits.Immediate);
-                if (prepared.AlertSubscribers is { } subscribers)
-                {
-                    _ = await subscribers.CompleteAsync([], null, RegistryCommits.Immediate, cancellationToken).ConfigureAwait(false);
-                }
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                var reason = $"the parts could not be registered: {Cut(exception.Message)}";
-                logger.LogError(
-                    "The workflow blocks and alert subscribers of the pooled plugin type '{PluginTypeId}' are not registered: {Reason}.",
-                    owner.PluginTypeId, reason);
-                records.RecordBlocks(owner.PluginTypeId, BlockSwapOutcome.NotSwapped(owner.Version, reason));
-            }
-        }
-    }
-
-    private static bool IsOwner(PooledPartsOwner owner, string? version, string assemblyPath) =>
-        string.Equals(owner.Version, version, StringComparison.Ordinal) && SamePath(owner.AssemblyPath, assemblyPath);
-
-    private async Task WithdrawOwnerAsync(PooledPartsOwner owner, string? version, string assemblyPath, string reason)
+    private async Task WithdrawOwnerAsync(PooledPartsOwner owner, string reason)
     {
         try
         {
-            using var exclusive = await activationGate.EnterAsync(owner.PluginTypeId, CancellationToken.None).ConfigureAwait(false);
-            if (!ReferenceEquals(CurrentOf(owner.PluginTypeId), owner) || !IsOwner(owner, version, assemblyPath))
+            using var exclusive = await gate.EnterAsync(CancellationToken.None).ConfigureAwait(false);
+            if (!ReferenceEquals(CurrentOf(owner.PluginTypeId), owner))
             {
                 return;
             }
 
-            var prepared = RefusedParts(owner, version, reason);
-            var commit = CommitWhileCurrent(owner, RegistryCommits.Immediate);
-            _ = prepared.Blocks?.Complete([], null, commit);
-            if (prepared.AlertSubscribers is { } subscribers)
-            {
-                _ = await subscribers.CompleteAsync([], null, commit, CancellationToken.None).ConfigureAwait(false);
-            }
+            _ = blockRegistry.ReplaceOwnedBlocks(owner.PluginTypeId, []);
+            Record(owner, BlockSwapOutcome.NotSwapped(owner.Version, reason));
+            await ReplaceSubscribersAsync(owner, [], reason, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -253,37 +122,38 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         }
     }
 
-    private PreparedPooledParts RefusedParts(PooledPartsOwner owner, string? version, string refusal) =>
-        new(
-            NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, refusal, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true),
-            PrepareSubscribers(owner, version, [], refusal));
-
-    private NativeAlertSubscriberSwap? PrepareSubscribers(
-        PooledPartsOwner owner, string? version, IReadOnlyList<string> names, string? refusal = null) =>
-        NativeAlertSubscriberSwap.Prepare(
-            owner.PluginTypeId,
-            version,
-            [.. names.Select(name => new PluginAlertSubscriberType(typeof(PooledAlertSubscriber), owner.PluginTypeId, owner.RequestedFallback) { Name = name, Pooled = owner })],
-            alertSlots,
-            ledger,
-            records,
-            logger,
-            refusal);
-
-    private static string Cut(string text) => PoolCallLimits.CutMessage(text);
-
-    private string? SelectionRefusal(PooledPartsOwner owner)
+    private async Task ReplaceSubscribersAsync(
+        PooledPartsOwner owner, IReadOnlyList<string> names, string? refusal, CancellationToken cancellationToken)
     {
-        var selection = assemblyPaths.Resolve(owner.PluginTypeId);
-        return selection switch
+        if (names.Count == 0 && !alertSlots.HoldsSlotsOf(owner.PluginTypeId))
         {
-            PluginAssemblyPathSelection.Resolved resolved when SamePath(resolved.Path, owner.AssemblyPath) => null,
-            PluginAssemblyPathSelection.Resolved => $"the plugin type '{owner.PluginTypeId}' resolves to another installed assembly than the one the loader chose",
-            PluginAssemblyPathSelection.Refused refused => $"the installed assembly of '{owner.PluginTypeId}' is refused: {refused.Reason.Describe()}",
-            _ => $"no installed assembly is selected for '{owner.PluginTypeId}'",
-        };
+            return;
+        }
+
+        var replacement = await alertSlots.ReplaceOwnedAsync(
+            owner.PluginTypeId,
+            [.. names.Select(name => new PluginAlertSubscriberType(typeof(PooledAlertSubscriber), owner.PluginTypeId, owner.RequestedFallback) { Name = name, Pooled = owner })],
+            cancellationToken).ConfigureAwait(false);
+        var outcome = (replacement.Failure ?? refusal) is { } problem
+            ? AlertSubscriberSwapOutcome.NotSwapped(owner.Version, problem)
+            : AlertSubscriberSwapOutcome.Live(owner.Version);
+        records.RecordAlertSubscribers(owner.PluginTypeId, outcome);
+        logger.Log(
+            outcome.Swapped ? LogLevel.Information : LogLevel.Warning,
+            "The alert subscribers of the plugin type '{PluginTypeId}' {Version} on this replica: {Outcome}.",
+            owner.PluginTypeId, owner.Version, outcome.Describe());
+        if (replacement.Failure is { } failure)
+        {
+            throw new InvalidOperationException($"The alert subscribers of the plugin type '{owner.PluginTypeId}' could not be replaced: {failure}.");
+        }
     }
 
-    private static bool SamePath(string left, string right) =>
-        string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    private void Record(PooledPartsOwner owner, BlockSwapOutcome outcome)
+    {
+        records.RecordBlocks(owner.PluginTypeId, outcome);
+        logger.Log(
+            outcome is { Swapped: true, Refused.Count: 0 } ? LogLevel.Information : LogLevel.Warning,
+            "The workflow blocks of the plugin type '{PluginTypeId}' {Version} on this replica: {Outcome}.",
+            owner.PluginTypeId, owner.Version, outcome.Describe());
+    }
 }

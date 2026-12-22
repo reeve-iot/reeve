@@ -1,8 +1,6 @@
 using Reeve.Infrastructure.Plugins.Builds;
-using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Files;
-using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
@@ -13,7 +11,7 @@ internal abstract record PooledTypeLoad
     {
     }
 
-    public sealed record Loaded(string? Version) : PooledTypeLoad;
+    public sealed record Loaded(string? Version, string? ArtifactSha256 = null) : PooledTypeLoad;
 
     public sealed record Behind : PooledTypeLoad;
 
@@ -33,11 +31,10 @@ internal sealed class RegistryPooledTypeBuilds(
     PluginRegistry registry,
     IPluginBuilds builds,
     IInstalledPluginBuilds installed,
-    Func<PluginRuntimeRecords> records,
     IPoolAssignments assignments,
     Func<PoolHostObservers> observers,
     Func<IPooledTypeVerification> verification,
-    Func<string, string?> partsPathOf) : IPooledTypeBuilds, IServedPluginBuilds
+    Func<string, PluginBuildRef?> partsBuildOf) : IPooledTypeBuilds, IServedPluginBuilds
 {
     public IReadOnlyList<PluginBuildRef> BuildsOf(string pluginTypeId, PoolReplicaId asking)
     {
@@ -46,7 +43,7 @@ internal sealed class RegistryPooledTypeBuilds(
             ? [.. new[]
                 {
                     (registry.FindRegistered(pluginTypeId)?.Factory as PooledPluginFactory)?.Build,
-                    partsPathOf(pluginTypeId) is { } path ? new PluginBuildRef.InDirectory(path) : null,
+                    partsBuildOf(pluginTypeId),
                 }.OfType<PluginBuildRef>().Concat(candidates).Distinct()]
             : candidates;
     }
@@ -59,20 +56,13 @@ internal sealed class RegistryPooledTypeBuilds(
 
     public PooledTypeLoad LoadOf(string pluginTypeId, string? installedVersion) => registry.FindRegistered(pluginTypeId) switch
     {
-        { Factory: PooledPluginFactory } registered => new PooledTypeLoad.Loaded(registered.Version),
+        { Factory: PooledPluginFactory { Build: PluginBuildRef.InDirectory } } => new PooledTypeLoad.Loaded(null),
+        { Factory: PooledPluginFactory { Build: PluginBuildRef.Artifact artifact } } registered => new PooledTypeLoad.Loaded(registered.Version, artifact.ArtifactSha256),
         { } => new PooledTypeLoad.Refused($"The plugin type '{pluginTypeId}' does not run in a pool."),
-        null => RefusalRecorded(pluginTypeId, installedVersion) is { } text ? new PooledTypeLoad.Refused(text) : new PooledTypeLoad.Behind(),
+        null when registry.RefusalOf(pluginTypeId) is { } refusal => new PooledTypeLoad.Refused(refusal.Problem),
+        null when installedVersion is null => new PooledTypeLoad.Refused($"The plugin type '{pluginTypeId}' is not installed."),
+        null => new PooledTypeLoad.Behind(),
     };
-
-    private string? RefusalRecorded(string pluginTypeId, string? installedVersion) =>
-        installedVersion is not null
-        && records().Read(pluginTypeId).Occurrences
-            .Where(occurrence => occurrence.Key.Subject is FaultSubject.Registration
-                && string.Equals(occurrence.Key.Version, installedVersion, StringComparison.Ordinal)
-                && NativePluginRefusals.CodeOf(occurrence.LatestReason) is not null)
-            .MaxBy(occurrence => occurrence.LatestSequence) is { } latest
-            ? NativePluginRefusals.ProblemOf(latest.LatestReason)
-            : null;
 
     public async Task<PooledTypeBuild> BuildAsync(string pluginTypeId, CancellationToken cancellationToken)
     {

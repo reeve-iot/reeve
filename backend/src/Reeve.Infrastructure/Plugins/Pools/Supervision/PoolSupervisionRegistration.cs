@@ -11,7 +11,12 @@ internal static class PoolSupervisionRegistration
     internal static IServiceCollection AddPoolSupervision(this IServiceCollection services)
     {
         services.AddSingleton(sp => new PooledProxies(sp.GetRequiredService<PluginRegistry>(), () => sp.GetRequiredService<GrainPoolCallers>(), sp.GetRequiredService<IConfigView<PluginConfig>>(), sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton<PoolEnsureSignal>();
+        services.AddSingleton(sp =>
+        {
+            var signal = new PoolEnsureSignal();
+            sp.GetRequiredService<PluginRegistry>().Changed += _ => signal.Notify();
+            return signal;
+        });
         services.AddSingleton(sp => new PooledFeedScopes(sp.GetRequiredService<IConfigView<PluginConfig>>(), sp.GetRequiredService<PluginRegistry>()));
         services.AddSingleton<PoolBackoffResets>();
         services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>>(sp => () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>());
@@ -31,11 +36,10 @@ internal static class PoolSupervisionRegistration
             sp.GetRequiredService<PluginRegistry>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Builds.IPluginBuilds>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Builds.IInstalledPluginBuilds>(),
-            () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
             sp.GetRequiredService<IPoolAssignments>(),
             () => sp.GetRequiredService<PoolHostObservers>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(),
-            pluginTypeId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>().CurrentOf(pluginTypeId)?.AssemblyPath));
+            pluginTypeId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>().CurrentOf(pluginTypeId)?.Build));
         services.AddSingleton<IPooledTypeBuilds>(sp => sp.GetRequiredService<RegistryPooledTypeBuilds>());
         services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Files.IServedPluginBuilds>>(sp => () => sp.GetRequiredService<RegistryPooledTypeBuilds>());
         services.AddSingleton<IPoolLossAlerts>(sp => new OpenPoolLossAlerts(sp.GetRequiredService<Reeve.Application.Alerts.IOpenAlertReader>()));

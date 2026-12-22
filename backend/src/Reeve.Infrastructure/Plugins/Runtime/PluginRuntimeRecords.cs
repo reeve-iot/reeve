@@ -29,18 +29,12 @@ public sealed class PluginRuntimeRecords : IPluginRuntimeState
 
     public PluginRuntimeRecords(
         PluginRegistry registry,
-        NativeBootLedger ledger,
         IReplicaIdentity replicaIdentity,
         ReplicaProcessIdentity process,
         ISystemClock clock,
         IHostApplicationLifetime lifetime)
     {
         Occurrences = new OccurrenceLog(replicaIdentity.ReplicaId, process.Local.ProcessId, clock);
-        foreach (var fault in ledger.Occurrences)
-        {
-            Occurrences.Record(fault.PluginTypeId, new FaultSubject.Registration(fault.PluginTypeId), fault.Version, fault.Reason);
-        }
-
         registry.Changed += RaiseChanged;
         lifetime.ApplicationStopping.Register(Stop);
     }

@@ -2,6 +2,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Reeve.Infrastructure.Plugins;
 
+public interface IPluginArtifactRePull
+{
+    Task<string> EnsureArtifactPresentAsync(Guid repositoryId, string version, CancellationToken cancellationToken);
+}
+
 internal sealed class ScopedArtifactRePull(IServiceScopeFactory scopeFactory) : IPluginArtifactRePull
 {
     public async Task<string> EnsureArtifactPresentAsync(Guid repositoryId, string version, CancellationToken cancellationToken)

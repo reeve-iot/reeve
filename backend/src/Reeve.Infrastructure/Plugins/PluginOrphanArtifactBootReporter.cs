@@ -41,23 +41,13 @@ public sealed class PluginOrphanArtifactBootReporter(
     internal static string? ResolveReportableInstallRoot(PluginsOptions options)
     {
         var installRoot = NormalizeRoot(PluginRepositoryService.ResolveInstallRoot(options));
-
-        var bundledRoot = NormalizeRoot(PluginRepositoryService.ResolveLoadRoots(options)[0]);
-        if (RootsOverlap(installRoot, bundledRoot))
-        {
-            return null;
-        }
-
         return Directory.Exists(installRoot) ? installRoot : null;
     }
 
     internal static string NormalizeRoot(string path) =>
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    internal static bool RootsOverlap(string first, string second) =>
-        IsSameOrNested(first, second) || IsSameOrNested(second, first);
-
-    private static bool IsSameOrNested(string rootPath, string candidatePath)
+    internal static bool IsSameOrNested(string rootPath, string candidatePath)
     {
         var root = NormalizeRoot(rootPath);
         var candidate = NormalizeRoot(candidatePath);
