@@ -59,26 +59,19 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     }
 
     [Fact]
-    public async Task Deleting_an_instance_deletes_the_keys_of_its_plugin_cache_namespace()
+    public async Task Deleting_an_instance_removes_its_plugin_cache_entries_and_no_others()
     {
-        var database = Substitute.For<StackExchange.Redis.IDatabase>();
-        database.KeyDeleteAsync(Arg.Any<StackExchange.Redis.RedisKey>(), Arg.Any<StackExchange.Redis.CommandFlags>()).Returns(true);
-        var primary = Substitute.For<StackExchange.Redis.IServer>();
-        primary.IsConnected.Returns(true);
-        var redis = Substitute.For<StackExchange.Redis.IConnectionMultiplexer>();
-        redis.GetDatabase(Arg.Any<int>(), Arg.Any<object>()).Returns(database);
-        redis.GetServers().Returns([primary]);
-        var (service, _, instanceId, _) = await ArrangeAsync(
-            nameof(Deleting_an_instance_deletes_the_keys_of_its_plugin_cache_namespace),
-            lifecycle: db => new TerminatingLifecycle(db),
-            cacheJanitor: new PluginInstanceCacheJanitor(redis, NullLogger<PluginInstanceCacheJanitor>.Instance));
-        var cacheKey = $"plugin:{instanceId:D}:token";
-        primary.KeysAsync(default, default, default, default, default, default)
-            .ReturnsForAnyArgs(_ => KeysOf(cacheKey));
+        var (service, dbContext, instanceId, _) = await ArrangeAsync(
+            nameof(Deleting_an_instance_removes_its_plugin_cache_entries_and_no_others),
+            lifecycle: db => new TerminatingLifecycle(db));
+        var scopes = ScopeFactoryForTests.Handing(dbContext);
+        var other = Guid.NewGuid();
+        await new PluginDistributedCache(scopes, instanceId).SetAsync("token", "v", null, CancellationToken.None);
+        await new PluginDistributedCache(scopes, other).SetAsync("token", "v", null, CancellationToken.None);
 
         await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
-        await database.Received(1).KeyDeleteAsync((StackExchange.Redis.RedisKey)cacheKey, Arg.Any<StackExchange.Redis.CommandFlags>());
+        (await dbContext.PluginCacheEntries.AsNoTracking().Select(entry => entry.InstanceId).ToListAsync()).Should().Equal(other);
     }
 
     [Fact]
@@ -627,20 +620,13 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         (await dbContext.LogicalDevices.AsNoTracking().AnyAsync(item => item.Id == deviceId)).Should().BeTrue();
     }
 
-    private static async IAsyncEnumerable<StackExchange.Redis.RedisKey> KeysOf(string key)
-    {
-        await Task.Yield();
-        yield return key;
-    }
-
     private async Task<(PluginManagementService Service, ReeveDbContext DbContext, Guid InstanceId, Guid WorkloadInstanceId)> ArrangeAsync(
         string testName,
         Func<ReeveDbContext, IWorkloadLifecycleService>? lifecycle,
         bool seedWorkloadRow = true,
         ReeveDbContext? settingsContext = null,
         Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null,
-        IEnumerable<IInterceptor>? interceptors = null,
-        PluginInstanceCacheJanitor? cacheJanitor = null)
+        IEnumerable<IInterceptor>? interceptors = null)
     {
         var dbContext = TestDbContextFactory.Create(testName, interceptors: interceptors);
         var instanceId = Guid.NewGuid();
@@ -683,7 +669,6 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             distributedLockProvider: updateStartLocks,
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            cacheJanitor: cacheJanitor,
             flows: TestPluginFlows.InProcess(pluginInstanceManager));
 
         return (service, dbContext, instanceId, workloadInstanceId);

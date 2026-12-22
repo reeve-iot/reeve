@@ -15,7 +15,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -47,7 +46,6 @@ public sealed class DeviceMetadataHostViewTests
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         var wiring = new DefaultSubFacadeWiring(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            Substitute.For<IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             OwnershipOfTheSeededDevice(),

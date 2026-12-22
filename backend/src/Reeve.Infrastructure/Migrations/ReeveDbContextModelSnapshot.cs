@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220233140_AddPluginPoolReplicas";
+    public override string LastMigrationId => "20261222094235_AddPluginCacheEntries";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5847,6 +5847,32 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Name");
 
                 b.ToTable("object_storage_providers", "core");
+            });
+
+        modelBuilder.Entity("Reeve.Infrastructure.Persistence.PluginCacheEntry", b =>
+            {
+                b.Property<Guid>("InstanceId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("instance_id");
+
+                b.Property<string>("Key")
+                    .HasColumnType("text")
+                    .HasColumnName("key");
+
+                b.Property<DateTimeOffset>("ExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at_utc");
+
+                b.Property<string>("Value")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("value");
+
+                b.HasKey("InstanceId", "Key");
+
+                b.HasIndex("ExpiresAtUtc");
+
+                b.ToTable("plugin_cache_entries", "integration");
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.Persistence.PluginUninstallTombstone", b =>

@@ -91,6 +91,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PluginUninstallTombstone> PluginUninstallTombstones => Set<PluginUninstallTombstone>();
 
+    public DbSet<PluginCacheEntry> PluginCacheEntries => Set<PluginCacheEntry>();
+
     public DbSet<PluginPool> PluginPools => Set<PluginPool>();
 
     public DbSet<PluginPoolAssignment> PluginPoolAssignments => Set<PluginPoolAssignment>();
@@ -1350,6 +1352,17 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasColumnType("timestamp with time zone")
                 .HasDefaultValueSql("now()")
                 .ValueGeneratedOnAdd();
+        });
+
+        modelBuilder.Entity<PluginCacheEntry>(builder =>
+        {
+            builder.ToTable("plugin_cache_entries", IntegrationSchema);
+            builder.HasKey(entity => new { entity.InstanceId, entity.Key });
+            builder.Property(entity => entity.InstanceId).HasColumnName("instance_id");
+            builder.Property(entity => entity.Key).HasColumnName("key").HasColumnType("text");
+            builder.Property(entity => entity.Value).HasColumnName("value").HasColumnType("text").IsRequired();
+            builder.Property(entity => entity.ExpiresAtUtc).HasColumnName("expires_at_utc").HasColumnType("timestamp with time zone");
+            builder.HasIndex(entity => entity.ExpiresAtUtc);
         });
 
         modelBuilder.Entity<OAuthClientTokenRecord>(builder =>

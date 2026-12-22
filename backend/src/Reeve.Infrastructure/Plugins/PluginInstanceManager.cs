@@ -29,7 +29,6 @@ using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Onboarding;
 using Reeve.PluginAbstractions.Reload;
 using Reeve.PluginPackaging;
-using StackExchange.Redis;
 using Reeve.Application.Secrets;
 using Reeve.Application.ReplicaStatus;
 

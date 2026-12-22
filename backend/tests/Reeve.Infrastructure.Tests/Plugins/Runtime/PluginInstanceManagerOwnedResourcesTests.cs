@@ -19,7 +19,6 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Automations;
 using Reeve.PluginAbstractions;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Runtime;
@@ -134,7 +133,7 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         var provider = services.BuildServiceProvider();
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         var wiring = new DefaultSubFacadeWiring(
-            provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<IConnectionMultiplexer>(), stateFeed, typedFeed,
+            provider.GetRequiredService<IServiceScopeFactory>(), stateFeed, typedFeed,
             index, new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None), ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance, Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
