@@ -143,8 +143,8 @@ answers as `503` with `errorCode` `workflow_host_starting` and `Retry-After: 1`.
 `IGrainFactory` nor `IClusterClient`: the pool clients are separate hosts too, and the gate leaves no ambiguity about which
 cluster a caller reaches.
 
-The degraded-tagged health check `backend-silo` is healthy when the grain factory can be read and degraded otherwise, which
-a replica that serves shows only in safe mode. It appears in `/health/details` and never in `/health/ready`.
+No health check reads the silo: a replica that answers HTTP outside safe mode has an active silo, because the silo starts
+before the web server and the process ends with it.
 
 ### The bridge to application services
 
