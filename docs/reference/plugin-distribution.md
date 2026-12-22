@@ -559,9 +559,9 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 Every code an install, an update or an approval can be refused with, its HTTP status and what to do is in
 [why an install is refused](plugin-installs.md#why-an-install-is-refused).
 
-A repository sync has codes of its own for its answer: a manual sync answers 404 for `repository_not_found`, 409 for
-`install_in_progress`, 503 for `replica_not_serving` and 422 for every other reason, such as `rate_limited` (the provider
-limits requests: configure a token for it, or wait) and `sync_error` (the text says why).
+A repository sync has codes of its own for its answer: a manual sync answers 404 for `repository_not_found` and
+422 for every other reason, such as `rate_limited` (the provider limits requests: configure a token for it, or wait) and
+`sync_error` (the text says why).
 
 ## What an operator will meet
 

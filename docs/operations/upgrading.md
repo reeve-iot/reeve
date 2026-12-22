@@ -667,7 +667,6 @@ A restore needs the backup's TimescaleDB version on the target server ([backup a
 - A tab whose lazy chunk a deploy removed reloads once. A repeat within its guard window is left to the error boundary, so a missing chunk cannot loop.
 - An older backend may answer 404 without an error code, which the client reads as "the row is gone". An enum value the client does not know renders as its raw token.
 - A configuration-flow submit that lands while its plugin type is still loading is retried for up to 249 s.
-- A cluster refusal at admission is retried once after its `Retry-After` (5 s).
 - The mobile app's HTTP timeout is 130 s, and long actions such as an action-flow submit wait past the host's 180 s polling-submit budget, so the client never gives up first.
 
 **What a browser caches.** The frontend's nginx answers `no-cache` for the app shell (`index.html` and every deep link), `sw.js`, the manifest and every other unhashed public file. Only the content-hashed files under `/assets/` are cached, for a year, as `immutable`. `/api/` and `/hubs/` carry the backend's own headers. The service worker is stamped with a build id, so a new build installs a new worker, which deletes the previous build's cache. A reverse proxy or CDN in front of the frontend must not add its own caching to the shell or to `sw.js`.
