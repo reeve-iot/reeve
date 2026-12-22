@@ -67,10 +67,12 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         JsonTypeInfo<TResponse> responseInfo,
         CancellationToken cancellationToken,
         TimeSpan? deadline = null,
-        PoolCallClass callClass = PoolCallClass.Normal)
+        PoolCallClass callClass = PoolCallClass.Normal,
+        PoolRoute? route = null)
     {
         ThrowIfClosed();
-        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(deadline, ordered: false, callClass), cancellationToken);
+        var options = OptionsFor(deadline, ordered: false, callClass);
+        return SendAsync(target, request, requestInfo, responseInfo, route is null ? options : options with { Route = route }, cancellationToken);
     }
 
     public async Task<TResponse> CallAsync<TRequest, TResponse>(

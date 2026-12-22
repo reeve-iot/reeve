@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Loading;
@@ -24,6 +25,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
 
     private readonly ConcurrentDictionary<Guid, PoolInstanceSlot> slots = new();
     private readonly IPoolCaller host;
+    private readonly IHostReplicas replicas;
     private readonly PoolPluginFiles files;
     private readonly TimeProvider timeProvider;
     private readonly ILoggerFactory loggerFactory;
@@ -35,9 +37,10 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
     private bool stopping;
     private TeardownClock? shutdownClock;
 
-    internal PoolInstanceHost(IPoolCaller host, PoolPluginFiles files, PoolOutputLocators outputLocators, TimeProvider timeProvider, ILoggerFactory loggerFactory)
+    internal PoolInstanceHost(IPoolCaller host, IHostReplicas replicas, PoolPluginFiles files, PoolOutputLocators outputLocators, TimeProvider timeProvider, ILoggerFactory loggerFactory)
     {
         this.host = host;
+        this.replicas = replicas;
         this.outputLocators = outputLocators;
         this.files = files;
         this.timeProvider = timeProvider;
@@ -60,7 +63,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
         try
         {
             var identity = new HostCallIdentity(instanceId, scope.BindingId, PoolOwners.Type(scope.Grant.PluginTypeId), ForInstance: false);
-            var services = new PoolHostServices(identity, scope.Grant, host, timeProvider, loggerFactory, outputPlugins: OutputPluginsOf(scope.Grant.PluginTypeId));
+            var services = new PoolHostServices(identity, scope.Grant, host, replicas, timeProvider, loggerFactory, outputPlugins: OutputPluginsOf(scope.Grant.PluginTypeId));
             return new StepHostServices(services, loan);
         }
         catch
@@ -376,6 +379,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
                 new HostCallIdentity(request.InstanceId, request.BindingId, PoolOwners.Instance(request.InstanceId), true),
                 request.Grant,
                 host,
+                replicas,
                 timeProvider,
                 loggerFactory,
                 outputPlugins: OutputPluginsOf(request.Grant.PluginTypeId));

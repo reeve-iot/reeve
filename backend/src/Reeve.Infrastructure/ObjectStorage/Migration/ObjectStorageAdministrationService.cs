@@ -106,7 +106,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await using var tx = await BeginExclusiveAsync(db, ct).ConfigureAwait(false);
-        await RefuseInMixedFleetAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
         var context = await ReadContextAsync(scope.ServiceProvider, db, ct).ConfigureAwait(false);
         Refuse(ObjectStorageProviderRules.Add(context, provider), name);
 
@@ -132,7 +131,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await using var tx = await BeginExclusiveAsync(db, ct).ConfigureAwait(false);
-        await RefuseInMixedFleetAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
         var context = await ReadContextAsync(scope.ServiceProvider, db, ct).ConfigureAwait(false);
         var existing = context.Find(name);
         Refuse(existing is null ? ProviderRefusal.NotFound : null, name);
@@ -178,7 +176,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await using var tx = await BeginExclusiveAsync(db, ct).ConfigureAwait(false);
-        await RefuseInMixedFleetAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
         var context = await ReadContextAsync(scope.ServiceProvider, db, ct).ConfigureAwait(false);
         Refuse(ObjectStorageProviderRules.Remove(context, name), name);
 
@@ -215,7 +212,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await using var tx = await BeginExclusiveAsync(db, ct).ConfigureAwait(false);
-        await RefuseInMixedFleetAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
         var context = await ReadContextAsync(scope.ServiceProvider, db, ct).ConfigureAwait(false);
         Refuse(ObjectStorageProviderRules.Switch(context, request.TargetProvider), request.TargetProvider);
 
@@ -289,16 +285,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
     {
         var providers = await LoadProvidersAsync(services, db, ct).ConfigureAwait(false);
         return await ProviderRuleContextReader.ReadAsync(db, providers, ct).ConfigureAwait(false);
-    }
-
-    private static async Task RefuseInMixedFleetAsync(IServiceProvider services, CancellationToken ct)
-    {
-        var consensus = services.GetService<IHostBuildConsensus>();
-        var split = consensus is null ? null : await consensus.FindSplitAsync(ct).ConfigureAwait(false);
-        if (ObjectStorageProviderRules.MixedFleet(split is not null) is { } refusal)
-        {
-            throw new StorageProviderRefusedException(refusal.Code(), $"{refusal.Detail(string.Empty)} {split!.Description}");
-        }
     }
 
     private static async Task<IReadOnlyList<ObjectStorageProviderDefinition>> LoadProvidersAsync(
@@ -490,7 +476,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
         using (var scope = _scopeFactory.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            await RefuseInMixedFleetAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
 
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
             var latest = await db.ObjectStorageMigrations

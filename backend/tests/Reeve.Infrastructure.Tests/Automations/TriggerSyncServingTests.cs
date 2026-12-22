@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations;
@@ -32,7 +31,7 @@ public sealed class TriggerSyncServingTests
         var scopes = Substitute.For<IServiceScopeFactory>();
         return new TriggerSyncRunner(
             scopes, new TriggerPluginRegistry([_pulse], []),
-            Substitute.For<IWorkflowEngine>(), _reloader, new SafeModeState(false, null),
+            Substitute.For<IWorkflowEngine>(), _reloader,
             NullLogger<TriggerSyncRunner>.Instance, TestTriggerRunDispatcher.Unstarted(),
             TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),

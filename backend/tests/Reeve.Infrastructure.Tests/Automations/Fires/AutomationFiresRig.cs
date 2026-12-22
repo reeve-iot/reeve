@@ -1,0 +1,235 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Telemetry;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Fires;
+using Reeve.Infrastructure.Automations.Marks;
+using Reeve.Infrastructure.Automations.Seams;
+using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.MissingReferences;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Tests.Shared;
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.EntityFrameworkCore;
+
+namespace Reeve.Infrastructure.Tests.Automations.Fires;
+
+internal sealed class AutomationFiresRig : IAsyncDisposable
+{
+    public static readonly DateTimeOffset Occurred = DateTimeOffset.Parse("2026-09-10T07:00:00Z");
+
+    private readonly ServiceProvider _services;
+    private readonly CancellationTokenSource _applicationStopping = new();
+    private readonly CountingMeterFactory _meters = new();
+    private readonly DomainMetrics _metrics;
+    private readonly MeterListener _listener = new();
+    private readonly ConcurrentDictionary<string, long> _drops = new();
+    private readonly IDisposable _subscription;
+
+    public ConcurrentQueue<string> Steps { get; } = new();
+    public ConcurrentQueue<WorkflowSuspensionWake> Wakes { get; } = new();
+    public FakeMarks Marks { get; }
+    public FakeRunStarts Starts { get; }
+    public RecordingOwnerView Owners { get; }
+    public StartRefusals.RecordingLogger<AutomationFires> Log { get; } = new();
+    public Guid WaitedForTrigger { get; } = Guid.NewGuid();
+    public Guid WaitingRun { get; } = Guid.NewGuid();
+    public AutomationFires Fires { get; }
+    public bool DatabaseAway { get; set; }
+
+    public AutomationFiresRig(ReeveWorkflowWakeSource? wakeSource = null)
+    {
+        var store = Guid.NewGuid().ToString();
+        _services = new ServiceCollection()
+            .AddDbContext<ReeveDbContext>(options =>
+            {
+                if (DatabaseAway)
+                    throw new InvalidOperationException("the database is away");
+                options.UseInMemoryDatabase(store);
+            })
+            .AddWorkflowContextOver(store)
+            .BuildServiceProvider();
+        var scopes = _services.GetRequiredService<IServiceScopeFactory>();
+
+        _listener.InstrumentPublished = (instrument, listener) =>
+        {
+            if (instrument.Name == "reeve_trigger_runs_dropped_total" && _meters.Created.Contains(instrument.Meter))
+                listener.EnableMeasurementEvents(instrument);
+        };
+        _listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+            _drops.AddOrUpdate((string)tags[0].Value!, value, (_, known) => known + value));
+        _listener.Start();
+        _metrics = new DomainMetrics(_meters);
+
+        Marks = new FakeMarks(Steps);
+        Starts = new FakeRunStarts(Steps);
+        Owners = new RecordingOwnerView(Steps);
+        var removedDevices = Substitute.For<IRemovedDeviceRunCheck>();
+        removedDevices.StoppedForRemovedDeviceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Steps.Enqueue("gate");
+            return false;
+        });
+
+        wakeSource ??= TestWakeSource.Over(new WorkflowParkedWait(
+            Guid.NewGuid(), WaitingRun, WorkflowSuspensionKind.WaitForTrigger,
+            new HashSet<string>(StringComparer.Ordinal) { WorkflowDependencyKeys.TriggerIdPrefix + WaitedForTrigger },
+            Occurred));
+        _subscription = wakeSource.Subscribe((wake, _) =>
+        {
+            Steps.Enqueue("wake");
+            Wakes.Enqueue(wake);
+            return Task.CompletedTask;
+        });
+
+        var lifetime = Substitute.For<IHostApplicationLifetime>();
+        lifetime.ApplicationStopping.Returns(_applicationStopping.Token);
+        var clock = Substitute.For<ISystemClock>();
+        clock.UtcNow.Returns(Occurred);
+
+        Fires = new AutomationFires(
+            Marks,
+            new AutomationTriggerMatchGate(
+                scopes, new TriggerStateConditionRegistry([]), removedDevices, Owners, NullLogger<AutomationTriggerMatchGate>.Instance),
+            wakeSource,
+            Starts,
+            new DroppedPayloadKeyNotes(scopes, clock, NullLogger<DroppedPayloadKeyNotes>.Instance),
+            _metrics,
+            Options.Create(new WorkflowOptions()),
+            lifetime,
+            Log);
+    }
+
+    public long Drops(string reason) => _drops.GetValueOrDefault(reason);
+
+    public void AnnounceStop() => _applicationStopping.Cancel();
+
+    public async Task<AutomationFire> AutomationAsync(
+        Guid? automationId = null, Guid? triggerId = null, bool enabled = true, bool alsoNeedsAnEvent = false)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var id = automationId ?? Guid.NewGuid();
+        var trigger = new AutomationTrigger(triggerId ?? Guid.NewGuid(), id, BuiltInTriggerTypes.StateChange, "{}", true, Occurred);
+        db.Automations.Add(new Automation(
+            id, "Hall light", null, Guid.NewGuid(), """{"Room":"hall"}""", enabled, false, Guid.NewGuid(), Occurred,
+            folderId: null, triggerMatchMode: alsoNeedsAnEvent ? AutomationTriggerMatchMode.All : AutomationTriggerMatchMode.Any));
+        db.AutomationTriggers.Add(trigger);
+        if (alsoNeedsAnEvent)
+            db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), id, BuiltInTriggerTypes.DeviceEvent, "{}", true, Occurred));
+        await db.SaveChangesAsync();
+        return new AutomationFire(id, trigger.Id, trigger.TriggerTypeId, trigger.ConfigurationJson, Occurred, null, null, null);
+    }
+
+    public async Task<Guid> WorkflowOfAsync(Guid automationId)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Automations
+            .Where(automation => automation.Id == automationId).Select(automation => automation.WorkflowId).SingleAsync();
+    }
+
+    public async Task<IReadOnlyList<WorkflowExecutionLogEntry>> NotesAsync()
+    {
+        await using var scope = _services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionLogEntries.ToListAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Fires.Dispose();
+        _subscription.Dispose();
+        _listener.Dispose();
+        _metrics.Dispose();
+        _meters.Dispose();
+        _applicationStopping.Dispose();
+        await _services.DisposeAsync();
+    }
+
+    internal sealed class FakeMarks(ConcurrentQueue<string> steps) : ITriggerMarks
+    {
+        public bool IntervalIsFree { get; set; } = true;
+
+        public ConcurrentQueue<(Guid TriggerId, string Subject, TimeSpan Interval)> Asked { get; } = new();
+
+        public Task<bool> TryAdvanceAsync(Guid triggerId, DateTimeOffset handledUpToUtc, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<bool> TryTakeIntervalAsync(Guid triggerId, string subject, TimeSpan interval, CancellationToken cancellationToken)
+        {
+            steps.Enqueue("interval");
+            Asked.Enqueue((triggerId, subject, interval));
+            return Task.FromResult(IntervalIsFree);
+        }
+    }
+
+    internal sealed class FakeRunStarts(ConcurrentQueue<string> steps) : IAutomationRunStarts
+    {
+        public WorkflowAdmissionDecisionKind Answer { get; set; } = WorkflowAdmissionDecisionKind.Admitted;
+
+        public Exception? Failure { get; set; }
+
+        public ConcurrentQueue<AutomationRunStart> Asked { get; } = new();
+
+        public ConcurrentDictionary<Guid, TaskCompletionSource> Held { get; } = new();
+
+        public async Task<WorkflowAdmissionDecision> StartAsync(AutomationRunStart start, CancellationToken cancellationToken)
+        {
+            steps.Enqueue("start");
+            Asked.Enqueue(start);
+            if (Held.TryGetValue(start.AutomationId, out var held))
+                await held.Task.WaitAsync(cancellationToken);
+            return Failure is { } failure ? throw failure : new WorkflowAdmissionDecision(start.WorkflowId, Answer);
+        }
+    }
+
+    internal sealed class RecordingOwnerView(ConcurrentQueue<string> steps) : IWorkflowOwnerDeviceView
+    {
+        private readonly HidingOwnerDeviceView _inner = new();
+
+        public void Hide(Guid workflowId, Guid deviceId) => _inner.Hide(workflowId, deviceId);
+
+        public void Show(Guid workflowId, Guid deviceId) => _inner.Show(workflowId, deviceId);
+
+        public Task<OwnerDeviceAnswer> OwnerMayViewAsync(Guid workflowId, Guid deviceId)
+        {
+            steps.Enqueue("owner");
+            return _inner.OwnerMayViewAsync(workflowId, deviceId);
+        }
+
+        public Task<IReadOnlySet<Guid>> DevicesOwnerMayViewAsync(
+            Guid workflowId, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken) =>
+            _inner.DevicesOwnerMayViewAsync(workflowId, deviceIds, cancellationToken);
+
+        public Task<IReadOnlySet<Guid>> RunsWhoseOwnerMayViewAsync(
+            IReadOnlyCollection<Guid> executionLogIds, Guid deviceId, CancellationToken cancellationToken) =>
+            _inner.RunsWhoseOwnerMayViewAsync(executionLogIds, deviceId, cancellationToken);
+    }
+
+    private sealed class CountingMeterFactory : IMeterFactory
+    {
+        private readonly List<Meter> _created = [];
+
+        public IReadOnlyList<Meter> Created => _created;
+
+        public Meter Create(MeterOptions options)
+        {
+            var meter = new Meter(options.Name, options.Version);
+            _created.Add(meter);
+            return meter;
+        }
+
+        public void Dispose() => _created.ForEach(meter => meter.Dispose());
+    }
+}

@@ -1,12 +1,10 @@
 using System.Collections.Concurrent;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Files;
 
 internal sealed class PluginFileHashCache
 {
     private readonly Func<string, CancellationToken, Task<string>> compute;
-    [SingleNodeState("The hashes this process computed of the files on its own disk, keyed by full path. Nothing coordinates on them: a peer replica hashes the files it reads, and a restarted process hashes each file again when it next needs the hash.")]
     private readonly ConcurrentDictionary<string, Hashed> hashed = new(PathComparer());
 
     public PluginFileHashCache()

@@ -17,6 +17,10 @@ public interface IDeviceUpdatesClient : IAsyncDisposable
 
     bool IsConnected { get; }
 
+    bool IsInterrupted { get; }
+
+    event Action? InterruptedChanged;
+
     event Action? Resynchronised;
 
     event Action? ListRefreshDue;
