@@ -15,7 +15,7 @@ internal static class WorkflowStartFindings
     };
 
     public static WorkflowValidationFinding From(MachineLoweringException refusal) =>
-        new(refusal.Code, refusal.Message);
+        new(refusal.Code, refusal.Node is { } node ? $"{refusal.Message} ({node})" : refusal.Message);
 
     public static WorkflowValidationFinding From(MachineStepException refusal) =>
         new(refusal.Code, refusal.Message);

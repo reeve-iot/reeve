@@ -243,12 +243,14 @@ container that refuses its entry.
 message:
 
 - `Admit` failed. The run is stored and the workflow grain's `backstop` decides it, so do not start the workflow again.
-  Look the run up in the history of the workflow; a run that never appears there was refused by the budget.
+  Look the run up in the history of the workflow. A queued run appears there once it gets a place; one that never does
+  was refused by the budget or cancelled while it waited.
 - The grain no longer holds the run. It was refused or removed and did not start, and it may be started again.
 
 Two other faults reach the caller as they are. When `Open` fails with an Orleans error, the fire may be claimed already,
 so a repeat inside the window may answer `fire_dedup`. When the database fails while the run is stored, it is unknown
-whether the run was stored: look in the history before starting the workflow again.
+whether the run was stored. The `backstop` decides a stored run within about a minute, and it appears in the history once
+it gets a place, so wait for that before starting the workflow again.
 
 ### The workflow run grain
 

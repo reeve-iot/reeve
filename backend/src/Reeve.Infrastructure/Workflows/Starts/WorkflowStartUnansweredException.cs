@@ -18,7 +18,8 @@ internal sealed class WorkflowStartUnansweredException : Exception
         executionId,
         $"Run {executionId} of workflow '{workflowId}' is stored, and the workflow did not say whether it starts. "
         + "The workflow's backstop decides it, so do not start the workflow again; look the run up in its history. "
-        + "A run that never appears there was refused by the budget.",
+        + "A queued run appears there once it gets a place, and one that never does was refused by the budget or cancelled "
+        + "while it waited.",
         fault);
 
     public static WorkflowStartUnansweredException RunGone(Guid workflowId, Guid executionId) => new(

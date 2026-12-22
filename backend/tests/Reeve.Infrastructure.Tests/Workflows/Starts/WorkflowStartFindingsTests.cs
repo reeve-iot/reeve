@@ -21,12 +21,16 @@ public sealed class WorkflowStartFindingsTests
     }
 
     [Fact]
-    public void A_node_that_cannot_be_lowered_is_named_by_the_message_alone()
+    public void A_node_that_cannot_be_lowered_is_named_with_the_calls_it_sits_inside()
     {
-        var finding = WorkflowStartFindings.From(new MachineLoweringException(
-            MachineLoweringRules.ContainerNotLowered, MachineNodePath.Of("leaf"), "Node 'leaf' is not lowered."));
+        var node = MachineNodePath.Of(new MachineNodeSegment("call", null), new MachineNodeSegment("leaf", "callee"));
 
-        finding.Should().Be(new WorkflowValidationFinding(MachineLoweringRules.ContainerNotLowered, "Node 'leaf' is not lowered."));
+        var finding = WorkflowStartFindings.From(new MachineLoweringException(
+            MachineLoweringRules.ContainerNotLowered, node, "Node 'leaf' is not lowered."));
+
+        finding.Code.Should().Be(MachineLoweringRules.ContainerNotLowered);
+        finding.Message.Should().Contain("Node 'leaf' is not lowered.").And.Contain(node.ToString());
+        finding.NodeId.Should().BeNull();
     }
 
     [Theory]
