@@ -160,7 +160,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var link = LinkOver(gated.Access, views);
         var recorder = FrameRecorder.Attach(link);
         var signal = new MatterBridgeStateSignal();
-        await using var host = BuildHostFor(link, views, signal, owner: true);
+        await using var host = BuildHostFor(link, views, signal);
         await BoundedAsync(host.StartAsync(CancellationToken.None));
         await BoundedAsync(link.StartAsync(CancellationToken.None));
         await WaitUntilAsync(() => recorder.Snapshots >= 1);
@@ -299,7 +299,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             {
                 if (payload is MatterBridgeExposeSnapshot exposure) Exposures.Add(exposure);
             });
-            Host = BuildHostFor(Link, Views, signal, owner: true);
+            Host = BuildHostFor(Link, Views, signal);
         }
 
         public CountingTime Time { get; } = new();

@@ -14,7 +14,7 @@ internal sealed class MatterBridgeExposureBuilder(
     MatterBridgeOptions options,
     Func<PluginGrantTypeState> grantState,
     Func<IDeviceReadAccess> deviceRead,
-    MatterBridgeViews views,
+    MatterBridgeConfigViews views,
     IMatterBridgeLiveStateReader liveStateReader,
     MatterBridgeLinkSequence sequence,
     MatterBridgeStateDelivery delivery)
@@ -24,16 +24,11 @@ internal sealed class MatterBridgeExposureBuilder(
 
     internal async Task<MatterBridgeExposeSnapshot?> BuildAndInstallAsync(CancellationToken ct)
     {
-        if (views.Matter.TryGet() is not { } matter
-            || views.Devices.TryGet() is not { } deviceState
-            || views.Plugins.TryGet() is not { } plugins)
-        {
-            return null;
-        }
-        if (matter.Options != options || !MatterBridgeLinkConfig.GrantOf(plugins).Matches(grantState())) return null;
+        if (views.Read() is not { } config) return null;
+        if (config.Options != options || !config.Grant.Matches(grantState())) return null;
 
         var nextSequence = sequence.Next();
-        var (devices, retained, exposedVisible) = await BuildExposeStateAsync(matter, deviceState, ct).ConfigureAwait(false);
+        var (devices, retained, exposedVisible) = await BuildExposeStateAsync(config, ct).ConfigureAwait(false);
         delivery.InstallGate(exposedVisible);
 
         long rev;
@@ -45,8 +40,10 @@ internal sealed class MatterBridgeExposureBuilder(
     }
 
     internal async Task<(IReadOnlyList<MatterBridgeExposeDevice> Devices, IReadOnlyList<string> Retained, IReadOnlyDictionary<Guid, DeviceType> ExposedVisible)> BuildExposeStateAsync(
-        MatterBridgeState matter, DeviceState deviceState, CancellationToken ct)
+        MatterBridgeConfig config, CancellationToken ct)
     {
+        var matter = config.Bridge;
+        var deviceState = config.Devices;
         var bridgeUserId = options.BridgeIdentityId!.Value;
         var visible = await deviceRead().GetVisibleDevicesForUserAsync(bridgeUserId, ct).ConfigureAwait(false);
 

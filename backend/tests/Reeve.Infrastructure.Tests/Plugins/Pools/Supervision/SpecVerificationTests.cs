@@ -50,20 +50,20 @@ public sealed class SpecVerificationTests
     [Fact]
     public void A_description_that_matches_the_declaration_passes_and_raises_nothing()
     {
-        var check = () => SpecVerification.Check(verification, Request(Described(PooledFactories.MinimalDeclaration)), Read(caughtUp: true), Source(), Pool);
+        var check = () => SpecVerification.Check(verification, Request(Described(PooledFactories.MinimalDeclaration)), Source(), Pool);
 
         check.Should().NotThrow();
         raised.Should().BeEmpty();
     }
 
     [Fact]
-    public void A_description_that_differs_is_refused_for_good_at_a_head_that_has_caught_up_and_is_raised_once()
+    public void A_description_that_differs_is_refused_for_good_and_is_raised_once()
     {
         var other = Described(PooledFactories.MinimalDeclaration with { Factory = PooledFactories.MinimalDeclaration.Factory with { DisplayName = "Another" } });
         var request = Request(other);
 
-        var first = Record.Exception(() => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool));
-        var second = Record.Exception(() => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool));
+        var first = Record.Exception(() => SpecVerification.Check(verification, request, Source(), Pool));
+        var second = Record.Exception(() => SpecVerification.Check(verification, request, Source(), Pool));
 
         first.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
         second.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
@@ -71,43 +71,31 @@ public sealed class SpecVerificationTests
     }
 
     [Fact]
-    public void A_description_that_differs_is_only_retried_while_the_backend_is_behind_the_requested_generation()
-    {
-        var other = Described(PooledFactories.MinimalDeclaration with { Factory = PooledFactories.MinimalDeclaration.Factory with { DisplayName = "Another" } });
-
-        var check = () => SpecVerification.Check(verification, Request(other), Read(caughtUp: false), Source(), Pool);
-
-        check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
-    }
-
-    [Fact]
     public void A_start_whose_build_is_not_the_build_this_replica_holds_is_retried_before_anything_is_compared()
     {
         var request = Request(Described(PooledFactories.MinimalDeclaration)) with { AssemblySha256 = "another-build" };
 
-        var check = () => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool);
+        var check = () => SpecVerification.Check(verification, request, Source(), Pool);
 
         check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
         raised.Should().BeEmpty();
     }
 
     [Fact]
-    public void A_start_that_carries_no_description_is_refused_for_good_at_any_head()
+    public void A_start_that_carries_no_description_is_refused_for_good()
     {
-        var caughtUp = () => SpecVerification.Check(verification, Request(null), Read(caughtUp: true), Source(), Pool);
-        var behind = () => SpecVerification.Check(verification, Request(null), Read(caughtUp: false), Source(), Pool);
+        var check = () => SpecVerification.Check(verification, Request(null), Source(), Pool);
 
-        caughtUp.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
-        behind.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
+        check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
     }
 
     [Fact]
     public void A_refusal_ends_when_a_later_description_of_the_same_build_matches_again()
     {
         var other = Described(PooledFactories.MinimalDeclaration with { Factory = PooledFactories.MinimalDeclaration.Factory with { DisplayName = "Another" } });
-        Record.Exception(() => SpecVerification.Check(verification, Request(other), Read(caughtUp: true), Source(), Pool));
+        Record.Exception(() => SpecVerification.Check(verification, Request(other), Source(), Pool));
 
-        var check = () => SpecVerification.Check(verification, Request(Described(PooledFactories.MinimalDeclaration)), Read(caughtUp: true), Source(), Pool);
+        var check = () => SpecVerification.Check(verification, Request(Described(PooledFactories.MinimalDeclaration)), Source(), Pool);
 
         check.Should().NotThrow();
     }
@@ -117,8 +105,8 @@ public sealed class SpecVerificationTests
     {
         var request = Request(null) with { Refused = new DescribeRefusal(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'.") };
 
-        var first = Record.Exception(() => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool));
-        var second = Record.Exception(() => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool));
+        var first = Record.Exception(() => SpecVerification.Check(verification, request, Source(), Pool));
+        var second = Record.Exception(() => SpecVerification.Check(verification, request, Source(), Pool));
 
         var refusal = raised.Should().ContainSingle().Subject;
         refusal.Code.Should().Be(PluginCallCodes.TypeNotFound);
@@ -132,21 +120,11 @@ public sealed class SpecVerificationTests
     }
 
     [Fact]
-    public void A_type_the_assembly_does_not_export_is_only_retried_while_the_backend_is_behind_the_requested_generation()
-    {
-        var request = Request(null) with { Refused = new DescribeRefusal(PluginCallCodes.TypeNotFound, "The assembly exports no such type.") };
-
-        var check = () => SpecVerification.Check(verification, request, Read(caughtUp: false), Source(), Pool);
-
-        check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
-    }
-
-    [Fact]
     public void A_description_failure_that_judges_no_build_is_refused_as_not_startable_and_raises_nothing()
     {
         var request = Request(null) with { Refused = new DescribeRefusal(PoolCallCodes.SessionEnded, "cut") };
 
-        var check = () => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool);
+        var check = () => SpecVerification.Check(verification, request, Source(), Pool);
 
         check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
         raised.Should().BeEmpty();
@@ -166,12 +144,12 @@ public sealed class SpecVerificationTests
         RunsTwoBuilds();
         var other = Described(PooledFactories.MinimalDeclaration with { Factory = PooledFactories.MinimalDeclaration.Factory with { DisplayName = "Another" } });
 
-        var check = () => SpecVerification.Check(verification, Request(other), Read(caughtUp: true), Source(), Pool);
+        var check = () => SpecVerification.Check(verification, Request(other), Source(), Pool);
         var between = check.Should().Throw<PoolCallException>().Which;
         between.Code.Should().Be(InstanceFaults.SpecUnavailable);
         between.Message.Should().Contain("runs a build other than this replica's").And.Contain("next ensure repeats it").And.NotContain("Reinstall");
         clientResult = new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>());
-        var later = () => SpecVerification.Check(verification, Request(Described(PooledFactories.MinimalDeclaration)), Read(caughtUp: true), Source(), Pool);
+        var later = () => SpecVerification.Check(verification, Request(Described(PooledFactories.MinimalDeclaration)), Source(), Pool);
 
         raised.Should().BeEmpty();
         later.Should().NotThrow();
@@ -183,23 +161,18 @@ public sealed class SpecVerificationTests
         RunsTwoBuilds();
         var request = Request(null) with { Refused = new DescribeRefusal(PoolCallCodes.MalformedResponse, "does not fit") };
 
-        var check = () => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool);
+        var check = () => SpecVerification.Check(verification, request, Source(), Pool);
         var between = check.Should().Throw<PoolCallException>().Which;
         between.Code.Should().Be(InstanceFaults.SpecUnavailable);
         between.Message.Should().Contain("runs a build other than this replica's").And.Contain("next ensure repeats it");
         clientResult = new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>());
-        var again = () => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool);
+        var again = () => SpecVerification.Check(verification, request, Source(), Pool);
 
         again.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
         raised.Should().ContainSingle();
     }
 
-    private InstanceSpecRequest Request(PluginTypeDescriptor? described) => new(instanceId, TypeId, 5, Sha, described, null);
-
-    private static SpecRow Read(bool caughtUp)
-    {
-        return new SpecRow(FakePluginConfigView.Config(caughtUp ? 5L : 4L), new PluginInstanceRow(TypeId, true, 1));
-    }
+    private InstanceSpecRequest Request(PluginTypeDescriptor? described) => new(instanceId, TypeId, Sha, described, null);
 
     private static PooledTypeSource Source() => new(TypeId, "1.2.0", "/plugins/verified/Verified.dll", Sha, PooledFactories.MinimalDeclaration);
 

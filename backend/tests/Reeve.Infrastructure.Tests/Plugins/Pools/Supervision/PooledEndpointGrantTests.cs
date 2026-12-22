@@ -4,7 +4,6 @@ using System.Text.Json;
 using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using NSubstitute;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -28,7 +27,7 @@ public sealed class PooledEndpointGrantTests
     private const string Code = "http.endpoints";
 
     private readonly Guid instance = Guid.NewGuid();
-    private readonly FakePluginConfigView generations = new();
+    private readonly FixedPluginConfig config = new();
     private readonly PooledProxies proxies;
 
     public PooledEndpointGrantTests()
@@ -44,8 +43,8 @@ public sealed class PooledEndpointGrantTests
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
-        proxies = new PooledProxies(registry, () => callers, generations, TimeProvider.System);
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 1, Running())], ObservationStamps.Fixed));
+        proxies = new PooledProxies(registry, () => callers, config, TimeProvider.System);
+        proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 1, Running())], ObservationStamps.Fixed));
     }
 
     private static readonly Guid Installed = Guid.NewGuid();
@@ -88,19 +87,15 @@ public sealed class PooledEndpointGrantTests
     [Fact]
     public void An_uninstalled_type_whose_instance_still_runs_serves_no_endpoint()
     {
-        generations.Publish(
-            types: new PluginTypeState(
-            new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, null, null, null, DateTimeOffset.UnixEpoch) }
-                .ToFrozenDictionary()),
-            grants: new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
+        config.Install(new PluginTypeEntry(Type, null, null, null, DateTimeOffset.UnixEpoch));
 
         proxies.Find(instance)!.HttpEndpoints.Should().BeFalse();
     }
 
     [Fact]
-    public void A_replica_before_its_first_generation_serves_no_endpoint()
+    public void A_replica_before_its_first_configuration_serves_no_endpoint()
     {
-        generations.Unload();
+        config.Value = null;
 
         proxies.Find(instance)!.HttpEndpoints.Should().BeFalse();
     }
@@ -129,9 +124,8 @@ public sealed class PooledEndpointGrantTests
                     row => row.Repository,
                     row => new PluginGrantRow(row.Repository, [.. row.Codes], ImmutableArray<string>.Empty, ImmutableArray<string>.Empty)).ToFrozenDictionary()),
             }.ToFrozenDictionary();
-        generations.Publish(
-            types: new PluginTypeState(entries.ToFrozenDictionary()),
-            grants: new PluginGrantState(grants));
+        config.Install([.. entries.Values]);
+        config.Grant(grants);
     }
 
     private static InstanceState.Running Running() =>

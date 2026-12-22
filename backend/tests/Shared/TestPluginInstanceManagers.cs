@@ -55,7 +55,6 @@ internal static class TestPluginInstanceManagers
             paths ?? new InstalledAssemblyPaths(
                 Options.Create(new PluginsOptions()), scopeFactory, HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance),
             types ?? Substitute.For<IPooledPluginTypes>(),
-            FixedPooledCopyRule.Never(),
             remote is null ? NoRemotePlugins.Lookup : () => remote,
             pooled ?? Substitute.For<IPooledInstances>(),
             lifetime: lifetime);

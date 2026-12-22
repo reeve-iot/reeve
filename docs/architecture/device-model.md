@@ -69,12 +69,12 @@ the availability change with the device change, once, when a health write moves 
 write. A rehome of one source sends it for the old device and for a target it returns to when the move changed their
 availability; a collapse sends none.
 
-- **Session plugins.** For a plugin whose workload declares `health.mode: adapter-session`, the presence sweep marks the
-  sources once the session has read absent on every tick for 180 s (`InstallFenceMaxHoldSeconds` + 30 s +
-  `PresenceSweepSeconds`). It skips any source reported on since that tick's read. A replica that takes the sweep unit over
+- **Session plugins.** For a plugin whose workload declares `health.mode: adapter-session`, the adapter outage
+  singleton marks the sources once the session has read absent on every pass for 90 s. It runs one pass every 30 s on one
+  replica of the home, and skips any source reported on since that pass's read. A replica that takes the singleton over
   starts the grace afresh. A start lifts marks only while the session is up, and only for sources reported on at or after
   the live session connected. The reconnect snapshot lifts the rest, so a session plugin must report every device it knows
-  when it connects. A device goes Offline within 210 s of a clean stop and 300 s of a crash.
+  when it connects. A device goes Offline within 120 s of a clean stop and 240 s of a crash.
 - **An outage** is recorded on a disable. A failed start records it only for an instance of a type that runs in a pool:
   it runs in its pool and nowhere else, and so does the restart after a pool that is lost everywhere (the instance's
   sources go Offline). The failed start of an instance of a type with no pool assignment on one replica records nothing,

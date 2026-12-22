@@ -50,12 +50,12 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
         await cluster.DisposeAsync();
     }
 
-    private static DesiredInstances Set(long generation, Guid id) => new(generation, [new DesiredInstance(id, new InstanceBuild("fixture.plugin", "sha", null, 1))]);
+    private static DesiredInstances Set(Guid id) => new([new DesiredInstance(id, new InstanceBuild("fixture.plugin", "sha", null, 1))]);
 
     private async Task StartedAndObservedAsync()
     {
-        await supervisor.Ensure(Set(1, instance)).WaitAsync(Guard);
-        (await supervisor.Operate(instance, new InstanceOperation.Start(), 1).WaitAsync(Guard)).Should().BeOfType<OperatorAnswer.Accepted>();
+        await supervisor.Ensure(Set(instance)).WaitAsync(Guard);
+        (await supervisor.Operate(instance, new InstanceOperation.Start()).WaitAsync(Guard)).Should().BeOfType<OperatorAnswer.Accepted>();
         await ObserveAsync();
     }
 
@@ -66,8 +66,16 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
         second.Observe(observed);
     }
 
+    private async Task GoneAsync()
+    {
+        while ((await supervisor.Observe()).Instances.Count > 0)
+        {
+            await Task.Yield();
+        }
+    }
+
     private async Task<OperatorAnswer> OperateAsync(InstanceOperation operation) =>
-        await supervisor.Operate(instance, operation, 1).WaitAsync(Guard);
+        await supervisor.Operate(instance, operation).WaitAsync(Guard);
 
     [Fact]
     public async Task States_from_two_backend_replicas_reach_one_handler_one_at_a_time_coalesced_per_device_and_in_order()
@@ -168,11 +176,13 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
     public async Task A_state_sent_while_the_instance_is_stopped_is_dropped_and_the_next_one_after_it_starts_again_arrives()
     {
         await StartedAndObservedAsync();
-        (await OperateAsync(new InstanceOperation.Stop())).Should().BeOfType<OperatorAnswer.Accepted>();
+        await supervisor.Ensure(new DesiredInstances([])).WaitAsync(Guard);
+        await GoneAsync().WaitAsync(Guard);
 
         var publish = () => first.PublishAsync(DeviceA, 1);
         await publish.Should().NotThrowAsync();
         await handler.WhenArrived(1);
+        await supervisor.Ensure(Set(instance)).WaitAsync(Guard);
         (await OperateAsync(new InstanceOperation.Start())).Should().BeOfType<OperatorAnswer.Accepted>();
         await ObserveAsync();
         await second.PublishAsync(DeviceA, 2);
@@ -196,7 +206,7 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
                 new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
                 versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)),
             () => throw new InvalidOperationException("No proxy is built in this test."),
-            new FakePluginConfigView(),
+            new FixedPluginConfig(),
             TimeProvider.System);
 
         public Task StartAsync()

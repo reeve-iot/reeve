@@ -56,7 +56,6 @@ public sealed class DeviceMetadataHostViewTests
             NullLoggerFactory.Instance,
             Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
-            Substitute.For<Reeve.Infrastructure.Workloads.Gateway.Observation.IWorkloadObservationViews>(),
             new OpenEgressAlerts(),
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()));
         var context = new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, instanceId, true, RepositoryId: Guid.NewGuid(),

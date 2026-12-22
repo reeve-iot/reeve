@@ -36,7 +36,7 @@ public sealed class PoolReconcilerTests : IAsyncLifetime
     public ValueTask DisposeAsync() => host.DisposeAsync();
 
     [Fact]
-    public async Task A_serving_replica_ensures_the_supervisor_of_a_connected_pool_with_the_head_of_the_generation_it_committed()
+    public async Task A_serving_replica_ensures_the_supervisor_of_a_connected_pool()
     {
         var rig = new PoolClusterRig(factory, () => host);
         var pool = await rig.DeployAsync();
@@ -46,7 +46,6 @@ public sealed class PoolReconcilerTests : IAsyncLifetime
         var observed = await observations.FirstAsync(guard.Token);
 
         observed.PoolBuild.Should().NotBeNullOrEmpty();
-        observed.Generation.Should().Be(host.Services.GetRequiredService<Reeve.Application.Generations.IConfigView<PluginConfig>>().Current.Number);
     }
 
     private static async Task<StartedSilo> StartSiloAsync(PoolClusterRig.Pool pool)

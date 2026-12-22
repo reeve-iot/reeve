@@ -403,7 +403,7 @@ public sealed partial class PoolHttpEgressTests
     private static TaskCanceledException ProbeTimeout() => new("The request timed out.", new TimeoutException());
 
     private static HttpMessageInvoker LogInvoker(RecordingLoggerFactory logs, TimeProvider time, string proxyHost, Exception failure) =>
-        new(new PoolHttpCallLogHandler(logs.CreateLogger("plugin"), time, proxyHost, 1080) { InnerHandler = new ThrowingHandler(failure) });
+        new(new PoolHttpCallLogHandler(logs.CreateLogger("plugin"), time, new PoolEgressProxyAddress(new PoolEgressSettings(proxyHost, 1080, "user", "password", 5000, 1), Guid.NewGuid(), NoHostReplicas.Instance)) { InnerHandler = new ThrowingHandler(failure) });
 
     private sealed class ThrowingHandler(Exception failure) : HttpMessageHandler
     {

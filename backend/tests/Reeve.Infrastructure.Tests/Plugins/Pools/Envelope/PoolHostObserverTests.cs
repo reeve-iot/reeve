@@ -11,6 +11,7 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
@@ -266,7 +267,7 @@ public sealed class PoolHostObserverTests
     }
 
     private PoolHostObserver Observer(Func<PooledBinding, CancellationToken, Task>? onProbe = null) =>
-        new(replica, [new ProbeEndpoints(new HostEndpoints(bindings, NullLogger<HostEndpoints>.Instance), probed, onProbe)], clock, NullLogger.Instance);
+        new(replica, [new ProbeEndpoints(NamedBindings.Only(bindings), probed, onProbe)], clock, NullLogger.Instance);
 
     private sealed class ProbeEndpoints(HostEndpoints endpoints, List<PooledBinding> probed, Func<PooledBinding, CancellationToken, Task>? onProbe) : IPoolHostEndpoints
     {

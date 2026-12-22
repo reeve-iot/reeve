@@ -22,16 +22,21 @@ internal sealed class MatterViews
     public FakeConfigView<AccessState> Access { get; } = new();
     public FakePluginConfigView Plugins { get; } = new();
 
-    public MatterBridgeViews OfLink => new(Matter, Devices, Plugins);
+    public MatterBridgeConfigViews OfLink => new(Matter, Devices, Access, Plugins);
 
     public static MatterViews Of(MatterBridgeState matter, DeviceState devices, PluginGrantState? grants = null)
     {
         var views = new MatterViews();
-        views.Matter.Publish(matter);
-        views.Devices.Publish(devices);
-        views.Access.Publish(AccessOfNobody());
-        views.Plugins.Publish(grants: grants);
+        views.Load(matter, devices, grants);
         return views;
+    }
+
+    public void Load(MatterBridgeState matter, DeviceState devices, PluginGrantState? grants = null)
+    {
+        Devices.Publish(devices);
+        Access.Publish(AccessOfNobody());
+        Plugins.Publish(grants: grants);
+        Matter.Publish(matter);
     }
 
     public static AccessState AccessOfNobody() => AccessState.Build(new AccessRows([], [], [], [], []));
@@ -74,6 +79,7 @@ internal sealed class DerivedMatterViews
     private readonly ISceneControlAccess scenes;
     private readonly Func<IReadOnlySet<Guid>> exportedSceneIds;
     private readonly FakePluginConfigView plugins = new();
+    private readonly FakeConfigView<AccessState> access = new(MatterViews.AccessOfNobody());
     private IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>? derivedVisible;
     private DeviceState devices = MatterViews.DeviceStateOf();
 
@@ -107,7 +113,7 @@ internal sealed class DerivedMatterViews
 
     public IConfigView<DeviceState> Devices { get; }
 
-    public MatterBridgeViews OfLink => new(Matter, Devices, plugins);
+    public MatterBridgeConfigViews OfLink => new(Matter, Devices, access, plugins);
 
     private MatterBridgeState Derive()
     {

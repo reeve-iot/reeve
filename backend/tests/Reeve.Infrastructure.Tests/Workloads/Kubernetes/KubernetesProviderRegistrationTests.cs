@@ -140,8 +140,5 @@ public sealed class KubernetesProviderRegistrationTests
 
         public Task<IReadOnlyList<WorkloadTokenInfo>> ListForInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<WorkloadTokenInfo>>(Array.Empty<WorkloadTokenInfo>());
-
-        public Task<IReadOnlyList<WorkloadTokenInfo>> GetNearExpiryAsync(DateTimeOffset utcNow, TimeSpan window, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<WorkloadTokenInfo>>(Array.Empty<WorkloadTokenInfo>());
     }
 }

@@ -7,7 +7,8 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<HostEndpoints> logger)
+internal sealed partial class HostEndpoints(
+    PooledBindings bindings, IPooledInstanceHosts hosts, Func<PoolReplicaId, string?> poolOf, ILogger<HostEndpoints> logger)
 {
     public void Handle<TRequest, TResponse>(
         IPoolHandlers handlers,
@@ -22,30 +23,53 @@ internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<Hos
         handlers.Handle(target, requestInfo, responseInfo, async (request, context, cancellationToken) =>
         {
             var subjectId = subjectOf(request);
-            var binding = Resolve(context, replicaId);
-            if (binding is null || binding.SubjectId != subjectId)
-            {
-                LogBindingUnknown(logger, target, subjectId);
-                throw new PoolCallException(PluginCallCodes.InstanceUnknown, "The call names no binding of this pool replica that serves its subject.");
-            }
-
-            if ((accepts & KindOf(binding)) == 0)
-            {
-                LogKindRefused(logger, target, binding.Kind, binding.SubjectId);
-                throw new PoolCallException(HostFaultCodes.FacadeNotGranted, $"The host call {target} does not serve a {binding.Kind} binding.");
-            }
-
             try
             {
+                var binding = await ResolveAsync(target, context, replicaId, subjectId, accepts, cancellationToken).ConfigureAwait(false);
                 return await handler(binding, request, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not PoolCallException && !cancellationToken.IsCancellationRequested)
             {
                 var fault = faultOf?.Invoke(exception) ?? HostFaultMapping.ToCallException(exception);
-                LogHostFailure(fault, exception, target, binding.SubjectId);
+                LogHostFailure(fault, exception, target, subjectId);
                 throw fault;
             }
         });
+
+    private async ValueTask<PooledBinding> ResolveAsync(
+        string target, PoolRequestContext context, PoolReplicaId replicaId, Guid subjectId, BindingKinds accepts, CancellationToken cancellationToken)
+    {
+        if (context.Meta.TryGetValue(PoolRequestMeta.Binding, out var named))
+        {
+            return ResolveNamed(target, named, replicaId, subjectId, accepts);
+        }
+
+        if ((accepts & BindingKinds.Instance) == 0 || poolOf(replicaId) is not { } askingPoolId)
+        {
+            LogBindingUnknown(logger, target, subjectId);
+            throw new PoolCallException(PluginCallCodes.InstanceUnknown, "The call names no binding and its target serves no plugin instance of the pool that asked.");
+        }
+
+        return (await hosts.GetAsync(subjectId, askingPoolId, cancellationToken).ConfigureAwait(false)).Binding;
+    }
+
+    private PooledBinding ResolveNamed(string target, string named, PoolReplicaId replicaId, Guid subjectId, BindingKinds accepts)
+    {
+        var binding = Guid.TryParseExact(named, "N", out var bindingId) ? bindings.Find(bindingId, replicaId) : null;
+        if (binding is null || binding.SubjectId != subjectId)
+        {
+            LogBindingUnknown(logger, target, subjectId);
+            throw new PoolCallException(PluginCallCodes.InstanceUnknown, "The call names no binding of this pool replica that serves its subject.");
+        }
+
+        if ((accepts & KindOf(binding)) == 0)
+        {
+            LogKindRefused(logger, target, binding.Kind, binding.SubjectId);
+            throw new PoolCallException(HostFaultCodes.FacadeNotGranted, $"The host call {target} does not serve a {binding.Kind} binding.");
+        }
+
+        return binding;
+    }
 
     private void LogHostFailure(PoolCallException fault, Exception exception, string target, Guid subjectId)
     {
@@ -71,11 +95,6 @@ internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<Hos
         PooledBindingKind.Viewer => BindingKinds.Viewer,
         _ => throw new InvalidOperationException($"The binding kind {binding.Kind} is not a known case."),
     };
-
-    private PooledBinding? Resolve(PoolRequestContext context, PoolReplicaId replicaId) =>
-        context.Meta.TryGetValue(PoolRequestMeta.Binding, out var text) && Guid.TryParseExact(text, "N", out var bindingId)
-            ? bindings.Find(bindingId, replicaId)
-            : null;
 
     public static T Facade<T>(PooledBinding binding)
         where T : class =>

@@ -42,7 +42,7 @@ public sealed class PooledViewerSeatsTests
         Seats().Take();
 
         instance.Ended.IsCancellationRequested.Should().BeFalse();
-        bindings.FindInstance(instanceId, observer).Should().BeSameAs(instance);
+        bindings.Find(instance.BindingId, observer).Should().BeSameAs(instance);
     }
 
     [Fact]

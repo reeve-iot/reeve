@@ -37,7 +37,6 @@ import { toControlPanelDevice } from './physicalDeviceAdapter'
 import { RediscoverMenuItem, RediscoveryResult } from './DeviceModelSection'
 import { useRediscovery } from './useRediscovery'
 import { PhysicalDeviceRenameDialog } from './PhysicalDeviceRenameDialog'
-import { WorkloadObservationBadge } from './WorkloadObservationBadge'
 import { BasicDeviceActivityCard } from '../basic/BasicDeviceActivityCard'
 import { useHistoryFollowsDeviceState } from '../useHistoryFollowsDeviceState'
 import { RecentCommandsList } from '../components/RecentCommandsList'
@@ -340,16 +339,6 @@ function renderCapabilityOptions(c: PhysicalPageFull) {
   )
 }
 
-function renderWorkloadBadge(c: PhysicalPageFull) {
-  const { detail } = c
-  if (!(detail.workloadObservation && detail.workloadObservation.length > 0)) return null
-  return (
-    <Box sx={{ mb: 2 }}>
-      <WorkloadObservationBadge observation={detail.workloadObservation} />
-    </Box>
-  )
-}
-
 function renderIdentifiers(c: PhysicalPageFull) {
   const { canManageDevices, identifierRows } = c
   if (!canManageDevices) return null
@@ -605,7 +594,6 @@ function renderOverview(c: PhysicalPageFull) {
 function renderDiagnostics(c: PhysicalPageFull) {
   return (
     <DiagnosticsSection>
-      {renderWorkloadBadge(c)}
       {renderIdentifiers(c)}
 
       <DiagnosticCapabilitiesBlock device={c.detail} />

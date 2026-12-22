@@ -120,6 +120,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         StartLeakedCalls();
         await HoldLeaseAsync();
 
+        Probe($"started-by {_host.ReplicaId}");
         Probe($"started {Environment.ProcessId}");
         if (Setting("echo", "") is { Length: > 0 } field && _config.TryGetValue(field, out var echoed))
         {

@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Generations;
 using Reeve.Application.Scenes;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.MatterBridge.Protocol;
@@ -12,12 +11,11 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 
-internal sealed partial class MatterBridgeSceneActivation(
+internal sealed class MatterBridgeSceneActivation(
     MatterBridgeOptions options,
     IPluginHostServices hostServices,
     IServiceScopeFactory scopeFactory,
-    IConfigView<MatterBridgeState> matter,
-    Action ensureOwner,
+    IConfigView<MatterBridgeState> bridge,
     MatterBridgeLinkSender sender,
     CancellationTokenSource linkStop,
     ILogger logger)
@@ -36,12 +34,12 @@ internal sealed partial class MatterBridgeSceneActivation(
             throw new InvalidOperationException("Matter bridge requires the 'scenes.control' capability.");
     }
 
-    private bool IsSceneExported(Guid sceneId) => matter.TryGet()?.ExportedScenes.ContainsKey(sceneId) ?? false;
+    private bool IsSceneExported(Guid sceneId) => bridge.TryGet()?.ExportedScenes.ContainsKey(sceneId) ?? false;
 
     private async Task HandleSceneActivateAsync(MatterBridgeSceneActivate activate)
     {
         var sw = Stopwatch.StartNew();
-        MatterBridgeCommandResponse? response;
+        MatterBridgeCommandResponse response;
 
         if (!Guid.TryParse(activate.SceneId, out var sceneId))
         {
@@ -51,7 +49,6 @@ internal sealed partial class MatterBridgeSceneActivation(
         else
         {
             response = await ActivateAsync(activate, sceneId, sw).ConfigureAwait(false);
-            if (response is null) return;
         }
 
         await sender.SendCommandAsync(
@@ -60,7 +57,7 @@ internal sealed partial class MatterBridgeSceneActivation(
             response, linkStop.Token).ConfigureAwait(false);
     }
 
-    private async Task<MatterBridgeCommandResponse?> ActivateAsync(MatterBridgeSceneActivate activate, Guid sceneId, Stopwatch sw)
+    private async Task<MatterBridgeCommandResponse> ActivateAsync(MatterBridgeSceneActivate activate, Guid sceneId, Stopwatch sw)
     {
         try
         {
@@ -68,16 +65,6 @@ internal sealed partial class MatterBridgeSceneActivation(
             {
                 return MatterBridgeProjection.ToErrorResponse(
                     activate.CorrelationId, MatterBridgeProjection.NotVisibleReason, $"Scene '{activate.SceneId}' is not exported to the bridge.", sw.Elapsed.TotalMilliseconds);
-            }
-
-            try
-            {
-                ensureOwner();
-            }
-            catch (OwnershipLostException)
-            {
-                LogSceneActivationDroppedLinkLost(logger, activate.SceneId);
-                return null;
             }
 
             RequireSceneControlGrant();
@@ -106,7 +93,4 @@ internal sealed partial class MatterBridgeSceneActivation(
                 activate.CorrelationId, "Rejected", ex.Message, sw.Elapsed.TotalMilliseconds);
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Matter bridge dropped the activation of scene {SceneId}: this replica no longer holds the link.")]
-    private static partial void LogSceneActivationDroppedLinkLost(ILogger logger, string sceneId);
 }

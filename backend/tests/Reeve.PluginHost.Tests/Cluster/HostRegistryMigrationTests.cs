@@ -25,7 +25,7 @@ public sealed class HostRegistryMigrationTests
         foreach (var pool in pools)
         {
             var leaving = silos.Leaving.Grains.GetGrain<IHostRegistryGrain>(pool);
-            await Guarded.For(InstanceMoveSilos.PlacedAsync(silos.Leaving, () => leaving.Replicas()), "the activation of the registry on the leaving silo");
+            await Guarded.For(InstanceMoveSilos.PlacedAsync(silos.Leaving, () => leaving.Live()), "the activation of the registry on the leaving silo");
             await Guarded.For(leaving.Register(new BackendRegistration("replica-a", "10.0.0.1:1080", observer, "incarnation-1")), "the registration");
         }
 
@@ -34,10 +34,9 @@ public sealed class HostRegistryMigrationTests
         foreach (var pool in pools)
         {
             var registry = silos.Staying.Grains.GetGrain<IHostRegistryGrain>(pool);
-            (await Guarded.For(registry.Home("replica-a"), "the home lookup")).Should().Be(observer);
-            (await Guarded.For(registry.Any(), "the any lookup")).Should().Be(observer);
-            (await Guarded.For(registry.Replicas(), "the replicas")).Should().Equal("replica-a");
-            (await Guarded.For(registry.Incarnations(), "the incarnations")).Should().BeEquivalentTo(new Dictionary<string, string> { ["replica-a"] = "incarnation-1" });
+            var live = await Guarded.For(registry.Live(), "the live replicas");
+            live.Complete.Should().BeTrue();
+            live.Replicas.Should().Equal(new LiveReplica("replica-a", "incarnation-1", "10.0.0.1:1080", observer));
         }
     }
 
@@ -58,10 +57,10 @@ public sealed class HostRegistryMigrationTests
         arrivedWithTable.OnRehydrate(HeldRehydrationContext.Of(written));
         arrivedEmpty.OnRehydrate(HeldRehydrationContext.Of(emptyWritten));
 
-        (await arrivedWithTable.Replicas()).Should().Equal("replica-a");
-        (await arrivedEmpty.Replicas()).Should().BeNull();
+        (await arrivedWithTable.Live()).Complete.Should().BeTrue();
+        (await arrivedEmpty.Live()).Complete.Should().BeFalse();
         clock.Advance(HostRegistryGrain.Warmup);
-        (await arrivedEmpty.Replicas()).Should().BeEmpty();
+        (await arrivedEmpty.Live()).Complete.Should().BeTrue();
     }
 
     [Fact]
@@ -77,11 +76,10 @@ public sealed class HostRegistryMigrationTests
         var after = new HostRegistryGrain(skewed, new LocalMigrants());
         after.OnRehydrate(HeldRehydrationContext.Of(written));
 
-        (await after.Home("replica-a")).Should().BeSameAs(observer);
+        (await after.Live()).Replicas.Should().ContainSingle().Which.Observer.Should().BeSameAs(observer);
         skewed.Advance(TimeSpan.FromSeconds(11));
 
-        (await after.Home("replica-a")).Should().BeNull();
-        (await after.Any()).Should().BeNull();
+        (await after.Live()).Replicas.Should().BeEmpty();
     }
 
     [Fact]
@@ -95,8 +93,9 @@ public sealed class HostRegistryMigrationTests
 
         after.OnRehydrate(HeldRehydrationContext.Of(written));
 
-        (await after.Home("replica-a")).Should().BeNull();
-        (await after.Replicas()).Should().BeNull();
+        var live = await after.Live();
+        live.Replicas.Should().BeEmpty();
+        live.Complete.Should().BeFalse();
     }
 
     [Fact]
@@ -111,7 +110,7 @@ public sealed class HostRegistryMigrationTests
 
         after.OnRehydrate(HeldRehydrationContext.Of(written));
 
-        (await after.Home("replica-a")).Should().BeNull();
+        (await after.Live()).Replicas.Should().BeEmpty();
     }
 
     private sealed class UnreachedObserver : IPoolHostObserver

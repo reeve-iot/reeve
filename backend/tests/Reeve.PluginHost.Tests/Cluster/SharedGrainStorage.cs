@@ -3,6 +3,7 @@ using Orleans;
 using Orleans.Runtime;
 using Orleans.Serialization.Serializers;
 using Orleans.Storage;
+using Reeve.PluginHost.Lifecycle;
 
 namespace Reeve.PluginHost.Tests.Cluster;
 
@@ -12,6 +13,10 @@ internal sealed class SharedGrainStorage : IGrainStorage
     private readonly Dictionary<(string State, string Grain), (byte[] Bytes, int Version)> rows = [];
     private IGrainStorageSerializer? serializer;
     private IActivatorProvider? activators;
+    private readonly TaskCompletionSource drainArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Func<Task>? beforeDrainIsKept;
+
+    public Task DrainArrived => drainArrived.Task;
 
     public IReadOnlyList<(string State, string Grain)> Keys
     {
@@ -55,8 +60,31 @@ internal sealed class SharedGrainStorage : IGrainStorage
         return Task.CompletedTask;
     }
 
-    public Task WriteStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState)
+    public void KeepTheNextDrainAfter(Func<Task> condition)
     {
+        lock (gate)
+        {
+            beforeDrainIsKept = condition;
+        }
+    }
+
+    public async Task WriteStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState)
+    {
+        if (typeof(T) == typeof(InstanceDrainState))
+        {
+            Func<Task>? condition;
+            lock (gate)
+            {
+                (condition, beforeDrainIsKept) = (beforeDrainIsKept, null);
+            }
+
+            drainArrived.TrySetResult();
+            if (condition is not null)
+            {
+                await condition();
+            }
+        }
+
         lock (gate)
         {
             var key = (stateName, grainId.ToString());
@@ -65,8 +93,6 @@ internal sealed class SharedGrainStorage : IGrainStorage
             grainState.ETag = version.ToString();
             grainState.RecordExists = true;
         }
-
-        return Task.CompletedTask;
     }
 
     public Task ClearStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState)

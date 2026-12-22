@@ -8,9 +8,9 @@ internal sealed class FakeBackendReplicas : IBackendReplicas
 {
     private IReadOnlyList<ReplicaInfo> active;
 
-    public FakeBackendReplicas(string replicaId = "replica-1")
+    public FakeBackendReplicas(string replicaId = "replica-1", DateTimeOffset? startedAt = null)
     {
-        Self = new ReplicaInfo(replicaId, "test", "127.0.0.1", DateTimeOffset.UnixEpoch);
+        Self = new ReplicaInfo(replicaId, "test", "127.0.0.1", startedAt ?? DateTimeOffset.UnixEpoch);
         active = [Self];
     }
 

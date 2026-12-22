@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -39,7 +40,7 @@ internal sealed class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHost
         {
             DeviceEventRequest.Discovered => events.DeviceDiscoveredAsync(request.Device ?? throw Missing(request, nameof(request.Device)), cancellationToken),
             DeviceEventRequest.Removed => events.DeviceRemovedAsync(source, cancellationToken),
-            DeviceEventRequest.RawState => events.DeviceStateChangedAsync(source, request.StateJson ?? throw Missing(request, nameof(request.StateJson)), cancellationToken),
+            DeviceEventRequest.RawState => ReportRawStateAsync(events, source, request.StateJson ?? throw Missing(request, nameof(request.StateJson)), request.ObservedAtUtc, cancellationToken),
             DeviceEventRequest.State => events.DeviceStateChangedAsync(source, ReadCanonical(request), request.RawPayload, cancellationToken),
             DeviceEventRequest.Capabilities => events.DeviceCapabilitiesChangedAsync(source, request.Descriptor ?? throw Missing(request, nameof(request.Descriptor)), cancellationToken),
             DeviceEventRequest.Availability => events.DeviceAvailabilityChangedAsync(source, request.Online ?? throw Missing(request, nameof(request.Online)), cancellationToken),
@@ -48,6 +49,11 @@ internal sealed class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHost
         }).ConfigureAwait(false);
         return new PoolEmpty();
     }
+
+    private static Task ReportRawStateAsync(IDeviceEventSink events, string source, string stateJson, DateTimeOffset? observedAtUtc, CancellationToken cancellationToken) =>
+        observedAtUtc is not null && events is ISourceTimedDeviceStateSink timed
+            ? timed.DeviceStateChangedAsync(source, stateJson, observedAtUtc, cancellationToken)
+            : events.DeviceStateChangedAsync(source, stateJson, cancellationToken);
 
     private static async Task<PoolEmpty> RaiseIssueAsync(PooledBinding binding, RaiseIssueRequest request, CancellationToken cancellationToken)
     {

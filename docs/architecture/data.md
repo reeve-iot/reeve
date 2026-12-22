@@ -433,7 +433,7 @@ explicitly in the user-deletion path; their snapshots cascade, and neither remov
   code reads is dropped by the migration of the same release
   ([rule](constraints.md#a-schema-change-needs-every-replica-stopped)). Domain entities may gain defaulted
   appended constructor members because they are built only in this solution; the mirrored plugin contract is closed.
-- Onboarding and durable command rows carry a domain-controlled concurrency version, so two writers of one row
+- Onboarding rows carry a domain-controlled concurrency version, so two writers of one row
   cannot both win.
 - Derived values are never stored as a column that could disagree with their source (revocation-derived state,
   key-pair status). The consented deployment profile is stored verbatim as jsonb. Plugin update intents are written

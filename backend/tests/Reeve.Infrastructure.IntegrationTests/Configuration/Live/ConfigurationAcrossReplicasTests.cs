@@ -186,10 +186,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
     private sealed class LossyBus(IClusterBus bus, Messages messages) : IClusterBus
     {
         public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-            PublishCountedAsync(channel, payload, cancellationToken);
-
-        public Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-            messages.AreLost ? Task.FromResult(0L) : bus.PublishCountedAsync(channel, payload, cancellationToken);
+            messages.AreLost ? Task.CompletedTask : bus.PublishAsync(channel, payload, cancellationToken);
 
         public IDisposable Subscribe<T>(
             string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null) =>

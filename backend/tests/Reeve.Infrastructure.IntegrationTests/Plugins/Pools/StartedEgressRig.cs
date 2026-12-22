@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using NSubstitute;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -32,11 +33,12 @@ internal static class StartedEgressRig
         var options = Options.Create(new SsrfGuardOptions());
         var grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
         var guard = new SsrfGuard(options, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
+        var instances = new PoolInstanceCredentials(new EphemeralDataProtectionProvider(), static () => throw new NotSupportedException(), grants);
         var proxy = new PoolEgressProxy(
-            grants, guard, options,
+            grants, instances, guard, options,
             Options.Create(new PluginPoolsOptions { EgressProxy = new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "127.0.0.1" } }),
             TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
         proxy.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
-        return (new PoolEgressAccess(grants, proxy, options, Substitute.For<IPluginGrantStore>(), scopes), proxy);
+        return (new PoolEgressAccess(grants, instances, proxy, options, Substitute.For<IPluginGrantStore>(), scopes), proxy);
     }
 }

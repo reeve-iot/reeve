@@ -149,7 +149,7 @@ See [discovery](discovery.md) for the pipeline and
 - A fleet-wide sweep, such as re-interviewing every stored node, runs only on the replica that owns the
   session, while individual commands stay available from every replica. If session locality cannot be
   determined, sweeping fails **open** (every replica sweeps, wastefully) rather than closed (nobody
-  sweeps and devices never settle). Locality must follow shared presence, never a lingering local
+  sweeps and devices never settle). Locality must follow the newest session, never a lingering local
   socket handle. A pooled plugin on a cluster has one copy, which the session counts as its own
   whenever any backend holds it, so that copy sweeps once.
 - A synchronous command await is honest or absent: when the owning socket is not local, return
@@ -168,7 +168,7 @@ See [discovery](discovery.md) for the pipeline and
 
 | Symptom | Cause | Do |
 |---|---|---|
-| Commands from a non-owning replica take longer than expected | They are written as durable rows, the owner is nudged, and it delivers on its local socket | Delivery is reliable; the latency is real, and a serialised radio makes it worse |
+| A command fails although the device carried it out | The replica that held the adapter's session stopped, or did not answer, before the response came back; a command is sent once and never repeated | Read the device's state, then send the command again if it is still needed |
 | The same physical device appears twice | It is heard by two sources — two proxies, or a radio and a network proxy | Reconciled at the logical-device layer by attaching several single-writer sources to one device, never by de-duplicating on signal strength inside a driver |
 | A device stops responding to typed commands after its identity changes | Some device identities are re-keyed on re-discovery, orphaning references | Prefer the stable protocol identifier the vendor supplies over anything derived from a name |
 | A device reported by two integrations becomes uncontrollable after detaching one | The ownership reverse index must keep a set per logical device and drop the entry only when the last source detaches | If a device is unreachable by id while it still exists, this is the shape of it |

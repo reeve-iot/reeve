@@ -26,9 +26,9 @@ public sealed class PooledBindingsTests
 
         instances.Unbind(older);
 
-        instances.FindInstance(id, replica).Should().BeSameAs(newer);
+        instances.Find(newer.BindingId, replica).Should().BeSameAs(newer);
         instances.Unbind(newer);
-        instances.FindInstance(id, replica).Should().BeNull();
+        instances.Find(newer.BindingId, replica).Should().BeNull();
     }
 
     [Fact]
@@ -36,16 +36,14 @@ public sealed class PooledBindingsTests
     {
         var instances = new PooledBindings();
         var id = Guid.NewGuid();
-        var first = PoolReplicaId.New();
-        var second = PoolReplicaId.New();
-        instances.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, first, Substitute.For<IPluginHostServices>()));
+        var first = Make(PooledBindingKind.Instance, id, PoolReplicaId.New());
+        var second = Make(PooledBindingKind.Instance, id, PoolReplicaId.New());
+        instances.Bind(first);
 
-        instances.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, second, Substitute.For<IPluginHostServices>()));
+        instances.Bind(second);
 
-        instances.FindInstance(id, first).Should().BeNull();
-        instances.FindInstance(id, second).Should().NotBeNull();
-        instances.InstancesBoundTo(first).Should().BeEmpty();
-        instances.InstancesBoundTo(second).Should().Equal(id);
+        instances.Find(first.BindingId).Should().BeNull();
+        instances.Find(second.BindingId).Should().BeSameAs(second);
     }
 
     [Fact]
@@ -83,7 +81,7 @@ public sealed class PooledBindingsTests
         instances.Unbind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), replica, Substitute.For<IPluginHostServices>()));
 
         cleanup.Calls.Should().ContainSingle().Which.Should().BeSameAs(older);
-        instances.FindInstance(id, replica).Should().BeSameAs(newer);
+        instances.Find(newer.BindingId, replica).Should().BeSameAs(newer);
     }
 
     [Fact]
@@ -157,8 +155,6 @@ public sealed class PooledBindingsTests
         bindings.Find(instance.BindingId, replica).Should().BeSameAs(instance);
         bindings.Find(type.BindingId, replica).Should().BeSameAs(type);
         bindings.Find(instance.BindingId, PoolReplicaId.New()).Should().BeNull();
-        bindings.FindInstance(subject, replica).Should().BeSameAs(instance);
-        bindings.InstancesBoundTo(replica).Should().Equal(subject);
     }
 
     [Fact]
@@ -182,7 +178,7 @@ public sealed class PooledBindingsTests
         cleanup.Calls.Should().ContainSingle().Which.Should().BeSameAs(first);
         bindings.Find(type.BindingId, replica).Should().BeSameAs(type);
         bindings.Find(first.BindingId, replica).Should().BeNull();
-        bindings.FindInstance(subject, replica).Should().BeSameAs(second);
+        bindings.Find(second.BindingId, replica).Should().BeSameAs(second);
     }
 
     [Fact]
@@ -203,7 +199,7 @@ public sealed class PooledBindingsTests
         cleanup.Calls.Should().BeEmpty();
         bindings.Find(firstType.BindingId, replica).Should().BeSameAs(firstType);
         bindings.Find(secondType.BindingId, replica).Should().BeSameAs(secondType);
-        bindings.FindInstance(subject, replica).Should().BeSameAs(instance);
+        bindings.Find(instance.BindingId, replica).Should().BeSameAs(instance);
     }
 
     [Fact]
@@ -268,7 +264,7 @@ public sealed class PooledBindingsTests
         var bind = () => bindings.Bind(newer);
 
         bind.Should().NotThrow();
-        bindings.FindInstance(subject, replica).Should().BeSameAs(newer);
+        bindings.Find(newer.BindingId, replica).Should().BeSameAs(newer);
         older.Ended.IsCancellationRequested.Should().BeTrue();
         cleanup.Calls.Should().ContainSingle().Which.Should().BeSameAs(older);
     }

@@ -1,21 +1,23 @@
-using Reeve.Tests.Shared;
+using System.Collections.Frozen;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Supervision;
-using System.Collections.Frozen;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Supervision;
@@ -29,109 +31,82 @@ public sealed class PoolInstanceReconcilerTests
     private readonly Guid instance = Guid.NewGuid();
     private readonly FakeTimeProvider clock = new();
     private readonly FakeSupervisors supervisors = new();
+    private readonly FakeApplies applies = new();
     private readonly FakeSink sink = new();
     private readonly FakeLossAlerts lossAlerts = new();
-    private readonly IPoolBindingReaper reaper = Substitute.For<IPoolBindingReaper>();
-    private readonly IPoolOperations operations = Substitute.For<IPoolOperations>();
-    private readonly IPoolHomes homes = Substitute.For<IPoolHomes>();
     private readonly FakeRegistrations registrations = new();
     private readonly FakeRoster roster = new(PoolId);
     private readonly CollectedLog log = new();
-    private readonly PoolBackoffResets resets = new();
     private readonly PoolEnsureSignal signal = new();
+    private readonly PooledBindings bindings = new();
     private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
-    private readonly FakePluginConfigView generations = new();
-    private readonly FakeBuilds builds = new();
+    private readonly FixedPluginConfig config = new();
     private readonly PluginRegistry registry = new(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
     private readonly PooledProxies proxies;
 
     public PoolInstanceReconcilerTests()
     {
-        proxies = new PooledProxies(registry, () => throw new InvalidOperationException(), generations, TimeProvider.System);
+        proxies = new PooledProxies(registry, () => throw new InvalidOperationException(), config, TimeProvider.System);
         phase.Current.Returns(ReplicaPhase.Serving);
-        builds.Loaded[Type] = new PooledTypeLoad.Loaded("1.0.0");
-        Reaped();
-        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<PoolOperation>(new PoolOperation.Accepted()));
-        Generation(41, installed: "1.0.0");
     }
 
-    private PoolInstanceReconciler Reconciler() =>
-        new(roster, supervisors, registrations, builds, generations, proxies, sink, lossAlerts, signal, resets, reaper, homes, operations, phase, clock, log);
-
-    private void Reaped(params ReapedInstance[] instances) =>
-        reaper.PassAsync(Arg.Any<IReadOnlySet<string>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<ReapedInstance>>(instances));
-
-    private ReapedInstance Reap(long? incarnation = null) => new(PoolId, instance, incarnation);
-
-    [Fact]
-    public async Task The_instances_whose_bindings_were_released_while_the_pool_was_away_are_reloaded_when_it_returns()
+    private PoolInstanceReconciler Reconciler()
     {
-        Reaped(Reap());
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.WhenReloadedAsync();
-
-        await operations.Received(1).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
-        reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
+        var observers = new PoolHostObservers(() => [], "replica-a", clock, NullLoggerFactory.Instance);
+        return new(roster, supervisors, applies, registrations, config, proxies, sink, lossAlerts, signal, new PoolViewerCutoff(() => bindings, () => observers, clock), phase, clock, log);
     }
 
-    [Fact]
-    public async Task An_instance_an_ensure_or_a_settle_read_shows_running_on_a_binding_this_replica_lost_is_reloaded_without_waiting_for_its_pool_to_return()
+    private static InstanceState Failed(string code) => new InstanceState.Failed(new Fault(code, "failed", new Dictionary<string, string>()));
+
+    private PoolObserved Shows(string poolId, InstanceState? state, long sequence)
     {
-        reaper.Orphaned(PoolId, HomeRoster.Unknown, Arg.Is<PoolObserved>(observed => observed == supervisors.Observed)).Returns([Reap(7)]);
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.WhenReloadedAsync();
-        await operations.Received(1).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
-        proxies.Apply(PoolId, new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
-        await reconciler.SettleAsync(CancellationToken.None);
-        await reconciler.WhenReloadedAsync();
-
-        await operations.Received(2).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
+        var observed = new PoolObserved("build", state is null ? [] : [new ObservedInstance(instance, 0, state)], ObservationStamps.At(sequence));
+        supervisors.ObservedBy[poolId] = observed;
+        proxies.Apply(poolId, observed);
+        return observed;
     }
 
     [Fact]
-    public async Task An_instance_homed_on_a_replica_that_left_the_registry_is_reloaded_when_the_roster_the_pool_registry_answers_hands_it_out()
-    {
-        var roster = new HomeRoster(["replica-a", "replica-c"]);
-        reaper.NeedsRoster(Arg.Any<PoolObserved>()).Returns(true);
-        homes.RosterAsync(Arg.Is<ConnectedPool>(pool => pool.PoolId == PoolId), Arg.Any<CancellationToken>()).Returns(Task.FromResult(roster));
-        reaper.Orphaned(PoolId, roster, Arg.Any<PoolObserved>()).Returns([Reap(7)]);
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.WhenReloadedAsync();
-
-        await operations.Received(1).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task The_registry_is_not_asked_for_the_roster_when_no_running_instance_is_homed_on_another_replica()
-    {
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-
-        await homes.DidNotReceiveWithAnyArgs().RosterAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task A_settle_read_observes_only_the_pools_that_list_an_instance_starting_or_stopping_and_sends_no_desired_set()
+    public async Task A_serving_replica_applies_every_connected_pool_after_its_observer_is_registered_there()
     {
         roster.Add("pool-b");
-        proxies.Apply(PoolId, new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
-        proxies.Apply("pool-b", new PoolObserved(41, "build", [new ObservedInstance(Guid.NewGuid(), 0, new InstanceState.Stopped())], ObservationStamps.Fixed));
-        supervisors.Observed = new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault("instance_start_failed", "The start failed.", new Dictionary<string, string>())))], ObservationStamps.Fixed);
+
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        registrations.Waited.Should().BeEquivalentTo(PoolId, "pool-b");
+        applies.Asked.Should().BeEquivalentTo(PoolId, "pool-b");
+        supervisors.Observed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_replica_that_is_fenced_or_has_not_read_the_configuration_applies_nothing()
+    {
+        phase.Current.Returns(ReplicaPhase.Fenced);
+        await Reconciler().PassAsync(CancellationToken.None);
+        phase.Current.Returns(ReplicaPhase.Serving);
+        config.Value = null;
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        applies.Asked.Should().BeEmpty();
+        sink.Lost.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_settle_read_observes_only_the_pools_that_list_an_instance_starting_or_stopping_and_applies_no_set()
+    {
+        roster.Add("pool-b");
+        proxies.Apply(PoolId, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
+        proxies.Apply("pool-b", new PoolObserved("build", [new ObservedInstance(Guid.NewGuid(), 0, new InstanceState.Stopped())], ObservationStamps.Fixed));
+        var settled = new PoolObserved("build", [new ObservedInstance(instance, 0, Failed(InstanceFaults.StartFailed))], ObservationStamps.Fixed);
+        supervisors.ObservedBy[PoolId] = settled;
         var reconciler = Reconciler();
 
         await reconciler.SettleAsync(CancellationToken.None);
         await reconciler.SettleAsync(CancellationToken.None);
 
-        supervisors.Observed_.Should().Equal(PoolId);
-        supervisors.Ensured.Should().BeEmpty();
-        sink.Applied.Should().ContainSingle().Which.Should().BeSameAs(supervisors.Observed);
+        supervisors.Observed.Should().Equal(PoolId);
+        applies.Asked.Should().BeEmpty();
+        sink.Applied.Should().ContainSingle().Which.Should().BeSameAs(settled);
         proxies.Settling(ConnectedPools.Of(PoolId)).Should().BeEmpty();
     }
 
@@ -144,210 +119,11 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task A_pass_that_reaps_nothing_reloads_nothing()
-    {
-        await Reconciler().PassAsync(CancellationToken.None);
-
-        await operations.DidNotReceiveWithAnyArgs().OperateAsync(default, default, default);
-    }
-
-    [Fact]
-    public async Task A_reload_the_pool_does_not_accept_is_logged_and_does_not_fail_the_pass()
-    {
-        Reaped(Reap());
-        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<PoolOperation>(new PoolOperation.Refused("instance_not_running", "Not running.")));
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.WhenReloadedAsync();
-
-        supervisors.Ensured.Should().ContainSingle();
-        reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
-        log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData("unconfirmed")]
-    [InlineData("unreachable")]
-    [InlineData("throws")]
-    public async Task A_reload_that_is_not_settled_puts_the_instance_back_and_is_logged_at_warning(string answer)
-    {
-        var reaped = Reap();
-        Reaped(reaped);
-        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(_ => answer switch
-        {
-            "unconfirmed" => Task.FromResult<PoolOperation>(new PoolOperation.Unconfirmed("late")),
-            "unreachable" => Task.FromResult<PoolOperation>(new PoolOperation.Unreachable("away")),
-            _ => Task.FromException<PoolOperation>(new InvalidOperationException("broke")),
-        });
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.WhenReloadedAsync();
-
-        reaper.Received(1).PutBack(reaped);
-        log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
-    }
-
-    [Theory]
-    [InlineData("notplaced")]
-    [InlineData("refused")]
-    [InlineData("notrunning")]
-    public async Task A_reload_the_pool_answers_finally_is_not_put_back(string answer)
-    {
-        Reaped(Reap());
-        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<PoolOperation>(answer switch
-        {
-            "notplaced" => new PoolOperation.NotPlaced("no pool"),
-            "refused" => new PoolOperation.Refused("instance_start_failed", "broke"),
-            _ => new PoolOperation.Refused("instance_not_running", "not running"),
-        }));
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.WhenReloadedAsync();
-
-        reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
-    }
-
-    [Fact]
-    public async Task A_stale_refusal_is_put_back_and_so_is_an_instance_whose_row_is_gone_or_whose_type_left_the_pool_not()
-    {
-        var reaped = Reap();
-        Reaped(reaped);
-        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<PoolOperation>(new PoolOperation.Refused(PoolOperations.Stale, "changed")));
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.WhenReloadedAsync();
-        reaper.Received(1).PutBack(reaped);
-
-        reaper.ClearReceivedCalls();
-        operations.ClearReceivedCalls();
-        Generation(42, installed: "1.0.0", assigned: false);
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.WhenReloadedAsync();
-
-        await operations.DidNotReceiveWithAnyArgs().OperateAsync(default, default, default);
-        reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
-    }
-
-    [Fact]
-    public async Task An_instance_that_runs_in_another_incarnation_than_at_the_reap_is_not_reloaded_and_not_put_back()
-    {
-        supervisors.Observed = new PoolObserved(41, "build", [new ObservedInstance(instance, 9, RunningState(9))], ObservationStamps.Fixed);
-        Reaped(Reap(incarnation: 4));
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.WhenReloadedAsync();
-
-        await operations.DidNotReceiveWithAnyArgs().OperateAsync(default, default, default);
-        reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
-    }
-
-    [Fact]
-    public async Task A_reload_that_is_still_waiting_does_not_hold_up_the_pass_or_the_ensure_of_the_pool()
-    {
-        var release = new TaskCompletionSource<PoolOperation>(TaskCreationOptions.RunContinuationsAsynchronously);
-        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(release.Task);
-        Reaped(Reap());
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-
-        supervisors.Ensured.Should().ContainSingle();
-        reconciler.WhenReloadedAsync().IsCompleted.Should().BeFalse();
-        release.SetResult(new PoolOperation.Accepted());
-        await reconciler.WhenReloadedAsync().WaitAsync(Guard);
-    }
-
-    private static InstanceState.Running RunningState(long incarnation) => new(
-        [],
-        new InstanceBuild(Type, "sha", "digest", 1),
-        System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Reeve.PluginHost.Protocol.Plugins.InstanceFacts(null, null, null, "1.0.0"), Reeve.PluginHost.Protocol.Plugins.PoolPluginJson.Default.InstanceFacts),
-        new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
-        incarnation);
-
-    private static InstanceState Running() => new InstanceState.Running(
-        [], new InstanceBuild(Type, "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1);
-
-    private static InstanceState Failed(string code) => new InstanceState.Failed(new Fault(code, "failed", new Dictionary<string, string>()));
-
-    private PoolObserved OldPoolShows(InstanceState? state, long sequence)
-    {
-        var observed = new PoolObserved(41, "build", state is null ? [] : [new ObservedInstance(instance, 0, state)], ObservationStamps.At(sequence));
-        supervisors.ObservedBy[PoolId] = observed;
-        proxies.Apply(PoolId, observed);
-        return observed;
-    }
-
-    private IEnumerable<Guid> StartedInTheNewPool() => supervisors.Ensured.SelectMany(set => set.Instances).Select(started => started.InstanceId);
-
-    public static TheoryData<string> CopiesThatMayStillLive => new("starting", "running", "stopping", InstanceFaults.StopFailed, InstanceFaults.LifecycleTimeout, InstanceFaults.LifecycleUnconfirmed);
-
-    public static TheoryData<string> CopiesThatAreGone => new("stopped", "gone", "start-failed");
-
-    private static InstanceState? StateNamed(string name) => name switch
-    {
-        "starting" => new InstanceState.Starting(),
-        "running" => Running(),
-        "stopping" => new InstanceState.Stopping(),
-        "stopped" => new InstanceState.Stopped(),
-        "gone" => null,
-        _ => Failed(name == "start-failed" ? InstanceFaults.NotStartable : name),
-    };
-
-    [Theory]
-    [MemberData(nameof(CopiesThatMayStillLive))]
-    public async Task A_type_moved_to_another_pool_starts_nothing_there_while_the_pool_it_left_may_still_hold_a_copy(string copy)
+    public async Task An_instance_held_back_until_it_has_left_its_old_pool_asks_for_a_pass_once_the_old_pool_is_free_of_it()
     {
         roster.Add("pool-b");
-        Generation(41, installed: "1.0.0", pool: "pool-b");
-        OldPoolShows(StateNamed(copy), 1);
-
-        await Reconciler().PassAsync(CancellationToken.None);
-
-        StartedInTheNewPool().Should().BeEmpty();
-    }
-
-    [Theory]
-    [MemberData(nameof(CopiesThatAreGone))]
-    public async Task A_type_moved_to_another_pool_starts_there_once_the_pool_it_left_reports_the_copy_gone(string copy)
-    {
-        roster.Add("pool-b");
-        Generation(41, installed: "1.0.0", pool: "pool-b");
-        OldPoolShows(StateNamed("running"), 1);
-        var reconciler = Reconciler();
-        await reconciler.PassAsync(CancellationToken.None);
-        StartedInTheNewPool().Should().BeEmpty();
-
-        OldPoolShows(StateNamed(copy), 2);
-        await reconciler.PassAsync(CancellationToken.None);
-
-        StartedInTheNewPool().Should().Equal(instance);
-    }
-
-    [Fact]
-    public async Task A_type_moved_out_of_a_pool_that_is_lost_everywhere_starts_in_the_new_pool_at_once()
-    {
-        roster.Add("pool-b");
-        Generation(41, installed: "1.0.0", pool: "pool-b");
-        OldPoolShows(StateNamed("running"), 1);
-        lossAlerts.Open = new HashSet<string> { PoolId };
-
-        await Reconciler().PassAsync(CancellationToken.None);
-
-        StartedInTheNewPool().Should().Equal(instance);
-    }
-
-    [Fact]
-    public async Task A_settle_read_that_shows_the_old_pool_free_of_the_copy_asks_for_a_pass_so_that_the_new_pool_starts_it()
-    {
-        roster.Add("pool-b");
-        Generation(41, installed: "1.0.0", pool: "pool-b");
-        OldPoolShows(StateNamed("stopping"), 1);
+        applies.Answers["pool-b"] = new PoolApplied.Observed(new PoolObserved("build", [], ObservationStamps.Fixed), [], [], [instance]);
+        Shows(PoolId, new InstanceState.Stopping(), 1);
         var reconciler = Reconciler();
         await reconciler.PassAsync(CancellationToken.None);
         using var waiting = new CancellationTokenSource(Guard);
@@ -355,45 +131,56 @@ public sealed class PoolInstanceReconcilerTests
         await reconciler.SettleAsync(CancellationToken.None);
         asked.IsCompleted.Should().BeFalse("the old pool still reports the copy stopping");
 
-        OldPoolShows(StateNamed("stopped"), 2);
+        Shows(PoolId, new InstanceState.Stopped(), 2);
         await reconciler.SettleAsync(CancellationToken.None);
 
         await asked;
     }
 
-    private void Generation(long head, string? installed, bool assigned = true, string? pool = null, long configurationVersion = 2)
+    [Fact]
+    public async Task The_viewers_of_a_pool_that_has_no_connection_for_two_minutes_are_ended_and_those_of_a_connected_pool_are_kept()
     {
-        generations.Publish(
-            instances: new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, configurationVersion) }.ToFrozenDictionary()),
-            assignments: new PluginPoolAssignmentState((assigned ? new Dictionary<string, string> { [Type] = pool ?? PoolId } : []).ToFrozenDictionary()),
-            types: new PluginTypeState(
-            (installed is null ? [] : new Dictionary<string, PluginTypeEntry> { [Type] = new(Type, null, installed, null, null) }).ToFrozenDictionary()),
-            grants: new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),
-            number: head);
+        roster.Lost = PoolId;
+        roster.Add("pool-b");
+        var lost = Viewer(PoolId);
+        var kept = Viewer("pool-b");
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        clock.Advance(PoolViewerCutoff.Grace - TimeSpan.FromSeconds(1));
+        await reconciler.PassAsync(CancellationToken.None);
+        lost.Ended.IsCancellationRequested.Should().BeFalse();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await reconciler.PassAsync(CancellationToken.None);
+
+        lost.Ended.IsCancellationRequested.Should().BeTrue();
+        kept.Ended.IsCancellationRequested.Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_serving_replica_sends_the_pool_the_set_of_the_generation_it_read_after_its_observer_is_registered()
+    public async Task A_pool_that_returned_within_two_minutes_starts_its_grace_anew_when_it_is_lost_again()
     {
-        await Reconciler().PassAsync(CancellationToken.None);
+        var viewer = Viewer(PoolId);
+        var reconciler = Reconciler();
+        roster.Lost = PoolId;
+        await reconciler.PassAsync(CancellationToken.None);
+        clock.Advance(TimeSpan.FromSeconds(90));
+        roster.Lost = null;
+        await reconciler.PassAsync(CancellationToken.None);
+        roster.Lost = PoolId;
+        await reconciler.PassAsync(CancellationToken.None);
 
-        registrations.Waited.Should().Equal(PoolId);
-        var desired = supervisors.Ensured.Should().ContainSingle().Which;
-        desired.Generation.Should().Be(41);
-        desired.Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
-        sink.Applied.Should().ContainSingle();
+        clock.Advance(TimeSpan.FromSeconds(90));
+        await reconciler.PassAsync(CancellationToken.None);
+
+        viewer.Ended.IsCancellationRequested.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task A_replica_that_is_fenced_sends_nothing()
+    private PooledBinding Viewer(string poolId)
     {
-        phase.Current.Returns(ReplicaPhase.Fenced);
-
-        await Reconciler().PassAsync(CancellationToken.None);
-
-        supervisors.Ensured.Should().BeEmpty();
-        sink.Applied.Should().BeEmpty();
-        sink.Lost.Should().BeEmpty();
+        var binding = new PooledBinding(PooledBindingKind.Viewer, Type, instance, PoolHostObservers.IdOf("replica-a", poolId), Substitute.For<IPluginHostServices>());
+        bindings.Bind(binding);
+        return binding;
     }
 
     [Fact]
@@ -412,152 +199,67 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task An_alert_that_cannot_be_read_hands_nothing_over_and_the_pass_still_ensures_the_pool()
+    public async Task An_alert_that_cannot_be_read_hands_nothing_over_and_the_pass_still_applies_the_pool()
     {
         lossAlerts.Unreadable = true;
 
         await Reconciler().PassAsync(CancellationToken.None);
 
         sink.Lost.Should().BeEmpty();
-        supervisors.Ensured.Should().ContainSingle();
+        applies.Asked.Should().Equal(PoolId);
         log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
     }
 
     [Fact]
-    public async Task A_replica_before_its_first_generation_sends_nothing()
+    public async Task An_apply_that_does_not_answer_ends_at_its_deadline_and_the_next_pass_asks_again()
     {
-        generations.Unload();
-
-        await Reconciler().PassAsync(CancellationToken.None);
-
-        supervisors.Ensured.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_desired_set_the_replica_sends_again_unchanged_is_logged_once_and_a_changed_set_is_logged_again()
-    {
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.PassAsync(CancellationToken.None);
-        SendsLogged().Should().Be(1);
-
-        Generation(42, installed: "1.0.0");
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.PassAsync(CancellationToken.None);
-        SendsLogged().Should().Be(2);
-
-        Generation(42, installed: "1.0.0", configurationVersion: 3);
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.PassAsync(CancellationToken.None);
-        SendsLogged().Should().Be(3);
-        supervisors.Ensured.Should().HaveCount(7);
-    }
-
-    [Fact]
-    public async Task A_set_sent_again_after_the_replica_stayed_silent_for_the_pool_is_logged_again()
-    {
-        var reconciler = Reconciler();
-        await reconciler.PassAsync(CancellationToken.None);
-        Generation(42, installed: "2.0.0");
-        await reconciler.PassAsync(CancellationToken.None);
-        Generation(41, installed: "1.0.0");
-
-        await reconciler.PassAsync(CancellationToken.None);
-
-        SendsLogged().Should().Be(2);
-    }
-
-    [Fact]
-    public async Task What_the_replica_remembers_of_a_pool_that_left_the_roster_is_dropped_so_that_a_pool_created_again_under_its_id_is_logged_again()
-    {
-        var reconciler = Reconciler();
-        await reconciler.PassAsync(CancellationToken.None);
-        SendsLogged().Should().Be(1);
-
-        roster.Departed = true;
-        await reconciler.PassAsync(CancellationToken.None);
-        roster.Departed = false;
-        await reconciler.PassAsync(CancellationToken.None);
-
-        SendsLogged().Should().Be(2);
-    }
-
-    private int SendsLogged() =>
-        log.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.StartsWith("This replica sends the pool", StringComparison.Ordinal) && entry.Message.Contains("desired set of generation", StringComparison.Ordinal));
-
-    [Fact]
-    public async Task A_replica_whose_loaded_build_is_not_the_one_the_log_names_stays_silent_and_says_so_once()
-    {
-        Generation(42, installed: "2.0.0");
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.PassAsync(CancellationToken.None);
-
-        supervisors.Ensured.Should().BeEmpty();
-        log.Entries.Where(entry => entry.Level == LogLevel.Information && !entry.Message.StartsWith("This replica sends the pool", StringComparison.Ordinal)).Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task A_pool_the_replica_stays_silent_for_is_still_observed_so_that_proxies_and_health_stay_current()
-    {
-        Generation(42, installed: "2.0.0");
-        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.Fixed);
-
-        await Reconciler().PassAsync(CancellationToken.None);
-
-        supervisors.Ensured.Should().BeEmpty();
-        supervisors.Observed_.Should().Equal(PoolId);
-        sink.Applied.Should().ContainSingle().Which.Should().BeSameAs(supervisors.Observed);
-    }
-
-    [Fact]
-    public async Task A_replica_that_loads_the_named_build_later_sends_the_set_and_the_pool_is_no_longer_silent()
-    {
-        Generation(42, installed: "2.0.0");
-        var reconciler = Reconciler();
-        await reconciler.PassAsync(CancellationToken.None);
-
-        builds.Loaded[Type] = new PooledTypeLoad.Loaded("2.0.0");
-        await reconciler.PassAsync(CancellationToken.None);
-
-        supervisors.Ensured.Should().ContainSingle().Which.Generation.Should().Be(42);
-    }
-
-    [Fact]
-    public async Task An_ensure_that_does_not_answer_ends_at_its_deadline_and_the_next_pass_asks_again()
-    {
-        supervisors.Hang = true;
+        applies.Hang = true;
         var reconciler = Reconciler();
 
         var pass = reconciler.PassAsync(CancellationToken.None);
         clock.Advance(PoolInstanceReconciler.EnsureDeadline);
         await pass.WaitAsync(Guard);
-        supervisors.Hang = false;
+        applies.Hang = false;
         await reconciler.PassAsync(CancellationToken.None);
 
-        supervisors.Ensured.Should().HaveCount(2);
-        sink.Applied.Should().ContainSingle();
-        log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+        applies.Asked.Should().Equal(PoolId, PoolId);
+        log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().ContainSingle();
     }
 
     [Fact]
-    public async Task The_loop_ensures_every_thirty_seconds_and_again_when_a_change_is_signalled()
+    public async Task A_pool_whose_apply_keeps_failing_for_one_reason_is_logged_once_until_it_succeeded_again_and_does_not_hold_up_the_others()
+    {
+        roster.Add("pool-b");
+        applies.Failing.Add(PoolId);
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+        log.Entries.Count(entry => entry.Level == LogLevel.Warning).Should().Be(1);
+        applies.Failing.Clear();
+        await reconciler.PassAsync(CancellationToken.None);
+        applies.Failing.Add(PoolId);
+        await reconciler.PassAsync(CancellationToken.None);
+
+        log.Entries.Count(entry => entry.Level == LogLevel.Warning).Should().Be(2);
+        applies.Asked.Count(poolId => poolId == "pool-b").Should().Be(4);
+    }
+
+    [Fact]
+    public async Task The_loop_applies_every_thirty_seconds_and_again_when_a_change_is_signalled()
     {
         var reconciler = Reconciler();
         await reconciler.StartAsync(CancellationToken.None);
         try
         {
-            await supervisors.WaitForAsync(1).WaitAsync(Guard);
+            await applies.WaitForAsync(1).WaitAsync(Guard);
 
             clock.Advance(SupervisorTimings.EnsureInterval);
-            await supervisors.WaitForAsync(2).WaitAsync(Guard);
+            await applies.WaitForAsync(2).WaitAsync(Guard);
             signal.Notify();
-            await supervisors.WaitForAsync(3).WaitAsync(Guard);
+            await applies.WaitForAsync(3).WaitAsync(Guard);
 
-            supervisors.Ensured.Should().HaveCount(3);
+            applies.Asked.Should().HaveCount(3);
             roster.Waiters.Should().Be(1, "one waiter for the next connection lasts across the turns of the loop");
         }
         finally
@@ -567,18 +269,18 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task A_pool_that_connects_again_is_ensured_at_once_without_waiting_for_the_thirty_second_tick()
+    public async Task A_pool_that_connects_again_is_applied_at_once_without_waiting_for_the_thirty_second_tick()
     {
         var reconciler = Reconciler();
         await reconciler.StartAsync(CancellationToken.None);
         try
         {
-            await supervisors.WaitForAsync(1).WaitAsync(Guard);
+            await applies.WaitForAsync(1).WaitAsync(Guard);
 
             roster.Connect();
-            await supervisors.WaitForAsync(2).WaitAsync(Guard);
+            await applies.WaitForAsync(2).WaitAsync(Guard);
 
-            supervisors.Ensured.Should().HaveCount(2);
+            applies.Asked.Should().HaveCount(2);
             roster.Waiters.Should().Be(2, "the loop waits for the connection after the one it took");
         }
         finally
@@ -591,16 +293,16 @@ public sealed class PoolInstanceReconcilerTests
     public async Task An_ensure_that_is_asked_for_runs_before_the_thirty_second_tick()
     {
         var services = new ServiceCollection()
-            .AddSingleton<IPooledInstances>(new PooledInstances(generations, registry, proxies, signal, resets, Substitute.For<IPoolOperations>(), () => Reeve.Tests.Shared.NoPoolClients.Instance, clock))
+            .AddSingleton<IPooledInstances>(new PooledInstances(config, registry, proxies, signal, applies, Substitute.For<IPoolOperations>(), () => Reeve.Tests.Shared.NoPoolClients.Instance, clock, NullLogger<PooledInstances>.Instance))
             .BuildServiceProvider();
         var reconciler = Reconciler();
         await reconciler.StartAsync(CancellationToken.None);
         try
         {
-            await supervisors.WaitForAsync(1).WaitAsync(Guard);
+            await applies.WaitForAsync(1).WaitAsync(Guard);
 
             PooledEnsureTrigger.Ask(services);
-            await supervisors.WaitForAsync(2).WaitAsync(Guard);
+            await applies.WaitForAsync(2).WaitAsync(Guard);
         }
         finally
         {
@@ -609,169 +311,50 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task After_the_grants_converged_only_the_failed_instances_are_started_again_by_the_operator_path()
+    public async Task While_an_instance_is_starting_the_loop_reads_its_pool_every_second_and_not_once_it_settled()
     {
-        var failed = Guid.NewGuid();
-        supervisors.Observed = new PoolObserved(41, "b", [
-            new ObservedInstance(instance, 0, new InstanceState.Stopped()),
-            new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())))], ObservationStamps.Fixed);
-        resets.Request();
-
-        await Reconciler().PassAsync(CancellationToken.None);
-
-        supervisors.Operated.Should().ContainSingle().Which.Should().Be((failed, "Start", 41L));
-    }
-
-    [Fact]
-    public async Task A_stale_answer_to_the_restart_is_retried_once_with_the_number_the_pool_holds()
-    {
-        var failed = Guid.NewGuid();
-        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())))], ObservationStamps.Fixed);
-        supervisors.StaleAt = 50;
-        resets.Request();
-
-        await Reconciler().PassAsync(CancellationToken.None);
-
-        supervisors.Operated.Should().Equal((failed, "Start", 41L), (failed, "Start", 50L));
-    }
-
-    [Fact]
-    public async Task A_reset_that_met_a_failed_ensure_stays_requested_until_a_pass_settles_it_and_is_then_spent()
-    {
-        var failed = Guid.NewGuid();
-        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())))], ObservationStamps.Fixed);
-        supervisors.FailEnsure = true;
-        resets.Request();
+        Shows(PoolId, new InstanceState.Starting(), 1);
         var reconciler = Reconciler();
+        await reconciler.StartAsync(CancellationToken.None);
+        try
+        {
+            await applies.WaitForAsync(1).WaitAsync(Guard);
+            var read = supervisors.NextAsync();
+            while (!read.IsCompleted)
+            {
+                clock.Advance(PoolInstanceReconciler.SettleInterval);
+                await Task.Yield();
+            }
 
-        await reconciler.PassAsync(CancellationToken.None);
-        supervisors.FailEnsure = false;
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.PassAsync(CancellationToken.None);
+            await read.WaitAsync(Guard);
+        }
+        finally
+        {
+            await reconciler.StopAsync(CancellationToken.None);
+        }
 
-        supervisors.Operated.Should().ContainSingle();
+        supervisors.Observed.Should().AllBe(PoolId);
     }
 
-    private static ObservedInstance FailedInstance(Guid id) =>
-        new(id, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())));
-
-    [Fact]
-    public async Task A_pool_whose_ensure_keeps_failing_does_not_make_the_healthy_pools_start_their_failed_instances_on_every_pass()
-    {
-        roster.Add("pool-b");
-        supervisors.FailingPools.Add(PoolId);
-        supervisors.Observed = new PoolObserved(41, "b", [FailedInstance(Guid.NewGuid())], ObservationStamps.Fixed);
-        resets.Request();
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.PassAsync(CancellationToken.None);
-
-        supervisors.Operated.Should().ContainSingle("only the healthy pool spent its reset, once");
-        supervisors.FailingPools.Clear();
-        await reconciler.PassAsync(CancellationToken.None);
-        supervisors.Operated.Should().HaveCount(2, "the pool that failed spends its own reset when its ensure settles");
-    }
-
-    [Fact]
-    public async Task A_silent_pool_keeps_its_reset_until_it_sends()
-    {
-        Generation(42, installed: "2.0.0");
-        supervisors.Observed = new PoolObserved(42, "b", [FailedInstance(Guid.NewGuid())], ObservationStamps.Fixed);
-        resets.Request();
-        var reconciler = Reconciler();
-
-        await reconciler.PassAsync(CancellationToken.None);
-        supervisors.Operated.Should().BeEmpty();
-        builds.Loaded[Type] = new PooledTypeLoad.Loaded("2.0.0");
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.PassAsync(CancellationToken.None);
-
-        supervisors.Operated.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task A_restart_that_times_out_is_not_spent_and_is_tried_once_in_the_next_pass()
-    {
-        supervisors.Observed = new PoolObserved(41, "b", [FailedInstance(Guid.NewGuid())], ObservationStamps.Fixed);
-        supervisors.HangOperate = true;
-        resets.Request();
-        var reconciler = Reconciler();
-
-        var first = reconciler.PassAsync(CancellationToken.None);
-        await supervisors.OperateStarted.Task.WaitAsync(Guard);
-        clock.Advance(PoolInstanceReconciler.OperateDeadline);
-        await first.WaitAsync(Guard);
-        supervisors.HangOperate = false;
-        await reconciler.PassAsync(CancellationToken.None);
-        await reconciler.PassAsync(CancellationToken.None);
-
-        supervisors.Operated.Should().HaveCount(2);
-    }
-
-    [Fact]
-    public async Task A_type_refused_here_is_reported_to_the_applier_while_the_pool_is_still_ensured()
-    {
-        builds.Loaded[Type] = new PooledTypeLoad.Refused("The manifest is missing.");
-
-        await Reconciler().PassAsync(CancellationToken.None);
-
-        supervisors.Ensured.Should().ContainSingle().Which.Instances.Should().BeEmpty();
-        sink.Refused.Should().ContainSingle().Which.Should().ContainSingle().Which.Text.Should().Be("The manifest is missing.");
-    }
-
-    [Fact]
-    public async Task Without_a_reset_no_instance_is_started_by_the_operator_path()
-    {
-        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(Guid.NewGuid(), 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())))], ObservationStamps.Fixed);
-
-        await Reconciler().PassAsync(CancellationToken.None);
-
-        supervisors.Operated.Should().BeEmpty();
-    }
-
-    private sealed class FakeSupervisors : IPoolSupervisors
+    private sealed class FakeApplies : IPoolApplies
     {
         private readonly Lock gate = new();
-        private readonly List<DesiredInstances> ensured = [];
-        private readonly List<(Guid, string, long)> operated = [];
+        private readonly List<string> asked = [];
         private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
+
+        public Dictionary<string, PoolApplied> Answers { get; } = [];
+
+        public HashSet<string> Failing { get; } = [];
 
         public bool Hang { get; set; }
 
-        public PoolObserved Observed { get; set; } = new(41, "build", [], ObservationStamps.Fixed);
-
-        public Dictionary<string, PoolObserved> ObservedBy { get; } = [];
-
-        public long? StaleAt { get; set; }
-
-        public bool FailEnsure { get; set; }
-
-        public HashSet<string> FailingPools { get; } = [];
-
-        public bool HangOperate { get; set; }
-
-        public TaskCompletionSource OperateStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public IReadOnlyList<DesiredInstances> Ensured
+        public IReadOnlyList<string> Asked
         {
             get
             {
                 lock (gate)
                 {
-                    return [.. ensured];
-                }
-            }
-        }
-
-        public IReadOnlyList<(Guid, string, long)> Operated
-        {
-            get
-            {
-                lock (gate)
-                {
-                    return [.. operated];
+                    return [.. asked];
                 }
             }
         }
@@ -780,7 +363,7 @@ public sealed class PoolInstanceReconcilerTests
         {
             lock (gate)
             {
-                if (ensured.Count >= count)
+                if (asked.Count >= count)
                 {
                     return Task.CompletedTask;
                 }
@@ -791,21 +374,16 @@ public sealed class PoolInstanceReconcilerTests
             }
         }
 
-        public async Task<PoolObserved> EnsureAsync(ConnectedPool pool, DesiredInstances desired, CancellationToken cancellationToken)
+        public async Task<PoolApplied> ApplyAsync(string poolId, CancellationToken cancellationToken)
         {
             lock (gate)
             {
-                ensured.Add(desired);
-                foreach (var entry in waiting.Where(entry => ensured.Count >= entry.Count).ToList())
+                asked.Add(poolId);
+                foreach (var entry in waiting.Where(entry => asked.Count >= entry.Count).ToList())
                 {
                     waiting.Remove(entry);
                     entry.Signal.TrySetResult();
                 }
-            }
-
-            if (FailEnsure || FailingPools.Contains(pool.PoolId))
-            {
-                throw new InvalidOperationException("The supervisor could not be reached.");
             }
 
             if (Hang)
@@ -813,10 +391,32 @@ public sealed class PoolInstanceReconcilerTests
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
 
-            return ObservedBy.GetValueOrDefault(pool.PoolId) ?? Observed;
+            return Failing.Contains(poolId)
+                ? throw new InvalidOperationException("The database is away.")
+                : Answers.GetValueOrDefault(poolId) ?? new PoolApplied.Observed(new PoolObserved("build", [], ObservationStamps.Fixed), [], [], []);
+        }
+    }
+
+    private sealed class FakeSupervisors : IPoolSupervisors
+    {
+        private readonly Lock gate = new();
+        private readonly List<string> observed = [];
+        private readonly TaskCompletionSource next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Dictionary<string, PoolObserved> ObservedBy { get; } = [];
+
+        public IReadOnlyList<string> Observed
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return [.. observed];
+                }
+            }
         }
 
-        public List<string> Observed_ { get; } = [];
+        public Task NextAsync() => next.Task;
 
         public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
 
@@ -824,32 +424,18 @@ public sealed class PoolInstanceReconcilerTests
         {
             lock (gate)
             {
-                Observed_.Add(pool.PoolId);
+                observed.Add(pool.PoolId);
             }
 
-            return Task.FromResult(ObservedBy.GetValueOrDefault(pool.PoolId) ?? Observed);
+            next.TrySetResult();
+            return Task.FromResult(ObservedBy[pool.PoolId]);
         }
 
-        public async Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, long generation, CancellationToken cancellationToken)
-        {
-            lock (gate)
-            {
-                operated.Add((instanceId, operation.GetType().Name, generation));
-            }
+        public Task<PoolObserved> EnsureAsync(ConnectedPool pool, DesiredInstances desired, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Only the grain of the pool sends a set.");
 
-            OperateStarted.TrySetResult();
-            if (HangOperate)
-            {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            }
-
-            if (StaleAt is { } held && generation < held)
-            {
-                return new OperatorAnswer.Stale(held);
-            }
-
-            return new OperatorAnswer.Accepted();
-        }
+        public Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The reconciler operates nothing.");
     }
 
     private sealed class FakeSink : IPoolObservationSink
@@ -919,11 +505,11 @@ public sealed class PoolInstanceReconcilerTests
 
         public void Add(string poolId) => pools.Add(new ConnectedPool(poolId, Substitute.For<IClusterClient>()));
 
-        public IReadOnlyList<ConnectedPool> Connected() => [.. pools];
+        public string? Lost { get; set; }
 
-        public bool Departed { get; set; }
+        public IReadOnlyList<ConnectedPool> Connected() => [.. pools.Where(pool => pool.PoolId != Lost)];
 
-        public IReadOnlySet<string> Known() => Departed ? new HashSet<string>(["pool-unreachable"]) : new HashSet<string>([.. poolIds, "pool-unreachable"]);
+        public IReadOnlySet<string> Known() => new HashSet<string>([.. poolIds, "pool-unreachable"]);
 
         private TaskCompletionSource next = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -936,16 +522,6 @@ public sealed class PoolInstanceReconcilerTests
             Waiters++;
             return Volatile.Read(ref next).Task.WaitAsync(cancellationToken);
         }
-    }
-
-    private sealed class FakeBuilds : IPooledTypeBuilds
-    {
-        public Dictionary<string, PooledTypeLoad> Loaded { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-        PooledTypeLoad IPooledTypeBuilds.LoadOf(string pluginTypeId, string? installedVersion) => Loaded.GetValueOrDefault(pluginTypeId) ?? new PooledTypeLoad.Behind();
-
-        public Task<PooledTypeBuild> BuildAsync(string pluginTypeId, CancellationToken cancellationToken) =>
-            Task.FromResult(new PooledTypeBuild("sha", "digest", "Plugin.dll"));
     }
 
     private sealed class CollectedLog : ILogger<PoolInstanceReconciler>

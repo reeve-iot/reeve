@@ -13,9 +13,7 @@ using Reeve.Api.Workloads;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
-using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -89,17 +87,8 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         services.AddSingleton(clock);
         services.AddSingleton(Substitute.For<IWorkloadSessionRegistry>());
         services.AddSingleton(sink);
-        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadObservationReplicationOptions()));
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadGatewayOptions { ServerPingSeconds = 3600 }));
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton<IWorkloadRegistrationFence>(
-            sp => new WorkloadRegistrationFence(sp.GetRequiredService<TimeProvider>()));
-        var observations = Substitute.For<IObservationSessionFactory>();
-        observations.ReserveAsync(default, default, default, default).ReturnsForAnyArgs(call =>
-            Task.FromResult(new ObservationRegistration(call.ArgAt<Guid>(0), call.ArgAt<Guid>(1), call.ArgAt<long>(2), null)));
-        observations.CreateAsync(default!, default!, default!, default)
-            .ReturnsForAnyArgs(Task.FromResult<IObservationSession>(NoObservationSession.Instance));
-        services.AddSingleton(observations);
         var rateLimiter = Substitute.For<IWorkloadHandshakeRateLimiter>();
         rateLimiter.TryAcquireAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         services.AddSingleton(rateLimiter);

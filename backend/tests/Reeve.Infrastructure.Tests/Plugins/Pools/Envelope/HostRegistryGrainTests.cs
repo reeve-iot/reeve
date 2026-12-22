@@ -13,14 +13,13 @@ public sealed class HostRegistryGrainTests
     private readonly FakeTimeProvider clock = new();
 
     [Fact]
-    public async Task A_registered_replica_is_found_by_its_id_and_an_unknown_one_is_not()
+    public async Task A_registered_replica_is_live_with_its_observer()
     {
         var grain = new HostRegistryGrain(clock, new LocalMigrants());
         var observer = Substitute.For<IPoolHostObserver>();
         await grain.Register(new BackendRegistration("replica-a", "10.0.0.1:1080", observer));
 
-        (await grain.Home("replica-a")).Should().BeSameAs(observer);
-        (await grain.Home("replica-b")).Should().BeNull();
+        (await grain.Live()).Replicas.Should().ContainSingle().Which.Observer.Should().BeSameAs(observer);
     }
 
     [Fact]
@@ -31,30 +30,12 @@ public sealed class HostRegistryGrainTests
         await grain.Register(new BackendRegistration("replica-a", null, observer));
 
         clock.Advance(HostRegistryTimings.Expiry - TimeSpan.FromSeconds(1));
-        (await grain.Home("replica-a")).Should().BeSameAs(observer);
+        (await grain.Live()).Replicas.Should().ContainSingle().Which.Observer.Should().BeSameAs(observer);
         clock.Advance(TimeSpan.FromSeconds(2));
-        (await grain.Home("replica-a")).Should().BeNull();
-        (await grain.Any()).Should().BeNull();
+        (await grain.Live()).Replicas.Should().BeEmpty();
 
         await grain.Register(new BackendRegistration("replica-a", null, observer));
-        (await grain.Home("replica-a")).Should().BeSameAs(observer);
-    }
-
-    [Fact]
-    public async Task Any_answers_the_live_replica_that_registered_last_and_never_an_expired_one()
-    {
-        var grain = new HostRegistryGrain(clock, new LocalMigrants());
-        var older = Substitute.For<IPoolHostObserver>();
-        var newer = Substitute.For<IPoolHostObserver>();
-        await grain.Register(new BackendRegistration("replica-a", null, older));
-        clock.Advance(TimeSpan.FromSeconds(10));
-        await grain.Register(new BackendRegistration("replica-b", null, newer));
-
-        (await grain.Any()).Should().BeSameAs(newer);
-        clock.Advance(HostRegistryTimings.Expiry - TimeSpan.FromSeconds(5));
-        (await grain.Any()).Should().BeSameAs(newer);
-        clock.Advance(TimeSpan.FromSeconds(6));
-        (await grain.Any()).Should().BeNull();
+        (await grain.Live()).Replicas.Should().ContainSingle().Which.Observer.Should().BeSameAs(observer);
     }
 
     [Fact]
@@ -66,24 +47,7 @@ public sealed class HostRegistryGrainTests
         await grain.Register(new BackendRegistration("replica-a", null, before));
         await grain.Register(new BackendRegistration("replica-a", null, after));
 
-        (await grain.Home("replica-a")).Should().BeSameAs(after);
-    }
-
-    [Fact]
-    public async Task The_replicas_are_the_ids_of_the_live_registrations_in_ordinal_order_and_an_expired_one_drops_out()
-    {
-        var grain = new HostRegistryGrain(clock, new LocalMigrants());
-        var observer = Substitute.For<IPoolHostObserver>();
-        await grain.Register(new BackendRegistration("replica-b", null, observer));
-        clock.Advance(HostRegistryTimings.Expiry - TimeSpan.FromSeconds(1));
-        await grain.Register(new BackendRegistration("replica-c", null, observer));
-        await grain.Register(new BackendRegistration("replica-a", null, observer));
-
-        (await grain.Replicas()).Should().Equal("replica-a", "replica-b", "replica-c");
-        clock.Advance(TimeSpan.FromSeconds(2));
-        (await grain.Replicas()).Should().Equal("replica-a", "replica-c");
-        clock.Advance(HostRegistryTimings.Expiry);
-        (await grain.Replicas()).Should().BeEmpty();
+        (await grain.Live()).Replicas.Should().ContainSingle().Which.Observer.Should().BeSameAs(after);
     }
 
     [Fact]
@@ -116,9 +80,7 @@ public sealed class HostRegistryGrainTests
         await grain.Unregister("replica-z");
 
         clock.Advance(HostRegistryGrain.Warmup);
-        (await grain.Home("replica-a")).Should().BeNull();
-        (await grain.Home("replica-b")).Should().BeSameAs(observer);
-        (await grain.Replicas()).Should().Equal("replica-b");
+        (await grain.Live()).Replicas.Select(live => live.ReplicaId).Should().Equal("replica-b");
     }
 
     [Fact]
@@ -128,13 +90,14 @@ public sealed class HostRegistryGrainTests
         var observer = Substitute.For<IPoolHostObserver>();
         await grain.Register(new BackendRegistration("replica-a", null, observer));
 
-        (await grain.Replicas()).Should().BeNull();
+        (await grain.Live()).Complete.Should().BeFalse();
         clock.Advance(HostRegistryGrain.Warmup - TimeSpan.FromSeconds(1));
-        (await grain.Replicas()).Should().BeNull();
+        (await grain.Live()).Complete.Should().BeFalse();
         await grain.Register(new BackendRegistration("replica-b", null, observer));
         clock.Advance(TimeSpan.FromSeconds(1));
 
-        (await grain.Replicas()).Should().Equal("replica-a", "replica-b");
-        (await grain.Home("replica-a")).Should().BeSameAs(observer);
+        var live = await grain.Live();
+        live.Complete.Should().BeTrue();
+        live.Replicas.Select(replica => replica.ReplicaId).Should().Equal("replica-a", "replica-b");
     }
 }

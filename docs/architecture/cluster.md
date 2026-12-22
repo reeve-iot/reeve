@@ -19,7 +19,7 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
           \           |            /           in memory, a silo of the backend cluster (silo port, mTLS),
                                                which carries the hint bus
    PostgreSQL: configuration, members and leases, owned units, held slots,
-               command rows, roll turns,
+               roll turns,
                backend cluster membership and reminders (schema cluster)
    Redis:      member-ask transport, workflow signals,
                SignalR backplane, sessions and sign-in flow stores, rate-limit counters
@@ -35,15 +35,15 @@ database clock. Reeve builds on these primitives:
 | Members and leases (`reeve_cluster.member`) | PostgreSQL | The roster and liveness |
 | Owned units (`reeve_cluster.owned`, one fencing token per tenure) | PostgreSQL | Work that runs on exactly one serving replica |
 | Held slots (`reeve_cluster.slot`) | PostgreSQL | Per-key mutexes and concurrency limits |
-| Member ask and keyed ask | Redis | Requests between replicas |
+| Member ask | Redis | Requests between replicas |
 
 The `reeve_cluster` schema belongs to the library. Reeve reads it for diagnosis and through the library's API, and writes
 it only through the library. The one direct read is the [start check](#the-start-check).
 
 The app always runs as a cluster, with one replica or many. Owned work, held mutexes,
-requests between replicas, configuration writes, the Matter bridge's live-state relay, the plugin
-roll's census and observation replication (on by default) run at every replica count. Only observation replication has an off switch,
-and no setting declares a replica count: the replicas that count are the active silos of the backend cluster.
+requests between replicas, configuration writes, the Matter bridge's state messages and the plugin roll's census run at
+every replica count. No setting switches any of them off or declares a replica count: the replicas that count are the
+active silos of the backend cluster.
 
 ### PostgreSQL decides, Redis hints
 
@@ -136,11 +136,19 @@ while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and that
 its silo joined takes the silo out of the cluster when it is disposed.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
-defaults. A silo joins only when every active silo of the table answers it. A replica that crashed and returns at a new
-address therefore first has to evict its old silo: it starts to probe it after about 15 s and declares it dead after three
-missed probes, so it is active after about 30 s. One that returns at the same address replaces its old row at once. A
-membership table that cannot be written for a while costs no silo its membership, because silos that answer each other's
-probes do not declare each other dead.
+times, but two of Orleans' safeguards are off, in the backend's silos and in [those of a pool](plugins.md) alike
+(`SiloMembership`), so that a silo that falls silent, by a power loss or a cut network, is declared dead after about 10 s:
+
+- `EnableConnectionLivenessCheck` holds back the vote against a silo from which a message arrived in the last minute.
+- `EnableIndirectProbes` asks another silo to make the last probe. The silos of a pool wait for a cancelled call to be
+  acknowledged (`WaitForCancellationAcknowledgement`, which the calls into a pool rely on), so the silo asked waits for
+  the silent one and answers too late. Such a probe counts as unknown and brings no vote.
+
+A process that ends resets its connections, so its peers notice at once. A silo joins only when every active silo of the
+table answers it. A replica that crashed and returns at a new address therefore first has to evict its old silo: it
+starts to probe it after about 15 s and declares it dead after three missed probes, so it is active after about 30 s.
+One that returns at the same address replaces its old row at once. A membership table that cannot be written for a while
+costs no silo its membership, because silos that answer each other's probes do not declare each other dead.
 
 ### The gate
 
@@ -218,8 +226,8 @@ in-process fence and rejoin. A running peer that has not reported makes the roll
 ### Two lists of replicas
 
 The [fleet reader](#replica-status-and-alerting), and with it the status page, the replica logs, the restart and the
-alerts, takes the replicas from the membership of the backend cluster (`IBackendReplicas`). The plugin roll's census,
-observation shares, the request relay and the redescribe walk go through the cluster library's members. Reeve keeps no
+alerts, takes the replicas from the membership of the backend cluster (`IBackendReplicas`). The plugin roll's census
+and the request relay go through the cluster library's members. Reeve keeps no
 membership table or heartbeat of its own. In the library a crashed replica stops counting as running when its lease runs
 out (`Cluster:LeaseTtl`).
 
@@ -252,8 +260,7 @@ The unit host retries a start that threw, with a backoff growing from 1 s to 30 
 placement pass after it serves.
 
 Singleton work placed this way includes the repository syncs, the OAuth token
-refresh, the Matter bridge link, the workflow journal reconcile, the
-workload presence, orphan and observation sweeps and the demo content runs.
+refresh, the workflow journal reconcile, the workload orphan sweep and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
 
@@ -270,7 +277,7 @@ throws is rerun after a backoff. A job whose first pass must not wait for its in
 
 `ClusterMutex` is a held slot with a limit of one: a 30 s time to live renewed every 10 s, and a final `Lost` token. A
 drain does not end it. It stays held until its holder releases it. The plugin connection leases, the workflow
-run lock, the workloads engine's leadership and the plugin operation locks are mutexes.
+run lock and the plugin operation locks are mutexes.
 
 No mutex is granted before the replica serves or while it is fenced, at any replica count. A crashed holder's key is free
 after 30 s ([constraint](constraints.md#a-per-key-mutex-is-a-held-slot-that-its-holder-checks)).
@@ -341,14 +348,13 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 
 | Hint | Backstop |
 |---|---|
-| Workload command nudge and completion | The caller's database poll of the command row |
 | Workload reconcile request | The leader's periodic drift pass |
 | Configuration group changed | The reload of every group once a minute and whenever a replica appears |
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Device ingest view changed | The view's absolute time to live |
-| Gateway presence events | The shared presence store |
-| Session frame nudge (`reauth`) | The next sweep |
-| Device-history sweep requested, observation appended | The owner's or reader's own timer |
+| Adapter session list of a replica | The same list, sent again every 30 s |
+| Adapter session terminate | The session's own check of its token |
+| Device-history sweep requested | The owner's own timer |
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
 release with a migration ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)), or
@@ -357,21 +363,28 @@ replicas of two builds silently drop each other's hints. A message is the payloa
 
 The workflow library sends its restart and debugger signals over its own Redis publish/subscribe, not over this bus.
 
-### Adapter commands use durable rows plus lossy hints
+### Every replica knows which replica holds an adapter session
 
-An adapter's session terminates on exactly one replica. A command for a session held by a peer is written as a durable
-command row and the owner is nudged on the bus. The owner delivers it on its own socket and the caller waits on the row.
+An adapter's session terminates on exactly one replica. Each replica keeps its own sessions and the last list of every
+other active replica in memory. A replica sends its list when a session opens or closes and every 30 s, and asks a replica
+it has no list from once. The lists of a replica that is no longer active are dropped.
 
-The row moves `Pending`, `Delivered`, then one terminal state. The first terminal write wins, and a late response
-completes the row only if it has not already timed out. Payload and response are encrypted at rest. A non-owner never
-answers `NoSession`, because the bus is lossy and that would strand a caller whose session landed on a peer. The workloads
-side is in [workloads](workloads.md).
+A session is *here*, *at* a named replica, *nowhere* or *not known yet*. Nowhere is said only when every active replica has
+sent its list. Until then a read waits up to 2 s for the open question and then answers not known yet, which no reader
+takes for a lost session: the health gate pauses its clock and a plugin's devices stay as they are.
 
-### A forwarded button press is a bus message with a holder-side dedup
+When an adapter reconnects on another replica, the message that announces the new session closes the older one. The list
+sent every 30 s only repairs what the replicas know and closes nothing.
 
-A Matter button press ingested on a replica that does not hold the bridge link goes to the holder on its own channel,
-`matter_bridge_button_press`. The holder keeps the last 10 s of fire keys and admits a press once. A press is at-most-once
-on this transport and is dropped after 3 s.
+A command for a session on another replica goes there as one request, and the answer carries the adapter's response. It
+is sent once and stored nowhere. A replica that is gone gives no session, and one that does not answer gives a timeout:
+the adapter may have carried the command out. The workloads side is in [workloads](workloads.md).
+
+### A button press for the Matter bridge is a bus message the link de-duplicates
+
+A button press seen by a replica the Matter bridge is not connected to is published on its own channel,
+`matter_bridge_button_press`. The link keeps the last 10 s of fire keys and admits a press once. A press is at-most-once
+on this transport.
 
 ## Configuration writes
 
@@ -458,11 +471,10 @@ A replica's report, its log lines and its stop are asked through `IReplicaReques
 | Call | Addresses | Used for |
 |---|---|---|
 | `SendAsync` | A process | Flow submits, the flow end hook |
-| `SendToReplicaAsync` | A replica id, no process check | The redescribe walk, a plugin's holder call |
+| `SendToReplicaAsync` | A replica id, no process check | A plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
 
-A request for a unit kind's holder (the Matter link's verbs and its holder question) goes over the library's keyed ask to
-the `matter-bridge-link` unit instead.
+The Matter bridge's pairing actions and its resync go through `IReplicaRequests` to the replica the bridge is connected to.
 
 **Sealed.** Every request and answer is a format byte followed by JSON sealed with ASP.NET Data Protection (purpose
 `Reeve.ReplicaRequestRelay`, one sub-purpose per direction) on the key ring the replicas share. The library keeps both
@@ -575,13 +587,12 @@ A run starts on the replica that is asked to start it: the one that evaluated th
 reached, or the one that resumes it. Which pools its blocks are in does not move it. The run opens a scope grain of each
 pool it needs and calls it from where it runs ([the block](plugins.md#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow)).
 
-### Redescribe walks the running peers
+### Redescribe runs on the replica that has the job
 
-A manual redescribe asks its local plugin instance first, then each running peer in turn over the member ask. Only the
-plugin knows which connection lease serves a device, so the host has no lease key to read a holder for. A peer that
-crashed inside its lease still reads as running, and the ask to it waits `DeviceModel:RedescribeCallTimeout` (120 s) plus
-2 s before the walk moves on. The job stays durable in the device-model job store. Its lease is at least that timeout and
-is renewed while the job runs.
+The replica that claims a manual redescribe job runs it: it asks the plugin instance in its pool and applies the answer
+through the instance's event sink, which every replica can build. No other replica is asked. The job stays durable in the
+device-model job store. Its lease is at least `DeviceModel:RedescribeCallTimeout` (120 s) and is renewed while the job
+runs.
 
 ### Logs and restart ask one named replica
 
@@ -796,14 +807,12 @@ another address would answer 502 until the frontend restarts
 
 ## Plugin roll
 
-A plugin update reloads one replica at a time, so a reconnecting adapter refused by the reloading replica connects to
-another one.
+A plugin update reloads one replica at a time.
 
 **Turns are leases on the database clock.** The roll's leader sends one replica at a time its turn. The replica claims the
 turn itself in one row per plugin type, `integration.plugin_roll_turns`, written by single autocommitted statements that use
 `now()`, so every age, expiry and fence bound is on the database clock. The holder renews the lease while the turn runs, up
-to a turn budget, checks the claim immediately before raising each registration fence
-([constraint](constraints.md#the-plugin-roll)) and releases the row with the turn's outcome.
+to a turn budget, and releases the row with the turn's outcome.
 
 No replica may fence before the row's expiry plus the gateway's longest fence hold, and a turn cannot outlive its lease
 (enforced by options validation). The peers go first, ordered by replica id, and the leader takes its own turn last.

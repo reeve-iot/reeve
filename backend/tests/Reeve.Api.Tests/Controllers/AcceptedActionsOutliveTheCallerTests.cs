@@ -124,8 +124,7 @@ public sealed class AcceptedActionsOutliveTheCallerTests : IDisposable
         {
             ControllerContext = context,
         };
-        var physical = new PhysicalDevicesController(Substitute.For<IPhysicalDeviceService>(), sources, Substitute.For<ILogicalDeviceService>(),
-            Substitute.For<IWorkloadObservationDiagnostics>(), Substitute.For<IAuthorizationService>())
+        var physical = new PhysicalDevicesController(Substitute.For<IPhysicalDeviceService>(), sources, Substitute.For<ILogicalDeviceService>())
         {
             ControllerContext = context,
         };

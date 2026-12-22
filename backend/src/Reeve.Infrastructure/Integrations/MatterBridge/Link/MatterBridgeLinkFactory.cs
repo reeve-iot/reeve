@@ -14,10 +14,9 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 
 internal sealed class MatterBridgeLinkFactory(
     MatterBridgeLinkFactory.Feeds feeds,
-    MatterBridgeLinkFactory.Relays relays,
+    MatterBridgeLinkFactory.Channels channels,
     MatterBridgeLinkFactory.Services services,
-    IMatterBridgeLinkGate linkGate,
-    MatterBridgeViews views,
+    MatterBridgeConfigViews views,
     Func<CancellationToken, Task> reconcileExposure,
     TimeProvider timeProvider,
     ILogger logger)
@@ -40,10 +39,9 @@ internal sealed class MatterBridgeLinkFactory(
         InfrastructureDeviceEventFeed DeviceEvents,
         IPluginDeviceOwnershipIndex OwnershipIndex);
 
-    internal sealed record Relays(
+    internal sealed record Channels(
         IMatterBridgeSessionChannel SessionChannel,
-        IMatterBridgeLiveStateRelay LiveState,
-        IMatterBridgeButtonPressRelay ButtonPress,
+        IClusterBus Bus,
         IMatterBridgeLiveStateReader LiveStateReader);
 
     internal sealed record Services(
@@ -55,7 +53,7 @@ internal sealed class MatterBridgeLinkFactory(
         DomainMetrics Metrics,
         ISystemAlertBus? SystemAlertBus);
 
-    internal async Task<RunningLink> BuildLinkAsync(MatterBridgeLinkConfig config, CancellationToken ct)
+    internal async Task<RunningLink> BuildLinkAsync(MatterBridgeConfig config, CancellationToken ct)
     {
         var options = config.Options;
         var instanceId = MatterBridgeWellKnownIds.MatterBridge;
@@ -110,15 +108,12 @@ internal sealed class MatterBridgeLinkFactory(
                 eventSink,
                 feeds.DeviceEvents,
                 feeds.TypedDeviceState,
-                relays.LiveState,
-                relays.ButtonPress,
-                relays.LiveStateReader,
+                channels.Bus,
+                channels.LiveStateReader,
                 views,
-                linkGate.EnsureOwner,
-                () => linkGate.IsOwner,
                 services.Metrics,
                 reconcileExposure,
-                relays.SessionChannel,
+                channels.SessionChannel,
                 services.LoggerFactory.CreateLogger<RunningLink>())
             {
                 TimeProvider = timeProvider,
