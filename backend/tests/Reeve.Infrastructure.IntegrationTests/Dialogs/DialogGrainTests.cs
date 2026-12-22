@@ -14,9 +14,6 @@ public sealed class DialogGrainTests : IAsyncLifetime
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan Bound = TimeSpan.FromMinutes(3);
 
-    private static readonly string[] OrleansParts =
-        ["Orleans.Membership", "Orleans.Messaging", "Orleans.SystemTimers", "Orleans.GrainDirectory", "Orleans.ActivationManagement"];
-
     private readonly FakeTimeProvider time = new();
     private readonly ExpiryRecorder expired = new();
     private readonly string dialogId = Guid.NewGuid().ToString("N");
@@ -27,17 +24,11 @@ public sealed class DialogGrainTests : IAsyncLifetime
     private IDialogGrain SecondReplica => cluster.Silos[1].Grains.GetGrain<IDialogGrain>(dialogId);
 
     public async ValueTask InitializeAsync() =>
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup(
-            (services, _) => services.AddSingleton<TimeProvider>(time).AddSingleton<IExpiredDialogHandler>(expired),
-            [typeof(IDialogGrain).Assembly],
-            silo =>
-            {
-                silo.Services.AddSingleton<TimeProvider>(time);
-                foreach (var part in OrleansParts)
-                {
-                    silo.Services.AddKeyedSingleton(part, TimeProvider.System);
-                }
-            }));
+        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup
+        {
+            Services = services => services.AddSingleton<IExpiredDialogHandler>(expired),
+            Clock = time,
+        });
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
