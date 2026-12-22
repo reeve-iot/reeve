@@ -5,6 +5,8 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Dialogs;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
@@ -398,10 +400,10 @@ public sealed class PluginConfigFlowApiTests
     }
 
     [Fact]
-    public async Task Sensitive_field_is_not_present_in_live_Redis_flow_state_during_in_progress_flow()
+    public async Task Sensitive_field_is_not_present_in_the_held_flow_state_during_in_progress_flow()
     {
-        const string sensitiveValue = "TESTSECRET_redis_audit_xyz";
-        await CreateAdminUserAsync("configflow-redis-audit-admin");
+        const string sensitiveValue = "TESTSECRET_state_audit_xyz";
+        await CreateAdminUserAsync("configflow-state-audit-admin");
 
         var startResp = await StartFlowAsync("stub-config-flow");
         var flowId = (await startResp.Content.ReadFromJsonAsync<ConfigFlowStartResponse>())!.FlowId;
@@ -411,37 +413,29 @@ public sealed class PluginConfigFlowApiTests
                 new Dictionary<string, object?> { ["username"] = "user", ["secret"] = sensitiveValue }));
         submitResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        await AssertSentinelAbsentFromRedisAsync(flowId, sensitiveValue,
+        await AssertSentinelAbsentFromFlowStateAsync(flowId, sensitiveValue,
             "after step1 submit while flow is in-progress");
 
         await client.PostAsJsonAsync($"/api/plugins/config-flow/{flowId}/submit",
             new ConfigFlowSubmitRequest("step2", new Dictionary<string, object?> { ["code"] = "x" }));
-        await AssertSentinelAbsentFromRedisAsync(flowId, sensitiveValue,
+        await AssertSentinelAbsentFromFlowStateAsync(flowId, sensitiveValue,
             "after step2 Retry (sensitive value still retained in flow state)");
 
         await client.PostAsJsonAsync($"/api/plugins/config-flow/{flowId}/submit",
             new ConfigFlowSubmitRequest("step2", new Dictionary<string, object?> { ["code"] = "y" }));
-        await AssertSentinelAbsentFromRedisAsync(flowId, sensitiveValue,
+        await AssertSentinelAbsentFromFlowStateAsync(flowId, sensitiveValue,
             "after step2 NextStep (prior step's sensitive value retained in flow state)");
 
         await AbortAsync(flowId);
     }
 
-    private async Task AssertSentinelAbsentFromRedisAsync(string flowId, string sentinel, string context)
+    private async Task AssertSentinelAbsentFromFlowStateAsync(string flowId, string sentinel, string context)
     {
-        using var scope = factory.Services.CreateScope();
-        var redis = scope.ServiceProvider.GetRequiredService<IConnectionMultiplexer>();
-        var db = redis.GetDatabase();
-        var key = RedisConfigFlowStore.FlowKey(flowId);
-        var raw = await db.StringGetAsync(key);
+        var dialog = factory.Services.GetRequiredService<IBackendCluster>().Grains.GetGrain<IDialogGrain>(flowId);
+        var held = await dialog.Peek(TestAuthHandler.UserId);
 
-        raw.HasValue.Should().BeTrue(
-            $"the flow-state key must exist while the flow is in-progress ({context})");
-        var bytes = (byte[])raw!;
-        var asUtf8 = System.Text.Encoding.UTF8.GetString(bytes);
-
-        asUtf8.Should().NotContain(sentinel,
-            $"sensitive sentinel must not appear in the live Redis flow-state value (at the live-Redis level — {context})");
+        held.Access.Should().Be(DialogAccess.Granted, context);
+        held.StateJson.Should().NotContain(sentinel, context);
     }
 
     [Fact]

@@ -15,7 +15,6 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Onboarding;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.ObjectStorage.Migration;
@@ -45,7 +44,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         ClusterWorkloadAlertJob.Key,
         ReplicaStatusAlertJob.Key,
         ReplicaIdConflictAlertJob.Key,
-        ConfigFlowReconciliationJob.Key,
         CommandCleanupJob.Key,
         DeviceModelRetentionJob.Key,
         OnboardingSessionMaintenanceJob.Key,

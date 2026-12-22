@@ -4422,43 +4422,28 @@ use](#the-pool-verifies-a-type-before-its-first-use)). A build that the backend 
 ## Flows
 
 Configuration, options, action and repair flows are multi-step interactions between an operator, the host and
-a plugin. Their answers live in Redis, and a plugin may keep a flow's work in memory.
+a plugin. Their state lives in the memory of one replica, in the [dialog grain](cluster.md#a-flow-is-one-grain).
 
-### A flow runs on the process that started it
+### A step runs on the replica it reaches
 
-Every flow records the process that started it: replica id plus an id drawn at process start. A submit that
-reaches another replica is forwarded to that process over the cluster library's member ask, run there, and its
-HTTP answer returned unchanged. When the owner no longer runs, the replica that receives the submit adopts the
-flow by a check-and-set against the stored flow, so there is one adopter per former owner. A step write, and
-the end a step's outcome causes, succeed only while the writing process is the stored owner, checked in the same
-transaction, so an owner whose flow was adopted carries out nothing of its result. Liveness is the owner's
-member row in PostgreSQL, not Redis.
+Any replica starts a flow and takes any step of it, one step at a time. A second submit while a step runs answers 409,
+and a submit for a flow that is over answers 410. A cancelled submit keeps its flow. A flow lives for `ConfigFlow:TtlSeconds`
+from its last step and ends when the replica that holds it stops.
 
-A plugin may hold per-flow state in memory, and treats a submit for a flow it holds nothing for as a fresh
-start. An owner that is stopping, fenced or not yet serving, and a roster that cannot be read within 2 seconds,
-answer 503 `FLOW_OWNER_BUSY`, which the web application retries; an owner that took the submit and did not
-answer in time answers 504, which nothing retries, because the step may still complete. A stopping replica
-starts no new submit and finishes the ones it has taken for a quarter of the shutdown timeout before its
-services stop. A cancelled submit keeps its flow.  Without this rule, under round-robin balancing, a polling
-step landing on another replica would start the same work twice.
+A plugin of a pool keeps a flow's work in the pool, where every replica reaches it. A plugin that runs in the backend
+process and keeps the work in memory can get the next step on another replica, so it treats a submit for a flow it holds
+nothing for as a fresh start.
 
-### A flow's end is claimed once in Redis when it is decided
+### A flow ends once
 
-Every end of a flow, the plugin's own Finish and Error included, first writes the flow's end claim with
-set-if-absent at the moment it is decided and before any other host work; the end that wrote it is the flow's
-end, and one that loses does nothing. A winning end that is not the plugin's own is delivered to the plugin
-after the request answers, by a host-lifetime runner that asks the flow's owner process through the replica
-request relay and calls the plugin locally on any answer but "done". A second set-if-absent key, the call
-claim, keeps a fallback from repeating a call the owner started; each call is bounded by
-`ConfigFlow:EndHookTimeoutMs`. Expiry is recorded, not observed: every write of a flow's state also writes its
-deadline into a Redis sorted set (`configflow:deadlines`), and the reconciliation leader sweeps the due entries
-in bounded batches, taking the end claim as `Expired`. State is deleted only after a claim. Native commands
-order the ends, with no server-side script ([constraints](constraints.md#redis-runs-no-server-side-code)).
+Every end of a flow, the plugin's own Finish and Error included, ends the grain at the moment it is decided and before any
+other host work. The end that got the flow's state is the flow's end, and one that loses does nothing. A winning end
+that is not the plugin's own is told to the plugin after the request answers, on the replica that decided it, bounded by
+`ConfigFlow:EndHookTimeoutMs`. A flow that runs out is ended by its grain, and the plugin is told `Expired`.
 
-The end hook is best-effort and at most once: a notice not yet delivered when the host stops, a sweeper down
-for longer than the state's backstop TTL, or a flushed Redis tells the plugin nothing, so a plugin keeps its
-own deadline. The hook may run on a replica that holds none of the flow's in-memory work, so a plugin stops
-that work through something shared. How a plugin implements the hook is in
+The end hook is best-effort and at most once: a host that stops before a notice is delivered, or that stops while it holds
+the flow, tells the plugin nothing, so a plugin keeps its own deadline. The hook may run on a replica that holds none of the
+plugin's in-memory work, so a plugin stops that work through something shared. How a plugin implements the hook is in
 [the flow end hook](../development/flow-end-hook.md).
 
 ### A client-supplied secret is a generic `ClientValue` step
@@ -4472,21 +4457,11 @@ text, so they refuse the step. A plugin that uses the step declares the SDK vers
 The plugin SDK has no protocol-specific interface, because it would put one protocol with one implementer into the SDK
 and open a second route for secret input. Authoring detail: [client value flows](../development/client-value-flows.md).
 
-### A flow slot is the flow's id in a set, not a counter
-
-A user's config-flow budget is a sorted set at `configflow:user:{userId}:slots` whose members are flow ids and
-whose scores are reservation times. Taking a slot is one `MULTI`/`EXEC` that adds the flow's id with `ZADD NX`,
-counts the members with `ZCARD` and sets the key's TTL; a count over the cap removes the id again and refuses the
-start. Releasing is `ZREM` of that id. A repeated reserve or release is therefore harmless, and nothing is compared
-before the write, so no `WATCH` is needed. Reconciliation adds a slot for an active flow that holds none and drops a
-slot whose flow key is gone; it is safe to run twice. A release that faults costs the slot for a grace of
-`max(2 minutes, 2 × the reconcile interval)` plus one interval.
-
 ### Repair flows reuse the flow step contract with their own state
 
 A repair flow is started from an issue, not from an instance, and creates no plugin instance at its finish, so
-it reuses the configuration-flow step contract but keeps its own state, in the
-[dialog grain](cluster.md#a-repair-flow-is-one-grain) for 15 minutes from the last step. The state is one JSON text, so
+it reuses the configuration-flow step contract but keeps its own state, in a dialog grain of its own
+kind for 15 minutes from the last step. The state is one JSON text, so
 earlier answers come back as JSON elements. User-facing behaviour: [repairs](../reference/repairs.md).
 
 ### Flows of a pooled type
@@ -4508,11 +4483,8 @@ start, submit and ended calls of an action flow) goes to the pool when the insta
 action submit for an instance that is not running answers `NotRunning` without opening a scope, and one whose type has
 no pooled factory in the registry fails with an `InvalidOperationException` that names the type.
 
-**Any replica runs the flow.** A flow of a pooled type keeps its work in the pool, in the type's factory, so the backend
-that receives a start or a submit runs it, whichever replica started the flow
-([the relay](cluster.md#flows-of-a-pooled-type-run-on-any-replica)). A start is never relayed. A submit that arrives at a
-replica other than the flow's recorded owner takes the flow over by the check-and-set that adopts a flow whose owner is
-gone, then runs. The replica opens the scope of the call through `ITypeScopeGrain`, whose key is the type id and the
+**Any replica runs the flow.** A flow of a pooled type keeps its work in the pool, in the type's factory.
+The replica opens the scope of the call through `ITypeScopeGrain`, whose key is the type id and the
 binding's id, so no two calls share a scope. `Open` carries the binding, the subject (the pending instance of a
 configuration or options flow, the instance of an action or repair flow), the grant of the restricted host services and the
 replica's id, so the pool's host calls of the step return to the replica that issued it. `Close` names the binding and

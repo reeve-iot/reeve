@@ -170,14 +170,6 @@ public sealed class ConfigFlowDeferredTests : IAsyncLifetime
         abortResp.StatusCode.Should().Be(HttpStatusCode.NoContent,
             "abort must return 204 No Content");
 
-        using var scope = derivedFactory.Services.CreateScope();
-        var redis = scope.ServiceProvider.GetRequiredService<IConnectionMultiplexer>();
-        var db = redis.GetDatabase();
-        var key = RedisConfigFlowStore.FlowKey(flowId);
-        var exists = await db.KeyExistsAsync(key);
-        exists.Should().BeFalse(
-            "the Redis flow-state key must be deleted immediately after /abort (no stale state)");
-
         var submitAfterAbortResp = await derivedClient.PostAsJsonAsync(
             $"/api/plugins/config-flow/{flowId}/submit",
             new ConfigFlowSubmitRequest("wait-step", new Dictionary<string, object?>()));

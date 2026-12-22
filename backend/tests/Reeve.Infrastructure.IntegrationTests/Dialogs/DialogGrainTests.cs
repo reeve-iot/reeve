@@ -69,6 +69,19 @@ public sealed class DialogGrainTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_dialog_is_gone_on_the_other_replica_once_the_one_holding_it_was_killed()
+    {
+        await FirstReplica.Open(new DialogOpening("test", Owner, "first", Lifetime));
+        var address = await cluster.Silos[0].Grains.GetGrain<IManagementGrain>(0).GetActivationAddress(FirstReplica);
+        var holder = cluster.Silos.Single(silo => silo.Address.Equals(address));
+        var survivor = cluster.Silos.Single(silo => silo != holder);
+
+        await cluster.StopUngracefullyAsync(holder);
+
+        (await survivor.Grains.GetGrain<IDialogGrain>(dialogId).Begin(Owner, Bound)).Access.Should().Be(DialogAccess.Gone);
+    }
+
+    [Fact]
     public async Task A_dialog_that_runs_out_ends_once_and_hands_its_state_to_the_handler_of_its_kind()
     {
         await FirstReplica.Open(new DialogOpening(ExpiryRecorder.OfKind, Owner, "first", Lifetime));

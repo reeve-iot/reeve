@@ -225,9 +225,9 @@ stays expected until its id joins again or `Coordination:MissingReplicaWindow` e
 until its id joins again; the window does not end it, and the operator step is in
 [running multiple replicas](../operations/running-multiple-replicas.md).
 
-A fenced replica's process lives and is readmitted, so its flows wait rather than being adopted. A replica that exits
-while fenced keeps its `fenced` row and reads as running until the same id joins again. Its flows wait, its removal is
-refused and it holds alert clears. This case (a pod replaced, or a StatefulSet scaled down, during a fence) is refused,
+A fenced replica's process lives and is readmitted. A replica that exits
+while fenced keeps its `fenced` row and reads as running until the same id joins again. Its removal is refused and it
+holds alert clears. This case (a pod replaced, or a StatefulSet scaled down, during a fence) is refused,
 not handled. The operator deletes the row
 ([running multiple replicas](../operations/running-multiple-replicas.md)).
 
@@ -471,7 +471,6 @@ ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-r
 
 | Call | Addresses | Used for |
 |---|---|---|
-| `SendAsync` | A process | Flow submits, the flow end hook |
 | `SendToReplicaAsync` | A replica id, no process check | Replica logs, the recovery restart, the redescribe walk, a plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
 
@@ -493,61 +492,32 @@ an answer for a body, so a caller can refuse a request that cannot fit before it
 limit from the one value the size check uses.
 
 **Outcomes.** A process-addressed send asks only a target the roster reads as running. The target answers `gone` when
-another process of that replica id took the request. `gone` is the only outcome that lets a flow be adopted elsewhere.
-Roster faults, busy or fenced targets and unanswered asks never yield it.
+another process of that replica id took the request.
 
 A request that never ran (nobody took it, the target was stopping or had no handler, the roster was unreadable) is safe to
 retry. A roster that cannot be read in time throws, which differs from "not running". A replica that crashed inside its
-lease reads as running until the lease expires, so a request to it waits its whole budget. A forwarded flow submit is
-withdrawn when not taken within 5 s and answers `503 FLOW_OWNER_BUSY`. A stopping process takes no new request, and peers
+lease reads as running until the lease expires, so a request to it waits its whole budget. A stopping process takes no new request, and peers
 read it as running until its drain writes `draining`.
 
 **No request is a durable command.** The host registers no handler for the library's durable commands. Opening a Matter
 pairing window, rotating its code and removing a fabric need their answer now, and a replay after the fact is wrong.
 Redescribe stays a durable job of its own, and workload commands stay durable in the workloads library.
 
-### Flow submits are forwarded to the owning process
+### A flow is one grain
 
-A plugin config, options, action or repair flow is owned by the process that started it, because a plugin may keep the
-flow's work in memory. A submit arriving elsewhere is forwarded through the relay and runs on the owner. A forwarded submit
-is never forwarded again, and when the owner is gone the receiver adopts the flow.
+A configuration, options, action or repair flow is one activation of the dialog grain (`IDialogGrain`) in the memory of
+one replica, and nothing of it is stored. The replica a step arrives at takes the turn from the grain, runs the step itself
+and saves the result, so no step is forwarded. The grain gives one turn at a time and takes it back when its bound passes,
+which covers a replica that dies inside a step. A step that comes back after its turn or its flow ended is refused.
 
-- A submit made with a personal access token carries the token's id. The owner runs it as that token, resolved again from
-  the database, so the scope applies there too. A token revoked or expired meanwhile answers 401.
-- The forwarding wait is the owner's submit timeout plus a margin, so the owner's answer to a timed-out plugin arrives
-  first.
-- A fenced replica runs no flow step until readmitted. A draining one starts no work that could outlive the plugin host.
-  A retry reaches a peer.
-- When a peer adopts a flow while a step runs, the step's write is refused and the client retries on the code alone.
-- Relay handlers stay registered until the process exits, so requests already taken finish while stopping.
-- Flow finish payloads can contain secrets, so the result is populated only on the action branch.
+Ending the grain returns the flow's state to exactly one caller, so an abort, a finish and a timeout that race have one
+winner: a finish creates, updates or repairs nothing unless it is the one that ended the flow. A flow nobody continues runs
+out in the grain, which ends it the same way. When the replica that holds the grain stops, the flow is gone and nobody is
+told.
 
-The web application and the companion retry a busy owner for 249 s, which covers the longest stop and the lease of a
-replica killed before it wrote `draining`.
-
-### A repair flow is one grain
-
-A repair flow is one activation of the dialog grain (`IDialogGrain`) in the memory of the replica that started it, and
-nothing of it is stored. The replica a step arrives at takes the turn from the grain, runs the step itself and saves the
-result, so no step is forwarded. The grain gives one turn at a time and takes it back when its bound passes, which covers a
-replica that dies inside a step. A step that comes back after its turn or its flow ended is refused, and a finish repairs
-nothing unless it is the one that ended the flow. When the replica that holds the grain stops, the flow is gone.
-
-### Flows of a pooled type run on any replica
-
-A flow of a plugin type that runs in a pool keeps its work in the pool, in the type's factory, not in a backend process, so
-no replica owns it in the sense above. A start runs on the replica that received it. A submit arriving at another replica
-than the flow's recorded owner is not forwarded: that replica takes the flow over with the same check-and-set that
-adopts a flow whose owner is gone (`FlowPlacement.Roaming`), so one takeover wins and a replica that loses it answers
-503 `FLOW_OWNER_BUSY`, which the client retries. The step then runs here: the replica opens a scope in the pool, calls it
-and closes it (see [plugins](plugins.md)).
-
-- No start is relayed. `configflow.start` does not exist, and a start refuses nothing because of the
-  replica it arrived at.
-- `configflow.submit` and `configflow.end` still exist, for the flows of types that run in the
-  backend process.
-- A step of a flow whose pool this replica has no client for fails as the call of an instance does: a configuration, options
-  or repair step answers a retry, and a start answers the pool's absence.
+A step of a pooled type opens a scope in the pool, calls it and closes it (see [plugins](plugins.md#flows-of-a-pooled-type)).
+A step of a flow whose pool this replica has no client for fails as the call of an instance does: a configuration, options
+or repair step answers a retry, and a start answers the pool's absence.
 
 ### Plugin calls go to the connection-lease holder
 

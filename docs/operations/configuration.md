@@ -761,14 +761,10 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 
 | Setting | Default | Effect |
 |---|---|---|
-| `ConfigFlow:TtlSeconds` | `1800` | Lifetime of an open configuration flow. Flow state lives in Redis; a Redis that is down fails flows quickly instead of holding requests. Range 60-86400. |
-| `ConfigFlow:ExpiryBackstopSeconds` | `3600` | Extra time flow state is kept after its deadline. Range 60-86400. |
-| `ConfigFlow:MaxConcurrentPerUser` | `5` | Open flows per user. Range 1-100. |
+| `ConfigFlow:TtlSeconds` | `1800` | Lifetime of an open configuration, options or action flow after its last step. Flow state lives in the memory of one replica and ends with it. Range 60-86400. |
 | `ConfigFlow:SubmitTimeoutMs` | `30000` | How long a step's submit may take; a plugin that runs past it is cancelled and the flow fails. Range 1000-300000. |
 | `ConfigFlow:PollingSubmitTimeoutMs` | `180000` | The same for a polling step, such as a commissioning, which is long-running by nature. Range 1000-600000. |
 | `ConfigFlow:EndHookTimeoutMs` | `5000` | Bound on the plugin's end-of-flow hook. Range 100-60000. |
-| `ConfigFlow:ReconciliationIntervalSeconds` | `60` | How often abandoned flows are reconciled. Range 10-3600. |
-| `ConfigFlow:SweepBatchSize` | `200` | Overdue flows the reconciliation sweep ends per pass. Range 1-10000. |
 | `Plugins:OAuth:PublicBaseUrl` | unset | The external URL OAuth-based flows build their redirect address from. Behind a proxy it must be the external URL. Set up an OAuth plugin from the web app opened on this same origin: the callback page announces completion only to its own origin |
 | `Plugins:OAuth:StateTtlSeconds` | `900` | Lifetime of an OAuth hand-off, which is stored encrypted in PostgreSQL |
 | `Plugins:OAuth:RefreshAheadSeconds` | `300` | How long before expiry a plugin's OAuth token is refreshed |

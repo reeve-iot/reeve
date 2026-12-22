@@ -14,7 +14,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task A_submit_whose_flow_is_gone_disposes_the_host_services_it_built_for_a_config_flow()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var flowFactory = new TwoStepPluginFactory();
         var withoutFlows = Substitute.For<IPluginFactory>();
         withoutFlows.PluginTypeId.Returns(flowFactory.PluginTypeId);
@@ -46,7 +46,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task A_submit_whose_flow_is_gone_disposes_the_host_services_it_built_for_an_action_flow()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ActionFlowFactory();
         var instanceId = Guid.NewGuid();
         var instanceManager = Substitute.For<IPluginInstanceManager>();
@@ -80,7 +80,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task A_config_submit_whose_plugin_returns_null_is_not_treated_as_a_gone_flow()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = Substitute.For<IPluginFactory, IConfigFlowFactory>();
         factory.PluginTypeId.Returns("test-null-result");
         var flowFactory = (IConfigFlowFactory)factory;

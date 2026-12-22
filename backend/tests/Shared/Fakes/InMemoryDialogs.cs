@@ -13,24 +13,51 @@ internal sealed class InMemoryDialogs : IBackendCluster
     public InMemoryDialogs(TimeProvider? time = null)
     {
         Grains.GetGrain<IDialogGrain>(Arg.Any<string>(), Arg.Any<string?>())
-            .Returns(call => dialogs.GetOrAdd(call.ArgAt<string>(0), _ => new InMemoryDialog(time ?? TimeProvider.System)));
+            .Returns(call => dialogs.GetOrAdd(call.ArgAt<string>(0), id => new InMemoryDialog(this, id, time ?? TimeProvider.System)));
     }
 
     public IGrainFactory Grains { get; } = Substitute.For<IGrainFactory>();
 
+    public Exception? NextSaveFailure { get; set; }
+
+    public Func<string, Task> BeforeSave { get; set; } = _ => Task.CompletedTask;
+
+    public int Open => dialogs.Values.Count(dialog => dialog.StateJson is not null);
+
     public string? StateOf(string dialogId) => dialogs.GetValueOrDefault(dialogId)?.StateJson;
 
-    private sealed class InMemoryDialog(TimeProvider time) : IDialogGrain
+    public void Replace(string dialogId, string stateJson) => dialogs[dialogId].Replace(stateJson);
+
+    private async Task SavingAsync(string dialogId)
+    {
+        if (NextSaveFailure is { } failure)
+        {
+            NextSaveFailure = null;
+            throw failure;
+        }
+
+        await BeforeSave(dialogId);
+    }
+
+    private sealed class InMemoryDialog(InMemoryDialogs owner, string dialogId, TimeProvider time) : IDialogGrain
     {
         private readonly Lock gate = new();
         private Dialog? dialog;
+        private Guid userId;
 
         public string? StateJson => dialog?.StateJson;
 
-        public Task Open(DialogOpening opening)
+        public void Replace(string stateJson)
         {
+            var turn = dialog!.Begin(userId, TimeSpan.FromMinutes(1));
+            dialog.Save(turn.TurnId, stateJson);
+        }
+
+        public async Task Open(DialogOpening opening)
+        {
+            await owner.SavingAsync(dialogId);
+            userId = opening.UserId;
             dialog = new Dialog(opening, time);
-            return Task.CompletedTask;
         }
 
         public Task<DialogTurn> Begin(Guid userId, TimeSpan bound)
@@ -44,11 +71,12 @@ internal sealed class InMemoryDialogs : IBackendCluster
         public Task<DialogView> Peek(Guid userId) =>
             Task.FromResult(dialog?.Peek(userId) ?? new DialogView(DialogAccess.Gone));
 
-        public Task<bool> Save(string turnId, string stateJson)
+        public async Task<bool> Save(string turnId, string stateJson)
         {
+            await owner.SavingAsync(dialogId);
             lock (gate)
             {
-                return Task.FromResult(dialog?.Save(turnId, stateJson) == true);
+                return dialog?.Save(turnId, stateJson) == true;
             }
         }
 

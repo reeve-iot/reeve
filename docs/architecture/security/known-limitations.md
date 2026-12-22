@@ -548,8 +548,8 @@ These are not security boundaries, but an operator reading the figures they affe
   announced again.
 - **A *Rejected* badge disappears on restart.** The badge lives in memory, and boot does not raise it again; the
   instance's health shows the refusal when its start meets it.
-- **A config-flow end hook can be skipped.** If Redis fails while the flow's end claim is taken, the flow ends
-  without calling the plugin's end hook, and nobody is told.
+- **A config-flow end hook can be skipped.** If the replica that holds a flow stops, the flow ends without calling the
+  plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
 - **A pool's processes share no work.** A pool's required process count is 0 or 1 ([plugin
