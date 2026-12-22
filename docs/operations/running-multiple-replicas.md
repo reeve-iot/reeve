@@ -170,7 +170,7 @@ PostgreSQL arbitrates ownership, liveness and held slots, so a partition collaps
 - Fire de-duplication, trigger cooldowns and the baby monitor's claims are window claims on the cluster library's Redis claims with the `Grant` policy. While Redis does not answer, each replica that sees an event runs it and a cooldown admits. Rate limits stay on Redis through the host's own store and fail closed.
 - Config and repair flows keep their state and recorded owner in Redis, and a step write lands only while the writing process is still the recorded owner.
 
-Locks that guard owned work (plugin operations, plugin connections, workflow runs, the workloads engine) are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
+Locks that guard owned work (plugin operations, plugin connections, workflow runs) are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
 
 Session advisory locks remain only for the boot steps (`BootLock`: the database initializer and the demo seed) and the object-storage admission gate. These run before the replica serves or outside its fence. They need a database session that belongs to their client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
 
@@ -249,7 +249,7 @@ itself. That leadership makes a node the leader of nothing else: the node that l
 to lead the workloads. The host's own workload units (presence and orphan sweeps) are placed by the cluster
 library as above.
 
-The leadership is a held mutex with the key `workloads-engine`. It is taken only once the replica serves, and renewed every 10 s. It ends at its time to live after a crash, so failover after a lost node takes up to about 35 s (the 30 s time to live plus the engine's 5 s retry). A fence ends it at fence step 3. The engine stops its units on `Lost`, and the overlap is the units' stop time beyond that step, including the container actions and workload row writes of the passes in flight. A draining replica loses it at drain start: the engine stops its units first, then resigns, and only then can a peer lead. After readmission the engine elects again.
+The leadership follows a home singleton grain of the backend cluster. The replica on which the grain is active runs the engine, and the engine starts there within 5 s. When that replica stops, the grain leaves it, the engine stops its units and another replica takes over. After a crash the grain activates elsewhere once Orleans has declared the replica dead: seconds after a crashed process, about a minute after a node that lost power. Running containers are not affected in between. For seconds after a network split two engines may run; their steps are journaled and a workload row refuses a lost update.
 
 A replica that has begun shutting down hands its unit kinds over at the start of its drain, while they still run, and the library places them on a peer within its failover bound.
 
@@ -279,8 +279,7 @@ A readmitted replica takes new tenures. The units it held start again only if th
 **What can overlap a peer after a fence.** A peer can start once fence step 3 has passed. Work on the fenced replica that has not stopped by then overlaps it:
 
 - a unit with an effect outside the cluster (the Matter bridge link, the OAuth refresh, alert delivery, the recovery override announcement, the secret fetch): one call already past its ownership check
-- the workloads engine: its units' stop time beyond step 3, with the container actions and workload row writes of the passes in flight
-- the workload lock: the rest of one provider switch
+- the workloads engine: it follows the backend cluster and not this fence, so it runs on until its grain leaves the replica
 - a plugin connection: its close time when it observes `Lost`, or its poll interval plus its close time when it polls `IsStillOwnedAsync`
 - a `Single` workflow run: up to 10 s of non-dispatch steps after step 0, plus the step's cancel time
 - the workflow library's sweeps: the rest of one pass
@@ -296,7 +295,7 @@ The cluster library keeps owned work in its own schema, `reeve_cluster`. Read it
 | Table | Content |
 |---|---|
 | `reeve_cluster.owned` | One row per unit kind, keyed by the kind's name. `owner_replica` and `owner_epoch` name the holder and are null while the kind is free. `token` is the fencing token, drawn anew for every tenure. |
-| `reeve_cluster.slot` | One row per held slot. A mutex is a slot with a limit of one. `key` is the slot's key (`workloads-engine`, `plugin-conn:…`, `WorkflowRunBudget_…`, `workflow-run-slot:…`, `camera-viewer:…`, `camera-event-media:…`, `oidc-refresh:…`). `holder_replica` and `holder_epoch` name the holder, and `expires_at` is its time to live, which each renewal pushes out. A slot counts only while `expires_at` is ahead and the holder's member row, in that epoch, is active or draining. A crashed holder's row stays until the next acquire of that key deletes it. |
+| `reeve_cluster.slot` | One row per held slot. A mutex is a slot with a limit of one. `key` is the slot's key (`plugin-conn:…`, `WorkflowRunBudget_…`, `workflow-run-slot:…`, `camera-viewer:…`, `camera-event-media:…`, `oidc-refresh:…`). `holder_replica` and `holder_epoch` name the holder, and `expires_at` is its time to live, which each renewal pushes out. A slot counts only while `expires_at` is ahead and the holder's member row, in that epoch, is active or draining. A crashed holder's row stays until the next acquire of that key deletes it. |
 | `reeve_cluster.member` | One row per replica: epoch, state (`joining`, `active`, `draining`, `fenced`) and lease |
 | `reeve_cluster.member_status` | Each replica's status sections, written once per renew interval |
 
@@ -519,7 +518,7 @@ running.
 
 A replica in safe mode is fenced on the host side. `/health/ready` answers 503, so on Kubernetes the Service drops it, and a middleware refuses every request outside the fenced-member exemptions with 503 `replica_not_serving`. Compose's balancer ignores readiness, so there only the refusal applies. It stays `Serving` in the cluster library, so a peer's Cluster tab lists it and restarts it over the member ask. A lone replica is not reachable through the Service until it restarts. See [troubleshooting](troubleshooting.md#a-single-replica-in-safe-mode-on-kubernetes).
 
-- It does not take the workloads-engine mutex. It advertises the `safe-mode` capability before it joins, and the placer
+- It starts no silo, so it never runs the workloads engine. It advertises the `safe-mode` capability before it joins, and the placer
   gives it no kind that forbids it. The trigger host, alert delivery, the OAuth refresh, the secret rotation, the
   blueprint, widget and resource-index syncs, the artifact-store repair, the Matter bridge link, the config-flow
   reconciliation, the baby monitor and `plugin-pool-follower` run on a peer. A lone replica in safe mode leaves those unowned and keeps running

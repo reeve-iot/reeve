@@ -276,7 +276,7 @@ throws is rerun after a backoff. A job whose first pass must not wait for its in
 
 `ClusterMutex` is a held slot with a limit of one: a 30 s time to live renewed every 10 s, and a final `Lost` token. A
 drain does not end it. It stays held until its holder releases it. The plugin connection leases, the workflow
-run lock, the workloads engine's leadership and the plugin operation locks are mutexes.
+run lock and the plugin operation locks are mutexes.
 
 No mutex is granted before the replica serves or while it is fenced, at any replica count. A crashed holder's key is free
 after 30 s ([constraint](constraints.md#a-per-key-mutex-is-a-held-slot-that-its-holder-checks)).
@@ -694,7 +694,7 @@ A safe-mode replica starts no silo of the backend cluster ([the backend cluster]
 
 The replica stays `Serving` in the cluster library. It answers member asks (the restart relay), reports its status,
 applies the log and runs the database-only unit kinds. The placer gives it no kind that skips in safe mode or needs a
-running plugin, and it does not take the `workloads-engine` mutex. A replica that boots in safe mode resets its failure
+running plugin, and it never runs the workloads engine. A replica that boots in safe mode resets its failure
 count at `ApplicationStarted`, so the restart a startup probe causes does not count as a failed boot.
 
 On a single replica under Kubernetes the Service then has no endpoint. The exits are in

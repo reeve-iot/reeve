@@ -8,7 +8,6 @@ public sealed partial class WorkloadDefaultedPortsLogger : IHostedService
 {
     private static readonly Dictionary<Type, string> RemediesForSingleReplicaDefaults = new()
     {
-        [typeof(IWorkloadLockProvider)] = "register Reeve's own lock provider",
         [typeof(IWorkloadLeaderElection)] = "register Reeve's own leader election",
     };
 

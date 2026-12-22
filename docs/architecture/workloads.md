@@ -837,9 +837,10 @@ an empty one, which heals itself at boot by pulling the recorded installed set a
 
 ## The container provider
 
-Only the leader, the holder of the `workloads-engine` mutex, applies container workloads. There is no
-failover: a leader on another machine would talk to a different daemon and could not adopt the previous
-host's containers or volumes, so run it where every backend replica reaches the same daemon
+Only the leader applies container workloads: the replica that holds the engine's home singleton
+([running multiple replicas](../operations/running-multiple-replicas.md#the-workloads-engine)). The leadership can move
+to any replica, and a leader on another machine that talks to a different daemon could not adopt the previous
+host's containers or volumes, so run several replicas only where every one of them reaches the same daemon
 ([above](#the-docker-provider-drives-the-one-daemon-its-backend-reaches)). A remote TCP daemon is
 not supported. Capabilities start from a full drop and add back exactly the consented set. With root not
 consented, the image default decides the user.
