@@ -466,6 +466,8 @@ public sealed class WorkloadHostSeamRegistrationTests
         [
             nameof(IWorkloadClock),
 
+            nameof(IWorkloadLockProvider),
+
             nameof(IWorkloadInstallationIdentity),
 
             nameof(IWorkloadOrchestratorSettingsService),
