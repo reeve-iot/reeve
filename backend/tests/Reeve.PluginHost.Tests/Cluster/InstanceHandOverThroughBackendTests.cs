@@ -37,10 +37,17 @@ public sealed class InstanceHandOverThroughBackendTests
         var grain = pool.Leaving.Grains.GetGrain<IPluginInstanceGrain>(id);
         var started = await Guarded.For(InstanceMoveSilos.PlacedAsync(pool.Leaving, () => grain.Start(Build, 7)), "the start on the leaving silo");
         started.Should().BeOfType<InstanceState.Running>();
-        pool.Backend.AnswerTheNextReleaseAfter(() => Task.WhenAny(pool.Clock.ShareStarted, pool.Staying.WhenNoLongerActiveAsync(pool.Leaving.Address)));
+        pool.Stop.Watch(id);
+        pool.Backend.AnswerTheNextReleaseAfter(async () =>
+        {
+            await pool.Stop.ActiveStopReturned;
+            await Task.WhenAny(pool.Clock.ShareStarted, pool.Staying.WhenNoLongerActiveAsync(pool.Leaving.Address));
+        });
 
-        await Guarded.For(pool.Leaving.StopWithinAsync(PoolSilo.StopBudget), "the graceful stop of the leaving silo");
+        using var budget = new CancellationTokenSource(PoolSilo.StopBudget);
+        await Guarded.For(pool.Leaving.StopUntilAsync(budget.Token), "the graceful stop of the leaving silo");
 
+        pool.Stop.ArrivedBeforeTheAnnouncement.Should().BeTrue("the silo stays active until the instance is on the remaining silo");
         var activation = await Guarded.For(
             pool.Staying.Grains.GetGrain<IManagementGrain>(0).GetActivationAddress(pool.Staying.Grains.GetGrain<IPluginInstanceGrain>(id)).AsTask(),
             "the lookup of the instance activation");
@@ -63,8 +70,13 @@ public sealed class InstanceHandOverThroughBackendTests
         var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         pool.Backend.AnswerTheNextReleaseAfter(() => answer.Task);
 
-        var stopping = pool.Leaving.StopWithinAsync(PoolSilo.StopBudget);
+        using var budget = new CancellationTokenSource();
+        var stopping = pool.Leaving.StopUntilAsync(budget.Token);
+        await Guarded.For(pool.Backend.ReleaseReceived, "the release of the moving instance");
+        await Guarded.For(pool.Clock.ShareStarted, "the start of the share for the moves");
+        pool.Clock.EndShare();
         var status = await Guarded.For(pool.Staying.WhenNoLongerActiveAsync(pool.Leaving.Address), "the announcement of the stop");
+        await budget.CancelAsync();
         answer.SetResult();
         await Guarded.For(stopping, "the graceful stop of the leaving silo");
 
@@ -75,16 +87,49 @@ public sealed class InstanceHandOverThroughBackendTests
     {
         private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        private Action? end;
+
         public Task ShareStarted => started.Task;
+
+        public void EndShare() => end!();
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             if (dueTime == share)
             {
+                end = () => callback(state);
                 started.TrySetResult();
             }
 
             return System.CreateTimer(callback, state, dueTime, period);
+        }
+    }
+
+    private sealed class LeavingSiloStop(Func<Task> releaseReceived, Func<FlowStepSilo> staying) : ILifecycleParticipant<ISiloLifecycle>
+    {
+        private readonly TaskCompletionSource returned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Guid watched;
+
+        public Task ActiveStopReturned => returned.Task;
+
+        public bool ArrivedBeforeTheAnnouncement { get; private set; }
+
+        public void Watch(Guid instanceId) => watched = instanceId;
+
+        public void Participate(ISiloLifecycle lifecycle)
+        {
+            lifecycle.Subscribe(nameof(LeavingSiloStop), ServiceLifecycleStage.Active, _ => Task.CompletedTask, async cancellationToken =>
+            {
+                await releaseReceived().WaitAsync(cancellationToken);
+                returned.TrySetResult();
+            });
+            lifecycle.Subscribe(nameof(LeavingSiloStop), ServiceLifecycleStage.BecomeActive, _ => Task.CompletedTask, async cancellationToken =>
+            {
+                var silo = staying();
+                var instance = silo.Grains.GetGrain<IPluginInstanceGrain>(watched).GetGrainId();
+                var activations = await silo.Grains.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics(hostsIds: [silo.Address]).WaitAsync(cancellationToken);
+                ArrivedBeforeTheAnnouncement = activations.Any(activation => activation.GrainId == instance);
+            });
         }
     }
 
@@ -171,15 +216,18 @@ public sealed class InstanceHandOverThroughBackendTests
 
         public SignallingClock Clock { get; private set; } = null!;
 
+        public LeavingSiloStop Stop { get; private set; } = null!;
+
         public static async Task<BackendPool> StartAsync(TimeSpan share)
         {
             var pool = new BackendPool { Clock = new SignallingClock(share) };
             pool.Backend = new Backend(silo => silo == InstanceMoveSilos.Source ? pool.Leaving.Rig : pool.Staying.Rig, pool.Probe);
+            pool.Stop = new LeavingSiloStop(() => pool.Backend.ReleaseReceived, () => pool.Staying);
             (pool.Staying, pool.Leaving) = await FlowStepSilo.StartPairAsync(
                 storage: new SharedGrainStorage(),
                 hostCallers: (silo, grains, homes) => new ObserverHostCaller(new RegistryHostObservers(grains, PoolId), homes, TimeProvider.System, silo),
                 instanceSiloClock: pool.Clock,
-                beforeInstanceSiloLeavesActive: () => pool.Backend.ReleaseReceived);
+                instanceSiloParticipant: pool.Stop);
             await pool.ConnectBackendAsync();
             return pool;
         }

@@ -707,8 +707,9 @@ When the 13 s run out, the silo logs how many grains have not moved and goes on 
 flight then may not finish, and when the 18 s run out the pool stops waiting: the hand-over is lost, the instance ends
 as after the death of its replica, and the supervisor starts it again in the sweep that the departure of the silo
 starts. An instance that is still starting on the leaving replica when the last move ends is not moved either. A type
-scope closes after the silo has announced its stop, so a host call that plugin code makes while its scope is disposed can
-lose its reply, and the silo's stop then lasts until its 18 s run out; the instances have moved by then. A stop that fails
+scope is not moved and closes after the silo has announced its stop, so any host call that still runs in it then, from a
+running flow step or from plugin code while the scope is disposed, can lose its reply, and the silo's stop then lasts
+until its 18 s run out; the instances have moved by then. A stop that fails
 on the leaving silo can also leave an instance running briefly on both silos, which is the double activation of a
 membership change ([accepted gaps](../architecture/security/known-limitations.md#pool-replicas)). Several replicas that
 stop at once, as in a scale-down, can pick one another as the target of a move, so an instance can arrive on a replica

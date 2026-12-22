@@ -178,8 +178,8 @@ mechanism:
   that the silo's departure starts, or the next ensure of a backend replica, starts it again.
 - An instance that is still starting on a leaving replica when the last move ends is not moved; the same sweep or ensure
   starts it again.
-- A host call that plugin code makes while a type scope is disposed during the silo stop can lose its reply, and the stop
-  then lasts until its 18 s run out.
+- A host call that still runs in a type scope after the silo has announced its stop, from a running flow step or from
+  plugin code while the scope is disposed, can lose its reply, and the stop then lasts until its 18 s run out.
 - A scale-down of several replicas at once can leave instances stopped until the departure of the replica they arrived
   on starts a sweep, because a replica that is also stopping can be chosen as the target of a move.
 - During a rolling update, a describe of a plugin type answered by a silo of the new build can land up to 10 s before the

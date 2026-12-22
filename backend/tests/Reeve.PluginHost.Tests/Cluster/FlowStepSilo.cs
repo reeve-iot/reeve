@@ -56,14 +56,14 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         bool unboundedStop = false,
         Func<string, IGrainFactory, BindingHomes, IPoolCaller>? hostCallers = null,
         TimeProvider? instanceSiloClock = null,
-        Func<Task>? beforeInstanceSiloLeavesActive = null)
+        ILifecycleParticipant<ISiloLifecycle>? instanceSiloParticipant = null)
     {
         var ports = FreePorts(4);
         var shared = observations ?? new ScriptedObservations();
         var scopeCalls = new DeferredInstanceCalls();
         var instanceCalls = new DeferredInstanceCalls();
         var scope = await StartAsync(ports[0], ports[1], null, scopeCalls, beforeScopeRigStarts, shared, storage, hostCallers: hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Target, grains, homes));
-        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared, storage, unboundedStop, hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Source, grains, homes), instanceSiloClock, beforeInstanceSiloLeavesActive);
+        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared, storage, unboundedStop, hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Source, grains, homes), instanceSiloClock, instanceSiloParticipant);
         await scope.WaitUntilSeesAsync(instance.Address);
         await instance.WaitUntilSeesAsync(scope.Address);
         scopeCalls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(scope.Grains, TimeProvider.System), instance.Address));
@@ -86,15 +86,14 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         await host.StopAsync();
     }
 
-    public async Task StopWithinAsync(TimeSpan budget)
+    public async Task StopUntilAsync(CancellationToken budget)
     {
         stopped = true;
-        using var bound = new CancellationTokenSource(budget);
         try
         {
-            await host.StopAsync(bound.Token);
+            await host.StopAsync(budget);
         }
-        catch (OperationCanceledException) when (bound.IsCancellationRequested)
+        catch (OperationCanceledException) when (budget.IsCancellationRequested)
         {
         }
     }
@@ -158,7 +157,7 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         await Rig.DisposeAsync();
     }
 
-    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null, SharedGrainStorage? storage = null, bool unboundedStop = false, Func<IGrainFactory, BindingHomes, IPoolCaller>? hostCallers = null, TimeProvider? clock = null, Func<Task>? beforeLeavingActive = null)
+    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null, SharedGrainStorage? storage = null, bool unboundedStop = false, Func<IGrainFactory, BindingHomes, IPoolCaller>? hostCallers = null, TimeProvider? clock = null, ILifecycleParticipant<ISiloLifecycle>? participant = null)
     {
         var homes = new BindingHomes();
         var rig = await PoolRig.StartAsync(beforeStart: started => beforeRigStarts?.Invoke(started, homes), instanceCalls: calls, homes: homes, observations: observations);
@@ -181,9 +180,9 @@ internal sealed class FlowStepSilo : IAsyncDisposable
             builder.Services.AddSingleton(clock);
         }
 
-        if (beforeLeavingActive is not null)
+        if (participant is not null)
         {
-            builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(new HeldActiveStop(beforeLeavingActive));
+            builder.Services.AddSingleton(participant);
         }
 
         builder.UseOrleans(orleans =>
@@ -250,12 +249,6 @@ internal sealed class FlowStepSilo : IAsyncDisposable
             }
         }
     }
-}
-
-internal sealed class HeldActiveStop(Func<Task> released) : ILifecycleParticipant<ISiloLifecycle>
-{
-    public void Participate(ISiloLifecycle lifecycle) =>
-        lifecycle.Subscribe(nameof(HeldActiveStop), ServiceLifecycleStage.Active, _ => Task.CompletedTask, cancellationToken => released().WaitAsync(cancellationToken));
 }
 
 internal sealed class DeferredInstanceCalls : IInstanceCalls

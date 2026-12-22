@@ -24,20 +24,10 @@ internal sealed partial class SiloMigration(
 
     private async Task MigrateAsync(CancellationToken cancellationToken)
     {
-        var targets = membership.CurrentSnapshot.Members.Values
-            .Where(member => member.Status == SiloStatus.Active && !member.SiloAddress.Equals(local.SiloAddress) && manifests.Current.Silos.ContainsKey(member.SiloAddress))
-            .Select(member => member.SiloAddress)
-            .OrderBy(address => address.ToParsableString(), StringComparer.Ordinal)
-            .ToList();
-        if (targets.Count == 0)
-        {
-            return;
-        }
-
         using var share = new CancellationTokenSource(MoveShare, clock);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, share.Token);
         var asked = new HashSet<IGrainContext>();
-        while (!bound.IsCancellationRequested && migrants.Snapshot().Where(asked.Add).ToList() is { Count: > 0 } next)
+        while (!bound.IsCancellationRequested && Targets() is { Count: > 0 } targets && migrants.Snapshot().Where(asked.Add).ToList() is { Count: > 0 } next)
         {
             foreach (var migrant in next)
             {
@@ -55,6 +45,12 @@ internal sealed partial class SiloMigration(
             LogNotAllMoved(logger, asked.Count(migrant => !migrant.Deactivated.IsCompleted), MoveShare);
         }
     }
+
+    private List<SiloAddress> Targets() => membership.CurrentSnapshot.Members.Values
+        .Where(member => member.Status == SiloStatus.Active && !member.SiloAddress.Equals(local.SiloAddress) && manifests.Current.Silos.ContainsKey(member.SiloAddress))
+        .Select(member => member.SiloAddress)
+        .OrderBy(address => address.ToParsableString(), StringComparer.Ordinal)
+        .ToList();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} grains had not moved to another silo after {Share}; the silo stops without waiting for them.")]
     private static partial void LogNotAllMoved(ILogger logger, int count, TimeSpan share);
