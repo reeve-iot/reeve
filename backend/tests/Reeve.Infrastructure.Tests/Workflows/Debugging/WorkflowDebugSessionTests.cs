@@ -119,15 +119,25 @@ public sealed class WorkflowDebugSessionTests
         second.Should().BeEmpty();
     }
 
-    [Fact]
-    public void A_pause_the_run_left_at_its_orphan_deadline_still_counts_as_abandoned()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_pause_closed_past_its_orphan_deadline_before_the_end_is_not_counted_as_abandoned(bool detached)
     {
         var session = Paused("a");
 
-        session.EndPause(Start.AddSeconds(300));
+        if (detached)
+        {
+            session.Detach(Start.AddSeconds(300));
+        }
+        else
+        {
+            session.EndPause(Start.AddSeconds(300));
+        }
+
         var effects = session.End(WorkflowDebugEnding.Cancelled, Start.AddSeconds(301));
 
-        effects.OfType<WorkflowDebugEffect.Ended>().Single().Outcome.Should().Be(WorkflowDebugSessionOutcomes.Abandoned);
+        effects.OfType<WorkflowDebugEffect.Ended>().Single().Outcome.Should().Be(WorkflowDebugSessionOutcomes.Cancelled);
     }
 
     [Fact]

@@ -142,6 +142,7 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
         (await world.FinishedAsync(session.Id)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
         await world.Debugger.NoticedAsync(session.Id, "Completed");
         world.Board.CountOf("b").Should().Be(0);
+        (await ViewAsync(sessions, session.Id)).Status.Should().Be("Cancelled");
         world.DebugMetrics.Received(1).RecordDebugSession(WorkflowDebugSessionOutcomes.Killed);
     }
 
@@ -160,6 +161,7 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
         (await world.FinishedAsync(session.Id)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
         await world.Debugger.NoticedAsync(session.Id, "Completed");
         world.Board.CountOf("a").Should().Be(0);
+        (await ViewAsync(sessions, session.Id)).Status.Should().Be("Cancelled");
         world.DebugMetrics.Received(1).RecordDebugSession(WorkflowDebugSessionOutcomes.Abandoned);
     }
 
@@ -178,6 +180,7 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
 
         (await world.Debugger.NoticedAsync(session.Id, "Completed"))[^1].Payload.Should().Be("Failed");
         world.Board.CountOf("a").Should().Be(0);
+        (await ViewAsync(sessions, session.Id)).Status.Should().Be("Failed");
         world.DebugMetrics.Received(1).RecordDebugSession(WorkflowDebugSessionOutcomes.Failed);
     }
 
@@ -280,6 +283,53 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_run_that_attached_and_lost_its_session_is_not_cancelled_when_its_workflow_runs_it_again()
+    {
+        await StartWorldAsync(TwoProbes);
+        var sessions = Sessions();
+        await On(world.Cluster.Silos[0], ReconcileAsync);
+        var session = await On(world.Cluster.Silos[1], () => CreateAsync(sessions, "a"));
+        await On(world.Cluster.Silos[1], () => StartAsync(sessions, session));
+        await world.Debugger.NoticedAsync(session.Id, "Paused");
+        await world.Debugger.AttachReportedAsync(session.Id);
+        var host = await world.HostOfAsync(session.Id);
+        host.Should().Be(world.Cluster.Silos[1]);
+        world.Debugger.DetachesAreLost = true;
+        await world.Cluster.KillAsync(host);
+
+        await ReconcileAsync();
+
+        (await world.FinishedAsync(session.Id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+    }
+
+    [Fact]
+    public async Task A_later_attempt_whose_first_session_was_deleted_runs_when_its_workflow_runs_it_again()
+    {
+        await StartWorldAsync(TwoProbes);
+        await RetryTwiceAsync(initialDelayMs: 60_000);
+        world.Board.Fail("a");
+        var sessions = Sessions();
+        await On(world.Cluster.Silos[0], ReconcileAsync);
+        var session = await CreateAsync(sessions, "a");
+        await On(world.Cluster.Silos[1], () => StartAsync(sessions, session));
+        await world.Debugger.NoticedAsync(session.Id, "Paused");
+        await world.Debugger.AttachReportedAsync(session.Id);
+        await CommandAsync(sessions, session.Id, WorkflowDebugSessionCommand.Resume);
+        await world.Debugger.NoticedAsync(session.Id, "Completed");
+        await sessions.DeleteAsync(session.Id, CancellationToken.None);
+        var host = await world.HostOfAsync(session.Id);
+        host.Should().Be(world.Cluster.Silos[1]);
+        await world.Cluster.KillAsync(host);
+        world.Clock.Advance(TimeSpan.FromSeconds(61));
+
+        await ReconcileAsync();
+
+        var finished = await world.FinishedAsync(session.Id);
+        world.Board.CountOf("a").Should().Be(2);
+        finished.Outcome.Should().Be(MachineRunOutcome.Failed);
+    }
+
+    [Fact]
     public async Task A_debug_run_still_holds_at_a_breakpoint_after_a_trigger_wait()
     {
         await StartWorldAsync(AroundAWait);
@@ -288,6 +338,8 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
         var session = await CreateAsync(sessions, "b");
         await StartAsync(sessions, session);
         var parked = await world.ParkedAsync(session.Id);
+        await world.Grain(world.Cluster.Silos[0], session.Id).Settled(CancellationToken.None);
+        await world.Cluster.Silos[0].Grains.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero);
 
         await world.Grain(world.Cluster.Silos[1], session.Id)
             .Deliver(new WorkflowRunDelivery("k", parked.WaitSequence, null, null));
@@ -301,7 +353,7 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
     public async Task A_debug_session_ends_with_the_first_attempt_and_the_next_attempt_runs_without_pausing()
     {
         await StartWorldAsync(TwoProbes);
-        await RetryTwiceAsync();
+        await RetryTwiceAsync(initialDelayMs: 0);
         world.Board.Fail("a");
         var sessions = Sessions();
         var session = await CreateAsync(sessions, "a");
@@ -427,6 +479,12 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
         return result.Should().BeOfType<WorkflowStartResult.Started>().Which.ExecutionId;
     }
 
+    private async Task<bool> ReconcileAsync()
+    {
+        await world.Cluster.Silos[0].Grains.GetGrain<IWorkflowGrain>(world.WorkflowId).Reconcile();
+        return true;
+    }
+
     private Task WakeAsync(Guid executionId) =>
         world.Grain(world.Cluster.Silos[0], executionId).AsReference<IRemindable>()
             .ReceiveReminder(WorkflowRunSchedule.BackstopReminder, default);
@@ -444,7 +502,7 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
         }
     }
 
-    private async Task RetryTwiceAsync()
+    private async Task RetryTwiceAsync(int initialDelayMs)
     {
         var services = new ServiceCollection();
         services.AddDbContext<WorkflowDbContext>(options =>
@@ -452,8 +510,9 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+        var policy = $"{{\"maxAttempts\":2,\"backoffStrategy\":\"fixed\",\"initialDelayMs\":{initialDelayMs}}}";
         await database.Database.ExecuteSqlAsync(
-            $"UPDATE automation.workflows SET retry_policy_json = '{{\"maxAttempts\":2,\"backoffStrategy\":\"fixed\",\"initialDelayMs\":0}}' WHERE id = {world.WorkflowId}");
+            $"UPDATE automation.workflows SET retry_policy_json = {policy} WHERE id = {world.WorkflowId}");
     }
 
     private sealed class DeletingStarts(IWorkflowStarts inner) : IWorkflowStarts

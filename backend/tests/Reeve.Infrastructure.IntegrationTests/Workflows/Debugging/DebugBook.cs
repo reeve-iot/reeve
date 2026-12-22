@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
 using Orleans;
 using Reeve.Application.Automations;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Workflows.Debugging;
+using Reeve.Infrastructure.Workflows.Grains;
 
 namespace Reeve.Infrastructure.IntegrationTests.Workflows.Debugging;
 
@@ -15,12 +17,27 @@ internal sealed class DebugBook : IWorkflowDebugNotifier, IIncomingGrainCallFilt
 
     public bool DetachesAreLost { get; set; }
 
-    public Task Invoke(IIncomingGrainCallContext context) =>
-        DetachesAreLost
-        && context.InterfaceMethod.DeclaringType == typeof(IWorkflowDebugSessionGrain)
-        && context.InterfaceMethod.Name == nameof(IWorkflowDebugSessionGrain.Detached)
-            ? Task.CompletedTask
-            : context.Invoke();
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> attachesReported = new();
+
+    public Task AttachReportedAsync(Guid executionId) => AttachOf(executionId).Task.WaitAsync(WorkflowRunWorld.Generous);
+
+    public Task Invoke(IIncomingGrainCallContext context)
+    {
+        if (context.InterfaceMethod.DeclaringType == typeof(IWorkflowGrain)
+            && context.InterfaceMethod.Name == nameof(IWorkflowGrain.DebuggerAttached))
+        {
+            AttachOf((Guid)context.Request.GetArgument(0)!).TrySetResult();
+        }
+
+        return DetachesAreLost
+            && context.InterfaceMethod.DeclaringType == typeof(IWorkflowDebugSessionGrain)
+            && context.InterfaceMethod.Name == nameof(IWorkflowDebugSessionGrain.Detached)
+                ? Task.CompletedTask
+                : context.Invoke();
+    }
+
+    private TaskCompletionSource AttachOf(Guid executionId) =>
+        attachesReported.GetOrAdd(executionId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
 
     public IReadOnlyList<DebugNotice> Of(Guid sessionId)
     {
