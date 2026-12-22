@@ -361,8 +361,8 @@ again once per retry interval by `backstop`. A run parked on a trigger has only 
 at the timeout and then once per retry interval, so before that only a delivery or a call tries again, and without a
 timeout nothing else does. The run grain keeps nothing of a delivery or a cancel that caused the failed activation: its
 caller gets the error. [The run's lane](#waking-a-parked-run) repeats a delivery of the waker, what an activation hands
-back and a user's cancel until the run grain took it; they are lost only when the replica stops. A cancel sent because a
-newer `Restart` start waits is repeated by the next reconcile. Once the block has been missing for
+back and a user's cancel until the run grain took it. A cancel sent because a newer `Restart` start waits is repeated by
+the next reconcile. Once the block has been missing for
 `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` the next activation ends the run `machine_block_not_registered`. Each
 replica counts that time for each version from the first failed activation, and starts again when the set of registered
 blocks changes. It counts separately for a block that goes missing after the run was activated, so a run can wait up to
@@ -396,7 +396,7 @@ fire is answered, so a run the same fire starts afterwards is not woken by it. A
 keys of the values it holds, and wakes only the runs whose workflow owner may view the device at that moment.
 
 The waker does not wait for a delivery to be taken. `WorkflowRunCalls` keeps one ordered lane for each run, which the run
-grain also uses for what it hands back. The first call of an empty lane is sent at once. A call that fails, for example
+grain also uses for what it hands back, and the workflow grain for a user's cancel whose first call failed. The first call of an empty lane is sent at once. A call that fails, for example
 because the activation meets a block that is not registered yet, is sent again after the retry interval (one minute), and
 the calls behind it wait; other runs are not held up. A delivery that finds 256 calls waiting replaces the oldest delivery
 that still waits, with a warning, so the newest value of a property is not the one that is lost. The lanes live in memory:

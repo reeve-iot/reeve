@@ -93,7 +93,7 @@ internal sealed partial class WorkflowGrain(
                 placements.Answer(executionId, new WorkflowStartAnswer.Cancelled());
                 return WorkflowCancelAnswer.Cancelled;
             case MachineWorkflowCancel.ForwardToRun:
-                calls.Send(GrainFactory.GetGrain<IWorkflowRunGrain>(executionId), executionId, run => run.Cancel());
+                _ = SendCancelUntilTakenAsync(executionId);
                 return WorkflowCancelAnswer.ForwardedToRun;
             case MachineWorkflowCancel.Finished:
                 return WorkflowCancelAnswer.AlreadyFinished;
@@ -206,6 +206,20 @@ internal sealed partial class WorkflowGrain(
         catch (Exception exception)
         {
             LogRunNotSent(logger, exception, this.GetPrimaryKey(), executionId);
+        }
+    }
+
+    private async Task SendCancelUntilTakenAsync(Guid executionId)
+    {
+        var run = GrainFactory.GetGrain<IWorkflowRunGrain>(executionId);
+        try
+        {
+            await run.Cancel();
+        }
+        catch (Exception exception)
+        {
+            LogCancelNotSent(logger, exception, this.GetPrimaryKey(), executionId);
+            calls.Send(run, executionId, waiting => waiting.Cancel());
         }
     }
 
