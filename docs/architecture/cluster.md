@@ -404,10 +404,10 @@ run moves without a silo stop: its replica was fenced, or another writer took ov
 mark of a debug run in memory until the debugger attached, and then forgets it: a queued debug run whose workflow grain
 is lost runs without its debugger.
 
-A silo that dies tells no session. A resumed run is no longer marked, so its session on a living silo stays `Paused`, or
-`Running`, until a command finds that the run is not held, or until a read of the session finds the finished row. When
-only the session's silo is lost, a held run stays held until the orphan timeout and is then cancelled, and every debugger
-call answers as for a session that does not exist.
+A silo that dies tells no session. A resumed run is no longer marked, so its session on a living silo stays `Running`, or
+`Paused` until a command finds that the run is not held; a read of the session ends it once the run's row is finished.
+When only the session's silo is lost, a held run stays held until the orphan timeout and is then cancelled, and every
+debugger call answers as for a session that does not exist.
 
 ### Waking a parked run
 
