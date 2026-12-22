@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text;
 using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
@@ -5,6 +6,7 @@ using NSubstitute;
 using Orleans;
 using Orleans.Runtime;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -460,6 +462,78 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         held.Should().BeOfType<InstanceState.Running>().Which.Health.Message.Should().BeNull();
     }
 
+    [Fact]
+    public async Task The_backend_enables_configures_reloads_and_disables_an_instance_of_the_pool()
+    {
+        var id = Guid.NewGuid();
+        var rows = new StoredRows(id);
+        var config = new FixedPluginConfig();
+        config.Hold((id, "fixture.plugin"));
+        config.Assign(("fixture.plugin", EnvelopeCluster.PoolId));
+        var proxies = ProxiesOverTheCluster();
+        var supervisors = new ClusterPoolSupervisors();
+        var connected = new ConnectedPool(EnvelopeCluster.PoolId, client);
+        var roster = Substitute.For<IPoolClientRoster>();
+        roster.Connected().Returns([connected]);
+        var applies = Substitute.For<IPoolApplies>();
+        applies.ApplyAsync(EnvelopeCluster.PoolId, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            var desired = await PoolDesiredSets.BuildAsync(EnvelopeCluster.PoolId, rows.Inputs, rows.Builds, CancellationToken.None);
+            var observed = await supervisors.EnsureAsync(connected, desired.Set, CancellationToken.None);
+            proxies.Apply(EnvelopeCluster.PoolId, observed);
+            return (PoolApplied)new PoolApplied.Observed(observed, desired.Refused, desired.Unready, []);
+        });
+        var silos = Substitute.For<IPoolSiloLiveness>();
+        silos.AnySiloAliveAsync(EnvelopeCluster.PoolId, Arg.Any<CancellationToken>()).Returns(true);
+        var operations = new PoolOperations(
+            config, () => roster, () => supervisors, applies, proxies, () => Substitute.For<IPoolObservationSink>(), silos,
+            Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System);
+
+        await applies.ApplyAsync(EnvelopeCluster.PoolId, CancellationToken.None).WaitAsync(Guard);
+        var enabled = await operations.OperateAsync(id, PoolOperationKind.Start, CancellationToken.None).WaitAsync(Guard);
+        var firstIncarnation = ((GrainPooledInstance)proxies.Find(id)!.Plugin).Incarnation;
+        rows.ConfigRevision = 2;
+        await applies.ApplyAsync(EnvelopeCluster.PoolId, CancellationToken.None).WaitAsync(Guard);
+        await operations.OperateAsync(id, PoolOperationKind.Start, CancellationToken.None).WaitAsync(Guard);
+        var configuredIncarnation = ((GrainPooledInstance)proxies.Find(id)!.Plugin).Incarnation;
+        var reloaded = await operations.OperateAsync(id, PoolOperationKind.Reload, CancellationToken.None).WaitAsync(Guard);
+        var reloadedIncarnation = ((GrainPooledInstance)proxies.Find(id)!.Plugin).Incarnation;
+        rows.Enabled = false;
+        var disabled = await operations.OperateAsync(id, PoolOperationKind.Stop, CancellationToken.None).WaitAsync(Guard);
+
+        enabled.Should().BeOfType<PoolOperation.Accepted>();
+        reloaded.Should().BeOfType<PoolOperation.Accepted>();
+        disabled.Should().BeOfType<PoolOperation.Accepted>();
+        new[] { firstIncarnation, configuredIncarnation, reloadedIncarnation }.Should().OnlyHaveUniqueItems();
+        runtime.Count("create").Should().Be(3);
+        (await supervisor.Observe().WaitAsync(Guard)).Instances.Where(instance => instance.State is not InstanceState.Stopped).Should().BeEmpty();
+        proxies.Find(id).Should().BeNull();
+    }
+
+    private sealed class StoredRows
+    {
+        private readonly Guid id;
+
+        public StoredRows(Guid id)
+        {
+            this.id = id;
+            Builds.LoadOf(Arg.Any<string>(), Arg.Any<string?>()).Returns(new PooledTypeLoad.Loaded("1.0.0"));
+            Builds.BuildAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new PooledTypeBuild("sha", "digest", "Plugin.dll"));
+        }
+
+        public bool Enabled { get; set; } = true;
+
+        public long ConfigRevision { get; set; } = 1;
+
+        public IPooledTypeBuilds Builds { get; } = Substitute.For<IPooledTypeBuilds>();
+
+        public DesiredInputs Inputs => new(
+            PluginInstanceState.Build([(id, "fixture.plugin", Enabled, ConfigRevision)], null),
+            new PluginPoolAssignmentState(new Dictionary<string, string> { ["fixture.plugin"] = EnvelopeCluster.PoolId }.ToFrozenDictionary()),
+            FixedPluginConfig.Empty.Types,
+            FixedPluginConfig.Empty.Grants);
+    }
+
     private PooledProxies ProxiesOverTheCluster()
     {
         var bindings = new PooledBindings();
@@ -472,6 +546,6 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         var clients = Substitute.For<IPoolClients>();
         clients.For(EnvelopeCluster.PoolId).Returns(new PoolClientResult.Connected(client));
         var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System);
-        return new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
+        return new PooledProxies(registry, () => callers, new FixedPluginConfig(), TimeProvider.System);
     }
 }

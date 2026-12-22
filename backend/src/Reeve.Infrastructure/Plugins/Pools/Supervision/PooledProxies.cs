@@ -1,4 +1,5 @@
-using Reeve.Cluster;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -9,7 +10,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
-internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCallers> callers, IClusterGenerations generations, TimeProvider time) : IRemotePlugins
+internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCallers> callers, IConfigView<PluginConfig> config, TimeProvider time) : IRemotePlugins
 {
     private readonly Lock gate = new();
     public const string PoolUnreachable = "pool unreachable";
@@ -17,10 +18,8 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
     private IReadOnlyList<PooledFeedTarget> feedTargets = [];
     private readonly Dictionary<Guid, Held> held = [];
     private readonly Dictionary<Guid, (string PoolId, InstanceState State)> states = [];
-    private readonly List<(Guid InstanceId, long Floor, TaskCompletionSource<PooledStart> Signal)> waiting = [];
-    private readonly Dictionary<string, long> observedAt = new(StringComparer.Ordinal);
+    private readonly List<(Guid InstanceId, TaskCompletionSource<PooledStart> Signal)> waiting = [];
     private readonly PoolObservationOrder order = new();
-    private readonly List<(string PoolId, long Generation, TaskCompletionSource Signal)> generationWaiting = [];
 
     public IReadOnlyList<PooledFeedTarget> FeedTargets => Volatile.Read(ref feedTargets);
 
@@ -58,20 +57,13 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
             }
 
             RefreshFeedTargets();
-            observedAt[poolId] = Math.Max(observedAt.GetValueOrDefault(poolId), observed.Generation);
             foreach (var waiter in waiting.ToList())
             {
-                if (Settled(waiter.InstanceId, waiter.Floor) is { } settled)
+                if (Settled(waiter.InstanceId) is { } settled)
                 {
                     waiting.Remove(waiter);
                     waiter.Signal.TrySetResult(settled);
                 }
-            }
-
-            foreach (var waiter in generationWaiting.Where(waiter => waiter.PoolId == poolId && waiter.Generation <= observed.Generation).ToList())
-            {
-                generationWaiting.Remove(waiter);
-                waiter.Signal.TrySetResult();
             }
         }
     }
@@ -88,11 +80,6 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
             foreach (var gone in states.Where(pair => !known.Contains(pair.Value.PoolId)).Select(pair => pair.Key).ToList())
             {
                 states.Remove(gone);
-            }
-
-            foreach (var gone in observedAt.Keys.Where(poolId => !known.Contains(poolId)).ToList())
-            {
-                observedAt.Remove(gone);
             }
 
             order.Retain(known);
@@ -123,6 +110,17 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
     }
 
+    public IReadOnlyDictionary<string, IReadOnlyList<Guid>> Starting()
+    {
+        lock (gate)
+        {
+            return states
+                .Where(pair => pair.Value.State is InstanceState.Starting)
+                .GroupBy(pair => pair.Value.PoolId, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, IReadOnlyList<Guid> (group) => [.. group.Select(pair => pair.Key)], StringComparer.Ordinal);
+        }
+    }
+
     public bool IsRunning(Guid instanceId)
     {
         lock (gate)
@@ -131,59 +129,30 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
     }
 
-    public Task<PooledStart> WhenStartedAsync(Guid instanceId, long floor, CancellationToken cancellationToken)
+    public Task<PooledStart> WhenStartedAsync(Guid instanceId, CancellationToken cancellationToken)
     {
         TaskCompletionSource<PooledStart> signal;
         lock (gate)
         {
-            if (Settled(instanceId, floor) is { } settled)
+            if (Settled(instanceId) is { } settled)
             {
                 return Task.FromResult(settled);
             }
 
             signal = new TaskCompletionSource<PooledStart>(TaskCreationOptions.RunContinuationsAsynchronously);
-            waiting.Add((instanceId, floor, signal));
+            waiting.Add((instanceId, signal));
         }
 
         return AwaitAsync(signal, cancellationToken);
     }
 
-    private PooledStart? Settled(Guid instanceId, long floor) =>
+    private PooledStart? Settled(Guid instanceId) =>
         (held.TryGetValue(instanceId, out var found) && found.Instance.Reachable, states.GetValueOrDefault(instanceId)) switch
         {
             (true, _) => new PooledStart.Running(),
-            (false, (var poolId, InstanceState.Failed failed)) when observedAt.GetValueOrDefault(poolId) >= floor => new PooledStart.Failed(failed.Fault),
+            (false, (_, InstanceState.Failed failed)) => new PooledStart.Failed(failed.Fault),
             _ => null,
         };
-
-    public async Task WhenObservedAtAsync(string poolId, long generation, CancellationToken cancellationToken)
-    {
-        TaskCompletionSource signal;
-        lock (gate)
-        {
-            if (observedAt.GetValueOrDefault(poolId) >= generation)
-            {
-                return;
-            }
-
-            signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            generationWaiting.Add((poolId, generation, signal));
-        }
-
-        try
-        {
-            await signal.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            lock (gate)
-            {
-                generationWaiting.RemoveAll(waiter => ReferenceEquals(waiter.Signal, signal));
-            }
-
-            throw;
-        }
-    }
 
     private async Task<PooledStart> AwaitAsync(TaskCompletionSource<PooledStart> signal, CancellationToken cancellationToken)
     {
@@ -316,7 +285,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
 
     private bool ExposesEndpoints(GrainPooledInstance instance) =>
         instance.Has(InstanceContracts.HttpEndpoint)
-        && PooledGrants.Allows(generations.Current, registry.FindRegistered(instance.PluginTypeId)?.Factory, instance.PluginTypeId, PluginPermissions.HttpEndpoints);
+        && PooledGrants.Allows(config.TryGet(), registry.FindRegistered(instance.PluginTypeId)?.Factory, instance.PluginTypeId, PluginPermissions.HttpEndpoints);
 
     private sealed record Held(string PoolId, GrainPooledInstance Instance);
 }

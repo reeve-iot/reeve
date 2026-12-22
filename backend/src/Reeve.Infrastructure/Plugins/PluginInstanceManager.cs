@@ -695,15 +695,6 @@ public sealed partial class PluginInstanceManager(
     internal Task<CallExit> StopCoreAsync(Guid instanceId, RunningEntry? detached, CancellationToken cancellationToken, bool preserveStandingFault = false) =>
         new PluginInstanceTeardown(this, instanceId).StopAsync(detached, preserveStandingFault, cancellationToken);
 
-    internal async Task ResumeWorkloadIngestionAsync(Guid instanceId, bool resync)
-    {
-        await WorkloadIngestion.TryActivateAsync(instanceId).ConfigureAwait(false);
-        if (resync)
-        {
-            await RequestSessionResyncAsync(instanceId).ConfigureAwait(false);
-        }
-    }
-
     internal async Task RequestSessionResyncAsync(Guid instanceId)
     {
         try

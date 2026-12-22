@@ -10,7 +10,7 @@ internal interface IPoolSupervisors
 
     Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken);
 
-    Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, long generation, CancellationToken cancellationToken);
+    Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, CancellationToken cancellationToken);
 }
 
 internal sealed class ClusterPoolSupervisors : IPoolSupervisors
@@ -21,6 +21,6 @@ internal sealed class ClusterPoolSupervisors : IPoolSupervisors
     public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken) =>
         pool.Client.GetGrain<IPoolSupervisorGrain>(pool.PoolId).Observe().WaitAsync(cancellationToken);
 
-    public Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, long generation, CancellationToken cancellationToken) =>
-        pool.Client.GetGrain<IPoolSupervisorGrain>(pool.PoolId).Operate(instanceId, operation, generation).WaitAsync(cancellationToken);
+    public Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, CancellationToken cancellationToken) =>
+        pool.Client.GetGrain<IPoolSupervisorGrain>(pool.PoolId).Operate(instanceId, operation, 0).WaitAsync(cancellationToken);
 }

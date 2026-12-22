@@ -47,7 +47,8 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
     private sealed record Evidence(
         IReadOnlyList<ReplicaStatusReport> Reports, IReadOnlyList<string> Silent, IReadOnlyList<ReplicaRefusal> Refusals,
-        IReadOnlySet<string> RequiredPoolIds, IReadOnlyDictionary<string, PoolReplicaWatch> Watches)
+        IReadOnlySet<string> RequiredPoolIds, IReadOnlyDictionary<string, PoolReplicaWatch> Watches,
+        IReadOnlyDictionary<string, string> StartingTexts)
     {
         public ReplicaStatusReport? LatestReferenceScan { get; } = Reports.Where(report => report.UnresolvedSecretReferences is not null)
             .OrderByDescending(report => report.UnresolvedSecretReferencesScannedAtUtc ?? DateTimeOffset.MinValue)
@@ -139,7 +140,9 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 StringComparer.Ordinal);
             return new Evidence(roster.Reports.Values.OrderBy(report => report.ReplicaId, StringComparer.Ordinal).ToList(), SilentReplicas(roster),
                 roster.Refusals.Values.OrderBy(refusal => refusal.ReplicaId, StringComparer.Ordinal).ToList(),
-                required.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal), watches);
+                required.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal), watches,
+                required.Where(pool => pool.StartingInstances.Count > 0).ToDictionary(
+                    pool => pool.PoolId, pool => $" Last seen starting there: {string.Join(", ", pool.StartingInstances)}.", StringComparer.Ordinal));
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -236,7 +239,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
             var replicas = group.Select(item => item.ReplicaId).Distinct(StringComparer.Ordinal).ToArray();
             var text = string.Join(" ", group.SelectMany(item => PoolClientFaultText.Sentences(item.ReplicaId, item.Fault)).Distinct(StringComparer.Ordinal));
             Add(desired, PoolNotConnected, new() { ["poolId"] = group.Key },
-                kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string> { [ReasonParameter] = text }),
+                kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string> { [ReasonParameter] = text }) + evidence.StartingTexts.GetValueOrDefault(group.Key),
                 new PoolAlertMetadata(replicas, group.Key, everywhere.Contains(group.Key)), ApplicationJsonContext.Default.PoolAlertMetadata);
         }
     }
@@ -253,7 +256,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                         ["pool"] = poolId,
                         ["active"] = degraded.Active.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         ["replicas"] = degraded.Replicas.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    }),
+                    }) + evidence.StartingTexts.GetValueOrDefault(poolId),
                     new PoolDegradedAlertMetadata(poolId, degraded.Active, degraded.Replicas, degraded.Since), ApplicationJsonContext.Default.PoolDegradedAlertMetadata);
             }
         }

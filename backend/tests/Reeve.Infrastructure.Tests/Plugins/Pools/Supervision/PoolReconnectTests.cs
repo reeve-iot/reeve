@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -7,7 +6,6 @@ using NSubstitute;
 using Orleans;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -30,7 +28,8 @@ public sealed class PoolReconnectTests
     private readonly PooledProxies proxies;
     private readonly PoolInstanceReconciler reconciler;
     private readonly Roster roster = new();
-    private readonly Supervisors supervisors;
+    private readonly IPoolApplies applies = Substitute.For<IPoolApplies>();
+    private readonly FixedPluginConfig config = new();
 
     public PoolReconnectTests()
     {
@@ -42,34 +41,25 @@ public sealed class PoolReconnectTests
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
-        proxies = new PooledProxies(registry, () => callers, Substitute.For<IClusterGenerations>(), TimeProvider.System);
-        supervisors = new Supervisors(Running());
-        var generation = Substitute.For<IGeneration>();
-        generation.Head.Returns(5);
-        generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 1) }.ToFrozenDictionary()));
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState(new Dictionary<string, string> { [Type] = PoolId }.ToFrozenDictionary()));
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty));
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
-        var generations = Substitute.For<IClusterGenerations>();
-        generations.Current.Returns(generation);
+        proxies = new PooledProxies(registry, () => callers, config, TimeProvider.System);
+        Answers(Running());
         var phase = Substitute.For<IReplicaPhase>();
         phase.Current.Returns(ReplicaPhase.Serving);
-        var builds = Substitute.For<IPooledTypeBuilds>();
-        builds.LoadOf(Arg.Any<string>(), Arg.Any<string?>()).Returns(new PooledTypeLoad.Loaded("1.0.0"));
-        builds.BuildAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new PooledTypeBuild("sha", "digest", "Plugin.dll"));
         var registrations = Substitute.For<IPoolObserverRegistrations>();
         registrations.WhenRegisteredAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        var clock = new FakeTimeProvider();
+        var observers = new PoolHostObservers(() => [], "replica-a", clock, NullLoggerFactory.Instance);
         reconciler = new PoolInstanceReconciler(
-            roster, supervisors, registrations, builds, generations, proxies, Substitute.For<IPoolObservationSink>(), NoLosses(), new PoolEnsureSignal(), new PoolBackoffResets(), NoReaping(), Substitute.For<IPoolHomes>(), Substitute.For<IPoolOperations>(),
-            phase, new FakeTimeProvider(), NullLogger<PoolInstanceReconciler>.Instance);
+            roster, Substitute.For<IPoolSupervisors>(), applies, registrations, config, proxies, Substitute.For<IPoolObservationSink>(), NoLosses(), new PoolEnsureSignal(),
+            new PoolViewerCutoff(() => bindings, () => observers, clock), phase, clock, NullLogger<PoolInstanceReconciler>.Instance);
     }
 
-    private static IPoolBindingReaper NoReaping()
-    {
-        var reaper = Substitute.For<IPoolBindingReaper>();
-        reaper.PassAsync(Arg.Any<IReadOnlySet<string>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<ReapedInstance>>([]));
-        return reaper;
-    }
+    private void Answers(PoolObserved observed) =>
+        applies.ApplyAsync(PoolId, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            proxies.Apply(PoolId, observed);
+            return new PoolApplied.Observed(observed, [], [], []);
+        });
 
     private static IPoolLossAlerts NoLosses()
     {
@@ -89,15 +79,15 @@ public sealed class PoolReconnectTests
 
         proxies.IsRunning(instance).Should().BeFalse();
         proxies.HealthOf(instance).Should().Match<PluginHealthReport>(report => report.Status == PluginHealthStatus.Unknown && report.Message == PooledProxies.PoolUnreachable);
-        supervisors.Ensures.Should().Be(1, "nothing is sent to a pool this replica has no client for");
+        await applies.Received(1).ApplyAsync(PoolId, Arg.Any<CancellationToken>());
 
         roster.Connected_ = true;
-        supervisors.Observed = Running(InstanceHealthStatus.Degraded, "slow", DateTimeOffset.UnixEpoch.AddSeconds(30));
+        Answers(Running(InstanceHealthStatus.Degraded, "slow", DateTimeOffset.UnixEpoch.AddSeconds(30)));
         await reconciler.PassAsync(CancellationToken.None);
 
         proxies.IsRunning(instance).Should().BeTrue();
         proxies.HealthOf(instance).Should().Match<PluginHealthReport>(report => report.Status == PluginHealthStatus.Degraded && report.Message == "slow");
-        supervisors.Ensures.Should().Be(2);
+        await applies.Received(2).ApplyAsync(PoolId, Arg.Any<CancellationToken>());
     }
 
     private PoolObserved Running(InstanceHealthStatus status = InstanceHealthStatus.Healthy, string? message = null, DateTimeOffset? checkedAt = null) =>
@@ -121,23 +111,5 @@ public sealed class PoolReconnectTests
         public IReadOnlySet<string> Known() => new HashSet<string> { PoolId };
 
         public Task NextConnectionAsync(CancellationToken cancellationToken) => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-    }
-
-    private sealed class Supervisors(PoolObserved first) : IPoolSupervisors
-    {
-        public PoolObserved Observed { get; set; } = first;
-
-        public int Ensures { get; private set; }
-
-        public Task<PoolObserved> EnsureAsync(ConnectedPool pool, DesiredInstances desired, CancellationToken cancellationToken)
-        {
-            Ensures++;
-            return Task.FromResult(Observed);
-        }
-
-        public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken) => Task.FromResult(Observed);
-
-        public Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, long generation, CancellationToken cancellationToken) =>
-            Task.FromResult<OperatorAnswer>(new OperatorAnswer.Accepted());
     }
 }

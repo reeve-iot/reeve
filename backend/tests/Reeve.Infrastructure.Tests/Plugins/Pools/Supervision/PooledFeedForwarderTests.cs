@@ -45,7 +45,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase));
-        proxies = new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers, new FixedPluginConfig(), TimeProvider.System);
         scopes = new ScriptedScopes();
         forwarder = new PooledFeedForwarder(stateFeed, typedFeed, proxies, scopes, ownership, callers, NullLogger<PooledFeedForwarder>.Instance);
     }
@@ -303,7 +303,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     private static InstanceState.Running Running(string pluginTypeId) =>
         new([], new InstanceBuild(pluginTypeId, "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1);
 
-    private sealed class ScriptedScopes() : PooledFeedScopes(Substitute.For<Reeve.Cluster.IClusterGenerations>(), null!)
+    private sealed class ScriptedScopes() : PooledFeedScopes(new FixedPluginConfig(), null!)
     {
         private readonly Dictionary<string, PluginDeviceTypeScope?> granted = new(StringComparer.Ordinal);
 
