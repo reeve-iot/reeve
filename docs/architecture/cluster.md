@@ -363,7 +363,7 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Device ingest view changed | The view's absolute time to live |
 | Gateway presence events | The shared presence store |
-| Session frame nudge (`reauth`) | The next sweep |
+| Session frame nudge (a frame for the Matter bridge) | The Matter link's periodic rebuild |
 | Device-history sweep requested | The owner's own timer |
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
@@ -827,14 +827,12 @@ another address would answer 502 until the frontend restarts
 
 ## Plugin roll
 
-A plugin update reloads one replica at a time, so a reconnecting adapter refused by the reloading replica connects to
-another one.
+A plugin update reloads one replica at a time.
 
 **Turns are leases on the database clock.** The roll's leader sends one replica at a time its turn. The replica claims the
 turn itself in one row per plugin type, `integration.plugin_roll_turns`, written by single autocommitted statements that use
 `now()`, so every age, expiry and fence bound is on the database clock. The holder renews the lease while the turn runs, up
-to a turn budget, checks the claim immediately before raising each registration fence
-([constraint](constraints.md#the-plugin-roll)) and releases the row with the turn's outcome.
+to a turn budget, and releases the row with the turn's outcome.
 
 No replica may fence before the row's expiry plus the gateway's longest fence hold, and a turn cannot outlive its lease
 (enforced by options validation). The peers go first, ordered by replica id, and the leader takes its own turn last.

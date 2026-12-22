@@ -15,7 +15,7 @@ using Reeve.Workloads.Abstractions;
 namespace Reeve.Infrastructure.Workloads.Gateway.Cluster;
 
 public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWorkloadSessionTerminator,
-    IWorkloadLocalSessionEvacuator, IWorkloadCommandResponseHandler
+    IWorkloadCommandResponseHandler
 {
     private readonly IWorkloadPresenceStore _presence;
     private readonly IReplicaIdentity _replica;
@@ -725,11 +725,8 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
         return entry is not null || closedLocal;
     }
 
-    public async ValueTask<bool> EvacuateLocalAsync(Guid instanceId, string reason, CancellationToken cancellationToken = default)
-        => await CloseLocalAsync(instanceId, reason, null, cancellationToken, askToReconnect: true).ConfigureAwait(false);
-
     private async ValueTask<bool> CloseLocalAsync(Guid instanceId, string reason, WorkloadSessionDisconnectCause? cause,
-        CancellationToken cancellationToken, bool askToReconnect = false)
+        CancellationToken cancellationToken)
     {
         _orphanStrikes.TryRemove(instanceId, out _);
         if (!_localSessions.TryRemove(instanceId, out var handle))
@@ -741,45 +738,8 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
         Announce(LocalSessionClosed, handle.Info);
 
         LogForceClosing(_logger, handle.SessionId, instanceId, reason);
-        if (askToReconnect)
-        {
-            await SafeSendReconnectAsync(handle, reason, cancellationToken).ConfigureAwait(false);
-        }
-
         await SafeCloseAsync(handle, reason, cause, cancellationToken).ConfigureAwait(false);
         return true;
-    }
-
-    /// <summary>How long an evacuation waits to hand the session its CLOSE frame before it closes the socket anyway.</summary>
-    internal TimeSpan ReconnectFrameTimeout { get; set; } = TimeSpan.FromSeconds(2);
-
-    // A CLOSE frame ahead of the socket close tells the sidecar this is a deliberate reload, not a failure, so its
-    // session client starts its backoff again from the first step. An older client reads it as a drop. The frame is
-    // best effort: a wedged or cancelled send must not keep the socket open or hold up the reload, so every failure,
-    // cancellation included, is swallowed and the socket close follows.
-    private async ValueTask SafeSendReconnectAsync(IWorkloadSessionHandle handle, string reason, CancellationToken cancellationToken)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(ReconnectFrameTimeout);
-        var sent = false;
-        try
-        {
-            sent = await handle.SendAsync(
-                SessionProtocol.CreateClose(new CloseFrame($"reeve: {reason}, reconnect")),
-                timeout.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            LogReconnectAskFailed(_logger, ex, handle.SessionId, handle.InstanceId);
-        }
-
-        if (!sent && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            LogCloseFrameNotTaken(_logger, handle.SessionId, handle.InstanceId, ReconnectFrameTimeout);
-        }
     }
 
     public async Task OnCommandNudgeAsync(WorkloadCommandNudge nudge, CancellationToken cancellationToken)
@@ -1012,12 +972,6 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Force-closing local workload session {SessionId} for instance {InstanceId}: {Reason}.")]
     private static partial void LogForceClosing(ILogger logger, Guid sessionId, Guid instanceId, string reason);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not ask workload session {SessionId} for instance {InstanceId} to reconnect before closing it.")]
-    private static partial void LogReconnectAskFailed(ILogger logger, Exception exception, Guid sessionId, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Workload session {SessionId} for instance {InstanceId} did not take its CLOSE frame within {Timeout}; closing it without one, so its sidecar backs off as after a drop.")]
-    private static partial void LogCloseFrameNotTaken(ILogger logger, Guid sessionId, Guid instanceId, TimeSpan timeout);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Local workload session for instance {InstanceId} looks orphaned (strike {Strike}/{Threshold}); deferring close until confirmed.")]
     private static partial void LogOrphanDeferred(ILogger logger, Guid instanceId, int strike, int threshold);

@@ -6,7 +6,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
@@ -20,7 +19,6 @@ using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Grains;
-using Reeve.Infrastructure.Workloads.Gateway;
 
 using SourceHealth = Reeve.Domain.Entities.SourceHealth;
 
@@ -391,12 +389,6 @@ internal sealed class PoolHostArrangement
 
     public static Task<PoolHostGatewaySession> ConnectGatewayAsync(FencedReplica at, Guid workloadInstanceId) =>
         PoolHostGatewaySession.ConnectAsync(at, workloadInstanceId, PoolHostBounds.Rest);
-
-    public static Task WaitUnfencedAsync(FencedReplica at, Guid workloadInstanceId) =>
-        Waits.UntilAsync(
-            () => !at.Services.GetRequiredService<IWorkloadRegistrationFence>().IsFenced(workloadInstanceId, out _),
-            "the replica lets a session of the workload instance register again",
-            at.Services.GetRequiredService<IOptions<WorkloadGatewayOptions>>().Value.InstallFenceMaxHold);
 
     public void Track(Guid instanceId) => instances.Add(instanceId);
 

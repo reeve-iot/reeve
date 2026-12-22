@@ -32,7 +32,6 @@ public static partial class ServiceCollectionExtensions
 
         services.AddSingleton<IWorkloadSessionRegistry>(sp => sp.GetRequiredService<RedisWorkloadSessionRegistry>());
         services.AddSingleton<IWorkloadSessionTerminator>(sp => sp.GetRequiredService<RedisWorkloadSessionRegistry>());
-        services.AddSingleton<IWorkloadLocalSessionEvacuator>(sp => sp.GetRequiredService<RedisWorkloadSessionRegistry>());
         services.AddSingleton<IWorkloadCommandResponseHandler>(sp => sp.GetRequiredService<RedisWorkloadSessionRegistry>());
 
         services.AddReeveUnit<WorkloadPresenceSweepOwnedUnit>(WorkloadPresenceSweepOwnedUnit.Key, SafeModeCapability.Anywhere);

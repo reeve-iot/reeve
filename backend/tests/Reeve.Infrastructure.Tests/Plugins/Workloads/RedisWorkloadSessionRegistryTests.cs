@@ -901,69 +901,6 @@ public sealed class RedisWorkloadSessionRegistryTests
     }
 
     [Fact]
-    public async Task Evacuating_closes_the_socket_this_replica_holds()
-    {
-        var registry = NewRegistry();
-        var handle = NewHandle(InstanceA);
-        await registry.RegisterAsync(handle);
-
-        var closed = await registry.EvacuateLocalAsync(InstanceA, "reloading matter 3.9.0");
-
-        closed.Should().BeTrue();
-        handle.Closed.Should().BeTrue();
-        handle.CloseReason.Should().Be("reloading matter 3.9.0");
-    }
-
-    [Fact]
-    public async Task Evacuating_sends_a_close_frame_before_it_closes_the_socket()
-    {
-        var registry = NewRegistry();
-        var handle = NewHandle(InstanceA);
-        await registry.RegisterAsync(handle);
-
-        await registry.EvacuateLocalAsync(InstanceA, "reloading matter 3.9.0");
-
-        handle.LastFrame.Should().NotBeNull();
-        handle.LastFrame!.Type.Should().Be(SessionFrameType.Close,
-            "the CLOSE frame tells the sidecar the reload is deliberate, so it reconnects without climbing its backoff");
-        handle.ClosedWhenLastFrameSent.Should().BeFalse("the frame has to reach the sidecar before the socket closes");
-        handle.Closed.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Evacuating_still_closes_the_socket_when_the_close_frame_send_is_cancelled()
-    {
-        var registry = NewRegistry();
-        var handle = NewHandle(InstanceA);
-        handle.OnSend = _ => throw new OperationCanceledException();
-        await registry.RegisterAsync(handle);
-
-        var closed = await registry.EvacuateLocalAsync(InstanceA, "reloading");
-
-        closed.Should().BeTrue();
-        handle.Closed.Should().BeTrue("a failed CLOSE frame must not leave the session open with no local handle");
-    }
-
-    [Fact]
-    public async Task Evacuating_cuts_a_wedged_close_frame_send_short_and_closes_the_socket()
-    {
-        var registry = NewRegistry();
-        registry.ReconnectFrameTimeout = TimeSpan.FromMilliseconds(50);
-        var handle = NewHandle(InstanceA);
-        handle.OnSend = async token =>
-        {
-            await Task.Delay(Timeout.Infinite, token);
-            return true;
-        };
-        await registry.RegisterAsync(handle);
-
-        var closed = await registry.EvacuateLocalAsync(InstanceA, "reloading").AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-
-        closed.Should().BeTrue();
-        handle.Closed.Should().BeTrue("a wedged socket must not hold up the reload");
-    }
-
-    [Fact]
     public async Task Terminating_a_local_session_sends_no_close_frame()
     {
         var registry = NewRegistry();
@@ -974,45 +911,6 @@ public sealed class RedisWorkloadSessionRegistryTests
 
         handle.Closed.Should().BeTrue();
         handle.LastFrame.Should().BeNull("a revoked session must keep backing off, not reconnect at once");
-    }
-
-    [Fact]
-    public async Task Evacuating_leaves_the_presence_entry_exactly_as_it_was()
-    {
-        var registry = NewRegistry();
-        await registry.RegisterAsync(NewHandle(InstanceA));
-        var before = await presence.TryGetAsync(InstanceA);
-        observedEvents.Clear();
-
-        await registry.EvacuateLocalAsync(InstanceA, "reloading");
-
-        (await presence.TryGetAsync(InstanceA)).Should().BeEquivalentTo(before);
-        observedEvents.Should().BeEmpty("evacuating announces nothing");
-    }
-
-    [Fact]
-    public async Task Evacuating_a_session_a_peer_owns_touches_nothing()
-    {
-        var registry = NewRegistry();
-        await SeedRemotePresence(InstanceA);
-        observedEvents.Clear();
-
-        var closed = await registry.EvacuateLocalAsync(InstanceA, "reloading");
-
-        closed.Should().BeFalse();
-        bus.Published.Should().BeEmpty("the peer evacuates its own sessions when its turn comes");
-        observedEvents.Should().BeEmpty();
-        (await presence.TryGetAsync(InstanceA)).Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task Evacuating_an_instance_with_no_session_anywhere_is_a_noop()
-    {
-        var registry = NewRegistry();
-
-        (await registry.EvacuateLocalAsync(InstanceA, "reloading")).Should().BeFalse();
-        bus.Published.Should().BeEmpty();
-        observedEvents.Should().BeEmpty();
     }
 
     [Fact]
@@ -1042,7 +940,7 @@ public sealed class RedisWorkloadSessionRegistryTests
 
         handle.Closed.Should().BeTrue();
         handle.CloseCause.Should().Be(WorkloadSessionDisconnectCause.Superseded);
-        handle.LastFrame.Should().BeNull("only an evacuation for a reload sends a CLOSE frame");
+        handle.LastFrame.Should().BeNull("a terminated session gets no CLOSE frame");
     }
 
     [Fact]
@@ -1685,7 +1583,6 @@ public sealed class RedisWorkloadSessionRegistryTests
         public string? CloseReason { get; private set; }
         public AdapterCommand? LastCommand { get; private set; }
         public SessionEnvelope? LastFrame { get; private set; }
-        public bool? ClosedWhenLastFrameSent { get; private set; }
 
         private int _frameSendCount;
         public int FrameSendCount => Volatile.Read(ref _frameSendCount);
@@ -1697,14 +1594,10 @@ public sealed class RedisWorkloadSessionRegistryTests
             return ValueTask.FromResult(true);
         }
 
-        public Func<CancellationToken, ValueTask<bool>>? OnSend { get; set; }
-
         public ValueTask<bool> SendAsync(SessionEnvelope envelope, CancellationToken cancellationToken = default)
         {
-            if (OnSend is { } onSend) return onSend(cancellationToken);
             if (!Writable) return ValueTask.FromResult(false);
             LastFrame = envelope;
-            ClosedWhenLastFrameSent = Closed;
             Interlocked.Increment(ref _frameSendCount);
             return ValueTask.FromResult(true);
         }
