@@ -5,6 +5,7 @@ using NSubstitute;
 using Orleans;
 using Orleans.Configuration;
 using Orleans.Runtime;
+using Orleans.Runtime.Placement;
 using Orleans.Serialization.Configuration;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.PluginHost.Cluster;
@@ -85,15 +86,15 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
     public async Task A_grain_reaches_the_main_host_singleton_and_a_scoped_service_of_the_silo_it_runs_on()
     {
         var caller = cluster.Silos[0];
-        var answers = new List<BridgeProbeAnswer>();
-        for (var key = 0; key < 60; key++)
+        foreach (var silo in cluster.Silos)
         {
-            answers.Add(await caller.Grains.GetGrain<IBridgeProbeGrain>($"probe-{key}").ProbeAsync());
-        }
+            var first = await ProbeOnAsync(caller, $"probe-{silo.Name}", silo);
+            var second = await caller.Grains.GetGrain<IBridgeProbeGrain>($"probe-{silo.Name}").ProbeAsync();
 
-        answers.Should().OnlyContain(answer => answer.MainHost == answer.Silo && answer.ScopedHost == answer.Silo);
-        answers.Select(answer => answer.Silo).Distinct().Should().Contain(name => name != caller.Name, "the answer must show the silo the grain ran on, not the caller's");
-        answers.Select(answer => answer.Scope).Distinct().Should().HaveCount(answers.Count, "each call opens a scope of its own");
+            first.Should().Be(new BridgeProbeAnswer(silo.Name, silo.Name, silo.Name, first.Scope));
+            second.Should().Be(first with { Scope = second.Scope });
+            second.Scope.Should().NotBe(first.Scope, "each call opens a scope of its own");
+        }
     }
 
     [Fact]
@@ -147,7 +148,8 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
     {
         var victim = cluster.Silos[2];
         var survivor = cluster.Silos[0];
-        var key = await KeyActivatedOnAsync(survivor, victim.Name);
+        const string key = "victim";
+        (await ProbeOnAsync(survivor, key, victim)).Silo.Should().Be(victim.Name);
 
         await cluster.KillAsync(victim);
 
@@ -204,17 +206,16 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
         after.Should().BeEquivalentTo(before, "an activation on a silo that stays is neither ended nor replaced");
     }
 
-    private static async Task<string> KeyActivatedOnAsync(ClusterSilo caller, string siloName)
+    private static async Task<BridgeProbeAnswer> ProbeOnAsync(ClusterSilo caller, string key, ClusterSilo wished)
     {
-        for (var attempt = 0; attempt < 200; attempt++)
+        RequestContext.Set(IPlacementDirector.PlacementHintKey, wished.Address);
+        try
         {
-            var key = $"victim-{attempt}";
-            if ((await caller.Grains.GetGrain<IBridgeProbeGrain>(key).ProbeAsync()).Silo == siloName)
-            {
-                return key;
-            }
+            return await caller.Grains.GetGrain<IBridgeProbeGrain>(key).ProbeAsync();
         }
-
-        throw new InvalidOperationException($"No grain activated on {siloName} in 200 placements.");
+        finally
+        {
+            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
+        }
     }
 }

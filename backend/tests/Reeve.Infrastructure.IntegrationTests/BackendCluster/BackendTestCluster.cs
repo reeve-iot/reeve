@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Cluster.HostWindow;
 using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
+using Reeve.Infrastructure.Tests.Plugins;
 
 namespace Reeve.Infrastructure.IntegrationTests.BackendCluster;
 
@@ -103,6 +104,7 @@ internal sealed class BackendTestCluster : IAsyncDisposable
         }
 
         silos.Add(silo);
+        await PlacesGrainsEverywhereAsync(silo);
         return silo;
     }
 
@@ -160,6 +162,13 @@ internal sealed class BackendTestCluster : IAsyncDisposable
 
         NpgsqlConnection.ClearAllPools();
         await database.DisposeAsync();
+    }
+
+    private async Task PlacesGrainsEverywhereAsync(ClusterSilo caller)
+    {
+        await Spin.UntilAsync(
+            () => Silos.All(observer => Silos.All(observer.CanPlaceOn)), StartBudget, "the silos did not see each other as members");
+        await caller.Grains.GetGrain<IManagementGrain>(0).ForceRuntimeStatisticsCollection([.. Silos.Select(silo => silo.Address)]);
     }
 
     private sealed class NoOtherMembers : IHostWindowCheck
@@ -227,6 +236,11 @@ internal sealed class ClusterSilo : IHostedLifecycleService
     public BackendReplicas Replicas => Main.GetRequiredService<BackendReplicas>();
 
     public SiloAddress Address => Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
+
+    public bool CanPlaceOn(ClusterSilo other) =>
+        Equals(Replicas.AddressOf(other.Replicas.Self.ReplicaId), other.Address)
+        && Services.GetRequiredService<ISiloStatusOracle>().GetApproximateSiloStatus(other.Address) == SiloStatus.Active
+        && Services.GetRequiredService<IClusterManifestProvider>().Current.Silos.ContainsKey(other.Address);
 
     private IHost Silo => silo ?? throw new InvalidOperationException($"The silo {Name} has not started.");
 
