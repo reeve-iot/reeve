@@ -6,11 +6,11 @@ namespace Reeve.Infrastructure.DependencyInjection;
 
 public static partial class ServiceCollectionExtensions
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, IWebHostEnvironment environment, bool migrateOnly = false)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, IWebHostEnvironment environment)
     {
         RegisterHostRuntime(services, configuration);
         RegisterAlertDelivery(services, configuration);
-        RegisterReplicaRoster(services);
+        RegisterPoolAlertFacts(services);
         RegisterConfigurationSnapshots(services);
         RegisterAlertSources(services);
         RegisterSecretProviders(services, configuration);
@@ -22,7 +22,7 @@ public static partial class ServiceCollectionExtensions
         RegisterOidcSettings(services);
         RegisterObservationReplicationMode(services);
         RegisterMatterRelays(services);
-        RegisterReplicaRequests(services, configuration);
+        RegisterReplicaRequests(services);
         RegisterTriggerRuns(services, configuration);
         RegisterWorkloadHostBoot(services);
         RegisterPostgresOptions(services, configuration);
@@ -31,11 +31,9 @@ public static partial class ServiceCollectionExtensions
         RegisterRetentionOptions(services, configuration);
         RegisterDeviceIngest(services, configuration);
         RegisterLoginLockout(services, configuration);
-        RegisterDatabaseStartup(services, configuration);
         RegisterOnboardingOptions(services, configuration);
-        RegisterBootRecovery(services, configuration);
 
-        RefuseMissingStartupSettings(configuration, migrateOnly);
+        RefuseMissingStartupSettings(configuration);
         var boundConnectionString = RegisterPrimaryDatabase(services, configuration);
         RegisterWorkflowEngine(services, configuration, boundConnectionString);
         RegisterReadDatabase(services, configuration, boundConnectionString);

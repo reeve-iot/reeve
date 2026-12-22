@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.Persistence;
@@ -25,7 +25,7 @@ public sealed class AppliedSnapshotUnmanageServiceTests
         services.AddSingleton(unmanage);
         services.AddSingleton(Substitute.For<IChangeLog>());
         services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options));
-        var identity = Substitute.For<IRecoveryReplicaIdentity>();
+        var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("r1");
         return new AppliedSnapshotUnmanageService(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), identity, phase ?? Joined(), progress, new AppliedSnapshotIssues(reporter), NullLogger<AppliedSnapshotUnmanageService>.Instance);

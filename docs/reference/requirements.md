@@ -212,18 +212,19 @@ Acknowledging, snoozing, silencing and reversing need the kind's act permission 
 Error or Critical, default Error) and the notification-sink plugin instances that receive new alerts. With no sink
 nothing is sent. An open alert is sent once when it reaches the threshold, again when its severity rises and again when a
 resolved condition returns. A snoozed or silenced alert is not sent while the suppression covers its severity. A failed
-send is tried five times in all, after 30 seconds, 2, 10 and 30 minutes, then dropped. A notification can arrive twice if
+send is tried again after 30 seconds, 2, 10 and 30 minutes, then every 30 minutes, and dropped 24 hours after the alert
+was raised. A sink that is not running keeps its alerts waiting for the same 24 hours. A notification can arrive twice if
 the replica fails before recording the send.
 
-Each replica reports its status every 3 seconds, and every 30 seconds Reeve raises `plugin.load_fault`,
-`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy`, `secrets.references_unresolved` and `cluster.safe_mode` from
-those reports and the pools' membership, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when reports show the condition has gone, except `plugin.pool_degraded`, which clears when the pool's membership shows every replica active. A replica refused at start
-by the build window raises the warning `cluster.start_refused` for 10 minutes. A release inside the running build's
-window upgrades a multi-replica installation by a rolling update. A full-stop release keeps the full stop; see
-[upgrading](../operations/upgrading.md#upgrading-a-release-rolls-replica-by-replica). The chart stops every backend pod
+Every 30 seconds Reeve asks each active replica for its status and raises `plugin.load_fault`,
+`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy` and `secrets.references_unresolved` from
+the answers and the pools' membership, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when every active replica has answered and none shows the condition, except `plugin.pool_degraded`, which clears when the pool's membership shows every replica active.
+
+A release with a migration needs every replica stopped. A release without one may replace the replicas one at a time; see
+[upgrading](../operations/upgrading.md#which-releases-need-every-replica-stopped). The chart stops every backend pod
 before the new ones start unless `backend.strategy` is `RollingUpdate`.
 
-The maintenance pass also raises `cluster.boot_failing` and `workload.volumes_awaiting_decision` (retained volumes no
+The maintenance pass also raises `workload.volumes_awaiting_decision` (retained volumes no
 workload claims). A plugin roll alert is a warning while waiting and an error when halted, and clears when the roll ends.
 
 ## Automation
@@ -513,8 +514,7 @@ model and one install pipeline. What that guarantees is in [plugin trust](../arc
 A plugin ships no frontend code. It declares a configuration schema and server-driven views, which the web
 application renders generically. Text supplied by a plugin author is shown quarantined and attributed. A plugin
 can offer a multi-step configuration flow instead of a flat form, and per-instance diagnostics download as
-redacted JSON. Safe mode starts after repeated failed boots and skips plugin loading, repository sync and workflow
-execution.
+redacted JSON.
 
 ### Protocols
 
@@ -843,15 +843,14 @@ Several backend replicas can run behind a load balancer with no session affinity
 - PostgreSQL 18 or newer is required. PostgreSQL decides ownership, liveness and held slots. Redis is mandatory
   on every deployment and carries fire de-duplication, trigger cooldowns and hints. A Redis outage never stops a
   replica. Lost hints cost one poll, and listeners re-read database state when Redis returns.
-- Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica and the migrate-only
-  job included. Startup is refused when neither is set. A replica raises `cluster.replica_id_conflict` when another
-  process claims its id.
+- Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica
+  included. Startup is refused when neither is set.
 - Single-owner units (trigger host, workflow resume, repository sync, OAuth refresh, bridge link, presence sweep)
   each run on one replica. The workload reconciler, watcher and retained scan run under an elected leader.
 - A configuration write is answered once every serving replica has applied it. A replica that cannot keep up fences
   itself instead of serving stale configuration.
-- Every upgrade stops the whole fleet first. A replica exits with code 76, without counting toward safe mode,
-  while a replica outside its build window holds a lease. The migration job does the same.
+- An upgrade with a migration stops the whole fleet first. A build that has to migrate does not start while another
+  replica runs, and a build older than the database does not start at all. It exits with code 75 and names the reason.
 - Admin hub membership is rechecked when an access change is applied and every 60 seconds, so a user who loses
   a permission leaves its broadcast group once the replica has applied the change.
 - Any replica serves a request for an installed plugin type. An instance runs in its pool.
@@ -988,10 +987,8 @@ as state is turned into the same events by the host. A plugin that does not own 
 for reporting detections. Motion ends 6 seconds after the last report from any source.
 
 One motion stretch gives one "motion started" and one "motion stopped" event in the camera's history. The
-"Camera — motion" automation trigger fires once on the edge it is set to. Every started stretch gets its stopped
-event, also if the server that saw it start fails: within about 40 seconds of its end, or about 100 seconds if a
-close fails part-way, counted from when Redis answers again after an outage. While Redis is unreachable no camera
-reports motion, to automations or to the baby monitor.
+"Camera — motion" automation trigger fires once on the edge it is set to. A server that crashes during motion never
+sends the "motion stopped" of that stretch; the next stretch sends a new pair.
 
 Motion that begins while the camera pans, tilts, zooms or moves to a preset, or within 10 seconds after (an
 operator setting), does not count until it pauses for 6 seconds. Motion already visible before the move keeps
@@ -1075,7 +1072,8 @@ use it. A profile may only name a camera its manager can view themselves.
 
 This is not a medical device. It detects a configured sound or sustained motion, not breathing, and this is
 stated wherever a profile or session is set up. Sound detection depends on the camera's own event source. A
-camera whose detector has silently stopped looks like a quiet room, and the profile form says so.
+room whose detector has stopped is shown as not listened to; a detector on a silent microphone looks like a quiet
+room.
 
 ### Alarms
 
@@ -1095,10 +1093,10 @@ minutes while it is active and unacknowledged.
   an episode.
 - If one member's phone stops monitoring, the others are not told. A member who loses access to the camera is told
   once that their session stopped.
-- While a session runs, the server also watches the camera. A camera that is unavailable, or gives no picture,
-  for 60 seconds shows a camera fault with a quiet notification on every phone with a session, until it has been
+- While a session runs, the server also watches the camera. A camera that is unavailable, gives no picture or has nobody
+  listening for the profile's sounds for 60 seconds shows a camera fault with a quiet notification on every phone with a session, until it has been
   healthy for 30 seconds. A camera that only negotiates WebRTC is judged by availability alone.
-- A camera whose plugin is disabled or removed shows nothing and sends no notice. A camera retired by a
+- A camera whose plugin is disabled or removed is shown as offline, like any other fault. A camera retired by a
   device-type change stops the sessions like a deleted camera, and the profile needs a new camera.
 
 ### On the Android app
@@ -1202,11 +1200,11 @@ The Overview tab has a status line, the ten worst open alerts and one box per ar
 | Plugins & workloads | plugin health, workloads with the engine's reason and each volume's capacity, detached volumes, the gateway's live sessions and its handshake failures of the last 24 hours, the plugin roll with Retry and Give up (`workloads.approve`) |
 | Automations & devices | automations disabled automatically, devices that objects still refer to through features they no longer have, and automations, scenes and shared dashboards that refer to removed devices or helpers |
 | Security | secret provider health and unresolved references, the key ring, configured certificates with expiry highlighted, open egress denials |
-| Cluster (`home.manage`) | every replica with its boot state, build, unit kinds, safe-mode reason and last boot failure; Restart on a running replica and Remove from list on one that is not; each replica's log tail |
+| Cluster (`home.manage`) | every active replica with its build and start time, or that it did not answer; Restart, and each replica's log tail |
 
-On the Cluster tab a replica refused by the start-up window shows `Refused to start <time>` and the box needs attention for 10 minutes. A replica that stopped cleanly, or that was not seen live for `Coordination:MissingReplicaWindow` (default 24 hours), stays listed as stopped and is deleted after `Coordination:BootStateRetention` (default 7 days). While any replica is in safe mode, the tab lists plugin instances with enable switches.
+A replica that stops or dies leaves the Cluster tab. A container that does not start is shown by the container platform, and its reason is the last line of its log.
 
-In Advanced a bell lists what is new since the user last signed in, and each item can be dismissed for this user or silenced for everyone. An open Critical alert or a replica in safe mode raises a banner on every page for a user who may see it. Advanced shows the message and a link. Basic shows "Reeve needs an administrator's attention", linking to System status with no detail. An Advanced user who signs in while a Critical alert is open lands on System status once per sign-in.
+In Advanced a bell lists what is new since the user last signed in, and each item can be dismissed for this user or silenced for everyone. An open Critical alert raises a banner on every page for a user who may see it. Advanced shows the message and a link. Basic shows "Reeve needs an administrator's attention", linking to System status with no detail. An Advanced user who signs in while a Critical alert is open lands on System status once per sign-in.
 
 ### Dates and times
 
@@ -1237,7 +1235,7 @@ A built-in role's default grants are given once, when the role is created or a c
 
 **Built-in administrator.** It is the break-glass account. While it exists it cannot be disabled or lose the Administrator role, not even through OIDC role sync. Every database initializer run restores its existence, password and role.
 
-**Safe mode.** With local login disabled, a safe-mode replica accepts a password only from an account holding the Administrator role. A safe-mode replica is not ready, answers every request outside the recovery and sign-in surface with 503 `replica_not_serving`, and takes no workloads-engine leadership. A peer's Cluster tab can restart it.
+**Administrator password sign-in.** With local login disabled, `Authentication:Oidc:AdministratorPasswordSignIn` lets accounts holding the Administrator role sign in with their password, for the time an identity provider is down. It is off by default and read at start. Every use is audited.
 
 **Failed sign-ins.** Repeated failed password sign-ins block the source address, five attempts for fifteen minutes by default (`Auth:Lockout`). Every name gets the same 429, so nobody can lock another person's account.
 
@@ -1284,13 +1282,13 @@ One hourly continuous aggregate backs wide analytics windows, and narrow windows
 
 Every table that grows daily has a retention policy or a scheduled bulk delete. Audit retention is `Audit:RetentionDays` (default 365, range 1 to 3650). The audit log holds real changes and failures, not read activity or run history, and its page filters by event type, scope and actor.
 
-Migrations apply at boot behind a boot lock, followed by reference seeds and the bootstrap administrator. A migrate-only mode applies the schema and exits.
+Migrations apply at boot behind a boot lock, followed by reference seeds and the bootstrap administrator.
 
 ### A replica that is not serving
 
 A replica that has not joined the cluster, has been fenced or is behind the configuration it must serve refuses requests instead of acting on stale state. The refusal is a problem document with a top-level `errorCode` (`replica_not_serving`, `replica_fenced`, `replica_behind`) and a `Retry-After` header. A write whose commit is refused mid-request answers `503` `write_refused`. If entries were already appended it answers `202` `write_unconfirmed`.
 
-A fenced replica still answers sign-in, health, metrics, `/version`, the client configuration, system status, replica logs, the recovery endpoints, and (with `home.manage`) `/api/admin/cluster/skips` and `/api/admin/cluster/status`. It closes open connections, including camera streams and Matter media. It runs no flow step or leader job and hands no command, notification or alert delivery to a plugin. Its plugin instances keep running and receiving device events, so an automation fired by an event only the fenced replica receives does not run during the fence, while one a peer also receives runs there. The devices behind its plugins move to a peer once the plugin closes its connection. The replica resumes once the cluster reports it serving again.
+A fenced replica still answers sign-in, health, metrics, `/version`, the client configuration, system status, replica logs and restart, and (with `home.manage`) `/api/admin/cluster/skips` and `/api/admin/cluster/status`. It closes open connections, including camera streams and Matter media. It runs no flow step or leader job and hands no command, notification or alert delivery to a plugin. Its plugin instances keep running and receiving device events, so an automation fired by an event only the fenced replica receives does not run during the fence, while one a peer also receives runs there. The devices behind its plugins move to a peer once the plugin closes its connection. The replica resumes once the cluster reports it serving again.
 
 The Android app waits `Retry-After` and retries an admission refusal once. It does not retry `write_refused`. On `write_refused` or `write_unconfirmed` it shows a notice and re-reads state ([mobile](mobile.md#cluster-refusals)). See [running multiple replicas](../operations/running-multiple-replicas.md).
 
@@ -1322,9 +1320,9 @@ Switching providers is a verified copy-and-flip migration that works on any numb
 
 ### Resilience
 
-Two consecutive failed boots engage safe mode, which disables non-essential subsystems and offers a recovery interface for fixing the configuration that broke the boot. Boot state is kept in the database. A backend started while the database is still coming up waits for it for a bounded time. One whose database never answers exits so its restart policy tries again, and that does not count toward safe mode.
+A backend that cannot start writes the reason as the last line of its log and exits, so its restart policy tries again. It counts no failures and has no reduced mode. A backend started while the database is still coming up waits for it for a bounded time.
 
-The operator status API summarises the permission-filtered cluster, plugin, workload, gateway, security, certificate and build views. A missing report marks that replica incomplete, and only unreadable report storage makes dependent boxes unavailable. Boot history cannot be removed for a current, live or recently failing replica. Key-ring metadata is available to `secrets.bind` holders through the status API.
+The operator status API summarises the permission-filtered cluster, plugin, workload, gateway, security, certificate and build views. A replica that does not answer is named, and the boxes show what the others report. Key-ring metadata is available to `secrets.bind` holders through the status API.
 
 ## Deliberately not in the product
 

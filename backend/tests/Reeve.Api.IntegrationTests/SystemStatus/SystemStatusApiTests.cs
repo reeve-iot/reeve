@@ -14,8 +14,8 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -35,6 +35,8 @@ public sealed class SystemStatusApiTests : IDisposable
         client = factory.CreateClient();
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
     }
+
+    private string SelfId => factory.Services.GetRequiredService<IBackendReplicas>().Self.ReplicaId;
 
     public void Dispose()
     {
@@ -70,38 +72,25 @@ public sealed class SystemStatusApiTests : IDisposable
     }
 
     [Fact]
-    public async Task RemoveReplica_refuses_the_current_recovery_identity()
+    public async Task Logs_return_the_tail_of_the_named_replica()
     {
-        var recoveryId = factory.Services.GetRequiredService<IRecoveryReplicaIdentity>().ReplicaId;
-
-        var response = await client.DeleteAsync($"/api/system/replicas/{Uri.EscapeDataString(recoveryId)}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
-    }
-
-    [Fact]
-    public async Task Logs_returns_the_local_tail_for_the_recovery_identity()
-    {
-        var recoveryId = factory.Services.GetRequiredService<IRecoveryReplicaIdentity>().ReplicaId;
-
-        var response = await client.GetAsync($"/api/system/replicas/{Uri.EscapeDataString(recoveryId)}/logs");
+        var response = await client.GetAsync($"/api/system/replicas/{Uri.EscapeDataString(SelfId)}/logs");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var logs = await response.Content.ReadFromJsonAsync<SystemReplicaLogsResponse>();
         logs.Should().NotBeNull();
-        logs!.ReplicaId.Should().Be(recoveryId);
+        logs!.ReplicaId.Should().Be(SelfId);
     }
 
     [Fact]
-    public async Task Removal_and_logs_require_home_manage()
+    public async Task Restart_and_logs_require_home_manage()
     {
-        var recoveryId = factory.Services.GetRequiredService<IRecoveryReplicaIdentity>().ReplicaId;
         TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.HomeManage);
 
-        var removal = await client.DeleteAsync($"/api/system/replicas/{Uri.EscapeDataString(recoveryId)}");
-        var logs = await client.GetAsync($"/api/system/replicas/{Uri.EscapeDataString(recoveryId)}/logs");
+        var restart = await client.PostAsJsonAsync($"/api/system/replicas/{Uri.EscapeDataString(SelfId)}/restart", new SystemReplicaRestartRequest(true));
+        var logs = await client.GetAsync($"/api/system/replicas/{Uri.EscapeDataString(SelfId)}/logs");
 
-        removal.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        restart.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         logs.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
@@ -143,22 +132,17 @@ public sealed class SystemStatusApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Single_node_status_aggregates_only_the_recovery_replica_id()
+    public async Task A_single_replica_is_listed_as_the_running_one_that_answered()
     {
-        var recoveryId = factory.Services.GetRequiredService<IRecoveryReplicaIdentity>().ReplicaId;
-        var mqttId = factory.Services.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>().ReplicaId;
+        var status = await GetStatusAsync(client);
 
-        var response = await client.GetAsync("/api/system/status");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var status = await response.Content.ReadFromJsonAsync<SystemStatusResponse>();
-        var cluster = status!.Boxes.Single(box => box.Id == "cluster");
-        var detail = cluster.Detail.Should().BeOfType<JsonElement>().Subject;
-        var ids = detail.GetProperty("replicas").EnumerateArray()
-            .Select(replica => replica.GetProperty("replicaId").GetString()).ToArray();
-        ids.Should().Equal(recoveryId);
-        if (!string.Equals(recoveryId, mqttId, StringComparison.Ordinal))
-            ids.Should().NotContain(mqttId);
+        var cluster = status.Boxes.Single(box => box.Id == "cluster");
+        cluster.Fact.Should().StartWith("Running");
+        var replica = cluster.Detail.Should().BeOfType<JsonElement>().Subject.GetProperty("replicas").EnumerateArray().Should().ContainSingle().Subject;
+        replica.GetProperty("replicaId").GetString().Should().Be(SelfId);
+        replica.GetProperty("isCurrent").GetBoolean().Should().BeTrue();
+        replica.GetProperty("answered").GetBoolean().Should().BeTrue();
+        status.Incomplete.Should().BeEmpty();
     }
 
     [Fact]
@@ -350,15 +334,13 @@ public sealed class SystemStatusApiTests : IDisposable
     [Fact]
     public async Task Status_returns_the_configuration_error_another_replica_reports()
     {
-        var self = factory.Services.GetRequiredService<IRecoveryReplicaIdentity>().ReplicaId;
         var remoteError = new ManagedConfigurationError("egress", "refused on the other replica", factory.Clock.UtcNow);
-        var report = new ReplicaStatusReport("reeve-remote", "1.0.0", factory.Clock.UtcNow, false, null, true, [], [], true, [], 0,
-            factory.Clock.UtcNow, factory.Clock.UtcNow, [], null, null, [remoteError]);
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(ReplicaRoster.Compose(self, [],
-            [new ReplicaMember("reeve-remote", "1.0.0", factory.Clock.UtcNow)],
-            new Dictionary<string, ReplicaStatusReport> { ["reeve-remote"] = report }, factory.Clock.UtcNow, TimeSpan.FromMinutes(5)));
-        using var host = ManagedHost(["egress"], [], roster);
+        var report = new ReplicaStatusReport("reeve-remote", "1.0.0", factory.Clock.UtcNow, true, [], [], true, [], 0,
+            factory.Clock.UtcNow, factory.Clock.UtcNow, null, null, [remoteError]);
+        var fleet = Substitute.For<IFleetReports>();
+        fleet.ReadAsync(default).ReturnsForAnyArgs(new Fleet(
+            [new FleetReplica("reeve-remote", "1.0.0", "10.0.0.7", factory.Clock.UtcNow, IsCurrent: false, report)]));
+        using var host = ManagedHost(["egress"], [], fleet);
 
         var status = await GetStatusAsync(host.CreateClient());
 
@@ -370,9 +352,9 @@ public sealed class SystemStatusApiTests : IDisposable
     public async Task Status_returns_the_own_configuration_error_when_the_replica_list_cannot_be_read()
     {
         var own = new ManagedConfigurationError("egress", "refused here", factory.Clock.UtcNow);
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ThrowsAsyncForAnyArgs<ReplicaRoster>(new InvalidOperationException("roster unreadable"));
-        using var host = ManagedHost(["egress"], [own], roster);
+        var fleet = Substitute.For<IFleetReports>();
+        fleet.ReadAsync(default).ThrowsAsyncForAnyArgs(new InvalidOperationException("replicas unreadable"));
+        using var host = ManagedHost(["egress"], [own], fleet);
 
         var status = await GetStatusAsync(host.CreateClient());
 
@@ -462,7 +444,7 @@ public sealed class SystemStatusApiTests : IDisposable
         status.Capabilities.Should().BeNull();
     }
 
-    private WebApplicationFactory<Program> ManagedHost(string[] features, ManagedConfigurationError[] open, IReplicaRosterReader? roster = null, IDeploymentCapabilities? capabilities = null,
+    private WebApplicationFactory<Program> ManagedHost(string[] features, ManagedConfigurationError[] open, IFleetReports? fleet = null, IDeploymentCapabilities? capabilities = null,
         IDeclaredCapabilities? declared = null)
     {
         var managed = Substitute.For<IManagedFeatures>();
@@ -487,9 +469,9 @@ public sealed class SystemStatusApiTests : IDisposable
                 services.AddSingleton(declared);
             }
 
-            if (roster is null) return;
-            services.RemoveAll<IReplicaRosterReader>();
-            services.AddSingleton(roster);
+            if (fleet is null) return;
+            services.RemoveAll<IFleetReports>();
+            services.AddSingleton(fleet);
         }));
     }
 

@@ -31,13 +31,12 @@ internal static class MotionGateDecision
         string.Equals(deviceType, DeviceTypes.Camera, StringComparison.OrdinalIgnoreCase);
 
     public static HeartbeatDecision Decide(
-        bool isCamera,
         DateTimeOffset? reportedAt,
         DateTimeOffset arrival,
         PtzQuietWindow? window,
         MotionStretchMode? existing)
     {
-        if (!isCamera || (reportedAt is { } reported && arrival - reported > CameraMotionReporting.Hold))
+        if (reportedAt is { } reported && arrival - reported > CameraMotionReporting.Hold)
         {
             return HeartbeatDecision.Drop;
         }

@@ -114,7 +114,7 @@ public static partial class ServiceCollectionExtensions
             sp => new Reeve.Infrastructure.Plugins.ScopedStoredArtifactPopulator(sp.GetRequiredService<IServiceScopeFactory>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginArtifactStoreReconciler>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+            Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit.Key);
         services.AddSingleton<PluginGrantReconciler>();
         services.AddSingleton<IPluginInstanceRowStore, GenerationPluginInstanceRowStore>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard, Reeve.Infrastructure.Plugins.Cluster.PluginGenerationGuard>();
@@ -148,8 +148,8 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<PluginManagementService>();
         services.AddScoped<IPluginManagementService>(sp => sp.GetRequiredService<PluginManagementService>());
         services.AddScoped<IActivePluginUpdates, ActivePluginUpdates>();
-        services.AddReeveJob<PluginGrantRestoreJob>(PluginGrantRestoreJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-        services.AddReeveJob<TrustedKeysRevalidationJob>(TrustedKeysRevalidationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        services.AddReeveJob<PluginGrantRestoreJob>(PluginGrantRestoreJob.Key);
+        services.AddReeveJob<TrustedKeysRevalidationJob>(TrustedKeysRevalidationJob.Key);
         services.AddScoped<PluginDiagnosticsService>();
         services.AddScoped<PluginViewService>();
 
@@ -190,7 +190,7 @@ public static partial class ServiceCollectionExtensions
                 sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
         services.AddSingleton<Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner>();
         services.AddReeveTenureUnit<Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+            Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit.Key);
     }
 
     internal static IServiceCollection AddPluginsOptions(this IServiceCollection services, IConfiguration configuration)

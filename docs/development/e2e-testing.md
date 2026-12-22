@@ -137,9 +137,9 @@ deploy runs the backend's own build. Skipping any of them leaves a stack that re
 every device-bound or pool spec in setup. `up.sh` then starts every service but `default-pool`, waits for
 `/api/auth/login-options` to answer, seeds the row of the pool `default` through the test-only
 endpoint `POST /api/test/plugins/pools/default` (the row holds the hash of the stack's pool token, is the default pool
-and holds every native type the backend loaded), starts `default-pool`, and waits for its healthcheck, which is the
-file the pool writes while its Orleans silo is active. The pool starts only after its row exists, as a pool
-Reeve deploys does: a pool whose token no row holds ends with exit code 5. Every native plugin type runs in that pool, and a start
+and holds every native type the backend loaded), starts `default-pool`, and waits for its healthcheck, which
+asks the pool's health endpoint and passes while its Orleans silo is active. The pool starts only after its row
+exists, as a pool Reeve deploys does: a pool whose token no row holds ends with exit code 5. Every native plugin type runs in that pool, and a start
 fails at once while it is away. A reset of the database keeps the pool rows and their placements, the applications
 (`core.workload_applications` and `core.workload_application_releases`) and the workload rows they own, and
 `resetDatabase` of the specs calls the seed endpoint after every reset. A reset of every table (`scope=all`) keeps the

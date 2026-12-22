@@ -9,7 +9,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Authentication.Sessions;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Secrets;
@@ -41,7 +40,6 @@ public sealed class ConfigurationBindingTests
 
     private static readonly Case[] Cases =
     [
-        Setting<CoordinationOptions>("Coordination:PeerGrace", "00:05:00", o => o.PeerGrace, TimeSpan.FromMinutes(5)),
         Setting<SessionOptions>("Sessions:LifetimeDays", "7", o => o.LifetimeDays, 7),
         Setting<RedisOptions>("Redis:ConnectionString", "127.0.0.1:2,connectTimeout=100", o => o.ConnectionString, "127.0.0.1:2,connectTimeout=100"),
         Setting<TriggerRunOptions>("Automations:TriggerRuns:MaxConcurrent", "7", o => o.MaxConcurrent, 7),
@@ -56,8 +54,6 @@ public sealed class ConfigurationBindingTests
         Setting<TelemetryIngestOptions>("TelemetryIngest:SourceTimeWindow", "00:03:00", o => o.SourceTimeWindow, TimeSpan.FromMinutes(3)),
         Setting<DeviceIngestOptions>("DeviceIngest:BatchWindow", "00:00:00.100", o => o.BatchWindow, TimeSpan.FromMilliseconds(100)),
         Setting<LoginLockoutOptions>("Auth:Lockout:MaxAttempts", "9", o => o.MaxAttempts, 9),
-        Setting<DatabaseStartupOptions>("Database:Startup:RunMigrationsOnStartup", "false", o => o.RunMigrationsOnStartup, false),
-        Setting<BootstrapOptions>("Bootstrap:MaxStartupSeconds", "90", o => o.MaxStartupSeconds, 90),
         Setting<OidcOptions>("Authentication:Oidc:CallbackBaseUrl", "https://reeve.example.test", o => o.CallbackBaseUrl, "https://reeve.example.test"),
         Setting<WorkflowOptions>("Workflow:MaxPayloadValueBytes", "1234", o => o.MaxPayloadValueBytes, 1234),
         Setting<WorkflowOptions>("Workflow:Retention:MaxVersionsPerWorkflow", "7", o => o.Retention.MaxVersionsPerWorkflow, 7),

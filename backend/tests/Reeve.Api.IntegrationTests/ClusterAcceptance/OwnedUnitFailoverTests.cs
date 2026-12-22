@@ -3,7 +3,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Units;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -28,7 +27,7 @@ public sealed class OwnedUnitFailoverTests(ClusterAcceptanceFactory factory)
             var holder = await UnitKinds.WaitForHolderAsync(hosts, UnitJournal.Kind);
             var cluster = holder.GetRequiredService<IOptions<ClusterOptions>>().Value;
             var old = await factory.Journal.RunningOnAsync(cluster.ReplicaId!);
-            var moved = holder.GetRequiredService<HeldUnitKinds>().Snapshot();
+            var moved = await UnitKinds.OwnedByAsync(holder);
             var bound = cluster.LeaseTtl + (3 * cluster.PlacementInterval) + cluster.FencedTransactionTimeout;
 
             var killedAt = Stopwatch.GetTimestamp();
@@ -45,7 +44,7 @@ public sealed class OwnedUnitFailoverTests(ClusterAcceptanceFactory factory)
             old.StoppingAt!.Value.Should().BeLessThan(next.AcquiredAt, "the old tenure was told to stop before the peer's started");
 
             await Waits.UntilAsync(
-                () => moved.All(kind => Holders(factory.Hosts, holder, kind) == 1),
+                () => UnitKinds.RunOnAnyOfAsync([.. factory.Hosts.Where(host => host != holder)], moved),
                 "every kind the killed host held runs on one peer",
                 bound + Overrun);
             Stopwatch.GetElapsedTime(killedAt).Should().BeLessThanOrEqualTo(
@@ -61,7 +60,4 @@ public sealed class OwnedUnitFailoverTests(ClusterAcceptanceFactory factory)
             await factory.RestoreFleetAsync(failure);
         }
     }
-
-    private static int Holders(IReadOnlyList<IServiceProvider> hosts, IServiceProvider killed, string kind) =>
-        hosts.Count(host => host != killed && host.GetRequiredService<HeldUnitKinds>().Snapshot().Contains(kind));
 }

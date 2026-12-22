@@ -129,6 +129,9 @@ See [operations: observability](../operations/observability.md) for the full ins
   replica nothing leaves the process. Groups are local to each replica, so joining one needs no message.
 - **A lost relay is not sent again.** A client that reconnects reads everything again, and a missed push is corrected by
   the next one or the next refetch. Automation notifications reach the user's backgrounded phones the same way.
+- The `notification` frame announces a message the server has already stored. Its `id` is the one `GET /api/notifications`
+  returns, so a client that shows a frame keeps that id and asks only for what came after it. A frame that is lost is not
+  sent again; the client reads the message when it connects again.
 - **State ingest does not wait for its pushes.** The pushes a plugin instance raises for its devices are queued once
   the write commits and sent in commit order by one task per instance. A failed send is skipped and logged. The queue
   is bounded by bytes (`DeviceIngest:SinkQueueByteBudget`, at most 10 000 pushes, and the process-wide

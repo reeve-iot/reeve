@@ -34,9 +34,10 @@ public abstract partial class HomeSingletonGrain(IApplicationClock clock, ILogge
         }
 
         await OnStoppingAsync(reason, cancellationToken);
+        stopping.Dispose();
     }
 
-    public Task EnsureRunning() => this.RegisterOrUpdateReminder(AliveReminder, AlivePeriod, AlivePeriod);
+    public Task EnsureRunning() => this.RegisterOrUpdateReminder(AliveReminder, AlivePeriod, AlivePeriod, stopping.Token);
 
     public Task<IReadOnlyList<HomeSingletonWork>> Report() =>
         Task.FromResult<IReadOnlyList<HomeSingletonWork>>(scheduled.Select(work => work.Result).ToArray());

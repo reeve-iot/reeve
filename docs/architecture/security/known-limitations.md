@@ -102,7 +102,6 @@ Further consequences an operator should know:
   log](network-egress.md#what-the-log-holds)). Established relays and dials in progress are unaffected. The listener has
   no limit on authentication attempts, since a password is 32 random bytes.
 - The listener is open to whoever can reach its port. Who can reach the port is the operator's network setting.
-- The listener is not started in safe mode, so no listener is open for a pool that cannot use it.
 - Nothing bounds the total number of relays across bindings: each binding has at most 256, and every relay holds two
   sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
 - The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create
@@ -128,8 +127,9 @@ exited by then. A pool that is frozen for longer than that, such as a paused con
 and started them again. Their calls to the backend fail, because their silo is gone, and their connection leases are not lost either: a pooled lease is
 kept by the pool process itself, so a frozen copy still holds the leases it granted itself and the backend cannot take them. What they do on their own,
 over a device connection of the plugin's own, the backend does not see. It is accepted because a process in another
-container cannot be ended from the backend, and a frozen process that thaws finds its silo declared dead and exits within its
-bound. Mitigation: do not pause a pool container, and give it a restart policy.
+container cannot be ended from the backend, and a frozen process that thaws finds its silo declared dead, stops that
+silo with its old copies and starts a new one. A plugin that does not stop within 5 s keeps running until the process is
+replaced. Mitigation: do not pause a pool container, and give it a restart policy.
 
 ### The mirrored meters of a pool grow until the pool leaves the roster
 
@@ -165,36 +165,6 @@ the process alive: nothing asks it to stop and it does not exit, so the workload
 because a handler that never returns is a defect of the plugin, and the case is rare. Mitigation: none that acts by
 itself; an operator who finds a pool still running after its stop began stops and starts it on its card in the Pools
 tab, and the container's stop timeout then ends the process.
-
-### Pool replicas
-
-A pool with several replicas accepts these gaps in availability, because each is rare and a refusal is cheaper than a
-mechanism:
-
-- An instance can briefly run on two silos at once, during a membership change and when a stop that fails on the leaving
-  silo lets the instance run there while its successor starts on another.
-- The silo stop of a leaving replica has a budget of 18 s, of which it waits at most 13 s for the moves. A hand-over
-  still in flight when the budget runs out is lost, the instance ends as after the death of its replica, and the sweep
-  that the silo's departure starts, or the next ensure of a backend replica, starts it again.
-- An instance that is still starting on a leaving replica when the last move ends is not moved; the same sweep or ensure
-  starts it again.
-- A start call can still reach the leaving replica just after the instance has left and break when that replica is gone:
-  one that a backend's ensure causes during the moves, or, in a pool of three or more replicas, one that the supervisor
-  sends on arrival from a replica that still has the instance's old address cached. The supervisor then stops the
-  instance and starts it again at once, with its drain kept.
-- A host call that still runs in a type scope after the silo has announced its stop, from a running flow step or from
-  plugin code while the scope is disposed, can lose its reply, and the stop then lasts until its 18 s run out.
-- A scale-down of several replicas at once can leave instances stopped until the departure of the replica they arrived
-  on starts a sweep, because a replica that is also stopping can be chosen as the target of a move.
-- During a rolling update, a describe of a plugin type answered by a silo of the new build can land up to 10 s before the
-  client's gateway refresh sees the mixed membership, and the end of a rollout has the mirror case: a describe answered by
-  the last silo of the old build can land after the refresh that made the pool uniform. A backend that judges the answer
-  as coming from a pool of one build keeps the verdict. It does harm only when the two builds judge the plugin
-  differently, and then the pooled instance stays Refused ("does not match its manifest") after the upgrade, until its
-  next configuration write or a restart.
-
-Mitigation: none for the first six; the supervisor's sweep on a silo's death, or the backend's ensure, starts the
-instances again. For the last, restart the instance. Do not reinstall the plugin.
 
 ### Workflow scripts run with full trust
 
@@ -548,8 +518,8 @@ These are not security boundaries, but an operator reading the figures they affe
   is lost for good, and the only trace is a log line.
 - **The active-suspension count can undercount.** An ending suspension is counted only when its caller reports
   it.
-- **A recovery restart's outcome can be ambiguous.** "No running replica has that id" cannot be told apart from
-  a reply lost just after the target restarted.
+- **A replica restart's outcome can be ambiguous.** `503 REPLICA_NO_ANSWER` is also the answer when the replica took the
+  request and went down before its reply arrived.
 - **A camera confidence floor the host cannot use is dropped.** The object-detection trigger then admits every
   detection, and only a log line says so.
 - **A camera motion stretch is announced once per hour.** A stretch longer than the one-hour edge claim is
@@ -560,27 +530,6 @@ These are not security boundaries, but an operator reading the figures they affe
   plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
-- **A pool's processes share no work.** A pool's required process count is 0 or 1 ([plugin
-  pools](../../operations/plugin-pools.md#a-pools-required-process-count)) and its replica count is 1 to 20. Kubernetes
-  and the `kubernetes` and `helm-values` artifacts of the Manual provider run that many replicas of a pool, the Compose
-  artifact runs one, and Docker refuses a count above 1
-  ([a pool's replicas](../../operations/plugin-pools.md#a-pools-replicas)). Nothing places, spreads or moves instances
-  over several processes of one pool or shares a type's statics between processes. A plugin that needs exactly one
-  process of its code gets a pool of its own.
-- **A long backend outage freezes a pool's membership.** The silos of a pool join and leave through the backend, so
-  while no backend answers, no dead silo is removed and no new silo joins. Silos that run keep serving the backend
-  replicas that are connected to them, and a pool process that restarts during the outage rejoins once a backend
-  answers again. A pool that waits for the backend is shown as Degraded by Reeve ("Health signal lost while running")
-  and as NotReady by Kubernetes, because its probe is a readiness probe only, and it is not restarted: the pool process
-  starts its silo again by itself, at least every 30 seconds.
-- **An instance can briefly run twice during a membership change.** Orleans guarantees one activation of a grain only
-  eventually, so while a silo is declared dead or a pool process is replaced, the old and the new copy of an instance
-  can both run for a moment, and both can act on a connection of the plugin's own.
-- **A revoked pool is stopped on its next call.** A rotated or revoked token is refused at once, and the backend's
-  clients refuse the certificate of a silo that still runs on it, but the old process ends only when its next call to
-  the backend is answered 401 (exit code 5). A pool that is deleted has its membership rows marked dead first, so its
-  silos stop themselves. A silo asks the backend for the membership table about once a minute by default, so a process
-  that is revoked or whose membership is marked dead ends within that interval, as long as the backend answers.
 - **A pool whose gateway the backend cannot reach does not work.** Every backend replica connects to the gateway port of
   every pool process itself, and nothing checks that in advance. A pool behind a firewall, a network policy or an
   unpublished port that keeps the backend out runs on its side and is unavailable on the backend's: its types and
@@ -615,3 +564,73 @@ These are not security boundaries, but an operator reading the figures they affe
   replica would bring the instances back without their parts. The refusal's text says what ends it: the type installed
   again or the backend's restart. Install the
   type again, the same version included, or restart the backend.
+
+### Pool replicas
+
+A [plugin pool](../../operations/plugin-pools.md) runs from 1 to 20 replicas ([a pool's
+replicas](../../operations/plugin-pools.md#a-pools-replicas)). It accepts the gaps below, because each is rare or short
+and a mechanism against it would cost more than the gap. Unless an entry says otherwise, nothing has to be done: the
+supervisor's sweep on the departure of a replica, or the backend's ensure every 30 s, starts the instances again.
+
+What holds for every pool, with one replica or several:
+
+- **An instance can briefly run twice.** Orleans guarantees one activation of a grain only eventually, so while a
+  replica is declared dead or replaced, the old and the new copy of an instance can both run for a moment, and both can
+  act on a connection of the plugin's own. The same happens when a stop fails on the leaving replica while the successor
+  starts on another. A [frozen pool](#a-frozen-pool-runs-old-copies) is the long form of this case.
+- **An unplanned death loses state.** Instances of a replica that dies start again without the state they held in memory
+  and without a drain. Only a graceful stop saves the drain ([when a replica
+  dies](../../operations/plugin-pools.md#when-a-replica-dies)). A plugin keeps what must survive in its stores.
+- **A long backend outage freezes a pool's membership.** The replicas of a pool join and leave through the backend, so
+  while no backend answers, no dead replica is removed, its instances start nowhere else, and no new replica joins.
+  Replicas that run keep running their instances, and one that restarts during the outage rejoins once a backend answers
+  again: it starts its silo again by itself, at least every 30 seconds. Until then Reeve shows the pool as Degraded
+  ("Health signal lost while running") and Kubernetes shows the pod as NotReady; neither restarts it, because the probe
+  is a readiness probe only.
+- **A replica on a revoked token ends on its next call.** The backend refuses a rotated or revoked token at once, and its
+  clients refuse the certificate of a replica that still runs on it, but the process ends only when its next call to the
+  backend is answered 401 (exit code 5). Each replica calls at least about once a minute, so until then the plugins of
+  each old replica go on acting on their own connections, beside the copies a replica on the new token has started. A
+  rotation replaces all replicas without a hand-over ([the token and its
+  rotation](../../operations/plugin-pools.md#the-token-and-its-rotation)). The replicas of a deleted pool end the
+  same way, because the delete revokes the token first.
+- **A plugin that crashes its process takes the pool's replicas down one after another.** Its instance starts again on a
+  surviving replica and can end that one too, with every other instance there. A crash during the start is held back by
+  the growing delay between start attempts, but only while the pool's supervisor runs on another replica. When the
+  supervisor dies with the process, which is always so in a pool with one replica, the attempts are counted from the
+  beginning. Then, and for a crash after a successful start, only the workload provider's restart delay slows the
+  crashes. Mitigation: disable the instance, and give a plugin you do not trust to stay up a pool of its
+  own.
+
+What comes with several replicas:
+
+- **Statics are per process.** The static fields of a plugin type, and whatever else it keeps for the whole process,
+  exist once on each replica, and instances of the type can run on different ones. A plugin that needs exactly one
+  process of its code gets a pool of its own with a replica count of 1.
+- **Instances are not evened out.** An instance stays on its replica until that replica stops or the instance is stopped
+  and started ([where an instance runs](../../operations/plugin-pools.md#where-an-instance-runs)).
+- **A running flow or block step fails once when its replica stops.** A step is not moved. A flow step asks the user to
+  submit it again, and a workflow block fails with `plugin-pool-lost`, which the workflow's retry rule covers.
+- **A hand-over can be lost.** A leaving replica waits at most 13 s of its 18 s for the moves. An instance whose move is
+  still in flight when the budget runs out ends as after a death. One that is still starting when the last move ends is
+  not moved.
+- **A start can reach a replica that is leaving.** The start breaks when that replica is gone: one that a backend's
+  ensure causes during the moves, or, in a pool of three or more replicas, one that the supervisor sends on arrival from
+  a replica that still has the instance's old address cached. The supervisor then stops the instance and starts it again
+  at once, with its drain kept.
+- **A host call can lose its reply at the end of a stop.** This concerns a call that still runs in a type scope after the
+  replica has announced its stop, from a running flow step or from plugin code while the scope is disposed. The stop
+  then lasts until its 18 s run out.
+- **Several replicas that stop at once can pick one another.** When the replica count is lowered, an instance can arrive
+  on a replica that is stopping too. It stays stopped until the departure of that replica starts a sweep.
+
+What comes with replicas of two builds, as during a rolling update:
+
+- **A call between two builds may fail.** There is no version negotiation. The caller or the next ensure repeats the
+  call ([builds that meet in a pool](../plugins.md#builds-that-meet-in-a-pool)).
+- **A verdict of the other build can be kept.** The backend knows the builds of a pool from a view of the membership that
+  is up to 10 s old. A describe of a plugin type that a replica of the new build answers just as the rollout begins, or
+  one of the old build just as it ends, is judged as the answer of a pool of one build, and a refusal in it is kept. It
+  does harm only when the two builds judge the plugin differently: the instance then stays Refused ("does not match its
+  manifest") after the upgrade, until its next configuration write or a restart. Mitigation: restart the instance. Do
+  not reinstall the plugin.

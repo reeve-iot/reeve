@@ -59,8 +59,22 @@ The sensitivity presets are the sound rule when no override is set:
 | `medium` | 2 | 10 s | 0.6 |
 | `high` | 1 | any | 0.5 |
 
-An override can ask for at most `ceil(WindowSeconds / 2)` detections, because a camera event without an identifier is
-counted at most once per two seconds (see [Sound detections](#sound-detections)).
+An override can ask for at most `ceil(WindowSeconds / 2)` detections, because the same sound class is counted at most once
+per two seconds (see [Sound detections](#sound-detections)).
+
+What a preset means depends on what the camera's plugin reports. A detector such as Frigate reports a sound once when it
+begins. The presets `low` and `medium` need several detections, so they ring for a sound that goes on only when the plugin
+also repeats it with [listening reports](#listening-reports):
+
+| Sensitivity | With a listening report every 5 s | With detections alone |
+|---|---|---|
+| `high` | Rings at the first detection | Rings at the first detection |
+| `medium` | Rings when the sound lasts about 5 s | Rings only if the sound stops and begins again within 10 s |
+| `low` | Rings when the sound lasts about 10 s | Rings only for three separate sounds within 15 s |
+
+A detector keeps naming a sound for a while after it ended. Frigate does so for `max_not_heard` seconds, 30 by default, so
+one short bark or shout also rings at `medium` and `low`. Set it to 3-5 seconds for people who want to ignore a single
+short sound.
 
 Each edit increments `Version`, including a change of members only. `PUT` accepts an optional `expectedVersion`. If it
 differs from the stored version the request answers `409` instead of overwriting a newer edit.
@@ -87,8 +101,8 @@ run:
   with another camera clears it.
 - The retired camera is kept from clean-up while a profile names it.
 
-The camera is only re-checked when the evaluator reloads profiles (`ProfileRefreshSeconds`, default 5 s), so a
-replaced camera can keep serving for that long. A manager cannot re-point or delete a profile while the monitor is
+A running monitor reads its profile again at once after an edit and otherwise every 60 seconds, so a replaced camera can keep
+serving for that long. A manager cannot re-point or delete a profile while the monitor is
 off.
 
 ## Permissions
@@ -110,7 +124,7 @@ All routes are under `/api/baby-monitor`. The profile routes need `babymonitor.m
 | `POST profiles`, `PUT profiles/{id}`, `DELETE profiles/{id}` | `PUT` takes an optional `expectedVersion` |
 | `GET candidates?cameraDeviceId=` | Users with their access to that camera: `full`, `time-limited` or `none` |
 | `GET sound-classes?cameraDeviceId=` | Sound classes the camera reported in the last 30 days, at most 50 |
-| `GET profiles/{id}/live-sessions` | Who is watching: session id, user id and name, and the last four characters of the installation id. No push token. `503` while Redis is unreachable |
+| `GET profiles/{id}/live-sessions` | Who is watching: session id, user id and name, and the last four characters of the installation id. No push token. `503` while the monitor does not answer |
 
 `candidates` and `sound-classes` take the camera, not a profile, because the form needs them before the profile
 exists. The session routes are listed under [Sessions](#sessions).
@@ -145,9 +159,9 @@ Changes to a camera's `Hidden` override, roles or time windows reach a running s
 |---|---|---|---|---|
 | ok | 200 | none | All checks pass. The lease is renewed | Reconcile ringing with the returned state |
 | disabled | 409 | `baby-monitor-disabled` | The monitor is off | One notification, stop |
-| session-unknown | 404 | `baby-monitor-session-unknown` | The session expired, was deleted, belongs to another user or Redis lost it | Start a new session. Failing for 60 s is reported quietly |
+| session-unknown | 404 | `baby-monitor-session-unknown` | The session expired, was deleted, belongs to another user or was lost with its replica | Start a new session. Failing for 60 s is reported quietly |
 | access-revoked | 403 | `baby-monitor-access-revoked` | The profile is gone, the caller is no longer an active member, or cannot view the camera now. The session is deleted | One notification, stop |
-| unavailable | 503 | `baby-monitor-unavailable` | Redis failed | Counts towards the 60 s link loss |
+| unavailable | 503 | `baby-monitor-unavailable` | The profile's monitor failed or did not answer within 2 s | Counts towards the 60 s link loss |
 
 If the access check itself errors or takes longer than two seconds (a database outage), the heartbeat renews the lease
 and logs a warning. Only a definite "no access" revokes.
@@ -159,22 +173,22 @@ The state response is the authority for a phone, whatever happened to the messag
 | Field | Meaning |
 |---|---|
 | `Episode` | The current episode (id, start, trigger, sound class, last activity, ring count, acknowledgement), or null when calm |
-| `Health` | Camera problems currently listed: `camera-offline`, `no-picture`, `motion-stuck` |
+| `Health` | Camera problems currently listed: `camera-offline`, `no-picture`, `not-listening`, `motion-stuck` |
 | `RecentEvents` | The last 20 episode starts, acknowledgements, endings and session starts |
 | `ServerTimeUtc` | Server time at the response |
-| `EvaluatorLastCommittedAtUtc` | When the evaluator last evaluated this profile. Null until the first evaluation |
+| `EvaluatorLastCommittedAtUtc`, `EvaluatorAliveAtUtc` | When this profile was last evaluated |
 
-A non-null, unacknowledged `Episode` means ring. A null `Episode` means calm. For a profile with no stored state yet the
-response has a null `Episode` and a null `EvaluatorLastCommittedAtUtc`.
+A non-null, unacknowledged `Episode` means ring. A null `Episode` means calm.
 
 ## How alarms are decided
 
-One replica of the cluster evaluates every profile once per second (`BabyMonitor:EvaluatorTickMilliseconds`). All
-working state is in Redis, so another replica takes over without losing episodes if the evaluating one goes away.
-Messages are sent only after the new state is stored, at most once per transition. A message that is lost is not
-repeated, because the phone also learns the state from its next heartbeat.
+Each profile is watched by one grain in the cluster. It judges every sound at once and looks at motion, the camera and the
+timers once per second while the profile has a live session or an open episode, and for one session lifetime after it started. An open episode
+and the recent events are stored, so another replica continues with them. Messages are sent at most once per transition and
+before the state is stored. A message that is lost is not repeated, because the phone also learns the state from its next
+heartbeat.
 
-Sound events and motion flow in from the camera's plugin. The evaluator turns them into an **episode**: a stretch of
+Sound events and motion flow in from the camera's plugin. The monitor turns them into an **episode**: a stretch of
 activity with one alarm.
 
 ### Motion
@@ -189,27 +203,28 @@ roughly 9 to 11 s. For this reason the default `MotionMinSeconds` is 25. A long 
 makes short movements alarm, so set the minimum above the off-delay plus 6 s.
 
 Motion must stay true across samples that are no more than 5 seconds apart. A longer gap restarts the run, and false
-motion resets it. Unknown motion (no reading, or Redis does not answer) neither extends nor resets a run. Motion that
+motion resets it. Unknown motion (no reading, or the camera's motion gate does not answer) neither extends nor resets a run. Motion that
 lasts 10 minutes is marked `motion-stuck`, stops counting as activity, and is reported once per run.
 
 ### Sound detections
 
-Every replica receives the camera's sound events, and one of them counts each detection for the matching profiles. The
-detection is counted once even when several replicas hear it:
+A detection counts when its sound class is one the profile lists (ignoring case), it comes from the profile's camera and its
+confidence reaches the minimum (a missing confidence passes). The same class is counted once per two seconds, whatever
+reported it.
 
-| Event | Counted once per | Window |
-|---|---|---|
-| Has an event id, raw payload or observed timestamp | That event | 60 s |
-| Has none of these | Camera and sound class | 2 s |
+A new profile, camera or sound class is picked up within `BabyMonitor:CameraIndexRefreshSeconds` (default 10).
 
-Two classes reported under one event id count once, and so do two identity-less detections of one class within two
-seconds. If Redis does not answer, every replica that heard the sound counts it.
+### Listening reports
 
-A new profile, camera or sound class is picked up within `BabyMonitor:CameraIndexRefreshSeconds` (default 10). A camera
-whose event source has silently stopped looks the same as a quiet room.
+A plugin that analyses a camera's sound contributes the device event `camera.listening` onto the camera, at least every 10
+seconds while its detector works. `SoundClass` in the payload names the sound it hears at that moment and is left out when it
+hears none. Every report proves that somebody listens. One that names a listed class is also a detection without a
+confidence, so a sound that goes on is counted again and again. The report never reaches automations, the camera's history
+or the device-event feed.
 
-A detection counts when its sound class is one the profile lists (ignoring case), it comes from the profile's camera, its
-confidence reaches the minimum (a missing confidence passes) and it is not more than 60 seconds old.
+A profile with sound classes that gets no report for 20 seconds has nobody listening, and `not-listening` appears in
+`Health` after the usual delay. A profile that uses motion only never shows it, and therefore also has no proof that its camera's
+detections still arrive. Add a sound class to such a profile if the camera has a detector for sound.
 
 ### Episodes
 
@@ -228,17 +243,17 @@ Acknowledging never ends an episode. A continuing cry after an acknowledgement d
 quiet period ends the current one. Re-rings and reminders need new activity after the previous ring, so they do not
 repeat on every tick. Other edits to a profile reset the counters of a calm profile and keep an open episode.
 
-An acknowledgement that was accepted with `202` can still be ignored if the episode ended just before the next tick.
 Acknowledging an already acknowledged current episode also answers `202` and changes nothing.
 
 ### Camera health
 
-While a profile has a live session, the evaluator watches its camera and lists a fault in `State.Health`:
+While a profile has a live session, the monitor watches its camera and lists a fault in `State.Health`:
 
 | Reason | Meaning |
 |---|---|
 | `camera-offline` | The camera has no active source, the active source is offline, or its plugin is disabled or removed |
 | `no-picture` | The camera is online but its picture cannot be fetched |
+| `not-listening` | The profile lists sound classes and no plugin reported within 20 seconds that it listens to the camera |
 | `motion-stuck` | Motion has been true for 10 minutes |
 
 Only `motion-stuck` is also sent as a `health` message. The phone reads faults from `State.Health`, posts one quiet
@@ -246,7 +261,7 @@ notification and rings once if monitoring stays broken for 5 minutes.
 
 A fault is raised after the camera has failed continuously for `BabyMonitor:HealthFailingSeconds` (default 60, range
 2-600). It clears after the camera has been fine for half that time. A silence in the observations longer than
-10 s (availability) or 75 s (picture) restarts the count, but a raised fault stays raised until the evaluator sees positive
+10 s (availability) or 75 s (picture) restarts the count, but a raised fault stays raised until there is positive
 evidence that the camera is fine again.
 
 The picture is checked every `BabyMonitor:PictureProbeIntervalSeconds` (default 30) for each camera of a profile that has
@@ -265,35 +280,34 @@ cookie-authenticated connections join the group, so personal access tokens never
 
 | `Kind` | Sent when | To | Fields |
 |---|---|---|---|
-| `alert` | An episode starts, or re-rings while unacknowledged | Everyone with a live session | `EpisodeId`, `RingCount`, `Trigger`, `SoundClass`, `ProfileName` |
-| `reminder` | An acknowledged episode has new activity and its reminder interval passed | Everyone with a live session | `EpisodeId`, `RingCount` |
-| `acknowledged` | The first acknowledgement | Everyone with a live session | `EpisodeId`, `SubjectUserId`, `SubjectDisplayName` |
-| `ended` | The quiet period passed, or the camera changed | Everyone with a live session | `EpisodeId`, `Reason` (`quiet` or `profile-changed`) |
-| `health` | Motion held for 10 minutes | Everyone with a live session | `Reason` (`motion-stuck`) |
-| `revoked` | The recipient can no longer use the profile | That user | `Reason` (`access`), `ProfileName` |
+| `alert` | An episode starts, or re-rings while unacknowledged | Every active member | `EpisodeId`, `RingCount`, `Trigger`, `SoundClass`, `ProfileName` |
+| `reminder` | An acknowledged episode has new activity and its reminder interval passed | Every active member | `EpisodeId`, `RingCount` |
+| `acknowledged` | The first acknowledgement | Every active member | `EpisodeId`, `SubjectUserId`, `SubjectDisplayName` |
+| `ended` | The quiet period passed, or the camera changed | Every active member | `EpisodeId`, `Reason` (`quiet` or `profile-changed`) |
+| `health` | Motion held for 10 minutes | Every active member | `Reason` (`motion-stuck`) |
 | `test` | A test alarm was requested | The requesting user | `SessionId` |
 
 `SentAtUtc` is the time of the evaluation that produced the message, the same value the state response returns as
 `EvaluatorLastCommittedAtUtc`. Messages and heartbeat answers arrive on different connections, so a client orders
 them by these times, never by arrival.
 
-Access is checked for every recipient when sending. A recipient who definitely has no access gets one `revoked`
-instead of the message, and the server deletes their sessions for that profile. If the check fails or takes longer than
-a second, the message is delivered anyway, so a database outage never silences an alarm. Delivery of one dispatch is
-limited to 5 seconds. Whatever it cannot send reaches the phone through its next heartbeat.
+Members' access to the camera is not checked while sending. It is checked when a session starts and at every heartbeat, and a
+heartbeat without access answers `403` and ends the session. Each member's message has 2 seconds, and one that is late or fails is
+logged. Whatever does not arrive reaches the phone through its next heartbeat.
+
+The contract also knows the kind `revoked`. The server does not send it, and a client treats it like
+`access-revoked`.
 
 A session that lapses without `DELETE` is dropped silently and nobody is told.
 
 ### Test alarm
 
 `POST .../test-alert` rings only the requesting session's own phone and never changes episode state. It is accepted
-for sessions of the caller only and is rate limited per session by `BabyMonitor:TestAlertCooldownSeconds`. A test
-request older than 60 seconds when the evaluator reads it is dropped.
+for sessions of the caller only and is rate limited per session by `BabyMonitor:TestAlertCooldownSeconds`.
 
 ### Acknowledgement
 
-`POST .../acknowledge` checks that the episode is the current one and queues the acknowledgement. The evaluator
-applies it on its next tick, which sends `acknowledged`. The phone that acknowledges stops its own ring at once and
+`POST .../acknowledge` checks that the episode is the current one, records who answered and sends `acknowledged`. The phone that acknowledges stops its own ring at once and
 sends the call on a best-effort basis.
 
 ## Phone obligations
@@ -306,10 +320,10 @@ The server cannot enforce these. A phone client must keep to them:
   values give one quiet notice.
 - Deduplicate `alert` and `reminder` by `(EpisodeId, RingCount)`, since a message and a heartbeat can report the same
   ring.
-- Order episode inputs by their commit time. A heartbeat answer older than a message already applied must not end,
+- Order episode inputs by their evaluation time. A heartbeat answer older than a message already applied must not end,
   acknowledge or re-ring the episode.
 - Read camera faults from `State.Health` only, and treat an unknown reason as a camera problem. 60 seconds without the
-  server, a stale evaluator, a camera fault or the phone's own watchdog each give one quiet notification and a status on
+  server, a stale evaluation, a camera fault or the phone's own watchdog each give one quiet notification and a status on
   screen. A problem that lasts 5 minutes rings once, never over an alarm and never again before 10 minutes without a
   problem.
 - Ring a `test` message only for the session it names. The hub group is per user, so other phones and web tabs of that
@@ -317,9 +331,9 @@ The server cannot enforce these. A phone client must keep to them:
 - Treat `404` from `POST sessions` like `access-revoked`: one notification and stop.
 - Count `401`, every `5xx` including `503` and every network failure towards the 60 seconds of link loss.
 - On `revoked` or `access-revoked`, send `DELETE` for the session on a best-effort basis.
-- Judge the evaluator per profile. If the later of `EvaluatorLastCommittedAtUtc` and the session start's
-  `ServerTimeUtc` is more than 60 seconds older than the response's `ServerTimeUtc`, the evaluator is not watching the
-  profile. A null commit time means "not yet", not "missing".
+- Judge the monitor per profile. If the later of `EvaluatorLastCommittedAtUtc` and the session start's
+  `ServerTimeUtc` is more than 60 seconds older than the response's `ServerTimeUtc`, nobody is watching the
+  profile. A null time means "not yet", not "missing".
 
 ## Phone
 
@@ -355,23 +369,25 @@ Managers see who is watching on each profile card in the web app (**Watching now
 
 | Failure | Effect |
 |---|---|
-| Redis is unavailable | Session routes answer `503 baby-monitor-unavailable`. The evaluator cannot read or store state, so the profile is not evaluated and phones report that the monitor is not watching after 60 seconds. Sound detections are counted by every replica that hears them |
-| The database is unavailable | Sound evaluation continues against the cached profiles. Motion is unknown and the delivery access checks that fail let the message through with a warning. After a failed profile refresh the evaluator retries after at least 30 seconds and reads no motion until then |
-| The evaluating replica stops | Another replica takes over and continues from the stored state. Messages missed in the hand-over reach phones through the heartbeat state |
-| No replica evaluates | `EvaluatorLastCommittedAtUtc` goes stale and phones report it |
+| The profile's monitor does not answer | Session routes answer `503 baby-monitor-unavailable`, and phones report that the monitor is not watching after 60 seconds |
+| The replica that holds the monitor stops or is lost | The next sound or heartbeat starts it on another replica with the stored episode. Sessions are lost: the heartbeat answers `404` and the phone starts a new one. For one session lifetime a sound rings without any session |
+| The database is unavailable | A running monitor goes on with its last copy of the profile and the last camera reading, and an alarm is sent although it cannot be stored. A monitor that has to start answers `503` |
+| Redis is unavailable | Messages reach only the phones connected to the replica that sends them. The others learn of the alarm from their next heartbeat |
+| The motion gate does not answer | Motion is unknown. Sound goes on |
+| The sound detector or its plugin stops | `not-listening` after about 80 seconds |
+| The camera is offline or its plugin is disabled | `camera-offline` after 60 seconds |
 | A phone loses the server | After 60 seconds it posts a quiet notification. If that lasts 5 minutes it rings once, unless the phone's setting is off |
 
-Redis keys for sessions expire on their own (session 90 s by default, state shortly after the last session and episode
-are gone), so turning the monitor off or deleting a profile leaves nothing to clean up.
-
-The metric `reeve_window_claim_errors_total` counts Redis errors while claiming sound detections.
+Deleting a profile ends its sessions and its open episode and removes what was stored.
 
 ## Limitations
 
-- While a camera's plugin is disabled the monitor is blind: no sounds, no motion and no picture check. The phone shows
-  the camera as offline and does not say that the plugin is disabled.
+- While a camera's plugin is disabled the monitor is blind: no motion and no picture check. The phone shows the camera as
+  offline and does not say that the plugin is disabled.
+- A plugin that detects sound but sends no `camera.listening` reports lets its profiles ring, but they always show
+  `not-listening`, and phones ring once for it after 5 minutes.
+- A detector that works on a silent or broken microphone looks the same as a quiet room.
 - A camera that only supports a WebRTC stream is judged by its availability alone and never raises `no-picture`.
 - A plugin call for the picture check that never returns keeps that camera's picture check failing until the backend
-  restarts. The effect is a quiet `no-picture` status.
-- During a hand-over of the evaluator, two owners can send messages for different transitions that interleave on a
-  phone for up to one heartbeat. A phone that orders by commit time can then ignore a late message.
+  restarts.
+- A rule of several detections starts counting again when the monitor moves to another replica.

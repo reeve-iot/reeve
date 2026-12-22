@@ -2,6 +2,7 @@ namespace Reeve.Api.Controllers;
 
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Application.ReplicaStatus;
 using Reeve.Contracts;
 using Reeve.Domain.Alerts;
 using IssueSeverity = Reeve.Domain.Entities.IssueSeverity;
@@ -13,8 +14,11 @@ internal static class SystemStatusDecisions
 {
     private const string AttentionValue = "Attention";
 
-    public static string ClusterState(int safeModeReplicas, int failingBoots, int attentionAlerts, int recentRefusals) =>
-        safeModeReplicas > 0 || failingBoots > 0 || attentionAlerts > 0 || recentRefusals > 0 ? AttentionValue : "Ok";
+    public static string ClusterState(Fleet fleet) => fleet.Silent.Count > 0 ? AttentionValue : "Ok";
+
+    public static string ClusterFact(Fleet fleet) => fleet.Replicas.Count == 1
+        ? "Running"
+        : $"{fleet.Replicas.Count - fleet.Silent.Count} of {ReplicaCount(fleet.Replicas.Count)} answer";
 
     public static string ReportBoxState(bool redisReadable, int missingReports, int unhealthyItems) =>
         !redisReadable ? "Unavailable" : unhealthyItems > 0 ? AttentionValue : "Ok";
@@ -28,17 +32,20 @@ internal static class SystemStatusDecisions
 
     public static bool IncludeProviderCa(IReadOnlySet<string> permissions) => permissions.Contains(PermissionCodes.SecretsBind);
 
-    public static string VersionState(bool readFault, bool split) =>
-        readFault ? "Unavailable" : split ? AttentionValue : "Ok";
+    public static string VersionState(Fleet fleet) => BuildsOf(fleet).Length > 1 ? AttentionValue : "Ok";
 
-    public static string VersionFact(HostBuildSplit split, string thisReplicaVersion)
+    public static string VersionFact(Fleet fleet)
     {
-        if (split.IsReadFault || split.Builds is not { Count: > 1 } builds) return split.Description;
-        var versions = string.Join(", ", builds
-            .OrderByDescending(build => build.Replicas).ThenBy(build => build.Version, StringComparer.Ordinal)
-            .Select(build => $"{build.Version ?? "an unrecorded version"} on {ReplicaCount(build.Replicas)}"));
-        return $"Replicas are running different Reeve versions ({versions}); the replica answering runs {thisReplicaVersion}. Restart any replica still on an older version, or finish the update.";
+        var builds = BuildsOf(fleet);
+        return builds.Length == 1
+            ? $"{builds[0].Build} on every replica"
+            : string.Join(", ", builds.Select(build => $"{build.Build} on {build.Replicas}"));
     }
+
+    private static (string Build, int Replicas)[] BuildsOf(Fleet fleet) =>
+        [.. fleet.Replicas.GroupBy(replica => replica.Build, StringComparer.Ordinal)
+            .Select(group => (Build: group.Key, Replicas: group.Count()))
+            .OrderByDescending(build => build.Replicas).ThenBy(build => build.Build, StringComparer.Ordinal)];
 
     public const string AlertStatusUnavailable = "Alert status is unavailable";
 

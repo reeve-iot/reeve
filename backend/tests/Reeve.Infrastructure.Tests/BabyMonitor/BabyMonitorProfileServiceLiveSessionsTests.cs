@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -11,7 +12,6 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Tests.BabyMonitor;
 
@@ -20,21 +20,11 @@ public sealed class BabyMonitorProfileServiceLiveSessionsTests
     private static readonly Guid Manager = Guid.NewGuid();
     private static readonly Guid Profile = Guid.NewGuid();
 
-    private static BabyMonitorSessionRecord Record(Guid userId, string installation, Guid? sessionId = null)
-        => new(sessionId ?? Guid.NewGuid(), userId, installation);
+    private readonly IAuthorizationService authorization = Substitute.For<IAuthorizationService>();
+    private readonly FakeBabyMonitorCluster cluster = new();
 
-    [Fact]
-    public async Task Only_live_sessions_are_read()
-    {
-        var store = new FakeSessionStore();
-        var live = Record(Guid.NewGuid(), "phone-aaaa1111");
-        store.Live.Add(live);
-        store.Lapsed.Add(Record(Guid.NewGuid(), "phone-bbbb2222"));
-
-        var result = await BabyMonitorProfileService.ReadLiveAsync(store, Profile, CancellationToken.None);
-
-        result.Should().ContainSingle().Which.SessionId.Should().Be(live.SessionId);
-    }
+    private static BabyMonitorSession Record(Guid userId, string installation) =>
+        new() { SessionId = Guid.NewGuid(), UserId = userId, InstallationId = installation };
 
     [Fact]
     public void Display_names_are_resolved_and_the_list_is_ordered_by_name_then_tag()
@@ -71,56 +61,18 @@ public sealed class BabyMonitorProfileServiceLiveSessionsTests
     }
 
     [Fact]
-    public async Task A_caller_without_the_manage_permission_is_refused_and_the_store_is_not_read()
+    public async Task A_caller_without_the_manage_permission_is_refused_and_the_room_is_not_asked()
     {
-        var authorization = Substitute.For<IAuthorizationService>();
         authorization.EnsurePermissionAsync(Manager, PermissionCodes.BabyMonitorManage, Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new UnauthorizedAccessException()));
-        var store = new FakeSessionStore();
-
         using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=unused").Options);
         var service = new BabyMonitorProfileService(db, authorization, Substitute.For<ICurrentUserAccessor>(), Substitute.For<ISystemClock>(),
-            Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelFindingQuery>(), Options.Create(new BabyMonitorOptions { Enabled = true }), store);
+            Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelFindingQuery>(), Options.Create(new BabyMonitorOptions { Enabled = true }),
+            cluster, NullLogger<BabyMonitorProfileService>.Instance);
 
         var act = () => service.ListLiveSessionsAsync(Manager, Profile);
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>();
-        store.ListCalls.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(typeof(RedisConnectionException))]
-    [InlineData(typeof(RedisTimeoutException))]
-    public async Task A_redis_failure_becomes_unavailable(Type failure)
-    {
-        var store = new FakeSessionStore
-        {
-            Failure = failure == typeof(RedisTimeoutException)
-                ? new RedisTimeoutException(CommandFlags.None, "slow", CommandStatus.Unknown)
-                : new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "down", null, CommandStatus.Unknown),
-        };
-
-        var act = () => BabyMonitorProfileService.ReadLiveAsync(store, Profile, CancellationToken.None);
-
-        await act.Should().ThrowAsync<BabyMonitorUnavailableException>();
-    }
-
-    private sealed class FakeSessionStore : IBabyMonitorSessionStore
-    {
-        public List<BabyMonitorSessionRecord> Live { get; } = [];
-        public List<BabyMonitorSessionRecord> Lapsed { get; } = [];
-        public Exception? Failure { get; set; }
-        public int ListCalls { get; private set; }
-
-        public Task<BabyMonitorSessionList> ListAsync(Guid profileId, CancellationToken cancellationToken)
-        {
-            ListCalls++;
-            return Failure is { } failure ? Task.FromException<BabyMonitorSessionList>(failure) : Task.FromResult(new BabyMonitorSessionList(Live.ToList(), Lapsed.ToList()));
-        }
-
-        public Task<Guid> CreateAsync(Guid profileId, Guid userId, string installationId, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<BabyMonitorSessionRecord?> GetAsync(Guid profileId, Guid sessionId, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<bool> TryRenewAsync(Guid profileId, Guid sessionId, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task DeleteAsync(Guid profileId, Guid sessionId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        cluster.Of(Profile).ReceivedCalls().Should().BeEmpty();
     }
 }

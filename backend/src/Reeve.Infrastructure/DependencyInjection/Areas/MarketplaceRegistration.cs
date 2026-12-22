@@ -39,7 +39,7 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Repositories.ResourceIndexService>();
         services.Configure<Reeve.Infrastructure.Repositories.ResourceIndexOptions>(
             configuration.GetSection(Reeve.Infrastructure.Repositories.ResourceIndexOptions.SectionName));
-        services.AddReeveJob<Reeve.Infrastructure.Repositories.ResourceIndexSyncJob>(Reeve.Infrastructure.Repositories.ResourceIndexSyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        services.AddReeveJob<Reeve.Infrastructure.Repositories.ResourceIndexSyncJob>(Reeve.Infrastructure.Repositories.ResourceIndexSyncJob.Key);
     }
 
     private static void RegisterBlueprints(IServiceCollection services, IConfiguration configuration)
@@ -86,8 +86,8 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IBlueprintMarketplaceService, BlueprintMarketplaceService>();
         services.AddSingleton<Reeve.Infrastructure.Blueprints.BlueprintRepositorySyncRunner>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.BlueprintRepositorySyncOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.BlueprintRepositorySyncOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-        services.AddReeveJob<BlueprintValidationJob>(BlueprintValidationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
+            Reeve.Infrastructure.Cluster.OwnedUnits.BlueprintRepositorySyncOwnedUnit.Key);
+        services.AddReeveJob<BlueprintValidationJob>(BlueprintValidationJob.Key);
     }
 
     private static void RegisterWidgets(IServiceCollection services, IConfiguration configuration)
@@ -117,7 +117,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IWidgetRepositoryService>(sp => sp.GetRequiredService<WidgetRepositoryService>());
         services.AddSingleton<Reeve.Infrastructure.Widgets.WidgetRepositorySyncRunner>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.WidgetRepositorySyncOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.WidgetRepositorySyncOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+            Reeve.Infrastructure.Cluster.OwnedUnits.WidgetRepositorySyncOwnedUnit.Key);
         services.AddScoped<IWidgetGalleryService, WidgetGalleryService>();
         services.AddScoped<IWidgetPreviewSessionService, WidgetPreviewSessionService>();
     }

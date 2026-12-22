@@ -187,10 +187,9 @@ registry, one per workload of the update, coded `workload.{workloadId}.…`.
 | `workload.{id}.rollback_failed` | `Error` | The instance's latest update ended `RollbackFailed`, a Give up included | When a later update of the instance supersedes it |
 
 Cluster diagnostics use current membership. The census is the cluster
-library's leased members that are not fenced or draining, each named by the process id in its fresh `reeve` status
-section. A gracefully stopped replica leaves the census immediately. After a crash, its row stays in the census for at most
+library's leased members that are not fenced or draining, each named by the id of its running process. A gracefully stopped replica leaves the census immediately. After a crash, its row stays in the census for at most
 the library's lease, `Cluster:LeaseTtl` (30 s), and the roll then waits for the fleet below the number of active silos. A peer
-without a `reeve` section at most 45 seconds old makes the census incomplete. Each stage call refreshes the census
+whose process id cannot be read makes the census incomplete. Each stage call refreshes the census
 before choosing a turn. A membership read failure or a census without this replica leaves the roll waiting.
 
 The roll's message reads `The plugin roll of '{workload}' to {version} has not finished: {detail}.`, and its

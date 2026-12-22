@@ -133,7 +133,7 @@ public sealed partial class FleetPoisonSkipTests(ClusterAcceptanceFactory factor
 
     private async Task<(int ExitCode, string Log)> RunSkipAsync(string verb, params string[] arguments)
     {
-        var environment = ChildHostEnvironment.Serving(factory, "acc-skip-cli", "00:00:30", 60, out _);
+        var environment = ChildHostEnvironment.Serving(factory, "acc-skip-cli", "00:00:30", out _);
         using var command = ChildHost.Start(environment, ["--cluster-skip", verb, .. arguments]);
         var exitCode = await command.WaitForExitAsync(AcceptanceSupport.ProcessTimeout);
         return (exitCode, command.Log);

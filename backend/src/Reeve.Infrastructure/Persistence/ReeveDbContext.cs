@@ -14,7 +14,7 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Analytics;
 using Reeve.Infrastructure.Alerts;
-using Reeve.Infrastructure.Bootstrap;
+using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -98,6 +98,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<AlertRow> AlertRows => Set<AlertRow>();
     public DbSet<AlertDeliveryOutboxRow> AlertDeliveryOutbox => Set<AlertDeliveryOutboxRow>();
+    public DbSet<UserNotificationRow> UserNotifications => Set<UserNotificationRow>();
     public DbSet<AlertSuppressionRow> AlertSuppressions => Set<AlertSuppressionRow>();
     public DbSet<AlertUserStateRow> AlertUserStates => Set<AlertUserStateRow>();
     public DbSet<AlertUserDismissalRow> AlertUserDismissals => Set<AlertUserDismissalRow>();
@@ -243,8 +244,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<HelperExpressionDependency> HelperExpressionDependencies => Set<HelperExpressionDependency>();
 
-    public DbSet<BootStateEntity> BootStates => Set<BootStateEntity>();
-
     internal DbSet<ObjectStorageEntity> ObjectStorageObjects => Set<ObjectStorageEntity>();
 
     internal DbSet<RuntimeSettingsEntity> RuntimeSettings => Set<RuntimeSettingsEntity>();
@@ -298,7 +297,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         ConfigureRepositoryCredentialsSchema(modelBuilder);
         ConfigureResourceIndexSchema(modelBuilder);
         ConfigureHelpersSchema(modelBuilder);
-        ConfigureBootstrapSchema(modelBuilder);
         ConfigureObjectStorageSchema(modelBuilder);
         ConfigureRuntimeSettingsSchema(modelBuilder);
         ConfigureObjectStorageMigrationSchema(modelBuilder);
@@ -365,19 +363,35 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             b.HasOne<PluginInstance>().WithMany().HasForeignKey(x => x.PluginInstanceId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<User>().WithMany().HasForeignKey(x => x.AcknowledgedBy).OnDelete(DeleteBehavior.SetNull);
         });
+        modelBuilder.Entity<UserNotificationRow>(b =>
+        {
+            b.ToTable("user_notifications", "core");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            b.Property(x => x.UserId).HasColumnName("user_id");
+            b.Property(x => x.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
+            b.Property(x => x.Message).HasColumnName("message").HasMaxLength(4000).IsRequired();
+            b.Property(x => x.Level).HasColumnName("level").HasMaxLength(16).IsRequired();
+            b.Property(x => x.CameraMediaJson).HasColumnName("camera_media").HasColumnType(JsonbColumnType);
+            b.Property(x => x.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).HasDefaultValueSql("now()");
+            b.HasIndex(x => new { x.UserId, x.Id }).HasDatabaseName("ix_user_notifications_user");
+            b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<AlertDeliveryOutboxRow>(b =>
         {
             b.ToTable("alert_delivery_outbox", "core", t =>
             {
                 t.HasCheckConstraint("ck_alert_delivery_outbox_severity", "severity BETWEEN 0 AND 3");
+                t.HasCheckConstraint("ck_alert_delivery_outbox_parent", "num_nonnulls(alert_id, user_notification_id) = 1");
                 t.HasCheckConstraint("ck_alert_delivery_outbox_state", "state IN ('Pending', 'Sent', 'Failed', 'Skipped', 'Superseded')");
             });
             b.HasKey(x => x.Id);
             b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
             b.Property(x => x.AlertId).HasColumnName("alert_id");
-            b.Property(x => x.Fingerprint).HasColumnName("fingerprint").HasMaxLength(64).IsRequired();
+            b.Property(x => x.Fingerprint).HasColumnName("fingerprint").HasMaxLength(64);
             b.Property(x => x.Occurrence).HasColumnName("occurrence");
-            b.Property(x => x.Severity).HasColumnName(SeverityColumn).HasConversion<int>();
+            b.Property(x => x.Severity).HasColumnName(SeverityColumn);
+            b.Property(x => x.UserNotificationId).HasColumnName("user_notification_id");
             b.Property(x => x.SinkInstanceId).HasColumnName("sink_instance_id");
             b.Property(x => x.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
             b.Property(x => x.Message).HasColumnName("message").HasMaxLength(4000).IsRequired();
@@ -388,16 +402,21 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             b.Property(x => x.ClaimToken).HasColumnName("claim_token");
             b.Property(x => x.ClaimedUntilUtc).HasColumnName("claimed_until_utc");
             b.Property(x => x.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).HasDefaultValueSql("now()");
+            b.Property(x => x.ExpiresAtUtc).HasColumnName("expires_at_utc").HasDefaultValueSql("now() + interval '24 hours'");
             b.Property(x => x.CompletedAtUtc).HasColumnName("completed_at_utc");
             b.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(2000);
             b.HasIndex(x => new { x.AlertId, x.Occurrence, x.Severity, x.SinkInstanceId })
                 .HasDatabaseName("ux_alert_delivery_outbox_alert_occurrence_severity_sink").IsUnique();
+            b.HasIndex(x => new { x.UserNotificationId, x.SinkInstanceId })
+                .HasDatabaseName("ux_alert_delivery_outbox_user_notification_sink").IsUnique()
+                .HasFilter("user_notification_id IS NOT NULL");
             b.HasIndex(x => x.NextAttemptAtUtc).HasDatabaseName("ix_alert_delivery_outbox_pending")
                 .HasFilter("state = 'Pending'");
             b.HasIndex(x => x.CompletedAtUtc).HasDatabaseName("ix_alert_delivery_outbox_completed")
                 .HasFilter("state <> 'Pending'");
             b.HasIndex(x => x.SinkInstanceId).HasDatabaseName("ix_alert_delivery_outbox_sink_instance");
             b.HasOne<AlertRow>().WithMany().HasForeignKey(x => x.AlertId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<UserNotificationRow>().WithMany().HasForeignKey(x => x.UserNotificationId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<PluginInstance>().WithMany().HasForeignKey(x => x.SinkInstanceId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<AlertSuppressionRow>(b =>
@@ -1163,6 +1182,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         modelBuilder.Entity<OneTimeToken>(builder =>
         {
             builder.ToTable("one_time_tokens", "auth");
+            builder.IsUnlogged();
             builder.HasKey(entity => new { entity.KeyHash, entity.Purpose });
             builder.Property(entity => entity.Payload).HasColumnType(ByteaColumnType);
             builder.HasIndex(entity => entity.ExpiresAt);
@@ -1263,6 +1283,10 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasMaxLength(TrustedSigningKey.PublicKeyBase64Length)
                 .IsRequired(false);
             builder.Property(entity => entity.RequiresReauth)
+                .IsRequired()
+                .HasDefaultValue(false);
+            builder.Property(entity => entity.IsNotificationSink)
+                .HasColumnName("is_notification_sink")
                 .IsRequired()
                 .HasDefaultValue(false);
             builder.Property(entity => entity.SensitiveFieldNamesJson)
@@ -2168,29 +2192,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         });
     }
 
-    private static void ConfigureBootstrapSchema(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<BootStateEntity>(builder =>
-        {
-            builder.ToTable("boot_state", "bootstrap", t => t.HasCheckConstraint("CK_boot_state_singleton", "\"Singleton\" = true"));
-            builder.HasKey(entity => entity.Singleton);
-            builder.Property(entity => entity.Singleton).HasColumnName("Singleton").IsRequired();
-            builder.Property(entity => entity.ConsecutiveFailures).IsRequired().HasDefaultValue(0);
-            builder.Property(entity => entity.LastSuccessfulBootUtc);
-            builder.Property(entity => entity.LastFailureUtc);
-            builder.Property(entity => entity.LastFailureReason).HasMaxLength(500);
-
-            builder.HasData(new
-            {
-                Singleton = true,
-                ConsecutiveFailures = 0,
-                LastSuccessfulBootUtc = (DateTimeOffset?)null,
-                LastFailureUtc = (DateTimeOffset?)null,
-                LastFailureReason = (string?)null,
-            });
-        });
-    }
-
     private static void ConfigureObjectStorageSchema(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<ObjectStorageEntity>(builder =>
@@ -2382,6 +2383,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             SignatureStatus = SignatureStatus.Unknown,
             VerifyingPublicKeyMlDsa65 = (string?)null,
             RequiresReauth = false,
+            IsNotificationSink = false,
             ConfigRevision = 0L
         });
         modelBuilder.Entity<IntegrationStatus>().HasData(

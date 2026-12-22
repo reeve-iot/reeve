@@ -182,7 +182,7 @@ structural change without waiting for the tick.
 Opening a pairing window, rotating its code and removing a fabric answer `200` only once the bridge reports the new
 commissioning state or fabric list, whichever replica served the call. A replica that does not hold the link asks the
 holder of the `matter-bridge-link` unit
-([a request to another replica goes through the relay port](../architecture/constraints.md#a-request-to-another-replica-goes-through-the-relay-port-sealed)).
+([a request to another replica goes through a port](../architecture/constraints.md#a-request-to-another-replica-goes-through-a-port)).
 
 | Answer | Meaning |
 |---|---|

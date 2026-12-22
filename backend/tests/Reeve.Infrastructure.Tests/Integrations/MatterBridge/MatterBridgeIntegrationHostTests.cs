@@ -16,7 +16,6 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Adapters.Protocol;
 using Reeve.Infrastructure.Cameras;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
@@ -1177,7 +1176,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
-        var unit = new MatterBridgeLinkOwnedUnit(new HeldUnitKinds(), NullLogger<MatterBridgeLinkOwnedUnit>.Instance);
+        var unit = new MatterBridgeLinkOwnedUnit(NullLogger<MatterBridgeLinkOwnedUnit>.Instance);
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false,
             ensureOwner: unit.EnsureOwner);
         var exitStarted = new TaskCompletionSource();
@@ -1244,8 +1243,8 @@ public sealed partial class MatterBridgeIntegrationHostTests
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
-        var oldUnit = new MatterBridgeLinkOwnedUnit(new HeldUnitKinds(), NullLogger<MatterBridgeLinkOwnedUnit>.Instance);
-        var newUnit = new MatterBridgeLinkOwnedUnit(new HeldUnitKinds(), NullLogger<MatterBridgeLinkOwnedUnit>.Instance);
+        var oldUnit = new MatterBridgeLinkOwnedUnit(NullLogger<MatterBridgeLinkOwnedUnit>.Instance);
+        var newUnit = new MatterBridgeLinkOwnedUnit(NullLogger<MatterBridgeLinkOwnedUnit>.Instance);
         oldUnit.Bind(_ => Task.CompletedTask, _ => Task.CompletedTask);
         newUnit.Bind(_ => Task.CompletedTask, _ => Task.CompletedTask);
         using var oldStop = new CancellationTokenSource();

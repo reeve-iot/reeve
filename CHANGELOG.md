@@ -9,6 +9,16 @@ checked against.
 
 Added:
 
+- **One replica can be restarted by itself.** `POST /api/system/replicas/{id}/restart` with `{"confirm": true}`.
+- **Administrators can keep password sign-in while single sign-on is in use.**
+  `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start.
+- **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
+- **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
+- **The web app and the phone stay signed in while Reeve restarts.** They reconnect by themselves and say since when the
+  screen is out of date.
+- **A role change at the identity provider takes effect after about five minutes**, on every replica. A session whose
+  refresh token the provider refuses ends at once.
+
 - **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
   ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
 
@@ -17,8 +27,53 @@ Fixed:
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
   answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
   or a 403.
+- **A Redis outage no longer affects sign-in, sessions, dialogs or live updates**, and a database outage no longer
+  disconnects open clients.
+- **One failing device no longer stops a scene.** Commands, scenes and location reports finish even if the client
+  disconnects, and answer 504 after 30 seconds.
 
 Upgrading:
+
+- **Stop every replica before this upgrade.** From this release a migration needs every replica stopped; a release
+  without one may replace the replicas one at a time. A build that has to migrate waits up to 2 minutes for the others to
+  stop, then exits and names them. An older build does not start on a newer database: going back is a restore.
+- **Safe mode, the start-up watchdog and the build window are gone**, with:
+  - the flags `--safe-mode`, `--cluster-floor`, `--roll-from-for-testing` and `--migrate-only`, and the Docker build
+    argument `REEVE_ROLL_FROM`;
+  - the settings `Bootstrap:MaxStartupSeconds`, `Bootstrap:AutoEngageThreshold`, `Bootstrap:WatchdogEnabled`,
+    `Database:Startup:RunMigrationsOnStartup` and the whole section `Coordination`;
+  - the routes `/api/admin/recovery/*` and `DELETE /api/system/replicas/{id}`, and `safeMode` and `safeModeReason` in
+    `/health/details`;
+  - the alerts `cluster.safe_mode`, `cluster.replica_id_conflict`, `cluster.boot_failing` and `cluster.start_refused`;
+  - the refusals `host_builds_mixed`, `host_membership_unconfirmed` and `storage_mixed_fleet`.
+- **A failed start exits with code 75** and gives its reason in the last `[start]` line of the log. Code 76 is gone; 78
+  stays for a refused managed configuration. `/health/ready` stays 200 while PostgreSQL or Redis is down, and
+  `Hosting:ShutdownTimeoutSeconds` defaults to 45.
+- **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
+  stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
+- **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that
+  nobody listens, and phones ring once for it after 5 minutes. For fast sound alarms set Frigate's `max_not_heard` to 3
+  to 5 seconds.
+- **A baby-monitor alarm that is open during the upgrade is lost.** A camera whose plugin is disabled now shows as
+  offline in the baby monitor.
+- **The jobs `alert-delivery`, `alert-maintenance`, `cluster-workload-alert` and `replica-status-alert` are gone** from
+  the Cluster tab, and `BabyMonitor:EvaluatorTickMilliseconds` and `BabyMonitor:ProfileRefreshSeconds` are no longer read.
+- **Everyone signs in once more.** Sessions are stored in PostgreSQL. A sign-in, step-up, plugin sign-in, widget preview
+  or dialog that is open during the upgrade is started again, and a two-factor reset link issued before it stops working.
+- **A crash of the database or a failover to a standby ends open sign-ins, step-ups, plugin sign-ins and widget previews**
+  and voids two-factor reset links. Sessions stay.
+- **A configuration, options, action or repair dialog ends with the replica that holds it** and is started again. The error
+  codes `FLOW_OWNER_BUSY` and `FLOW_OWNER_NO_ANSWER` and the limit of open dialogs per user are gone.
+- **Rate limits count per replica**, so several replicas together allow more. `RateLimiting:Concurrency:QueueLimit`
+  defaults to 200 instead of 0: a request above the concurrency limit waits instead of being refused.
+- **Device command endpoints no longer read `Idempotency-Key`.**
+- **Check the roles claim of your identity provider.** Roles are read again about every five minutes, so a mistyped claim
+  takes the roles from signed-in users within minutes. The provider sees up to one refresh per active session in five minutes.
+- **Settings renamed:** `Redis:SessionLifetimeDays` is `Sessions:LifetimeDays`, and `Redis:SessionSlideIntervalMinutes` is
+  `Sessions:SlideIntervalMinutes`. The old names are not read.
+- **Settings no longer read:** `RateLimiting:KeyPrefix`, `Widgets:MaxPreviewSessionsPerUser`,
+  `AdminPermissionRevalidation:Interval`, `:RecheckGrace` and `:CheckTimeout`, and `ConfigFlow:MaxConcurrentPerUser`,
+  `:ReconciliationIntervalSeconds`, `:ExpiryBackstopSeconds` and `:SweepBatchSize`.
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
   'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and
@@ -38,7 +93,7 @@ Upgrading:
 - **A pool's supervisor and the backend react at once when a replica dies.** The supervisor starts the instances of a
   silo that the membership shows Dead, and a backend replica registers its host observer again and asks for an ensure
   when the pool's membership shows a silo gone, so failover no longer waits for the 30 s ensure
-  ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
+  ([plugin pools](docs/operations/plugin-pools.md#when-a-replica-dies)).
 
 - **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
   process that stops gracefully move to a surviving replica with their build, generation and drain, and the stopping
@@ -128,9 +183,9 @@ Upgrading:
     lease](docs/architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)). A type that moves
     to another pool starts its instances there only after the pool it left reports them stopped, or is lost everywhere
     ([the move of a type](docs/architecture/plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)).
-  - **Limits of this model.** A pool runs as one process, a long backend outage freezes a pool's membership, an
-    instance can briefly run twice during a membership change, and a revoked pool ends on its next call
-    ([known limitations](docs/architecture/security/known-limitations.md#operational-limitations)).
+  - **Limits of this model.** A long backend outage freezes a pool's membership, an instance can briefly run twice
+    during a membership change, and a revoked pool ends on its next call
+    ([known limitations](docs/architecture/security/known-limitations.md#pool-replicas)).
 
 - **Reeve SDK 1.12.0.** The host provides SDK 1.12.0, so a plugin whose manifest requires it installs. SDK 1.11.0 adds
   the `EvCharger` device type, members on channels and several new members of existing types; SDK 1.12.0 removes the

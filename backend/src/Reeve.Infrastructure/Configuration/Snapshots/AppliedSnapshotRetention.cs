@@ -27,8 +27,6 @@ internal sealed partial class AppliedSnapshotRetentionJob(IServiceScopeFactory s
 
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
 
-    public static EligibilityFilter Eligibility => SafeModeCapability.NotInSafeMode;
-
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
         using var timer = new PeriodicTimer(Interval, time);

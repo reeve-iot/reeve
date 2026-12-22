@@ -367,6 +367,10 @@ storage, never read, changed in memory and written back, which lets two requests
 The halves of a ceremony may land on different pods. One-time values are therefore rows in
 `auth.one_time_tokens`: the key is the SHA-256 of the token, the payload is encrypted with data protection,
 and a row past its expiry is never returned. Storing a value deletes expired rows, so there is no cleanup job.
+The table is `UNLOGGED`: a crash of the database or a failover to a standby empties it, so an open sign-in, step-up,
+plugin sign-in or widget preview starts again, a reset link has to be issued again, and a spent value cannot come back.
+A standby does not hold it, so it is read through `ReeveDbContext` and never through `ReeveReadDbContext`.
+`auth.user_sessions` is an ordinary table, so a failover signs nobody out.
 
 | State | Where | How it is spent |
 |---|---|---|
@@ -545,8 +549,7 @@ most:
 A session deleted while the provider answers stays deleted, and its roles are not touched. The grain never keeps a
 token: it lives encrypted in the row and in memory only during the call. A replica that dies between the provider's
 answer and the write of the row loses the new token, and that user signs in again. A session without a refresh token,
-because the provider issued none, keeps the roles of its sign-in. A replica in safe mode has no silo and syncs no
-roles.
+because the provider issued none, keeps the roles of its sign-in.
 
 **A new signing key is fetched when a token names one.** Each replica caches a provider's metadata and key
 set for 15 minutes. An ID token whose key is not in the cached set makes the replica refetch it once and
