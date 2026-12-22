@@ -84,6 +84,6 @@ public sealed class ReeveStatusSection(
         return faults.OrderBy(fault => fault.InstanceId).ToList();
     }
 
-    private static string? Truncate(string? text, int length = TextLength) =>
+    internal static string? Truncate(string? text, int length = TextLength) =>
         (text is not null && text.Length > length ? text[..length] : text)?.Replace('\0', '\uFFFD');
 }
