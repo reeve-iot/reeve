@@ -12,7 +12,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Blueprints;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Auditing;
@@ -212,11 +211,9 @@ public sealed class BlueprintSyncRejectionAuditTests
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         scopeFactory.CreateScope().Returns(scope);
 
-        var safeMode = Substitute.For<ISafeModeState>();
-        safeMode.IsActive.Returns(false);
 
         return new BlueprintRepositorySyncRunner(
-            scopeFactory, safeMode, NullLogger<BlueprintRepositorySyncRunner>.Instance);
+            scopeFactory, NullLogger<BlueprintRepositorySyncRunner>.Instance);
     }
 
     private static BlueprintRepositoryService BuildService(

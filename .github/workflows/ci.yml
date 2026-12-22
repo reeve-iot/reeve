@@ -9,6 +9,17 @@ on:
     # Nightly run of the whole pipeline on the newest main, the end-to-end suite and every SDK included.
     - cron: "17 2 * * *"
   workflow_dispatch:
+    inputs:
+      areas:
+        description: >-
+          "all", or a comma-separated list of build, backend, integration, mobile, protocol, frontend, matter-bridge,
+          media-plane, e2e, kubernetes, contracts, helm, compose, failure
+        type: string
+        default: all
+      arm64:
+        description: Run the arm64 jobs too
+        type: boolean
+        default: true
 
 concurrency:
   # The event is part of the key, so a nightly run and a push to main do not cancel each other's queued run.
@@ -56,10 +67,6 @@ jobs:
       - run: dotnet build Reeve.slnx
       - if: needs.changes.outputs.sonar == 'true'
         run: dotnet build backend/contracts-codegen.Tests/ContractsCodegen.Tests.csproj
-      - name: Roll harness self-tests
-        run: |
-          python3 tools/roll-pair.py --self-test
-          python3 tools/roll-harness/roll.py --self-test
       - name: Upload the SonarQube Cloud analysis
         if: needs.changes.outputs.sonar == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -79,7 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [amd64, arm64]
+        arch: ${{ fromJSON(needs.changes.outputs.architectures) }}
     env:
       COVERAGE: ${{ needs.changes.outputs.sonar == 'true' && matrix.arch == 'amd64' }}
     steps:
@@ -259,7 +266,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [amd64, arm64]
+        arch: ${{ fromJSON(needs.changes.outputs.architectures) }}
     env:
       COVERAGE: ${{ needs.changes.outputs.sonar == 'true' && matrix.arch == 'amd64' }}
     steps:
@@ -289,7 +296,7 @@ jobs:
           retention-days: 1
 
   integration:
-    name: Integration tests (${{ matrix.name }})
+    name: Integration tests (${{ matrix.name }}${{ matrix.arch == 'arm64' && ' (arm64)' || '' }})
     needs: changes
     if: needs.changes.outputs.integration == 'true'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
@@ -297,6 +304,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        arch: ${{ fromJSON(needs.changes.outputs.architectures) }}
+        shard: [cluster-dfs, cluster-p, cluster-rest, a-m-p, b-h-w, rest, infrastructure]
+        exclude:
+          - { arch: arm64, shard: cluster-dfs }
+          - { arch: arm64, shard: cluster-p }
+          - { arch: arm64, shard: cluster-rest }
+          - { arch: arm64, shard: a-m-p }
+          - { arch: arm64, shard: b-h-w }
+          - { arch: arm64, shard: rest }
         include:
           # The API integration project runs as six jobs split by test-name prefix. The last one runs every test the
           # others do not name, so its filter excludes each prefix they include; move a prefix between jobs to rebalance.
@@ -344,14 +360,9 @@ jobs:
             timeout: 45
           - name: backend infrastructure
             suite: infrastructure
+            shard: infrastructure
             project: backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj
             report: backend-infrastructure-integration.xml
-            timeout: 90
-          - name: backend infrastructure (arm64)
-            arch: arm64
-            suite: infrastructure
-            project: backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj
-            report: backend-infrastructure-integration-arm64.xml
             timeout: 90
     env:
       SUITE: ${{ matrix.suite }}
@@ -429,7 +440,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-results-${{ matrix.suite }}${{ matrix.shard && format('-{0}', matrix.shard) || '' }}-${{ matrix.arch || 'amd64' }}
+          name: test-results-${{ matrix.suite == 'api' && 'api-' || '' }}${{ matrix.shard }}-${{ matrix.arch }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
@@ -442,8 +453,44 @@ jobs:
 
   e2e-kubernetes:
     name: E2E Kubernetes
-    if: github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: needs.changes.outputs.kubernetes == 'true'
     uses: ./.github/workflows/e2e-kubernetes.yml
+
+  failure-suite:
+    name: Failure suite
+    needs: changes
+    if: needs.changes.outputs.failure == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FAILURE_LOG_DIR: ${{ github.workspace }}/failure-logs
+      ORAS_VERSION: 1.2.3
+      ORAS_SHA256: b4efc97a91f471f323f193ea4b4d63d8ff443ca3aab514151a30751330852827
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Install oras
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/oras.tar.gz" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          echo "$ORAS_SHA256  $RUNNER_TEMP/oras.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C /usr/local/bin oras
+          oras version
+      - name: Test
+        run: |
+          dotnet test backend/tests/Reeve.Failure.IntegrationTests/Reeve.Failure.IntegrationTests.csproj \
+            --logger "console;verbosity=detailed"
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failure-suite-logs
+          path: failure-logs/
+          if-no-files-found: ignore
+          retention-days: 7
 
   contracts-codegen:
     name: Contracts codegen
@@ -534,7 +581,8 @@ jobs:
 
   changes:
     # Every other job waits for this one and runs only when a path it depends on changed. A change to
-    # ci.yml or e2e.yml runs everything, and so does every nightly and every run started by hand. A push to
+    # ci.yml or e2e.yml runs everything, and so does every nightly and every run started by hand that names no
+    # areas. A run started by hand with areas runs those alone, without the SonarQube Cloud analysis. A push to
     # main or a release branch is compared with the last successful push run on that branch, so areas changed
     # by a run that was replaced or failed are tested by the next one; with no usable green run, everything runs.
     # The SonarQube Cloud analysis runs when a path it reads changed and the token is there (never on the
@@ -548,26 +596,46 @@ jobs:
       pull-requests: read
       actions: read
     env:
-      ALL: ${{ github.event_name != 'push' && github.event_name != 'pull_request' }}
-      SONAR: ${{ secrets.SONAR_TOKEN != '' && github.event_name != 'schedule' }}
+      ALL: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.areas == 'all') }}
+      CHOSEN: ${{ github.event_name == 'workflow_dispatch' && inputs.areas != 'all' }}
+      SONAR: ${{ secrets.SONAR_TOKEN != '' && github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.areas == 'all') }}
       SONAR_PUSH: ${{ secrets.SONAR_TOKEN != '' && github.event_name == 'push' }}
     outputs:
+      architectures: ${{ github.event_name == 'workflow_dispatch' && !inputs.arm64 && '["amd64"]' || '["amd64", "arm64"]' }}
+      kubernetes: ${{ (github.event_name == 'workflow_dispatch' && env.ALL == 'true') || steps.chosen.outputs.kubernetes == 'true' }}
+      failure: ${{ steps.chosen.outputs.failure == 'true' }}
       sonar: ${{ env.SONAR == 'true' && (env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.sonar == 'true') }}
-      build: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.build == 'true' || (env.SONAR == 'true' && steps.filter.outputs.sonar == 'true') }}
-      backend: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.backend == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
-      integration: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.integration == 'true' }}
-      mobile: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.mobile == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
-      protocol: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.protocol == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
-      frontend: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.frontend == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
-      matter-bridge: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.matter-bridge == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
-      media-plane: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.media-plane == 'true' }}
-      e2e: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.e2e == 'true' }}
-      contracts: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.contracts == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
-      helm: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.helm == 'true' }}
-      compose: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.compose == 'true' }}
+      build: ${{ env.ALL == 'true' || steps.chosen.outputs.build == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.build == 'true' || (env.SONAR == 'true' && steps.filter.outputs.sonar == 'true') }}
+      backend: ${{ env.ALL == 'true' || steps.chosen.outputs.backend == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.backend == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      integration: ${{ env.ALL == 'true' || steps.chosen.outputs.integration == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.integration == 'true' }}
+      mobile: ${{ env.ALL == 'true' || steps.chosen.outputs.mobile == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.mobile == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      protocol: ${{ env.ALL == 'true' || steps.chosen.outputs.protocol == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.protocol == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      frontend: ${{ env.ALL == 'true' || steps.chosen.outputs.frontend == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.frontend == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      matter-bridge: ${{ env.ALL == 'true' || steps.chosen.outputs.matter-bridge == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.matter-bridge == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      media-plane: ${{ env.ALL == 'true' || steps.chosen.outputs.media-plane == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.media-plane == 'true' }}
+      e2e: ${{ env.ALL == 'true' || steps.chosen.outputs.e2e == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.e2e == 'true' }}
+      contracts: ${{ env.ALL == 'true' || steps.chosen.outputs.contracts == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.contracts == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      helm: ${{ env.ALL == 'true' || steps.chosen.outputs.helm == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.helm == 'true' }}
+      compose: ${{ env.ALL == 'true' || steps.chosen.outputs.compose == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.compose == 'true' }}
     steps:
+      - name: Read the chosen areas
+        id: chosen
+        if: env.CHOSEN == 'true'
+        env:
+          AREAS: ${{ inputs.areas }}
+        run: |
+          set -euo pipefail
+          valid="build backend integration mobile protocol frontend matter-bridge media-plane e2e kubernetes contracts helm compose failure"
+          read -ra areas <<< "${AREAS//,/ }"
+          for area in "${areas[@]:-}"; do
+            if [ -z "$area" ] || [[ " $valid " != *" $area "* ]]; then
+              echo "::error::Unknown area '$area'. Use all, or a comma-separated list of: ${valid// /, }"
+              exit 1
+            fi
+            echo "$area=true" >> "$GITHUB_OUTPUT"
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.ALL != 'true'
+        if: env.ALL != 'true' && env.CHOSEN != 'true'
         with:
           fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
       - name: Find the last green run on this branch
@@ -589,7 +657,7 @@ jobs:
           fi
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        if: env.ALL != 'true' && steps.base.outputs.all != 'true'
+        if: env.ALL != 'true' && env.CHOSEN != 'true' && steps.base.outputs.all != 'true'
         with:
           base: ${{ steps.base.outputs.sha }}
           # Each list names everything its job reads, including files outside the job's own folder

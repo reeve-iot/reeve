@@ -11,7 +11,7 @@ public sealed class DeviceUpdatesClientStreamTests
     {
         var factory = new FakeDeviceHubConnectionFactory();
         var client = new DeviceUpdatesClient(
-            new FakeSessionManager { BaseUrl = "https://home.example.com" }, new FakeCookieSessionStore(), factory, new FakeMainThreadDispatcher(), new RecordingLogger<DeviceUpdatesClient>());
+            new FakeSessionManager { BaseUrl = "https://home.example.com" }, new FakeCookieSessionStore(), factory, new FakeMainThreadDispatcher(), new FakeNetworkAvailability(), new TimerObservingClock(), new RecordingLogger<DeviceUpdatesClient>());
         return (client, factory);
     }
 
@@ -39,7 +39,7 @@ public sealed class DeviceUpdatesClientStreamTests
         var retry = new RetryGate();
         var client = new DeviceUpdatesClient(
             new FakeSessionManager { BaseUrl = "https://home.example.com" }, new FakeCookieSessionStore(), factory,
-            new FakeMainThreadDispatcher(), new RecordingLogger<DeviceUpdatesClient>())
+            new FakeMainThreadDispatcher(), new FakeNetworkAvailability(), new TimerObservingClock(), new RecordingLogger<DeviceUpdatesClient>())
         {
             UnmuteRetryWait = retry.Wait,
         };
@@ -84,32 +84,43 @@ public sealed class DeviceUpdatesClientStreamTests
     }
 
     [Fact]
-    public async Task A_reconnect_while_hidden_mutes_again()
+    public async Task A_replacement_connection_made_while_hidden_is_muted_again()
     {
         var (client, factory) = Build();
         await client.StartAsync();
         await client.SetAppVisibleAsync(false);
 
-        factory.Created[0].SimulateReconnected();
-        await client.SetAppVisibleAsync(false);
+        await factory.LoseAndReplaceAsync(client, visible: false);
 
-        StreamCalls(factory.Created[0]).Should().Equal([false, false],
-            "the reconnect is a new server connection, which OnConnectedAsync put back in the device group");
+        StreamCalls(factory.Created[1]).Should().Equal([false], "OnConnectedAsync put the new connection back in the device group");
     }
 
     [Fact]
-    public async Task A_reconnect_while_visible_resyncs_without_an_invocation()
+    public async Task A_replacement_connection_made_while_visible_resyncs_without_an_invocation()
     {
         var (client, factory) = Build();
         var resyncs = 0;
         client.Resynchronised += () => resyncs++;
         await client.StartAsync();
 
-        factory.Created[0].SimulateReconnected();
-        await client.SetAppVisibleAsync(true);
+        await factory.LoseAndReplaceAsync(client, visible: true);
 
-        factory.Created[0].Invocations.Should().BeEmpty();
+        factory.Created[1].Invocations.Should().BeEmpty();
         resyncs.Should().Be(1, "frames sent during the gap were lost, and nothing else would ever reload them");
+    }
+
+    [Fact]
+    public async Task A_first_connection_that_needed_more_than_one_try_resyncs()
+    {
+        var (client, factory) = Build();
+        factory.Enqueue(new FakeDeviceHubConnection { StartFault = () => new IOException("server down") });
+        var resynchronised = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.Resynchronised += () => resynchronised.TrySetResult();
+        await client.StartAsync();
+
+        await client.StartAsync();
+
+        await resynchronised.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact]
@@ -140,7 +151,7 @@ public sealed class DeviceUpdatesClientStreamTests
         var logger = new RecordingLogger<DeviceUpdatesClient>();
         var client = new DeviceUpdatesClient(
             new FakeSessionManager { BaseUrl = "https://home.example.com" }, new FakeCookieSessionStore(), factory,
-            new FakeMainThreadDispatcher(), logger);
+            new FakeMainThreadDispatcher(), new FakeNetworkAvailability(), new TimerObservingClock(), logger);
         await client.StartAsync();
         var cause = new HubException("backplane down");
         factory.Created[0].InvokeFault = () => cause;
@@ -158,7 +169,7 @@ public sealed class DeviceUpdatesClientStreamTests
         var retry = new RetryGate();
         var client = new DeviceUpdatesClient(
             new FakeSessionManager { BaseUrl = "https://home.example.com" }, new FakeCookieSessionStore(), factory,
-            new FakeMainThreadDispatcher(), logger)
+            new FakeMainThreadDispatcher(), new FakeNetworkAvailability(), new TimerObservingClock(), logger)
         {
             UnmuteRetryWait = retry.Wait,
         };
@@ -216,29 +227,6 @@ public sealed class DeviceUpdatesClientStreamTests
         resyncs.Should().Be(1);
     }
 
-    [Fact]
-    public async Task An_apply_that_sees_the_new_connection_before_the_reconnect_event_still_mutes_it()
-    {
-        var (client, factory) = Build();
-        var resyncs = 0;
-        client.Resynchronised += () => resyncs++;
-        await client.StartAsync();
-        await client.SetAppVisibleAsync(false);
-        var connection = factory.Created[0];
-
-        connection.ConnectionId = "reconnected";
-        await client.SetAppVisibleAsync(false);
-        StreamCalls(connection).Should().Equal([false, false], "the new server connection re-joined the group");
-
-        connection.RaiseReconnected();
-        await client.SetAppVisibleAsync(false);
-        StreamCalls(connection).Should().HaveCount(2, "the late event must not forget the mute already sent on this id");
-
-        await client.SetAppVisibleAsync(true);
-        StreamCalls(connection).Should().Equal(false, false, true);
-        resyncs.Should().Be(1, "frames were lost in the reconnect gap and while muted");
-    }
-
     [Theory]
     [InlineData("backplane timeout")]
     public async Task A_failed_mute_is_not_retried_in_the_background(string error)
@@ -282,21 +270,6 @@ public sealed class DeviceUpdatesClientStreamTests
 
         StreamCalls(factory.Created[0]).Count(call => Equals(call, true)).Should().Be(3);
         retry.Waits.Should().Be(1, "one poller per failed trigger would keep polling for the whole outage");
-    }
-
-    [Fact]
-    public async Task Without_connection_ids_a_reconnect_still_counts_as_back_in_the_group()
-    {
-        var (client, factory) = Build();
-        await client.StartAsync();
-        var connection = factory.Created[0];
-        connection.ConnectionId = null;
-        await client.SetAppVisibleAsync(false);
-
-        connection.RaiseReconnected();
-        await client.SetAppVisibleAsync(false);
-
-        StreamCalls(connection).Should().Equal([false, false], "with nothing to compare, the reconnect event is the only signal");
     }
 
     [Fact]

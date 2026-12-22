@@ -5,7 +5,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations;
@@ -40,7 +39,7 @@ internal sealed class TriggerLaneRig
         var scopeFactory = alerts is null ? Substitute.For<IServiceScopeFactory>() : ScopesOver(alerts);
         Runner = new TriggerSyncRunner(
             scopeFactory, new TriggerPluginRegistry([.. Factories.Values], []),
-            Substitute.For<IWorkflowEngine>(), Reloader, new SafeModeState(false, null),
+            Substitute.For<IWorkflowEngine>(), Reloader,
             runnerLog ?? NullLogger<TriggerSyncRunner>.Instance, TestTriggerRunDispatcher.Unstarted(),
             TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),

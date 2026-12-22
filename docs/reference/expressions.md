@@ -57,7 +57,7 @@ calls and variable resolution.
 |---|---|---|
 | `device` | `${device.<name>.<type>.<member>}` | A helper expression only. The device's canonical capabilities, each with the term of its kind (see [helpers](helpers.md)). A workflow does not register it, see [Device state in a workflow](#device-state-in-a-workflow). |
 | `deviceRaw` | `${deviceRaw.<name>}` | A helper expression only. The device's raw vendor payload as `Json?`, read through `jsonPath` or `jsonPathText`. |
-| `trigger` | `${trigger.<field>}` | Envelope that fired the workflow. `id` and `firedAt` are set by the host on every fire. `id` is the automation trigger's own id and is identical on every fire of that trigger, so it does not identify a run. The remaining leaves are whatever the workflow's trigger types declare in `FirePayloadSchema`, and `GET /api/expressions/context-schema?scope=workflow:<id>` returns exactly that set. |
+| `trigger` | `${trigger.<field>}` | Envelope that fired the workflow. `id` and `firedAt` are set by the host on every fire. `id` is the automation trigger's own id and is identical on every fire of that trigger, so it does not identify a run. The remaining leaves are the payload fields of the workflow's trigger types, and `GET /api/expressions/context-schema?scope=workflow:<id>` returns exactly that set. |
 | `now` | `${now}`, `${now.year}`, `${now.hour}`, `${now.iso}`, … | UTC. |
 | `now` (local) | `${now.localyear}`, `${now.localhour}`, `${now.localdayofweek}`, `${now.localiso}`, … | Household time zone. Both sets derive from one captured instant, so they never skew. The editor's autocomplete offers both sets, `iso` and `localiso` as `String` and every other field as `Int`. |
 | `parameter` | `${parameter.<name>}` | Workflow input parameters. |
@@ -66,8 +66,8 @@ calls and variable resolution.
 
 ### What the trigger namespace holds
 
-`id` and `firedAt` are always present. The host writes them last, so a value a plugin supplies for either is
-dropped. Everything else is what the trigger type declares in its `FirePayloadSchema`, and the editor's
+`id` and `firedAt` are always present. Everything else is what the trigger type declares as its payload fields, and the
+editor's
 autocomplete offers exactly those leaves. A trigger type that declares nothing gets `id` and `firedAt` and no other
 leaves. That applies to `Cron`, `Sun`, `Webhook`, `StateChange` and the two geofence triggers. Only `DeviceEvent` and the
 four camera types declare a schema, so `${trigger.deviceId}` does not resolve on a `StateChange` trigger. The four

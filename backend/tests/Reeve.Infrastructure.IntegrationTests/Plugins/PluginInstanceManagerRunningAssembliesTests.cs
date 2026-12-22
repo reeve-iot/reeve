@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
@@ -56,7 +55,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", fixture, "bin", Config, TestBuildOutput.FixtureTargetFramework));
 
     private const string WithFactory = "PluginWithLazyDependency/PluginWithLazyDependency";
-    private const string WithoutFactory = "PluginWithTrigger/PluginWithTrigger";
+    private const string WithoutFactory = "PluginWithBlocksOnly/PluginWithBlocksOnly";
 
     private static string FixtureDll(string fixture)
         => Path.Combine(FixtureOut(fixture.Split('/')[0]), fixture.Split('/')[1] + ".dll");
@@ -113,7 +112,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         _records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership,
+            registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
         var serviceScopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
