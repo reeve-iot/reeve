@@ -9,6 +9,7 @@ using Reeve.Cluster.Redis;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Configuration.Snapshots;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Authentication.Reconciling;
 using Reeve.Infrastructure.Cameras.MediaPlane;
@@ -38,6 +39,7 @@ public static class ClusterCaptureComposition
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IClusterMutexProvider, InProcessMutexes>();
         services.AddConfigView<AccessState>(AccessReconciler.Type);
+        services.AddConfigView<DeviceState>(DeviceReconciler.Type);
         services.AddConfigView<HomeConfig>(HomeReconciler.Type);
         services.AddFeatureConfig<HomeConfig>(FeatureKeys.Home);
         services.AddConfigView<OidcConfig>(OidcReconciler.Type);
