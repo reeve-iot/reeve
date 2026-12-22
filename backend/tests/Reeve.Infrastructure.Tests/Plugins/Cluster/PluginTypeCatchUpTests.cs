@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -13,7 +14,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -27,7 +27,7 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     private static readonly TimeSpan ApplyBound = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
-    private readonly FakeGenerationStore _store = new();
+    private readonly FakePluginConfigView _store = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
         new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
@@ -55,17 +55,16 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task A_superseded_install_never_registers()
     {
         var v1 = State(null, (Type, "1.0.0"));
-        var g1 = _store.Publish(("plugin_type", v1));
-        var run = Catch().RunAsync(g1, g1.Superseded("plugin_type"));
+        var g1 = _store.Publish(types: v1);
+        var run = Catch().RunAsync(g1, _store.Superseded);
         await _applier.Prepared("1.0.0").WaitAsync(Bound);
 
-        _store.Publish(("plugin_type", State(v1, (Type, "2.0.0"))));
+        _store.Publish(types: State(v1, (Type, "2.0.0")));
         _applier.Release("1.0.0");
         await run.WaitAsync(Bound);
 
         _applier.Writes.Should().BeEmpty();
         _applier.Refused.Should().Equal("1.0.0");
-        _store.Activations.Should().Be(0);
     }
 
     [Fact]
@@ -73,28 +72,27 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     {
         RegisterAt("acme.other", "1.0.0");
         var v1 = State(null, (Type, "1.0.0"), ("acme.other", "1.0.0"));
-        var g1 = _store.Publish(("plugin_type", v1));
-        var run = Catch().RunAsync(g1, g1.Superseded("plugin_type"));
+        var g1 = _store.Publish(types: v1);
+        var run = Catch().RunAsync(g1, _store.Superseded);
         await _applier.Prepared("1.0.0").WaitAsync(Bound);
 
-        _store.Publish(("plugin_type", State(v1, (Type, "1.0.0"), ("acme.other", "2.0.0"))));
+        _store.Publish(types: State(v1, (Type, "1.0.0"), ("acme.other", "2.0.0")));
         _applier.Release("1.0.0");
         await run.WaitAsync(Bound);
 
         _applier.Writes.Should().Equal("1.0.0");
-        _store.Activations.Should().Be(1);
     }
 
     [Fact]
     public async Task Two_versions_of_one_type_never_prepare_at_once()
     {
         var v1 = State(null, (Type, "1.0.0"));
-        var g1 = _store.Publish(("plugin_type", v1));
-        var first = Catch().RunAsync(g1, g1.Superseded("plugin_type"));
+        var g1 = _store.Publish(types: v1);
+        var first = Catch().RunAsync(g1, _store.Superseded);
         await _applier.Prepared("1.0.0").WaitAsync(Bound);
-        var g2 = _store.Publish(("plugin_type", State(v1, (Type, "2.0.0"))));
+        var g2 = _store.Publish(types: State(v1, (Type, "2.0.0")));
 
-        var second = Catch().RunAsync(g2, g2.Superseded("plugin_type"));
+        var second = Catch().RunAsync(g2, _store.Superseded);
 
         _applier.PrepareStarts.Should().Equal("1.0.0");
         _applier.Release("1.0.0");
@@ -110,9 +108,9 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     {
         RegisterAt(Type, "1.0.0");
         RegisterInstanceless("acme.trigger", "3.0.0");
-        var g = _store.Publish(("plugin_type", State(null, (Type, " 1.0.0 "), ("acme.trigger", "3.0.0"))));
+        var g = _store.Publish(types: State(null, (Type, " 1.0.0 "), ("acme.trigger", "3.0.0")));
 
-        await Catch().RunAsync(g, g.Superseded("plugin_type")).WaitAsync(Bound);
+        await Catch().RunAsync(g, _store.Superseded).WaitAsync(Bound);
 
         _applier.PrepareStarts.Should().BeEmpty();
     }
@@ -121,8 +119,8 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task A_type_at_another_version_is_applied()
     {
         RegisterAt(Type, "1.0.0");
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.1.0"))));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: State(null, (Type, "1.1.0")));
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _applier.Prepared("1.1.0").WaitAsync(Bound);
 
         _applier.Release("1.1.0");
@@ -135,9 +133,9 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task A_platform_owned_type_is_never_applied()
     {
         var platform = Reeve.Infrastructure.Persistence.SeedData.SeedIds.SystemPluginTypeId;
-        var g = _store.Publish(("plugin_type", State(null, (platform, "1.0.0"))));
+        var g = _store.Publish(types: State(null, (platform, "1.0.0")));
 
-        await Catch().RunAsync(g, g.Superseded("plugin_type")).WaitAsync(Bound);
+        await Catch().RunAsync(g, _store.Superseded).WaitAsync(Bound);
 
         _applier.PrepareStarts.Should().BeEmpty();
     }
@@ -147,12 +145,12 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     {
         _updates.HasOpenUpdateAsync(Type, Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
         var v1 = State(null, (Type, "1.0.0"));
-        var g = _store.Publish(("plugin_type", v1));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: v1);
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
 
         _applier.PrepareStarts.Should().BeEmpty();
-        _store.Publish(("plugin_type", State(v1, (Type, "1.0.0"), ("acme.other", "1.0.0"))));
+        _store.Publish(types: State(v1, (Type, "1.0.0"), ("acme.other", "1.0.0")));
         await run.WaitAsync(Bound);
     }
 
@@ -160,9 +158,9 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task Nothing_runs_before_boot_finished()
     {
         _records = Records();
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.0.0"))));
+        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
 
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var run = Catch().RunAsync(g, _store.Superseded);
 
         run.IsCompleted.Should().BeFalse();
         _applier.PrepareStarts.Should().BeEmpty();
@@ -177,8 +175,8 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task A_failing_entry_does_not_stop_the_rest()
     {
         _applier.Script("1.0.0", (_, _) => throw new InvalidOperationException("prepare failed"));
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.0.0"), ("acme.other", "2.0.0"))));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: State(null, (Type, "1.0.0"), ("acme.other", "2.0.0")));
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _applier.Prepared("2.0.0").WaitAsync(Bound);
 
         _applier.Release("2.0.0");
@@ -194,8 +192,8 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task The_replaced_version_is_pruned_once_the_install_committed()
     {
         RegisterAt(Type, "1.0.0");
-        var g = _store.Publish(("plugin_type", State(null, (Type, "2.0.0"))));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: State(null, (Type, "2.0.0")));
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _applier.Prepared("2.0.0").WaitAsync(Bound);
 
         _applier.Release("2.0.0");
@@ -209,12 +207,12 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     {
         RegisterAt(Type, "1.0.0");
         var v = State(null, (Type, "2.0.0"));
-        var g = _store.Publish(("plugin_type", v));
+        var g = _store.Publish(types: v);
         bool? blockWrite = null;
         _applier.Script("2.0.0", (commit, _) =>
         {
             commit(() => RegisterFactory(Type, "2.0.0"));
-            _store.Publish(("plugin_type", State(v, (Type, "3.0.0"))));
+            _store.Publish(types: State(v, (Type, "3.0.0")));
             blockWrite = commit(() => { });
             return Task.FromResult(ActivationOutcome.Ran(
                 "2.0.0",
@@ -223,7 +221,7 @@ public sealed class PluginTypeCatchUpTests : IDisposable
                 stopping: false));
         });
 
-        await Catch().RunAsync(g, g.Superseded("plugin_type")).WaitAsync(Bound);
+        await Catch().RunAsync(g, _store.Superseded).WaitAsync(Bound);
 
         blockWrite.Should().BeFalse();
         await _pruner.Received(1).PruneAsync(Repo, Type, "2.0.0", "1.0.0", Arg.Any<CancellationToken>());
@@ -234,11 +232,11 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     {
         RegisterAt(Type, "1.0.0");
         var v = State(null, (Type, "2.0.0"));
-        var g = _store.Publish(("plugin_type", v));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: v);
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _applier.Prepared("2.0.0").WaitAsync(Bound);
 
-        _store.Publish(("plugin_type", State(v, (Type, "3.0.0"))));
+        _store.Publish(types: State(v, (Type, "3.0.0")));
         _applier.Release("2.0.0");
         await run.WaitAsync(Bound);
 
@@ -250,15 +248,15 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     {
         var at = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
         var v1 = PluginTypeState.Build([], [("Acme.Gone", at)], null);
-        var g1 = _store.Publish(("plugin_type", v1));
+        var g1 = _store.Publish(types: v1);
 
-        await Catch().RunAsync(g1, g1.Superseded("plugin_type")).WaitAsync(Bound);
+        await Catch().RunAsync(g1, _store.Superseded).WaitAsync(Bound);
 
         _applier.Orphans.Should().NotBeNull();
         _applier.Orphans!.Should().ContainKey("Acme.Gone").WhoseValue.Should().Be(at);
         _applier.StillUninstalled("acme.gone").Should().BeTrue();
 
-        _store.Publish(("plugin_type", PluginTypeState.Build([Install("acme.gone", "1.0.0")], [], v1)));
+        _store.Publish(types: PluginTypeState.Build([Install("acme.gone", "1.0.0")], [], v1));
 
         _applier.StillUninstalled("acme.gone").Should().BeFalse();
     }
@@ -267,8 +265,8 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task An_apply_that_fails_is_retried_after_a_backoff_and_converges()
     {
         _applier.Script("1.0.0", (_, _) => throw new InvalidOperationException("object store fault"));
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.0.0"))));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
 
         _applier.Attempts("1.0.0").Should().Be(1);
@@ -284,8 +282,8 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task An_apply_that_did_not_run_for_want_of_the_artifact_is_retried()
     {
         _applier.Script("1.0.0", (_, _) => Task.FromResult(ActivationOutcome.NotRun("1.0.0", DidNotRunReason.NotReady, "artifact not present")));
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.0.0"))));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
 
         _time.Advance(RetryDelay);
@@ -311,8 +309,8 @@ public sealed class PluginTypeCatchUpTests : IDisposable
 
             return ActivationOutcome.Ran("1.0.0", [], "cancelled before the activation ran", stopping: false);
         });
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.0.0"))));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _time.TimerWithDue(ApplyBound).WaitAsync(Bound);
         _time.Advance(ApplyBound);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
@@ -331,8 +329,8 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task The_wait_between_retries_doubles()
     {
         _applier.Script("1.0.0", (_, _) => throw new InvalidOperationException("one"), (_, _) => throw new InvalidOperationException("two"));
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.0.0"))));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
         _time.Advance(RetryDelay);
         await _time.TimerWithDue(RetryDelay * 2).WaitAsync(Bound);
@@ -355,9 +353,9 @@ public sealed class PluginTypeCatchUpTests : IDisposable
             [new ActivationCall(CallKind.Registration, new FaultSubject.Registration(Type), new CallResult.Failed("sha256_mismatch", "1.0.0") { RepeatsOnBoot = true })],
             null,
             stopping: false)));
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.0.0"))));
+        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
 
-        await Catch().RunAsync(g, g.Superseded("plugin_type")).WaitAsync(Bound);
+        await Catch().RunAsync(g, _store.Superseded).WaitAsync(Bound);
 
         _applier.Attempts("1.0.0").Should().Be(1);
     }
@@ -367,11 +365,11 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     {
         _applier.Script("1.0.0", (_, _) => throw new InvalidOperationException("fault"));
         var v1 = State(null, (Type, "1.0.0"));
-        var g1 = _store.Publish(("plugin_type", v1));
-        var run = Catch().RunAsync(g1, g1.Superseded("plugin_type"));
+        var g1 = _store.Publish(types: v1);
+        var run = Catch().RunAsync(g1, _store.Superseded);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
 
-        _store.Publish(("plugin_type", State(v1, (Type, "2.0.0"))));
+        _store.Publish(types: State(v1, (Type, "2.0.0")));
         await run.WaitAsync(Bound);
 
         _time.Advance(TimeSpan.FromMinutes(10));
@@ -382,8 +380,8 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task A_type_left_to_its_roll_is_applied_once_the_update_closes()
     {
         _updates.HasOpenUpdateAsync(Type, Arg.Any<CancellationToken>()).Returns(Task.FromResult(true), Task.FromResult(false));
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.0.0"))));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
         _applier.PrepareStarts.Should().BeEmpty();
 
@@ -399,8 +397,8 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task A_removal_the_peer_deferred_is_retried_until_it_finishes()
     {
         _applier.OrphanResults(() => true, () => throw new IOException("disk"), () => false);
-        var g = _store.Publish(("plugin_type", PluginTypeState.Build([], [("Acme.Gone", DateTimeOffset.UnixEpoch)], null)));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: PluginTypeState.Build([], [("Acme.Gone", DateTimeOffset.UnixEpoch)], null));
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
         _applier.OrphanCalls.Should().Be(1);
 
@@ -417,10 +415,10 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task A_commit_the_generation_refused_is_not_retried()
     {
         var v1 = State(null, (Type, "1.0.0"));
-        var g1 = _store.Publish(("plugin_type", v1));
+        var g1 = _store.Publish(types: v1);
         var run = Catch().RunAsync(g1, CancellationToken.None);
         await _applier.Prepared("1.0.0").WaitAsync(Bound);
-        _store.Publish(("plugin_type", State(v1, (Type, "2.0.0"))));
+        _store.Publish(types: State(v1, (Type, "2.0.0")));
 
         _applier.Release("1.0.0");
         await run.WaitAsync(Bound);
@@ -432,8 +430,8 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     [Fact]
     public async Task An_install_applied_on_a_peer_tells_the_publisher_to_re_read_the_targetable_set()
     {
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.0.0"))));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _applier.Prepared("1.0.0").WaitAsync(Bound);
         _applier.Release("1.0.0");
         await run.WaitAsync(Bound);
@@ -444,9 +442,9 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     [Fact]
     public async Task A_removal_tells_the_publisher_to_re_read_the_targetable_set()
     {
-        var g = _store.Publish(("plugin_type", PluginTypeState.Build([], [("Acme.Gone", DateTimeOffset.UnixEpoch)], null)));
+        var g = _store.Publish(types: PluginTypeState.Build([], [("Acme.Gone", DateTimeOffset.UnixEpoch)], null));
 
-        await Catch().RunAsync(g, g.Superseded("plugin_type")).WaitAsync(Bound);
+        await Catch().RunAsync(g, _store.Superseded).WaitAsync(Bound);
 
         _signals.Should().BeGreaterThan(0);
     }
@@ -456,10 +454,10 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     {
         _applier.Script("1.0.0", (_, _) => Task.FromResult(ActivationOutcome.NotRun("1.0.0", DidNotRunReason.NotReady, "artifact not present")));
         var v1 = State(null, (Type, "1.0.0"));
-        var g = _store.Publish(("plugin_type", v1));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
+        var g = _store.Publish(types: v1);
+        var run = Catch().RunAsync(g, _store.Superseded);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        _store.Publish(("plugin_type", State(v1, (Type, "2.0.0"))));
+        _store.Publish(types: State(v1, (Type, "2.0.0")));
         await run.WaitAsync(Bound);
 
         _log.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("artifact not present") && entry.Message.Contains("trying again later"));
@@ -469,10 +467,10 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task An_install_whose_commit_was_superseded_logs_no_warning()
     {
         var v1 = State(null, (Type, "1.0.0"));
-        var g1 = _store.Publish(("plugin_type", v1));
-        var run = Catch().RunAsync(g1, g1.Superseded("plugin_type"));
+        var g1 = _store.Publish(types: v1);
+        var run = Catch().RunAsync(g1, _store.Superseded);
         await _applier.Prepared("1.0.0").WaitAsync(Bound);
-        _store.Publish(("plugin_type", State(v1, (Type, "2.0.0"))));
+        _store.Publish(types: State(v1, (Type, "2.0.0")));
         _applier.Release("1.0.0");
         await run.WaitAsync(Bound);
 

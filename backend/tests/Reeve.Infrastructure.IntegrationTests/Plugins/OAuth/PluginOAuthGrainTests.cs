@@ -14,7 +14,7 @@ public sealed class PluginOAuthGrainTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         rig = await PluginSignInRig.CreateAsync();
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup((services, _) => rig.Register(services), [typeof(PluginOAuthGrain).Assembly]));
+        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup { Services = rig.Register, GrainAssemblies = [typeof(PluginOAuthGrain).Assembly] });
     }
 
     public async ValueTask DisposeAsync()

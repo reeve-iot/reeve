@@ -36,6 +36,7 @@ internal sealed class PluginSignInRig : IAsyncDisposable
         this.database = database;
         var collection = new ServiceCollection();
         Register(collection);
+        collection.AddSingleton<IHostApplicationLifetime>(new NeverStopping());
         collection.AddSingleton<IBackendCluster>(new InProcessGrains(this));
         services = collection.BuildServiceProvider();
     }
@@ -83,7 +84,6 @@ internal sealed class PluginSignInRig : IAsyncDisposable
         collection.AddSingleton<OAuthReauthAlert>();
         collection.AddSingleton<IAuditWriter>(Audit);
         collection.AddSingleton(Options.Create(new PluginOAuthOptions()));
-        collection.AddSingleton<IHostApplicationLifetime>(new NeverStopping());
         collection.AddScoped<PluginOAuthRefresh>();
     }
 

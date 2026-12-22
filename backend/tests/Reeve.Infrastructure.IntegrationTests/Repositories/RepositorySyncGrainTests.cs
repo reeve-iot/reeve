@@ -42,7 +42,6 @@ public sealed class RepositorySyncGrainTests : IAsyncLifetime
 
     private readonly string databaseName = $"repository_sync_grain_{Guid.NewGuid():n}";
     private readonly Guid actorId = Guid.NewGuid();
-    private readonly CancellationTokenSource stopping = new();
     private readonly Upstream upstream = new();
     private readonly IOciArtifactClient registry = Substitute.For<IOciArtifactClient>();
 
@@ -53,14 +52,13 @@ public sealed class RepositorySyncGrainTests : IAsyncLifetime
     {
         db = await TestDbContextFactory.CreateAsync(databaseName);
         await db.SeedUserAsync(actorId);
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup(Main, [typeof(RepositorySyncGrain).Assembly]));
+        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup { Services = Main, GrainAssemblies = [typeof(RepositorySyncGrain).Assembly] });
     }
 
     public async ValueTask DisposeAsync()
     {
         await cluster.DisposeAsync();
         await db.DisposeAsync();
-        stopping.Dispose();
         upstream.Dispose();
     }
 
@@ -151,7 +149,10 @@ public sealed class RepositorySyncGrainTests : IAsyncLifetime
         var sync = SyncAsync(cluster.Silos[0], RepositorySyncKind.Blueprint, repoId);
         await upstream.ManifestAsked.WaitAsync(TimeSpan.FromMinutes(1));
 
-        await stopping.CancelAsync();
+        foreach (var silo in cluster.Silos)
+        {
+            silo.Main.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        }
 
         (await sync).Should().BeOfType<RepositorySyncResult.Failed>().Which.Message.Should().Be(RepositorySyncFailure.Interrupted);
         (await db.BlueprintRepositories.AsNoTracking().SingleAsync(r => r.Id == repoId)).LastSyncError.Should().Be(RepositorySyncFailure.Interrupted);
@@ -169,11 +170,8 @@ public sealed class RepositorySyncGrainTests : IAsyncLifetime
         return repo.Id;
     }
 
-    private void Main(IServiceCollection services, string silo)
+    private void Main(IServiceCollection services)
     {
-        var lifetime = Substitute.For<IHostApplicationLifetime>();
-        lifetime.ApplicationStopping.Returns(stopping.Token);
-        services.AddSingleton(lifetime);
         services.AddSingleton<IRepositorySyncs, RepositorySyncs>();
         services.AddScoped<RepositorySyncWork>();
         services.AddScoped(_ => TestDbContextFactory.Create(databaseName, ensureFresh: false));

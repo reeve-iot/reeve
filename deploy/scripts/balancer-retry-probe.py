@@ -12,6 +12,7 @@ REACHABLE = STUBS[1:]
 REQUESTS = 6
 ANSWER_LIMIT_SECONDS = 5
 SLOW_SECONDS = 8
+LEAVING_SECONDS = 12
 
 
 def serve(status):
@@ -134,6 +135,22 @@ def probe_unreachable():
             sys.exit(f"{method}: a backend that accepts no connection must be skipped within {ANSWER_LIMIT_SECONDS} s")
 
 
+def probe_leaving():
+    until = time.monotonic() + LEAVING_SECONDS
+    answers = []
+    while time.monotonic() < until:
+        started = time.monotonic()
+        status, _ = exchange("GET")
+        answers.append((status, time.monotonic() - started))
+    waited = sum(seconds > 1 for _, seconds in answers)
+    failed = [status for status, _ in answers if status != 200]
+    print(f"GET while an unreachable backend leaves the network: requests={len(answers)} waited={waited} failed={failed}")
+    if waited < 1:
+        sys.exit("no request waited for the leaving backend, so nothing here proves how it is skipped")
+    if failed:
+        sys.exit("a GET must be answered while the balancer drops a backend from its list")
+
+
 def probe_slow(expected_status):
     for name in REACHABLE:
         stub_call(name, f"/__delay/{SLOW_SECONDS}")
@@ -157,6 +174,8 @@ if __name__ == "__main__":
         probe_all_failing()
     elif sys.argv[2] == "unreachable":
         probe_unreachable()
+    elif sys.argv[2] == "leaving":
+        probe_leaving()
     elif sys.argv[2] == "slow":
         probe_slow(200)
     elif sys.argv[2] == "read-timeout":

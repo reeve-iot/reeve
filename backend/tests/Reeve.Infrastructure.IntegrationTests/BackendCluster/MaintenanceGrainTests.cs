@@ -27,7 +27,7 @@ public sealed class MaintenanceGrainTests : IAsyncLifetime
             new OpenAlertRef("removed", MaintenanceStepAlert.KindCode, new Dictionary<string, string> { ["step"] = "a-step-of-an-older-build" }, null),
             new OpenAlertRef("kept", MaintenanceStepAlert.KindCode, new Dictionary<string, string> { ["step"] = "failing" }, null),
         ]);
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup(ConfigureMain, BackendSilo.GrainAssemblies));
+        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup { Services = ConfigureMain, GrainAssemblies = BackendSilo.GrainAssemblies });
     }
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
@@ -72,7 +72,7 @@ public sealed class MaintenanceGrainTests : IAsyncLifetime
         await grain.StartNowAsync("slow");
         var owner = await journal.SlowStarted.WaitAsync(Generous);
 
-        await cluster.Silos.Single(silo => silo.Name == owner).Main.GetRequiredService<StoppableLifetime>().StopAsync();
+        cluster.Silos.Single(silo => silo.Name == owner).Main.GetRequiredService<IHostApplicationLifetime>().StopApplication();
 
         await journal.SlowCancelled.WaitAsync(Generous);
     }
@@ -82,7 +82,7 @@ public sealed class MaintenanceGrainTests : IAsyncLifetime
     {
         await Maintenance(cluster.Silos[0]).RunNowAsync("tidy");
         var owner = journal.Silos.First();
-        await cluster.StopUngracefullyAsync(cluster.Silos.Single(silo => silo.Name == owner));
+        await cluster.KillAsync(cluster.Silos.Single(silo => silo.Name == owner));
 
         var survivor = cluster.Silos.Single();
         await Spin.UntilAsync(
@@ -117,15 +117,13 @@ public sealed class MaintenanceGrainTests : IAsyncLifetime
 
     private static IMaintenanceGrain Maintenance(ClusterSilo silo) => silo.Grains.GetGrain<IMaintenanceGrain>(0);
 
-    private void ConfigureMain(IServiceCollection services, string silo)
+    private void ConfigureMain(IServiceCollection services)
     {
         services.AddSingleton(journal);
-        services.AddSingleton(new SiloLabel(silo));
+        services.AddSingleton(provider => new SiloLabel(provider.GetRequiredService<BackendSiloName>().Format()));
         services.AddSingleton(alerts);
         services.AddSingleton(openAlerts);
         services.AddScoped<MaintenanceStepAlert>();
-        services.AddSingleton<StoppableLifetime>();
-        services.AddSingleton<IHostApplicationLifetime>(provider => provider.GetRequiredService<StoppableLifetime>());
         services.AddMaintenanceStep<TidyStep>("tidy", TimeSpan.FromHours(1));
         services.AddMaintenanceStep<FailingStep>("failing", TimeSpan.FromHours(1));
         services.AddMaintenanceStep<SlowStep>("slow", TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
@@ -198,22 +196,5 @@ public sealed class MaintenanceGrainTests : IAsyncLifetime
 
             return new StepOutcome.Done();
         }
-    }
-
-    private sealed class StoppableLifetime : IHostApplicationLifetime, IDisposable
-    {
-        private readonly CancellationTokenSource stopping = new();
-
-        public CancellationToken ApplicationStarted => CancellationToken.None;
-
-        public CancellationToken ApplicationStopping => stopping.Token;
-
-        public CancellationToken ApplicationStopped => CancellationToken.None;
-
-        public Task StopAsync() => stopping.CancelAsync();
-
-        public void StopApplication() => stopping.Cancel();
-
-        public void Dispose() => stopping.Dispose();
     }
 }

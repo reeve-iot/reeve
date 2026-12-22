@@ -25,7 +25,7 @@ public sealed class DemoContentGrainAcrossSilosTests : IAsyncLifetime
     private BackendTestCluster cluster = null!;
 
     public async ValueTask InitializeAsync() =>
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup(Configure, BackendSilo.GrainAssemblies));
+        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup { Services = Configure, GrainAssemblies = BackendSilo.GrainAssemblies });
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
@@ -56,7 +56,7 @@ public sealed class DemoContentGrainAcrossSilosTests : IAsyncLifetime
         var started = await Runs(carrier).StartAsync(Target, CancellationToken.None);
         await seeder.NextAsync();
 
-        await cluster.StopUngracefullyAsync(carrier);
+        await cluster.KillAsync(carrier);
 
         var ended = await EndedAsync(survivor);
         ended.RunId.Should().Be(started.RunId);
@@ -92,9 +92,8 @@ public sealed class DemoContentGrainAcrossSilosTests : IAsyncLifetime
         return latest!;
     }
 
-    private void Configure(IServiceCollection services, string siloName)
+    private void Configure(IServiceCollection services)
     {
-        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddSingleton<IDemoContentSeeder>(seeder);
         services.AddSingleton(Substitute.For<IAuditWriter>());
         services.AddScoped<DemoContentRunner>();

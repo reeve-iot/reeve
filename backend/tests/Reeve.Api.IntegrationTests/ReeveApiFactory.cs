@@ -19,6 +19,7 @@ using Microsoft.Extensions.Hosting;
 using Npgsql;
 using NSubstitute;
 using Reeve.Api;
+using Reeve.Api.IntegrationTests.BackendCluster;
 using Reeve.Application.Authentication;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.Devices;
@@ -70,6 +71,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly System.Collections.Concurrent.ConcurrentBag<Guid> runningTestPlugins = [];
     private readonly string rateLimitKeyRoot = $"it-{Guid.NewGuid():N}";
     private int rateLimitHostCount;
+    private readonly ApiSilos silos = new();
 
     private static string? CiPostgresHost => Environment.GetEnvironmentVariable("CI_POSTGRES_HOST");
     private static string? CiRedisHost => Environment.GetEnvironmentVariable("CI_REDIS_HOST");
@@ -120,6 +122,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        silos.AddTo(builder);
         builder.UseSetting("Bootstrap:WatchdogEnabled", "false");
         builder.UseSetting("BootstrapAdmin:InitialPassword", "TestPassword123!");
         builder.UseSetting("BabyMonitor:Enabled", "true");
@@ -212,26 +215,14 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 services.Remove(mdnsProvider);
             }
 
-            foreach (var siloHost in services
-                .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                    && descriptor.ImplementationType == typeof(Reeve.Infrastructure.BackendCluster.BackendSiloHost))
+            UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
+            foreach (var step in services
+                .Where(descriptor => descriptor.ImplementationInstance is Reeve.Infrastructure.Maintenance.MaintenanceStepDefinition definition
+                    && StepsThisSuiteMustNotRun.Contains(definition.Name))
                 .ToList())
             {
-                services.Remove(siloHost);
+                services.Remove(step);
             }
-
-            services.RemoveAll<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>();
-            services.AddSingleton<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs, InProcessRepositorySyncs>();
-
-            services.Configure<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckServiceOptions>(options =>
-            {
-                foreach (var siloCheck in options.Registrations.Where(registration => registration.Name == "backend-silo").ToList())
-                {
-                    options.Registrations.Remove(siloCheck);
-                }
-            });
-
-            UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
 
             services.RemoveAll<Reeve.Infrastructure.Security.IEgressAllowlistProvider>();
             services.AddSingleton<Reeve.Infrastructure.Security.IEgressAllowlistProvider>(sp =>
@@ -398,16 +389,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public new async ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);
-        if (mediaPlane is not null)
-        {
-            await mediaPlane.DisposeAsync();
-        }
-
-        if (!UseCiServices)
-        {
-            await StopContainerAsync(redisContainerName);
-            await StopContainerAsync(postgresContainerName);
-        }
         try
         {
             await base.DisposeAsync();
@@ -418,6 +399,21 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         catch (ObjectDisposedException)
         {
         }
+        finally
+        {
+            if (mediaPlane is not null)
+            {
+                await mediaPlane.DisposeAsync();
+            }
+
+            if (!UseCiServices)
+            {
+                await StopContainerAsync(redisContainerName);
+                await StopContainerAsync(postgresContainerName);
+            }
+        }
+
+        silos.AssertNoneDied();
     }
 
     protected override void Dispose(bool disposing)
@@ -703,6 +699,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         DiscordWebhookHttpResponder = null;
         InstallFaultInjector.Disarm();
         WorkflowInsertFaultInjector.Disarm();
+        silos.AssertNoneDied();
         await resetLock.WaitAsync();
         var devicesMayBeStale = false;
         try
@@ -768,8 +765,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             resetLock.Release();
         }
     }
-
-    protected virtual bool KeepsPoolAuthorityAcrossResets => false;
 
     private async Task DeleteRateLimitCountersAsync()
     {
@@ -906,7 +901,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                   -- The host's data-protection ring is cached in memory and never follows a key made later, so wiping
                   -- the keys under it leaves ciphertext written with the old key unreadable after the next reload.
                   AND {{TestResetTablePolicy.ExclusionPredicate}}
-                  {{(KeepsPoolAuthorityAcrossResets ? "AND format('%I.%I', schemaname, tablename) <> 'integration.integration_settings'" : "")}};
+                  AND format('%I.%I', schemaname, tablename) <> 'integration.integration_settings';
                 """,
                 connection))
             await using (var reader = await list.ExecuteReaderAsync())
@@ -926,9 +921,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             truncateStatement =
                 $"TRUNCATE TABLE {string.Join(", ", tables)} RESTART IDENTITY CASCADE;"
-                + (KeepsPoolAuthorityAcrossResets
-                    ? $" DELETE FROM integration.integration_settings WHERE \"IntegrationKey\" <> '{Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey}';"
-                    : "");
+                + $" DELETE FROM integration.integration_settings WHERE \"IntegrationKey\" <> '{Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey}';";
         }
 
         await using (var lockTimeout = new NpgsqlCommand("SET lock_timeout = '15s';", connection))
@@ -1614,6 +1607,11 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit.Key,
         Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key,
+    };
+
+    internal static readonly IReadOnlySet<string> StepsThisSuiteMustNotRun = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Reeve.Infrastructure.Repositories.Sync.CatalogueStep.Name,
     };
 
     private sealed class NeverWinningLeaderElection : Reeve.Workloads.Abstractions.IWorkloadLeaderElection

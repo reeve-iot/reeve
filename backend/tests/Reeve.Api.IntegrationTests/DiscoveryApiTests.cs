@@ -185,7 +185,7 @@ public sealed class DiscoveryApiTests : IDisposable
     }
 
     [Fact]
-    public async Task TriggerScan_answers_503_while_the_replica_has_no_silo_in_the_backend_cluster()
+    public async Task TriggerScan_answers_with_the_result_of_the_scan()
     {
         await factory.ResetDatabaseAsync();
         await factory.SeedHouseholdMemberAsync();
@@ -193,8 +193,8 @@ public sealed class DiscoveryApiTests : IDisposable
 
         var response = await client.PostAsync("api/discovery/scan", null);
 
-        response.StatusCode.Should().Be(System.Net.HttpStatusCode.ServiceUnavailable);
-        (await response.Content.ReadAsStringAsync()).Should().Contain("workflow_host_starting");
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadFromJsonAsync<DiscoveryScanResponse>())!.CandidatesSeen.Should().Be(0);
     }
 
     [Fact]

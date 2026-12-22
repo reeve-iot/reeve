@@ -1,18 +1,12 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -156,34 +150,32 @@ public sealed class OnboardingApiTests : IDisposable
         var owner = await factory.CreateUserAsync("onboarding-demo", SeedIds.AdministratorRoleId);
         var otherAdmin = await factory.CreateUserAsync("onboarding-demo-admin", SeedIds.AdministratorRoleId);
         await AddHealthyWorkloadAsync(await factory.CreatePluginInstanceAsync("virtual-devices", "Virtual Devices", true));
-        await using var host = HostWithSilo();
-        using var browser = host.CreateClient();
 
         TestAuthHandler.UserId = otherAdmin;
-        (await LatestRunAsync(browser)).State.Should().Be(DemoContentSeedStates.None);
+        (await LatestRunAsync(client)).State.Should().Be(DemoContentSeedStates.None);
 
         TestAuthHandler.UserId = owner;
         var request = new CompleteOnboardingRequest("Demo Home Owner", "Europe/Warsaw", "en-US", "EUR", FirstRoomName: null, ChoseDemo: true);
-        var completed = await browser.PostAsJsonAsync("/api/users/me/onboarding/complete", request);
+        var completed = await client.PostAsJsonAsync("/api/users/me/onboarding/complete", request);
         completed.EnsureSuccessStatusCode();
         var body = (await completed.Content.ReadFromJsonAsync<CompleteOnboardingResponse>())!;
         body.DemoRequested.Should().BeTrue();
         body.DemoStatus.Should().Be("queued");
-        (await browser.PostAsJsonAsync("/api/users/me/onboarding/complete", request)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.PostAsJsonAsync("/api/users/me/onboarding/complete", request)).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         TestAuthHandler.UserId = otherAdmin;
-        var run = await EndedRunAsync(browser);
+        var run = await EndedRunAsync(client);
         run.RunId.Should().Be(body.DemoSeed!.RunId, "another administrator sees the run the owner's onboarding started");
         run.State.Should().Be(DemoContentSeedStates.Failed, "the simulator is unreachable in tests");
         run.Outcome.Should().Be("simulatorUnavailable");
         run.Detail.Should().Contain("simulator");
 
-        var reseed = await browser.PostAsync("/api/home/demo-content", null);
+        var reseed = await client.PostAsync("/api/home/demo-content", null);
         reseed.EnsureSuccessStatusCode();
         var started = (await reseed.Content.ReadFromJsonAsync<DemoContentSeedStatusResponse>())!;
         started.RunId.Should().NotBe(run.RunId);
         TestAuthHandler.UserId = owner;
-        (await EndedRunAsync(browser)).RunId.Should().Be(started.RunId);
+        (await EndedRunAsync(client)).RunId.Should().Be(started.RunId);
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -337,24 +329,6 @@ public sealed class OnboardingApiTests : IDisposable
         workload.TransitionTo(WorkloadInstanceState.Healthy, WorkloadStateReason.HealthObserved, null, now);
         db.Workloads().WorkloadInstances.Add(workload);
         await db.SaveAllAsync();
-    }
-
-    private WebApplicationFactory<Program> HostWithSilo() => factory.WithWebHostBuilder(builder =>
-    {
-        builder.UseSetting(BackendClusterOptions.AdvertisedAddressSetting, "127.0.0.1");
-        builder.UseSetting(BackendClusterOptions.SiloPortSetting, FreePort().ToString(CultureInfo.InvariantCulture));
-        builder.ConfigureServices(services =>
-        {
-            services.AddSingleton<IHostedService, BackendSiloHost>();
-            UnitKinds.Remove(services, _ => true);
-        });
-    });
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private static async Task<DemoContentSeedStatusResponse> LatestRunAsync(HttpClient browser) =>

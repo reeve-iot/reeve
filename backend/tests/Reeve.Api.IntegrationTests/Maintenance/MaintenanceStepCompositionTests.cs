@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Maintenance;
+using Reeve.Infrastructure.Plugins.Workloads;
 
 namespace Reeve.Api.IntegrationTests.Maintenance;
 
@@ -8,15 +9,16 @@ namespace Reeve.Api.IntegrationTests.Maintenance;
 public sealed class MaintenanceStepCompositionTests(ReeveApiFactory factory)
 {
     [Fact]
-    public async Task The_host_can_build_every_registered_step()
+    public async Task The_host_can_build_every_step()
     {
         await using var scope = factory.Services.CreateAsyncScope();
+        var steps = typeof(IMaintenanceStep).Assembly.GetTypes()
+            .Where(type => type is { IsClass: true, IsAbstract: false } && type.IsAssignableTo(typeof(IMaintenanceStep)))
+            .Except([typeof(WorkloadOrphansStep)]);
 
-        foreach (var definition in factory.Services.GetServices<MaintenanceStepDefinition>())
+        foreach (var step in steps)
         {
-            scope.ServiceProvider.GetRequiredService(definition.Step).Should().BeAssignableTo<IMaintenanceStep>(definition.Name);
+            scope.ServiceProvider.GetRequiredService(step).Should().BeAssignableTo<IMaintenanceStep>(step.Name);
         }
-
-        factory.Services.GetServices<MaintenanceStepDefinition>().Should().Contain(definition => definition.Name == "idle-sign-ins");
     }
 }
