@@ -1,0 +1,116 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Reeve.Application.Generations;
+
+namespace Reeve.Infrastructure.Configuration.Live;
+
+public sealed partial class ConfigSnapshot<TRows, TState>(
+    ConfigGroup group,
+    Func<CancellationToken, Task<TRows>> load,
+    Func<TRows, TState?, TState> build,
+    TimeProvider time,
+    ILogger<ConfigSnapshot<TRows, TState>> logger) : IConfigView<TState>, IConfigSnapshot
+    where TState : class
+{
+    private static readonly TimeSpan LoadLimit = TimeSpan.FromSeconds(15);
+
+    private static readonly JsonSerializerOptions HashedRows = new() { IncludeFields = true };
+
+    private readonly Lock gate = new();
+    private Task latest = Task.CompletedTask;
+    private Task? waiting;
+    private byte[]? hash;
+    private volatile TState? state;
+    private volatile ConfigSnapshotStatus status = new(false, 0, null, null);
+
+    public event Action? Changed;
+
+    public ConfigGroup Group => group;
+
+    public ConfigSnapshotStatus Status => status;
+
+    public TState Current => state ?? throw new ConfigurationNotLoadedException(group.ToString());
+
+    public TState? TryGet() => state;
+
+    public Task ReloadAsync(CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            if (waiting is null)
+            {
+                var before = latest;
+                waiting = UnflowedStart.Run(() => LoadAfterAsync(before));
+            }
+
+            return waiting.WaitAsync(cancellationToken);
+        }
+    }
+
+    private async Task LoadAfterAsync(Task before)
+    {
+        await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        lock (gate)
+        {
+            latest = waiting!;
+            waiting = null;
+        }
+
+        if (await LoadAsync().ConfigureAwait(false))
+        {
+            RaiseChanged();
+        }
+    }
+
+    private async Task<bool> LoadAsync()
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(LoadLimit, time);
+            var rows = await load(limit.Token).ConfigureAwait(false);
+            var loaded = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows, HashedRows));
+            var changed = !loaded.AsSpan().SequenceEqual(hash);
+            if (changed)
+            {
+                state = build(rows, state);
+                hash = loaded;
+            }
+
+            status = new ConfigSnapshotStatus(true, 0, null, null);
+            return changed;
+        }
+        catch (Exception exception)
+        {
+            if (status.Error != exception.Message)
+            {
+                LogLoadFailed(logger, exception, group, LoadLimit);
+            }
+
+            status = new ConfigSnapshotStatus(
+                state is not null, status.FailedLoads + 1, status.FailingSinceUtc ?? time.GetUtcNow(), exception.Message);
+            throw;
+        }
+    }
+
+    private void RaiseChanged()
+    {
+        foreach (var subscriber in Delegate.EnumerateInvocationList(Changed))
+        {
+            try
+            {
+                subscriber();
+            }
+            catch (Exception exception)
+            {
+                LogSubscriberFailed(logger, exception, group);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The configuration group {Group} did not load within {Limit}; this replica keeps the last state it has and tries again.")]
+    private static partial void LogLoadFailed(ILogger logger, Exception exception, ConfigGroup group, TimeSpan limit);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A subscriber to changes of the configuration group {Group} failed.")]
+    private static partial void LogSubscriberFailed(ILogger logger, Exception exception, ConfigGroup group);
+}
