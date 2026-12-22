@@ -200,7 +200,7 @@ public sealed class TriggerMatchAllSequenceTests
 
         private async Task StartPluginAsync(AutomationTrigger trigger)
         {
-            var config = TriggerSyncRunner.ParseTriggerConfiguration(trigger.ConfigurationJson);
+            var config = TriggerConfiguration.Parse(trigger.ConfigurationJson);
             var plugin = new StateChangeTriggerPluginFactory(_feed, _scopeFactory).Create(config);
             var triggerId = trigger.Id;
             var identity = new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson);

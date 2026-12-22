@@ -14,6 +14,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Workflows;
+using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
@@ -110,9 +111,11 @@ public sealed partial class TriggerSyncRunner(
     private static readonly HashSet<string> FeedDrivenTriggerTypes =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            "StateChange", "DeviceEvent", "GeofenceEnter", "GeofenceLeave",
+            BuiltInTriggerTypes.StateChange, BuiltInTriggerTypes.DeviceEvent,
+            BuiltInTriggerTypes.GeofenceEnter, BuiltInTriggerTypes.GeofenceLeave,
 
-            "CameraObjectDetected", "CameraPlateRecognized", "CameraSoundDetected", "CameraMotion",
+            BuiltInTriggerTypes.CameraObjectDetected, BuiltInTriggerTypes.CameraPlateRecognized,
+            BuiltInTriggerTypes.CameraSoundDetected, BuiltInTriggerTypes.CameraMotion,
         };
 
     public static bool IsFeedDrivenTriggerType(string triggerTypeId) => FeedDrivenTriggerTypes.Contains(triggerTypeId);
@@ -385,7 +388,7 @@ public sealed partial class TriggerSyncRunner(
             if (deviceExists(deviceId!.Value))
                 continue;
 
-            if (IsDeviceBoundTriggerType(trigger.TriggerTypeId))
+            if (BuiltInTriggerTypes.IsDeviceBound(trigger.TriggerTypeId))
                 stillDangling.Add(trigger.Id);
             if (danglingWarned.Add(trigger.Id))
             {
@@ -400,14 +403,6 @@ public sealed partial class TriggerSyncRunner(
         danglingWarned.IntersectWith(stillDangling);
         return stillDangling;
     }
-
-    internal static bool IsDeviceBoundTriggerType(string triggerTypeId) =>
-        triggerTypeId.Equals("StateChange", StringComparison.OrdinalIgnoreCase)
-        || triggerTypeId.Equals("DeviceEvent", StringComparison.OrdinalIgnoreCase)
-        || triggerTypeId.Equals("CameraObjectDetected", StringComparison.OrdinalIgnoreCase)
-        || triggerTypeId.Equals("CameraPlateRecognized", StringComparison.OrdinalIgnoreCase)
-        || triggerTypeId.Equals("CameraSoundDetected", StringComparison.OrdinalIgnoreCase)
-        || triggerTypeId.Equals("CameraMotion", StringComparison.OrdinalIgnoreCase);
 
     private async Task StartTriggerAsync(
         TriggerSyncRow trigger,
@@ -443,7 +438,7 @@ public sealed partial class TriggerSyncRunner(
                 configurationJson = protector?.Unprotect(trigger.TriggerTypeId, trigger.ConfigurationJson, trigger.Id)
                     ?? trigger.ConfigurationJson;
             }
-            var config = ParseTriggerConfiguration(configurationJson);
+            var config = TriggerConfiguration.Parse(configurationJson);
 
             config[ReservedTriggerIdKey] = trigger.Id.ToString();
             plugin = factory.Create(config);
@@ -519,7 +514,7 @@ public sealed partial class TriggerSyncRunner(
     {
         var automationId = trigger.AutomationId;
         var triggerId = trigger.Id;
-        var firingDevice = IsDeviceBoundTriggerType(trigger.TriggerTypeId)
+        var firingDevice = BuiltInTriggerTypes.IsDeviceBound(trigger.TriggerTypeId)
             ? TriggerDeviceReference.Read(trigger.ConfigurationJson)
             : null;
 
@@ -869,45 +864,6 @@ public sealed partial class TriggerSyncRunner(
             logger.LogWarning(ex, "The payload keys trigger {TriggerId} left out could not be noted in run {ExecutionLogId}.",
                 triggerId, executionLogId);
         }
-    }
-
-    public static Dictionary<string, string> ParseTriggerConfiguration(string? configurationJson)
-    {
-        if (string.IsNullOrWhiteSpace(configurationJson))
-            return new Dictionary<string, string>();
-
-        var parsed = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(configurationJson);
-        if (parsed == null)
-            return new Dictionary<string, string>();
-
-        var result = new Dictionary<string, string>(parsed.Count);
-        foreach (var (key, value) in parsed)
-        {
-            if (HostReservedTriggerConfigKeys.Contains(key))
-            {
-                continue;
-            }
-
-            switch (value.ValueKind)
-            {
-                case System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined:
-                    break;
-                case System.Text.Json.JsonValueKind.String:
-                    result[key] = value.GetString() ?? string.Empty;
-                    break;
-                case System.Text.Json.JsonValueKind.True:
-                    result[key] = "true";
-                    break;
-                case System.Text.Json.JsonValueKind.False:
-                    result[key] = "false";
-                    break;
-                default:
-                    result[key] = value.GetRawText();
-                    break;
-            }
-        }
-
-        return result;
     }
 
     private async Task StopTriggerAsync(Guid triggerId)
