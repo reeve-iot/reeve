@@ -601,7 +601,7 @@ done
 docker compose -f … up -d            # the frontend, the balancer and anything else whose image changed
 ```
 
-`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 60 s. Replace the next replica only once the new one is `active`, which means it has joined and serves.
+`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 45 s. Replace the next replica only once the new one is `active`, which means it has joined and serves.
 
 The final `up -d` also replaces the database container when a release moves the pinned TimescaleDB image. The database keeps the extension version it was created with, because the image still carries the libraries of older versions. After a backup, bring it to the image's version with `ALTER EXTENSION timescaledb UPDATE;` as the first command of a fresh session:
 
@@ -622,7 +622,7 @@ A restore needs the backup's TimescaleDB version on the target server ([backup a
 - Open tabs keep the web app they loaded, and the API keeps the shape the previous app expects.
 - A tab whose lazy chunk a deploy removed reloads once. A repeat within its guard window is left to the error boundary, so a missing chunk cannot loop.
 - An older backend may answer 404 without an error code, which the client reads as "the row is gone". An enum value the client does not know renders as its raw token.
-- A configuration-flow submit that lands while another replica takes the flow over, or while its plugin type is still loading, is retried for up to 249 s, which outlasts a replica stop (killed at 60 s) and the 30 s lease that outlives a kill. A deployment with a much longer grace period can outlast the retries.
+- A configuration-flow submit that lands while another replica takes the flow over, or while its plugin type is still loading, is retried for up to 249 s, which outlasts a replica stop (killed at 60 s at the latest) and the 30 s lease that outlives a kill. A deployment with a much longer grace period can outlast the retries.
 - A cluster refusal at admission is retried once after its `Retry-After` (5 s).
 - The mobile app's HTTP timeout is 130 s, and long actions such as an action-flow submit wait past the host's 180 s polling-submit budget, so the client never gives up first.
 
@@ -683,7 +683,7 @@ and the clients connect to its silo once that image runs ([updating the pools](p
 
 | Deployment | Stop sequence |
 |---|---|
-| Compose | The backend stops within 45 s (`Hosting:ShutdownTimeoutSeconds`). The container is killed at 60 s. |
+| Compose | The backend stops within 45 s (`Hosting:ShutdownTimeoutSeconds`). The container is killed at 55 s. |
 | Chart | `preStop` sleeps 5 s first, so the gateway stops routing to the pod before it stops accepting. The backend then stops within 45 s, and the pod is killed at 60 s, counted from the start of the sleep. |
 
 Work that does not finish in that time, such as a very large upload, is cut off. A custom manifest needs a grace period above the shutdown timeout plus its preStop sleep. The chart does not render when `backend.shutdown.gracePeriodSeconds` leaves no such room.

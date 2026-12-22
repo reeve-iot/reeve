@@ -63,7 +63,7 @@ services:
   backend2:
     secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
-    stop_grace_period: 60s
+    stop_grace_period: 55s
     deploy:
       resources:
         limits:
@@ -129,7 +129,7 @@ services:
   backend3:
     secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
-    stop_grace_period: 60s
+    stop_grace_period: 55s
     deploy:
       resources:
         limits:

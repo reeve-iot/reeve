@@ -754,8 +754,8 @@ library's drain starts. It waits out the requests running at its start (up to `P
 every hosted service, and may take 30 s. What still runs when the budget is spent, a very large upload for example, is cut
 off.
 
-The chart and the Compose files set 45 s and kill the process at 60 s; the chart's 60 s include a 5 s preStop sleep. A
-values file whose grace period leaves no room after the sleep and the timeout does not render. A request that stays open
+The chart and the Compose files set 45 s. Compose kills the process at 55 s, and the chart at 60 s, which includes a 5 s
+preStop sleep. A values file whose grace period leaves no room after the sleep and the timeout does not render. A request that stays open
 without a bound ends on host stop
 ([constraint](constraints.md#a-request-that-stays-open-ends-when-the-host-stops)).
 
@@ -776,7 +776,7 @@ A release that changes them ships a migration, an empty one if it needs no other
 | `ApplyStallLimit`, `AckTimeout` (derived) | 30 s, 51 s | Fence after a stall (45 s with `ReconcileTimeout`); the longest a write waits |
 | `Cluster:ActionTimeBudget` | 55 s | The longest a writing handler is declared to take |
 | `Cluster:ProxyReadTimeout` | 120 s | The shortest read timeout of any proxy in front of a replica |
-| `Hosting:ShutdownTimeoutSeconds`, grace period | 45 s, 60 s | The whole stop, and when the orchestrator kills what is left. The chart's grace period includes a 5 s preStop sleep |
+| `Hosting:ShutdownTimeoutSeconds`, grace period | 45 s, 60 s (chart, a 5 s preStop sleep included); 45 s, 55 s (Compose) | The whole stop, and when the orchestrator kills what is left |
 
 `ProxyReadTimeout` must exceed `ReadIndexTimeout` plus `ActionTimeBudget` plus `AckTimeout`, which the library checks at
 start. A 60 s proxy read timeout would leave a 13 s `ActionTimeBudget`, too short for a plugin install with an inline
