@@ -467,7 +467,9 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         parkedResult.Outcome.Should().Be(WorkflowRunCancelOutcome.Cancelled);
         runningResult.Outcome.Should().Be(WorkflowRunCancelOutcome.Cancelled);
         again.Should().Be(new WorkflowRunCancelResult(WorkflowRunCancelOutcome.AlreadyEnded, WorkflowExecutionStateStatus.Cancelled));
-        await world.Live.ToldAsync(5, WorkflowRunWorld.Generous);
+        await world.Live.ToldAsync(6, WorkflowRunWorld.Generous);
+        world.Live.Told.Where(told => told.ExecutionId == parked).Select(told => told.Said).Should().Equal(
+            "started a", "completed a", "started w", "failed w");
         world.Live.Told.Where(told => told.ExecutionId == running).Select(told => told.Said).Should().Equal("started a", "failed a");
     }
 

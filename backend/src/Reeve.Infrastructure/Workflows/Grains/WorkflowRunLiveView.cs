@@ -25,14 +25,25 @@ internal sealed partial class WorkflowRunLiveView(IWorkflowExecutionNotifier not
         await previous.ConfigureAwait(false);
         foreach (var happened in committed.Events)
         {
-            try
-            {
-                await PublishAsync(committed.Row, happened).ConfigureAwait(false);
-            }
-            catch (Exception failure)
-            {
-                LogNotPublished(logger, failure, committed.Row.WorkflowId, committed.Row.ExecutionId);
-            }
+            await TellAsync(committed.Row, () => PublishAsync(committed.Row, happened)).ConfigureAwait(false);
+        }
+
+        var ended = committed.Events.OfType<RunFinished>().LastOrDefault();
+        if (ended is not null || committed.Row.State == MachineRunState.Finished)
+        {
+            await CloseOpenAsync(committed.Row, ended).ConfigureAwait(false);
+        }
+    }
+
+    private async Task TellAsync(MachineRunRow row, Func<Task> telling)
+    {
+        try
+        {
+            await telling().ConfigureAwait(false);
+        }
+        catch (Exception failure)
+        {
+            LogNotPublished(logger, failure, row.WorkflowId, row.ExecutionId);
         }
     }
 
@@ -40,7 +51,6 @@ internal sealed partial class WorkflowRunLiveView(IWorkflowExecutionNotifier not
     {
         NodeStarted started => StartedAsync(row, started),
         NodeFinished finished => FinishedAsync(row, finished),
-        RunFinished ended => InterruptedAsync(row, ended),
         _ => Task.CompletedTask,
     };
 
@@ -71,17 +81,28 @@ internal sealed partial class WorkflowRunLiveView(IWorkflowExecutionNotifier not
         };
     }
 
-    private async Task InterruptedAsync(MachineRunRow row, RunFinished ended)
+    private async Task CloseOpenAsync(MachineRunRow row, RunFinished? ended)
     {
         var interrupted = open.ToList();
         open.Clear();
         foreach (var (node, startedAt) in interrupted)
         {
-            await notifier.NotifyNodeFailedAsync(
-                row.WorkflowId, row.ExecutionId, node.NodeId, Values(null), ended.Message ?? string.Empty,
-                (long)(ended.At - startedAt).TotalMilliseconds, CancellationToken.None).ConfigureAwait(false);
+            var endedAt = ended?.At ?? row.FinishedAt!.Value;
+            var message = ended?.Message ?? EndingOf(row);
+            await TellAsync(row, () => notifier.NotifyNodeFailedAsync(
+                row.WorkflowId, row.ExecutionId, node.NodeId, Values(null), message,
+                (long)(endedAt - startedAt).TotalMilliseconds, CancellationToken.None)).ConfigureAwait(false);
         }
     }
+
+    private static string EndingOf(MachineRunRow row) => row.Outcome switch
+    {
+        MachineRunOutcome.Completed => "Workflow execution completed.",
+        MachineRunOutcome.Failed => "Workflow execution failed.",
+        MachineRunOutcome.Cancelled => "Workflow execution was cancelled.",
+        MachineRunOutcome.TimedOut => "Workflow execution timed out.",
+        _ => throw new InvalidOperationException($"Run {row.ExecutionId} finished with the outcome {row.Outcome}, which the live view does not know."),
+    };
 
     private static Guid? ViewerOf(MachineRunRow row, MachineNodePath node) =>
         node.Segments.Any(segment => segment.Branch == CalleeBranch) ? null : row.WorkflowId;

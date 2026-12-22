@@ -168,6 +168,37 @@ public sealed class WorkflowRunObserverTests
         notifier.Told.Skip(3).Should().Equal($"failed {run} w {message}");
     }
 
+    [Fact]
+    public async Task A_commit_that_finishes_the_run_without_events_fails_the_open_blocks_even_when_telling_of_one_fails()
+    {
+        var observer = Observer();
+        var running = Committed(1) with { Events = [Started(Path("loop")), Started(Path("body"))] };
+        var finished = Committed(1) with { Events = [] };
+        var ended = running with
+        {
+            Events = [],
+            Row = finished.Row with
+            {
+                ExecutionId = running.Row.ExecutionId,
+                WorkflowId = running.Row.WorkflowId,
+                State = MachineRunState.Finished,
+                Outcome = MachineRunOutcome.Failed,
+                GrantedAt = At,
+                FinishedAt = At.AddSeconds(3),
+            },
+        };
+        await observer.CommittedAsync(running, CancellationToken.None);
+        await observer.Published;
+        notifier.Fault = new InvalidOperationException("hub gone");
+
+        await observer.CommittedAsync(ended, CancellationToken.None);
+        await observer.Published;
+
+        var run = $"{running.Row.WorkflowId}/{running.Row.ExecutionId}";
+        notifier.Told.Skip(2).Should().BeEquivalentTo(
+            $"failed {run} loop Workflow execution failed.", $"failed {run} body Workflow execution failed.");
+    }
+
     private static readonly DateTimeOffset At = DateTimeOffset.UnixEpoch;
 
     private static MachineNodePath Path(string id) => MachineNodePath.Of(id);
