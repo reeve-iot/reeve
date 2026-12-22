@@ -372,6 +372,14 @@ export const systemKeyRingSchema = z.object({
 })
 export type SystemKeyRing = z.infer<typeof systemKeyRingSchema>
 
+export const systemLogLineSchema = z.object({
+  timestampUtc: z.iso.datetime({ offset: true }),
+  level: z.string(),
+  message: z.string(),
+  exception: z.string().nullable(),
+})
+export type SystemLogLine = z.infer<typeof systemLogLineSchema>
+
 export const systemPluginFaultSchema = z.object({
   replicaId: z.string(),
   instanceId: guidSchema,
@@ -405,12 +413,38 @@ export const systemPluginsDetailSchema = z.object({
 })
 export type SystemPluginsDetail = z.infer<typeof systemPluginsDetailSchema>
 
+export const systemReplicaSchema = z.object({
+  replicaId: z.string(),
+  build: z.string(),
+  address: z.string(),
+  startedAtUtc: z.iso.datetime({ offset: true }),
+  isCurrent: z.boolean(),
+  answered: z.boolean(),
+})
+export type SystemReplica = z.infer<typeof systemReplicaSchema>
+
 export const systemReplicaLogsResponseSchema = z.object({
   replicaId: z.string(),
-  lines: z.array(recoveryLogEntrySchema),
+  lines: z.array(systemLogLineSchema),
   truncated: z.boolean(),
 })
 export type SystemReplicaLogsResponse = z.infer<typeof systemReplicaLogsResponseSchema>
+
+export const systemReplicaRestartRequestSchema = z.object({
+  confirm: z.boolean(),
+})
+export type SystemReplicaRestartRequest = z.infer<typeof systemReplicaRestartRequestSchema>
+
+export const systemReplicaRestartResponseSchema = z.object({
+  replicaId: z.string(),
+  isCurrent: z.boolean(),
+})
+export type SystemReplicaRestartResponse = z.infer<typeof systemReplicaRestartResponseSchema>
+
+export const systemReplicasDetailSchema = z.object({
+  replicas: z.array(systemReplicaSchema),
+})
+export type SystemReplicasDetail = z.infer<typeof systemReplicasDetailSchema>
 
 export const systemSecretProviderStatusSchema = z.object({
   replicaId: z.string(),

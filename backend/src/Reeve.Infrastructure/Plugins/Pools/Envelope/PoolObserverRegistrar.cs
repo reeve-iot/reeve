@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Automations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -10,7 +9,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
 
@@ -35,7 +33,6 @@ internal sealed partial class PoolObserverRegistrar(
     AutomationTriggerReloader triggerReloader,
     Func<(string Host, int Port)?> egressEndpoint,
     IReplicaPhase phase,
-    ISafeModeState safeMode,
     TimeProvider clock,
     ILogger<PoolObserverRegistrar> logger) : BackgroundService, IPoolObserverRegistrations, IPoolReregistrations
 {
@@ -45,13 +42,10 @@ internal sealed partial class PoolObserverRegistrar(
 
     private readonly SemaphoreSlim round = new(1, 1);
 
-    [SingleNodeState("The observer reference this process published to each pool client. A peer replica publishes its own, and a restarted process publishes again in its first round.")]
     private readonly ConcurrentDictionary<string, Published> published = new(StringComparer.Ordinal);
 
-    [SingleNodeState("Signals for callers that wait for this process's registration with a pool; nothing else reads them.")]
     private readonly ConcurrentDictionary<string, TaskCompletionSource> registered = new(StringComparer.Ordinal);
 
-    [SingleNodeState("The moment of the pool client's connection that this process's registration was made over; a registration made over an earlier connection no longer counts.")]
     private readonly ConcurrentDictionary<string, DateTimeOffset?> registeredOver = new(StringComparer.Ordinal);
 
     public Task WhenRegisteredAsync(string poolId, CancellationToken cancellationToken) =>
@@ -82,7 +76,7 @@ internal sealed partial class PoolObserverRegistrar(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return !PoolClientDemand.Serves(phase.Current, safeMode.IsActive)
+            return !PoolClientDemand.Serves(phase.Current)
                 || roster.Connected().FirstOrDefault(pool => pool.PoolId == poolId) is not { } connected
                 || await RegisterAsync(connected, cancellationToken).ConfigureAwait(false);
         }
@@ -99,7 +93,7 @@ internal sealed partial class PoolObserverRegistrar(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var serving = PoolClientDemand.Serves(phase.Current, safeMode.IsActive);
+            var serving = PoolClientDemand.Serves(phase.Current);
             var connected = serving ? roster.Connected() : [];
             var results = await Task.WhenAll(connected.Select(pool => RegisterAsync(pool, cancellationToken))).ConfigureAwait(false);
             Retire(serving ? roster.Known() : new HashSet<string>());
