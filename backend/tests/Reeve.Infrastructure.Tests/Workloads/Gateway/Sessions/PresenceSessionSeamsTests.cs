@@ -292,7 +292,6 @@ public sealed class PresenceSessionSeamsTests
         await using var provider = services.BuildServiceProvider();
         var registry = provider.GetRequiredService<IWorkloadSessionRegistry>();
         provider.GetRequiredService<IWorkloadSessionTerminator>().Should().BeSameAs(registry);
-        provider.GetRequiredService<IWorkloadLocalSessionEvacuator>().Should().BeSameAs(registry);
         provider.GetRequiredService<IWorkloadCommandResponseHandler>().Should().BeSameAs(registry);
         await registry.RegisterAsync(new CompositionHandle(Instance, Guid.NewGuid()));
 

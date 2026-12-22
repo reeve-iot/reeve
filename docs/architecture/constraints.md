@@ -1005,8 +1005,6 @@ A registry write made by a generation's deferred work happens only inside `TryAc
 
 `stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Change its `Up`, never these. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
 
-Inside a plugin-roll turn, the reload guard asks `IPluginRollFenceCheck` before they raise a registration fence or replace the registry. The check refuses when the claim's renewal came too late (later than the lease minus one renewal interval), and a refusal ends the turn. The claim keeps two replicas from fencing at once.
-
 ### Redis is mandatory on every deployment
 
 Every host that serves requests needs a reachable Redis, whatever the replica count. Sessions, sign-in challenges, rate-limit counters, cluster coordination and the realtime backplane live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.

@@ -11,9 +11,6 @@ public static partial class ServiceCollectionExtensions
     {
         services.AddSingleton<IWorkloadHandshakeRateLimiter, WorkloadHandshakeRateLimiter>();
 
-        services.AddSingleton<WorkloadRegistrationFence>();
-        services.AddSingleton<IWorkloadRegistrationFence>(sp => sp.GetRequiredService<WorkloadRegistrationFence>());
-        services.AddSingleton<IPluginReloadGuard, WorkloadSessionReloadGuard>();
 
         services.AddSingleton<WorkloadDeviceIngestionResolver>();
         services.AddSingleton<IWorkloadDeviceIngestionResolver>(sp => sp.GetRequiredService<WorkloadDeviceIngestionResolver>());

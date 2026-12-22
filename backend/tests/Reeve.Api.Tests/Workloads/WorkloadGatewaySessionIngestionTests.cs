@@ -12,7 +12,6 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
-using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Api.Tests.Workloads;
@@ -25,10 +24,10 @@ public sealed class WorkloadGatewaySessionIngestionTests
     private static HelloFrame Hello() => new(Instance.ToString(), "1.0.0", "spec-hash", new ProtocolRange("1", "1"));
 
     private static WorkloadGatewayConnection NewConnection(FakeWebSocket socket, IWorkloadSessionSink sink)
-        => new(socket, Instance, Guid.NewGuid(), Hello(), Now, null, sink, new FakeConfigActionRunner(), TimeProvider.System, NullLogger.Instance);
+        => new(socket, Instance, Guid.NewGuid(), Hello(), Now, null, sink, TimeProvider.System, NullLogger.Instance);
 
     private static async Task DrainAsync(WorkloadGatewayConnection connection)
-        => await connection.ReceiveLoopAsync(() => Now, _ => Task.CompletedTask, CancellationToken.None);
+        => await connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
 
     [Fact]
     public async Task An_inbound_device_state_frame_reaches_the_device_pipeline_for_the_attributed_instance()
@@ -134,7 +133,7 @@ public sealed class WorkloadGatewaySessionIngestionTests
         var pipeline = new RecordingDeviceEventSink();
         var recordingLogger = new RecordingLogger();
         var sink = NewSink(pipeline);
-        var connection = new WorkloadGatewayConnection(socket, Instance, Guid.NewGuid(), Hello(), Now, null, sink, new FakeConfigActionRunner(), TimeProvider.System, recordingLogger);
+        var connection = new WorkloadGatewayConnection(socket, Instance, Guid.NewGuid(), Hello(), Now, null, sink, TimeProvider.System, recordingLogger);
 
         const string mismatched =
             """{"messageId":"33333333-3333-3333-3333-333333333333","type":"data","dataKind":"state","payload":[1,2,3]}""";
@@ -155,7 +154,7 @@ public sealed class WorkloadGatewaySessionIngestionTests
         using var socket = new FakeWebSocket();
         var pipeline = new RecordingDeviceEventSink();
         var recordingLogger = new RecordingLogger();
-        var connection = new WorkloadGatewayConnection(socket, Instance, Guid.NewGuid(), Hello(), Now, null, NewSink(pipeline), new FakeConfigActionRunner(), TimeProvider.System, recordingLogger);
+        var connection = new WorkloadGatewayConnection(socket, Instance, Guid.NewGuid(), Hello(), Now, null, NewSink(pipeline), TimeProvider.System, recordingLogger);
 
         for (var i = 0; i < 5; i++)
         {
@@ -179,7 +178,7 @@ public sealed class WorkloadGatewaySessionIngestionTests
         using var socket = new FakeWebSocket();
         var pipeline = new RecordingDeviceEventSink();
         var recordingLogger = new RecordingLogger();
-        var connection = new WorkloadGatewayConnection(socket, Instance, Guid.NewGuid(), Hello(), Now, null, NewSink(pipeline), new FakeConfigActionRunner(), TimeProvider.System, recordingLogger);
+        var connection = new WorkloadGatewayConnection(socket, Instance, Guid.NewGuid(), Hello(), Now, null, NewSink(pipeline), TimeProvider.System, recordingLogger);
 
         socket.EnqueueInbound(
             """{"messageId":"44444444-4444-4444-4444-444444444444","type":"data","dataKind":"state","payload":{"telemetry":{"on":true}}}""");

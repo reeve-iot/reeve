@@ -456,36 +456,13 @@ A pooled plugin has one copy, an instance grain in its pool, which every backend
 - Order is not kept across two sessions of one workload. When the adapter reconnects to another replica while frames are in flight, the two sessions' frames can interleave, and the new session's snapshot re-asserts the state.
 - A snapshot of k entries is k calls on the instance's grain, one after the other.
 - A call is bounded by its own 30 s. The gateway closes a session whose dispatch stalls only after at least 270 s. One hanging call delays the session without closing it, but a snapshot is one dispatch: when a hanging pool makes its entries each wait their 30 s, the gateway closes the session after the stall bound and the reconnect sends the snapshot again.
-- A replica that is fenced closes its adapter sessions.
 - A frame whose call fails is dropped and the session stays open. The sink logs one line per plugin instance every 10 minutes: at Warning when the pool is not connected, at Error for any other failure.
 - A frame for an instance that is reloading or restarting is dropped. The replica that holds the session asks the adapter to reconnect when the pool's observation first shows the instance running again, so the snapshot follows the start.
 - When a pooled instance is deleted, a replica that neither served the delete nor answered the instance's spec keeps its cached owner and sink for the instance until it restarts. No frames arrive for them, because the workloads are torn down before the row is deleted.
 
 ### Plugin reloads and adapter sessions
 
-A reload ends the sessions of the plugin it reloads, on each replica, by itself. There is nothing to do after installing a plugin update. The replica doing the reload declines new registrations for that plugin's workload instances, closes the sessions it owns, swaps the assembly and lifts the refusal. It does not wait for a closing session to finish. The adapter reconnects on its own.
-
-You see a short burst of refusals in the gateway log, and one session recycle per workload instance of that plugin:
-
-```text
-Declining the workload session for instance 0c73170d…: the plugin instance … is being reloaded on this
-replica. The adapter will reconnect.
-```
-
-A plugin update reloads one replica at a time, so an adapter the reloading replica refuses reconnects to another one. An install that is not an update and a configuration edit reload every replica at once. The recycle is then fleet-wide, and the plugin gets no frames for the assembly swap plus the adapter's reconnect delay. The reload first tries to send each session it evacuates a CLOSE frame (best effort, bounded at 2 s), so an adapter on a current SDK starts its backoff again from the first step. Each refusal during the reload then counts as a failed attempt and advances its jittered backoff (500 ms doubling toward a 30 s cap), so the gap is longer than the swap itself and still shorter than a pod restart.
-
-**Two things make a reload proceed without that protection, and each says so at warning level.** Grep the gateway log of the replica that reloaded before you conclude a reload was clean:
-
-| What happened | What the log says |
-|---|---|
-| The workload instances could not be read, so nothing was fenced | `Reloading plugin instance … WITHOUT fencing its workload sessions` |
-| The reload outran `Workloads:Gateway:InstallFenceMaxHoldSeconds` (120 s) and the fence lifted under it | `The registration fence for plugin instance … expired before its reload finished` |
-
-A clean reload logs `Fenced N workload instance(s) of plugin instance … for its reload` and nothing else. That line is the only positive evidence: without it, a reload that fenced nothing reads exactly like one that fenced everything.
-
-An assembly swap is not the only thing that replaces a plugin object. Editing an instance's configuration does it too,
-in its pool. Both take the same fence, so expect one session recycle per workload instance when you edit a live
-integration.
+There is nothing to do after installing a plugin update or editing an instance's configuration. A reload closes no adapter session and refuses none. Once the instance runs again, each replica asks the adapters whose sessions it holds to reconnect, so expect one session recycle per workload instance. The adapter reconnects within its first backoff step and sends a full snapshot, which re-asserts what the plugin missed while it was restarting.
 
 ## The state feed of a pooled plugin
 
