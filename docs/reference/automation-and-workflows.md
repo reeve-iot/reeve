@@ -301,9 +301,8 @@ that requires references still takes typed trigger secrets, and they are not lis
 purpose, or as a `ref:` through the binding policy. Imports (bundle import, blueprint install, marketplace rollback)
 drop what an edit would refuse and list it as `droppedSecrets`. Exports mask protected values. See [secrets and audit](../architecture/security/secrets-and-audit.md#secret-headers-of-workflow-nodes).
 
-**The workflow schema at boot.** The workflow library migrates its own tables before the host's migration. A replica
-with `Database:Startup:RunMigrationsOnStartup=false` only verifies the schema and fails its boot with exit code 75
-while it is not migrated.
+**The workflow schema at boot.** The workflow library migrates its own tables before the host's migration, at
+every start and under the same lock.
 
 ### Camera triggers
 

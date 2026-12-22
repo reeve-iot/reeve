@@ -51,7 +51,7 @@ succeeds by itself.
 | A database error: connection refused, a wrong password, a TLS failure, a missing database | PostgreSQL is down, or the connection settings are wrong. A refused connection is retried for `Database:StartupWaitSeconds` first | Bring PostgreSQL back or correct the settings |
 | A database error that names a migration | The migration failed on this database. It is rolled back, and every restart tries it again | Read the error, correct what it names, or go back to the backup and the old image |
 | A setting and its allowed range | A bad value | Correct the setting |
-| Nothing: the log stops during the start and the process exits after 300 s | The host's start ran into `Hosting:StartupTimeoutSeconds`, for example because a configuration type's load keeps failing ([running several replicas](#running-several-replicas)) or the machine is slow | Read the last Error lines. Raise the setting only when the machine is slow |
+| The start was cancelled or timed out, after about 300 s | The host's start ran into `Hosting:StartupTimeoutSeconds`, for example because a configuration type's load keeps failing ([running several replicas](#running-several-replicas)) or the machine is slow | Read the last Error lines. Raise the setting only when the machine is slow |
 
 A start refused by the managed configuration ends with a `[managed]` line and code 78 instead.
 

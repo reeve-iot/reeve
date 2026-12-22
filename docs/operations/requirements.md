@@ -67,8 +67,8 @@ A processor's name or family does not tell its level. Check the machine itself:
 
 Docker and Kubernetes pull the image that matches the node's architecture. The backend image for arm64 is
 compiled for arm64; see [Image builds](../development/image-builds.md#readytorun). On a slow machine that compiles
-its start-up just in time, raise `Bootstrap:MaxStartupSeconds` (60 s) if the start-up watchdog ends the boot with exit code
-75; see [Bootstrap and safe mode](configuration.md#bootstrap-and-safe-mode).
+its start-up just in time, raise `Hosting:StartupTimeoutSeconds` (300 s) if the start runs into it and ends with exit code
+75; see [first start, start and stop](configuration.md#first-start-start-and-stop).
 
 ## Sizing
 

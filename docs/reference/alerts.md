@@ -1,6 +1,6 @@
 # Alerts
 
-Alerts tell an operator that something needs attention: a plugin that failed to start, a replica in safe mode, an automation that was switched off. They are listed on the System status page, counted in the navigation badge and can be sent to a notification sink.
+Alerts tell an operator that something needs attention: a plugin that failed to start, a pool that is not connected, an automation that was switched off. They are listed on the System status page, counted in the navigation badge and can be sent to a notification sink.
 
 Every alert has a kind. The kind fixes its stable code, lifecycle, severity (where it has a fixed one), the status box that shows it, the permissions needed to see and act on it, and the optional parameter that names the subject (a device, automation, scene or workflow) whose access rules filter who may see it.
 
@@ -28,10 +28,6 @@ Severities are Info, Warning, Error and Critical.
 | `tls.certificate_rejected` | certificates | Error | event | `home.manage` | A TLS handshake was refused because the certificate was not trusted. Install the issuing CA or fix the certificate. |
 | `secrets.provider_unhealthy` | secrets | Error | condition | `secrets.bind` | A secret provider failed its health check on one or more replicas. Check the provider and its credentials. |
 | `secrets.references_unresolved` | secrets | Warning | condition | `secrets.bind` | Some stored secret references do not resolve. Find them on the Stored secrets page. |
-| `cluster.safe_mode` | cluster | Critical | condition | `home.manage` | A replica started in safe mode. Open the Cluster tab. |
-| `cluster.replica_id_conflict` | cluster | Error | condition | `home.manage` | Two processes use the same `REPLICA_ID`. Give each replica a unique id. |
-| `cluster.boot_failing` | cluster | Error | condition | `home.manage` | A replica failed to boot repeatedly. Read the reason on the Cluster tab and the replica's logs. |
-| `cluster.start_refused` | cluster | Warning | condition | `home.manage` | A replica was refused at start-up by the version window. See [the full stop](../operations/upgrading.md#the-full-stop). |
 | `configuration.invalid` | cluster | Error | condition | `home.manage` | A replica refused a managed configuration change. See [managed configuration](../operations/managed-configuration.md). |
 | `configuration.pending` | cluster | Warning | condition | `home.manage` | A declared configuration is not applied yet. See [applied snapshots](../operations/managed-configuration.md#applied-snapshots). |
 | `automation.disabled` | automations | Error | condition | `automations.manage` | An automation was switched off because something it depends on changed. Repair it and enable it. |
@@ -240,18 +236,18 @@ Alert writes happen after the committed operation and its reload, notification a
 
 ## Replica status reports
 
-Every replica writes a report about itself to PostgreSQL every 3 seconds, so the status page and these alerts keep working while Redis is down. A report older than 45 seconds is ignored, and so is a report of a member that left the cluster. A report holds:
+The status page and these alerts ask every active replica of the backend cluster for a report about itself and wait at most 4 seconds. The request goes from replica to replica, so it works while Redis is down, and nothing is stored. A report holds:
 
-- the build version, process id and start time, and whether the replica is in safe mode and why
+- the build version and start time
 - the plugin instances that faulted on that replica (id, type, message), and the ones waiting for a secret
 - each secret provider's health, and the number of unresolved secret references with the time of its scan
-- the unit kinds the replica holds, and the report time (the database's clock)
+- the managed configuration it refused or holds for its next restart
 
 It carries no secret value and no configuration, and reasons are cut to 300 characters. A plugin waiting for a secret is listed as waiting only, never also as faulted.
 
-Six kinds are derived from these reports and from the pools' membership, not raised where the problem happens: `plugin.load_fault`,
-`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy`, `secrets.references_unresolved` and `cluster.safe_mode`.
-There is one alert per plugin instance, per pool, per provider and per safe-mode replica, and one for unresolved
+Five kinds are derived from these reports and from the pools' membership, not raised where the problem happens: `plugin.load_fault`,
+`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy` and `secrets.references_unresolved`.
+There is one alert per plugin instance, per pool and per provider, and one for unresolved
 references, with the count of the latest scan. The message names every replica that reports the condition and joins
 distinct reasons. `plugin.pool_degraded` is the exception: it is judged from the pools' membership, and its text names the pool
 and the counts.
@@ -261,11 +257,9 @@ and the counts.
 For each condition a report can show, a replica is in one of three states: known present (it lists it), known absent (it says it knows and lists nothing) or unknown. A report is evidence only for what it marks as known.
 
 - Plugin faults are known once the replica's boot pass has finished starting its enabled plugin instances. The pass waits at most 30 seconds for each. An instance whose start is still running after that is listed as faulted ("The start has not completed after 30 s.") until the start ends.
-- A pool that is not connected is known with the plugin faults, from a report member that older builds lack: a report
-  without it raises nothing, and while one is present no pool alert clears.
+- A pool that is not connected is known with the plugin faults.
 - Secret providers are known once every registered provider has been health-checked once.
 - The unresolved reference count is unknown until a scan has completed. Startup and refresh scans cover every stored reference (plugin instances and workloads) and the deployment settings. A failed startup scan is retried every 30 seconds.
-- Safe mode is always known.
 - A fault stays in the report while its retry runs and leaves it when an attempt ends without one, so a retry never looks like a recovery.
 
 ### When an alert clears
@@ -275,18 +269,13 @@ An alert is raised on known-present evidence from any live report. It is cleared
 - A fault, provider or pool alert clears when no live report lists it and every live report knows that condition. A
   pool alert clears at the first pass of the check after the pool is back (it connects), which runs every 30 seconds.
 - The reference alert follows the most recent completed scan among the reports that know a count. It clears only when every live report knows its count and one shows zero from a scan newer than the moment the alert was raised.
-- A safe-mode alert clears when its replica's report no longer shows safe mode.
 - A `plugin.pool_degraded` alert depends on no report: it clears at the first pass in which every replica of the pool is active or the pool is no longer judged.
-- Every clear, except that of `plugin.pool_degraded` and `cluster.start_refused`, also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours). A replica that stopped cleanly (its member row reads `draining`) stops being expected 5 minutes after its lease ended, so the old id of a replaced pod holds the clears for about the lease TTL plus 5 minutes and not for the window; a restart under the same id is the same replica. A crashed replica (an expired lease on a row that does not read `draining`) stays expected until its id joins again or the window ends. A fenced replica stays expected until its id joins again, whatever the window says.
-- A replica with no fresh report holds every clear but those of `plugin.pool_degraded` and `cluster.start_refused` until it reports again, so a rolling restart does not clear and re-raise alerts.
-- A replica that exited while fenced keeps a running-looking member row. It stays expected until its id joins again, and `Coordination:MissingReplicaWindow` does not end that. Removing it from the list is refused meanwhile. Once its pod is gone, delete its member row as described in [running multiple replicas](../operations/running-multiple-replicas.md).
-- A boot-state row of a replica last seen longer ago is history and holds nothing.
-
-Every process requires an explicit `REPLICA_ID` or `Workflow:Engine:ReplicaId`. A replica whose boot-state row could not be written is not read until it restarts.
+- Every clear, except that of `plugin.pool_degraded`, also needs an answer from every active replica. While one of them does not answer, open alerts stay open.
+- A replica that stopped or was declared dead is not active and holds nothing. After a crash that takes about 30 seconds.
 
 ### The reconcile pass
 
-Every 30 seconds the replica that owns `replica-status-alert` reads the reports, raises each alert a report shows and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the cluster status cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
+Every 30 seconds the replica that owns `replica-status-alert` reads the reports, raises each alert a report shows and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the fleet cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
 
 ### Configuration alerts
 
@@ -303,17 +292,6 @@ Every 30 seconds the replica that owns `replica-status-alert` reads the reports,
 - It clears when the declaration is applied or no longer declared.
 
 The same kind, keyed by feature and replica, also reports a declaration that a replica holds but applies only at its next restart. That is a `Managed:*` section that appeared after the start, or a changed or removed section that is read only at start (`Managed:Capabilities`). Each replica compares its configuration with the sections it registered at boot on every reload. The alert resolves once the report no longer lists it, which a restart does.
-
-## Replica id conflicts
-
-Each replica writes a nonce to Redis every `Coordination:HeartbeatInterval` under `cluster:replica-id-claim:{replicaId}`. A foreign nonce counts as progressing only while its `lastSeen` value keeps changing.
-
-- An observer raises `cluster.replica_id_conflict` after more than `Coordination:PeerGrace` of sustained progress, measured on its own monotonic clock. A short overlap during a rolling restart does not raise it.
-- A graceful stop removes the process's nonce.
-- The owner of the `replica-id-conflict-alert` kind clears the alerts. It clears when the claim hash is absent or empty, or when at most one nonce progressed for a full `PeerGrace`.
-- A Redis read failure holds the alert open.
-- If Redis restarts without persistence, the hash is empty and the owner can clear a live conflict. The reporters raise it again one `PeerGrace` later as a new occurrence, with a second notification.
-- On a single node the check finds no conflict and clears the alert.
 
 ## Egress and certificate alerts
 
@@ -369,22 +347,7 @@ The next accepted handshake of the same subsystem to the same host clears the re
 
 ## Cluster, workload and roll conditions
 
-The owner of `cluster-workload-alert` reconciles two kinds:
-
-- `cluster.boot_failing` is an Error keyed by replica, raised while the replica's consecutive-failure count is nonzero. The message carries the latest count and failure reason. It clears when the count returns to zero.
-- `workload.volumes_awaiting_decision` is a Warning keyed by retained-volume id, raised for each detached volume that no workload instance claims. It clears when the volume is claimed or leaves the active list.
-
-A start-up window refusal ([the full stop](../operations/upgrading.md#the-full-stop)) is recorded in the replica's boot-state row as a failure reason that starts with `[window] ` and leaves the failure count alone.
-
-- While that is the latest record, `cluster.boot_failing` is not raised for the replica and an open one is cleared. A later boot failure overwrites the reason and brings it back.
-- The owner of `replica-status-alert` raises `cluster.start_refused` (Warning, keyed by replica, with the reason without the prefix) while the refusal is younger than 10 minutes.
-- It clears the alert when the replica has booted after the refusal, a failure replaced it, or it is no longer recent.
-
-Boot-state rows are history once a replica has not been seen live for `Coordination:MissingReplicaWindow`. The `replica-status-alert` owner stamps live replicas about once a minute. At most once an hour, it deletes the rows of replicas that are not expected to be running and whose latest sign of life (last seen live, last successful boot or last failed boot) is older than `Coordination:BootStateRetention` (default 7 days, between 1 and 3650 days).
-
-- A row is deleted only if it is unchanged since it was read.
-- A crash-looping replica that records its failures keeps its row and alert.
-- Once a row is gone, the next `cluster.boot_failing` pass clears the alert.
+The owner of `cluster-workload-alert` reconciles `workload.volumes_awaiting_decision`. It is a Warning keyed by retained-volume id, raised for each detached volume that no workload instance claims. It clears when the volume is claimed or leaves the active list.
 
 `plugin.roll_incomplete` is raised for each workload in a plugin roll, keyed by plugin instance and workload.
 
@@ -414,10 +377,9 @@ An automation or workflow alert with no eligible creator (the object is deleted,
 `GET /api/system/status` returns summaries only for the boxes the caller may view.
 
 - Cluster state and replica logs need `home.manage`. Plugin, workload, gateway and build status and workload trusted CAs need `integrations.manage`. Key-ring posture and provider CA bundles need `secrets.bind`.
-- A missing report of an expected replica identifies the incomplete replica without changing box health. A replica that is only a boot-state row is listed with `expectedToReport` false and is not counted.
+- The cluster box lists the active replicas of the backend cluster with their build. A replica that did not answer is named and makes the box need attention. The version box needs attention while the replicas run different builds.
 - The automations, devices and egress boxes list up to ten alerts that need attention, each shaped like an item of `GET /api/alerts`, with `detail` left empty.
-- `DELETE /api/system/replicas/{replicaId}` refuses the current or a live replica with 409.
-- `GET /api/system/replicas/{replicaId}/logs` relays a bounded tail request to the named live replica. While `Managed:Capabilities:DiagnosticLogs` is `false`, it answers `409 capability_switched_off`. Removing a replica is not affected.
+- `GET /api/system/replicas/{replicaId}/logs` asks the named active replica for a bounded tail of its log, and answers 404 `REPLICA_NOT_RUNNING` for any other id and 503 `REPLICA_NO_ANSWER` when it does not answer. While `Managed:Capabilities:DiagnosticLogs` is `false`, it answers `409 capability_switched_off`.
 
 ### Listing and acting
 
@@ -483,7 +445,7 @@ The Overview tab lists the alerts that need attention, worst first, and one line
 
 The Alerts tab maps its filters onto the `GET api/alerts` filters, one server query per view, so the page and its total agree. Information is `maxSeverity=Info`, and Snoozed and Silenced use `suppression`. An alert that is both snoozed and silenced is listed under both. A suppression that no longer covers the alert (it rose above the level, or the snooze ended and awaits the sweep) drops it from that view, while the row still shows the `Snoozed` or `Silenced` tag. The filter and area are kept in the address (`?filter=`, `?box=`).
 
-The Cluster tab (`home.manage`) shows an Alerts card for the `cluster` and `delivery` boxes above the replicas, even when the replicas cannot be read. Each replica is a list item, not a table, so nothing clips on a phone. A line "Runs ..." names the unit kinds the replica holds. Restart (`POST api/admin/recovery/restart` with the replica id) is offered for a running replica and Remove from list (`DELETE api/system/replicas/{id}`) for any other, both behind a confirmation. The server's refusal is shown as it came and the list reloads. A replica's logs load when its box opens and on Refresh only, for a running replica (the one in safe mode first). While a replica is in safe mode, the tab also lists the plugins with a toggle (`api/admin/recovery/plugins`).
+The Cluster tab (`home.manage`) shows an Alerts card for the `cluster` and `delivery` boxes above the replicas, even when the replicas cannot be read. Each replica is a list item, not a table, so nothing clips on a phone. Every row carries the replica's build and start time, or "Did not answer". Restart (`POST api/system/replicas/{id}/restart`) is offered for every replica, behind a confirmation. The server's refusal is shown as it came and the list reloads. A replica's logs load when its box opens and on Refresh only. While the replicas run different builds, a line says that an upgrade is under way.
 
 The Plugins & workloads, Automations & devices and Security tabs draw the boxes they own with the same problem-first ordering as the Overview. A tab that has an alert area carries the count of its alerts that need attention. A failed status request shows a banner with Retry. A failed alert, automation or findings request shows a load failure beside what it was to show, never an empty line.
 
@@ -511,7 +473,7 @@ The bell reads `GET api/alerts/bubble` and dismisses through `POST api/alerts/{i
 
 The Delivery settings box is on the Alerts tab for holders of `home.manage` and nowhere else, and makes no request without that permission. Its one-line fact reads "Off" or "{n} sinks, from {severity}", with the time of the last failure after a failed row. It opens into a severity select, a check box per sink (a selected sink that is not running is marked) and Save. A selected sink whose plugin instance was deleted is listed as "Removed notification sink" with its id, ticked. It can be unticked, which drops it on Save, but not ticked again, and the fact does not count it. A load error shows Retry, not "Off".
 
-The critical banner shows, in the Advanced interface, the safe-mode state (reason and replicas, linking to the Cluster tab) and separately any open Critical alerts. In Basic it is one line linking to System status that covers both, with no detail. It reads the recovery status only for `home.manage`. It publishes its height as `--reeve-banner-height`, so the fixed app bar, drawer and bell sit below it.
+The critical banner shows the open Critical alerts in the Advanced interface. In Basic it is one line linking to System status, with no detail. It publishes its height as `--reeve-banner-height`, so the fixed app bar, drawer and bell sit below it.
 
 ### Where findings appear
 

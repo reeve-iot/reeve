@@ -277,7 +277,7 @@ together with both pools.
 
 Every start applies the pending migrations and seeds the reference data under a lock, so one replica initialises while
 the others wait. A build that has to migrate starts only when no other replica runs, and a database that is newer than
-the build is refused (see [upgrading](upgrading.md#before-any-upgrade)). The initialiser also refuses model drift no
+the build is refused (see [upgrading](upgrading.md#the-full-stop)). The initialiser also refuses model drift no
 migration describes.
 
 ## The cluster library
@@ -628,7 +628,7 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:PluginsDirectory` | `plugins` | The bundled plugin directory inside the image, relative to the application |
 | `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and the chart | Persistent install root. Installs go here when it is set, otherwise to the bundled directory; types load from the bundled directory first, then this one. Per-repository directories are made private to the backend user where the file system supports it. A type whose directories sit here with no installation record is refused at boot and its directories deleted; this does not apply when the install root is the image's own directory |
 | `Plugins:GitHubToken` | unset | Token for the GitHub API, lifting the anonymous limit of 60 requests an hour. A GitHub plugin repository's own credential is used in its place for that repository. Any [secret source](#secret-settings-and-their-sources); never logged or stored |
-| `Plugins:TypeCatchUpTimeout` | `00:00:20` | How long a request for an installed type this replica has not loaded yet waits for it to load before answering a retryable 503. It covers fetching the artifact, and must stay under the ingress read timeout. A config-flow submit may spend it on top of the step's own timeout. A replica that keeps answering 503 for a type needs a restart; a replica in safe mode loads no plugin types |
+| `Plugins:TypeCatchUpTimeout` | `00:00:20` | How long a request for an installed type this replica has not loaded yet waits for it to load before answering a retryable 503. It covers fetching the artifact, and must stay under the ingress read timeout. A config-flow submit may spend it on top of the step's own timeout. A replica that keeps answering 503 for a type needs a restart |
 | `Plugins:TypeCatchUpRetryDelay`, `Plugins:TypeCatchUpRetryMaxDelay` | `00:00:15`, `00:05:00` | Backoff of a plugin-type or instance generation whose work failed: the wait doubles from the first value up to the second, until a pass finds nothing left to fix |
 | `Plugins:RuntimePublishWindow` | `00:00:00.250` | How long the runtime coalesces instance state changes before publishing them |
 | `Plugins:InstanceSweepInterval` | `00:01:00` | How often each replica re-attempts the start of an enabled instance that is not running here. The sweep requests its starts from each instance's lane and does not wait for them, so a slow start delays neither the sweep nor another instance; each outcome is logged when it ends. It is the floor for a start that failed or was refused, and for an instance a failed restart or reload left stopped; it does not retry a reload that was refused before the instance stopped. A start that met no pool (`pool_not_running`) is the exception: it is tried at every sweep until the pool is back, started when the pool is published (every publication starts the waiting instances of its pool, also inside the boot), and logged at Information for the first of a stretch of such starts ("Plugin instance … waits for the pool …, which is not connected."), the later ones at Debug. A start waits for no pool, so each such attempt fails at once while the pool is away; the `plugin.pool_not_connected` alert is what tells an operator ([plugin pools](plugin-pools.md#what-not-connected-means)). 1 s to 1 h |
@@ -1059,7 +1059,7 @@ short link loss, and after turning it off they are told once that the operator t
 Reeve ships no MQTT broker and the host has no MQTT client, so it has no broker settings. An MQTT plugin connects
 with its own client to the broker named in its instance's configuration, which the operator runs; any MQTT 3.1.1 or 5
 broker works. The plugin derives its client id from the replica id
-([coordination](#coordination-and-replica-identity)). The connection is the plugin's own socket, so the plugin egress
+([replica identity](#replica-identity)). The connection is the plugin's own socket, so the plugin egress
 host list and address check do not apply to it.
 
 ## The Matter bridge
