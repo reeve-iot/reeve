@@ -16,19 +16,8 @@ public sealed class DeviceNameStateApiTests(ReeveApiFactory factory) : IAsyncLif
     private readonly HttpClient _client = factory.CreateClient();
     private readonly Guid _defaultUserId = TestAuthHandler.UserId;
 
-    private async Task<string?> NameOfAsync(Guid id)
-    {
-        var runner = factory.Services.GetRequiredService<IConfigActionRunner>();
-        var view = factory.Services.GetRequiredService<IConfigView<DeviceState>>();
-        string? name = null;
-        var ran = await runner.TryRunAsync(_ =>
-        {
-            name = (view.TryGet() ?? throw new InvalidOperationException("No device state.")).NameOf(id);
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-        ran.Should().BeTrue();
-        return name;
-    }
+    private string? NameOf(Guid id) =>
+        factory.Services.GetRequiredService<IConfigView<DeviceState>>().Current.NameOf(id);
 
     public async ValueTask InitializeAsync()
     {
@@ -51,39 +40,39 @@ public sealed class DeviceNameStateApiTests(ReeveApiFactory factory) : IAsyncLif
     public async Task A_rename_through_the_logical_device_endpoint_is_the_name_the_next_action_reads()
     {
         var id = await CreateDeviceAsync("kitchen");
-        (await NameOfAsync(id)).Should().Be("kitchen");
+        NameOf(id).Should().Be("kitchen");
 
         var response = await _client.PutAsJsonAsync(
             $"api/logical-devices/{id}/name", new RenameLogicalDeviceRequest("galley"));
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await NameOfAsync(id)).Should().Be("galley");
+        NameOf(id).Should().Be("galley");
     }
 
     [Fact]
     public async Task A_rename_through_the_device_metadata_endpoint_is_the_name_the_next_action_reads()
     {
         var id = await CreateDeviceAsync("kitchen");
-        (await NameOfAsync(id)).Should().Be("kitchen");
+        NameOf(id).Should().Be("kitchen");
         TestAuthHandler.UserId = await factory.CreateUserAsync("admin-names", SeedIds.AdministratorRoleId, true);
 
         var response = await _client.PutAsJsonAsync(
             $"api/devices/{id}/metadata", new UpdateDeviceMetadataRequest("galley"));
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await NameOfAsync(id)).Should().Be("galley");
+        NameOf(id).Should().Be("galley");
     }
 
     [Fact]
     public async Task A_deleted_device_has_no_name_in_the_next_action()
     {
         var id = await CreateDeviceAsync("kitchen");
-        (await NameOfAsync(id)).Should().Be("kitchen");
+        NameOf(id).Should().Be("kitchen");
 
         var response = await _client.DeleteAsync($"api/logical-devices/{id}");
 
         response.IsSuccessStatusCode.Should().BeTrue();
-        (await NameOfAsync(id)).Should().BeNull();
+        NameOf(id).Should().BeNull();
     }
 
     private async Task<Guid> CreateDeviceAsync(string friendlyName)

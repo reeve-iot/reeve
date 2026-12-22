@@ -25,12 +25,12 @@ public sealed class MatterBridgeReconcilerReplicaTests(ReeveApiFactory factory) 
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin", isEnabled: false);
         var lamp = await factory.CreateLogicalDeviceAsync("Light", "Lamp", null, plugin, "ext-1");
         await using var replica = await FencedReplica.StartServingAsync(factory);
-        (await ReadAsync(replica, state => state.ExposedDevices.ContainsKey(lamp))).Should().BeFalse();
+        Read(replica, state => state.ExposedDevices.ContainsKey(lamp)).Should().BeFalse();
 
         (await host.PutAsJsonAsync($"api/integrations/matter-bridge/devices/{lamp}", new UpdateMatterBridgeDeviceExposureRequest(true)))
             .EnsureSuccessStatusCode();
 
-        (await ReadAsync(replica, state => state.ExposedDevices.ContainsKey(lamp))).Should().BeTrue();
+        Read(replica, state => state.ExposedDevices.ContainsKey(lamp)).Should().BeTrue();
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class MatterBridgeReconcilerReplicaTests(ReeveApiFactory factory) 
         (await host.PutAsJsonAsync($"api/integrations/matter-bridge/devices/{lamp}/exported-name", new UpdateMatterBridgeDeviceNameRequest("Reading lamp")))
             .EnsureSuccessStatusCode();
 
-        (await ReadAsync(replica, state => state.ExposedDevices[lamp].ExportedName)).Should().Be("Reading lamp");
+        Read(replica, state => state.ExposedDevices[lamp].ExportedName).Should().Be("Reading lamp");
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class MatterBridgeReconcilerReplicaTests(ReeveApiFactory factory) 
             new UpdateMatterBridgeConfigRequest(false, "replica-instance", null, null, null, "Replica fabric", false, null)))
             .EnsureSuccessStatusCode();
 
-        (await ReadAsync(replica, state => (state.Options.InstanceId, state.Options.FabricLabel)))
+        Read(replica, state => (state.Options.InstanceId, state.Options.FabricLabel))
             .Should().Be(("replica-instance", "Replica fabric"));
     }
 
@@ -133,17 +133,6 @@ public sealed class MatterBridgeReconcilerReplicaTests(ReeveApiFactory factory) 
         TestAuthHandler.UserId = await factory.CreateUserAsync("admin-matter", SeedIds.AdministratorRoleId, true);
     }
 
-    private static async Task<T> ReadAsync<T>(FencedReplica replica, Func<MatterBridgeState, T> read)
-    {
-        var runner = replica.Services.GetRequiredService<IConfigActionRunner>();
-        var view = replica.Services.GetRequiredService<IConfigView<MatterBridgeState>>();
-        T result = default!;
-        var ran = await runner.TryRunAsync(_ =>
-        {
-            result = read(view.TryGet() ?? throw new InvalidOperationException("The replica holds no matter_bridge state."));
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-        ran.Should().BeTrue();
-        return result;
-    }
+    private static T Read<T>(FencedReplica replica, Func<MatterBridgeState, T> read) =>
+        read(replica.Services.GetRequiredService<IConfigView<MatterBridgeState>>().Current);
 }

@@ -162,7 +162,7 @@ application database the schema has to be dropped ([backup and restore](backup-a
 ### Read-replica routing
 
 Off by default. With `postgresql.external.readReplica.enabled`, the backend also receives a
-`ConnectionStrings__ReplicaDatabase` variable. Services that tolerate replica lag (analytics, history, listings) read
+`ConnectionStrings__ReplicaDatabase` variable. Services that tolerate replica lag (analytics, history) read
 from the CloudNativePG `-ro` Service, while all writes and reads that need the latest state (authentication, tokens,
 second factors, permissions) stay on the primary. The replica differs from the primary by host only: port, database,
 user and password are reused.

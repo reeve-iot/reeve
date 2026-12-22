@@ -34,12 +34,10 @@ public sealed class HouseholdService(
     IFeatureConfig<HomeConfig> homeConfig,
     IConfigChangeWriter changeWriter,
     ICurrentUserAccessor currentUserAccessor,
-    ReeveReadDbContext? readDbContext = null,
     IDeviceRealtimeNotifier? realtimeNotifier = null,
     IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IHouseholdService
 {
     private readonly ReeveDbContext dbContext = dbContext;
-    private readonly ReeveDbContext readDbContext = readDbContext ?? dbContext;
     private readonly IAuthorizationService authorizationService = authorizationService;
     private readonly ISystemClock systemClock = systemClock;
     private readonly bool babyMonitorEnabled = babyMonitorOptions.Value.Enabled;
@@ -50,19 +48,20 @@ public sealed class HouseholdService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.RoomsView, cancellationToken);
 
-        var deviceCountsByRoom = await readDbContext.LogicalDevices
+        var deviceCountsByRoom = await dbContext.LogicalDevices
             .Where(d => d.RoomId != null)
             .GroupBy(d => d.RoomId!.Value)
             .Select(g => new { RoomId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.RoomId, x => x.Count, cancellationToken);
 
-        var meterCountsByRoom = await readDbContext.UtilityMeters
+        var meterCountsByRoom = await dbContext.UtilityMeters
             .Where(m => m.LocationId != null)
             .GroupBy(m => m.LocationId!.Value)
             .Select(g => new { RoomId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.RoomId, x => x.Count, cancellationToken);
 
-        var rooms = await readDbContext.Rooms
+        var rooms = await dbContext.Rooms
+            .AsNoTracking()
             .OrderBy(r => r.SortOrder)
             .ThenBy(r => r.Name)
             .ToListAsync(cancellationToken);
@@ -313,7 +312,7 @@ public sealed class HouseholdService(
 
         try
         {
-            var projection = await readDbContext.LogicalDevices
+            var projection = await dbContext.LogicalDevices
                 .AsNoTracking()
                 .Include(entity => entity.Sources)
                 .ThenInclude(source => source.CurrentState)

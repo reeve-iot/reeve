@@ -26,6 +26,7 @@ using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.HealthChecks;
 using Reeve.Infrastructure.Household;
 using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -65,6 +66,7 @@ internal static class ClusterHostRegistration
         services.AddGenerationReaders();
         services.AddConfigView<DeviceState>(DeviceReconciler.Type);
         services.AddConfigView<AccessState>(AccessReconciler.Type);
+        services.AddConfigView<HelperState>(HelperReconciler.Type);
         services.AddConfigView<AutomationState>(AutomationReconciler.Type);
         services.AddConfigView<WorkflowState>(WorkflowReconciler.Type);
         services.AddConfigView<OidcConfig>(OidcReconciler.Type);

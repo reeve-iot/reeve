@@ -26,7 +26,7 @@ public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
 
         (await client.PostAsync($"api/logical-devices/{target}/merge/{absorbed}", null)).EnsureSuccessStatusCode();
 
-        (await ReadAsync(replica, state => (state.NameOf(target), state.NameOf(absorbed)))).Should().Be(("Target", null));
+        Read(replica, state => (state.NameOf(target), state.NameOf(absorbed))).Should().Be(("Target", null));
         await EventuallyAsync(replica, index => index.TryGet(plugin, "ext-2", out var owned) && owned.LogicalDeviceId == target);
     }
 
@@ -45,7 +45,7 @@ public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
         response.EnsureSuccessStatusCode();
         var detached = (await response.Content.ReadFromJsonAsync<DetachedLogicalDeviceDto>())!.NewLogicalDeviceId;
 
-        (await ReadAsync(replica, state => state.NameOf(detached))).Should().NotBeNull("the new device is in the state the response waited for");
+        Read(replica, state => state.NameOf(detached)).Should().NotBeNull("the new device is in the state the response waited for");
         await EventuallyAsync(replica, index => index.TryGet(plugin, "ext-2", out var owned) && owned.LogicalDeviceId == detached);
     }
 
@@ -60,7 +60,7 @@ public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
 
         (await client.DeleteAsync($"api/logical-devices/{doomed}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        (await ReadAsync(replica, state => (state.NameOf(doomed), state.NameOf(kept)))).Should().Be((null, "Kept"));
+        Read(replica, state => (state.NameOf(doomed), state.NameOf(kept))).Should().Be((null, "Kept"));
         await EventuallyAsync(replica, index => !index.TryGet(plugin, "ext-1", out _) && index.TryGet(plugin, "ext-2", out _));
     }
 
@@ -93,7 +93,7 @@ public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
         (await client.PutAsJsonAsync($"api/logical-devices/{device}/name", new RenameLogicalDeviceRequest("galley")))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        (await ReadAsync(replica, state => state.NameOf(device))).Should().Be("galley");
+        Read(replica, state => state.NameOf(device)).Should().Be("galley");
         await EventuallyAsync(() => installed.VersionOf(device) > versionBefore);
     }
 
@@ -127,19 +127,8 @@ public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
         await factory.GrantDevicesManageAsync();
     }
 
-    private static async Task<T> ReadAsync<T>(FencedReplica replica, Func<DeviceState, T> read)
-    {
-        var runner = replica.Services.GetRequiredService<IConfigActionRunner>();
-        var view = replica.Services.GetRequiredService<IConfigView<DeviceState>>();
-        T result = default!;
-        var ran = await runner.TryRunAsync(_ =>
-        {
-            result = read(view.TryGet() ?? throw new InvalidOperationException("The replica holds no device state."));
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-        ran.Should().BeTrue();
-        return result;
-    }
+    private static T Read<T>(FencedReplica replica, Func<DeviceState, T> read) =>
+        read(replica.Services.GetRequiredService<IConfigView<DeviceState>>().Current);
 
     private static Task EventuallyAsync(FencedReplica replica, Func<IPluginDeviceOwnershipIndex, bool> condition)
     {

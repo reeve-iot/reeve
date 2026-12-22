@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
-using Reeve.Application.Generations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Plugins;
@@ -23,7 +22,6 @@ internal sealed class ResourceIndexSyncJob(
     ISafeModeState safeModeState,
     IFeatureConfig<IndexesConfig> indexesConfig,
     ManagedIndexesSignal indexesChanged,
-    IConfigActionRunner runner,
     TimeProvider time,
     ILogger<ResourceIndexSyncJob> logger) : IOwnedJob
 {
@@ -73,13 +71,7 @@ internal sealed class ResourceIndexSyncJob(
             await rowsScope.ServiceProvider.GetRequiredService<ManagedIndexRows>().EnsureAsync(creator, cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlyList<Guid> indexIds = [];
-        await runner.TryRunAsync(_ =>
-        {
-            if (indexesConfig.TryGet() is { } config)
-                indexIds = config.EnabledByPriority().Select(i => i.Id).ToList();
-            return Task.CompletedTask;
-        }, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Guid> indexIds = indexesConfig.TryGet()?.EnabledByPriority().Select(i => i.Id).ToList() ?? [];
 
         foreach (var id in indexIds)
         {

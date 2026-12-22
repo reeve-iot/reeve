@@ -139,7 +139,7 @@ public sealed class ResourceIndexSyncJobTests : IDisposable
         var resourceOptions = intervalHours is { } hours ? new ResourceIndexOptions { IndexSyncIntervalHours = hours } : new ResourceIndexOptions();
         return new ResourceIndexSyncJob(
             factory, Options.Create(resourceOptions), safe, indexes, signal,
-            new Reeve.Infrastructure.Tests.Helpers.InlineConfigActionRunner(), time, logger);
+            time, logger);
     }
 
     private async Task SeedEnabledIndexAsync()
@@ -412,7 +412,7 @@ public sealed class ResourceIndexSyncJobTests : IDisposable
         await using var reader = NewContext();
         var job = new ResourceIndexSyncJob(
             factory, Options.Create(new ResourceIndexOptions()), Substitute.For<ISafeModeState>(), new IndexesConfigFromRows(reader), signal,
-            new Reeve.Infrastructure.Tests.Helpers.InlineConfigActionRunner(), time, logger);
+            time, logger);
 
         await job.SyncAllAsync(new TestOwnedContext(ResourceIndexSyncJob.Key), CancellationToken.None);
 

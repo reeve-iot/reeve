@@ -1183,7 +1183,7 @@ public sealed class DeviceService(
     {
         var now = systemClock.UtcNow;
         var accessContext = await BuildAccessContextAsync(userId, cancellationToken);
-        IQueryable<LogicalDevice> query = readDbContext.LogicalDevices
+        IQueryable<LogicalDevice> query = dbContext.LogicalDevices
             .AsNoTracking()
             .AsSplitQuery()
             .Include(entity => entity.Sources)
@@ -1361,7 +1361,7 @@ public sealed class DeviceService(
 
     private async Task<IReadOnlyDictionary<Guid, DeviceLocationSubject>> LoadLocationSubjectsAsync(CancellationToken ct)
     {
-        var rows = await readDbContext.UserPresenceDevices
+        var rows = await dbContext.UserPresenceDevices
             .AsNoTracking()
             .Select(row => new { row.LogicalDeviceId, row.UserId, row.DeviceKind, row.ReporterLabel })
             .ToListAsync(ct);
@@ -1376,7 +1376,7 @@ public sealed class DeviceService(
 
     private async Task<IReadOnlyDictionary<Guid, (string TypeId, string Name)>> LoadPluginAttributionAsync(CancellationToken ct)
     {
-        var rows = await readDbContext.PluginInstances
+        var rows = await dbContext.PluginInstances
             .AsNoTracking()
             .Select(p => new { p.Id, p.PluginTypeId, p.DisplayName })
             .ToListAsync(ct);
@@ -1510,7 +1510,7 @@ public sealed class DeviceService(
 
     private async Task<ReplacementLookup> ReadReplacementsAsync(IEnumerable<LogicalDevice> devices,
         UserAccessContext accessContext, DateTimeOffset now, CancellationToken cancellationToken) =>
-        await ReplacementLookup.ReadAsync(readDbContext, devices, async ids =>
+        await ReplacementLookup.ReadAsync(dbContext, devices, async ids =>
         {
             var viewable = ids.Where(id => ResolveAccess(accessContext, id, now).CanView).ToArray();
             if (viewable.Length > 0 && currentUserAccessor.Principal is { } principal)
