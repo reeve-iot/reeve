@@ -1547,7 +1547,8 @@ call that touches them, with the runtime's text. The `reeve-plugindev validate` 
 installed. The pool checks host types each time it describes an assembly. An assembly that cannot be read is answered
 `assembly_not_loadable` with its file name.
 
-A device report that no backend replica answers does not fail in the plugin. The pool keeps the newest report of each device
+A device report that no backend replica answers does not fail in the plugin, and neither does one that the backend cannot
+store because the database is away (answered as `session_ended`). The pool keeps the newest report of each device
 and kind in memory (`PendingDeviceReports`): a discovery, a state, an availability, capabilities and a removal, which
 replaces everything kept of its device. It tries again after one second and then every five seconds, sends the reports in
 the order of their last change with the discovery of a device first, and gives a raw state the time of its report. It keeps

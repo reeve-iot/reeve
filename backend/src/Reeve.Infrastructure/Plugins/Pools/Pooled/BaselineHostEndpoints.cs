@@ -17,7 +17,7 @@ internal sealed class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHost
         var json = PoolPluginJson.Default;
 
         endpoints.Handle(handlers, replicaId, BaselineTargets.Audit, json.AuditRequest, empty, request => request.InstanceId, WriteAuditAsync);
-        endpoints.Handle(handlers, replicaId, BaselineTargets.DeviceEvent, json.DeviceEventRequest, empty, request => request.InstanceId, ReportDeviceEventAsync);
+        endpoints.Handle(handlers, replicaId, BaselineTargets.DeviceEvent, json.DeviceEventRequest, empty, request => request.InstanceId, ReportDeviceEventAsync, faultOf: UnansweredByTheDatabase);
         endpoints.Handle(handlers, replicaId, BaselineTargets.RaiseIssue, json.RaiseIssueRequest, empty, request => request.InstanceId, RaiseIssueAsync);
         endpoints.Handle(handlers, replicaId, BaselineTargets.ClearIssue, json.ClearIssueRequest, empty, request => request.InstanceId, ClearIssueAsync);
         endpoints.Handle(handlers, replicaId, BaselineTargets.Protect, json.ProtectRequest, json.ProtectResponse, request => request.InstanceId, ProtectAsync);
@@ -31,6 +31,12 @@ internal sealed class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHost
             .ConfigureAwait(false);
         return new PoolEmpty();
     }
+
+    // The pool keeps a report that ends with this code and sends it again.
+    private static PoolCallException? UnansweredByTheDatabase(Exception exception) =>
+        DeviceIngestQueue.IsTransientStoreFailure(exception, CancellationToken.None)
+            ? new PoolCallException(PoolCallCodes.SessionEnded, "The database did not take the device report.")
+            : null;
 
     private static async Task<PoolEmpty> ReportDeviceEventAsync(PooledBinding binding, DeviceEventRequest request, CancellationToken cancellationToken)
     {

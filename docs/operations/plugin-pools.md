@@ -662,8 +662,8 @@ plugins that run go on, and the changes follow when it is back.
 
 - The backend replicas stay connected to the pools and keep the newest state of each device in memory until it can be
   stored. A replica that stops before then loses it.
-- A discovery, a removal, or a change of availability or capabilities can fail in the plugin. A report that failed is
-  not repeated.
+- A discovery, a removal, or a change of availability or capabilities waits in the pool, as when no backend replica
+  answers.
 - A button press, a ring or another momentary event in that time can be lost.
 
 **A pool process dies.** Its instances stop, and their state in memory is lost. They start again on another process of
