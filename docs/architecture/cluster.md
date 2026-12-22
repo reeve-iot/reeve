@@ -262,8 +262,8 @@ workload presence, orphan and observation sweeps and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
 
-Every job that needs a single runner (alert maintenance and delivery, command cleanup, device-model retention, discovery
-cleanup, resource-index sync, object-storage migration, the device-history orphan sweep and similar) is its own unit kind,
+Every job that needs a single runner (alert maintenance and delivery, discovery cleanup, resource-index sync,
+object-storage migration and similar) is its own unit kind,
 run only while its replica owns the kind. One kind per job lets the placer spread jobs over the fleet and hand each over on
 its own.
 
@@ -348,7 +348,7 @@ effort, and each channel has a database-authoritative backstop.
 | Device ingest view changed | The view's absolute time to live |
 | Gateway presence events | The shared presence store |
 | Session frame nudge (`reauth`) | The next sweep |
-| Device-history sweep requested, observation appended | The owner's or reader's own timer |
+| Observation appended | The reader's own timer |
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
 full-stop release ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-full-stop-release)), or a mixed-build

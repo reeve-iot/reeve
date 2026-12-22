@@ -39,7 +39,7 @@ public sealed class AdministrationServiceTests
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Integrations.IntegrationSettingsStore>.Instance);
         return new AdministrationService(dbContext, dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext), new Pbkdf2PasswordHasher(), new PasswordPolicyValidator(), authService, sessionStore, revocations ?? Substitute.For<IHubCredentialRevocationNotifier>(), clock, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore), new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, followUps ?? Substitute.For<Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp>(),
             new Reeve.Infrastructure.Locations.UserPresenceDeviceRemoval(dbContext, Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-                Substitute.For<Reeve.Application.Devices.ILogicalDeviceRealtimeNotifier>(), Substitute.For<Reeve.Infrastructure.Devices.IDeviceHistorySweepSignal>(),
+                Substitute.For<Reeve.Application.Devices.ILogicalDeviceRealtimeNotifier>(),
                 Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>()));
     }
 

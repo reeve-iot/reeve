@@ -1194,7 +1194,7 @@ The stop runs from three places:
 
 - **Removal.** After a device is deleted (device removal, plugin uninstall, instance removal, a plugin reporting a
   device gone, a merge or the retired-device purge), the host sweeps every running automation that names it.
-- **Maintenance.** The one-minute device model retention pass sweeps every running automation, which also covers
+- **Maintenance.** The `device-follow-ups` maintenance step, once a minute, sweeps every running automation, which also covers
   references that exist at startup.
 - **Run.** Before admitting a run, the match gate checks whether the automation is stopped for a removed device and
   skips the run if so. A clean answer is reused for up to a minute, until this replica sees another removal. A failed

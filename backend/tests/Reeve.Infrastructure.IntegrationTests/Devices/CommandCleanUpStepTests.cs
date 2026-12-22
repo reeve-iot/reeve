@@ -1,16 +1,16 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
 
 [Collection("InfrastructureIntegration")]
-public sealed class CommandCleanupJobTests
+public sealed class CommandCleanUpStepTests
 {
     [Fact]
     public async Task Cleanup_times_out_only_old_pending_commands_and_deletes_only_rows_past_retention()
@@ -29,13 +29,10 @@ public sealed class CommandCleanupJobTests
         db.DeviceCommandLogs.AddRange(oldPending, recentPending, oldCompleted, expired, retained);
         await db.SaveChangesAsync();
 
-        var provider = new ServiceProviderForContext(db);
-        var scopeFactory = new ScopeFactoryForContext(provider);
-        var service = new CommandCleanupJob(
-            scopeFactory, TimeProvider.System, NullLogger<CommandCleanupJob>.Instance);
+        var outcome = await new CommandCleanUpStep(db, TimeProvider.System, NullLogger<CommandCleanUpStep>.Instance)
+            .RunAsync(CancellationToken.None);
 
-        await service.RunCleanupAsync(CancellationToken.None);
-
+        outcome.Should().BeOfType<StepOutcome.Done>();
         var remaining = await db.DeviceCommandLogs.AsNoTracking().ToDictionaryAsync(log => log.Id);
         remaining.Should().HaveCount(4);
         remaining[oldPending.Id].Status.Should().Be(CommandExecutionStatus.TimedOut);
@@ -48,20 +45,4 @@ public sealed class CommandCleanupJobTests
 
     private static DeviceCommandLog Command(Guid deviceId, CommandExecutionStatus status, DateTimeOffset createdAt) =>
         new(Guid.NewGuid(), deviceId, null, "turnOn", null, status, createdAt);
-
-    private sealed class ServiceProviderForContext(ReeveDbContext db) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => serviceType == typeof(ReeveDbContext) ? db : null;
-    }
-
-    private sealed class ScopeFactoryForContext(IServiceProvider provider) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(provider);
-    }
-
-    private sealed class Scope(IServiceProvider provider) : IServiceScope
-    {
-        public IServiceProvider ServiceProvider => provider;
-        public void Dispose() { }
-    }
 }

@@ -843,7 +843,6 @@ maintenance sweeps.
 | `Onboarding:Session:CommissioningHardDeadlineMinutes` | `30` | Hard ceiling of a commissioning, after which it fails for good |
 | `Onboarding:Session:CorrelationWaitMinutes` | `15` | How long, once a node is commissioned, the service waits to match it to a device before failing the session for good |
 | `Onboarding:Session:TerminalRetentionMinutes` | `10080` | How long finished sessions are kept |
-| `Onboarding:Session:SweepIntervalSeconds` | `60` | Cadence of the maintenance sweeps |
 | `Onboarding:Service:ProviderContextTimeout` | `00:00:05` | Bound on a provider's context call |
 | `Onboarding:Service:ProviderCommissionTimeout` | `00:02:00` | Bound on a provider's commission call, independent of the provider's own cancellation |
 
@@ -908,7 +907,7 @@ alert catalogue.
 | `DeviceModel:RedescribeCallTimeout` | `00:02:00` | Longest one plugin redescribe call may take |
 | `DeviceModel:LeaseDuration` | `00:02:00` | Lease of a claimed model job. Must be at least `RedescribeCallTimeout`, or start-up refuses the configuration |
 | `DeviceModel:LeaseRenewalInterval` | `00:00:30` | Lease renewal cadence; shorter than the lease |
-| `DeviceModel:ErrorBackoff` | `00:00:05` | Delay before retrying a failed worker or retention iteration; the worker doubles it on each consecutive failure up to 30 s and keeps retrying |
+| `DeviceModel:ErrorBackoff` | `00:00:05` | Delay before retrying a failed worker iteration; the worker doubles it on each consecutive failure up to 30 s and keeps retrying |
 | `Workflow:Retention:MaxVersionsPerWorkflow` | `50` | 1-10000. Superseded versions kept per workflow, newest first |
 | `Workflow:Retention:RetentionDays` | `365` | 1-36500. How long an older superseded version stays restorable |
 | `Workflow:ExecutionHistory:RetentionDays` | `90` | 1-3650. How long a finished automation run stays readable |

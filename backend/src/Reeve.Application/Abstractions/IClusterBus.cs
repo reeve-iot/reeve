@@ -45,8 +45,6 @@ public static class ClusterChannels
 
     public const string DeviceIngestViewChanged = "device_ingest_view_changed";
 
-    public const string DeviceHistorySweepRequested = "device_history_sweep_requested";
-
     public const string MatterBridgeButtonPress = "matter_bridge_button_press";
 
     public const string TrustedKeysRevalidationRequested = "trusted_keys_revalidation_requested";
@@ -75,7 +73,6 @@ public static class ClusterChannels
         ObservationAppended,
         HubCredentialRevoked,
         DeviceIngestViewChanged,
-        DeviceHistorySweepRequested,
         MatterBridgeButtonPress,
         TrustedKeysRevalidationRequested,
     };

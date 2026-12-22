@@ -30,7 +30,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Testing;
-using Reeve.Infrastructure.Tests.Cluster;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
@@ -570,7 +569,7 @@ public sealed class DeviceModelLockOrderTests
         var (gate, signal) = Gate(db);
         return new LogicalDeviceService(db, gate, signal, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-            historySweep: new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
     }
 
     private static PluginManagementService PluginManagement(ReeveDbContext db)
@@ -596,7 +595,6 @@ public sealed class DeviceModelLockOrderTests
             replicaIdentity: Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: null,
-            historySweep: new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()),
             workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(
                 Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("lock-order-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
                 activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
@@ -680,7 +678,6 @@ public sealed class DeviceModelLockOrderTests
             services.AddSingleton<Reeve.Application.Devices.IDeviceRealtimeNotifier, Reeve.Infrastructure.Devices.NoOpDeviceRealtimeNotifier>();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-            services.AddSingleton<IDeviceHistorySweepSignal>(new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()));
             services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
             services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
             TelemetryRedisTestSupport.RegisterStore(services, clock);

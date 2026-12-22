@@ -4,16 +4,12 @@ using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Bootstrap;
 using Reeve.Infrastructure.Blueprints;
-using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Cluster.ReplicaStatus;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Cluster.Units;
-using Reeve.Infrastructure.Devices;
-using Reeve.Infrastructure.Devices.ModelChanges;
-using Reeve.Infrastructure.Onboarding;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.Infrastructure.Secrets;
@@ -46,16 +42,11 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         ReplicaStatusAlertJob.Key,
         ReplicaIdConflictAlertJob.Key,
         ConfigFlowReconciliationJob.Key,
-        CommandCleanupJob.Key,
-        DeviceModelRetentionJob.Key,
-        OnboardingSessionMaintenanceJob.Key,
         SecretReferenceRefreshService.Key,
         ObjectStorageMigrationJob.Key,
         DiscoveryCleanupJob.Key,
         BlueprintValidationJob.Key,
         ResourceIndexSyncJob.Key,
-        MediaPlanePathSweepJob.Key,
-        DeviceHistoryOrphanSweepJob.Key,
         WorkloadStorageClassSeedJob.Key,
         PluginGrantRestoreJob.Key,
         TrustedKeysRevalidationJob.Key,

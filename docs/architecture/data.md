@@ -346,8 +346,8 @@ hard-deleted only through `LogicalDeviceRemoval`
 ### Device history sweep
 
 **Removing a device never deletes its history; a sweep does.** A hard device delete (an instance delete, a plugin reporting its last source removed, or the operator removing the device)
-commits the device, its merge suggestions and its small per-device sets in one transaction, signals the sweep and
-returns. `DeviceHistoryOrphanSweepJob` is the only code that deletes telemetry, state-event and event-log history and
+commits the device, its merge suggestions and its small per-device sets in one transaction and
+returns. `DeviceHistoryOrphansStep` is the only code that deletes telemetry, state-event and event-log history and
 the hourly aggregate's buckets for a removed device.
 
 Removal must cost time bounded by the device's configuration, not by the size of its history. These histories have
@@ -355,21 +355,19 @@ no foreign key and can be millions of rows, so a delete on the removal's call pa
 timeout or hold the plugin's per-device lock, or the update lock during an uninstall, for as long as the history is
 long.
 
-- The sweep wakes on the signal (a one-slot coalescing signal, relayed to peers over the cluster bus) and every ten
-  minutes, starting one minute after boot. One replica sweeps: the owner of the `device-history-orphan-sweep` kind.
+- The sweep is the maintenance step `device-history-orphans`. It runs once in the home, every ten minutes, and a minute
+  after a run that deleted something.
 - It finds devices with history but no device row by walking the device-id index. The hourly aggregate is a source of
   its own, walked through its materialisation hypertable, so a device whose raw rows have aged out still has its
   buckets deleted; buckets are deleted from the materialisation hypertable, not the view, and a later refresh does not
   bring them back because the raw rows are gone.
 - It deletes in batches of a few thousand rows, each its own short statement outside any transaction, holding no
   device or plugin lock. Limits are per table per pass so one backlog cannot hold up others. It checks cancellation
-  between batches and logs and skips an orphan whose delete fails. Batches are raw SQL: EF's `Take().ExecuteDelete()`
-  renders `DELETE … WHERE EXISTS`, which PostgreSQL plans with an extra aggregate, so a batch is chosen through the
-  device index and deleted by key, one device at a time.
-- A removed device's history is normally gone within seconds, not when the call returns. A wake sent while no replica
-  owns the kind, or a replica that dies between the commit and the sweep, waits for the new owner's first pass, one
-  minute after its tenure starts. Rows written for a device after its removal are orphans too. A failed removal
-  signals nothing, and a live device's history is never an orphan's.
+  between batches. An orphan whose delete fails does not stop the others, and the run then reports the failure.
+  Batches are raw SQL: EF's `Take().ExecuteDelete()` renders `DELETE … WHERE EXISTS`, which PostgreSQL plans
+  with an extra aggregate, so a batch is chosen through the device index and deleted by key, one device at a time.
+- A removed device's history normally starts to go within ten minutes, not when the call returns. Rows written for a
+  device after its removal are orphans too, and a live device's history is never an orphan's.
 
 ### Refusals
 
@@ -896,7 +894,7 @@ per-workflow or bundle export, and automation patterns by blueprints. See
 | Audit cleanup spikes CPU rather than dropping chunks | Audit retention is a bulk delete on a regular table, so it bloats. |
 | Replicas collide on start-up with duplicate-key errors | Several are applying schema and seed at once without the boot lock; the lock serialises them and the loser re-runs the idempotent initializer. |
 | Devices and their history are gone after a plugin was removed | The removal was an instance delete: every source of those devices belonged to that instance, so the aggregates were hard-deleted and the sweep removed their history. Devices with a second source only lost that source. Uninstalling the type cascades nothing and is refused while any instance exists. |
-| A removed device's history is still in the database | The sweep runs on the owner of `device-history-orphan-sweep`; without an owner the rows wait for the next owner's first pass. |
+| A removed device's history is still in the database | The maintenance step `device-history-orphans` deletes it, every ten minutes and in bounded amounts. |
 | The instance will not boot | After two consecutive failed boots it engages safe mode, with non-essential subsystems disabled and the Cluster tab of System status for recovery. Boot state is kept only in the database: a boot that fails because the database cannot be reached waits for it first (`Database:StartupWaitSeconds`), then exits uncounted. |
 | The status line shows Attention while the Alerts badge is zero | A box is in `Attention` on its own facts (for example a version split), which raises no alert. |
 

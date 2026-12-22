@@ -297,8 +297,8 @@ reading the page takes `cameras.media.view`. Each change is audited with all thr
 
 Each replica reads them from its applied `media_plane` generation, so a change is in force on every serving replica
 once the save is acknowledged. A switch unregisters nothing: the plane paths and remux streams already registered stay.
-What a switch releases is the cameras: with both live rungs off, nothing reads a plane path, and the hourly path sweep
-patches each held-open path back to on demand, which drops the plane's pull. That happens per path and only once
+What a switch releases is the cameras: with both live rungs off, nothing reads a plane path, and the path sweep, every five
+minutes, patches each held-open path back to on demand, which drops the plane's pull. That happens per path and only once
 nothing is reading it, so a viewer already watching keeps their stream to its end
 ([the sweep](../reference/media-plane.md#the-sweep)).
 
