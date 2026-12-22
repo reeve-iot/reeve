@@ -452,11 +452,13 @@ public sealed class TestController : ControllerBase
             now));
 
         var releaseId = Guid.NewGuid();
+        var stub = new E2EStubPlugin(
+            request.PluginTypeId ?? request.Slug.Replace('/', '-'),
+            request.Version ?? "1.0.0",
+            string.IsNullOrWhiteSpace(request.DisplayName) ? request.Slug : request.DisplayName,
+            request.Description ?? $"{request.Slug} description");
         var manifest = BuildMarketplaceManifest(
-            pluginTypeId: request.PluginTypeId ?? request.Slug.Replace('/', '-'),
-            version: request.Version ?? "1.0.0",
-            displayName: string.IsNullOrWhiteSpace(request.DisplayName) ? request.Slug : request.DisplayName,
-            description: request.Description ?? $"{request.Slug} description",
+            stub,
             author: request.Author ?? "octocat",
             capability: request.Capability ?? "lighting",
             permissions: request.Permissions,
@@ -466,16 +468,16 @@ public sealed class TestController : ControllerBase
         _dbContext.PluginRepositoryReleases.Add(new Reeve.Domain.Entities.PluginRepositoryRelease(
             releaseId,
             repoId,
-            request.Version ?? "1.0.0",
+            stub.Version,
             now,
             manifest,
-            $"https://github.com/{request.Slug}/releases/download/v{request.Version ?? "1.0.0"}/HelloWorldPlugin.dll",
-            E2EPluginFixture.StubBinarySha256Hex,
+            stub.AssetUrl(request.Slug),
+            stub.Sha256Hex,
             isYanked: false,
             now));
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return Ok(new { repositoryId = repoId, releaseId, pluginTypeId = request.PluginTypeId ?? request.Slug.Replace('/', '-') });
+        return Ok(new { repositoryId = repoId, releaseId, pluginTypeId = stub.PluginTypeId });
     }
 
     [HttpPost("plugins/marketplace/simulate-upstream-release")]
@@ -504,11 +506,9 @@ public sealed class TestController : ControllerBase
             }
         }
 
+        var stub = new E2EStubPlugin(pluginTypeId, request.Version, repo.DisplayName, $"{repo.Slug} {request.Version}");
         var manifest = BuildMarketplaceManifest(
-            pluginTypeId: pluginTypeId,
-            version: request.Version,
-            displayName: repo.DisplayName,
-            description: $"{repo.Slug} {request.Version}",
+            stub,
             author: "octocat",
             capability: "lighting",
             permissions: request.Permissions,
@@ -521,8 +521,8 @@ public sealed class TestController : ControllerBase
             request.Version,
             _clock.UtcNow.AddSeconds(1),
             manifest,
-            $"https://github.com/{repo.Slug}/releases/download/v{request.Version}/HelloWorldPlugin.dll",
-            E2EPluginFixture.StubBinarySha256Hex,
+            stub.AssetUrl(repo.Slug),
+            stub.Sha256Hex,
             isYanked: false,
             _clock.UtcNow));
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -559,6 +559,11 @@ public sealed class TestController : ControllerBase
         if (defaultPoolId is null)
             return Conflict("There is no default plugin pool to place the seeded type in. Seed it with POST plugins/pools/default first.");
 
+        var release = await _dbContext.PluginRepositoryReleases.SingleOrDefaultAsync(
+            row => row.RepositoryId == request.RepositoryId && row.Version == request.Version, cancellationToken);
+        if (release is null)
+            return NotFound($"Repository '{request.RepositoryId}' has no release '{request.Version}'. Seed it first.");
+
         var instance = new Reeve.Domain.Entities.PluginInstance(
             Guid.NewGuid(),
             request.PluginTypeId,
@@ -579,14 +584,7 @@ public sealed class TestController : ControllerBase
         {
             var installation = new Reeve.Domain.Entities.PluginInstallation(
                 request.RepositoryId, pluginTypeId, request.Version, Guid.Empty, _clock.UtcNow);
-            var manifestJson = BuildMarketplaceManifest(
-                pluginTypeId: pluginTypeId,
-                version: request.Version,
-                displayName: request.DisplayName,
-                description: $"{request.DisplayName} (seeded)",
-                author: "octocat",
-                capability: "lighting");
-            installation.SetArtifactSnapshot(E2EPluginFixture.StubBinarySha256Hex, manifestJson);
+            installation.SetArtifactSnapshot(release.Sha256, release.ManifestJson);
             _dbContext.PluginInstallations.Add(installation);
         }
 
@@ -656,10 +654,7 @@ public sealed class TestController : ControllerBase
     }
 
     internal static string BuildMarketplaceManifest(
-        string pluginTypeId,
-        string version,
-        string displayName,
-        string description,
+        E2EStubPlugin stub,
         string author,
         string capability,
         IReadOnlyList<string>? permissions = null,
@@ -680,15 +675,15 @@ public sealed class TestController : ControllerBase
 
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            pluginTypeId,
-            version,
-            displayName,
-            description,
+            pluginTypeId = stub.PluginTypeId,
+            version = stub.Version,
+            displayName = stub.DisplayName,
+            description = stub.Description,
             author,
             capabilities = new[] { capability },
-            dllAssetName = "HelloWorldPlugin.dll",
+            dllAssetName = E2EStubPlugin.EntryAssetName,
             minSdkVersion = Reeve.Application.Versioning.LoadedSdkVersion.Current.ToString(),
-            sha256 = E2EPluginFixture.StubBinarySha256Hex,
+            sha256 = stub.Sha256Hex,
             permissions = perms.Length > 0 ? perms : null,
             deviceTypes = (deviceTypes != null && deviceTypes.Count > 0) ? deviceTypes : null,
             deployment = deploymentSection,
@@ -696,7 +691,7 @@ public sealed class TestController : ControllerBase
                 new Reeve.PluginPackaging.Declarations.PluginDeclaration(
                     Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Current,
                     new Reeve.PluginPackaging.Declarations.PluginFactoryDescriptor(
-                        displayName, description, Reeve.PluginAbstractions.PluginCategory.Output, [], [], [], [], [], false),
+                        stub.DisplayName, stub.Description, E2EStubPlugin.Category, [], [], [], [], [], false),
                     new Reeve.PluginPackaging.Declarations.PluginPartsDescriptor([], [], []))),
         }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
     }
