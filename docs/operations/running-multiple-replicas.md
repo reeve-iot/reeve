@@ -409,7 +409,6 @@ The owner of `replica-status-alert` reads the sections every 30 s and raises the
 Redis is mandatory on every deployment. Start-up aborts if it does not answer PING within `Redis:StartupWaitSeconds` or reports a version below 8.4 (waiting for it does not count as a failed boot). Reeve keeps these in Redis:
 
 - plugin install broadcasts and cluster-bus hints, and the member-ask relay
-- OAuth state (15-minute TTL, with the PKCE verifier), config-flow state and widget preview sessions
 - sign-in challenges, second-factor counters and rate-limit counters
 - workload adapter presence (the ground truth for session liveness)
 - telemetry last values and copy claims

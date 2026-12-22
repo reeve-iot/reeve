@@ -384,8 +384,8 @@ that owns that kind. Running a fleet is described in [running multiple replicas]
 | `RateLimiting:Concurrency:QueueLimit` | `0` | Requests that may queue at saturation; 0 answers 429 immediately |
 
 Manual plugin repository sync is limited to ten calls per hour per user, and manual discovery scans to five.
-Sign-in challenges, step-up tokens, OIDC hand-offs and widget previews live in Redis at every
-replica count; there is no per-store switch.
+Sign-in challenges, step-up tokens and OIDC hand-offs live in Redis at every replica count; there is no per-store
+switch.
 
 Redis **8.4 or newer** is required, built-in or external: the backend uses `EXPIRE ... NX`, `GETDEL`,
 `SET ... NX ... GET` and the native compare-and-set `SET ... IFEQ` and `DELEX ... IFEQ`, and refuses to start
@@ -770,7 +770,7 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 | `ConfigFlow:ReconciliationIntervalSeconds` | `60` | How often abandoned flows are reconciled. Range 10-3600. |
 | `ConfigFlow:SweepBatchSize` | `200` | Overdue flows the reconciliation sweep ends per pass. Range 1-10000. |
 | `Plugins:OAuth:PublicBaseUrl` | unset | The external URL OAuth-based flows build their redirect address from. Behind a proxy it must be the external URL. Set up an OAuth plugin from the web app opened on this same origin: the callback page announces completion only to its own origin |
-| `Plugins:OAuth:StateTtlSeconds` | `900` | Lifetime of an OAuth hand-off |
+| `Plugins:OAuth:StateTtlSeconds` | `900` | Lifetime of an OAuth hand-off, which is stored encrypted in PostgreSQL |
 | `Plugins:OAuth:RefreshAheadSeconds` | `300` | How long before expiry a plugin's OAuth token is refreshed |
 | `Plugins:OAuth:MaxTransientRefreshFailures` | `3` | Transient refresh failures tolerated before the connection is marked broken |
 | `Plugins:OAuth:MinSecondsBetweenRefreshAttempts` | `60` | Minimum gap between refresh attempts |
@@ -788,8 +788,7 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 | `Blueprints:Marketplace:RecentUpdatesDays` | `30` | Window of the recent-updates view |
 | `Widgets:SyncIntervalHours` | `6` | Background widget repository sync |
 | `Widgets:GalleryPageSize` | `30` | Page size of the widget gallery. Range 1-200. |
-| `Widgets:PreviewSessionTtlMinutes` | `15` | Lifetime of a widget preview session (stored in Redis). Range 1-120. |
-| `Widgets:MaxPreviewSessionsPerUser` | `5` | Open preview sessions per user. Range 1-50. |
+| `Widgets:PreviewSessionTtlMinutes` | `15` | Lifetime of a widget preview session (stored in PostgreSQL). Range 1-120. |
 
 ### Demo content
 
