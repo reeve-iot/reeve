@@ -109,8 +109,8 @@ function renderCancelPanel({ cancelError, pending, onDismissError, onCancel }: {
         {pending ? 'Cancelling…' : 'Cancel execution'}
       </Button>
       <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
-        This will attempt a CAS transition to Cancelled. The request will be rejected (409) if the
-        execution is already in a terminal state or has been claimed by another replica.
+        The run is cancelled and a block that is running is stopped. A run that has already ended
+        cannot be cancelled: the request is refused.
       </Typography>
     </Paper>
   )
