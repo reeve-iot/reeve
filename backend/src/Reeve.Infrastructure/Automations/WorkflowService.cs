@@ -2,6 +2,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -11,8 +12,6 @@ using Reeve.Application.Automations;
 using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
-using Microsoft.Extensions.Logging.Abstractions;
-using ReeveWorkflow.Machine;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Contracts;
@@ -29,6 +28,7 @@ using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Machine;
 using Editor = ReeveWorkflow.Editor;
 using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
@@ -212,8 +212,8 @@ public sealed class WorkflowService(
             .Where(workflow => workflow.Id == workflowId)
             .Select(workflow => new { workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson })
             .SingleAsync(cancellationToken).ConfigureAwait(false);
-        var message = $"This workflow is called by {string.Join(", ", callers)}, and an execution timeout or a retry policy of more than "
-            + "one attempt does not apply to a called workflow. Remove the setting here, or set 'timeoutSeconds', 'retryCount' and "
+        var message = $"This workflow is called by {string.Join(", ", callers)}, and a called workflow may not have an execution timeout or a "
+            + "retry policy of more than one attempt. Remove the setting here, or set 'timeoutSeconds', 'retryCount' and "
             + "'retryEnabled' on the call node of each calling workflow instead.";
         var introduced = (timeout is not null && timeout != TimeoutOf(present.ExecutionTimeoutSeconds))
             || (attempts is not null && attempts != AttemptsOf(present.RetryPolicyJson));
