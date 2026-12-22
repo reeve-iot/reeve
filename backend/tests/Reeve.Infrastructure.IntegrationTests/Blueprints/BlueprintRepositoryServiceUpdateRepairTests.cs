@@ -1381,8 +1381,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         ReeveDbContext db, ISystemClock clock, WorkflowBlockRegistry blockRegistry,
         ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec? codec = null)
     {
-        var triggerRegistry = new TriggerPluginRegistry([], []);
         var auditWriter = Substitute.For<IAuditWriter>();
-        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry, codec: codec), WorkflowContextForTests.CatalogOver(db, blockRegistry, codec), clock, blockRegistry, triggerRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, codec), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry, codec: codec), WorkflowContextForTests.CatalogOver(db, blockRegistry, codec), clock, blockRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, codec), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
     }
 }

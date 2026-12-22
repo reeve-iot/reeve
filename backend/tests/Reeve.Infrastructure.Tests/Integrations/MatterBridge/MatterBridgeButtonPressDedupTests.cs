@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
-using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Xunit;
 
@@ -9,7 +8,7 @@ namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 public sealed class MatterBridgeButtonPressDedupTests
 {
     private const string Occurrence = "event:aa|ButtonSingleClick|sha:1";
-    private const string Payload = FireDedupKey.PayloadNamed + "event:aa|ButtonSingleClick|sha:2";
+    private const string Payload = "payload:event:aa|ButtonSingleClick|sha:2";
     private static readonly Guid Local = Guid.Empty;
     private static readonly Guid PeerA = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid PeerB = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");

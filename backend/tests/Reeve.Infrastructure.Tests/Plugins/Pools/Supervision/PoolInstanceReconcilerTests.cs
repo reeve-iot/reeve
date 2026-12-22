@@ -427,6 +427,8 @@ public sealed class PoolInstanceReconcilerTests
 
         public Task NextAsync() => next.Task;
 
+        public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken)
         {
             lock (gate)

@@ -148,8 +148,7 @@ public static partial class ServiceCollectionExtensions
                     sp.GetRequiredService<IServiceScopeFactory>(), Automations.ReeveExpressionNamespaces.All)));
             workflows.Seams.SuspensionWakeSource.Use(
                 sp => sp.GetRequiredService<Automations.Seams.ReeveWorkflowWakeSource>());
-            workflows.Seams.FireDedup.Use(sp => new Automations.Seams.ReeveWorkflowFireDedup(
-                sp.GetRequiredService<Cluster.WindowClaim>(), sp.GetRequiredService<Cluster.HolderWindowClaim>()));
+            workflows.Seams.FireDedup.Use(_ => new Automations.Seams.EveryFireIsNew());
             workflows.Seams.RunLockProvider.Use(
                 sp => new Automations.Seams.ClusterWorkflowRunLockProvider(
                     sp.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>()));
@@ -189,7 +188,6 @@ public static partial class ServiceCollectionExtensions
             };
             engine.DefaultContainerTimeoutSeconds = options.Engine.ContainerTimeoutSeconds;
             engine.RetryOnlyIdempotentBlocks = options.Engine.RetryOnlyIdempotentBlocks;
-            engine.FireDedupWindow = TimeSpan.FromSeconds(options.Engine.FireDedupWindowSeconds);
         })
         .AddWorkflowEditor(editor =>
             editor.Transaction.Use<Automations.Seams.ReeveWorkflowEditorTransaction>(ServiceLifetime.Scoped));

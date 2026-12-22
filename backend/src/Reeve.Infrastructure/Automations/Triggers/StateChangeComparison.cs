@@ -19,8 +19,6 @@ public static class StateChangeComparison
     private static readonly string[] NumericOperators =
         [GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual];
 
-    public static IReadOnlyList<string> SupportedOperators => Operators;
-
     public static bool IsNumeric(string @operator) =>
         Array.Exists(NumericOperators, candidate => string.Equals(candidate, @operator, StringComparison.Ordinal));
 

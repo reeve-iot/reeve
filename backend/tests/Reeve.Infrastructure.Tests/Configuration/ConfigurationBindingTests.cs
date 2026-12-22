@@ -42,7 +42,6 @@ public sealed class ConfigurationBindingTests
         Setting<RedisOptions>("Redis:SessionLifetimeDays", "7", o => o.SessionLifetimeDays, 7),
         Setting<RedisOptions>("Redis:ConnectionString", "127.0.0.1:2,connectTimeout=100", o => o.ConnectionString, "127.0.0.1:2,connectTimeout=100"),
         Setting<RateLimitingStorageOptions>("RateLimiting:KeyPrefix", "rl-test", o => o.KeyPrefix, "rl-test"),
-        Setting<TriggerRunOptions>("Automations:TriggerRuns:MaxConcurrent", "7", o => o.MaxConcurrent, 7),
         Setting<PostgresOptions>("Database:CommandTimeoutSeconds", "45", o => o.CommandTimeoutSeconds, 45),
         Setting<JwtOptions>("Authentication:Jwt:Issuer", "issuer-test", o => o.Issuer, "issuer-test"),
         Setting<BootstrapAdminOptions>("BootstrapAdmin:InitialPassword", Password, o => o.InitialPassword, Password),

@@ -22,7 +22,8 @@ public static partial class ServiceCollectionExtensions
         RegisterObservationReplicationMode(services);
         RegisterMatterRelays(services);
         RegisterReplicaRequests(services);
-        RegisterTriggerRuns(services, configuration);
+        services.AddAutomationFires();
+        services.AddTriggerMatching();
         RegisterWorkloadHostBoot(services);
         RegisterPostgresOptions(services, configuration);
         RegisterSignInOptions(services, configuration);

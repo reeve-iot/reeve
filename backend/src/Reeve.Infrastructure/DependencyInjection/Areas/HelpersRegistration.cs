@@ -52,9 +52,6 @@ public static partial class ServiceCollectionExtensions
 
         services.AddHostedService<Reeve.Infrastructure.Helpers.HelperReevaluationDispatcher>();
 
-        services.AddReeveUnit<Reeve.Infrastructure.Helpers.HelperTimeTickOwnedUnit>(
-            Reeve.Infrastructure.Helpers.HelperTimeTickOwnedUnit.Key);
-
         services.AddSingleton<Reeve.Application.Helpers.IHelperDeviceRenameHandler,
             Reeve.Infrastructure.Helpers.HelperDeviceRenameHandler>();
 

@@ -48,14 +48,15 @@ internal sealed class InstanceMoveSilos : IAsyncDisposable
         }
     }
 
-    public static async Task<InstanceMoveSilos> StartAsync(bool unboundedStop = false)
+    public static async Task<InstanceMoveSilos> StartAsync(bool unboundedStop = false, (string Staying, string Leaving)? builds = null)
     {
         var silos = new InstanceMoveSilos(new ProbeFile(), new SharedGrainStorage());
         (silos.Staying, silos.Leaving) = await FlowStepSilo.StartPairAsync(
             (rig, _) => silos.ServeSpecs(rig, Source),
             beforeScopeRigStarts: (rig, _) => silos.ServeSpecs(rig, Target),
             storage: silos.Storage,
-            unboundedStop: unboundedStop);
+            unboundedStop: unboundedStop,
+            builds: builds);
         return silos;
     }
 

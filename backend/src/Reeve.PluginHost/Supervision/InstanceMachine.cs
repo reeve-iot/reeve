@@ -35,6 +35,7 @@ internal static class InstanceMachine
         InstanceEvent.Dismiss => Known(entry, current => Reconcile(current with { Want = Want.Unwanted }, now, sweep: true)),
         InstanceEvent.OperatorStart => Known(entry, current => Reconcile(current with { Want = Want.Wanted, Phase = Cleared(current.Phase) }, now, sweep: false)),
         InstanceEvent.OperatorReload => Known(entry, Reload),
+        InstanceEvent.Moved moved => Known(entry, current => Moved(current, moved.Incarnation)),
         InstanceEvent.StartSettled settled => Known(entry, current => StartSettled(current, settled.Result, now)),
         InstanceEvent.StopSettled settled => Known(entry, current => StopSettled(current, settled.Failure, now)),
         _ => throw new InvalidOperationException($"The instance event {@event.GetType().Name} is not a known case."),
@@ -87,6 +88,7 @@ internal static class InstanceMachine
         InstancePhase.Absent => new InstanceState.Stopped(),
         InstancePhase.Starting or InstancePhase.Reloading => new InstanceState.Starting(),
         InstancePhase.Running running => running.Observed,
+        InstancePhase.Confirming { Moved: true } => new InstanceState.Starting(),
         InstancePhase.Confirming confirming => confirming.Previous.Observed,
         InstancePhase.BackingOff backingOff => new InstanceState.Failed(backingOff.Fault),
         InstancePhase.Refused refused => new InstanceState.Failed(refused.Fault),
@@ -98,7 +100,7 @@ internal static class InstanceMachine
     public static long IncarnationOf(InstanceEntry entry) => entry.Phase switch
     {
         InstancePhase.Running running => running.Observed.Incarnation,
-        InstancePhase.Confirming confirming => confirming.Previous.Observed.Incarnation,
+        InstancePhase.Confirming { Moved: false } confirming => confirming.Previous.Observed.Incarnation,
         _ => 0,
     };
 
@@ -147,6 +149,7 @@ internal static class InstanceMachine
     {
         InstancePhase.Starting starting => Settle(entry, starting.On, starting.Attempts, false, result, now),
         InstancePhase.Reloading reloading => Settle(entry, reloading.On, 0, false, result, now),
+        InstancePhase.Confirming { Moved: true, ReloadAfter: false } confirming when entry.Want == Want.Wanted && result is InstanceState.Running same && same.Incarnation == confirming.Previous.Observed.Incarnation => BeginMoved(entry),
         InstancePhase.Confirming confirming => Settle(entry, confirming.Previous.Observed.LoadedBuild, 0, confirming.ReloadAfter, result, now),
         _ => Keep(entry),
     };
@@ -170,6 +173,16 @@ internal static class InstanceMachine
         (InstancePhase.Stopping stopping, { } fault) => Keep(entry with { Phase = new InstancePhase.Unknown(fault, stopping.After) }),
         _ => Keep(entry),
     };
+
+    private static InstanceStep Moved(InstanceEntry entry, long incarnation) => (entry.Want, entry.Phase) switch
+    {
+        (Want.Wanted, InstancePhase.Running running) when running.Observed.Incarnation == incarnation => BeginMoved(entry),
+        (Want.Wanted, InstancePhase.Confirming confirming) when confirming.Previous.Observed.Incarnation == incarnation => Keep(entry with { Phase = confirming with { Moved = true } }),
+        _ => Keep(entry),
+    };
+
+    private static InstanceStep BeginMoved(InstanceEntry entry) =>
+        new(entry with { Phase = new InstancePhase.Starting(0, entry.Build, Moved: true) }, [new InstanceEffect.Start(entry.Build)]);
 
     private static InstanceStep Reload(InstanceEntry entry) => entry.Phase switch
     {

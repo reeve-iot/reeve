@@ -257,6 +257,8 @@ public sealed class PoolGrainCluster : IAsyncLifetime
             return new PoolObserved("build", [], new ObservationStamp(Guid.Empty, 1, 0));
         }
 
+        public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("The grain of a pool only sends the set.");
 

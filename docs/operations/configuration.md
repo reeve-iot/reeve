@@ -198,7 +198,7 @@ whose clock is far off reads a fresh key as expired.
 | `BootstrapAdmin:DisplayName` | `Bootstrap Administrator` | Its display name |
 | `BootstrapAdmin:Email` | `admin@localhost` | Its e-mail address |
 | `Hosting:StartupTimeoutSeconds` | `300` | How long the host's start may take before the process exits with code 75 and the restart policy (Compose `unless-stopped`, the Kubernetes startup probe) starts it again. It bounds the Redis start-up wait and the cluster library's join and first full load, which retry without limit while nothing listens. Migrations run before the host starts and are not counted. Raise it with the chart's `startupProbe` when a large installation's first load takes longer. Overrides the host's own `startupTimeoutSeconds` key. 30-3600 |
-| `Hosting:ShutdownTimeoutSeconds` | `45` | One budget for the whole stop: hosted services stop one after another under it, the backend cluster's silo last with up to 30 s. A request that runs longer than the budget, such as a very large upload, is cut off. A service that honours the cancellation token is cut off at the budget, but trigger-plugin stop and dispose are not, so the stop can run past this number and only the orchestrator's kill deadline bounds it. Keep the kill deadline at least 10 s above it. The chart pairs it with `terminationGracePeriodSeconds` from `backend.shutdown` and refuses a pair closer than that. Compose sets 204 with `stop_grace_period: 214s`. 5-600 |
+| `Hosting:ShutdownTimeoutSeconds` | `45` | One budget for the whole stop: hosted services stop one after another under it, the backend cluster's silo last with up to 30 s. A request that runs longer than the budget, such as a very large upload, is cut off. A service that honours the cancellation token is cut off at the budget. One that does not can run past this number, and only the orchestrator's kill deadline bounds it. Keep the kill deadline at least 10 s above it. The chart pairs it with `terminationGracePeriodSeconds` from `backend.shutdown` and refuses a pair closer than that. Compose sets 204 with `stop_grace_period: 214s`. 5-600 |
 | `ThreadPool:MinWorkerThreads` | `16` | Worker threads the .NET pool starts without delay (1-1024). The runtime sizes its floor from the CPU limit, one on a one-CPU pod, and every blocking Redis condition check holds a thread until its reply. A higher floor the runtime already chose is kept. Read before the host is built |
 
 The backend checks the signing keys for presence and a minimum length of 32 characters, and the initial
@@ -724,9 +724,9 @@ also has `IOutputPluginLocator`, which the pool answers from its own instances, 
 needs no grant and which the pool answers itself. The driver, output, notification, peer call, view, navigation,
 diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera media origin, camera plane ingest, WebRTC
 source, adapter telemetry ingest, adapter data frame ingest, adapter observation, observation checkpoint and drain
-capabilities, its flows, and the workflow blocks, workflow triggers and alert subscribers of its manifest are carried. A
-native plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks, trigger
-types and alert subscribers from that section when it starts, whether or not the pool process is up.
+capabilities, its flows, and the workflow blocks and alert subscribers of its manifest are carried. A
+native plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks and
+alert subscribers from that section when it starts, whether or not the pool process is up.
 
 **Connection leases of pooled plugins.** A pooled plugin's connection lease is granted by the pool for as long as the
 instance's run lasts and takes no cluster mutex, so no setting governs it ([a pooled plugin's connection
@@ -936,7 +936,6 @@ storage and cost far more per run than a log row.
 | `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | Age, counted from the run's start, past which recovery stops retrying a replay that admission refuses (for example because a peer holds a `Single` workflow's place). A younger refused run returns to the next scan, about every five minutes. An older one ends `Failed` with `not_admitted`. A run already older than this when its replica dies gets exactly one admission attempt. 60-86400 |
 | `Workflow:Engine:ResumeMaxBatch` | `50` | Rows claimed per sweep. 1-1000 |
 | `Workflow:Engine:CancellationPollSeconds` | `5` | How often a sleeping `WaitForDuration` wakes to notice it was cancelled and renew its row. 1-3600 |
-| `Workflow:Engine:FireDedupWindowSeconds` | `5` | How long one physical event's fire stays claimed across replicas, long enough for every replica's copy of the event to arrive. A longer window lets a peer's repeat go unrun for longer when the claiming replica missed it, and swallows an identical repeat of a plugin trigger's fire. 1-300 |
 | `Workflow:Engine:AuditTransitions` | `false` | Audits every state transition. Debugging only: high-throughput automations produce enormous volume |
 | `Workflow:Engine:ContainerTimeoutSeconds` | unset | A deadline on every loop, if/else and try/catch that names none of its own. Unset means none: the engine cannot size a container's body, and a guessed deadline cuts a branch between opening a valve and closing it, and repeats the branch whole wherever that container's retry is on. 1-86400 when set |
 | `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` | `30` | A `WaitForDuration` at least this long parks its run as a suspension row instead of holding it in memory. Empty disables it, `0` is rejected. Only a root-canvas sleep on a `Single` or `Restart` automation parks, and only when the run has no recorded debug log, no execution timeout, no multi-attempt retry policy and a payload under the suspension cap. Keep it the same on every replica. To disable it safely, set it to `86400`, wait until no parked sleep is left, then set it empty. 1-86400 when set |
@@ -947,9 +946,6 @@ storage and cost far more per run than a log row.
 | `Workflow:JournalReconcileIntervalSeconds` | `900` | 1-86400. How often the owning replica closes journal entries left open over a run that has ended |
 | `Workflow:JournalReconcileGraceMinutes` | `15` | 1-1440. How long the pass waits before it closes an entry, applied to the entry's age and to the end of its run |
 | `Workflow:JournalReconcileMaxBatch` | `200` | 1-5000. Most entries one pass closes; the rest wait for the next pass |
-| `Automations:TriggerRuns:MaxConcurrent` | `32` | Trigger-started runs executing at once on one replica, across all automations. Eligible `WaitForDuration` sleeps of at least the parking threshold release their slot; shorter or ineligible sleeps keep it until wake. With every slot taken, every other automation waits. Runs are mostly I/O, so a generous value costs little. 1-256 |
-| `Automations:TriggerRuns:AdmissionOrderWaitSeconds` | `30` | How long a fire's run waits for the earlier fire of the same automation to be admitted, so that two fires reach the engine in the order they were queued. Past the window, or if the run queue is full, the run is admitted out of order, counted in `reeve_trigger_runs_unordered_total` and named in a throttled warning. The window is per fire. 1-300 |
-| `Automations:TriggerRuns:QueueCapacity` | `1000` | Fires waiting on one replica, per lane: fires whose waiters are still being notified, and runs waiting for a slot. When a lane is full the newest fire is dropped, logged and counted in `reeve_trigger_runs_dropped_total` with its `reason`. 1-1000000 |
 | `Automations:Freshness:StaleTtlSeconds` | `120` | A state change older than this may not fire automations |
 | `Automations:Freshness:SensorLabelTtlSeconds` | `1800` | When a sensor that reports on a cadence reads stale in the interface and its source health decays |
 | `Automations:Freshness:PresenceLabelTtlSeconds` | `900` | The same for a presence reporter. Every other device type has no silence window and is judged by its driver's availability |
@@ -957,13 +953,15 @@ storage and cost far more per run than a log row.
 | `CameraMotion:PtzQuietSeconds` | `10` | How long after the last pan-tilt-zoom signal a camera's new motion is masked, whatever source reports it. 0 turns the window off. 0-120. Chart: `cameraMotion.ptzQuietSeconds`; Compose: `CAMERAMOTION__PTZQUIETSECONDS` |
 | `Helpers:MaxHelpers` | `500` | Per-installation cap; beyond it creation answers `helper_limit_reached` |
 | `Helpers:WorkerMaxParallel` | `4` | Helper evaluations running at once |
-| `Helpers:TimeTickIntervalSeconds` | `60` | How often the owning replica re-evaluates helpers that read `${now.*}`; 0 or less disables the tick |
+| `Helpers:TimeTickIntervalSeconds` | `60` | How often the automation clock, which runs on one replica, re-evaluates helpers that read `${now.*}`; 0 or less disables the tick |
 
 Cron triggers run at the home's local wall-clock time, resolved again each cycle, so a changed time zone applies
 without a restart; a missing or unknown time-zone id falls back to UTC with a warning. The sun trigger needs the home's
 coordinates: while the home has no location (`latitude` and `longitude` are `null`) the trigger waits, never computed
 for the wrong place, and it plans again as soon as the home settings change; System status shows `home.location_missing`
-meanwhile.
+meanwhile. A schedule that could not start on time runs up to 10 minutes late, and a later one raises
+`automation.schedule_missed`. That limit is not a setting
+([schedules](../reference/automation-and-workflows.md#schedules-and-missed-occurrences)).
 
 `workflows.scripting` compiles and runs arbitrary code in the `csharp-script` plugin's pool, with the plugin's own
 grants and the workflow owner's permissions through the script host, and is granted to administrators alone. **Treat it as equivalent to deploy access on the host.** In-process sandboxing is not possible;
@@ -1487,8 +1485,8 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | `backend.extraVolumeMounts` | `[]` | Their mounts. Each must be read-only and must be in the same container that receives the `*_FILE` variable. |
 | `backend.environment` | `Production` | `ASPNETCORE_ENVIRONMENT` of the backend pods. Leave it unless a test image asks for another. `E2E` runs only on the end-to-end image: a production image does not carry the test assembly and refuses to start under it. Any value other than `Production` sends no `Strict-Transport-Security` header and keeps a diagnostics log buffer in memory, and `Development` also serves Swagger. |
 | `backend.strategy` | `Recreate` | The update strategy of the backend Deployment. `Recreate` stops every backend pod before the new ones start, so two builds never run side by side. `RollingUpdate` starts one extra pod and takes none away (`maxSurge: 1`, `maxUnavailable: 0`); use it only for a release without a migration. Any other value fails the render. See [updates of the backend](helm-values.md#updates-of-the-backend). |
-| `backend.shutdown.timeoutSeconds` | `199` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves, the stop of the backend cluster's silo, up to 30 s). Size it against the plugins and triggers you run. |
-| `backend.shutdown.gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops (a trigger plugin's dispose) do not observe the shutdown token, which is what the room between the two is for. |
+| `backend.shutdown.timeoutSeconds` | `199` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves, the stop of the backend cluster's silo, up to 30 s). Size it against the plugins you run. |
+| `backend.shutdown.gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops do not observe the shutdown token, which is what the room between the two is for. |
 | `backend.shutdown.preStopSleepSeconds` | `5` | A native `preStop` sleep (0-60, the chart's bound; 0 renders none) before the backend gets SIGTERM. The native sleep action needs Kubernetes 1.30, the chart's minimum. The endpoint removal and the signal start together and the gateway learns of the removal later, so without it new requests reach a pod that has stopped accepting. The kubelet counts it inside the grace period. |
 | `backend.silo.port` | `11111` | The port of the backend cluster's silo (`BackendCluster__SiloPort`, with `BackendCluster__AdvertisedAddress` set to the pod address). It is the container port `silo`, reached pod to pod and not on the backend Service. It must not be 8080 or `backend.poolEgressProxy.port`, and `backend.extraEnv` may not set a `BackendCluster__*` variable |
 | `backend.poolEgressProxy.port` | `1080` | The port of the proxy a pool reaches the network through (`Plugins__Pools__EgressProxy__Port`). Every backend pod listens on it on every address and advertises its own pod address; the backend Service does not carry it. It must not be 8080. |

@@ -10,6 +10,9 @@ public static class SupervisorTimings
 
     public const string LifecycleCeiling = "00:06:00";
     public const string OperateCeiling = "00:11:00";
+    public const string SpreadCeiling = "00:00:30";
+
+    public static readonly TimeSpan SpreadBudget = TimeSpan.FromSeconds(20);
 
     public static readonly TimeSpan EnsureInterval = TimeSpan.FromSeconds(30);
 

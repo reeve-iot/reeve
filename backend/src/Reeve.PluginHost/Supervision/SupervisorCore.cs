@@ -4,6 +4,8 @@ using Reeve.PluginHost.Grains.Supervision;
 
 namespace Reeve.PluginHost.Supervision;
 
+internal sealed record Migration(Guid InstanceId, long Incarnation, Func<Task> Ask);
+
 internal sealed partial class SupervisorCore(IInstanceControl control, ISupervisorStore store, TimeProvider clock, string poolBuild, ILogger logger)
 {
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
@@ -22,6 +24,18 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
     private long sequence;
     private SupervisorState written = new();
     private bool closed;
+    private Task asking = Task.CompletedTask;
+
+    public bool MovesUnderWay
+    {
+        get
+        {
+            lock (gate)
+            {
+                return !asking.IsCompleted || entries.Values.Any(entry => entry.Phase is InstancePhase.Starting { Moved: true } or InstancePhase.Confirming { Moved: true });
+            }
+        }
+    }
 
     public async Task ResumeAsync(SupervisorState persisted)
     {
@@ -111,6 +125,25 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         return await waiter.Completion.Task.ConfigureAwait(true);
     }
 
+    public async Task<SpreadAnswer> MoveAsync(IReadOnlyList<Migration> migrations, CancellationToken bound)
+    {
+        var asked = migrations.Select(AskAsync).ToList();
+        lock (gate)
+        {
+            asking = Task.WhenAll(asked);
+        }
+
+        await asking.WaitAsync(bound).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+        var unanswered = asked.Count(task => !task.IsCompleted);
+        if (unanswered > 0)
+        {
+            LogMovesUnanswered(logger, unanswered);
+        }
+
+        var moved = asked.Count(task => task.IsCompletedSuccessfully && task.Result);
+        return moved == 0 && unanswered > 0 ? new SpreadAnswer.Unanswered() : new SpreadAnswer.Moving(moved);
+    }
+
     public PoolObserved Observed()
     {
         lock (gate)
@@ -134,6 +167,36 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
 
             waiters.Clear();
         }
+    }
+
+    private async Task<bool> AskAsync(Migration migration)
+    {
+        try
+        {
+            await migration.Ask().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            LogNotMoved(logger, exception, migration.InstanceId);
+            return false;
+        }
+
+        await mutation.WaitAsync().ConfigureAwait(true);
+        try
+        {
+            if (!closed)
+            {
+                var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries));
+                draft.Apply(migration.InstanceId, new InstanceEvent.Moved(migration.Incarnation), clock.GetUtcNow());
+                await CommitAsync(draft, strict: false).ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            mutation.Release();
+        }
+
+        return true;
     }
 
     private void WarnUnfinishedStarts(SupervisorState persisted)
@@ -294,6 +357,12 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The supervisor state could not be stored; the next change stores it again.")]
     private static partial void LogNotPersisted(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin instance {InstanceId} could not be asked to move to another replica; it may stay where it is.")]
+    private static partial void LogNotMoved(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} requests to move a plugin instance were not answered in time; they are not counted, and a move that is answered later is still followed.")]
+    private static partial void LogMovesUnanswered(ILogger logger, int count);
 
     private enum Commit
     {

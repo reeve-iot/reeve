@@ -332,6 +332,8 @@ public sealed class PoolOperationsTests
         public Task<PoolObserved> EnsureAsync(ConnectedPool pool, DesiredInstances desired, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Only the grain of the pool sends a set.");
 
+        public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken)
         {
             read.TrySetResult();
