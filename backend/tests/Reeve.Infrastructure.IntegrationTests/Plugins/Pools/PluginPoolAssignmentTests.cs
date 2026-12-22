@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Application.Generations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -12,7 +13,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Discovery.Matchers;
-using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -32,7 +32,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>, IAsyncDisposable
+public sealed class PluginPoolAssignmentTests(PluginPoolWorld world) : IClassFixture<PluginPoolWorld>, IAsyncDisposable
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
@@ -63,12 +63,12 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
         PublishPool(pool);
         var actor = Guid.NewGuid();
 
-        var entries = await world.CapturedAsync(async db =>
+        var announced = await world.AnnouncedAsync(async db =>
         {
             await new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(actor, pluginTypeId, pool).WaitAsync(HangGuard);
         });
 
-        entries.Should().Equal([("plugin_pool_assignment", pluginTypeId)], "the one save wrote one assignment row");
+        announced.Should().Equal([ConfigGroup.Plugins], "the one save wrote one assignment row");
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         (await db.PluginPoolAssignments.AsNoTracking().SingleAsync(a => a.PluginTypeId == pluginTypeId)).PoolId.Should().Be(pool);
@@ -78,19 +78,19 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
     }
 
     [Fact]
-    public async Task Moving_a_type_to_another_pool_changes_its_one_row_in_one_change_log_entry()
+    public async Task Moving_a_type_to_another_pool_changes_its_one_row_and_announces_it_once()
     {
         var pluginTypeId = NewTypeId();
         var first = await NewPoolAsync();
         var second = await NewPoolAsync();
         PublishPool(first);
         PublishPool(second);
-        await world.CapturedAsync(db => new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(Guid.NewGuid(), pluginTypeId, first).WaitAsync(HangGuard));
+        await world.AnnouncedAsync(db => new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(Guid.NewGuid(), pluginTypeId, first).WaitAsync(HangGuard));
 
-        var entries = await world.CapturedAsync(db =>
+        var announced = await world.AnnouncedAsync(db =>
             new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(Guid.NewGuid(), pluginTypeId, second).WaitAsync(HangGuard));
 
-        entries.Should().Equal([("plugin_pool_assignment", pluginTypeId)], "moving the row is a change of the aggregate");
+        announced.Should().Equal([ConfigGroup.Plugins], "moving the row is one change of the plugins");
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         (await db.PluginPoolAssignments.AsNoTracking().SingleAsync(a => a.PluginTypeId == pluginTypeId)).PoolId.Should().Be(second);

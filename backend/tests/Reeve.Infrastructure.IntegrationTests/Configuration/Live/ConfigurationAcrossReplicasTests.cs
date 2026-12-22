@@ -13,6 +13,7 @@ using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.DependencyInjection;
@@ -72,7 +73,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
     [Fact]
     public async Task A_group_that_does_not_load_raises_its_alert_and_leaves_the_others_working()
     {
-        await ExecuteAsync("ALTER TABLE egress_allowlist_entries RENAME TO egress_allowlist_entries_away");
+        await ExecuteAsync("ALTER TABLE integration.egress_allowlist_entry RENAME TO egress_allowlist_entry_away");
 
         await TickUntilAsync(() => alerts.Contains("Egress"));
         await RenameHomeAsync("Mill House");

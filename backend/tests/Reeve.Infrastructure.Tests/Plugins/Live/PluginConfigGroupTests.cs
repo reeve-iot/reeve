@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Live;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Tests.Configuration.Live;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
@@ -82,6 +83,28 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
         }
 
         convergences.Grants.Reader.TryPeek(out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_grant_convergence_asks_for_the_pooled_instances_before_it_runs_and_again_when_it_fails()
+    {
+        var pooled = Substitute.For<IPooledInstances>();
+        var grants = Substitute.For<IPluginGrantConvergence>();
+        grants.RunAsync(Arg.Any<PluginConfig>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            pooled.Received(1).Ensure();
+            return Task.FromException<bool>(new InvalidOperationException("The convergence failed."));
+        });
+        await using var reacting = new ServiceCollection()
+            .AddSingleton(pooled)
+            .AddSingleton(grants)
+            .AddSingleton<MatterBridgeStateSignal>()
+            .BuildServiceProvider();
+
+        var act = () => PluginConfigGroup.Grants(reacting)(view.Publish(), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("The convergence failed.");
+        pooled.Received(2).Ensure();
     }
 
     [Fact]

@@ -29,7 +29,7 @@ public sealed class WorkloadGatewayConfigurationScopeTests
     private static readonly Guid Instance = new("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(20);
 
-    private readonly SettableConfigView<string> view = new("before");
+    private readonly FakeConfigView<string> view = new("before");
     private readonly AmbientContext scopes = new();
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         var sink = new ProbeSink(() => view.TryGet());
         await using var session = await OpenSessionAsync(sink);
 
-        view.Set("after");
+        view.Publish("after");
         session.Socket.Send(StateFrame());
 
         (await sink.State.Task.WaitAsync(Bound)).Should().Be("after");

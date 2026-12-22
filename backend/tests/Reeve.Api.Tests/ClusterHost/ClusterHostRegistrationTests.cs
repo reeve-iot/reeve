@@ -16,6 +16,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Cluster.Redis;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Cluster.Mutex;
@@ -283,14 +284,12 @@ public sealed class ClusterHostRegistrationTests
             provider.GetRequiredService<IEnumerable<ReeveUnitKind>>().Select(kind => kind.Kind)
                 .Should().Contain(Reeve.Infrastructure.Plugins.TrustedKeysRevalidationJob.Key);
             provider.GetRequiredService<IDeviceViewerSnapshotProvider>();
-            return reconcilers;
+            return provider.GetServices<IConfigSnapshot>().Select(snapshot => snapshot.Group).ToArray();
         });
         var finished = await Task.WhenAny(resolution, Task.Delay(TimeSpan.FromSeconds(10)));
 
-        finished.Should().BeSameAs(resolution, "a reconciler that reaches the generations never finishes resolving");
-        (await resolution).Should().Equal(
-            ["plugin_type", "plugin_instance", "plugin_grant", "plugin_pool", "plugin_pool_assignment", "device", "access", "helper", "automation", "workflow", "utility_meter", "egress", "home", "indexes", "oidc", "object-storage", "media_plane", "workload_settings", "matter_bridge"],
-            "access follows device so the ownership index stamp window stays short");
+        finished.Should().BeSameAs(resolution, "a circular dependency never finishes resolving");
+        (await resolution).Should().OnlyHaveUniqueItems().And.BeEquivalentTo(Enum.GetValues<ConfigGroup>().Except([ConfigGroup.Workloads]));
         slots.Should().BeOfType<DeadlockRetryingClusterSlots>("every mutex acquire goes through the deadlock retry");
         cooldown.Should().BeOfType<Reeve.Infrastructure.Automations.Triggers.ClusterCooldownGate>("the host registers the Redis claims it is built on");
         fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveWorkflowFireDedup>();

@@ -66,7 +66,7 @@ public static class PluginConfigGroup
         });
     }
 
-    private static Func<PluginConfig, CancellationToken, Task> Grants(IServiceProvider services)
+    internal static Func<PluginConfig, CancellationToken, Task> Grants(IServiceProvider services)
     {
         var grants = services.GetRequiredService<IPluginGrantConvergence>();
         var matter = services.GetRequiredService<MatterBridgeStateSignal>();

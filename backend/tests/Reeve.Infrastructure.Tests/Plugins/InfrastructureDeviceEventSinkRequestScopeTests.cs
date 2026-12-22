@@ -81,7 +81,6 @@ public sealed class InfrastructureDeviceEventSinkRequestScopeTests
         var provider = services.BuildServiceProvider();
 
         using var requestScope = scopes.Enter();
-        generations.TryPin();
         return new InfrastructureDeviceEventSink(
             Guid.NewGuid(),
             provider.GetRequiredService<IServiceScopeFactory>(),

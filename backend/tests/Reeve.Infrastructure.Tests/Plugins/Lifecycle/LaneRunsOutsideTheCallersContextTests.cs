@@ -58,17 +58,17 @@ public sealed class LaneRunsOutsideTheCallersContextTests : PluginInstanceManage
     {
         var id = Guid.NewGuid();
         Publish(id);
-        IClusterScope? scopeInStart = null;
+        bool? enteredInStart = null;
         var manager = NewManager(new StubFactory
         {
-            Plugin = new StubPlugin { OnStart = _ => scopeInStart = _scopes.Current },
+            Plugin = new StubPlugin { OnStart = _ => enteredInStart = _scopes.Entered },
         });
 
         using var caller = _scopes.Enter();
         var result = await manager.StartInstanceWithResultAsync(id, default);
 
         result.Should().BeOfType<CallResult.Ok>(result.ToString());
-        scopeInStart.Should().NotBeSameAs(caller.Scope, "the start is the lane's, not the caller's unit of work");
+        enteredInStart.Should().BeFalse("the start is the lane's, not the caller's");
     }
 
     [Fact]

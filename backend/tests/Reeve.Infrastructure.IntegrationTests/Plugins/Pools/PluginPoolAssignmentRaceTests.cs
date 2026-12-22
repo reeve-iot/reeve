@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.Application.Generations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,7 +14,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Discovery.Matchers;
-using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Onboarding;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -34,7 +34,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>, IAsyncDisposable
+public sealed class PluginPoolAssignmentRaceTests(PluginPoolWorld world) : IClassFixture<PluginPoolWorld>, IAsyncDisposable
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
@@ -70,7 +70,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         using var bothReadTheRow = new Barrier(2);
 
         IReadOnlyList<string?> outcomes = [];
-        var entries = await world.CapturedAsync(async _ =>
+        var announced = await world.AnnouncedAsync(async _ =>
         {
             outcomes = await Task.WhenAll(
                 AssignAsync(actor, typeId, first, new MeetingClock(bothReadTheRow)),
@@ -78,7 +78,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         });
 
         AssertOneRefusedAsChanged(outcomes);
-        entries.Where(entry => entry.Key == typeId).Should().HaveCount(1, "only the request that was answered wrote");
+        announced.Should().Equal([ConfigGroup.Plugins], "only the request that was answered wrote");
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var row = await db.PluginPoolAssignments.AsNoTracking().SingleAsync(a => a.PluginTypeId == typeId);

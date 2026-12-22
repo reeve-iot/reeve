@@ -6,11 +6,15 @@ using AwesomeAssertions.Execution;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.RuntimeSettings;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using Xunit;
@@ -53,6 +57,8 @@ public sealed partial class WatchedTablesTests
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:PrimaryDatabase"] = connectionString })
             .Build());
+        services.AddSingleton(new RuntimeSettingsEncryptor(TestDbContextFactory.DataProtectionProvider));
+        services.AddSingleton(new OidcSettingsResolver(TestDbContextFactory.DataProtectionProvider, NullLogger.Instance, new KnownSecretRegistry()));
         services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connectionString), optionsLifetime: ServiceLifetime.Singleton);
         services.AddWorkflows(workflows => workflows.ConfigureDbContext(options => options.UseNpgsql(connectionString))).AddPostgreSqlSchema();
         return services.AddConfigurationCore().AddConfigurationGroups().BuildServiceProvider();
