@@ -841,6 +841,25 @@ of its feature. The silo's own `TimeProvider` is the wall clock Orleans needs, a
 explicit case of [one clock](#one-clock), as is the certificate of the silo, issued on the wall clock. `IApplicationScopes.Open()` returns a full
 scope, so a grain resolves from it only the scoped services of its own feature, and review holds that ([the bridge](cluster.md#the-bridge-to-application-services)).
 
+### Exactly one in the home is a home singleton
+
+Work that must run once in the home, whatever the number of replicas, lives in a grain with the key 0 that derives
+from `HomeSingletonGrain`. A new one needs three things: a grain interface of its own that extends
+`IHomeSingletonGrain`, a class that names its work in `Configure()` with `Every(name, period, work)`, and one
+`AddHomeSingleton<TGrain>()` with that interface where the feature registers its services. Every replica then makes
+sure the grain runs, at its start and whenever the set of active replicas changes, and a reminder wakes it every
+minute besides. No feature adds a lease, an ownership row or an election of its own.
+
+A piece of work runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
+`Report()` and runs again at its next period. It passes on the token it receives: the token is cancelled when the
+grain stops, and the stop waits for the work to end, so work that ignores it holds up the stop of the replica. What a
+grain needs around its work goes into `OnStartingAsync` and `OnStoppingAsync`; a start that throws fails the
+activation, is not followed by a stop and is tried again.
+
+Two copies can run for a moment while a silo is dying, because the replica that is cut off does not know yet that it
+was replaced. Work whose effect must not happen twice therefore claims it with a conditional `UPDATE` in the database
+first. No secret goes into the state of a grain, which is stored in plain text.
+
 ### The silo never starts in safe mode
 
 A replica in safe mode starts no silo of the backend cluster, for the whole life of the process. In every other replica the
