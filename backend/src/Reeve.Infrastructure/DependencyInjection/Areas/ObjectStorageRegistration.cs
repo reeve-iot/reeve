@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
@@ -21,17 +22,17 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IS3ClientFactory, DefaultS3ClientFactory>();
         services.AddSingleton<ObjectStorageBackendRegistry>();
 
-        services.AddSingleton<MigrationStatusCache>();
+        services.AddSingleton<ObjectStorageStateCache>();
+        services.AddSingleton<ObjectStorageStateFollower>();
+        services.AddHostedService(sp => sp.GetRequiredService<ObjectStorageStateFollower>());
 
         services.AddScoped<IObjectStorageBackendResolver>(sp => new ObjectStorageBackendResolver(
             sp,
-            sp.GetRequiredService<MigrationStatusCache>(),
             sp.GetRequiredService<ObjectStorageBackendRegistry>()));
 
         services.AddSingleton<IObjectStorageBackendCapProvider>(sp =>
             new RegisteredBackendCapProvider(sp.GetRequiredService<BackendCapReader>(), sp.GetRequiredService<ObjectStorageProviderCatalog>()));
 
-        services.AddScoped<IObjectStorageGate, ObjectStorageGate>();
         services.AddScoped<IObjectStorageProvider, ObjectStorageProvider>();
 
         services.AddKeyedScoped<IObjectStorage>("core:discovery",
@@ -39,11 +40,10 @@ public static partial class ServiceCollectionExtensions
 
         services.AddPluginArtifactStore();
 
-        services.AddSingleton<IMigrationFence, LibraryMigrationFence>();
         services.AddSingleton<ObjectStorageMigrationEngine>();
+        services.AddReplicaRequestHandler<PrepareStorageSwitchHandler, PrepareStorageSwitch, StorageSwitchReadiness>();
         services.AddReeveJob<ObjectStorageMigrationJob>(ObjectStorageMigrationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
-        services.AddSingleton<ObjectStorageMigrationHostedService>();
-        services.AddHostedService(sp => sp.GetRequiredService<ObjectStorageMigrationHostedService>());
+        services.AddSingleton<IStorageSwitchStarter>(sp => sp.GetRequiredService<ObjectStorageMigrationJob>());
 
         services.AddScoped<IObjectStorageAdministrationService, ObjectStorageAdministrationService>();
     }

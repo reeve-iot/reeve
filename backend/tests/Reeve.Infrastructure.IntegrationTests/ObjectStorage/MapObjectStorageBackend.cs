@@ -52,23 +52,10 @@ internal sealed class MapObjectStorageBackend(ConcurrentDictionary<(string Ns, s
 
 internal sealed class MapBackendResolver(IReadOnlyDictionary<string, IObjectStorageBackend> backends) : IObjectStorageBackendResolver
 {
-    public IObjectStorageBackend Resolve() => throw new NotSupportedException();
-
     public IObjectStorageBackend? ResolveByName(string backendName) => backends.GetValueOrDefault(backendName);
-
-    public IReadOnlySet<string> RegisteredBackendNames => backends.Keys.ToHashSet(StringComparer.Ordinal);
 }
 
-internal sealed class KeyedBackendResolver(IServiceProvider scope, MigrationStatusCache cache, IEnumerable<string> names) : IObjectStorageBackendResolver
+internal sealed class KeyedBackendResolver(IServiceProvider scope) : IObjectStorageBackendResolver
 {
-    private readonly IReadOnlySet<string> _names = names.ToHashSet(StringComparer.Ordinal);
-
-    public IObjectStorageBackend Resolve() =>
-        ResolveByName(cache.ActiveBackend)
-            ?? throw new InvalidOperationException($"The active object-storage provider '{cache.ActiveBackend}' has no definition.");
-
-    public IObjectStorageBackend? ResolveByName(string backendName) =>
-        string.IsNullOrEmpty(backendName) ? null : scope.GetKeyedService<IObjectStorageBackend>(backendName);
-
-    public IReadOnlySet<string> RegisteredBackendNames => _names;
+    public IObjectStorageBackend? ResolveByName(string backendName) => scope.GetKeyedService<IObjectStorageBackend>(backendName);
 }

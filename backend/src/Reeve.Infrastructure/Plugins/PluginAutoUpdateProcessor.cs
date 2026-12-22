@@ -16,7 +16,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
     IAuditWriter auditWriter,
     ISystemClock clock,
     ILogger<PluginRepositoryService> logger,
-    IHostBuildConsensus hostBuilds,
     IActivePluginUpdates activeUpdates,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
     PluginsOptions options,
@@ -177,12 +176,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
         AutoUpdatePass pass, PluginAutoUpdateSubscription sub, string candidate, PluginRepositoryRelease release,
         CancellationToken cancellationToken)
     {
-        if (await pass.HostBuildSplitAsync(hostBuilds, cancellationToken) is { } hostBuildSplit)
-        {
-            LogPluginAutoUpdateSubscriptionWaitingForHostBuild(logger, sub.Id, candidate, hostBuildSplit.Description);
-            return true;
-        }
-
         if (await activeUpdates.ForTypeAsync(sub.PluginTypeId, cancellationToken) is not { } rolling
             || string.Equals(rolling.ToVersion, candidate, StringComparison.Ordinal))
             return false;
@@ -427,9 +420,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} waiting with {Version} — {Split}")]
-    private static partial void LogPluginAutoUpdateSubscriptionWaitingForHostBuild(ILogger logger, Guid subId, string version, string split);
-
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} waiting for the update to {Rolling} before {Version}")]
     private static partial void LogPluginAutoUpdateSubscriptionWaitingForRollingUpdate(ILogger logger, Guid subId, string rolling, string version);
 
@@ -448,9 +438,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
         List<PluginInstallation> installations,
         AutoUpdateRolloutLedger rollouts)
     {
-        private HostBuildSplit? hostBuildSplit;
-        private bool hostBuildsRead;
-
         public Guid RepositoryId => repositoryId;
 
         public List<PluginRepositoryRelease> Releases => releases;
@@ -461,17 +448,5 @@ internal sealed partial class PluginAutoUpdateProcessor(
         public List<PluginInstallation> Installations => installations;
 
         public AutoUpdateRolloutLedger Rollouts => rollouts;
-
-        public async Task<HostBuildSplit?> HostBuildSplitAsync(IHostBuildConsensus hostBuilds, CancellationToken cancellationToken)
-        {
-            if (!hostBuildsRead)
-            {
-                hostBuildSplit = await hostBuilds.FindSplitAsync(cancellationToken);
-                hostBuildsRead = true;
-            }
-
-            return hostBuildSplit;
-        }
-
     }
 }

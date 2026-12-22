@@ -22,10 +22,10 @@ and problems seen while building images or plugins, are in the [FAQ](../faq.md).
 | The backend logs `Postgres could not be reached … Retrying` at start-up, then exits 75 with `Boot failed, not counted toward safe mode` | Postgres did not accept a connection within `Database:StartupWaitSeconds` (90 s by default): it is down, still recovering, or the host or port in `ConnectionStrings:PrimaryDatabase` is wrong | Make Postgres reachable from the backend. These exits are not counted, so they never bring a replica up in safe mode. A wrong password, a TLS failure and a missing database are not waited for: they fail the database steps at once, and are not counted either |
 | The backend refuses to start with `The role of the cluster database cannot create the schema 'cluster'` | The role of the cluster store's connection (the application's, or the one in `ConnectionStrings:ClusterStore`) lacks the privilege to create a schema in its database | Grant it `CREATE` on the database (`GRANT CREATE ON DATABASE <database> TO <role>;`); the same role has to drop and create the schema whenever the store changes |
 | The backend refuses to start with `has the search path ... and not 'cluster'` | A connection pooler between Reeve and PostgreSQL dropped the `search_path` startup parameter of the store's connection | Connect to PostgreSQL directly, or make the pooler pass `search_path` through |
-| The backend refuses to start with `the cluster store changes in this build; take the full stop` | The build changes the cluster store (a new Microsoft.Orleans package or a new store revision) while other replicas are running | Stop every replica, then start this build; the first start recreates the store |
+| The backend refuses to start with `the cluster store changes in this build; take the full stop` | The build changes the cluster store (new PostgreSQL scripts of Microsoft.Orleans or a new store revision) while other replicas are running | Stop every replica, then start this build; the first start recreates the store |
 | The backend refuses to start with `The cluster store is at version 'none'` (or another version) | The replica does not migrate (`Database:Startup:RunMigrationsOnStartup` is `false`) and the migration job has not installed or replaced the store | Run the migration job (`--migrate-only`), which installs the store, then start the replica |
 | A backend pod stays in `Init` and the `wait-for-redis` container logs `waiting for redis at …` | Redis does not answer `PING` with `PONG`: it is down or unreachable, or the reply names the cause (`WRONGPASS`/`NOAUTH` for a wrong or missing password, `Connection refused`, a DNS error) | Fix what the reply names. The pod starts on its own once Redis answers; no restart and no boot failure is counted |
-| The host refuses to start, naming a proxy pub/sub error | A Redis connection string routed through `twemproxy` or `envoyproxy` cannot serve pub/sub, which the cluster bus requires | Connect the backend directly to Redis, not through a proxy that does not support pub/sub |
+| The host refuses to start, naming a proxy pub/sub error | A Redis connection string routed through `twemproxy` or `envoyproxy` cannot serve pub/sub, which the SignalR backplane and the workflow engine require | Connect the backend directly to Redis, not through a proxy that does not support pub/sub |
 | A replica hangs at start-up saying the initialiser lock is held | Another replica is applying schema and seeds | Wait. It retries, and the loser runs the idempotent initialiser afterwards |
 | Sign-in is refused with a forced password change | The bootstrap administrator's initial credential is flagged must-change | Complete the change; it issues a short-lived single-purpose token, not a session |
 | A from-nothing Compose boot cannot initialise the database, while a long-lived volume works fine | The database image refuses a volume mounted directly at the data root | Point the data directory at a subdirectory of the mount |
@@ -492,12 +492,13 @@ type and no code ([automation reference](../reference/automation-and-workflows.m
 
 The orphaned-workload sweep removes workload rows whose owner, a plugin instance or an application, is gone; the
 workloads schema has no foreign key back to either, so nothing else notices one. A pass is refused while there is
-no plugin instance and no application at all, since every row would then read as orphaned. It runs on the leader only, every
-`Workloads:OrphanSweep:Interval` (5 minutes), and tears a row down only when it sees the same row on two consecutive
+no plugin instance and no application at all, since every row would then read as orphaned. It runs on one replica at a
+time, every `Workloads:OrphanSweep:Interval` (5 minutes), and tears a row down only when it sees the same row on two consecutive
 passes, so an orphan survives about two intervals and a restore caught mid-flight is not mistaken for a leak. When
 more than `Workloads:OrphanSweep:MaxOrphansPerPass` (5) rows qualify in one pass, it reports them and acts on none:
 a leak produces one row, and a fleet of orphans means a half-restored or wrong database. A refused pass forgets what
-it saw. A leadership hand-off costs one more pass. Set `Workloads:OrphanSweep:Enabled=false` to be told instead.
+it saw. A move to another replica costs one more pass. A pass that could not tear a row down fails and names the
+workload. Set `Workloads:OrphanSweep:Enabled=false` to switch the sweep off.
 
 Uninstalling a plugin type keeps its workload volumes; the uninstall dialog says where the retained data lives. A
 retained volume is bound again at install through an `existingClaim.<volumeId>` restore binding. Uninstalling a type
@@ -716,7 +717,7 @@ FROM core.alert_delivery_outbox WHERE state = 'Failed' ORDER BY completed_at_utc
 | A metric never appears in the hourly aggregate | The aggregate filters to rows with a numeric value; text and boolean metrics are excluded by design | Query the raw table for that metric |
 | Long-range statistics come back empty for spread, median or percentiles | Wide windows read the hourly aggregate, which cannot recompute them from buckets | Narrow the window so the query routes to raw rows |
 | The aggregate refresh job keeps failing | A long-running insert holds the chunk lock past the job's runtime budget | Raise the job's maximum runtime, or reduce the refresh cadence |
-| An object storage migration stays at one step and writes keep failing as migrating | The owner of `object-storage-migration` is stuck on the source or the target, for example an S3 endpoint that stopped answering | Choose **Abort migration** on the Object storage page (`POST api/admin/storage/migration/abort`, permission `home.manage`; refused while `HostOperations` is switched off and while replicas run different builds). The migration turns `failed`, writes resume on the current provider and the abort is audited. Fix the provider, then switch again |
+| An object storage migration stays at one step and writes keep failing as migrating | The owner of `object-storage-migration` is stuck on the source or the target, for example an S3 endpoint that stopped answering | Choose **Abort migration** on the Object storage page (`POST api/admin/storage/migration/abort`, permission `home.manage`; refused while `HostOperations` is switched off). The migration turns `failed`, writes resume on the current provider and the abort is audited. Fix the provider, then switch again |
 
 ## Web and phone clients
 

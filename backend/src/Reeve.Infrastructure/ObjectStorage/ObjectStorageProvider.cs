@@ -7,17 +7,19 @@ internal sealed class ObjectStorageProvider : IObjectStorageProvider
 {
     internal const string CoreNamespacePrefix = "core:";
 
-    private readonly IObjectStorageGate _gate;
+    private readonly ObjectStorageStateCache _states;
+    private readonly IObjectStorageBackendResolver _backends;
 
-    public ObjectStorageProvider(IObjectStorageGate gate)
+    public ObjectStorageProvider(ObjectStorageStateCache states, IObjectStorageBackendResolver backends)
     {
-        _gate = gate ?? throw new ArgumentNullException(nameof(gate));
+        _states = states ?? throw new ArgumentNullException(nameof(states));
+        _backends = backends ?? throw new ArgumentNullException(nameof(backends));
     }
 
     public IObjectStorage ForPluginType(string pluginTypeId)
     {
         ObjectStorageKeyValidator.ValidateNamespace(pluginTypeId, nameof(pluginTypeId));
-        return new NamespacedObjectStorage(_gate, pluginTypeId);
+        return new NamespacedObjectStorage(_states, _backends, pluginTypeId);
     }
 
     public IObjectStorage ForCore(string subsystem)
@@ -28,6 +30,6 @@ internal sealed class ObjectStorageProvider : IObjectStorageProvider
         }
 
         var ns = CoreNamespacePrefix + subsystem;
-        return new NamespacedObjectStorage(_gate, ns);
+        return new NamespacedObjectStorage(_states, _backends, ns);
     }
 }

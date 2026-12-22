@@ -6,6 +6,7 @@ using Reeve.Application.Repositories;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories.Sync;
 using Reeve.Infrastructure.Security;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
@@ -14,7 +15,7 @@ namespace Reeve.Infrastructure.Repositories;
 internal sealed class ResourceIndexService(
     ReeveDbContext db,
     RepositoryHostPolicy hostPolicy,
-    ResourceIndexSyncService syncService,
+    IRepositorySyncs repositorySyncs,
     ResourceIndexMaterializationService materialization,
     IAuditWriter auditWriter,
     SsrfGuard ssrfGuard,
@@ -177,7 +178,9 @@ internal sealed class ResourceIndexService(
         var exists = await db.ResourceIndexes.AsNoTracking().AnyAsync(i => i.Id == indexId, cancellationToken);
         if (!exists) throw new ResourceIndexNotFoundException(indexId);
 
-        await syncService.SyncAsync(indexId, cancellationToken);
+        var result = await repositorySyncs.SyncAsync(
+            RepositorySyncKind.Index, indexId, userId, RepositorySyncTrigger.Requested, cancellationToken);
+        result.ThrowIfNotSynced(() => new ResourceIndexNotFoundException(indexId));
         await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.synced", ResourceIndexAuditEntity, indexId, null), cancellationToken);
     }
 

@@ -28,7 +28,7 @@ internal static class ProviderRuleContextReader
     {
         var raw = await db.RuntimeSettings
             .AsNoTracking()
-            .Where(r => r.Category == MigrationStatusCache.RuntimeSettingsCategory && r.Key == MigrationStatusCache.PurgedMigrationKey)
+            .Where(r => r.Category == ObjectStorageStateCache.RuntimeSettingsCategory && r.Key == ObjectStorageStateCache.PurgedMigrationKey)
             .Select(r => r.Value)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);

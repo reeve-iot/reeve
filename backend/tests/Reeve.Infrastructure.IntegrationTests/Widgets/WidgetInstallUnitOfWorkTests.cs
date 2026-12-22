@@ -336,7 +336,7 @@ public sealed class WidgetInstallUnitOfWorkTests
             db, audit, new TestClock(Now), httpClientFactory: null!, provider,
             hostPolicy: null!, credentialStore: null!, ociClient: ociClient!, ssrfGuard: null!,
             blockedEgressRecorder: null!, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, repositorySyncs: null!);
     }
 
     private sealed class FaultInjectingBackend(IObjectStorageBackend inner, Action<string, string> onWrite)

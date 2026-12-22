@@ -68,13 +68,13 @@ public sealed class RepositoryCredentialScopeRefusalTests
         clock: null!, httpClientFactory: http is null ? null! : new SingleClientFactory(http),
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
         hostPolicy: null!, credentialStore: Credentials(), ssrfGuard: GuardRejectingEveryHost(), blockedEgressRecorder: new NullRecorder(),
-        scopeFactory: null!, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+        scopeFactory: null!, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
 
     private static WidgetRepositoryService Widgets(HttpMessageHandler? http = null) => new(
         db: null!, auditWriter: null!, clock: null!, httpClientFactory: http is null ? null! : new SingleClientFactory(http),
         objectStorageProvider: null!, hostPolicy: null!, credentialStore: Credentials(), ociClient: null!,
         ssrfGuard: GuardRejectingEveryHost(), blockedEgressRecorder: new NullRecorder(), indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-        capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+        capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, repositorySyncs: null!);
 
     private static ReeveDbContext InMemoryDb() => new(new DbContextOptionsBuilder<ReeveDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -88,7 +88,7 @@ public sealed class RepositoryCredentialScopeRefusalTests
             ? null!
             : new ResourceIndexMaterializationService(db, hostPolicy, new FixedClock(),
                 Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(), NullLogger<ResourceIndexMaterializationService>.Instance, Reeve.Infrastructure.Tests.ObjectStorage.TestObjectStorageHelpers.CreateProvider(new Reeve.Infrastructure.Tests.ObjectStorage.InMemoryObjectStorageBackend()));
-        return new ResourceIndexService(db!, hostPolicy, syncService: null!, materialization, Substitute.For<IAuditWriter>(),
+        return new ResourceIndexService(db!, hostPolicy, repositorySyncs: null!, materialization, Substitute.For<IAuditWriter>(),
             GuardRejectingEveryHost(), new NullRecorder(), new FixedClock(), indexesConfig: new IndexesConfigFromRows(db!),
             managedRows: new ManagedIndexRows(db!, new IndexesConfigFromRows(db!), materialization, new FixedClock()));
     }

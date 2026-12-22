@@ -2725,7 +2725,6 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The pool offers the script host only with the permission, keeps the backend's clock, and throws the same exceptions for each trigger answer | `PoolScriptHostServicesTests` |
 | Only a privileged block of `csharp-script`, with scripting on, may register `CSharpScript` | `WorkflowBlockRegistryTests` |
 | A trigger arms, fires and stops in a type scope as [a workflow trigger runs in a type scope][trigger-scope] describes | `TriggerTypeEndpointsTests`, `TriggerWireTests` |
-| No workflow starts, resumes or recovers in safe mode | `ReeveWorkflowExecutionGateTests` |
 
 ### What proves the triggers and alert subscribers of a pooled type
 
@@ -3196,10 +3195,11 @@ A plugin registers its OAuth refresh context with `OAuthRefreshContextRegistry.R
 task it started there. In the pool the registration is kept in the instance itself: the pool holds the context its plugin registered, and
 `Remove` clears it. The backend keeps no copy. The context is answered only while the instance runs, so a stopped or
 disposed instance, and a pool that restarted, leave no context behind until the plugin registers it again. Registering
-for another instance is refused in the pool. The replica that owns the token refresh reads the context of a pooled
-instance with `plugin.oauth.refresh-context.read`, a call on the instance's grain (body: the instance; answer: an object
-that holds the refresh context, or none), whichever replica it runs on; any outcome but an answer that holds a context,
-the instance not running included, skips the instance for that pass without counting a refresh failure.
+for another instance is refused in the pool. The backend's sign-in grain of the instance
+([on demand](cluster.md#a-plugins-sign-in-is-refreshed-on-demand-by-one-grain)) reads the context with
+`plugin.oauth.refresh-context.read`, a call on the instance's grain in the pool (body: the instance; answer: an object
+that holds the refresh context, or none); any outcome but an answer that holds a context counts as an instance that is
+not running, never as a refused sign-in.
 
 ### A pooled plugin's HTTP egress
 
@@ -4130,7 +4130,7 @@ answer one pool and `pool_exists`. The generic application routes refuse to depl
 the type `plugin-pool`: the pool's row and its application are created and deleted together here, and the pools are
 updated together through `api/plugins/pools/update` ([updating the pools](../operations/plugin-pools.md#updating-the-pools),
 [applications](applications.md#plugin-pools)): `GET` previews the cohort for `integrations.manage` (200, 204 when
-nothing is to update, 409 while the replicas run different builds), and `POST` with each pool's `applicationId` and
+nothing is to update), and `POST` with each pool's `applicationId` and
 `requirementsFingerprint` starts it for `workloads.approve` as well (202 with the `cohortId`, 400 for a pool named twice,
 409 for a pool deployed or removed since the review, a stopped pool, a pending provider switch or a fingerprint that
 does not match). The cluster unit `plugin-pool-follower` starts the update itself when it widens nothing. A pool's image

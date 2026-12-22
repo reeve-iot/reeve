@@ -19,8 +19,8 @@ public sealed class TurnOutcomeFunctionTests
     private static ActivationOutcome Ran(params ActivationCall[] calls) =>
         ActivationOutcome.Ran(V, calls, hostFailure: null, stopping: false);
 
-    private static TypeRuntimeState State(ReplicaTypeState state, string? version, SafeModeCause safeMode = SafeModeCause.Off) =>
-        new("zwave", state, version, safeMode, []);
+    private static TypeRuntimeState State(ReplicaTypeState state, string? version) =>
+        new("zwave", state, version, []);
 
     private Func<TypeRuntimeState> Reads(TypeRuntimeState state) => () =>
     {
@@ -39,12 +39,11 @@ public sealed class TurnOutcomeFunctionTests
         { ReplicaTypeState.LoadedAt, "2.5.0" },
     };
 
-    public static TheoryData<ReplicaTypeState, SafeModeCause> SkippedEndStates() => new()
+    public static TheoryData<ReplicaTypeState> SkippedEndStates() => new()
     {
-        { ReplicaTypeState.LoadedAt, SafeModeCause.Off },
-        { ReplicaTypeState.LoadedAtNeedsRestart, SafeModeCause.Off },
-        { ReplicaTypeState.RegisteredAtNothingRunning, SafeModeCause.Off },
-        { ReplicaTypeState.NotRegistered, SafeModeCause.Manual },
+        ReplicaTypeState.LoadedAt,
+        ReplicaTypeState.LoadedAtNeedsRestart,
+        ReplicaTypeState.RegisteredAtNothingRunning,
     };
 
     [Fact]
@@ -81,7 +80,7 @@ public sealed class TurnOutcomeFunctionTests
         var (outcome, reason) = Decide(Ran(RegistrationResult(new CallResult.Ok(V))), State(state, version));
 
         outcome.Should().Be(TurnOutcome.Failed);
-        reason.Should().Contain(RollStates.Describe(state, version, SafeModeCause.Off));
+        reason.Should().Contain(RollStates.Describe(state, version));
         _endStateReads.Should().Be(1);
     }
 
@@ -119,9 +118,9 @@ public sealed class TurnOutcomeFunctionTests
 
     [Theory]
     [MemberData(nameof(SkippedEndStates))]
-    public void A_succeeded_activation_whose_replica_reads_a_skipped_state_succeeds(ReplicaTypeState state, SafeModeCause safeMode)
+    public void A_succeeded_activation_whose_replica_reads_a_skipped_state_succeeds(ReplicaTypeState state)
     {
-        var (outcome, _) = Decide(Ran(RegistrationResult(new CallResult.Ok(V))), State(state, V, safeMode));
+        var (outcome, _) = Decide(Ran(RegistrationResult(new CallResult.Ok(V))), State(state, V));
 
         outcome.Should().Be(TurnOutcome.Succeeded);
         _endStateReads.Should().Be(1);

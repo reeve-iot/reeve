@@ -592,7 +592,6 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
             _store,
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            hostBuilds: Substitute.For<IHostBuildConsensus>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,
@@ -602,12 +601,11 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             configWriteCoordinator: Substitute.For<IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
             pluginInstallGate: new PluginInstallInFlight(),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }
 

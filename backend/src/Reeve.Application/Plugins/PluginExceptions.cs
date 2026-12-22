@@ -11,13 +11,6 @@ public sealed class PluginTypeNotLoadedException : Exception
         : base($"Plugin type '{pluginTypeId}' is installed but not loaded on this replica yet. Retry shortly; if it persists, restart this replica.")
     {
     }
-
-    private PluginTypeNotLoadedException(string pluginTypeId, bool safeMode)
-        : base($"Plugin type '{pluginTypeId}' is not loaded: this replica is in safe mode and runs no plugins. Leave safe mode, or use a replica that is not in it.")
-    {
-    }
-
-    public static PluginTypeNotLoadedException InSafeMode(string pluginTypeId) => new(pluginTypeId, safeMode: true);
 }
 
 public sealed class PluginInstanceNotFoundException(Guid instanceId)
@@ -49,8 +42,6 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 {
     public const string InstallInProgressReason = "install_in_progress";
 
-    public const string HostBuildsMixedReason = "host_builds_mixed";
-
     public const string NoPluginPoolReason = "no_plugin_pool";
 
     public const string InstallPoolRequiredReason = "install_pool_required";
@@ -59,13 +50,9 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 
     public const string InstallPoolUnknownReason = "install_pool_unknown";
 
-    public const string HostMembershipUnconfirmedReason = "host_membership_unconfirmed";
-
     public const string InstanceDeletedReason = "instance_deleted";
 
     public const string InstanceNotNamedReason = "instance_not_named";
-
-    public const string ReplicaNotServingReason = "replica_not_serving";
 
     public const string PendingVersionChangedReason = "pending_version_changed";
 

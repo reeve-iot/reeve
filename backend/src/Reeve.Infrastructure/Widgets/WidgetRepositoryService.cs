@@ -8,6 +8,7 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Repositories;
 using Reeve.Application.Widgets;
 using Reeve.Infrastructure.Repositories;
+using Reeve.Infrastructure.Repositories.Sync;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.ObjectStorage;
@@ -31,7 +32,8 @@ internal sealed class WidgetRepositoryService(
     SsrfGuard ssrfGuard,
     IBlockedEgressRecorder blockedEgressRecorder,
     IFeatureConfig<IndexesConfig> indexesConfig,
-    IDeploymentCapabilities capabilities) : IWidgetRepositoryService
+    IDeploymentCapabilities capabilities,
+    IRepositorySyncs repositorySyncs) : IWidgetRepositoryService
 {
     private const string WidgetRepositoryAuditEntity = "WidgetRepository";
 
@@ -167,27 +169,17 @@ internal sealed class WidgetRepositoryService(
     public async Task SyncRepositoryAsync(Guid? userId, Guid repoId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         var repo = await db.WidgetRepositories
+            .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == repoId, cancellationToken)
             ?? throw new WidgetRepositoryNotFoundException(repoId);
         if (repo.OwnerIndexId is null)
             capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Syncing a widget repository is refused.");
 
-        Exception? syncException = null;
-        try
-        {
-            await SyncRepositoryInternalAsync(repo, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            syncException = ex;
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-        if (syncException != null || repo.LastSyncError != null)
-            await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.synced", WidgetRepositoryAuditEntity, repo.Id, new { repo.Name, repo.LastSyncStatus, repo.LastCommitSha, repo.LastSyncError }), cancellationToken);
-
-        if (syncException != null)
-            throw syncException;
+        var result = await repositorySyncs.SyncAsync(
+            RepositorySyncKind.Widget, repo.Id, userId, RepositorySyncTrigger.Requested, cancellationToken);
+        if (result.FailureMessage is { } failure)
+            await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.synced", WidgetRepositoryAuditEntity, repo.Id, new { repo.Name, LastSyncStatus = WidgetSyncStatus.Error, repo.LastCommitSha, LastSyncError = failure }), cancellationToken);
+        result.ThrowIfNotSynced(() => new WidgetRepositoryNotFoundException(repo.Id));
     }
 
     public async Task<IReadOnlyCollection<WidgetSummaryDto>> ListWidgetsAsync(
@@ -895,6 +887,26 @@ internal sealed class WidgetRepositoryService(
             hash.AppendData(content);
 
         return string.Equals(Convert.ToHexString(hash.GetHashAndReset()), expected, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal async Task SyncRepositoryInternalAsync(Guid repositoryId, CancellationToken cancellationToken)
+    {
+        var repo = await db.WidgetRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken)
+            ?? throw new WidgetRepositoryNotFoundException(repositoryId);
+        try
+        {
+            await SyncRepositoryInternalAsync(repo, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            db.ChangeTracker.Clear();
+            var failed = await db.WidgetRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, CancellationToken.None)
+                ?? throw new WidgetRepositoryNotFoundException(repositoryId);
+            failed.MarkSyncError(RepositorySyncFailure.Describe(ex, cancellationToken));
+            await db.SaveChangesAsync(CancellationToken.None);
+            throw;
+        }
     }
 
     internal async Task SyncRepositoryInternalAsync(WidgetRepository repo, CancellationToken cancellationToken)

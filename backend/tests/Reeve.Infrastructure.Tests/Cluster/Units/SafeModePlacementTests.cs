@@ -13,8 +13,6 @@ using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.DependencyInjection;
-using Reeve.Infrastructure.Devices;
-using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
@@ -30,11 +28,11 @@ public sealed class SafeModePlacementTests
         var kinds = LibraryKinds(Registered());
         var offered = await OfferedAsync(kinds, safeMode: true);
 
-        offered.Should().NotContain([TriggerHostOwnedUnit.Key, AlertDeliveryJob.Key, OAuthTokenRefreshOwnedUnit.Key],
+        offered.Should().NotContain([TriggerHostOwnedUnit.Key, AlertDeliveryJob.Key],
             "the trigger host arms nothing in safe mode and an alert sink resolves to no plugin there");
         offered.Should().NotContain(ConfigFlowReconciliationJob.Key,
             "its end-of-flow hook resolves the flow's plugin type, which loads plugin code");
-        offered.Should().Contain([CommandCleanupJob.Key, DeviceModelRetentionJob.Key],
+        offered.Should().Contain(AlertMaintenanceJob.Key,
             "database-only work still runs on a lone replica in safe mode");
     }
 

@@ -301,28 +301,6 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
     }
 
     [Fact]
-    public async Task A_re_pushed_tag_whose_walk_was_discarded_is_pulled_again_on_the_next_walk()
-    {
-        RegistryServes(ValidManifest, DigestA);
-        await SyncAsync();
-
-        using var lockLost = new CancellationTokenSource();
-        ociClient.ResolveManifestDigestAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(DigestB);
-        ociClient.GetPluginDescriptorAsync($"{Slug}:{Tag}", Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                lockLost.Cancel();
-                return Descriptor(ValidManifest, DigestB);
-            });
-        await CreateService().SyncInternalAsync(repoId, actorId, CancellationToken.None, lockLost.Token);
-
-        RegistryServes(ValidManifest, DigestB);
-        await SyncAsync();
-
-        await DescriptorPulls(3);
-    }
-
-    [Fact]
     public async Task A_rejected_tag_at_an_unchanged_digest_is_neither_pulled_nor_logged_again()
     {
         RegistryServes(InvalidManifest, DigestA);
@@ -729,7 +707,6 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,
@@ -739,12 +716,11 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: memo,
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }
 

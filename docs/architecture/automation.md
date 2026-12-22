@@ -39,7 +39,7 @@ resolved elsewhere, suspension or an expression port is refused alone, and its p
 [plugins](plugins.md#a-plugin-block-is-an-action-control-flow-belongs-to-the-host)). A refused built-in block fails
 startup and a plugin block the library refuses to describe is declined at plugin load. A plugin update replaces the
 plugin's whole set and never removes a block another owner holds. A block factory that cannot describe itself is dropped from the palette with an Error log.
-In safe mode no run starts. A native plugin's blocks are registered from its manifest before any run can start.
+A native plugin's blocks are registered from its manifest before any run can start.
 
 ### Every start passes one gate for switched-off workflows
 
@@ -49,7 +49,7 @@ webhooks, scripts and debug runs), the sub-workflow block, and an endpoint filte
 endpoint. A missing row means enabled, and an unreadable row lets the start through with a warning, so a transient fault
 never silences the home. Resuming, replaying and recovering an admitted run are not starts and are not gated.
 
-A start that admission did not let run (safe mode, a `Single` run in flight, no room under a `Drop` or `Log` overflow)
+A start that admission did not let run (a `Single` run in flight, no room under a `Drop` or `Log` overflow)
 answers as a refusal, not as a run with empty outputs. Admission also refuses, across the workflows the version calls:
 
 | Code | When |
@@ -359,8 +359,8 @@ lost ([held tenures](constraints.md#the-tenure-contract)). The run-slot gate hol
 run, and an acquire the database cannot answer admits the run on its in-process permit
 ([Postgres arbitrates held slots](constraints.md#postgres-arbitrates-ownership-windows-are-redis-claims)).
 
-Restart supersession, debugger commands and breakpoint sets travel on Reeve's cluster bus with Reeve's channel names and
-message bodies. Changing one of these shapes is a wire change that would silence mid-rollout peers.
+Restart supersession, debugger commands and breakpoint sets travel on the workflow library's Redis publish/subscribe with
+Reeve's channel names and message bodies. Changing one of these shapes is a wire change that would silence mid-rollout peers.
 
 ## Waits, suspension and recovery
 
@@ -409,7 +409,7 @@ variables.
 The library's sweep finds the runs a dead replica left behind. A recovered run is replayed from the start only when
 every block in its pinned definition, including every block inside a container, is idempotent. Otherwise it ends
 `Failed`. A replay that admission refuses is retried only for `RefusedReplayGiveUpAfterSeconds` after the run started,
-then ends `Failed` with `not_admitted`. Recovery does not run in safe mode, nor while a pooled plugin's blocks are not
+then ends `Failed` with `not_admitted`. Recovery does not run while a pooled plugin's blocks are not
 yet registered at boot. Retention deletes a terminal row after ninety days, so the journal reconciler first closes the
 open journal entries that row names.
 
@@ -627,8 +627,8 @@ untouched. The recorded commit advances only after the swap and blob promotion, 
 catalogue as it was, and a failure during blob promotion is healed by the next sync.
 
 Background sync and the daily binding re-validation each run on the one replica owning that kind and write one audit
-row. A manual "Sync now" runs the same cycle on the replica that serves it. Every sync of a repository holds that
-repository's cluster mutex, and a sync whose lease is lost stops where it is.
+row. A manual "Sync now" runs the same cycle. Every sync of a repository runs in that repository's sync grain, one after
+another ([cluster](cluster.md#one-grain-syncs-a-repository)).
 
 Re-validation resolves entities with the entity-level validator, because a schema-only check never notices that a
 device is gone. A stale installation flips to `BindingError`, and its workflow, when it was on, is switched off. A

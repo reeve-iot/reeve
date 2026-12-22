@@ -73,7 +73,7 @@ public sealed class WidgetRepositoryServiceIndexDigestTests : IDisposable
         db: db, auditWriter: Substitute.For<IAuditWriter>(), clock: Substitute.For<ISystemClock>(), httpClientFactory: null!,
         objectStorageProvider: null!, hostPolicy: null!, credentialStore: Substitute.For<IRepositoryCredentialStore>(),
         ociClient: ociClient, ssrfGuard: null!, blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-        indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All);
+        indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: null!);
 
     [Fact]
     public async Task An_index_owned_widget_whose_manifest_is_not_the_one_the_index_names_is_refused_before_its_layer_is_pulled()

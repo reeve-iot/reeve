@@ -2,6 +2,7 @@ using System.Text;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Reeve.Infrastructure.ObjectStorage;
+using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Xunit;
 
@@ -342,5 +343,50 @@ public sealed class ObjectStorageProviderTests
         var (provider, _, _) = CreateSut();
         var action = () => provider.ForCore("");
         action.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("subsystem");
+    }
+
+    [Fact]
+    public async Task A_running_switch_refuses_writes_and_deletes_and_serves_reads()
+    {
+        var backend = new InMemoryObjectStorageBackend();
+        await TestObjectStorageHelpers.CreateProvider(backend).ForPluginType("example.matter").PutBytesAsync("kept", "v1"u8.ToArray());
+        var store = new ObjectStorageProvider(
+            TestObjectStorageHelpers.StateOf(switchStatus: "copying"),
+            new TestObjectStorageHelpers.FixedBackendResolver(backend)).ForPluginType("example.matter");
+
+        await store.Awaiting(s => s.PutBytesAsync("kept", "v2"u8.ToArray())).Should().ThrowAsync<ObjectStorageMigrationInProgressException>();
+        await store.Awaiting(s => s.PutStreamAsync("new", new MemoryStream([1]))).Should().ThrowAsync<ObjectStorageMigrationInProgressException>();
+        await store.Awaiting(s => s.DeleteAsync("kept")).Should().ThrowAsync<ObjectStorageMigrationInProgressException>();
+
+        (await store.GetBytesAsync("kept")).Should().Equal("v1"u8.ToArray());
+        (await store.ListKeysAsync().ToListAsync()).Should().Equal("kept");
+    }
+
+    [Fact]
+    public async Task The_first_call_and_the_first_limits_already_use_the_stored_active_backend()
+    {
+        var active = new InMemoryObjectStorageBackend();
+        var resolver = new OnlyBackend("cold", active);
+
+        await new ObjectStorageProvider(TestObjectStorageHelpers.StateOf("cold"), resolver)
+            .ForPluginType("example.matter").PutBytesAsync("k", new byte[] { 1 });
+
+        active.GetRawPayload("example.matter", "k").Should().Equal(1);
+        new ObjectStorageProvider(TestObjectStorageHelpers.StateOf("cold"), resolver)
+            .ForPluginType("example.matter").Limits.MaxObjectSizeBytes.Should().Be(active.MaxObjectSizeBytes);
+    }
+
+    [Fact]
+    public async Task An_active_backend_without_a_definition_is_named()
+    {
+        var store = new ObjectStorageProvider(
+            TestObjectStorageHelpers.StateOf("gone"), new OnlyBackend("cold", new InMemoryObjectStorageBackend())).ForPluginType("example.matter");
+
+        await store.Awaiting(s => s.GetBytesAsync("k")).Should().ThrowAsync<InvalidOperationException>().WithMessage("*'gone'*");
+    }
+
+    private sealed class OnlyBackend(string name, IObjectStorageBackend backend) : IObjectStorageBackendResolver
+    {
+        public IObjectStorageBackend? ResolveByName(string backendName) => backendName == name ? backend : null;
     }
 }

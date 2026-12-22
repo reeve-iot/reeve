@@ -306,15 +306,13 @@ manifest entry that is not valid or a blueprint id listed twice, leaves the cata
 the error. A failure in one repository does not stop the others. A manual or index-triggered sync runs the same cycle
 and also fetches a repository whose upstream revision cannot be resolved.
 
-One sync of a repository runs at a time across the cluster. A manual sync answers `409` when another sync holds the
-repository or the replica cannot take the cluster lock (it is not serving, or the lock store did not answer), and the
-background cycle skips that repository until its next tick. The sync service runs under distributed leader election,
-and disabled repositories are skipped.
+One sync of a repository runs at a time across the cluster. A sync asked for while another one runs waits for it, runs
+again and finds nothing changed. A manual sync answers `202`, also when it failed or still runs after ten minutes; the
+repository row shows how it ended. The maintenance step `catalogue` syncs every enabled repository six hours after its
+last success, and a failed one after 5, 10, 20 minutes and so on, up to six hours.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `Blueprints:SyncIntervalHours` | `6` | Periodic sync |
-| `Blueprints:ValidationHourOfDay` | `3` | Hour of the daily re-validation pass |
 | `Blueprints:MaxManifestSizeBytes` | `2097152` | Largest accepted manifest |
 | `Blueprints:Marketplace:KeepLastVersions` | `5` | Install history rows kept per user and blueprint |
 | `Blueprints:Marketplace:MarketplacePageSize` | `30` | Gallery page size |

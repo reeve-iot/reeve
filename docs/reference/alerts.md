@@ -136,7 +136,7 @@ Plugins raise alerts through the plugin issue registry, which maps an issue code
 
 - `device.collapse_stuck`, one per collapse row, from the device-model worker.
 - `device.report_rejected`, one per plugin source id, from the device event sink ([devices](devices.md)).
-- `oauth.reauth_required` (Error) on an instance flagged for re-authorisation. It clears when a token refresh succeeds or an options flow saves new tokens. A failed raise is retried on the next refresh pass while the flag holds.
+- `oauth.reauth_required` (Error) on an instance whose sign-in can no longer be refreshed: the provider answered `invalid_grant`, the stored sign-in cannot be decrypted, or it ran out and holds no refresh token. It clears when a token refresh succeeds or an options flow saves new tokens. A failed raise is retried at the next attempt to refresh.
 
 ## Device and automation alerts
 

@@ -162,7 +162,7 @@ public sealed partial class PluginOAuthCallbackController(
         {
             throw new InvalidOperationException("Token response missing access_token.");
         }
-        if (parsed.ExpiresIn <= 0) parsed = parsed with { ExpiresIn = 3600 };
+        if (parsed.ExpiresIn <= 0) parsed = parsed with { ExpiresIn = parsed.RefreshToken is null ? int.MaxValue : 3600 };
         return parsed;
     }
 

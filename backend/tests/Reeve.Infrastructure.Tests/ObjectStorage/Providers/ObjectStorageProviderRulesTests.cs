@@ -69,7 +69,6 @@ public sealed class ObjectStorageProviderRulesTests
     [InlineData("s3", "s3", null, ProviderRefusal.Active)]
     [InlineData("s3", "db", ObjectStorageMigrationStatus.Copying, ProviderRefusal.InMigration)]
     [InlineData("s3", "db", ObjectStorageMigrationStatus.Pending, ProviderRefusal.InMigration)]
-    [InlineData("s3", "db", ObjectStorageMigrationStatus.Cutover, ProviderRefusal.InMigration)]
     [InlineData("s3", "db", ObjectStorageMigrationStatus.Done, null)]
     [InlineData("s3", "db", ObjectStorageMigrationStatus.Failed, null)]
     [InlineData("s3", "db", null, null)]
@@ -302,12 +301,6 @@ public sealed class ObjectStorageProviderRulesTests
 
         ObjectStorageProviderRules.Add(Context(), candidate).Should().Be(expected);
     }
-
-    [Theory]
-    [InlineData(true, ProviderRefusal.MixedFleet)]
-    [InlineData(false, null)]
-    public void Every_provider_change_and_switch_is_refused_only_while_builds_are_mixed(bool mixed, ProviderRefusal? expected) =>
-        ObjectStorageProviderRules.MixedFleet(mixed).Should().Be(expected);
 
     public static TheoryData<ProviderRefusal> EveryRefusal()
     {

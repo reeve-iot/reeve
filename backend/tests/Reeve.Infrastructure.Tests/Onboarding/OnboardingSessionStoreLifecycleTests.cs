@@ -426,29 +426,6 @@ public sealed class OnboardingSessionStoreLifecycleTests
     }
 
     [Fact]
-    public async Task PurgeTerminal_deletes_only_sessions_completed_beyond_retention()
-    {
-        var clock = new MutableClock { UtcNow = T0 };
-        await using var db = NewDb(Guid.NewGuid().ToString());
-        var store = NewStore(db, clock);
-
-        var oldId = (await store.CreateAsync(Owner, "matter", PluginInstance, CancellationToken.None)).Id;
-        await store.BeginCommissioningAsync(oldId, CancellationToken.None);
-        await store.FailAsync(oldId, OnboardingFailureKind.Terminal, "boom", CancellationToken.None);
-
-        await store.CreateAsync(Owner, "matter", PluginInstance, CancellationToken.None);
-
-        clock.UtcNow = T0.AddMinutes(30);
-        (await store.PurgeTerminalAsync(CancellationToken.None)).Should().Be(0);
-
-        clock.UtcNow = T0.AddMinutes(61);
-        (await store.PurgeTerminalAsync(CancellationToken.None)).Should().Be(1);
-
-        (await db.OnboardingSessions.CountAsync()).Should().Be(1);
-        (await db.OnboardingSessions.SingleAsync()).Status.Should().Be(OnboardingSessionStatus.Pending);
-    }
-
-    [Fact]
     public async Task FailIfPending_fails_a_pending_session_and_reports_that_it_did()
     {
         var clock = new MutableClock { UtcNow = T0 };

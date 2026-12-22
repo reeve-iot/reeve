@@ -25,18 +25,15 @@ public sealed class PluginArtifactStoreUnitOfWorkTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connectionString));
-        services.AddDbContextFactory<ObjectStorageGateDbContext>(options => options.UseNpgsql(connectionString));
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         services.AddSingleton<ObjectStorageEncryptor>();
         services.AddSingleton(_ => BackendCapReader.CreateForTests());
         services.AddScoped<DatabaseObjectStorageBackend>();
         services.AddKeyedScoped<IObjectStorageBackend>("db", (sp, _) => sp.GetRequiredService<DatabaseObjectStorageBackend>());
-        services.AddSingleton<MigrationStatusCache>();
-        services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(
-            sp, sp.GetRequiredService<MigrationStatusCache>(), new[] { "db" }));
+        services.AddSingleton<ObjectStorageStateCache>();
+        services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(sp));
         services.AddSingleton<FilesystemBackendConfigReader>();
         services.AddSingleton<S3BackendConfigReader>();
-        services.AddScoped<IObjectStorageGate, ObjectStorageGate>();
         services.AddScoped<IObjectStorageProvider, ObjectStorageProvider>();
         services.AddPluginArtifactStore();
         return services.BuildServiceProvider();

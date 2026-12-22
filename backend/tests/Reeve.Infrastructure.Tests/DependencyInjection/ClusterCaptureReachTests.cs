@@ -58,16 +58,6 @@ public sealed class ClusterCaptureReachTests
         build.Should().Throw<InvalidOperationException>().WithMessage("*ClusterCaptureInterceptor*");
     }
 
-    [Fact]
-    public void The_object_storage_gate_context_refuses_to_build_without_the_cluster_library()
-    {
-        using var provider = ComposedWithoutTheClusterLibrary();
-
-        var build = () => provider.GetRequiredService<IDbContextFactory<ObjectStorageGateDbContext>>().CreateDbContext();
-
-        build.Should().Throw<InvalidOperationException>().WithMessage("*ClusterCaptureInterceptor*");
-    }
-
     private sealed class StubLifetime : IHostApplicationLifetime
     {
         public CancellationToken ApplicationStarted => CancellationToken.None;
