@@ -115,6 +115,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IAppNotices, ToastAppNotices>();
         builder.Services.AddSingleton<IImmersiveMode, Reeve.Mobile.Platforms.Android.AndroidImmersiveMode>();
         builder.Services.AddSingleton<IDeviceHubConnectionFactory, SignalRDeviceHubConnectionFactory>();
+        builder.Services.AddSingleton<INetworkAvailability>(_ => new Reeve.Mobile.Platforms.Android.AndroidNetworkAvailability(global::Android.App.Application.Context));
         builder.Services.AddSingleton<IDeviceUpdatesClient, DeviceUpdatesClient>();
         builder.Services.AddSingleton<INotificationPermissionService, MauiNotificationPermissionService>();
         builder.Services.AddSingleton<ILocalNotifier, Reeve.Mobile.Platforms.Android.AndroidLocalNotifier>();

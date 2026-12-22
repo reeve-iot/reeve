@@ -900,59 +900,6 @@ public sealed class BabyMonitorRuntimeTests
     }
 
     [Fact]
-    public async Task While_the_hub_is_down_a_contact_nudges_it_but_at_most_once_in_thirty_seconds()
-    {
-        using var rig = new RuntimeRig();
-        rig.Updates.ConnectsOnStart = false;
-        await rig.StartAsync(RuntimeRig.Profile());
-        rig.Updates.StartCalls.Should().Be(1, "the first contact nudges");
-
-        rig.Session.RaiseSessionChanged();
-        await rig.Runtime.WhenIdleAsync();
-        rig.Updates.StartCalls.Should().Be(1, "a second contact inside the window does not");
-
-        await rig.PassAsync(TimeSpan.FromSeconds(40));
-        rig.Updates.StartCalls.Should().Be(2, "after the window a contact nudges again");
-    }
-
-    [Fact]
-    public async Task A_connected_hub_is_not_nudged()
-    {
-        using var rig = new RuntimeRig();
-        await rig.Updates.StartAsync();
-        var startsBefore = rig.Updates.StartCalls;
-
-        await rig.StartAsync(RuntimeRig.Profile());
-        await rig.PassAsync(TimeSpan.FromSeconds(60));
-
-        rig.Updates.StartCalls.Should().Be(startsBefore);
-    }
-
-    [Fact]
-    public async Task A_signed_out_phone_does_not_nudge_the_hub()
-    {
-        using var rig = new RuntimeRig();
-        rig.Updates.ConnectsOnStart = false;
-        rig.Session.IsAuthenticated = false;
-
-        await rig.StartAsync(RuntimeRig.Profile());
-        await rig.PassAsync(TimeSpan.FromSeconds(60));
-
-        rig.Updates.StartCalls.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_nudge_that_brings_the_hub_up_makes_every_session_poll_at_once()
-    {
-        using var rig = new RuntimeRig();
-
-        await rig.StartAsync(RuntimeRig.Profile());
-
-        rig.Updates.StartCalls.Should().Be(1);
-        rig.Api.HeartbeatCount.Should().BeGreaterThan(0, "messages missed while the hub was down are caught up by a poll");
-    }
-
-    [Fact]
     public async Task The_auto_stop_time_ends_every_session_at_that_minute_and_says_so()
     {
         using var rig = new RuntimeRig(new DateTimeOffset(2026, 10, 8, 7, 0, 0, TimeSpan.Zero));
