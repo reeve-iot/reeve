@@ -8,6 +8,11 @@ image:
 
 replicaCount: 3
 
+persistence:
+  plugins:
+    enabled: true
+    mode: ephemeral
+
 resources:
   backend:
     limits:

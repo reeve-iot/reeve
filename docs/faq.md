@@ -64,10 +64,13 @@ restart-needed apart from a refusal of the artifact (install another version) an
 
 ## Installing and container images
 
-### Plugin install fails with "Access to the path is denied"
+### Plugin install fails with `plugin_directory_not_writable`
 
-The plugins directory must be writable by the application user. The shipped image creates `/var/lib/reeve/plugins`
-owned by that user. If you mount a volume of your own there, make it writable by the application user.
+The replica cannot write its plugin folder, which the error names. With the Helm chart, set
+`persistence.plugins.enabled: true` and a [mode](operations/helm-values.md#plugin-storage-across-replicas). The shipped
+Compose files mount a volume at `/var/lib/reeve/plugins`, a folder the image creates owned by the application user. If you
+mount a volume of your own there, make it writable by that user, and name the folder in
+`Plugins__CustomPluginsDirectory`.
 
 ### Npgsql fails with "Cannot load library libgssapi_krb5.so.2"
 

@@ -67,6 +67,8 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 
     public const string ReplicaNotServingReason = "replica_not_serving";
 
+    public const string PluginDirectoryNotWritableReason = "plugin_directory_not_writable";
+
     public const string PendingVersionChangedReason = "pending_version_changed";
 
     public string Reason { get; } = reason;

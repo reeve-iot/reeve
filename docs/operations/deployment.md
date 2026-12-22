@@ -399,8 +399,9 @@ on the remote cluster, bound to the kubeconfig identity.
 
 ### Installed plugin artifacts
 
-Built-in plugins ship inside the image at `/app/plugins`. Marketplace installs need a writable directory
-(`persistence.plugins`), in one of two shapes:
+Built-in plugins ship inside the image at `/app/plugins`. The chart runs the backend on a read-only root filesystem and
+leaves `persistence.plugins.enabled` off, so installing or updating a plugin from a repository is refused with
+`plugin_directory_not_writable` until you set it to `true` and choose one of two shapes with `persistence.plugins.mode`:
 
 | Shape | Trade |
 |---|---|

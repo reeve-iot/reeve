@@ -7,6 +7,18 @@ checked against.
 
 ## [Unreleased]
 
+Added:
+
+- **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
+  ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
+
+Fixed:
+
+- **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
+  answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
+  or a 403. A Helm install needs `persistence.plugins.enabled: true` and a mode to install plugins
+  ([plugin storage](docs/operations/helm-values.md#plugin-storage-across-replicas)).
+
 Upgrading:
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
@@ -30,7 +42,8 @@ Upgrading:
   ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
 
 - **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
-  process that stops gracefully move to a surviving replica with their build, generation and drain. The pool process's
+  process that stops gracefully move to a surviving replica with their build, generation and drain, and the stopping
+  replica waits up to 13 s for the moves before it announces its stop. The pool process's
   exit bound is now 25 s, so a workload's termination grace period must be longer (Kubernetes' default of 30 s is).
   The pool silo runs Orleans' distributed grain directory, so a stopping silo does not end the activations of the others
   ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
@@ -177,6 +190,20 @@ Upgrading:
   replica that registered it, known from a new `media-plane` cluster status section that advertises each replica's
   ingest address, and takes it over only when that replica drains, stops or restarts at another address
   ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
+
+## [1.6.0-alpha.6] - 2026-12-22
+
+An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
+1.6.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-alpha.6/CHANGELOG.md#unreleased)
+  lists.
+- New since 1.6.0-alpha.5: a plugin pool on Kubernetes can run several replicas. Instances move to another replica when
+  one stops, start again there when one dies, and an alert names a pool that runs fewer replicas than configured. The
+  pool process has a new manifest, so update every pool after the upgrade
+  ([upgrading](docs/operations/upgrading.md#plugin-pools-have-a-replica-count-and-a-health-port)).
+- Fixed since 1.6.0-alpha.5: a plugin install into a folder that cannot be written answered a bare 500 or a 403. It is
+  now refused with the folder and the setting to change.
 
 ## [1.6.0-alpha.5] - 2026-12-21
 

@@ -650,7 +650,7 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:MaxReleasesPerRepo` | `50` | Releases kept per repository from one sync |
 | `Plugins:MaxAssetSizeBytes` | `52428800` | Artifact size cap, enforced while streaming |
 | `Plugins:PluginsDirectory` | `plugins` | The bundled plugin directory inside the image, relative to the application |
-| `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and the chart | Persistent install root. Installs go here when it is set, otherwise to the bundled directory; types load from the bundled directory first, then this one. Per-repository directories are made private to the backend user where the file system supports it. A type whose directories sit here with no installation record is refused at boot and its directories deleted; this does not apply when the install root is the image's own directory |
+| `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose, and in the chart with `persistence.plugins.enabled: true` | Persistent install root. Installs go here when it is set, otherwise to the bundled directory; types load from the bundled directory first, then this one. Per-repository directories are made private to the backend user where the file system supports it. A type whose directories sit here with no installation record is refused at boot and its directories deleted; this does not apply when the install root is the image's own directory |
 | `Plugins:GitHubToken` | unset | Token for the GitHub API, lifting the anonymous limit of 60 requests an hour. A GitHub plugin repository's own credential is used in its place for that repository. Any [secret source](#secret-settings-and-their-sources); never logged or stored |
 | `Plugins:TypeCatchUpTimeout` | `00:00:20` | How long a request for an installed type this replica has not loaded yet waits for it to load before answering a retryable 503. It covers fetching the artifact, and must stay under the ingress read timeout. A config-flow submit may spend it on top of the step's own timeout. A replica that keeps answering 503 for a type needs a restart; a replica in safe mode loads no plugin types |
 | `Plugins:TypeCatchUpRetryDelay`, `Plugins:TypeCatchUpRetryMaxDelay` | `00:00:15`, `00:05:00` | Backoff of a plugin-type or instance generation whose work failed: the wait doubles from the first value up to the second, until a pass finds nothing left to fix |
@@ -1295,7 +1295,8 @@ never serves them.
 The backend image runs `dotnet Reeve.Api.dll` as the unprivileged `app` user and exposes port 8080. `/app/plugins` is
 owned by that user, so installing into the bundled directory does not fail with Permission denied. The build takes
 `VERSION`, `FILE_VERSION` and `REEVE_ROLL_FROM` arguments and compiles ReadyToRun for the target platform. Mount persistent storage at
-`Plugins:CustomPluginsDirectory` (`/var/lib/reeve/plugins` in Compose and the chart). Every value of the Helm chart is
+`Plugins:CustomPluginsDirectory` (`/var/lib/reeve/plugins` in Compose, and in the chart with
+`persistence.plugins.enabled: true`). Every value of the Helm chart is
 in [Helm chart values](#helm-chart-values).
 
 ## Helm chart values
@@ -1526,6 +1527,7 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | `backend.extraEnv` | `[]` | Extra environment for the backend and the migration Job (standard `EnvVar` shape), rendered last so it wins. It cannot set `SecretProviders__*` (while `secretProviders` is non-empty), `REEVE_SECRET_REF_TIMEOUT_SECONDS` or `Database__StartupWaitSeconds`. Camera live view over WebRTC needs nothing here on a home network. |
 | `backend.extraVolumes` | `[]` | Extra volumes for the backend pod: CSI, agent or node-projected files referenced by `*.file` sources. |
 | `backend.extraVolumeMounts` | `[]` | Their mounts. Each must be read-only and must be in the same container that receives the `*_FILE` variable. |
+| `backend.environment` | `Production` | `ASPNETCORE_ENVIRONMENT` of the backend pods. Leave it unless a test image asks for another. `E2E` runs only on the end-to-end image: a production image does not carry the test assembly and refuses to start under it. Any value other than `Production` sends no `Strict-Transport-Security` header and keeps a diagnostics log buffer in memory, and `Development` also serves Swagger. |
 | `backend.shutdown.timeoutSeconds` | `199` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves, the stop of the backend cluster's silo, up to 30 s). Size it against the plugins and triggers you run. |
 | `backend.shutdown.gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops (a trigger plugin's dispose) do not observe the shutdown token, which is what the room between the two is for. |
 | `backend.shutdown.preStopSleepSeconds` | `5` | A native `preStop` sleep (0-60, the chart's bound; 0 renders none) before the backend gets SIGTERM. The native sleep action needs Kubernetes 1.30, the chart's minimum. The endpoint removal and the signal start together and the gateway learns of the removal later, so without it new requests reach a pod that has stopped accepting. The kubelet counts it inside the grace period. |
@@ -1583,7 +1585,7 @@ see [the full stop](upgrading.md#full-stop-per-deployment).
 
 | Key | Default | Effect |
 |---|---|---|
-| `persistence.plugins.enabled` | `false` | Storage for installed (marketplace) plugins only; built-in plugins ship in the image at `/app/plugins`. Each replica owns its plugin root, so with `true` set `mode`. |
+| `persistence.plugins.enabled` | `false` | Storage for installed (marketplace) plugins only; built-in plugins ship in the image at `/app/plugins`. Each replica owns its plugin root, so with `true` set `mode`. With `false` and the default read-only root filesystem, installing or updating a plugin from a repository is refused (`plugin_directory_not_writable`). |
 | `persistence.plugins.mode` | `""` | `perReplica`: a StatefulSet gives each replica its own ReadWriteOnce PVC and installed plugins survive a restart. `ephemeral`: each replica gets an `emptyDir` and the backend restores the installed plugin set on boot from the cluster's copy in object storage, and from each plugin's source for anything that copy cannot supply; a source that is unreachable at start never blocks the boot, the plugin returns on the next install broadcast or restart. |
 | `persistence.plugins.{size,storageClassName}` | `1Gi`, `""` | Size and class of each per-replica PVC. |
 | `persistence.plugins.mountPath` | `/var/lib/reeve/plugins` | `Plugins__CustomPluginsDirectory`: the install and write root, and a load root beside `/app/plugins`. |
@@ -1770,8 +1772,8 @@ helm template reeve deploy/helm/reeve \
 
 ### Example and override files
 
-- `deploy/helm/reeve/values.example.yaml` is a three-replica example: the default CloudNativePG cluster
-  `reeve-db`, the built-in Redis with a 2 GiB volume and a 1 GiB observation-replication Redis budget, an ingress
+- `deploy/helm/reeve/values.example.yaml` is a three-replica example: `ephemeral` plugin storage, the default
+  CloudNativePG cluster `reeve-db`, the built-in Redis with a 2 GiB volume and a 1 GiB observation-replication Redis budget, an ingress
   for `reeve.example.com` with `/`, `/api`, `/hubs` and `/ws/workloads` and no `rewrite-target` annotation,
   `callbackBaseUrl: "https://reeve.example.com"`, and the JWT key, the bootstrap password and the OIDC state signing
   key taken from the `reeve-secrets` Secret. It sets no image tags.

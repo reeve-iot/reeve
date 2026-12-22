@@ -62,6 +62,9 @@ npm run e2e
 # MVP critical path only (@smoke tests, faster feedback)
 npm run e2e:smoke
 
+# Specs whose behaviour depends on the number of pool or backend replicas (run on the Kubernetes job)
+npm run e2e -- --grep @replicas
+
 # Interactive UI debugger
 npm run e2e:ui
 

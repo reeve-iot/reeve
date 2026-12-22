@@ -31,7 +31,7 @@ test.describe('Workflow trigger-driven execution · StateChange (canonical)', ()
     await loginAsAdmin(page)
   })
 
-  test('a CANONICAL sensor.temperature StateChange trigger fires the bound workflow which switches a light', async ({
+  test('a CANONICAL sensor.temperature StateChange trigger fires the bound workflow which switches a light @replicas', async ({
     page,
     request: baseRequest,
   }, testInfo) => {

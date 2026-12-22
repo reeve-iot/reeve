@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, request as playwrightRequest, test, type APIRequestContext, type APIResponse } from '@playwright/test'
-import { ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE_URL, VIRTUAL_DEVICES_BASE_URL } from './env'
+import { ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE_URL, KUBERNETES_STACK, VIRTUAL_DEVICES_BASE_URL } from './env'
 import { isBootstrapAdmin, rememberAdminPassword, resetRememberedAdminPassword, resolveLoginCandidates, resolveNextBootstrapPassword } from './bootstrap-credentials'
 
 export type JsonObject = Record<string, unknown>
@@ -122,6 +122,33 @@ export async function json<T = JsonObject>(response: APIResponse, label: string)
   return response.json() as Promise<T>
 }
 
+export async function installRelease(
+  api: APIRequestContext,
+  repositoryId: string,
+  body: Record<string, unknown>,
+  what: string,
+) {
+  const url = `/api/plugins/repositories/${repositoryId}/install`
+  const first = await api.post(url, { data: body })
+  if (first.ok()) {
+    return
+  }
+
+  const problem = (await first.json().catch(() => null)) as
+    | { reason?: string; anomalies?: Array<{ code: string }> }
+    | null
+  const anomalies = problem?.anomalies?.map((anomaly) => anomaly.code) ?? []
+  expect(
+    problem?.reason === 'requires_confirmation' && anomalies.length > 0,
+    `install ${what}: ${await first.text().catch(() => first.status())}`,
+  ).toBe(true)
+
+  await expect(
+    await api.post(url, { data: { ...body, acknowledgedAnomalies: anomalies } }),
+    `install ${what} (acknowledging ${anomalies.join(', ')})`,
+  ).toBeOK()
+}
+
 export type WorkloadProviderId = 'kubernetes' | 'docker' | 'manual'
 
 const WORKLOAD_SETTINGS_ROUTE = '/api/integrations/workload-orchestrator'
@@ -176,6 +203,8 @@ export async function setWorkloadGatewayUrls(
   return last
 }
 
+export class FatalWaitError extends Error {}
+
 export async function waitFor<T>(
   description: string,
   action: () => Promise<T | undefined | null | false>,
@@ -192,6 +221,9 @@ export async function waitFor<T>(
         return result
       }
     } catch (error) {
+      if (error instanceof FatalWaitError) {
+        throw error
+      }
       lastError = error
     }
 
@@ -217,7 +249,9 @@ export async function resetDatabase(
 ) {
   const response = await api.post(`/api/test/reset${options.scope === 'all' ? '?scope=all' : ''}`, { data: {} })
   await expect(response, 'reset database').toBeOK()
-  await seedDefaultPool(api)
+  if (!KUBERNETES_STACK) {
+    await seedDefaultPool(api)
+  }
   resetRememberedAdminPassword()
 
   if (options.reauthenticate ?? true) {

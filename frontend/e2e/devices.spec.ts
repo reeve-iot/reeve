@@ -79,7 +79,7 @@ test.describe('Device Management', () => {
     await api.dispose()
   })
 
-  test('@smoke: Toggle light and verify UI updates', async ({ page, request: baseRequest }, testInfo) => {
+  test('@smoke: Toggle light and verify UI updates @replicas', async ({ page, request: baseRequest }, testInfo) => {
     test.setTimeout(240_000)
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)
