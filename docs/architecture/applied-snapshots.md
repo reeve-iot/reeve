@@ -82,7 +82,7 @@ reference does not change it and is picked up on the next load.
 
 All references of a version resolve together under one deadline of half the reconcile timeout. A reference that does not
 answer counts as unresolved. An unresolved reference leaves the feature without a record: `TryGet()` returns null, and
-`configuration.invalid` and the status section name the field and reference, never the value.
+`configuration.invalid` and the status report name the field and reference, never the value.
 
 A replica that left a version unserved because of an unresolved reference re-checks it every 30 seconds. When it
 resolves, the replica appends an `applied_snapshot` change entry so every replica reconciles again. It does this at most
@@ -150,7 +150,7 @@ a value the feature supplies. Unmanaged, `EnsureWritable` stays open so the feat
 
 ## What each replica reports
 
-The status section carries `declaredSnapshots`: per declared feature, the SHA, or the shape error, or "declaration
+The [status report](cluster.md#replica-status-and-alerting) of a replica carries `declaredSnapshots`: per declared feature, the SHA, or the shape error, or "declaration
 missing", plus the unresolved references.
 
 Collecting status does no secret-store I/O. A per-replica checker verifies each declaration's references at start, on
@@ -162,35 +162,32 @@ declaration's, so after a reload it reports none until the next check. Only the 
 ## The executor
 
 `applied-snapshots` is an owned unit: one owner in the fleet, eligible only where the capability `applied-snapshots/1` is
-advertised, never in safe mode. Every replica advertises it next to `safe-mode`, so a build that does not know it never
-owns the unit.
+advertised. Every replica advertises it, so a build that does not know it never owns the unit.
 
 The owner runs a pass every 15 seconds and whenever its reconciler sees an `applied_snapshot` change entry. A pass covers
-the features in the heads, those the running replicas declare and those the build registers, so a feature added by a
-rolling upgrade is evaluated even by an owner that does not know it. Each feature is handled on its own view (see
+the features in the heads, those the active replicas declare and those the build registers, so a feature that only another
+replica knows is evaluated too. Each feature is handled on its own view (see
 [Consistency of the activation decision](#consistency-of-the-activation-decision)), and one failing feature does not stop
 the others.
 
 ### Fleet evaluation
 
-The evaluation is a pure function of one view: the feature's head and the roster read after it, with each replica's
-declared SHA and member-lease validity. It uses nothing from the owner's process, so any owner gives the same answer.
+The evaluation is a pure function of one view: the feature's head and the fleet read after it, which holds the active
+replicas of the backend cluster and the declared SHA each of them reports. It uses nothing from the owner's process, so
+any owner gives the same answer.
 
-**Release.** A head released by un-manage records the releasing replica. While that replica's member lease is valid and it
-is not yet in the roster, it blocks, because it no longer declares the feature and has not yet said so. The block lifts
-when the lease is gone. Once the replica is in the roster it blocks like any replica that does not declare, or agrees
-when it returns with the section. A `fenced` row never holds this clause, and for 5 minutes after the fence it blocks
-through agreement. After that it no longer counts, so the fleet may reactivate the old declaration until the next
-replica that boots without the section releases the head again.
+**Release.** A head released by un-manage records the releasing replica. While that replica is active and has not
+answered, it blocks, because it does not declare the feature and has not yet said so. The block lifts when the replica
+has left the backend cluster. Once it answers it blocks like any replica that does not declare, or agrees when it returns
+with the section. After it has left, the fleet may reactivate the old declaration until the next replica that boots
+without the section releases the head again.
 
-Un-manage runs only after the replica's own join, so every release has a live member lease behind it. A replica that
+Un-manage runs only after the replica's own join, so every release has an active replica behind it. A replica that
 became `Exited` never releases.
 
-**Agreement.** Every replica that counts must have a report, declare the feature, carry no error or unresolved
+**Agreement.** Every active replica must have answered, declare the feature, carry no error or unresolved
 reference, and report the same SHA. The blocker lists the first failing condition of each replica, with differing SHAs
-grouped. A running replica counts, except a `fenced` one whose lease ended more than 5 minutes before the roster read
-(database clock). A fenced replica can only block, never agree, because its status writes are refused after the lease
-TTL. A replica that returns under the same id gets a new epoch.
+grouped. A replica that crashed counts until Orleans declares it dead, about 30 seconds later.
 
 **The declaration that waits.** The most declared SHA among counted replicas that is not active, ties broken by ordinal
 SHA order. The system status headline uses the same rule.
@@ -205,7 +202,7 @@ The owner reads its own declaration once, and the judge and the activation use t
    never read `IFeatureConfig<T>`, resolve only fleet-resolvable references, and must be idempotent and harmless for a
    version that is no longer active, because they are external actions that cannot be fenced. A new owner finishes what
    the previous one did not.
-2. **Nothing waits.** No running replica declares anything not active: a stale pending state is cleared, and the pass
+2. **Nothing waits.** No active replica declares anything not active: a stale pending state is cleared, and the pass
    ends for the feature.
 3. **Not agreed.** Recorded as pending `fleet_not_agreed` on the SHA that waits.
 4. **Effects not done.** The fleet agrees but the active version's effects are incomplete: `effects_not_done`, and
@@ -221,36 +218,31 @@ The owner reads its own declaration once, and the judge and the activation use t
 ### Consistency of the activation decision
 
 Activation is a guarded write whose guard joins a fact of the head (the release stamp, written by un-manage on any
-replica) with facts of the cluster roster (running, member lease, reports). The head can be locked and compared. The
-roster is a lock-free read as of its `ReadAt`. The code therefore fixes the order of the reads and compares only the
+replica) with facts of the fleet (which replicas are active, what they report). The head can be locked and compared. The
+fleet is a lock-free read. The code therefore fixes the order of the reads and compares only the
 head.
 
-For each feature the pass reads the head, then the whole roster in one call. The fleet evaluation uses only that view.
+For each feature the pass reads the head, then the whole fleet in one call. The fleet evaluation uses only that view.
 The owner judges and activates in the fenced transaction, where the head row is locked and `active_version` and
 `released_at_utc` are compared with the view's head. If either differs, nothing is written and the pass ends for the
 feature.
 
 This is enough because a release is the un-manage of a replica after its own join, and it always changes
 `active_version` from a version to none.
-- A release committed before the head read is seen by the head, and its releaser's join committed earlier, so the roster
-  holds its member row. A releaser that runs without a report of its own epoch blocks agreement, and one that drains
-  holds a valid lease until it ends. One fenced for over 5 minutes, or whose lease ended, is the accepted reactivation.
+- A release committed before the head read is seen by the head, and its releaser joined earlier, so the fleet lists it
+  while it is active. A releaser that does not answer, or answers without the declaration, blocks agreement. One that
+  has stopped or died is the accepted reactivation.
 - A release committed after the head read changes `active_version`, so the compare-and-set fails.
-- A change after the roster read that does not touch the head (a join, a lease ending, a report) cannot make a committed
+- A change after the fleet read that does not touch the head (a join, a stop, a report) cannot make a committed
   activation unsafe. A join is followed by a release that the cases above catch.
 
 A writer of the head that does not change `active_version` would need its own field in the token.
 
-This rests on six guarantees of the cluster library, which each library upgrade must keep:
+This rests on three guarantees, which each library upgrade must keep:
 
-1. One live tenure per replica id. A join under an existing id takes the row over only when it is `fenced` or `draining`
-   or its lease has expired, and gets a new epoch.
-2. The join commits before the replica phase leaves `Starting`.
-3. A report is bound to the epoch of its member, so a rejoin can drop an old report but never attribute it to the new
-   process.
-4. A member lease is judged on the database clock in the statement that reads it, and a draining row is not renewed.
-5. The library connects to the primary only, so a status read after a commit sees that commit.
-6. A fenced transaction holds the owned row `FOR SHARE`, so it cannot commit after the unit changed owner.
+1. A replica is active in the backend cluster before it serves, and so before it can release.
+2. A report comes from the process that was asked, never from an earlier process under the same id.
+3. A fenced transaction holds the owned row `FOR SHARE`, so it cannot commit after the unit changed owner.
 
 The pending record, its clearing and the judge's refusals are written without a compare-and-set, and a stale one lasts
 until the next pass rewrites it. Facts the judge reads from the replica's live state (for example a provider in use) are
@@ -264,8 +256,7 @@ never deletes the active version or a head row, so the version counter keeps gro
 ## Un-managing a feature
 
 A serving replica that boots without the section of a feature it knows reads that feature's head. If a version is active,
-the replica runs the feature's seeder with the active snapshot and releases the head, in one transaction. The
-migrate-only job never does this, because it mounts no managed directory and every feature would look un-managed.
+the replica runs the feature's seeder with the active snapshot and releases the head, in one transaction.
 
 An inline secret is carried over. A file or reference secret is resolved and written when it still resolves, and left
 not set when the answer is definitive (gone, destroyed, forbidden, malformed). A source that does not answer within the
