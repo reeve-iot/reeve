@@ -258,7 +258,7 @@ list is advisory, because a kind can show on two replicas for a moment while it 
 
 Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
 triggers only), the OAuth token
-refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
+refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the
 workload presence, orphan and observation sweeps and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
@@ -301,7 +301,7 @@ initialiser waits for it as long as another replica holds it and never runs with
 
 | Use | Primitive | When the store does not answer |
 |---|---|---|
-| Fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
+| Fire de-duplication, trigger cooldowns | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
 | Workflow run slots (`Parallel`, `Queued`), camera viewer and event-media slots | PostgreSQL held slot | Admits |
 | OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |

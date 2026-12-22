@@ -39,17 +39,3 @@ public sealed record BabyMonitorRecentEvent(
     string? SoundClass,
     Guid? UserId,
     string? Reason);
-
-public sealed record BabyMonitorStoredState(
-    int SchemaVersion,
-    BabyMonitorMachineState Machine,
-    string Cursor,
-    IReadOnlyList<BabyMonitorRecentEvent> Recent,
-    Guid TickToken)
-{
-    public DateTimeOffset? LastCommittedAtUtc { get; init; }
-    public BabyMonitorHealthState? Health { get; init; }
-    public const int CurrentSchemaVersion = 1;
-    public const string StreamOrigin = "0-0";
-    public const int MaxRecent = 20;
-}

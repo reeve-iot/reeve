@@ -4,7 +4,7 @@ The baby monitor turns a household camera into an alarm a parent's phone rings f
 **profile** (one monitored room: a camera, what it reacts to, and who may use it); a member's phone runs a
 **session** on it; the backend evaluates sound detections and camera motion into **episodes** and tells every
 phone with a live session. This page states the model and its rules. Endpoints, bounds, the episode transition
-tables, Redis keys and the phone obligations are in [the baby monitor reference](../reference/baby-monitor.md);
+tables and the phone obligations are in [the baby monitor reference](../reference/baby-monitor.md);
 the camera side (motion gate, media paths) is in [camera-media.md](camera-media.md).
 
 ## Building blocks
@@ -12,15 +12,15 @@ the camera side (motion gate, media paths) is in [camera-media.md](camera-media.
 | Part | Where it runs | What it holds |
 |---|---|---|
 | Profiles | PostgreSQL, edited under `babymonitor.manage` | camera, sound classes, motion and quiet timings, members |
-| Sessions, sound claims, command stream, per-profile state | Redis, with TTLs | short-lived operational state, including episode, camera health, recent events and the last commit time |
-| Sound ingest | every replica, on the local device-event feed | appends a claimed detection to each matching profile's stream |
-| Evaluator | one replica, the owner of the `baby-monitor` cluster unit kind | the 1-second tick: a pure episode machine plus the camera-health machine, committed per profile |
-| Picture probe | a second loop inside the evaluator's owned unit | snapshot or negotiation checks of each camera with a live session |
-| Delivery | the evaluator, over SignalR (`babyMonitor` on `DeviceUpdatesHub`, backplaned by Redis) | messages to a per-user group, after a confirmed commit |
+| Sound ingest | every replica, on the local device-event feed and on `camera.listening` reports | nothing; it finds the camera's profiles in a short-lived index and calls their rooms |
+| Room | one grain per profile (`BabyMonitorProfileGrain`, logic in `BabyMonitorRoom`), on any replica | in memory: sessions, recent detections, camera health, the last sign of listening; in grain storage: the open episode and the recent events |
+| Picture probe | called by the room, in the background | snapshot or negotiation checks of a camera with a live session |
+| Delivery | the room, over SignalR (`babyMonitor` on `DeviceUpdatesHub`, backplaned by Redis) | messages to a per-user group |
 | Phone runtime | the Android companion (`Reeve.Mobile.Core/BabyMonitor/`, Android pieces behind ports) | ringing, notifications, the per-profile episode memory, readiness |
 
-The monitor depends on Redis: while Redis does not answer, sessions, claims and episode state are unreachable,
-there is no camera motion, and every phone reports the monitor as not watching.
+A sound takes one path: the camera's plugin reports it to the replica that runs the plugin, that replica calls the
+profile's grain, the grain decides at once and sends the message to the members' connections. Nothing on the path
+waits for a tick, a queue or a database write.
 
 ## The server decides; the phone presents
 
@@ -28,51 +28,44 @@ there is no camera motion, and every phone reports the monitor as not watching.
 
 The backend evaluates detections and owns episode state; the phone presents the resulting state and messages.
 Phone-side evaluation could not coordinate replicas or continue reliably across reconnects. The episode machine is
-a pure function of state, rules, one input, Redis `now` and a supplied episode id; it reads no clock and does no
-I/O, and it is total: every state and input pair has one row.
+a pure function of state, rules, inputs, the time and a supplied episode id; it reads no clock and does no I/O, and
+it is total: every state and input pair has one row.
 
-### One owned unit evaluates every profile; episodes are not generated automations
+### One grain holds one room
 
-Each profile is evaluated by the shared baby-monitor owned unit, placed on one replica by the cluster library, which
-ticks only while it holds the unit. Only the owner reads and commits profile state, and the API only appends
-commands (`sound`, `ack`, `test`, `session`) to the profile's Redis stream. A generated automation per profile would
-duplicate the evaluator's lifecycle and could not give the one-owner, conditional state commit. See
-[Exclusive work is placed by the cluster library](constraints.md#exclusive-work-is-placed-by-the-cluster-library).
+The cluster runs at most one activation of a profile's grain, so sessions, detections and the episode need no shared
+store and no claims, and every call sees the result of the one before. The logic is a plain class with a time
+provider, and the grain only adds activation, the timer and storage. The grain evaluates once per second while the
+profile has a live session or an open episode, and for one session lifetime after it was activated. After that the timer
+stops and a sound does nothing, because nobody watches the room.
 
-### Short-lived state lives in Redis, and each profile carries its own liveness stamp
+The time after activation matters when a replica is lost: the grain starts on another replica with the next sound or
+heartbeat, before the phones have opened their sessions again, and a sound in that gap still rings.
 
-Redis holds the sessions, sound claims, command stream and per-profile episode state, because their TTLs suit
-ephemeral values. Each profile stores the Redis time of its last successful commit, including ticks that changed
-nothing, and the phone judges liveness from that per-profile value: a commit more than 60 seconds older than the
-response's server time means the evaluator is missing. A missing or stalled evaluator therefore reads as "not
-watching" rather than as healthy. Recent events share the profile's state and disappear with it when the profile has
-no session and no open episode: they explain current operation and are not an audit record. This is the stated
-exception in [Postgres arbitrates ownership, liveness and held slots](constraints.md#postgres-arbitrates-ownership-windows-are-redis-claims).
+### Reads never hold up a sound
 
-### Every time the machine reads is Redis time
+Motion, camera availability, the picture and the profile are read in the background, and the next tick takes the
+answer. A slow database or plugin therefore delays only its own reading. A profile that cannot be read again keeps its
+last copy. The first read is different: without a profile the grain cannot start, the call fails, and the phone tries
+again.
 
-Episode timers, stream-entry times, commit times, response server time, recent-event times and message send times
-all come from Redis `TIME` or stream ids, so replicas with skewed clocks agree. Session expiry, claim windows and the
-test-alert rate limit are Redis TTLs.
+### The message leaves before the state is stored
 
-### The per-tick commit is native; the idle delete keeps a two-key condition
+The episode with its acknowledgement and the last 20 recent events are written when an episode starts, rings, is
+acknowledged or ends, and once a minute while it goes on. The write follows the messages, and a failed write is logged
+while the room goes on from memory: an alarm that waits for a database is worse than an alarm that is forgotten by the
+next activation. A new activation continues from what was stored, so an acknowledged episode does not ring again, and an
+episode that went quiet in the meantime ends at once. Sessions, recent detections and camera health are not stored; phones
+open their sessions again and health is observed again.
 
-The per-tick commit is one unconditioned `MULTI`/`EXEC`: `SET … IFEQ` on the state read (`NX` when there is none),
-then the `HDEL` of lapsed sessions. The commit decides on one key, and the native compare-and-set keeps that decision
-without the thread-pool block a `WATCH` costs in StackExchange.Redis. A lost commit still removes lapsed index
-fields, whose sessions cannot come back. The idle delete decides on two keys (state unchanged and session index
-absent), and no native command conditions a delete on another key, so it alone keeps a `WATCH`; it is skipped when
-there is no state and no stream, so a quiet idle profile costs one `EXISTS` per tick. It runs when the last phone
-leaves, and on every tick after a sound for a profile nobody watches, because sound is recorded for every enabled
-profile. The second condition keeps a just-started session's first sound from being deleted. See
-[Redis runs no server-side code](constraints.md#redis-runs-no-server-side-code).
+### Liveness is the time of the last evaluation
 
-### Messages leave only after a confirmed commit
+Every answer carries the time the room was last evaluated, and every call evaluates it. The phone judges liveness from
+that value and from whether it gets an answer at all. A message's `SentAtUtc` is the evaluation that produced it, which the
+phone uses to order messages and heartbeat answers that arrive on different connections. Times come from the clock of the
+replica that holds the grain, so the replicas' clocks have to be synchronised.
 
-A message is sent at most once per transition, and only after the tick's commit is confirmed; on an ambiguous reply
-the owner reads back its unique tick token before dispatching. A message lost to a failed or late send reaches the
-phone through the `State` of its next heartbeat. A message's `SentAtUtc` is the commit's Redis time, which the phone
-uses to order messages and heartbeat answers that arrive on different connections.
+A message lost to a failed or slow send is not repeated. It reaches the phone through the `State` of its next heartbeat.
 
 ## Who receives what
 
@@ -80,19 +73,15 @@ uses to order messages and heartbeat answers that arrive on different connection
 
 The session, heartbeat, delete, state, acknowledge and test-alert endpoints, `profiles/mine`, and the per-user SignalR
 group serve cookie-authenticated connections only; a personal-access-token hub connection never joins the group. A
-token's device scope cannot be re-checked when the owner sends.
+token's device scope cannot be re-checked when the room sends.
 
-### An alarm is delivered when its access check cannot run
+### An alarm goes to every active member
 
-Access is checked per recipient at delivery. A check that throws or gives no answer within one second is logged and
-the message is delivered: skipping on a database outage could silence an alarm for a recipient verified at the last
-heartbeat. A check cut short because the dispatch's five-second delivery budget ran out is not a failure: that
-recipient gets nothing and rings from heartbeat state instead, so a spent budget never widens delivery to someone the
-check would have refused. Once a check is cut at its timeout the database is considered hung, and later uncached
-recipients in that dispatch are delivered without a check. A recipient the check definitively refuses is sent one
-`revoked` message instead and loses their sessions for that profile. Only the database may say "not a member": a
-recipient the cached profile does not list is confirmed against the database first, because the cache can predate a
-member being added or re-activated.
+The room sends to all active members of the profile, in parallel and with two seconds for each, and does not check their
+access to the camera while sending: a check that hangs could silence an alarm. Access is checked when a session starts and at
+every heartbeat, and a heartbeat without access ends the session. A phone without a session for the profile ignores its
+messages, so a member who loses access hears nothing after the next heartbeat. When the check itself cannot run, the
+heartbeat renews the session.
 
 ### Only a newly added member must be active
 
@@ -100,17 +89,14 @@ Membership is checked as the profile is saved only for users being added: an exi
 their place, and their use is refused by the access check (an inactive user counts as not a member there), not by
 membership.
 
-### A test alarm's cooldown grant cannot be cancelled once taken
+### A test alarm reaches one user
 
-A test alarm takes a 30-second Redis cooldown claim (`babymonitor-test`) that a cancellation cannot interrupt, since a
-cancel after the grant would hold the cooldown for an alarm never queued. A test that is never appended to the stream
-releases the grant, and an unanswered release falls to the claim's TTL. A test alarm reaches only the requesting
-session's own user and never touches episode state.
+A test alarm has a cooldown of 30 seconds per session, kept with the session. It reaches only the requesting session's own
+user and never touches episode state.
 
 ### A phone that stops monitoring is not reported to the household
 
-A session that lapses without a `DELETE` is dropped silently: no message and no recent event, and its index field is
-removed on the next commit. The other phone keeps monitoring, and waking the other parent to say the first one stopped
+A session that lapses without a `DELETE` is dropped silently: no message and no recent event. The other phone keeps monitoring, and waking the other parent to say the first one stopped
 helps nobody. A phone that dies reports it on itself, quietly, through its dead-man switch.
 
 ### The baby monitor is turned on by a deployment option, not a household setting
@@ -123,51 +109,58 @@ running sessions see the replicas restart and are told once that the operator tu
 option being off. `UpdateHomeSettingsRequest.BabyMonitorEnabled` is read-only: a value that differs from the option is
 refused.
 
-## Where the evaluator's inputs come from
+## Where the room's inputs come from
 
 ### Motion is the camera's counted stretch at the motion gate
 
-The evaluator asks the motion grain of each camera, once per tick and only while a profile with a camera is active: a
-counted stretch is motion; a masked stretch (a pan-tilt-zoom move) or none is no motion. Motion does not require the camera to be available, because a counted stretch already proves that a
-source vouches for it. A stretch outlives the movement by the reporter's off-delay plus 4 to 6 seconds, so a new
-profile's default minimum motion duration is 25 seconds, about 15 seconds of real movement. While the grain does not
-answer, motion is unknown and the tick otherwise runs on database facts. The gate is described in
-[camera-media.md](camera-media.md#motion).
+The room asks the camera's motion grain once per tick, only when the profile reacts to motion: a counted stretch is
+motion; a masked stretch (a pan-tilt-zoom move) or no stretch is no motion. Motion does not require the camera to be
+available, because a counted stretch already proves that a source vouches for it. A stretch outlives the movement by the
+reporter's off-delay plus 4 to 6 seconds, so a new profile's default minimum motion duration is 25 seconds, about 15 seconds
+of real movement. When the motion grain does not answer, motion is unknown and the sound rule goes on. The gate is described
+in [camera-media.md](camera-media.md#motion).
 
-### Sound is claimed once across replicas, and the claim degrades open
+### A report that somebody listens is also a repeated sound
 
-Every replica hears sound detections on its local feed and finds matching profiles through a short-lived camera index.
-The first delivery to win a cluster-library Redis claim (`babymonitor-sound`) appends the sound to every matching
-profile stream. A claim error admits, so a Redis failure still counts the detection, possibly once per replica; a
-replica that is not serving claims nothing, so a serving peer counts it. A camera whose event source has stopped is
-indistinguishable from a quiet room.
+A detector reports a sound when it begins. A child who cries for minutes would be one detection, and a detector that died
+would look like a quiet room. A plugin that listens to a camera therefore contributes the device event `camera.listening`
+every few seconds while its detector works, and names the sound class it hears at that moment, if any. The room takes every
+report as proof that somebody listens, and a report with a monitored class also as a detection without a confidence. The same
+class within two seconds counts once, so a detection and the report next to it are not two.
+
+`camera.listening` is accepted only for a camera, is never published to the device-event feed and is not stored: it is a
+sign of life, and an automation or a history would drown in it.
+
+### Nobody listening is a fault
+
+A profile with sound classes needs a report at least every 20 seconds. Without one the room lists `not-listening` like any
+other camera fault. The count starts at the activation and at the first session, so a restart does not report it at once. A
+profile that reacts to motion only has nothing to listen for and never lists it. A silent microphone in front of a working
+detector is still not noticed.
 
 ## Camera health
 
-### Camera health is probed by the evaluator's owner, off the tick
+### The picture is probed in the background
 
-The picture is checked by a second loop inside the owned unit, once per `PictureProbeIntervalSeconds` per camera with a
-live session, which posts verdicts to an in-memory board that the 1-second tick takes once each. A snapshot or
-negotiation check can take up to 10 seconds, and a tick longer than 5 seconds restarts every motion run; only the owner
-writes health state, so the verdict has to reach the owner's tick. A verdict is stamped with the Redis time of the tick
-that takes it, and one lost with a failed commit or a restart is replaced by the next probe. Each probe step runs on the
-thread pool and is cut at its budget even when the callee blocks or ignores its token; the callee's slot stays taken
-until it really ends, so at most one such call per camera and step is outstanding. A verdict belongs to the route it was
-probed on and is lost when the camera changes source.
+The picture is checked once per `PictureProbeIntervalSeconds` while the profile has a live session. A snapshot or
+negotiation check can take up to 10 seconds, which is why it runs beside the tick. Each probe step runs on the thread pool and
+is cut at its budget even when the callee blocks or ignores its token; the callee's slot stays taken until it really ends, so
+at most one such call per camera and step is outstanding. A verdict belongs to the route it was probed on and is dropped when
+the camera changed its source meanwhile.
 
-### The probe asks the owner's replica only
+### The probe asks the replica that holds the room
 
-The probe asks the plugin and media path the owner's replica holds; for a native plugin the question goes to the instance in its pool. A false answer from `CanNegotiateAsync`, a throw or a timeout is no
-observation: a camera without a snapshot is healthy when `CanNegotiateAsync` answers true, and a WebRTC-only camera
-never raises `no-picture` and is judged by its availability alone. A WebRTC-only camera whose stream died while it still
-reports itself online goes unnoticed until it reports offline. Treating a false answer as `no-picture` would ring
-falsely whenever the plugin cannot negotiate for a camera that is healthy.
+The probe asks the plugin and media path of that replica; for a native plugin the question goes to the instance in its pool.
+A false answer from `CanNegotiateAsync`, a throw or a timeout is no observation: a camera without a snapshot is healthy when
+`CanNegotiateAsync` answers true, and a WebRTC-only camera never raises `no-picture` and is judged by its availability alone.
+A WebRTC-only camera whose stream died while it still reports itself online goes unnoticed until it reports offline. Treating
+a false answer as `no-picture` would ring falsely whenever the plugin cannot negotiate for a camera that is healthy.
 
-### A plugin not running on the owner's replica is a fault after a warm-up
+### A plugin that is not running is a fault after a warm-up
 
 A replica holds every enabled instance, running or as a remote object of the instance in its pool, so an enabled plugin that
 is not running is still starting or broken. The probe gives
-no verdict for it until `PictureProbeWarmupSeconds` (180) have passed since the probe loop started or the plugin was last
+no verdict for it until `PictureProbeWarmupSeconds` (180) have passed since the replica started or the plugin was last
 re-enabled, and `Failing` after that. The warm-up keeps a rollout from posting a notice
 to every parent, and a crashed plugin that never reports its own health is otherwise silent. A camera whose plugin stays
 down is listed 60 seconds after the warm-up ends.
@@ -184,10 +177,9 @@ attempt.
 
 ### A fault is raised after 60 seconds and cleared after 30, and needs positive evidence to clear
 
-A signal is raised when it has read `Failing` for `HealthFailingSeconds` (60) of Redis time and clears after `Ok` for half of
-that. A gap with no observation, or Redis time moving backwards, ends both runs, while a raised signal stays raised across a
-gap: an owner that cannot see the camera keeps a raised reason. The health state is written from the machine's step only, so
-a lost commit drops the step and the next tick derives it again. The detailed rule table is in the
+A signal is raised when it has read `Failing` for `HealthFailingSeconds` (60) and clears after `Ok` for half of
+that. A gap with no observation, or time moving backwards, ends both runs, while a raised signal stays raised across a
+gap: a room that cannot see the camera keeps a raised reason. Without a live session health is not judged. The detailed rule table is in the
 [reference](../reference/baby-monitor.md#camera-health).
 
 ### Camera health never opens, extends or ends an episode
@@ -211,7 +203,7 @@ that said "watching" would mislead the parents. The picture of such a camera is 
 
 ### A retired camera is treated as deleted
 
-A camera retired by a device-type change is refused when a profile is saved and ignored by the evaluator. Sessions stop as
+A camera retired by a device-type change is refused when a profile is saved and ignored by the room. Sessions stop as
 for a deleted camera (`ended(profile-changed)`, heartbeat 403), and the profile shows `device.replaced` to managers and keeps
 the retired device from retention until another camera is chosen. The replacement is by definition a device of another
 type, and a baby monitor needs a camera; re-pointing the profile at it, or clearing the camera silently at purge, would lose
@@ -223,8 +215,8 @@ the profile's meaning without a trace.
 
 The phone rings for a new episode, for the test alarm and once for monitoring that stays broken. A failure first gives
 one ordinary notification that follows silent mode and Do Not Disturb, never loops and is never full-screen, plus a
-status on the session screen. The failures are losing the server for 60 seconds, the dead-man switch, a stale evaluator
-commit, and a camera offline or without a picture or not heard; a reminder after acknowledgement and the 12-hour "still
+status on the session screen. The failures are losing the server for 60 seconds, the dead-man switch, a stale evaluation,
+and a camera offline or without a picture or not heard; a reminder after acknowledgement and the 12-hour "still
 on" notice are quiet too. Most failures at night pass by themselves, and a monitor that cries wolf gets switched off. A
 failure that lasts five minutes, whatever its cause and even if the cause changes, plays the chime once for at most 20
 seconds with the full-screen alarm, because a sleeping parent does not see a quiet notice. It rings again only after
@@ -293,18 +285,19 @@ Automation notifications. They use three fixed channels, because Android freezes
 Their intents use `AddFlags` (`SetFlags` would drop `NewTask`), their ids skip the baby monitor's reserved ids, and the
 counter restarts with the process.
 
+## Gaps
+
+- The replica that holds the room stops in an orderly way: the next call starts the room elsewhere, usually within a second.
+- The replica is lost: the cluster needs some seconds to notice, and sounds in that time are lost unless the detector repeats
+  them. A cry that goes on is heard again with the next `camera.listening` report.
+- Detections before the restart are not remembered, so a rule of several detections starts counting again.
+- An alarm whose state was not stored before the loss is a new episode afterwards and rings again.
+- While the database is away, a room that is running goes on and one that has to start cannot.
+
 ## Known limitations
-
-### Overlapping evaluator owners
-
-The phone orders episode inputs by commit time and assumes one owner commits at a time. The cluster library releases a lost
-unit's key after `StopBudget` (5 seconds by default), while the last tick can run up to nine seconds after the stop (commit
-2 s, read-back 2 s, dispatch 5 s), so two owners can overlap briefly at the defaults, and a phone can then take a stale calm
-state for an episode's end and stay silent for it. Nothing guards against it: duplicate deliveries are caught by the
-monitor's Redis claims, and a guard on the overlap would cost more than the case.
 
 ### A plugin call that never returns keeps that camera's picture check failing
 
 The slot of a probe call belongs to the camera and the step, not to the loaded plugin, so a call that never returns keeps
-that camera's picture check failing until the backend restarts, even across a plugin reload. The effect is a quiet
-`no-picture` status; nothing rings.
+that camera's picture check failing until the backend restarts, even across a plugin reload. The effect is a
+`no-picture` status, and one ring if it lasts five minutes.
