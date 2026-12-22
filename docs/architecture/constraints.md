@@ -159,13 +159,13 @@ factory are local only. A start registers its instance only
 through `IPluginGenerationGuard.TryRegister`. This is what makes an acknowledged disable, edit or grant change
 hold on every path that reaches a plugin.
 
-### A component is built from the generation it begins against
+### A component is built from the configuration it begins against
 
 An instance start or reload, a trigger arm and an alert-subscriber build read the `plugin_instance`
-row, its configuration revision and the type's `plugin_grant` state from the generation recorded by
-`IPluginGenerationGuard.BeginBuild`, not from PostgreSQL. A request that writes one of those rows does not start,
-restart or re-arm a component itself. The generation that carries the write does, on every replica. A component
-is published only through `TryRegister` or `TryArm` with the generation it began on.
+row, its configuration revision and the type's `plugin_grant` state from the `PluginConfig` that
+`IPluginGenerationGuard.BeginBuild` returns, not from PostgreSQL. A request that writes one of those rows does not start,
+restart or re-arm a component itself. The convergence that follows the write does, on every replica. A component
+is published only through `TryRegister` or `TryArm` with the `PluginConfig` it began on.
 
 ### No lock is held across a plugin's `StartAsync` or `StopAsync`
 
@@ -997,9 +997,9 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 
 A request that writes configuration is answered after every serving replica has applied the generation holding the write. Controllers get the acknowledgement filter from the library, and a minimal-API group that writes configuration carries `AcknowledgeWrites()`. The stated exception is a write a pooled plugin makes through a host call (`host.device-event`, `host.devices.metadata` and `host.peers.invoke`, which can reach both): it runs in the dispatch of the host call at the binding's home replica, not in the request, so no acknowledgement covers it. That holds for a call of an instance and for a call of a type scope alike, and other replicas see the write once they apply its generation: at once when the library's wake-up over Redis reaches them, otherwise at their next poll. Do not wait for a component a generation converges (an instance start, a trigger arm) inside a request or a reconciler, because a reconciler that waits for a slow component stalls the applier and fences the replica. The library refuses to start unless `ReadIndexTimeout` + `ActionTimeBudget` + `AckTimeout` < `ProxyReadTimeout`.
 
-### Plugin type registry writes happen inside the swap, under the type's gate
+### Plugin type registry writes happen on the current entry, under the type's gate
 
-A registry write made by a generation's deferred work happens only inside `TryActivate`, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. Nothing under a lane gate calls the generation store. A plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
+A registry write made by the type catch-up happens only while the loaded configuration still holds the entry it was prepared for, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. Nothing under a lane gate waits for a configuration load. A plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
 
 ### The plugin roll
 

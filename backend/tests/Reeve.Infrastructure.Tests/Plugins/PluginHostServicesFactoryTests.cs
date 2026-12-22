@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Caching.Memory;
@@ -7,7 +8,6 @@ using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
@@ -71,7 +71,7 @@ public sealed class PluginHostServicesFactoryTests
                PluginTypeId: "acme.thermostat", Requested: requested,
                SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance);
 
-    private static PluginHostServicesContext CtxBuiltOn(Reeve.Cluster.IGeneration builtOn, Guid repositoryId, PluginManifestPermissions requested)
+    private static PluginHostServicesContext CtxBuiltOn(PluginConfig builtOn, Guid repositoryId, PluginManifestPermissions requested)
         => new(PluginHostServicesFlow.SteadyState, InstanceId: Guid.NewGuid(), IdIsPluginInstance: true, RepositoryId: repositoryId,
                PluginTypeId: "acme.thermostat", Requested: requested,
                SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance, BuiltOn: builtOn);
@@ -82,9 +82,10 @@ public sealed class PluginHostServicesFactoryTests
         var (factory, store) = Build();
         store.Codes = new[] { PluginPermissions.DevicesRead, PluginPermissions.Cache };
         var repositoryId = Guid.NewGuid();
-        var generations = new FakeGenerationStore();
-        var builtOn = generations.Publish((PluginGrantConvergence.AggregateType, PluginGrantState.Build(
-            [new PluginGrant(repositoryId, "acme.thermostat", new[] { PluginPermissions.DevicesRead }, [], [], DateTimeOffset.UtcNow)], null)));
+        var generations = new FakePluginConfigView();
+        var builtOn = generations.Publish(
+            grants: PluginGrantState.Build(
+            [new PluginGrant(repositoryId, "acme.thermostat", new[] { PluginPermissions.DevicesRead }, [], [], DateTimeOffset.UtcNow)], null));
 
         var host = await factory.CreateAsync(CtxBuiltOn(builtOn, repositoryId, Requested(PluginPermissions.DevicesRead, PluginPermissions.Cache)));
 
@@ -98,8 +99,8 @@ public sealed class PluginHostServicesFactoryTests
     {
         var (factory, store) = Build();
         store.Codes = new[] { PluginPermissions.DevicesRead };
-        var generations = new FakeGenerationStore();
-        var builtOn = generations.Publish((PluginGrantConvergence.AggregateType, PluginGrantState.Build([], null)));
+        var generations = new FakePluginConfigView();
+        var builtOn = generations.Publish(grants: PluginGrantState.Build([], null));
 
         var host = await factory.CreateAsync(CtxBuiltOn(builtOn, Guid.NewGuid(), Requested(PluginPermissions.DevicesRead)));
 

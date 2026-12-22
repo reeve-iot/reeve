@@ -1,10 +1,10 @@
-using Reeve.Cluster;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
 
-public sealed class PoolAssignments(IClusterGenerations generations) : IPoolAssignments
+public sealed class PoolAssignments(IConfigView<PluginConfig> config) : IPoolAssignments
 {
     public string? PoolOf(string pluginTypeId) =>
-        generations.Current?.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).TryPoolOf(pluginTypeId);
+        config.TryGet()?.Assignments.TryPoolOf(pluginTypeId);
 }

@@ -143,6 +143,9 @@ answers as `503` with `errorCode` `workflow_host_starting` and `Retry-After: 1`.
 `IGrainFactory` nor `IClusterClient`: the pool clients are separate hosts too, and the gate leaves no ambiguity about which
 cluster a caller reaches.
 
+No health check reads the silo: a replica that answers HTTP has an active silo, because the silo starts
+before the web server and the process ends with it.
+
 ### The bridge to application services
 
 A grain lives in the silo's own container and reaches the main host's services only through three narrow doors:
