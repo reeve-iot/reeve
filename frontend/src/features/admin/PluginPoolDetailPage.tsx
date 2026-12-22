@@ -59,7 +59,7 @@ function replicaBuilds({ replicas }: PluginPoolDetailsResponse): string[] {
     .filter((replica) => replica.state !== 'Dead')
     .map((replica) => replica.build)
     .filter((build) => build !== null)
-  return [...new Set(builds)].sort()
+  return [...new Set(builds)].sort((left, right) => left.localeCompare(right))
 }
 
 function Figure({ label, value }: { label: string; value: string }) {

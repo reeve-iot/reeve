@@ -17,7 +17,7 @@ internal sealed class ClusterPoolActivations : IPoolActivations
         ConnectedPool pool, IReadOnlyCollection<Guid> instanceIds, CancellationToken cancellationToken)
     {
         var grains = instanceIds.ToDictionary(id => pool.Client.GetGrain<IPluginInstanceGrain>(id).GetGrainId());
-        var statistics = await pool.Client.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics()
+        var statistics = await pool.Client.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics(null, null, cancellationToken)
             .WaitAsync(cancellationToken).ConfigureAwait(false);
         return statistics
             .Where(statistic => grains.ContainsKey(statistic.GrainId))

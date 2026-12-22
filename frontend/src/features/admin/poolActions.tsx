@@ -30,6 +30,11 @@ export interface PoolActionSet {
   remove: PoolAction
 }
 
+function deleteMessage(pool: PluginPoolResponse | null): string {
+  const defaultWarning = pool?.isDefault ? ` ${DELETE_DEFAULT_TEXT}` : ''
+  return `Delete the pool ${pool?.id ?? ''}? Reeve tears down its workload and its live session ends. This cannot be undone.${defaultWarning}`
+}
+
 function spreadResultText(moved: number): string {
   if (moved === 0) return 'No plugin was moved.'
   return moved === 1 ? '1 plugin is moving to another replica.' : `${moved} plugins are moving to other replicas.`
@@ -175,7 +180,7 @@ export function usePoolActions({ onDeleted }: { onDeleted?: () => void } = {}) {
       <ConfirmDialog
         open={deleteTarget !== null}
         title="Delete pool"
-        message={`Delete the pool ${deleteTarget?.id ?? ''}? Reeve tears down its workload and its live session ends. This cannot be undone.${deleteTarget?.isDefault ? ` ${DELETE_DEFAULT_TEXT}` : ''}`}
+        message={deleteMessage(deleteTarget)}
         confirmLabel="Delete"
         busy={deleteMutation.isPending}
         onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget.id) }}

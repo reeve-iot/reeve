@@ -58,14 +58,14 @@ public static class PoolDetailsComposition
         (entry.SiloAddress, new PluginPoolReplicaView(
             KeyOf(entry.SiloAddress),
             entry.HostName,
-            StateOf(entry, now),
+            ReplicaStateOf(entry, now),
             PoolSiloName.BuildOf(entry.SiloName),
             Utc(entry.StartTime),
             Utc(entry.IAmAliveTime > entry.StartTime ? entry.IAmAliveTime : entry.StartTime)));
 
     private static DateTimeOffset Utc(DateTime time) => new(DateTime.SpecifyKind(time, DateTimeKind.Utc));
 
-    private static PluginPoolReplicaState StateOf(MembershipEntry entry, DateTime now) => entry.Status switch
+    private static PluginPoolReplicaState ReplicaStateOf(MembershipEntry entry, DateTime now) => entry.Status switch
     {
         SiloStatus.Active => PoolSiloLiveness.IsAlive(entry, now) ? PluginPoolReplicaState.Active : PluginPoolReplicaState.NotResponding,
         SiloStatus.Created or SiloStatus.Joining => PluginPoolReplicaState.Joining,
@@ -95,7 +95,7 @@ public static class PoolDetailsComposition
             instance.Name,
             pluginTypeId,
             instance.Enabled,
-            state is null ? null : StateOf(state),
+            state is null ? null : InstanceStateOf(state),
             health?.Status.ToString(),
             ReeveStatusSection.Truncate(health?.Message),
             fault?.Code,
@@ -103,7 +103,7 @@ public static class PoolDetailsComposition
             replicaKey);
     }
 
-    private static PluginPoolInstanceState StateOf(InstanceState state) => state switch
+    private static PluginPoolInstanceState InstanceStateOf(InstanceState state) => state switch
     {
         InstanceState.Starting => PluginPoolInstanceState.Starting,
         InstanceState.Running => PluginPoolInstanceState.Running,
