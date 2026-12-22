@@ -93,14 +93,6 @@ public partial class MoveToRoomViewModel : ObservableObject
             ApplySelection(response.RoomId);
             Closed?.Invoke();
         }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            await WriteOutcomeHandler.TryHandleAsync(exception, message => ErrorMessage = message, async () =>
-            {
-                var current = await apiClient.GetDeviceAsync(deviceId).ConfigureAwait(false);
-                ApplySelection(current.RoomId);
-            });
-        }
         catch
         {
             ApplySelection(previousRoomId);

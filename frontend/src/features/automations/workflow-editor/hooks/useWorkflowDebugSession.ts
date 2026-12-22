@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as signalR from '@microsoft/signalr'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { createRestartLoop, hubConnectionBuilder, IMMEDIATE_RECONNECT, isHubWriteUnconfirmed, stopOnClusterRefusal, type RestartLoop } from '../../../../lib/hubConnection'
-import { WRITE_UNCONFIRMED_NOTICE } from '../../../../lib/apiErrors'
+import { createRestartLoop, hubConnectionBuilder, IMMEDIATE_RECONNECT, type RestartLoop } from '../../../../lib/hubConnection'
 import { api } from '../../../../lib/api'
 
 export type DebugSessionStatus =
@@ -150,14 +149,7 @@ export function useWorkflowDebugSession({
 
       connectionRef.current = connection
 
-      const join = async () => {
-        try {
-          await connection.invoke('JoinDebugSession', sessionId)
-        } catch (error) {
-          stopOnClusterRefusal(connection, error)
-          throw error
-        }
-      }
+      const join = () => connection.invoke('JoinDebugSession', sessionId)
       const restartLoop = createRestartLoop(() => {
         void open()
       })
@@ -265,17 +257,8 @@ export function useWorkflowDebugSession({
     },
   })
 
-  function failHubCall(connection: signalR.HubConnection, sid: string, error: unknown): never {
-    stopOnClusterRefusal(connection, error)
-    if (isHubWriteUnconfirmed(error)) {
-      void queryClient.invalidateQueries({ queryKey: debugKeys.session(sid) })
-      throw new Error(WRITE_UNCONFIRMED_NOTICE)
-    }
-    throw error
-  }
-
   async function sendCommand(connection: signalR.HubConnection, command: string, sid: string): Promise<void> {
-    const answer = await connection.invoke<DebugCommandAnswer>(command, sid).catch((error: unknown) => failHubCall(connection, sid, error))
+    const answer = await connection.invoke<DebugCommandAnswer>(command, sid)
     if (answer.outcome === 'Unconfirmed') void queryClient.invalidateQueries({ queryKey: debugKeys.session(sid) })
     if (answer.outcome !== 'Applied') throw new DebugCommandRefusedError(answer)
   }
@@ -319,7 +302,7 @@ export function useWorkflowDebugSession({
     mutationFn: (nodeIds: string[]) => {
       if (!connectionRef.current || !sessionId) return Promise.resolve()
       const connection = connectionRef.current
-      return connection.invoke('SetBreakpoints', sessionId, nodeIds).catch((error: unknown) => failHubCall(connection, sessionId, error))
+      return connection.invoke('SetBreakpoints', sessionId, nodeIds)
     },
   })
 

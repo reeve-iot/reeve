@@ -5,7 +5,6 @@ import { server } from '../../test/server'
 import { apiClient } from '../../lib/api'
 import { readRetryAfterSeconds } from '../../lib/http'
 import { readWorkflowSaveOutcome, readWorkflowSaveRefusal } from './workflowSaveAnswer'
-import { requestToRepeat } from './workflowRequest'
 import type { UpdateWorkflowRequest, WorkflowSaveOutcome } from '../../contracts/generated/automations'
 
 const WF_ID = '6b1a0000-0000-4000-8000-000000000001'
@@ -138,21 +137,6 @@ describe('the update door, status by status', () => {
     const refusal = readWorkflowSaveRefusal(await apiClient.workflows.update(WF_ID, request).catch((e: unknown) => e))
 
     expect(refusal).toEqual({ kind: 'compileUnanswered', detail, retryAfterSeconds: 5 })
-  })
-})
-
-describe('readWorkflowSaveRefusal — a cluster answer asks for no resend', () => {
-  it.each([
-    ['write_refused', 503],
-    ['write_unconfirmed', 202],
-    ['replica_behind', 503],
-  ])('%s is a refusal that repeats nothing, even with a Retry-After', async (errorCode, status) => {
-    answering(status, { title: 'Cluster', status, errorCode }, { 'Retry-After': '1' })
-
-    const refusal = readWorkflowSaveRefusal(await apiClient.workflows.update(WF_ID, request).catch((e: unknown) => e))
-
-    expect(refusal.kind).toBe('refused')
-    expect(requestToRepeat({ door: 'update', body: request as never }, refusal)).toBeNull()
   })
 })
 

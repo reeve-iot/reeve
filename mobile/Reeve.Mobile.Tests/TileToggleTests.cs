@@ -361,13 +361,13 @@ public sealed class TileToggleTests
     [Fact]
     public async Task A_refused_command_puts_the_tile_back_and_says_so()
     {
-        var api = new FakeReeveApiClient { SendCanonicalCommandHandler = (_, _, _) => throw new WriteRefusedException() };
+        var api = new FakeReeveApiClient { SendCanonicalCommandHandler = (_, _, _) => throw new ApiException(503, "The server is busy.") };
         var sut = await Opened(Light(on: false), api);
 
         await sut.ToggleDeviceAsync(Id);
 
         StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeFalse();
-        sut.ToggleNotice.Should().Be(WriteOutcomeHandler.RefusedNotice);
+        sut.ToggleNotice.Should().Be("The server is busy.");
         sut.HasToggleNotice.Should().BeTrue();
     }
 
@@ -428,22 +428,6 @@ public sealed class TileToggleTests
     }
 
     [Fact]
-    public async Task A_write_that_committed_but_was_not_confirmed_everywhere_stays_on_the_tile()
-    {
-        var api = new FakeReeveApiClient
-        {
-            SendCanonicalCommandHandler = (_, _, _) => throw new WriteUnconfirmedException(),
-            DeviceHandler = (_, _) => throw new HttpRequestException("read failed"),
-        };
-        var sut = await Opened(Light(on: false), api);
-
-        await sut.ToggleDeviceAsync(Id);
-
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeTrue();
-        sut.ToggleNotice.Should().Be(WriteOutcomeHandler.UnconfirmedNotice);
-    }
-
-    [Fact]
     public async Task A_refusal_is_still_taken_back_after_an_availability_push_landed_during_the_request()
     {
         var updates = new FakeDeviceUpdatesClient();
@@ -453,7 +437,7 @@ public sealed class TileToggleTests
             SendCanonicalCommandHandler = async (_, _, _) =>
             {
                 await release.Task;
-                throw new WriteRefusedException();
+                throw new ApiException(503, "The server is busy.");
             },
         };
         var sut = await Opened(Light(on: false), api, updates);
@@ -476,7 +460,7 @@ public sealed class TileToggleTests
             SendCanonicalCommandHandler = async (_, _, _) =>
             {
                 await release.Task;
-                throw new WriteRefusedException();
+                throw new ApiException(503, "The server is busy.");
             },
             DeviceHandler = (_, _) => throw new HttpRequestException("read failed"),
         };
@@ -616,7 +600,7 @@ public sealed class TileToggleTests
             SendCanonicalCommandHandler = async (_, _, _) =>
             {
                 await (Interlocked.Increment(ref sends) == 1 ? release1.Task : release2.Task);
-                throw new WriteRefusedException();
+                throw new ApiException(503, "The server is busy.");
             },
             DeviceHandler = (_, _) => throw new HttpRequestException("read failed"),
         };
@@ -643,7 +627,7 @@ public sealed class TileToggleTests
             SendCanonicalCommandHandler = async (_, _, _) =>
             {
                 await (Interlocked.Increment(ref sends) == 1 ? release1.Task : release2.Task);
-                throw new WriteRefusedException();
+                throw new ApiException(503, "The server is busy.");
             },
             DeviceHandler = (_, _) => throw new HttpRequestException("read failed"),
         };
@@ -675,7 +659,7 @@ public sealed class TileToggleTests
                 }
 
                 await release2.Task;
-                throw new WriteRefusedException();
+                throw new ApiException(503, "The server is busy.");
             },
             DeviceHandler = (_, _) => throw new HttpRequestException("read failed"),
         };
@@ -703,25 +687,5 @@ public sealed class TileToggleTests
 
         TileToggle.Resolve(WithQuickAction(light, "light.brightness")).Should().BeNull();
         TileToggle.Resolve(WithQuickAction(light, "auto"))!.Keys.Should().Equal("light.isOn");
-    }
-
-    [Fact]
-    public async Task A_refusal_and_an_unconfirmed_write_differ_in_message_and_tone()
-    {
-        var refused = await Opened(Light(on: false), new FakeReeveApiClient { SendCanonicalCommandHandler = (_, _, _) => throw new WriteRefusedException() });
-        var unconfirmed = await Opened(
-            Light(on: false),
-            new FakeReeveApiClient
-            {
-                SendCanonicalCommandHandler = (_, _, _) => throw new WriteUnconfirmedException(),
-                DeviceHandler = (_, _) => throw new HttpRequestException("read failed"),
-            });
-
-        await refused.ToggleDeviceAsync(Id);
-        await unconfirmed.ToggleDeviceAsync(Id);
-
-        refused.ToggleNoticeTone.Should().Be(TileTone.Err, "the tile went back");
-        unconfirmed.ToggleNoticeTone.Should().Be(TileTone.Warn, "the tile kept the write");
-        refused.ToggleNotice.Should().NotBe(unconfirmed.ToggleNotice);
     }
 }

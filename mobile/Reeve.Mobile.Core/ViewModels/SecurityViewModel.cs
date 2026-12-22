@@ -218,8 +218,6 @@ public sealed partial class SecurityViewModel : ObservableObject
     public const string DisabledNotice = "Two-factor sign-in is off. Your password alone signs you in again.";
 
     public const string PasskeyAddedMessageFormat = "Passkey \"{0}\" added.";
-    public const string PasskeyCodesNotShownMessage =
-        "Its backup codes could not be shown. If you need backup codes, regenerate them.";
 
     public const string RegeneratePasswordRequiredMessage =
         "Enter your password to generate a new set of backup codes.";
@@ -652,10 +650,6 @@ public sealed partial class SecurityViewModel : ObservableObject
                         CultureInfo.CurrentCulture,
                         PasskeyAddedMessageFormat,
                         result.Credential?.FriendlyName ?? friendlyName);
-                    if (result.CodesNotShown)
-                    {
-                        StatusMessage += " " + PasskeyCodesNotShownMessage;
-                    }
 
                     if (result.BackupCodes.Count > 0)
                     {
@@ -864,17 +858,6 @@ public sealed partial class SecurityViewModel : ObservableObject
             StatusMessage = EnabledNotice;
             await ReadStatusAfterTheFactorChangedAsync();
         }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            if (exception is WriteUnconfirmedException)
-            {
-                TotpCode = string.Empty;
-                heldStepUp = null;
-                DiscardEnrollment();
-            }
-
-            await WriteOutcomeHandler.TryHandleAsync(exception, message => StatusMessage = message, ReadStatusAfterTheFactorChangedAsync);
-        }
         catch (ApiException exception) when (exception.StatusCode == 409)
         {
             DiscardEnrollment();
@@ -978,18 +961,6 @@ public sealed partial class SecurityViewModel : ObservableObject
             DiscardEnrollment();
             StatusMessage = DisabledNotice;
             await ReadStatusAfterTheFactorChangedAsync();
-        }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            if (exception is WriteUnconfirmedException)
-            {
-                CurrentPassword = string.Empty;
-                ShowsDisableForm = false;
-                heldStepUp = null;
-                DiscardEnrollment();
-            }
-
-            await WriteOutcomeHandler.TryHandleAsync(exception, message => StatusMessage = message, ReadStatusAfterTheFactorChangedAsync);
         }
         catch (ApiException exception)
         {
@@ -1095,25 +1066,6 @@ public sealed partial class SecurityViewModel : ObservableObject
             Step = SecurityScreenStep.SavePasskeyCodes;
 
             await ReadStatusAfterTheFactorChangedAsync();
-        }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            if (exception is WriteUnconfirmedException)
-            {
-                CurrentPassword = string.Empty;
-                ShowsRegenerateForm = false;
-                heldStepUp = null;
-                passkeyCodeState.Clear();
-                PasskeyBackupCodes = [];
-                PasskeyCodesAcknowledged = false;
-                Step = SecurityScreenStep.Status;
-            }
-
-            await WriteOutcomeHandler.TryHandleAsync(exception,
-                "The codes were not regenerated.",
-                "New backup codes were generated but not shown. Regenerate them again to see the codes.",
-                message => StatusMessage = message,
-                ReadStatusAfterTheFactorChangedAsync);
         }
         catch (ApiException exception)
         {

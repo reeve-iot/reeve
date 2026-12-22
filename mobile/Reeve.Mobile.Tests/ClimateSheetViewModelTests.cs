@@ -123,17 +123,12 @@ public sealed class ClimateSheetViewModelTests
     }
 
     [Fact]
-    public async Task A_write_the_server_refused_says_so_and_a_command_cancelled_underneath_is_a_refusal()
+    public async Task A_command_cancelled_underneath_is_a_refusal()
     {
         var (sut, api, _, commands) = await OpenAsync(ClimateFixtures.AirConditioner());
-        api.SendCanonicalCommandHandler = (_, _, _) => throw new WriteRefusedException();
-
-        sut.Climate.Modes!.Options.Single(o => o.Token == "dry").SelectCommand.Execute(null);
-        await commands.UntilAsync(() => sut.Climate.HasNotice);
-        sut.Climate.Notice.Should().Be(WriteOutcomeHandler.RefusedNotice);
-
         api.SendCanonicalCommandHandler = (_, _, _) => throw new OperationCanceledException();
-        sut.Climate.Modes.Options.Single(o => o.Token == "heat").SelectCommand.Execute(null);
+
+        sut.Climate.Modes!.Options.Single(o => o.Token == "heat").SelectCommand.Execute(null);
         await commands.UntilAsync(() => sut.Climate.Notice == ClimateInput<string>.NotAccepted);
         sut.Dispose();
     }

@@ -598,55 +598,6 @@ public sealed class AuthenticationViewModelTests
     }
 
     [Fact]
-    public async Task SignInCommand_should_show_the_ordinary_failure_copy_for_a_cluster_outcome()
-    {
-        var authApi = new FakeAuthApiClient
-        {
-            LoginHandler = (_, _, _) => throw new WriteUnconfirmedException(),
-        };
-        var sessionService = BuildSessionService(authApi);
-        var sut = new LoginViewModel(
-            sessionService, new FakeNavigator(), new FakeBootstrapPasswordFlowState(), new TwoFactorChallengeState(), new ChallengeBinding())
-        {
-            ServerBaseUrl = "https://reeve.example.local/",
-            UserName = "alex",
-            Password = "password"
-        };
-
-        await sut.ContinueCommand.ExecuteAsync(null);
-        await sut.SignInCommand.ExecuteAsync(null);
-
-        sut.ErrorMessage.Should().Be(LoginViewModel.SignInNotCompletedMessage);
-        sessionService.IsAuthenticated.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task SubmitCommand_should_route_to_sign_in_when_the_password_change_is_unconfirmed()
-    {
-        var authApi = new FakeAuthApiClient
-        {
-            ChangePasswordHandler = (_, _, _) => throw new WriteUnconfirmedException(),
-        };
-        var sessionService = BuildSessionService(authApi);
-        var navigator = new FakeNavigator();
-        var bootstrapState = new FakeBootstrapPasswordFlowState();
-        bootstrapState.Begin("ChangeMeNow!123");
-        var sut = new ChangePasswordViewModel(sessionService, navigator, bootstrapState)
-        {
-            NewPassword = "AdminPass!12345",
-            ConfirmPassword = "AdminPass!12345"
-        };
-
-        sut.Initialize();
-        await sut.SubmitCommand.ExecuteAsync(null);
-
-        navigator.LastRoute.Should().Be("login", "the password was changed, and no session was saved");
-        bootstrapState.IsPending.Should().BeFalse();
-        sut.NewPassword.Should().BeEmpty();
-        sessionService.IsAuthenticated.Should().BeFalse();
-    }
-
-    [Fact]
     public async Task SignInCommand_should_still_pass_every_OTHER_api_failure_through_verbatim()
     {
         var authApi = new FakeAuthApiClient

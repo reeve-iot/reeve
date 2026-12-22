@@ -23,7 +23,7 @@ public sealed record DeleteSession(Guid ProfileId, Guid SessionId) : MonitorEffe
 public sealed record PostAcknowledge(Guid ProfileId, Guid EpisodeId) : MonitorEffect(ProfileId);
 public sealed record PostTestAlert(Guid ProfileId, Guid SessionId) : MonitorEffect(ProfileId);
 public sealed record RingStarted(Guid ProfileId, RingKind Kind, Guid? EpisodeId) : MonitorEffect(ProfileId);
-public sealed record ShowNotice(Guid ProfileId, NoticeKind Kind, string? Subject) : MonitorEffect(ProfileId);
+public sealed record ShowNotice(Guid ProfileId, NoticeKind Kind) : MonitorEffect(ProfileId);
 public sealed record ContactSucceeded(Guid ProfileId) : MonitorEffect(ProfileId);
 public sealed record SessionStopped(Guid ProfileId, StopReason Reason) : MonitorEffect(ProfileId);
 public sealed record RefreshProfiles(Guid ProfileId) : MonitorEffect(ProfileId);

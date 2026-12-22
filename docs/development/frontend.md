@@ -233,16 +233,6 @@ One teardown function clears the query cache, the view-mode cache and store, the
 - Mark a request that re-verifies a credential inside an authenticated session (password, step-up code, passkey) as a credential recheck. Its 401 is then a verdict on the credential, not on the session.
 - Only a 401 ends a session. On any other failure the bootstrap keeps asking through `createRestartLoop`, and the route guards show the waiting page (`SessionPending`) at the address that was asked for.
 
-### Cluster answers
-
-- `replica_not_serving`, `replica_fenced` and `replica_behind` mean the action did not run. The HTTP interceptor waits `Retry-After` (1 s when absent, delta-seconds or HTTP date) and resends once, for any method. A second refusal is an ordinary `ApiError`. A read may also be retried by react-query's `retry: 1`.
-- `write_refused` means the handler ran and nothing was written. It is never resent and rejects with `WriteRefusedError`.
-- A `202` `write_unconfirmed` rejects with `WriteUnconfirmedError` before the Zod parse. It means the handler committed locally and not every replica confirmed.
-- The interceptor announces these, and any 4xx or 5xx carrying `Reeve-Replication: unconfirmed`, with one `reeve:notification` and a cache invalidation. The mutation net adds nothing for an error that carries that notice.
-- `Reeve-Skipped` on an acknowledged success is logged. An administrator (`home.manage`) is told "Saved. Skipped by the cluster: …".
-- The same codes arrive on hub calls as a `HubException`. A refused hub connection is stopped so the restart loop reconnects, normally to another replica.
-- The workflow save paths treat these codes as refusals and repeat nothing.
-
 ## Real-time updates
 
 The realtime client is the consumer of the device hub. See [signalr.md](../reference/signalr.md).
@@ -398,7 +388,6 @@ The query client has a global mutation error net, built by a factory (a test cli
 - A mutation with its own `onError` owns its error UX and silences the net.
 - Supply resident wording through the mutation `meta`: copy per `errorCode` (matched first), copy per HTTP status, and a fallback for rejections with no status. A `meta` with no usable message counts as absent.
 - The backend's detail is operator wording, for diagnostics only.
-- If the HTTP interceptor already showed a cluster notice, the net shows no second one.
 - Branch on the machine-readable `errorCode` from the ProblemDetails extensions, or on `status`. Never match message text.
 
 ## Plugins in the admin UI
@@ -527,7 +516,6 @@ A camera picture is a ladder of three rungs: a negotiated WebRTC session, a live
 Automations run the published version. Draft edits take effect on publish.
 
 - A 503 save stored the draft with its publish owed. It is retried once after `Retry-After`, resending the original body. A create or import that answered 503 is never re-sent.
-- Never read a cluster answer as "nothing was done, ask again".
 - Node ids must be identifiers an expression can name. The library's UUID default contains `-`, which `${previous.<id>.Value}` cannot hold.
 - The expression preview runs outside any workflow. The server compile decides node-output reads.
 - Opening a sub-canvas whose container the catalogue does not know is refused.

@@ -89,9 +89,6 @@ public sealed class QuickSettingsSceneSlots : IDisposable
 
     public event EventHandler<SceneSlotArmChangedEventArgs>? ArmStateChanged;
 
-    public event Action<string>? WriteOutcomeNotice;
-    public event Action<IReadOnlyList<SceneSlotState>>? SlotStatesRefreshed;
-
     public TimeSpan ConfirmWindow => _confirmWindow;
 
     public bool IsArmed(int slot)
@@ -282,22 +279,8 @@ public sealed class QuickSettingsSceneSlots : IDisposable
         {
             lock (gate)
             {
-                started ??= ActivateAsync();
+                started ??= api.ActivateSceneAsync(sceneId, cancellationToken);
                 return started;
-            }
-
-            async Task<SceneActivationResult> ActivateAsync()
-            {
-                try { return await api.ActivateSceneAsync(sceneId, cancellationToken).ConfigureAwait(false); }
-                catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-                {
-                    await WriteOutcomeHandler.TryHandleAsync(exception, message => WriteOutcomeNotice?.Invoke(message), async () =>
-                    {
-                        var states = await GetSlotStatesAsync(cancellationToken).ConfigureAwait(false);
-                        SlotStatesRefreshed?.Invoke(states);
-                    }).ConfigureAwait(false);
-                    throw;
-                }
             }
         };
     }

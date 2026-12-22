@@ -1280,7 +1280,7 @@ A replica that is starting or stopping fails `/health/ready`, so a load balancer
 
 A fenced replica runs no unit kind and starts no automation run, so an automation fired by an event that only this replica receives does not run. Plugins, helpers and device-model jobs go on. The replica resumes once the cluster reports it serving again.
 
-The Android app waits `Retry-After` and retries a refusal once ([mobile](mobile.md#cluster-refusals)). See [running multiple replicas](../operations/running-multiple-replicas.md).
+See [running multiple replicas](../operations/running-multiple-replicas.md).
 
 ### Health and observability
 

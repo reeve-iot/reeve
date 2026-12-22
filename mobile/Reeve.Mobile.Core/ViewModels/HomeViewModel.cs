@@ -36,7 +36,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
         this.onboardingRegistry = onboardingRegistry;
         this.devicesFilterState = devicesFilterState;
         this.viewModeService = viewModeService;
-        toggleRunner = new TileToggleRunner(apiClient, id => allDevices.FirstOrDefault(d => d.Id == id), UpdateDevice, ShowToggleNotice);
+        toggleRunner = new TileToggleRunner(apiClient, id => allDevices.FirstOrDefault(d => d.Id == id), UpdateDevice, notice => ToggleNotice = notice);
         RoomOptions.Add(new SelectableOption(null, "All rooms"));
         CategoryOptions.Add(new SelectableOption(null, "All categories"));
 
@@ -74,9 +74,6 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     public partial string ToggleNotice { get; set; } = string.Empty;
 
     public bool HasToggleNotice => ToggleNotice.Length > 0;
-
-    [ObservableProperty]
-    public partial TileTone ToggleNoticeTone { get; set; } = TileTone.Err;
 
     [ObservableProperty]
     public partial string SearchText { get; set; } = string.Empty;
@@ -342,12 +339,6 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     }
 
     public Task ToggleDeviceAsync(Guid deviceId) => toggleRunner.RunAsync(deviceId);
-
-    private void ShowToggleNotice(TileToggleNotice notice)
-    {
-        ToggleNoticeTone = notice.Tone;
-        ToggleNotice = notice.Message;
-    }
 
     [RelayCommand]
     private Task AddDeviceAsync()
