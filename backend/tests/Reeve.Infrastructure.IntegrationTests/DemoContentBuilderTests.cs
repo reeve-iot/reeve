@@ -134,7 +134,7 @@ public sealed partial class DemoContentBuilderTests
             secrets ?? new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks ?? DemoBlocks(), null),
             audit ?? Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
             automations ?? Substitute.For<Reeve.Application.Automations.IAutomationService>(),
-            Substitute.For<ILogger<DemoContentBuilder>>(), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+            Substitute.For<ILogger<DemoContentBuilder>>());
 
     internal static WorkflowBlockRegistry DemoBlocks() => new(
         [
@@ -572,7 +572,7 @@ public sealed partial class DemoContentBuilderTests
                 registry,
                 new Reeve.Infrastructure.Automations.TriggerPluginRegistry([], []),
                 Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
-                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All));
+                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), DeploymentCapabilities.All));
         return engine;
     }
 

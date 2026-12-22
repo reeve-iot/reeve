@@ -389,9 +389,8 @@ on this transport and is dropped after 3 s.
 
 ## Configuration writes
 
-A configuration write appends to the cluster library's change log in the transaction that commits it. Every replica's
-applier reads the log, rebuilds the state of each changed aggregate type from one database snapshot with one reconciler per
-type, and publishes it as a new generation. A request reads the generation it pinned at admission
+After a configuration write has committed, the writing replica reloads the changed groups from the database and publishes
+their names on the bus, and every other replica reloads them too
 ([constraint](constraints.md#configuration-derived-state-is-read-through-a-generation)).
 
 The request that made the write is answered only once every serving replica has applied it
@@ -415,9 +414,9 @@ its reload, and for as long as the assigned pool refuses the type
 
 ### Aggregate types with special rules
 
-**Resource indexes.** The `indexes` type captures only the configuration columns of `integration.resource_indexes`. The sync
+**Resource indexes.** The `Indexes` group watches only the configuration columns of `integration.resource_indexes`. The sync
 job writes the state columns (ETag, sync times, error, publisher key) on the same row. An update that touches only
-uncaptured columns appends no entry, so a sync pass never wakes the applier. A write to `api/resource-indexes` calls
+other columns announces nothing, so a sync pass never causes a reload. A write to `api/resource-indexes` calls
 `EnsureWritable()` first. A manual sync does not. The boot seed reads the rows through EF, because it runs before the first
 generation exists.
 
@@ -450,35 +449,17 @@ the API wakes it, locally and through the hint channel `trusted_keys_revalidatio
 
 **Managed home.** When the deployment manages the home (`Managed:Home`), the `home` reconciler reads no rows and the record
 comes from the managed snapshot on every replica. A changed `TimeZoneId` reaches the next device-access check on each
-replica as soon as it reloads the file, with no change entry.
+replica as soon as it reloads the file.
 
-### Saves are captured where they commit
+### Saves are announced after they commit
 
-`ReeveDbContext`, `ObjectStorageGateDbContext` and `WorkflowDbContext` carry the cluster capture, added after their DI
-interceptors ([constraint](constraints.md#configuration-saves-are-captured-into-the-change-log)), so the entries land in the
-transaction that commits. The workloads context has no capture. The host registers the cluster library and the capture
-mapping itself, not through `AddInfrastructure`. A context built without them throws, so a hand-built test container that
-builds a primary context calls `AddClusterCapture`.
+`ReeveDbContext` and `WorkflowDbContext` share one `ConfigChangeInterceptor`. It recognises the configuration tables a
+save or a statement writes and publishes their groups after the commit
+([constraint](constraints.md#configuration-writes-are-announced-from-the-statements-themselves)). A workflow write that
+joins a transaction of the primary context is announced by that transaction's commit. A write service marks nothing.
 
-When you add a mapped entity:
-
-- An entity type maps to one aggregate type. `DeviceSource` exposes its owning device's id as a mapped property so the
-  capture key can read it. Plugin type ids are lower-cased in capture keys.
-- `Home` maps to `access`, so the home and location write services and the onboarding completion append the `home` entry
-  themselves, in the transaction of the save (`IConfigChangeWriter`).
-
-A write the capture cannot see appends its entry itself:
-
-- The write that begins a transaction appends last and commits (`ConfigWrite`).
-- A write that joins an open transaction hands its entry to the committer that adopted the transaction
-  (`ConfigWrite.Defer`, `ConfigWrite.Adopt`). A transaction whose committer has not adopted it is refused, because
-  appending inside it would hold the cluster-wide change-log lock for the rest of its work.
-- The workflow editor appends one `workflow` entry before its commit (`IWorkflowWriteLog`), because promote and rollback
-  are bulk updates the capture cannot see. A publish or rollback reaches peers at the applier's poll, not by wake-up.
-
-Raw writes that change nothing a reconciler reads append nothing: runtime settings, the OIDC deployment binding, the
-rewrite of sensitive plugin configuration into its encrypted form, a stored-secret replacement, a plugin's own settings
-writes and plugin-reported device columns.
+Writes that change nothing a group reads announce nothing, for example a plugin-reported device state or the health of a
+source.
 
 ## Requests between replicas
 

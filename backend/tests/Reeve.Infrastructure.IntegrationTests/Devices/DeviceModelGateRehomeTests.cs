@@ -9,9 +9,11 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Application.Generations;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelChanges;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
 
@@ -668,11 +670,11 @@ public sealed class DeviceModelGateRehomeTests
                     MeasurementKind.CumulativeCounter, null, null, true, null, DateTimeOffset.UtcNow));
             });
         var alerts = Substitute.For<IDeviceModelAlerts>();
-        var changeLog = new RecordingChangeLog();
+        var changes = Substitute.For<IConfigChanges>();
 
-        await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
+        await using var db = WatchedDbContext.Create(name, changes, ensureFresh: false);
         var signal = new DeviceModelJobSignal();
-        var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Announcer(alerts), Substitute.For<IDeviceExposureAnnouncer>(), changeLog)
+        var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Announcer(alerts), Substitute.For<IDeviceExposureAnnouncer>())
             .ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
         var targetId = result.Rehome!.TargetDeviceId;
@@ -685,8 +687,7 @@ public sealed class DeviceModelGateRehomeTests
         left.Should().ContainKey("vendorKey", "a key another writer owns stays with the retired device");
         (await db.Helpers.AsNoTracking().SingleAsync(row => row.Id == helperId)).AttachedToLogicalDeviceId.Should().Be(targetId);
         (await db.UtilityMeters.AsNoTracking().SingleAsync(row => row.Id == meterId)).SourceDeviceId.Should().Be(deviceId);
-        changeLog.Carries("matter_bridge", deviceId).Should().BeTrue("the retired device lost its exposure");
-        changeLog.Carries("matter_bridge", targetId).Should().BeTrue("the new device gained it");
+        await changes.Received(1).PublishAsync(ConfigGroup.Matter, Arg.Any<CancellationToken>());
         await alerts.Received(1).DeviceRehomedAsync(Arg.Is<DeviceRehomeAnnouncement>(item => item.OldDeviceId == deviceId && item.TargetDeviceId == targetId
             && item.OldDeviceName == "Kitchen" && item.TargetDeviceName == "Kitchen" && item.OldRetired), Arg.Any<CancellationToken>());
     }
@@ -730,18 +731,18 @@ public sealed class DeviceModelGateRehomeTests
             seed.Helpers.Add(new Helper(helperId, HelperType.Boolean, "kettle_on", "Kettle on", "false", "{}", deviceId, await SeedUserAsync(seed), DateTimeOffset.UtcNow));
         });
         var alerts = Substitute.For<IDeviceModelAlerts>();
-        var changeLog = new RecordingChangeLog();
+        var changes = Substitute.For<IConfigChanges>();
 
-        await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
+        await using var db = WatchedDbContext.Create(name, changes, ensureFresh: false);
         var signal = new DeviceModelJobSignal();
-        var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Announcer(alerts), Substitute.For<IDeviceExposureAnnouncer>(), changeLog)
+        var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Announcer(alerts), Substitute.For<IDeviceExposureAnnouncer>())
             .ApplyAsync(changed.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
         var targetId = result.Rehome!.TargetDeviceId;
         (await ExposureAsync(db, targetId))!.Should().ContainKey("isExposed").And.ContainKey("matterBridgeName").And.NotContainKey("vendorKey");
         (await ExposureAsync(db, deviceId))!.Should().ContainKey("isExposed").And.ContainKey("matterBridgeName").And.ContainKey("vendorKey");
         (await db.Helpers.AsNoTracking().SingleAsync(row => row.Id == helperId)).AttachedToLogicalDeviceId.Should().Be(deviceId);
-        changeLog.Carries("matter_bridge", targetId).Should().BeTrue("the new device gained the exposure");
+        await changes.Received(1).PublishAsync(ConfigGroup.Matter, Arg.Any<CancellationToken>());
         await alerts.Received(1).DeviceRehomedAsync(Arg.Is<DeviceRehomeAnnouncement>(item => item.OldDeviceId == deviceId && !item.OldRetired), Arg.Any<CancellationToken>());
     }
 

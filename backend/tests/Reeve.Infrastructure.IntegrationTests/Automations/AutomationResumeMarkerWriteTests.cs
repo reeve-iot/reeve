@@ -143,7 +143,7 @@ public sealed class AutomationResumeMarkerWriteTests
         s.Db.AutomationFolders.Add(folder);
         await s.Db.SaveChangesAsync();
         await s.Db.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"FolderId\" = {0} WHERE \"Id\" = {1}", folder.Id, s.Automation.Id);
-        var folders = new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+        var folders = new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock);
 
         await folders.DeleteFolderAsync(s.UserId, folder.Id);
 
@@ -170,7 +170,7 @@ public sealed class AutomationResumeMarkerWriteTests
             "remove" => s.Service.DeleteTriggerAsync(s.UserId, s.Automation.Id, s.TriggerId),
             "save" => s.Service.UpdateAutomationAsync(s.UserId, s.Automation.Id, new UpdateAutomationRequest("Auto", null, s.Workflow.Id, null,
                 Triggers: [new UpdateAutomationTriggerItem(s.TriggerId, "test-trigger", """{"a":1}""")])),
-            _ => new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>()).DeleteFolderAsync(s.UserId, folder.Id),
+            _ => new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock).DeleteFolderAsync(s.UserId, folder.Id),
         };
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, write);
 
@@ -217,7 +217,7 @@ public sealed class AutomationResumeMarkerWriteTests
         await s.Db.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"FolderId\" = {0} WHERE \"Id\" = {1}", doomed.Id, s.Automation.Id);
         await using var move = await AutomationLockProbe.HoldAsync(s.DbName, s.Automation.Id);
 
-        var delete = new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>())
+        var delete = new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock)
             .DeleteFolderAsync(s.UserId, doomed.Id);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, delete);
         delete.IsCompleted.Should().BeFalse("the deletion waits for the automation row");
@@ -243,7 +243,7 @@ public sealed class AutomationResumeMarkerWriteTests
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, move);
         var deletedAt = _clock.UtcNow.AddHours(1);
         _clock.UtcNow = deletedAt;
-        var delete = new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>())
+        var delete = new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock)
             .DeleteFolderAsync(s.UserId, doomed.Id);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, delete, waiters: 2);
         move.IsCompleted.Should().BeFalse("the automation row is held");
@@ -274,7 +274,7 @@ public sealed class AutomationResumeMarkerWriteTests
         await using var moverDb = TestDbContextFactory.Create(s.DbName, ensureFresh: false);
         await using var held = await AutomationLockProbe.HoldAsync(s.DbName, member.Id);
 
-        var delete = new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>())
+        var delete = new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock)
             .DeleteFolderAsync(s.UserId, doomed.Id);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, delete);
         var mover = ServiceOver(moverDb);

@@ -194,8 +194,6 @@ public static partial class ServiceCollectionExtensions
         .AddWorkflowEditor(editor =>
             editor.Transaction.Use<Automations.Seams.ReeveWorkflowEditorTransaction>(ServiceLifetime.Scoped));
 
-        services.AddSingleton<Automations.Seams.IWorkflowWriteLog, Automations.Seams.ChangeLogWorkflowWriteLog>();
-
         services.AddScoped<ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec, WorkflowSecretCodec>();
 
         services.AddScoped<Automations.IWorkflowEnabledStates, Automations.EfWorkflowEnabledStates>();

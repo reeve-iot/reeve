@@ -159,8 +159,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         }));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
         var settingsStore = new IntegrationSettingsStore(db, dataProtection, NullLogger<IntegrationSettingsStore>.Instance, new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
-            new Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator(db),
-            new Reeve.Infrastructure.Tests.Fakes.PassThroughConfigChangeWriter());
+            new Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator(db));
 
         return new PluginRepositoryService(
             db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
@@ -297,8 +296,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         var key = instanceId.ToString("N");
         var stored = (await db.IntegrationSettings.AsNoTracking().SingleAsync(s => s.IntegrationKey == key && s.SettingKey == "settings")).ValueJson;
         var store = new IntegrationSettingsStore(db, dataProtection, NullLogger<IntegrationSettingsStore>.Instance, new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
-            new Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator(db),
-            new Reeve.Infrastructure.Tests.Fakes.PassThroughConfigChangeWriter());
+            new Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator(db));
         return (stored, await store.GetInstanceConfigAsync(instanceId));
     }
 

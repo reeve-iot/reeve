@@ -7,11 +7,10 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Integrations;
+using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
@@ -59,19 +58,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         IMatterBridgeIntegrationHost Host,
         IMatterBridgeLinkGate Gate,
         IDeviceService DeviceService,
-        IMatterBridgeLinkClient LinkClient,
-        RecordingConfigChangeWriter ConfigChanges);
-
-    private sealed class RecordingConfigChangeWriter : IConfigChangeWriter
-    {
-        public List<ChangeEntry> Entries { get; } = [];
-
-        public Task WriteAsync(IReadOnlyCollection<ChangeEntry> entries, Func<Task> write, CancellationToken cancellationToken)
-        {
-            Entries.AddRange(entries);
-            return write();
-        }
-    }
+        IMatterBridgeLinkClient LinkClient);
 
     private static Harness Build(bool seedStatusRow = true) => Build(NewDbContext(), seedStatusRow);
 
@@ -92,17 +79,15 @@ public sealed class MatterBridgeIntegrationServiceTests
         var deviceService = Substitute.For<IDeviceService>();
         var linkClient = Substitute.For<IMatterBridgeLinkClient>();
         linkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.None);
-        var configChanges = new RecordingConfigChangeWriter();
         gate.IsOwner.Returns(true);
 
         var service = new MatterBridgeIntegrationService(
             db, store, authz, clock, host, gate, deviceService,
             new Reeve.Infrastructure.Tests.Fakes.InMemoryDeviceExposureMetadataStore(db),
             linkClient,
-            configChanges,
             NullLogger<MatterBridgeIntegrationService>.Instance);
         return new Harness(service, db, store, authz, host, gate, deviceService,
-            linkClient, configChanges);
+            linkClient);
     }
 
     private static void DenyPermission(IAuthorizationService authz, Guid userId) =>
@@ -163,7 +148,7 @@ public sealed class MatterBridgeIntegrationServiceTests
     }
 
     [Fact]
-    public async Task Enable_without_an_identity_falls_back_to_the_primary_admin_and_notifies_every_replica()
+    public async Task Enable_without_an_identity_falls_back_to_the_primary_admin_and_reloads_no_host_itself()
     {
         var h = Build();
         var admin = SeedAdmin(h.Db);
@@ -181,7 +166,6 @@ public sealed class MatterBridgeIntegrationServiceTests
         row.HealthStatus.Should().Be(IntegrationHealthStatus.ConfiguredNotChecked);
         h.Db.AuditEntries.Should().ContainSingle(a => a.EventType == "integrations.matter-bridge.updated");
         await h.Host.DidNotReceive().ReloadAsync(Arg.Any<CancellationToken>());
-        h.ConfigChanges.Entries.Should().Contain(new ChangeEntry("matter_bridge"));
     }
 
     [Fact]
@@ -267,7 +251,7 @@ public sealed class MatterBridgeIntegrationServiceTests
     }
 
     [Fact]
-    public async Task Identity_put_persists_the_selection_and_notifies_every_replica()
+    public async Task Identity_put_persists_the_selection_and_reloads_no_host_itself()
     {
         var h = Build();
         SeedAdmin(h.Db);
@@ -281,7 +265,6 @@ public sealed class MatterBridgeIntegrationServiceTests
         var stored = await h.Store.GetValueAsync<MatterBridgeOptions>(MatterBridgeWellKnownIds.SettingsKey, "config", CancellationToken.None);
         stored!.BridgeIdentityId.Should().Be(chosen.Id);
         await h.Host.DidNotReceive().ReloadAsync(Arg.Any<CancellationToken>());
-        h.ConfigChanges.Entries.Should().Contain(new ChangeEntry("matter_bridge"));
     }
 
     [Fact]

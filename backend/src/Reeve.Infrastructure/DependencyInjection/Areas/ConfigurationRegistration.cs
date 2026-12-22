@@ -26,7 +26,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator,
             Reeve.Infrastructure.Integrations.EfInstanceConfigWriteCoordinator>();
         services.AddScoped<IntegrationSettingsStore>();
-        services.AddScoped<Reeve.Infrastructure.Cluster.IConfigChangeWriter, Reeve.Infrastructure.Cluster.EfConfigChangeWriter>();
         services.AddScoped<IIntegrationSettingsStore, ResolvedIntegrationSettingsStore>();
         services.AddScoped<IInstanceConfigReader>(sp => sp.GetRequiredService<IntegrationSettingsStore>());
         services.AddScoped<IInstanceConfigWriter>(sp => sp.GetRequiredService<IntegrationSettingsStore>());

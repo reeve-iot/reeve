@@ -36,7 +36,7 @@ public sealed class EgressBoundaryAttributionServiceTests
             clock: null!, httpClientFactory: null!,
             bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
             hostPolicy: null!, credentialStore: null!, ssrfGuard: GuardRejectingHost(), blockedEgressRecorder: recorder,
-            scopeFactory: null!, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            scopeFactory: null!, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
 
         var act = () => service.AddRepositoryAsync(
             actor,
@@ -63,7 +63,7 @@ public sealed class EgressBoundaryAttributionServiceTests
             clock: null!, httpClientFactory: null!,
             bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
             hostPolicy: null!, credentialStore: null!, ssrfGuard: GuardRejectingHost(), blockedEgressRecorder: recorder,
-            scopeFactory: null!, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            scopeFactory: null!, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
         const string template = "https://evil.example.com/raw/{branch}/{path}";
 
         var act = () => service.AddRepositoryAsync(

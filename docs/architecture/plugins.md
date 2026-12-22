@@ -1878,9 +1878,9 @@ default becomes. With no pool row at all every install and update from a reposit
 The reader of `PoolOf` is the `plugin_pool_assignment` generation, as the generation guard
 reads the grants, so a replica answers from the assignments it has applied; when a generation places a type that the
 previous generation had none for, the assignment convergence asks the instance manager to start that type's waiting
-instances, with no restart. The assignment is captured for the cluster by its type id. A pool row is captured too, as the
-change-log type `plugin_pool` keyed by the pool id as stored; its captured columns are the id and the token hash, so a
-rename, a change of the required process count and a change of the default flag capture nothing, because no replica keeps
+instances, with no restart. A write of the assignment or of a pool row is announced to every replica. Of a pool row
+only the id and the token hash count, so a
+rename, a change of the required process count and a change of the default flag announce nothing, because no replica keeps
 a pool's name, count or default flag in memory: the install reads the flag from the database. The `plugin_pool` generation
 holds the token hash of every pool row by pool id, and it is rebuilt whole from the table, which has a few rows. The
 pool cluster endpoints admit every call by the hash of its token in that table, so a rotation refuses the old token of any pool.
@@ -4121,11 +4121,9 @@ absurd input; a value over them is answered 400 by the framework, without an `er
 with `pool_id_invalid`, and a name holding a control or invisible formatting character with `pool_name_invalid` and a
 text that names the rule, so that a caller that does not go through HTTP meets the same check.
 
-Deploying, rotating and deleting a pool are configuration writes, because a pool row is captured
-([the pool rows](#pools-and-the-assignment-of-a-type)). The request is answered once every serving replica applied
-the write, and when that wait runs out it is answered `202 write_unconfirmed`, an error envelope in place of the body
-of the request: the pool exists, the hash is replaced or the row is gone. The answer and the wait are those of every configuration write
-([configuration writes](cluster.md#configuration-writes)).
+Deploying, rotating and deleting a pool are configuration writes, because a pool row is announced
+([the pool rows](#pools-and-the-assignment-of-a-type)). The request is answered once the replica that took it has
+reloaded, like every configuration write ([configuration writes](cluster.md#configuration-writes)).
 
 The list answers, for each pool, whether it is connected, the build of a connected pool, `Since`
 and the types it holds. `Build` is the backend's own build, not one read from the pool: a connected pool shares it except while a rolling update

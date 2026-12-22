@@ -23,8 +23,6 @@ internal sealed class PluginInstanceConvergence(
     PluginRuntimeRecords runtimeRecords,
     ILogger<PluginInstanceConvergence> logger) : IPluginInstanceConvergence
 {
-    public const string AggregateType = "plugin_instance";
-
     private PluginInstanceState? announced;
 
     public async Task<bool> RunAsync(PluginConfig config, CancellationToken superseded)

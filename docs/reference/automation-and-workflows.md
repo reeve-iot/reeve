@@ -1170,9 +1170,6 @@ Null and an empty map both mean no folder. The bundle import form field `folderI
 archive itself carries no folder. A blueprint install's `folderId` and the device-model gate's draft rewrite keep a
 workflow where it is. A deletion removes the `folderId` key and nothing else.
 
-A failed write to the change log rolls the save back (an auto-published save reports the failure as the result's `Fault`
-and leaves the draft unpublished).
-
 **Saving over a newer revision.** `WorkflowResponse.revision` counts the writes to a workflow. `PUT /api/workflows/{id}`
 takes `expectedRevision`, the revision the caller's copy was read at. While the row still holds it the save goes
 through. Otherwise nothing is written and the host answers `409` with the problem body's `code` `revision-mismatch`. A

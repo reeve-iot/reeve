@@ -1314,7 +1314,6 @@ public sealed class MatterBridgeCrossReplicaTests
                 Substitute.For<IDeviceService>(),
                 Substitute.For<IDeviceExposureMetadataStore>(),
                 MatterBridgeLinkAskKit.Client(world.Ask, envelope, "replica-a"),
-                new Reeve.Infrastructure.Tests.Fakes.PassThroughConfigChangeWriter(),
                 NullLogger<MatterBridgeIntegrationService>.Instance);
 
             world.NonOwnerService = service;
@@ -1334,7 +1333,6 @@ public sealed class MatterBridgeCrossReplicaTests
             ownerServices.AddDbContext<ReeveDbContext>(o => o.UseInMemoryDatabase(dbName));
             ownerServices.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
             ownerServices.AddScoped<IIntegrationSettingsStore, IntegrationSettingsStore>();
-            ownerServices.AddScoped<Reeve.Infrastructure.Cluster.IConfigChangeWriter, Reeve.Infrastructure.Tests.Fakes.PassThroughConfigChangeWriter>();
             ownerServices.AddSingleton<Reeve.Application.Abstractions.IKnownSecretRegistry>(new Reeve.Infrastructure.Observability.KnownSecretRegistry());
             ownerServices.AddScoped<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator, Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator>();
             ownerServices.AddSingleton(IngestViewCaching.Standalone(Substitute.For<ISystemClock>()));
@@ -1470,7 +1468,6 @@ public sealed class MatterBridgeCrossReplicaTests
             db, store, Substitute.For<IAuthorizationService>(), clock, host, gate,
             Substitute.For<IDeviceService>(), Substitute.For<IDeviceExposureMetadataStore>(),
             linkClient,
-            new Reeve.Infrastructure.Tests.Fakes.PassThroughConfigChangeWriter(),
             NullLogger<MatterBridgeIntegrationService>.Instance);
         return new ServiceHarness(service, host, linkClient);
     }

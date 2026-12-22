@@ -49,8 +49,7 @@ public sealed class UserManagementCapabilityTests : IAsyncDisposable
         return new AdministrationService(
             _dbContext, null!, null!, Substitute.For<IPasswordHasher>(), Substitute.For<IPasswordPolicyValidator>(),
             authorization, Substitute.For<ISessionStore>(), Substitute.For<IHubCredentialRevocationNotifier>(),
-            Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(),
-            Substitute.For<Reeve.Cluster.IChangeLog>(), null!, capabilities, Substitute.For<Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp>(), NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
+            Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(), null!, capabilities, Substitute.For<Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp>(), NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
     }
 
     private Task Run(AdministrationService service, string operation, CapabilityCaller caller = CapabilityCaller.Actor)

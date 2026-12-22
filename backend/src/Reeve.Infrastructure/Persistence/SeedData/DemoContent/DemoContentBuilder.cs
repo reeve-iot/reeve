@@ -5,8 +5,6 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Configuration;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
@@ -28,8 +26,7 @@ public sealed partial class DemoContentBuilder(
     ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets workflowSecrets,
     Reeve.Application.Auditing.IAuditWriter auditWriter,
     IAutomationService automations,
-    ILogger<DemoContentBuilder> logger,
-    IChangeLog changeLog)
+    ILogger<DemoContentBuilder> logger)
 {
     private const string AwayModeScene = "Away Mode";
     private const string ReadingValueField = "ReadingValue";
@@ -147,7 +144,6 @@ public sealed partial class DemoContentBuilder(
 
         await using (var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            var handover = ConfigWrite.Adopt(tx);
             await using (var workflowScope = await workflowTransaction.BeginAsync(cancellationToken))
             {
                 await dbContext.Database.AdvisoryXactLockAsync(
@@ -164,7 +160,6 @@ public sealed partial class DemoContentBuilder(
             }
 
             await dbContext.SaveChangesAsync(cancellationToken);
-            await handover.AppendAsync(changeLog, cancellationToken);
             await tx.CommitAsync(cancellationToken);
         }
 

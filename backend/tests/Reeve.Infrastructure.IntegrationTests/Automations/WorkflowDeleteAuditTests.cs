@@ -133,7 +133,7 @@ public sealed class WorkflowDeleteAuditTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
         var blocks = new WorkflowBlockRegistry([], [], true);
-        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, clock), WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, new TriggerPluginRegistry([], []), Substitute.For<IAuditWriter>(), Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(), new WorkflowDefinitionSecrets(blocks, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, clock), WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, new TriggerPluginRegistry([], []), Substitute.For<IAuditWriter>(), Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(), new WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All);
     }
 
     private static WorkflowDeleteAudit AuditOver(string dbName)

@@ -48,13 +48,6 @@ public static class ClusterComposition
         return services;
     }
 
-    public static IServiceCollection AddConfigChangeWriter(this IServiceCollection services)
-    {
-        services.TryAddSingleton(Substitute.For<IChangeLog>());
-        services.TryAddScoped<IConfigChangeWriter, EfConfigChangeWriter>();
-        return services;
-    }
-
     private sealed class InProcessMutexes : IClusterMutexProvider
     {
         private readonly ConcurrentDictionary<string, object> held = new();

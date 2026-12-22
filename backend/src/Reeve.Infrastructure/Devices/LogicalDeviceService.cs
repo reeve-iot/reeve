@@ -16,7 +16,6 @@ using Reeve.Application.Household;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices.MissingReferences;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
@@ -44,7 +43,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         IDeviceModelAlerts deviceAlerts,
         ISourceRemovalNotifier sourceRemovals,
         IWorkflowDraftRewriter drafts,
-        Reeve.Cluster.IChangeLog changeLog,
         Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
     {
         this.dbContext = dbContext;
@@ -60,7 +58,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.deviceAlerts = deviceAlerts;
         this.sourceRemovals = sourceRemovals;
         this.drafts = drafts;
-        this.changeLog = changeLog;
     }
 
     private readonly ReeveDbContext dbContext;
@@ -76,7 +73,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly IDeviceModelAlerts deviceAlerts;
     private readonly ISourceRemovalNotifier sourceRemovals;
     private readonly IWorkflowDraftRewriter drafts;
-    private readonly Reeve.Cluster.IChangeLog changeLog;
+
     public async Task<LogicalDeviceDto> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await EnsureCanViewAsync(id, cancellationToken);
@@ -266,8 +263,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         var (transaction, lockedWorkflowIds) = await BeginMergeTransactionAsync(targetId, sourceLogicalDeviceId, cancellationToken);
         await using var disposeTransaction = transaction;
-        var handover = ConfigWrite.Adopt(transaction);
-        var appends = new ModelChangeEntries();
 
         var target = await dbContext.LogicalDevices
             .Include(d => d.Sources)
@@ -324,7 +319,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             stateEntry.State = EntityState.Detached;
         }
 
-        var repointed = await MergedDeviceReferences.RepointAsync(dbContext, drafts, appends, sourceLogicalDeviceId, targetId, lockedWorkflowIds, now,
+        var repointed = await MergedDeviceReferences.RepointAsync(dbContext, drafts, sourceLogicalDeviceId, targetId, lockedWorkflowIds, now,
             cancellationToken);
         await LogicalDeviceRemoval.RemoveAsync(dbContext, sourceAggregate, cancellationToken);
         try
@@ -335,8 +330,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         {
             throw new DuplicateResourceException("A per-gang friendly name for that channel already exists on the target device.");
         }
-        await appends.AppendAsync(transaction, changeLog, cancellationToken);
-        await handover.AppendAsync(changeLog, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         LogMergeOutcome(sourceLogicalDeviceId, targetId, repointed);
         if (attachRecorded) modelJobSignal.Pulse();

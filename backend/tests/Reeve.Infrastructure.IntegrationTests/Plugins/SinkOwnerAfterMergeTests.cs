@@ -225,7 +225,7 @@ public sealed class SinkOwnerAfterMergeTests
             return new LogicalDeviceService(operatorDb, gate, signal, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
                 NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
                 historySweep: new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()),
-                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
+                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
         }
 
         private static ServiceProvider CreateProvider(ReeveDbContext dbContext, TestClock clock, IDeviceRealtimeNotifier notifier)

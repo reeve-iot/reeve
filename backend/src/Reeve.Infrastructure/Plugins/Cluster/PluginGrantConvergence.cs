@@ -13,8 +13,6 @@ internal sealed class PluginGrantConvergence(
     PluginRuntimeRecords runtimeRecords,
     ILogger<PluginGrantConvergence> logger) : IPluginGrantConvergence
 {
-    public const string AggregateType = "plugin_grant";
-
     public async Task<bool> RunAsync(PluginConfig config, CancellationToken superseded)
     {
         if (!await runtimeRecords.WaitForBootAsync(superseded).ConfigureAwait(false))

@@ -81,7 +81,7 @@ public sealed class RepositoryCredentialAttachWiringTests
         clock: new FixedClock(), httpClientFactory: null!,
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
         hostPolicy: HostPolicy(), credentialStore: null!, ssrfGuard: Guard(), blockedEgressRecorder: new NullRecorder(),
-        scopeFactory: null!, Substitute.For<Reeve.Cluster.IChangeLog>(),
+        scopeFactory: null!,
         indexesConfig: Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
         capabilities: DeploymentCapabilities.All, blockRegistry: null!,
         syncLocks: Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),

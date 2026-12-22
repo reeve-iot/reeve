@@ -6,8 +6,6 @@ namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public sealed class PluginPoolState(FrozenDictionary<string, string> tokenHashes)
 {
-    public const string AggregateType = "plugin_pool";
-
     public IReadOnlyDictionary<string, string> TokenHashes => tokenHashes;
 
     public static PluginPoolState Build(IReadOnlyList<PluginPool> pools, PluginPoolState? previous)

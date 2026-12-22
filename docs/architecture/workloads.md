@@ -804,8 +804,8 @@ entries) and `selection` (the selected provider and the registry mirrors). While
 provider entries, a third document, `configured-providers`, lists the providers the declaration names. It is
 ignored, and removed by the next write of the entries, when they are no longer declared. Every
 secret is protected per field (`enc:` plus a data-protection payload), and a stored secret without the
-prefix is refused. The global reconciliation pause lives in `core.runtime_settings`. A write appends a
-`workload_settings` change entry in its transaction, and every replica then refreshes its snapshot.
+prefix is refused. The global reconciliation pause lives in `core.runtime_settings`. After a write
+has committed, every replica refreshes its snapshot.
 
 The two records are the feature configs `workload-providers` and `workload-orchestrator`. The rows are
 their only source, also when the deployment declares the feature
@@ -837,7 +837,7 @@ For each declared part the writer takes the lock of the panel's writes, reads th
 compares them with the declaration, whose file and reference secrets are resolved first. Equal means nothing is
 written. Otherwise it asks the judge beside the other feature's stored part, in the same transaction:
 
-- An allowed declaration is written like a panel save, with its change entry, and consent is enforced afterwards.
+- An allowed declaration is written like a panel save, and consent is enforced afterwards.
 - A refused declaration, an invalid one, or one with a secret that does not resolve leaves the rows as they are and
   raises one `configuration.pending` alert with the reason. The next pass tries again and clears the alert once the
   declaration is written.

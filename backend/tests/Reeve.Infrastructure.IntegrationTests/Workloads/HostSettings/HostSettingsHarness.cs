@@ -9,7 +9,6 @@ using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using Reeve.Cluster;
 using Reeve.Application.Alerts;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Alerts;
@@ -65,11 +64,10 @@ internal sealed class HostSettingsHarness
             new WorkloadSecretProtection(Keys, Rules),
             this.managed,
             Clock);
-        ChangeLog = Substitute.For<IChangeLog>();
         Judge = Substitute.For<IWorkloadOrchestratorSettingsJudge>();
         Judge.JudgeAsync(Arg.Any<WorkloadOrchestratorSettings>(), Arg.Any<WorkloadSettingsHostFacts>(), Arg.Any<CancellationToken>())
             .Returns(new WorkloadSettingsVerdict());
-        Scope = new WorkloadSettingsWriteScope(db, new WorkloadSettingsWriteLock(db), ChangeLog);
+        Scope = new WorkloadSettingsWriteScope(db, new WorkloadSettingsWriteLock(db));
         var sourceServices = new ServiceCollection();
         sourceServices.AddScoped(_ => db);
         sourceServices.AddScoped<IWorkloadSettingsStore>(_ => Store);
@@ -142,8 +140,6 @@ internal sealed class HostSettingsHarness
     public IWorkloadOrchestratorSettingsRules Rules { get; }
 
     public WorkloadSettingsStore Store { get; }
-
-    public IChangeLog ChangeLog { get; }
 
     public IWorkloadOrchestratorSettingsJudge Judge { get; private set; }
 
@@ -264,7 +260,7 @@ internal sealed class GatewayUrlsWriter(WorkloadSettingsWriteScope scope, IWorkl
         await using var write = await scope.BeginAsync(cancellationToken);
         var stored = await store.LoadAsync(cancellationToken) ?? WorkloadSettingsDefaults.Initial();
         await store.SaveAsync(GatewayUrlsInDocument.With(stored, urls), cancellationToken);
-        await write.CommitAsync(appendChangeEntry: true, cancellationToken);
+        await write.CommitAsync(cancellationToken);
         return urls;
     }
 }

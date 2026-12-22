@@ -42,8 +42,6 @@ internal sealed partial class PluginTypeCatchUp(
     ILogger<PluginTypeCatchUp> logger,
     IHostApplicationLifetime lifetime) : IPluginTypeCatchUp
 {
-    public const string AggregateType = "plugin_type";
-
     private const int MaxDoublings = 4;
 
     private int unsettledWalks;

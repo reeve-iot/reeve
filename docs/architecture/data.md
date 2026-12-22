@@ -517,8 +517,8 @@ provider is state, not configuration. The kinds are:
 - The list. `db` is built in: always listed, with no settings, never edited or removed, and its name is reserved.
   Any other provider takes a name matching `^[a-z0-9][a-z0-9-]{0,62}$`, so two buckets or two paths coexist; a backend
   instance belongs to a provider name, not to a kind. Providers live in `core.object_storage_providers` (name, kind,
-  settings without the secret, the secret encrypted under the runtime-settings purpose). The table is the change-log
-  aggregate `object-storage`: a list edit reaches every replica through the change log, and the singleton the gate and
+  settings without the secret, the secret encrypted under the runtime-settings purpose). A list
+  edit reaches every replica as a change of the group `ObjectStorage`, and the singleton the gate and
   the backends read is installed by the reconciler's deferred step (and by the boot check). The gate and the backends read
   that singleton, the admin page and the refusals read the table under the migration mutex, and
   `IFeatureConfig<ObjectStorageConfig>` (feature key `object-storage`) serves `EnsureWritable()` and, when the feature is
@@ -526,7 +526,7 @@ provider is state, not configuration. The kinds are:
 - Managed list. When the deployment declares `Managed:ObjectStorage` the list comes from that section alone: the
   table is neither read nor written, the reconciler publishes nothing, and the same singleton is installed from the
   section at boot and on every valid reload, so the gate and the backends read the managed list live (a changed
-  credential, region or plain secret key applies on the next call, with no change entry). Add, edit and remove are refused with
+  credential, region or plain secret key applies on the next call). Add, edit and remove are refused with
   `feature_managed`; switching, the migration and purge stay state and work on the managed list. The list must hold the
   active provider, the target of a running migration and the source of a finished migration that is not purged yet. The
   check needs the database: at boot, once it is readable, a list that fails it stops the host. The location of each

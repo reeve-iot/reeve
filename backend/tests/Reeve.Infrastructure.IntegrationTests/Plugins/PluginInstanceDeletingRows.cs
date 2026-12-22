@@ -10,7 +10,7 @@ internal static class PluginInstanceDeletingRows
 
     public static async Task MarkDeletingAsync(ReeveDbContext db, Guid instanceId, DateTimeOffset now, string? cause = null)
     {
-        var writer = new PluginInstanceLifecycleWriter(db, Substitute.For<Reeve.Cluster.IChangeLog>());
+        var writer = new PluginInstanceLifecycleWriter(db);
         await writer.BeginDeletingAsync(instanceId, Holder, now, CancellationToken.None);
         if (cause is not null)
             await writer.RecordDeletionCauseAsync(instanceId, cause, Holder, now, CancellationToken.None);

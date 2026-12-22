@@ -3,10 +3,8 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
@@ -46,10 +44,7 @@ public sealed class MediaPlaneSwitches(
         var asked = new StoredMediaPlaneSwitches(request.WebRtcEnabled, request.Fmp4Enabled,
             request.TranscodingEnabled, request.ForceTranscodeEnabled);
         using var scope = scopeFactory.CreateScope();
-        var store = scope.ServiceProvider.GetRequiredService<IIntegrationSettingsStore>();
-        await scope.ServiceProvider.GetRequiredService<IConfigChangeWriter>()
-            .WriteAsync([new ChangeEntry("media_plane")],
-                () => store.SaveValueAsync(SettingsKey, SettingName, asked, clock.UtcNow, cancellationToken), cancellationToken)
-            .ConfigureAwait(false);
+        await scope.ServiceProvider.GetRequiredService<IIntegrationSettingsStore>()
+            .SaveValueAsync(SettingsKey, SettingName, asked, clock.UtcNow, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -37,7 +37,7 @@ public sealed class WorkflowServiceGetWorkflowsTests : IDisposable
         var auditWriter = Substitute.For<IAuditWriter>();
 
         var blocks = new WorkflowBlockRegistry([], [], true);
-        _sut = new WorkflowService(_db, _db.WorkflowStore(), WorkflowContextForTests.EditorFor(_db, blocks), WorkflowContextForTests.CatalogOver(_db, blocks), clock, blocks, new TriggerPluginRegistry([], []), auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+        _sut = new WorkflowService(_db, _db.WorkflowStore(), WorkflowContextForTests.EditorFor(_db, blocks), WorkflowContextForTests.CatalogOver(_db, blocks), clock, blocks, new TriggerPluginRegistry([], []), auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All);
     }
 
     public void Dispose() => _db.Dispose();

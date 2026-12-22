@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelFindings;
@@ -15,8 +13,7 @@ public sealed class AutomationFolderService(
     ReeveDbContext db,
     ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext workflowDb,
     ReeveWorkflow.Editor.IWorkflowEditorTransaction workflowTransaction,
-    ISystemClock clock,
-    IChangeLog changeLog) : IAutomationFolderService
+    ISystemClock clock) : IAutomationFolderService
 {
     public async Task<IReadOnlyCollection<AutomationFolderResponse>> GetFoldersAsync(Guid userId, CancellationToken cancellationToken = default)
     {
@@ -68,7 +65,6 @@ public sealed class AutomationFolderService(
         var ownTransaction = db.Database.CurrentTransaction is null
             ? await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false) : null;
         await using var transactionScope = ownTransaction;
-        var handover = ownTransaction is null ? null : ConfigWrite.Adopt(ownTransaction);
 
         if (!await AutomationFolderLock.TakeForDeleteAsync(db, userId, folderId, cancellationToken).ConfigureAwait(false))
             throw new AutomationFolderNotFoundException(folderId);
@@ -91,7 +87,6 @@ public sealed class AutomationFolderService(
             var now = clock.UtcNow;
             var folderKey = folderId.ToString("D");
 
-            // Host_metadata is not a captured workflow column; only the current version id is
             await workflowDb.Workflows
                 .Where(workflow => PostgresJsonFunctions.JsonbObjectFieldText(workflow.HostMetadata!, "folderId") == folderKey)
                 .ExecuteUpdateAsync(set => set
@@ -105,10 +100,7 @@ public sealed class AutomationFolderService(
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (ownTransaction is not null)
-        {
-            await handover!.AppendAsync(changeLog, cancellationToken).ConfigureAwait(false);
             await ownTransaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        }
     }
 
     private static AutomationFolderResponse MapToResponse(AutomationFolder f) => new(

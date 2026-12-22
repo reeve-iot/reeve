@@ -2,7 +2,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Configuration;
 using Reeve.Contracts.Workloads;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Workloads.HostSettings;
 using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.Abstractions;
@@ -82,7 +81,7 @@ public sealed class WorkloadOrchestratorSettingsWriter(
             }
 
             await store.SaveAsync(proposed, ManagedWorkloadWrites.Writable(managed), cancellationToken).ConfigureAwait(false);
-            await write.CommitAsync(appendChangeEntry: true, cancellationToken).ConfigureAwait(false);
+            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -105,7 +104,7 @@ public sealed class WorkloadOrchestratorSettingsWriter(
                     .ConfigureAwait(false);
             }
 
-            await write.CommitAsync(appendChangeEntry: seeded, cancellationToken).ConfigureAwait(false);
+            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         if (seeded)

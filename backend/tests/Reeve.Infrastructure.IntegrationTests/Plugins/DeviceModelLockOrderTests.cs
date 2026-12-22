@@ -570,7 +570,7 @@ public sealed class DeviceModelLockOrderTests
         var (gate, signal) = Gate(db);
         return new LogicalDeviceService(db, gate, signal, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-            historySweep: new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
+            historySweep: new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
     }
 
     private static PluginManagementService PluginManagement(ReeveDbContext db)
@@ -598,7 +598,7 @@ public sealed class DeviceModelLockOrderTests
             consentEnforcer: null,
             historySweep: new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()),
             workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(
-                Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("lock-order-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
+                Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("lock-order-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
                 activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),

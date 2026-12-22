@@ -1,7 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Configuration;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Persistence;
@@ -47,17 +45,4 @@ internal static class HomeConfigs
 
     public static HomeConfigProvider Provider(HomeConfig? stored = null) =>
         new(new SettableConfigView<HomeConfig>(stored), ManagedFeatureSet.None);
-
-    public static RecordingConfigChangeWriter Writer() => new();
-}
-
-internal sealed class RecordingConfigChangeWriter : IConfigChangeWriter
-{
-    public List<ChangeEntry> Entries { get; } = [];
-
-    public async Task WriteAsync(IReadOnlyCollection<ChangeEntry> entries, Func<Task> write, CancellationToken cancellationToken)
-    {
-        await write();
-        Entries.AddRange(entries);
-    }
 }

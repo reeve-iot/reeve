@@ -9,8 +9,6 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Blueprints;
 using Reeve.Application.Common;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
@@ -34,7 +32,6 @@ internal sealed class BlueprintMarketplaceService(
     IObjectStorageProvider objectStorageProvider,
     IAuthorizationService authorizationService,
     IOptions<BlueprintsOptions> blueprintsOptions,
-    IChangeLog changeLog,
     IFeatureConfig<IndexesConfig> indexes,
     Reeve.Application.Configuration.IDeploymentCapabilities capabilities,
     WorkflowBlockRegistry blockRegistry) : IBlueprintMarketplaceService
@@ -459,7 +456,6 @@ internal sealed class BlueprintMarketplaceService(
         BlueprintInstall rollbackInstall;
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            var handover = ConfigWrite.Adopt(transaction);
             try
             {
                 var exportDto = gated.Export;
@@ -500,7 +496,6 @@ internal sealed class BlueprintMarketplaceService(
 
                 db.BlueprintInstalls.Add(rollbackInstall);
                 await db.SaveChangesAsync(cancellationToken);
-                await handover.AppendAsync(changeLog, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
             catch

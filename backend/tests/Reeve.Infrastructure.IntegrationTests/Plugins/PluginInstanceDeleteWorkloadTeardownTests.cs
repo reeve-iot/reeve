@@ -9,10 +9,12 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -279,12 +281,10 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         {
             await PluginInstanceDeletingRows.MarkDeletingAsync(deleter, instanceId, systemClock.UtcNow);
         }
-        var changeLog = Substitute.For<Reeve.Cluster.IChangeLog>();
 
-        var act = () => new PluginInstanceLifecycleWriter(dbContext, changeLog).EnableAsync(staleRead.Id, systemClock.UtcNow, CancellationToken.None);
+        var act = () => new PluginInstanceLifecycleWriter(dbContext).EnableAsync(staleRead.Id, systemClock.UtcNow, CancellationToken.None);
 
         await act.Should().ThrowAsync<PluginInstanceDeletingException>();
-        await changeLog.DidNotReceiveWithAnyArgs().AppendAsync(default!, default!, default);
         dbContext.ChangeTracker.Clear();
         await AssertDeletingAndDisabledAsync(dbContext, instanceId);
     }
@@ -293,7 +293,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     public async Task Enabling_a_row_that_is_gone_is_refused_as_not_found()
     {
         var (_, dbContext, _, _) = await ArrangeAsync(nameof(Enabling_a_row_that_is_gone_is_refused_as_not_found), lifecycle: null, seedWorkloadRow: false);
-        var writer = new PluginInstanceLifecycleWriter(dbContext, Substitute.For<Reeve.Cluster.IChangeLog>());
+        var writer = new PluginInstanceLifecycleWriter(dbContext);
 
         var act = () => writer.EnableAsync(Guid.NewGuid(), systemClock.UtcNow, CancellationToken.None);
 
@@ -301,23 +301,21 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     }
 
     [Fact]
-    public async Task Enabling_and_disabling_a_row_each_append_the_plugin_instance_change_log_entry()
+    public async Task Enabling_and_disabling_a_row_each_announce_the_plugins()
     {
+        var changes = Substitute.For<IConfigChanges>();
         var (_, dbContext, instanceId, _) = await ArrangeAsync(
-            nameof(Enabling_and_disabling_a_row_each_append_the_plugin_instance_change_log_entry), lifecycle: null, seedWorkloadRow: false);
-        var changeLog = Substitute.For<Reeve.Cluster.IChangeLog>();
-        var writer = new PluginInstanceLifecycleWriter(dbContext, changeLog);
+            nameof(Enabling_and_disabling_a_row_each_announce_the_plugins), lifecycle: null, seedWorkloadRow: false,
+            interceptors: [WatchedDbContext.InterceptorFor(changes)]);
+        changes.ClearReceivedCalls();
+        var writer = new PluginInstanceLifecycleWriter(dbContext);
 
         await writer.DisableAsync(instanceId, systemClock.UtcNow, CancellationToken.None);
         (await dbContext.PluginInstances.AsNoTracking().SingleAsync(pi => pi.Id == instanceId)).IsEnabled.Should().BeFalse();
         await writer.EnableAsync(instanceId, systemClock.UtcNow, CancellationToken.None);
         (await dbContext.PluginInstances.AsNoTracking().SingleAsync(pi => pi.Id == instanceId)).IsEnabled.Should().BeTrue();
 
-        await changeLog.Received(2).AppendAsync(
-            Arg.Any<System.Data.Common.DbTransaction>(),
-            Arg.Is<IReadOnlyCollection<Reeve.Cluster.ChangeEntry>>(entries =>
-                entries.Single().AggregateType == "plugin_instance" && entries.Single().AggregateKey == instanceId.ToString()),
-            Arg.Any<CancellationToken>());
+        await changes.Received(2).PublishAsync(ConfigGroup.Plugins, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -325,17 +323,16 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     {
         const string testName = nameof(A_delete_that_loaded_the_row_disabled_while_an_enable_committed_still_ends_disabled_and_Deleting);
         var (_, dbContext, instanceId, _) = await ArrangeAsync(testName, lifecycle: null, seedWorkloadRow: false);
-        var changeLog = Substitute.For<Reeve.Cluster.IChangeLog>();
-        await new PluginInstanceLifecycleWriter(dbContext, changeLog).DisableAsync(instanceId, systemClock.UtcNow, CancellationToken.None);
+        await new PluginInstanceLifecycleWriter(dbContext).DisableAsync(instanceId, systemClock.UtcNow, CancellationToken.None);
         dbContext.ChangeTracker.Clear();
         var loadedDisabled = await dbContext.PluginInstances.SingleAsync(pi => pi.Id == instanceId);
         loadedDisabled.IsEnabled.Should().BeFalse();
         await using (var enabler = TestDbContextFactory.Create(testName, ensureFresh: false))
         {
-            await new PluginInstanceLifecycleWriter(enabler, changeLog).EnableAsync(instanceId, systemClock.UtcNow, CancellationToken.None);
+            await new PluginInstanceLifecycleWriter(enabler).EnableAsync(instanceId, systemClock.UtcNow, CancellationToken.None);
         }
 
-        await new PluginInstanceLifecycleWriter(dbContext, changeLog)
+        await new PluginInstanceLifecycleWriter(dbContext)
             .BeginDeletingAsync(instanceId, DeleteHolder, systemClock.UtcNow, CancellationToken.None);
 
         dbContext.ChangeTracker.Clear();
@@ -677,7 +674,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
-            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
+            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             distributedLockProvider: updateStartLocks,

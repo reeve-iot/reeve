@@ -56,7 +56,7 @@ public sealed class BlueprintRepositoryServiceAuditTests : IDisposable
             hostPolicy: new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions())), credentialStore: null!,
             ssrfGuard: TestEgressAllowlistProvider.GuardWith(new TestAllowlist { AllowedHosts = ["github.com"] }),
             blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-            scopeFactory: null!, changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
+            scopeFactory: null!,
             indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
             capabilities: DeploymentCapabilities.All, blockRegistry: null!,
             syncLocks: Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),

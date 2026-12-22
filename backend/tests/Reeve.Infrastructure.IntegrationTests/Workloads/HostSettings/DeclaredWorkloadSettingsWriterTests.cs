@@ -98,14 +98,12 @@ public sealed class DeclaredWorkloadSettingsWriterTests
         await writer.ApplyAsync(CancellationToken.None);
         var providers = await harness.HostRowStateAsync("providers");
         var selection = await harness.HostRowStateAsync("selection");
-        harness.ChangeLog.ClearReceivedCalls();
         harness.Clock.UtcNow = harness.Clock.UtcNow.AddMinutes(1);
 
         await writer.ApplyAsync(CancellationToken.None);
 
         (await harness.HostRowStateAsync("providers")).Should().Be(providers);
         (await harness.HostRowStateAsync("selection")).Should().Be(selection);
-        harness.ChangeLog.ReceivedCalls().Should().BeEmpty();
         await harness.Consent.Received(1).EnforceAllAsync(Arg.Any<CancellationToken>());
     }
 

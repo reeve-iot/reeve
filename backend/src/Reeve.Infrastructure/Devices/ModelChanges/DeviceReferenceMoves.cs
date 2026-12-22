@@ -52,7 +52,7 @@ internal static class DeviceReferenceMoves
     }
 
     public static async Task<IReadOnlyList<CollapseHelperRef>> MoveHelpersAsync(ReeveDbContext db, Guid fromDeviceId, Guid toDeviceId,
-        DateTimeOffset now, ModelChangeEntries appends, CancellationToken cancellationToken)
+        DateTimeOffset now, CancellationToken cancellationToken)
     {
         var onTarget = (await db.Helpers.AsNoTracking().Where(helper => helper.AttachedToLogicalDeviceId == toDeviceId).Select(helper => helper.Name)
             .ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
@@ -61,12 +61,11 @@ internal static class DeviceReferenceMoves
             .Select(helper => new CollapseHelperRef(helper.Id, helper.Name)).ToList();
         var (move, stay) = CollapseHelperMoves.Choose(attached, onTarget);
         var ids = move.Select(helper => helper.Id).ToList();
-        if (ids.Count > 0
-            && await db.Helpers.Where(helper => ids.Contains(helper.Id) && helper.AttachedToLogicalDeviceId == fromDeviceId).AppendedToChangeLog()
+        if (ids.Count > 0)
+            await db.Helpers.Where(helper => ids.Contains(helper.Id) && helper.AttachedToLogicalDeviceId == fromDeviceId)
                 .ExecuteUpdateAsync(update => update.SetProperty(helper => helper.AttachedToLogicalDeviceId, toDeviceId)
                     .SetProperty(helper => helper.UpdatedAtUtc, now), cancellationToken)
-                .ConfigureAwait(false) > 0)
-            foreach (var id in ids) appends.Helper(id);
+                .ConfigureAwait(false);
         return stay;
     }
 }

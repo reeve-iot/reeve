@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Auditing;
+using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
@@ -84,43 +86,44 @@ public sealed class OnboardingStatusTests
     }
 
     [Fact]
-    public async Task CompleteAsync_announces_the_home_aggregate_when_the_first_onboarding_sets_the_home()
+    public async Task CompleteAsync_announces_the_home_when_the_first_onboarding_sets_it()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(CompleteAsync_announces_the_home_aggregate_when_the_first_onboarding_sets_the_home));
+        var changes = Substitute.For<IConfigChanges>();
+        using var dbContext = WatchedDbContext.Create(nameof(CompleteAsync_announces_the_home_when_the_first_onboarding_sets_it), changes);
         dbContext.SeedHome(SeedIds.HomeId);
         var user = await CreateUserAsync(dbContext, "admin", completedOnboarding: false);
-        var writer = HomeConfigs.Writer();
+        changes.ClearReceivedCalls();
 
-        await CreateService(dbContext, writer).CompleteAsync(
+        await CreateService(dbContext).CompleteAsync(
             user.Id, new Reeve.Contracts.CompleteOnboardingRequest(null, "Europe/Warsaw", "pl-PL", "PLN", null, false));
 
-        writer.Entries.Select(entry => entry.AggregateType).Should().Equal("home");
+        await changes.Received(1).PublishAsync(ConfigGroup.Home, Arg.Any<CancellationToken>());
         HomeConfigs.Read(dbContext).TimeZoneId.Should().Be("Europe/Warsaw");
     }
 
     [Fact]
     public async Task CompleteAsync_leaves_the_home_unannounced_for_a_later_member()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(CompleteAsync_leaves_the_home_unannounced_for_a_later_member));
+        var changes = Substitute.For<IConfigChanges>();
+        using var dbContext = WatchedDbContext.Create(nameof(CompleteAsync_leaves_the_home_unannounced_for_a_later_member), changes);
         dbContext.SeedHome(SeedIds.HomeId);
         await CreateUserAsync(dbContext, "admin", completedOnboarding: true);
         var joiner = await CreateUserAsync(dbContext, "joiner", completedOnboarding: false);
-        var writer = HomeConfigs.Writer();
+        changes.ClearReceivedCalls();
 
-        await CreateService(dbContext, writer).CompleteAsync(
+        await CreateService(dbContext).CompleteAsync(
             joiner.Id, new Reeve.Contracts.CompleteOnboardingRequest(null, "Europe/Warsaw", "pl-PL", "PLN", null, false));
 
-        writer.Entries.Should().BeEmpty();
+        await changes.DidNotReceive().PublishAsync(ConfigGroup.Home, Arg.Any<CancellationToken>());
     }
 
-    private static OnboardingService CreateService(ReeveDbContext dbContext, RecordingConfigChangeWriter? writer = null)
+    private static OnboardingService CreateService(ReeveDbContext dbContext)
     {
         return new OnboardingService(
             dbContext,
             Substitute.For<IDemoContentSeedRuns>(),
             Substitute.For<IDemoContentPreflight>(),
             Substitute.For<IAuditWriter>(),
-            writer ?? HomeConfigs.Writer(),
             HomeConfigs.Default,
             new TestClock(DateTimeOffset.UtcNow),
             NullLogger<OnboardingService>.Instance);

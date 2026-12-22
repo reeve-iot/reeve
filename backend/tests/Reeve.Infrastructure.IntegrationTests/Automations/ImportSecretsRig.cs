@@ -39,10 +39,10 @@ internal sealed class ImportSecretsRig : IDisposable
             [new SsrfGuardedHttpRequestBlockFactory(), new AuthorizingSubWorkflowBlockFactory()], [], true);
         var codec = Codec = new TestCodec(policy);
         var secrets = new WorkflowDefinitionSecrets(blocks, codec);
-        Workflows = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, clock, codec), WorkflowContextForTests.CatalogOver(db, blocks, codec), clock, blocks, new TriggerPluginRegistry([], []), Audit, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), secrets, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+        Workflows = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, clock, codec), WorkflowContextForTests.CatalogOver(db, blocks, codec), clock, blocks, new TriggerPluginRegistry([], []), Audit, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), secrets, DeploymentCapabilities.All);
         Bundles = new WorkflowBundleService(db, db.WorkflowStore(), clock, Workflows,
             WorkflowContextForTests.DraftPublisherFor(db, blocks, codec),
-            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), secrets, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>());
+            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), secrets, DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>());
     }
 
     public static async Task<ImportSecretsRig> CreateAsync(string name, SecretPolicy? policy = null)

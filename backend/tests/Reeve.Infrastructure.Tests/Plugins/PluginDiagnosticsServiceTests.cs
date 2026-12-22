@@ -74,8 +74,7 @@ public sealed class PluginDiagnosticsServiceTests
         var settings = new IntegrationSettingsStore(
             db, DataProtectionProvider.Create(nameof(BuildAsync_redacts_the_sensitive_names_recorded_on_the_instance)),
             NullLogger<IntegrationSettingsStore>.Instance, new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
-            new Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator(db),
-            new Reeve.Infrastructure.Tests.Fakes.PassThroughConfigChangeWriter());
+            new Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator(db));
         await settings.SaveInstanceConfigAsync(instanceId,
             new Dictionary<string, string> { ["FlowToken"] = "diagnostic-secret" }, ["FlowToken"], DateTimeOffset.UtcNow);
         var manager = Substitute.For<IPluginInstanceManager>();

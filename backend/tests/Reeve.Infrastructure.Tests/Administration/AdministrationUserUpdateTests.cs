@@ -32,8 +32,7 @@ public sealed class AdministrationUserUpdateTests : IAsyncDisposable
         return new AdministrationService(
             _dbContext, null!, null!, _hasher, Substitute.For<IPasswordPolicyValidator>(),
             Substitute.For<IAuthorizationService>(), _sessions, _hubRevocations,
-            Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(),
-            Substitute.For<Reeve.Cluster.IChangeLog>(), null!, DeploymentCapabilities.All,
+            Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(), null!, DeploymentCapabilities.All,
             Substitute.For<IAcknowledgedWriteFollowUp>(), Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
     }
 

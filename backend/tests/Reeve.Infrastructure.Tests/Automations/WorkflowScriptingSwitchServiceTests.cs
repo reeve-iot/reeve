@@ -48,7 +48,7 @@ public sealed class WorkflowScriptingSwitchServiceTests
             clock, blocks, new TriggerPluginRegistry([], []), Substitute.For<IAuditWriter>(),
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), Substitute.For<Reeve.Cluster.IChangeLog>(),
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),
             capabilities);
     }
 

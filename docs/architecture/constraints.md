@@ -330,8 +330,8 @@ or fail, so no path provisions a fresh empty volume in its place, and a retained
 ### The workload settings are Reeve's rows
 
 The orchestrator settings are read from `integration.workload_settings` (one jsonb document per feature) and the
-pause from `core.runtime_settings`. Every write takes the advisory lock `WorkloadGatewaySettings_Writers`, writes
-the rows and the pause, and appends the `workload_settings` change entry in the same transaction. A part the
+pause from `core.runtime_settings`. Every write takes the advisory lock `WorkloadGatewaySettings_Writers` and writes
+the rows and the pause in one transaction. A part the
 deployment declares is written by one home singleton and by nothing else
 ([declared workload settings](workloads.md#declared-workload-settings-are-written-into-the-rows)).
 
@@ -742,7 +742,7 @@ excludes `IsDatabaseFault`, so an outage does not read as a domain refusal.
 
 A logical device is renamed or deleted by loading it and calling `SaveChanges`. That rules out a bulk
 `ExecuteUpdate`/`ExecuteDelete` on the set and raw SQL that updates, deletes from or truncates `logical_devices`.
-A write that must bypass tracking appends `device:{id}` to the change log in the same transaction. Only a captured or appended change reaches every replica, and a rename wakes the dependents that reference `${device.<oldName>.*}`. A logical device is hard-deleted only through
+A rename wakes the dependents that reference `${device.<oldName>.*}`. A logical device is hard-deleted only through
 `LogicalDeviceRemoval`.
 
 ### Backup is the infrastructure's job
@@ -808,9 +808,7 @@ asynchronous ones.
 The migration job, a replica that migrates at start and the sweep run the same schema path in one order: the
 [window check](#a-release-rolls-inside-its-window-and-a-full-stop-is-kept-for-the-rest), then the cluster
 library's schema, then its version floor where one is raised, then the remaining chains in the order given in
-[the schema section](#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock). The cluster schema comes first
-because the host's seeds are captured into its change log, and a seed written before those tables exist is lost
-to every peer.
+[the schema section](#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock).
 
 ### One clock
 
@@ -969,17 +967,15 @@ The library writes requests and answers to Redis in plain text, so they are seal
 
 Every process, the migrate-only job included, resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:ReplicaId`) and refuses to start without it. No component generates a fallback, since recovery, plugins, the cluster library and the workflow store must name the same replica. The database is PostgreSQL 18 or newer, and the migration runner refuses an older server. The database role must be able to read replication state. Otherwise the library's replication check reports the view unreadable, `/health/ready` stays unhealthy and the probes restart the pod.
 
-### Configuration saves are captured into the change log
+### Configuration writes are announced from the statements themselves
 
-Configuration saves through the primary context are written to the cluster change log by the capture interceptor (`UseReeveClusterCapture`), which is registered after the other interceptors. `ClusterCaptureMapping` names every mapped entity with its aggregate type, key and counted columns. An entity or column not in it is not configuration. The host registers the capture through `AddReeveClusterHost`, and a hand-built test container adds `AddClusterCapture(configuration)` after `AddInfrastructure`.
+A write service saves and does nothing else. `ConfigChangeInterceptor` watches the saves and the statements of `ReeveDbContext` and `WorkflowDbContext`, collects the groups a transaction wrote and publishes them once it has committed. A rollback publishes nothing. `ConfigTables` names every table a group reads, with the columns that count.
 
-Three rules apply to writes the capture cannot see:
+- A table or column that a group starts to read is added to `ConfigTables` in the same change.
+- A write to a table named there goes through one of the two contexts: a tracked save, `ExecuteUpdate`, `ExecuteDelete` or raw SQL run through EF. A command on a connection of its own is not seen.
+- A raw `INSERT` names its columns, because only the named ones count. An update of runtime columns only (health, timestamps, state values) announces nothing.
 
-- A write that skips the change tracker (raw SQL, `ExecuteUpdate`, a setting stored as a blob row) appends its own entry through `ConfigWrite`, in the transaction that commits it, as the last statement before the commit. A write that joins an open transaction hands its entries to the committer. The append fails closed: its exception rolls the write back.
-- An `ExecuteUpdate` on a mapped type carries `.AppendedToChangeLog()` and appends its entry when it writes a counted column, a key, or any column of an all-columns type. Every `ExecuteDelete` on a mapped type does too. An update of runtime columns only (health, timestamps, values) needs neither. A context with the capture refuses an unmarked call.
-- A workflow write that creates, deletes or moves the current version of a workflow is a tracked save on `WorkflowDbContext` or runs in the editor's owned scope, which appends one keyless `workflow` entry before its commit.
-
-Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveAsync`, so the capture names the attached helpers beside the device.
+Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveAsync`, which loads the attached helpers, so that their detachment is saved and announced beside the device.
 
 ### Configuration-derived state is read through a generation
 

@@ -1,10 +1,8 @@
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Abstractions;
 
@@ -18,15 +16,13 @@ internal sealed record BlueprintImported(
 internal sealed class BlueprintInstallationImport(
     ReeveDbContext db,
     WorkflowService workflowService,
-    ISystemClock clock,
-    IChangeLog changeLog)
+    ISystemClock clock)
 {
     public async Task<BlueprintImported> ImportAsync(
         Guid userId, WorkflowImportRequest importRequest, Guid repoId, string blueprintId, string version, string inputBindingsJson,
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var handover = ConfigWrite.Adopt(transaction);
         try
         {
             var imported = await workflowService.ImportWorkflowAsync(userId, importRequest, cancellationToken);
@@ -42,7 +38,6 @@ internal sealed class BlueprintInstallationImport(
             db.BlueprintInstallations.Add(installation);
             await db.SaveChangesAsync(cancellationToken);
 
-            await handover.AppendAsync(changeLog, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new BlueprintImported(workflow, imported.DroppedSecrets, installation);
         }

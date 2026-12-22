@@ -149,9 +149,8 @@ Each client holds one hub connection, opened without negotiation, so any replica
 affinity is needed. Replicas are
 interchangeable: nothing correctness-critical lives in one replica's memory, PostgreSQL arbitrates ownership
 and liveness, the cluster library places work that must run once, and Redis carries only lossy hints. Configuration-derived state is
-rebuilt from the cluster change log into generations, and a configuration write is answered once every
-serving replica has applied it. Builds overlap during a rolling upgrade inside a window; anything else is a
-full stop. Detail: [cluster](cluster.md).
+reloaded from the database on every replica after a write has committed. Builds overlap during a
+rolling upgrade inside a window; anything else is a full stop. Detail: [cluster](cluster.md).
 
 ## Principles
 

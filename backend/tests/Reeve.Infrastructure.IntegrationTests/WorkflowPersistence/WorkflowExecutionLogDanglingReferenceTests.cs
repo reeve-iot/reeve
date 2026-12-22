@@ -23,7 +23,7 @@ public sealed class WorkflowExecutionLogDanglingReferenceTests
         db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry, clock),
         WorkflowContextForTests.CatalogOver(db, blockRegistry), clock, blockRegistry, triggerRegistry,
         Substitute.For<IAuditWriter>(),
-        Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+        Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, null), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
     [Fact]
     public async Task An_execution_survives_the_automation_and_trigger_that_started_it_and_still_reads_back()

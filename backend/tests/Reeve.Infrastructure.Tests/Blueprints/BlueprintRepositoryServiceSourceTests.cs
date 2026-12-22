@@ -64,7 +64,6 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
             authorizationService: null!, hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
             blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
             scopeFactory: BlueprintUnitOfWorkScopes.Serving(() => CreateService(NewContext())),
-            changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
             indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
             capabilities: DeploymentCapabilities.All, blockRegistry: null!,
             syncLocks: Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),

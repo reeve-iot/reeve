@@ -109,7 +109,7 @@ public sealed partial class DeclaredWorkloadSettingsWriter(
             if (ManagedWorkloadJudgement.RefusalOf(await part.JudgeAsync(cancellationToken).ConfigureAwait(false)) is { } refusal) return (false, refusal);
 
             await store.SaveAsync(proposed, part.Rows, cancellationToken).ConfigureAwait(false);
-            await write.CommitAsync(appendChangeEntry: true, cancellationToken).ConfigureAwait(false);
+            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         consentOwed = true;

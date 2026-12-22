@@ -86,7 +86,7 @@ public sealed class RoomNamesIgnoreCaseTests
         c.Db.Rooms.Add(new Room(Guid.NewGuid(), SeedIds.HomeId, "Łazienka", 0, null, Now));
         await c.Db.SaveChangesAsync();
         var onboarding = new OnboardingService(c.Db, Substitute.For<IDemoContentSeedRuns>(), Substitute.For<IDemoContentPreflight>(),
-            Substitute.For<IAuditWriter>(), HomeConfigs.Writer(), HomeConfigs.Default, new TestClock(Now), NullLogger<OnboardingService>.Instance);
+            Substitute.For<IAuditWriter>(), HomeConfigs.Default, new TestClock(Now), NullLogger<OnboardingService>.Instance);
 
         await onboarding.CompleteAsync(userId, new CompleteOnboardingRequest(null, "Europe/Warsaw", "pl-PL", "PLN", "ŁAZIENKA", false));
 
@@ -94,7 +94,7 @@ public sealed class RoomNamesIgnoreCaseTests
     }
 
     private static HouseholdService CreateService(ReeveDbContext db) =>
-        new(db, Substitute.For<IAuthorizationService>(), new TestClock(Now), Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(db), HomeConfigs.Writer(), TestDeviceAccess.SessionCaller());
+        new(db, Substitute.For<IAuthorizationService>(), new TestClock(Now), Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller());
 
     private sealed class CLocaleDatabase : IAsyncDisposable
     {

@@ -68,7 +68,7 @@ internal static class WorkflowContextForTests
     }
 
     internal static ReeveWorkflow.Editor.IWorkflowEditorTransaction TransactionFor(ReeveDbContext host) =>
-        new ReeveWorkflowEditorTransaction(host, host.WorkflowStore(), new RecordingWorkflowWriteLog());
+        new ReeveWorkflowEditorTransaction(host, host.WorkflowStore());
 
     internal static ReeveWorkflow.Editor.IWorkflowEditor EditorFor(
         ReeveDbContext host,

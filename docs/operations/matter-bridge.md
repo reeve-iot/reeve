@@ -347,7 +347,7 @@ because Matter requires distinct descriptions. Floor maps are not modelled.
 keeps its token. Only the shown name follows the label: the area id and the mapping of a controller's
 selection stay on the token, so renaming never repoints a stored selection or automation. A name equal to
 another area's shown name is dropped for every area that would share it, and so is a name over 128 bytes.
-A change reaches the bridge through the change log like an exposure change, and a changed name rebuilds the
+A change reaches the bridge like an exposure change, and a changed name rebuilds the
 vacuum's endpoint under the same endpoint number. While the vacuum is offline the bridge keeps its stored
 shape and applies new names when it is back. A label for an area the device does not report is ignored.
 

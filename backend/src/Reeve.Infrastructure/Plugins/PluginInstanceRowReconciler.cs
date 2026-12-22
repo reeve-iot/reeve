@@ -82,7 +82,6 @@ internal sealed class GenerationPluginInstanceRowStore(IPluginGenerationGuard gu
 
 internal static class PluginInstanceConfigRevision
 {
-    // PluginManagementService appends plugin_instance in the same transaction
     public static Task AdvanceAsync(ReeveDbContext db, Guid id, CancellationToken ct) =>
         db.PluginInstances
             .Where(p => p.Id == id)

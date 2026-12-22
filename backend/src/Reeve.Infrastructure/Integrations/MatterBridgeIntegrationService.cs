@@ -9,7 +9,6 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Reeve.MatterBridge.Protocol;
@@ -29,7 +28,6 @@ public sealed partial class MatterBridgeIntegrationService(
     IDeviceService deviceService,
     IDeviceExposureMetadataStore exposureMetadataStore,
     IMatterBridgeLinkClient linkClient,
-    IConfigChangeWriter configWriter,
     ILogger<MatterBridgeIntegrationService> logger) : IMatterBridgeIntegrationService
 {
     internal const string SecurityConsequenceText =
@@ -456,10 +454,7 @@ public sealed partial class MatterBridgeIntegrationService(
             .FirstOrDefaultAsync(s => s.Id == sceneId, cancellationToken)
             ?? throw new Reeve.Application.Scenes.SceneNotFoundException(sceneId);
 
-        await configWriter.WriteAsync(
-            [new ChangeEntry("matter_bridge")],
-            () => SceneBridgeExposureStore.UpsertAsync(dbContext, sceneId, request.IsExposed, cancellationToken),
-            cancellationToken);
+        await SceneBridgeExposureStore.UpsertAsync(dbContext, sceneId, request.IsExposed, cancellationToken);
 
         await UpdateAuditOnlyAsync(
             actorUserId,
@@ -482,10 +477,7 @@ public sealed partial class MatterBridgeIntegrationService(
     }
 
     private Task SaveOptionsAsync(MatterBridgeOptions options, CancellationToken cancellationToken) =>
-        configWriter.WriteAsync(
-            [new ChangeEntry("matter_bridge")],
-            () => settingsStore.SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey, "config", options, systemClock.UtcNow, cancellationToken),
-            cancellationToken);
+        settingsStore.SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey, "config", options, systemClock.UtcNow, cancellationToken);
 
     private Task<MatterBridgeCommissioningState?> RemoveFabricOnHostAsync(int fabricIndex, CancellationToken cancellationToken) =>
         RunCommissioningVerbAsync(

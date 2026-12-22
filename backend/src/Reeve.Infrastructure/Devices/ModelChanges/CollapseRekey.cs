@@ -10,7 +10,7 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
 internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs, IWorkflowDraftRewriter drafts, IWorkflowInputDeclarations declarations,
-    ModelChangeEntries appends, TimeProvider time)
+    TimeProvider time)
 {
     public const string EventOrigin = "collapse";
 
@@ -182,15 +182,14 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
 
         await MoveLabelsAsync(plan, oldId, newId, cancellationToken).ConfigureAwait(false);
 
-        var stayHelpers = await DeviceReferenceMoves.MoveHelpersAsync(db, oldId, newId, now, appends, cancellationToken).ConfigureAwait(false);
+        var stayHelpers = await DeviceReferenceMoves.MoveHelpersAsync(db, oldId, newId, now, cancellationToken).ConfigureAwait(false);
         foreach (var helper in stayHelpers) state.Ignored.Add($"helper '{helper.Name}' ({helper.Id}) stays on retired device {oldId}: the new device already has a helper of that name.");
 
         await MoveExposureAsync(oldId, newId, now, state, cancellationToken).ConfigureAwait(false);
 
-        if (old.RoomId is { } roomId
-            && await db.LogicalDevices.Where(device => device.Id == newId && device.RoomId == null).AppendedToChangeLog()
-                .ExecuteUpdateAsync(update => update.SetProperty(device => device.RoomId, roomId), cancellationToken).ConfigureAwait(false) > 0)
-            appends.Device(newId);
+        if (old.RoomId is { } roomId)
+            await db.LogicalDevices.Where(device => device.Id == newId && device.RoomId == null)
+                .ExecuteUpdateAsync(update => update.SetProperty(device => device.RoomId, roomId), cancellationToken).ConfigureAwait(false);
 
         if (old.CriticalCapabilityKeysJson is { } criticalJson)
             await CarryCriticalKeysAsync(plan, oldId, newId, criticalJson, cancellationToken).ConfigureAwait(false);
@@ -210,13 +209,12 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         var probe = JsonSerializer.Serialize(new { deviceId = oldId });
         var triggers = await db.AutomationTriggers.AsNoTracking()
             .Where(trigger => EF.Functions.JsonContains(trigger.ConfigurationJson, probe))
-            .Select(trigger => new { trigger.Id, trigger.AutomationId, trigger.TriggerTypeId, trigger.ConfigurationJson }).ToListAsync(cancellationToken).ConfigureAwait(false);
+            .Select(trigger => new { trigger.Id, trigger.TriggerTypeId, trigger.ConfigurationJson }).ToListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var trigger in triggers)
             if (CollapseTriggerRewrite.Rewrite(trigger.ConfigurationJson, trigger.TriggerTypeId.Equals("DeviceEvent", StringComparison.OrdinalIgnoreCase),
-                    oldId, plan) is { } rewritten
-                && await db.AutomationTriggers.Where(item => item.Id == trigger.Id).AppendedToChangeLog()
-                    .ExecuteUpdateAsync(update => update.SetProperty(item => item.ConfigurationJson, rewritten), cancellationToken).ConfigureAwait(false) > 0)
-                appends.Automation(trigger.AutomationId);
+                    oldId, plan) is { } rewritten)
+                await db.AutomationTriggers.Where(item => item.Id == trigger.Id)
+                    .ExecuteUpdateAsync(update => update.SetProperty(item => item.ConfigurationJson, rewritten), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task MoveLabelsAsync(CollapsePlan plan, Guid oldId, Guid newId, CancellationToken cancellationToken)
@@ -250,10 +248,8 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
                 db.DeviceCloudExposures.Add(state.NewExposure);
             }
             else state.NewExposure.Update(exposure.PluginInstanceId, metadata, now);
-            appends.Exposure(newId);
         }
         await db.DeviceCloudExposures.Where(row => row.LogicalDeviceId == oldId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        appends.Exposure(oldId);
         state.ExposureMovedFrom.Add(oldId);
     }
 
@@ -265,9 +261,8 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
             .Select(device => device.CriticalCapabilityKeysJson).SingleAsync(cancellationToken).ConfigureAwait(false);
         var merged = JsonSerializer.Serialize((current is null ? [] : JsonSerializer.Deserialize<string[]>(current) ?? [])
             .Concat(carried).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
-        await db.LogicalDevices.Where(device => device.Id == newId).AppendedToChangeLog()
+        await db.LogicalDevices.Where(device => device.Id == newId)
             .ExecuteUpdateAsync(update => update.SetProperty(device => device.CriticalCapabilityKeysJson, merged), cancellationToken).ConfigureAwait(false);
-        appends.Device(newId);
     }
 
     internal static IReadOnlyList<string> CarriedCriticalKeys(string criticalJson, CollapsePlan plan, Guid oldDeviceId)
@@ -337,9 +332,8 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         public async Task StageAsync(ReeveDbContext db, CancellationToken cancellationToken)
         {
             db.DeviceAccessOverrides.AddRange(added);
-            // Each replaced user also gets windows added below, and that save appends access.
             foreach (var userId in replacedSaved)
-                await db.DeviceAccessTimeWindows.Where(row => row.LogicalDeviceId == newDeviceId && row.UserId == userId).AppendedToChangeLog()
+                await db.DeviceAccessTimeWindows.Where(row => row.LogicalDeviceId == newDeviceId && row.UserId == userId)
                     .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
             foreach (var (userId, rows) in addedWindows)
                 db.DeviceAccessTimeWindows.AddRange(rows.Select(row =>

@@ -11,6 +11,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
@@ -29,6 +30,7 @@ using Reeve.Workloads.Testing;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Update;
 using Reeve.Infrastructure.Cluster.Mutex;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
@@ -64,9 +66,9 @@ public sealed class PluginManagementServiceTests
         IEnumerable<Reeve.Application.Secrets.ISecretProvider>? secretProviders = null,
         IAuditWriter? audit = null,
         Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? enforcer = null,
-        Reeve.Cluster.IChangeLog? changeLog = null)
+        IConfigChanges? changes = null)
     {
-        var dbContext = TestDbContextFactory.Create(testName, ensureFresh: freshDatabase);
+        var dbContext = WatchedDbContext.Create(testName, changes ?? Substitute.For<IConfigChanges>(), freshDatabase);
         var registry = new PluginRegistry(
             factories ?? new Dictionary<string, IPluginFactory>(),
             new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: instancelessPluginTypeIds);
@@ -97,7 +99,7 @@ public sealed class PluginManagementServiceTests
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: new ActivePluginUpdates(Reeve.Workloads.Testing.HostModuleStore.Context(dbContext), activeIntents, new FixedBackendSilos(1)),
             consentEnforcer: enforcer,
-            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: changeLog ?? NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
+            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
@@ -1418,45 +1420,22 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
-    public async Task SetEnabledAsync_true_on_an_enabled_row_records_a_plugin_instance_entry_and_restarts_nothing()
+    public async Task SetEnabledAsync_true_on_an_enabled_row_announces_the_plugins_and_restarts_nothing()
     {
         var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
-        var changeLog = Substitute.For<Reeve.Cluster.IChangeLog>();
+        var changes = Substitute.For<IConfigChanges>();
         var (service, dbContext) = CreateService(
-            nameof(SetEnabledAsync_true_on_an_enabled_row_records_a_plugin_instance_entry_and_restarts_nothing), factories, changeLog: changeLog);
+            nameof(SetEnabledAsync_true_on_an_enabled_row_announces_the_plugins_and_restarts_nothing), factories, changes: changes);
         var instanceId = Guid.NewGuid();
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Instance", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
+        changes.ClearReceivedCalls();
 
         await service.SetEnabledAsync(actorUserId, instanceId, true, CancellationToken.None);
 
-        await changeLog.Received(1).AppendAsync(
-            Arg.Any<System.Data.Common.DbTransaction>(),
-            Arg.Is<IReadOnlyCollection<Reeve.Cluster.ChangeEntry>>(entries => entries.Any(entry =>
-                entry.AggregateType == Reeve.Infrastructure.Plugins.Cluster.PluginInstanceConvergence.AggregateType
-                && entry.AggregateKey == instanceId.ToString())),
-            Arg.Any<CancellationToken>());
+        await changes.Received(1).PublishAsync(ConfigGroup.Plugins, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task SetEnabledAsync_false_appends_exactly_one_plugin_instance_entry()
-    {
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
-        var changeLog = Substitute.For<Reeve.Cluster.IChangeLog>();
-        var (service, dbContext) = CreateService(nameof(SetEnabledAsync_false_appends_exactly_one_plugin_instance_entry), factories, changeLog: changeLog);
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Instance", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        await service.SetEnabledAsync(actorUserId, instanceId, false, CancellationToken.None);
-
-        await changeLog.Received(1).AppendAsync(
-            Arg.Any<System.Data.Common.DbTransaction>(),
-            Arg.Is<IReadOnlyCollection<Reeve.Cluster.ChangeEntry>>(entries =>
-                entries.Count == 1 && entries.Single() == new Reeve.Cluster.ChangeEntry("plugin_instance", instanceId.ToString())),
-            Arg.Any<CancellationToken>());
     }
 
     [Fact]

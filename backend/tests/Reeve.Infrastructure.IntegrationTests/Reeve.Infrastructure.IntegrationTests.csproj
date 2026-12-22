@@ -61,7 +61,6 @@
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
     <Compile Include="..\Shared\OidcConfigFromStore.cs" Link="Shared\OidcConfigFromStore.cs" />
     <Compile Include="..\Shared\HandBuiltApplicationServices.cs" Link="Shared\HandBuiltApplicationServices.cs" />
-    <Compile Include="..\Shared\RecordingWorkflowWriteLog.cs" Link="Shared\RecordingWorkflowWriteLog.cs" />
     <Compile Include="..\Shared\WorkloadsTestContext.cs" Link="Shared\WorkloadsTestContext.cs" />
     <Compile Include="..\Shared\HostModuleStore.cs" Link="Shared\HostModuleStore.cs" />
     <Compile Include="..\Shared\TrustedKeysTestDoubles.cs" Link="Shared\TrustedKeysTestDoubles.cs" />

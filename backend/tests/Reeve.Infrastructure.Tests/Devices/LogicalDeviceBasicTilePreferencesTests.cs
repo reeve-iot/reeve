@@ -58,8 +58,7 @@ public sealed class LogicalDeviceBasicTilePreferencesTests : IDisposable
         service = new LogicalDeviceService(
             db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now), notifier,
             NullLogger<LogicalDeviceService>.Instance, accessor, authz, Substitute.For<IDeviceHistorySweepSignal>(),
-            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), Substitute.For<IWorkflowDraftRewriter>(),
-            Substitute.For<Reeve.Cluster.IChangeLog>());
+            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), Substitute.For<IWorkflowDraftRewriter>());
     }
 
     public void Dispose() => db.Dispose();

@@ -36,7 +36,7 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
 
     private HouseholdService Service(bool withNotifier = true) => new(
         _dbContext, _authorization, _clock, Options.Create(new BabyMonitorOptions()),
-        Reeve.Infrastructure.Tests.Devices.TestSessionLoss.None(), HomeConfigs.Over(_dbContext), HomeConfigs.Writer(),
+        Reeve.Infrastructure.Tests.Devices.TestSessionLoss.None(), HomeConfigs.Over(_dbContext),
         Substitute.For<ICurrentUserAccessor>(), realtimeNotifier: withNotifier ? _notifier : null);
 
     private async Task<LogicalDevice> SeedDeviceAsync()

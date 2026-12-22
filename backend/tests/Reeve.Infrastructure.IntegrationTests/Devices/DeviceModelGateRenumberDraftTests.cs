@@ -277,7 +277,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         {
             await using var db = Open(rig);
             await using var transaction = await db.Database.BeginTransactionAsync();
-            var records = await new ChannelRenumberRewrite(db, GateTestKit.Drafts(db), NullLogger.Instance, new ModelChangeEntries())
+            var records = await new ChannelRenumberRewrite(db, GateTestKit.Drafts(db), NullLogger.Instance)
                 .ApplyAsync(rig.DeviceId, Guid.NewGuid(), plan, [Strip(4)], Now, CancellationToken.None);
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -413,7 +413,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         var apply = RenumberAsync(db, rig);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(rig.Name, apply);
         await using var deleteDb = Open(rig);
-        var delete = new Reeve.Infrastructure.Automations.AutomationFolderService(deleteDb, deleteDb.WorkflowStore(), WorkflowContextForTests.TransactionFor(deleteDb), new TestClock(Now), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>())
+        var delete = new Reeve.Infrastructure.Automations.AutomationFolderService(deleteDb, deleteDb.WorkflowStore(), WorkflowContextForTests.TransactionFor(deleteDb), new TestClock(Now))
             .DeleteFolderAsync(rig.User, folder.Id);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(rig.Name, delete, waiters: 2);
         await save.ReleaseAsync();
