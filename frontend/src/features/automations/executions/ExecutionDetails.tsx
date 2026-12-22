@@ -26,8 +26,8 @@ import { ExecutionCanvasViewer } from './ExecutionCanvasViewer'
 import type {
   WorkflowExecutionDetailResponse,
   WorkflowExecutionStepResponse,
+  WorkflowExecutionLogEntryResponse,
 } from '../../../contracts/automationContracts'
-import type { WorkflowExecutionLogEntryResponse } from '../../../contracts/generated/automations'
 import { describeExecutionFailureReason } from './executionFailureReason'
 import { Timestamp } from '../../../lib/Timestamp'
 import { pluralize } from '../../../lib/plural'
