@@ -1,4 +1,4 @@
-import { HttpTransportType, HubConnectionBuilder, type HubConnection } from '@microsoft/signalr'
+import { HttpTransportType, HubConnectionBuilder } from '@microsoft/signalr'
 import { resolveHubUrl } from './env'
 
 export function hubConnectionBuilder(path: string): HubConnectionBuilder {
@@ -6,23 +6,6 @@ export function hubConnectionBuilder(path: string): HubConnectionBuilder {
     skipNegotiation: true,
     transport: HttpTransportType.WebSockets,
   })
-}
-
-const CLUSTER_REFUSAL_CODE = /\b(?:replica_not_serving|replica_fenced|replica_behind|write_refused)\b/
-
-export function isClusterRefusal(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
-  return CLUSTER_REFUSAL_CODE.test(message)
-}
-
-export function isHubWriteUnconfirmed(error: unknown): boolean {
-  return error instanceof Error && /\bwrite_unconfirmed\b/.test(error.message)
-}
-
-export function stopOnClusterRefusal(connection: HubConnection, error: unknown): void {
-  if (isClusterRefusal(error)) {
-    void connection.stop().catch(() => undefined)
-  }
 }
 
 export const IMMEDIATE_RECONNECT = [0]

@@ -87,7 +87,7 @@ describe('useExecutionStream', () => {
     ])
   })
 
-  describe('when the cluster refuses the join', () => {
+  describe('when a join fails or the connection closes', () => {
     beforeEach(() => {
       vi.useFakeTimers()
     })
@@ -102,29 +102,7 @@ describe('useExecutionStream', () => {
       })
     }
 
-    it('stops the connection and reconnects through the restart loop, joining the workflow again', async () => {
-      const { unmount } = renderHook(() => useExecutionStream('wf-123', true))
-      await settle()
-      const conn = getLastConn()
-      expect(conn.start).toHaveBeenCalledTimes(1)
-
-      conn.invoke.mockRejectedValueOnce(new Error("An unexpected error occurred invoking 'JoinWorkflow' on the server. HubException: replica_fenced"))
-      const reconnected = conn.onreconnected.mock.calls[0]![0] as () => void
-      reconnected()
-      await settle()
-      expect(conn.stop).toHaveBeenCalledTimes(1)
-
-      const closed = conn.onclose.mock.calls[0]![0] as () => void
-      closed()
-      await act(async () => { await vi.advanceTimersByTimeAsync(6_000) })
-      await settle()
-
-      expect(conn.start).toHaveBeenCalledTimes(2)
-      expect(conn.invoke.mock.calls.filter((call) => call[0] === 'JoinWorkflow')).toHaveLength(3)
-      unmount()
-    })
-
-    it('keeps a connection up when the join fails for any other reason', async () => {
+    it('keeps a connection up when the join fails', async () => {
       const { unmount } = renderHook(() => useExecutionStream('wf-123', true))
       await settle()
       const conn = getLastConn()
@@ -147,6 +125,7 @@ describe('useExecutionStream', () => {
       closed()
       await act(async () => { await vi.advanceTimersByTimeAsync(6_000) })
       expect(conn.start).toHaveBeenCalledTimes(2)
+      expect(conn.invoke.mock.calls.filter((call) => call[0] === 'JoinWorkflow')).toHaveLength(2)
 
       closed()
       unmount()
