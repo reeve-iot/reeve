@@ -328,8 +328,9 @@ meets such a block fails and leaves the run as it is. A running run, and a run p
 again once per retry interval by `backstop`. A run parked on a trigger has only the `wake` reminder, which first fires
 at the timeout and then once per retry interval, so before that only a delivery or a call tries again, and without a
 timeout nothing else does. The run grain keeps nothing of a delivery or a cancel that caused the failed activation: its
-caller gets the error. [The run's lane](#waking-a-parked-run) repeats a delivery of the waker and what an activation hands
-back; a cancel the workflow grain forwarded is only logged. Once the block has been missing for
+caller gets the error. [The run's lane](#waking-a-parked-run) repeats a delivery of the waker, what an activation hands
+back and a user's cancel until the run grain took it; they are lost only when the replica stops. A cancel sent because a
+newer `Restart` start waits is repeated by the next reconcile. Once the block has been missing for
 `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` the next activation ends the run `machine_block_not_registered`. Each
 replica counts that time for each version from the first failed activation, and starts again when the set of registered
 blocks changes. It counts separately for a block that goes missing after the run was activated, so a run can wait up to

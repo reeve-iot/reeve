@@ -95,6 +95,8 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
             AddWorkflowStore(collection);
             collection.AddSingleton(Signals);
             collection.AddBackendSiloService<RunSignals>();
+            collection.AddSingleton<WorkflowRunCalls>();
+            collection.AddBackendSiloService<WorkflowRunCalls>();
             collection.AddWorkflowGrains();
         },
         Silo = silo =>

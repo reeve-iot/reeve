@@ -14,6 +14,7 @@ namespace Reeve.Infrastructure.Workflows.Grains;
 internal sealed partial class WorkflowGrain(
     IMachineRunStore store,
     WorkflowAdmissionRecorder recorder,
+    WorkflowRunCalls calls,
     IApplicationClock clock,
     IOptions<WorkflowGrainOptions> options,
     ILogger<WorkflowGrain> logger) : Grain, IWorkflowGrain, IRemindable
@@ -80,7 +81,7 @@ internal sealed partial class WorkflowGrain(
             case MachineWorkflowCancel.Cancelled:
                 return WorkflowCancelAnswer.Cancelled;
             case MachineWorkflowCancel.ForwardToRun:
-                _ = SendCancelAsync(executionId);
+                calls.Send(GrainFactory.GetGrain<IWorkflowRunGrain>(executionId), executionId, run => run.Cancel());
                 return WorkflowCancelAnswer.ForwardedToRun;
             case MachineWorkflowCancel.Finished:
                 return WorkflowCancelAnswer.AlreadyFinished;
