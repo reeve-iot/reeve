@@ -38,6 +38,8 @@ internal sealed record WorkflowRunWorldSettings
     public TimeSpan RetryInterval { get; init; } = TimeSpan.FromSeconds(1);
 
     public TimeSpan LeafStopGrace { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    public IWorkflowRunKernels? Kernels { get; init; }
 }
 
 internal sealed class OffsetClock : TimeProvider
@@ -181,12 +183,12 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await using var provider = BuildMain("writer");
         var kernels = provider.GetRequiredService<WorkflowRunKernels>();
         await using var other = kernels.Open(id, new NoSchedule(), settings.RetryInterval);
-        await other.Kernel.ActivateAsync(CancellationToken.None);
-        other.Kernel.Deliver(new MachineRunDelivery(key, (await RowAsync(id)).WaitSequence));
+        await other.ActivateAsync(CancellationToken.None);
+        other.Deliver(new MachineRunDelivery(key, (await RowAsync(id)).WaitSequence));
         MachineRunStep step;
         do
         {
-            step = await other.Kernel.StepAsync(CancellationToken.None);
+            step = await other.StepAsync(CancellationToken.None);
         }
         while (step is MachineRunStep.Continue);
 
@@ -245,13 +247,27 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     public Task PlaceToldAsync() => Spin.UntilAsync(
         () => Task.FromResult(Places.Released.Contains(WorkflowId)), Generous, "the workflow grain was not told the place is free");
 
+    public Task ReminderStoredAsync(string name) => Spin.UntilAsync(
+        async () => await Cluster.StoredReminderCountAsync(name) == 1, Generous, $"the reminder '{name}' was not stored");
+
     public async Task DeactivateAsync(ClusterSilo silo, Guid id)
     {
         var grain = Grain(silo, id);
-        await grain.AsReference<IGrainManagementExtension>().DeactivateOnIdle();
         var management = silo.Grains.GetGrain<IManagementGrain>(0);
+        await grain.AsReference<IGrainManagementExtension>().DeactivateOnIdle();
         await Spin.UntilAsync(
-            async () => (await management.GetDetailedGrainStatistics()).All(active => active.GrainId != grain.GetGrainId()), Generous, "the run grain stayed active");
+            async () =>
+            {
+                if ((await management.GetDetailedGrainStatistics()).All(active => active.GrainId != grain.GetGrainId()))
+                {
+                    return true;
+                }
+
+                await grain.AsReference<IGrainManagementExtension>().DeactivateOnIdle();
+                return false;
+            },
+            Generous,
+            "the run grain stayed active");
     }
 
     public async ValueTask DisposeAsync()
@@ -317,6 +333,10 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddOptions<WorkflowOptions>();
         services.AddSingleton<IMachineProgramSource>(new Programs(this));
         services.AddWorkflowRunGrain();
+        if (settings.Kernels is { } kernels)
+        {
+            services.AddSingleton(kernels);
+        }
     }
 
     private void AddDatabase(IServiceCollection services) =>

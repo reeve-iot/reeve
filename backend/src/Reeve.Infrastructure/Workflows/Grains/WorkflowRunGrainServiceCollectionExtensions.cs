@@ -16,7 +16,8 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
         services.TryAddSingleton<IWorkflowBlockPools, WorkflowBlockPools>();
         services.AddSingleton<WorkflowRunEligibility>();
         services.AddSingleton<WorkflowRunKernels>();
-        services.AddBackendSiloService<WorkflowRunKernels>();
+        services.AddSingleton<IWorkflowRunKernels>(provider => provider.GetRequiredService<WorkflowRunKernels>());
+        services.AddBackendSiloService<IWorkflowRunKernels>();
         services.AddBackendSiloService<IMachineRunStore>();
         return services;
     }

@@ -15,14 +15,31 @@ internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScop
         runner.RunAsync(program, image, invoke, Services, cancellationToken);
 
     public Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken) =>
-        runner.ResumeAsync(program, image, due, Services, cancellationToken);
+        ReleasingUnansweredAsync(() => runner.ResumeAsync(program, image, due, Services, cancellationToken));
 
     public Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken) =>
-        runner.DeliverAsync(program, image, delivery, Services, cancellationToken);
+        ReleasingUnansweredAsync(() => runner.DeliverAsync(program, image, delivery, Services, cancellationToken));
 
     public ValueTask ReleaseAsync(CancellationToken cancellationToken) => CloseSegmentAsync();
 
     public ValueTask DisposeAsync() => CloseSegmentAsync();
+
+    private async Task<MachineInput?> ReleasingUnansweredAsync(Func<Task<MachineInput?>> wake)
+    {
+        MachineInput? answer = null;
+        try
+        {
+            answer = await wake().ConfigureAwait(false);
+            return answer;
+        }
+        finally
+        {
+            if (answer is null)
+            {
+                await CloseSegmentAsync().ConfigureAwait(false);
+            }
+        }
+    }
 
     private ValueTask CloseSegmentAsync()
     {

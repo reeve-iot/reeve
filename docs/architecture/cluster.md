@@ -220,8 +220,10 @@ interval. A block that stays unavailable for `Workflow:Engine:RefusedReplayGiveU
 **Stop.** A silo that stops gives a running leaf 20 s and then cancels it. The activation sends what was queued for it,
 deliveries and a cancel, to the next activation (the hand-back), which starts on another silo. A run whose silo is lost
 instead is brought back by `backstop`, and a leaf that was running runs again only if its block is idempotent; what was
-queued on that silo is lost with it. An activation that loses its run to another writer hands back the same way; a delivery
-that was lost twice this way is dropped with a warning.
+queued on that silo is lost with it. The hand-back needs another active silo and an activation that succeeds there. On an
+installation with one replica, or when that activation fails, a cancel or a delivery still queued at the stop is lost with
+a warning, although its caller was told that it was taken: cancel the run again. An activation that loses its run to
+another writer hands back the same way; a delivery that was lost twice this way is dropped with a warning.
 
 **Sweep.** A silo that starts calls `Run` for every running and parked run, so that a run whose reminder is gone, such as
 after the cluster store was emptied, is driven too.

@@ -11,7 +11,7 @@ using ReeveWorkflow.Machine.Kernel;
 namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed partial class WorkflowRunGrain(
-    WorkflowRunKernels kernels,
+    IWorkflowRunKernels kernels,
     WorkflowRunStop stop,
     ISiloStatusOracle silos,
     IOptions<WorkflowRunGrainOptions> options,
@@ -27,7 +27,7 @@ internal sealed partial class WorkflowRunGrain(
     private TaskScheduler scheduler = null!;
     private IGrainTimer stepTimer = null!;
     private IGrainTimer wakeTimer = null!;
-    private WorkflowRunKernel? run;
+    private IWorkflowRunKernel? run;
     private Closure closure;
     private bool scheduled;
     private bool ticking;
@@ -51,7 +51,7 @@ internal sealed partial class WorkflowRunGrain(
         MachineRunActivation activation;
         try
         {
-            activation = await opened.Kernel.ActivateAsync(cancellationToken);
+            activation = await opened.ActivateAsync(cancellationToken);
         }
         catch
         {
@@ -92,10 +92,10 @@ internal sealed partial class WorkflowRunGrain(
         closure = Closure.Resend;
         try
         {
-            var drained = await open.Kernel.StepAsync(new CancellationToken(canceled: true));
+            var drained = await open.StepAsync(new CancellationToken(canceled: true));
             LogFailures(drained.Failures);
             if (drained is MachineRunStep.Stopped stopped
-                && (wasStepping || stopped.Undelivered.Count > 0 || stopped.CancelPending || missed.Any))
+                && (wasStepping || stopped.Undelivered.Count > 0 || stopped.CancelPending))
             {
                 HandOver(stopped.Undelivered, stopped.CancelPending, afterLost: false);
             }
@@ -179,7 +179,7 @@ internal sealed partial class WorkflowRunGrain(
             return Task.CompletedTask;
         }
 
-        Follow(open.Kernel.Wake(), StepNow);
+        Follow(open.Wake(), StepNow);
         return Task.CompletedTask;
     }
 
@@ -215,7 +215,7 @@ internal sealed partial class WorkflowRunGrain(
     {
         if (run is { } open)
         {
-            Follow(open.Kernel.Wake(), StepNow);
+            Follow(open.Wake(), StepNow);
         }
 
         return Task.CompletedTask;
@@ -223,7 +223,7 @@ internal sealed partial class WorkflowRunGrain(
 
     private void StepUnlessIneligible()
     {
-        if (kernels.Eligibility.HostEligible)
+        if (kernels.HostEligible)
         {
             StepNow();
             return;
@@ -242,9 +242,9 @@ internal sealed partial class WorkflowRunGrain(
         stepTimer.Change(due, Timeout.InfiniteTimeSpan);
     }
 
-    private MachineRunSignal Receive(WorkflowRunKernel open, MachineRunDelivery delivery)
+    private MachineRunSignal Receive(IWorkflowRunKernel open, MachineRunDelivery delivery)
     {
-        var signal = open.Kernel.Deliver(delivery);
+        var signal = open.Deliver(delivery);
         if (ticking && signal is MachineRunSignal.Dropped)
         {
             missed.Delivery(delivery);
@@ -267,9 +267,9 @@ internal sealed partial class WorkflowRunGrain(
         }
     }
 
-    private void CancelOpen(WorkflowRunKernel open)
+    private void CancelOpen(IWorkflowRunKernel open)
     {
-        var signal = open.Kernel.Cancel();
+        var signal = open.Cancel();
         if (signal is MachineRunSignal.Dropped)
         {
             missed.Cancel();
@@ -295,14 +295,14 @@ internal sealed partial class WorkflowRunGrain(
         if (wakeBeforeStep)
         {
             wakeBeforeStep = false;
-            open.Kernel.Wake();
+            open.Wake();
         }
 
         MachineRunStep result;
         ticking = true;
         try
         {
-            result = await Task.Run(() => open.Kernel.StepAsync(stop.Token), CancellationToken.None);
+            result = await Task.Run(() => open.StepAsync(stop.Token), CancellationToken.None);
         }
         catch (Exception exception)
         {
@@ -330,12 +330,15 @@ internal sealed partial class WorkflowRunGrain(
         switch (result)
         {
             case MachineRunStep.Continue:
+                missed.Clear();
                 StepNow();
                 break;
             case MachineRunStep.Idle idle:
+                missed.Clear();
                 DelayDeactivation(idle.KeepAlive ? TimeSpan.MaxValue : TimeSpan.Zero);
                 break;
             case MachineRunStep.Held:
+                missed.Clear();
                 DelayDeactivation(TimeSpan.MaxValue);
                 break;
             case MachineRunStep.Ended:
@@ -436,9 +439,9 @@ internal sealed partial class WorkflowRunGrain(
             TaskScheduler.Default);
     }
 
-    private void ReportPromotion(bool promote, WorkflowRunKernel open)
+    private void ReportPromotion(bool promote, IWorkflowRunKernel open)
     {
-        if (promote && open.Observer.WorkflowId is { } workflowId)
+        if (promote && open.WorkflowId is { } workflowId)
         {
             GrainFactory.GetGrain<IWorkflowGrain>(workflowId).PlaceReleased().Ignore();
         }

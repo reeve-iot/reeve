@@ -17,7 +17,6 @@ public sealed class WorkflowRunMissedSignalsTests
     {
         var (undelivered, cancelPending) = missed.Merge([queued], cancelPending: false);
 
-        missed.Any.Should().BeFalse();
         undelivered.Should().Equal(queued);
         cancelPending.Should().BeFalse();
     }
@@ -29,7 +28,6 @@ public sealed class WorkflowRunMissedSignalsTests
 
         var (undelivered, cancelPending) = missed.Merge([queued], cancelPending: false);
 
-        missed.Any.Should().BeTrue();
         undelivered.Should().Equal(queued, refused);
         cancelPending.Should().BeFalse();
     }
@@ -39,7 +37,6 @@ public sealed class WorkflowRunMissedSignalsTests
     {
         missed.Cancel();
 
-        missed.Any.Should().BeTrue();
         missed.Merge([], cancelPending: false).CancelPending.Should().BeTrue();
         new WorkflowRunMissedSignals().Merge([], cancelPending: true).CancelPending.Should().BeTrue();
     }
@@ -52,7 +49,6 @@ public sealed class WorkflowRunMissedSignalsTests
 
         missed.Clear();
 
-        missed.Any.Should().BeFalse();
         var (undelivered, cancelPending) = missed.Merge([], cancelPending: false);
         undelivered.Should().BeEmpty();
         cancelPending.Should().BeFalse();

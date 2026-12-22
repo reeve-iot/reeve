@@ -1,9 +1,12 @@
 #pragma warning disable RWMACHINE001
 using AwesomeAssertions;
+using Orleans;
 using Orleans.Core.Internal;
+using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Workflows.Grains;
+using ReeveWorkflow.Machine.Kernel;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine;
@@ -96,12 +99,15 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
     public async Task The_timeout_of_a_parked_run_fires_through_its_reminder_after_the_grain_was_deactivated()
     {
         world = await WorkflowRunWorld.StartAsync(2, AroundAWait);
-        world.Waits.Trigger("w", ["k"], TimeSpan.FromSeconds(8));
+        world.Waits.Trigger("w", ["k"], TimeSpan.FromHours(1));
         var id = await world.AdmitAsync();
         await world.Grain(world.Cluster.Silos[0], id).Run();
         await world.ParkedAsync(id);
-        (await world.Cluster.StoredReminderCountAsync(WorkflowRunSchedule.WakeReminder)).Should().Be(1);
+        await world.ReminderStoredAsync(WorkflowRunSchedule.WakeReminder);
         await world.DeactivateAsync(world.Cluster.Silos[0], id);
+        world.Clock.Advance(TimeSpan.FromHours(2));
+
+        await world.Grain(world.Cluster.Silos[1], id).AsReference<IRemindable>().ReceiveReminder(WorkflowRunSchedule.WakeReminder, default);
 
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         (await world.StepNodesAsync(id)).Should().Equal("a", "w", "b");
@@ -337,5 +343,47 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
 
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
         world.Board.CountOf("b").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_delivery_whose_check_is_not_satisfied_leaves_the_run_parked_with_no_scope_open()
+    {
+        world = await WorkflowRunWorld.StartAsync(1, [("w", CheckedWaitBlock.FlagAndNumber), ("b", Probe)]);
+        var id = await world.AdmitAsync();
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+        var parked = await world.ParkedAsync(id);
+        await Spin.UntilAsync(() => Task.FromResult(world.Segments.Open == 0), WorkflowRunWorld.Generous, "the park kept a scope open");
+        var opened = world.Segments.Opened;
+        var variables = new Dictionary<string, object?> { ["item"] = false, ["value"] = 7 };
+
+        await world.Grain(world.Cluster.Silos[0], id).Deliver(new WorkflowRunDelivery("k", parked.WaitSequence, null, variables));
+
+        await Spin.UntilAsync(() => Task.FromResult(world.Segments.Opened > opened), WorkflowRunWorld.Generous, "the check did not run");
+        await Spin.UntilAsync(() => Task.FromResult(world.Segments.Open == 0), WorkflowRunWorld.Generous, "the check kept a scope open");
+        (await world.RowAsync(id)).State.Should().Be(MachineRunState.Parked);
+        world.Board.CountOf("b").Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Signals_the_kernel_refused_while_a_step_ran_reach_the_next_activation(bool hostStops)
+    {
+        var kernels = new HeldKernels();
+        world = await WorkflowRunWorld.StartAsync(1, TwoProbes, new WorkflowRunWorldSettings { Kernels = kernels });
+        var grain = world.Grain(world.Cluster.Silos[0], Guid.NewGuid());
+        await grain.Run();
+        var first = await kernels.NextAsync();
+        await first.Stepping;
+
+        await grain.Cancel();
+        await grain.Deliver(new WorkflowRunDelivery("k", 3, null, null));
+        first.Release(hostStops ? new MachineRunStep.Stopped([], false, false) : new MachineRunStep.Migrate([], false));
+
+        var next = await kernels.NextAsync();
+        await next.Cancelled;
+        var delivery = await next.Delivered;
+        delivery.Key.Should().Be("k");
+        delivery.WaitSequence.Should().Be(3);
     }
 }

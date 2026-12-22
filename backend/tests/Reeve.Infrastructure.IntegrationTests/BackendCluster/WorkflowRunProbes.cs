@@ -1,6 +1,7 @@
 #pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Orleans;
 using Reeve.Infrastructure.Plugins;
@@ -8,6 +9,7 @@ using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.PluginAbstractions.Automations;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Machine.Kernel;
 using WorkflowFire = Reeve.Infrastructure.Workflows.Grains.WorkflowFire;
 
 namespace Reeve.Infrastructure.IntegrationTests.BackendCluster;
@@ -255,4 +257,81 @@ internal sealed class CountingBlocks(IWorkflowBlocks inner, ConcurrentDictionary
     public IReadOnlyCollection<IWorkflowBlockFactory> GetAll() => inner.GetAll();
 
     public bool ContainsPrivilegedBlock(string? definitionJson) => inner.ContainsPrivilegedBlock(definitionJson);
+}
+
+internal sealed class HeldKernels : IWorkflowRunKernels
+{
+    private readonly Channel<HeldKernel> opened = Channel.CreateUnbounded<HeldKernel>();
+    private int count;
+
+    public bool HostEligible => true;
+
+    public TimeProvider Clock => TimeProvider.System;
+
+    public IWorkflowRunKernel Open(Guid executionId, IMachineWakeScheduler schedule, TimeSpan retryInterval)
+    {
+        var kernel = new HeldKernel(Interlocked.Increment(ref count) == 1);
+        opened.Writer.TryWrite(kernel);
+        return kernel;
+    }
+
+    public Task<HeldKernel> NextAsync() => opened.Reader.ReadAsync().AsTask().WaitAsync(WorkflowRunWorld.Generous);
+}
+
+internal sealed class HeldKernel(bool holdsStep) : IWorkflowRunKernel
+{
+    private readonly TaskCompletionSource stepping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<MachineRunStep> released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<MachineRunDelivery> delivered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Guid? WorkflowId => null;
+
+    public Task Stepping => stepping.Task.WaitAsync(WorkflowRunWorld.Generous);
+
+    public Task Cancelled => cancelled.Task.WaitAsync(WorkflowRunWorld.Generous);
+
+    public Task<MachineRunDelivery> Delivered => delivered.Task.WaitAsync(WorkflowRunWorld.Generous);
+
+    public void Release(MachineRunStep step) => released.TrySetResult(step);
+
+    public Task<MachineRunActivation> ActivateAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<MachineRunActivation>(holdsStep ? new MachineRunActivation.Step(false) : new MachineRunActivation.Idle(false));
+
+    public Task<MachineRunStep> StepAsync(CancellationToken hostStop)
+    {
+        if (hostStop.IsCancellationRequested)
+        {
+            return Task.FromResult<MachineRunStep>(new MachineRunStep.Stopped([], false, false));
+        }
+
+        stepping.TrySetResult();
+        return released.Task;
+    }
+
+    public MachineRunSignal Wake() => MachineRunSignal.Noted;
+
+    public MachineRunSignal Deliver(MachineRunDelivery delivery)
+    {
+        if (holdsStep)
+        {
+            return MachineRunSignal.Dropped;
+        }
+
+        delivered.TrySetResult(delivery);
+        return MachineRunSignal.Noted;
+    }
+
+    public MachineRunSignal Cancel()
+    {
+        if (holdsStep)
+        {
+            return MachineRunSignal.Dropped;
+        }
+
+        cancelled.TrySetResult();
+        return MachineRunSignal.Noted;
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

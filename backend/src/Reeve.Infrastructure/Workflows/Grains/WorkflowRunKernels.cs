@@ -15,7 +15,31 @@ using LibraryEngineOptions = ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOpt
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
-internal sealed class WorkflowRunKernels
+internal interface IWorkflowRunKernels
+{
+    bool HostEligible { get; }
+
+    TimeProvider Clock { get; }
+
+    IWorkflowRunKernel Open(Guid executionId, IMachineWakeScheduler schedule, TimeSpan retryInterval);
+}
+
+internal interface IWorkflowRunKernel : IAsyncDisposable
+{
+    Guid? WorkflowId { get; }
+
+    Task<MachineRunActivation> ActivateAsync(CancellationToken cancellationToken);
+
+    Task<MachineRunStep> StepAsync(CancellationToken hostStop);
+
+    MachineRunSignal Wake();
+
+    MachineRunSignal Deliver(MachineRunDelivery delivery);
+
+    MachineRunSignal Cancel();
+}
+
+internal sealed class WorkflowRunKernels : IWorkflowRunKernels
 {
     private readonly IMachineRunStore store;
     private readonly ILogger<WorkflowRunObserver> observerLogger;
@@ -23,6 +47,7 @@ internal sealed class WorkflowRunKernels
     private readonly IMachineProgramSource programs;
     private readonly MachineLeafRunner runner;
     private readonly TimeSpan giveUp;
+    private readonly WorkflowRunEligibility eligibility;
     private readonly int imageWarningBytes;
 
     public WorkflowRunKernels(
@@ -43,7 +68,7 @@ internal sealed class WorkflowRunKernels
         this.store = store;
         this.scopes = scopes;
         this.programs = programs;
-        Eligibility = eligibility;
+        this.eligibility = eligibility;
         Clock = clock;
         observerLogger = loggers.CreateLogger<WorkflowRunObserver>();
         giveUp = TimeSpan.FromSeconds(options.Value.Engine.RefusedReplayGiveUpAfterSeconds);
@@ -58,18 +83,18 @@ internal sealed class WorkflowRunKernels
             compilation);
     }
 
-    public WorkflowRunEligibility Eligibility { get; }
+    public bool HostEligible => eligibility.HostEligible;
 
     public TimeProvider Clock { get; }
 
-    public WorkflowRunKernel Open(Guid executionId, IMachineWakeScheduler schedule, TimeSpan retryInterval)
+    public IWorkflowRunKernel Open(Guid executionId, IMachineWakeScheduler schedule, TimeSpan retryInterval)
     {
         var observer = new WorkflowRunObserver(imageWarningBytes, observerLogger);
         var leaves = new WorkflowRunLeafHost(runner, scopes);
         var kernel = new MachineRunKernel(
             executionId,
             new MachineRunKernelServices(
-                store, runner, leaves, schedule, Eligibility, programs, observer,
+                store, runner, leaves, schedule, eligibility, programs, observer,
                 new MachineKernelOptions { RetryInterval = retryInterval, BlockUnavailableGiveUp = giveUp }));
         return new WorkflowRunKernel(kernel, observer, leaves);
     }
@@ -95,15 +120,23 @@ internal sealed class WorkflowRunKernels
         });
 }
 
-internal sealed class WorkflowRunKernel(MachineRunKernel kernel, WorkflowRunObserver observer, WorkflowRunLeafHost leaves) : IAsyncDisposable
+internal sealed class WorkflowRunKernel(MachineRunKernel kernel, WorkflowRunObserver observer, WorkflowRunLeafHost leaves) : IWorkflowRunKernel
 {
-    public MachineRunKernel Kernel { get; } = kernel;
+    public Guid? WorkflowId => observer.WorkflowId;
 
-    public WorkflowRunObserver Observer { get; } = observer;
+    public Task<MachineRunActivation> ActivateAsync(CancellationToken cancellationToken) => kernel.ActivateAsync(cancellationToken);
+
+    public Task<MachineRunStep> StepAsync(CancellationToken hostStop) => kernel.StepAsync(hostStop);
+
+    public MachineRunSignal Wake() => kernel.Wake();
+
+    public MachineRunSignal Deliver(MachineRunDelivery delivery) => kernel.Deliver(delivery);
+
+    public MachineRunSignal Cancel() => kernel.Cancel();
 
     public ValueTask DisposeAsync()
     {
-        Kernel.Dispose();
+        kernel.Dispose();
         return leaves.DisposeAsync();
     }
 }

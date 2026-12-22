@@ -8,8 +8,6 @@ internal sealed class WorkflowRunMissedSignals
     private readonly List<MachineRunDelivery> deliveries = [];
     private bool cancel;
 
-    public bool Any => cancel || deliveries.Count > 0;
-
     public void Cancel() => cancel = true;
 
     public void Delivery(MachineRunDelivery delivery) => deliveries.Add(delivery);
