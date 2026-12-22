@@ -825,7 +825,7 @@ finish before peers adopt the replica's work registers after the library's (`Clu
 
 A grain of the backend cluster decides only when and where to call. Every transition of a run or a budget is a call into
 the workflow library's kernel or run store, whose tables stay the single truth, so a grain lost with its silo loses
-nothing the next activation cannot read again. A grain interface or serializable type carries `[Alias]` on itself and on
+nothing of a run or a budget that the next activation cannot read again. A workflow grain never awaits a run grain. A grain interface or serializable type carries `[Alias]` on itself and on
 every method, and changing a grain interface or the Orleans package is a full stop
 ([the backend cluster](cluster.md#what-a-grain-decides)).
 

@@ -1,0 +1,218 @@
+#pragma warning disable RWMACHINE001
+
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Orleans;
+using Orleans.Runtime;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Workloads.Abstractions;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Machine.Kernel;
+
+namespace Reeve.Infrastructure.Workflows.Grains;
+
+internal sealed partial class WorkflowGrain(
+    IMachineRunStore store,
+    WorkflowAdmissionRecorder recorder,
+    IApplicationClock clock,
+    IOptions<WorkflowGrainOptions> options,
+    ILogger<WorkflowGrain> logger) : Grain, IWorkflowGrain, IRemindable
+{
+    private const string Backstop = "backstop";
+
+    [SingleNodeState("Lives in the workflow's one activation. A deactivation loses the keys, and a fire repeated across it is admitted again, which is accepted.")]
+    private readonly FireClaims claims = new(clock.Time);
+
+    [SingleNodeState("Lives in the workflow's one activation. It only lets a repeated Admit give the same answer; without it the answer is Missing.")]
+    private readonly RememberedRefusals refusals = new(clock.Time);
+
+    private bool armed;
+    private bool openedSinceTick;
+
+    public async Task<WorkflowStartOpening> Open(WorkflowFire? fire)
+    {
+        await ArmAsync();
+        if (fire is not null && !claims.TryClaim(fire.Key, fire.Window, fire.Holder))
+        {
+            return WorkflowStartOpening.DuplicateFire;
+        }
+
+        openedSinceTick = true;
+        return WorkflowStartOpening.Opened;
+    }
+
+    public async Task<WorkflowStartAnswer> Admit(Guid executionId)
+    {
+        var actions = await ReconcileCoreAsync();
+        if (refusals.Find(executionId) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (actions.Run.Any(row => row.ExecutionId == executionId))
+        {
+            return new WorkflowStartAnswer.Started();
+        }
+
+        foreach (var audit in actions.Audit)
+        {
+            switch (audit)
+            {
+                case MachineWorkflowAudit.Queued queued when queued.Row.ExecutionId == executionId:
+                    return new WorkflowStartAnswer.Queued();
+                case MachineWorkflowAudit.RestartPending pending when pending.Row.ExecutionId == executionId:
+                    return new WorkflowStartAnswer.RestartPending();
+            }
+        }
+
+        return await AnswerFromRowAsync(executionId);
+    }
+
+    public Task PlaceReleased() => ReconcileCoreAsync();
+
+    public Task Reconcile() => ReconcileCoreAsync();
+
+    public async Task<WorkflowCancelAnswer> Cancel(Guid executionId)
+    {
+        var cancellation = await Kernel().CancelAsync(executionId, CancellationToken.None);
+        switch (cancellation)
+        {
+            case MachineWorkflowCancel.Cancelled:
+                return WorkflowCancelAnswer.Cancelled;
+            case MachineWorkflowCancel.ForwardToRun:
+                _ = SendCancelAsync(executionId);
+                return WorkflowCancelAnswer.ForwardedToRun;
+            case MachineWorkflowCancel.Finished:
+                return WorkflowCancelAnswer.AlreadyFinished;
+            case MachineWorkflowCancel.Missing:
+                return WorkflowCancelAnswer.Missing;
+            default:
+                throw new InvalidOperationException($"Unknown workflow cancel result {cancellation}.");
+        }
+    }
+
+    public async Task ReceiveReminder(string reminderName, TickStatus status)
+    {
+        armed = true;
+        var actions = await ReconcileCoreAsync();
+        if (!actions.Backstop && !openedSinceTick)
+        {
+            await DisarmAsync();
+        }
+
+        openedSinceTick = false;
+    }
+
+    private MachineWorkflowKernel Kernel() =>
+        new(this.GetPrimaryKey(), new MachineWorkflowKernelServices(store, clock.Time));
+
+    private async Task<MachineWorkflowActions> ReconcileCoreAsync()
+    {
+        var workflowId = this.GetPrimaryKey();
+        await ArmAsync();
+        var actions = await Kernel().ReconcileAsync(CancellationToken.None);
+        Remember(actions.Audit);
+        await recorder.RecordAsync(workflowId, actions);
+        foreach (var executionId in actions.Cancel)
+        {
+            _ = SendCancelAsync(executionId);
+        }
+
+        foreach (var row in actions.Run)
+        {
+            _ = SendRunAsync(row.ExecutionId);
+        }
+
+        return actions;
+    }
+
+    private void Remember(IReadOnlyList<MachineWorkflowAudit> audits)
+    {
+        foreach (var audit in audits)
+        {
+            switch (audit)
+            {
+                case MachineWorkflowAudit.Refused refused:
+                    refusals.Remember(
+                        refused.Row.ExecutionId,
+                        new WorkflowStartAnswer.Refused(WorkflowRefusals.OutcomeOf(refused.Refusal), refused.Reason));
+                    break;
+                case MachineWorkflowAudit.Queued or MachineWorkflowAudit.RestartPending or MachineWorkflowAudit.StoodAside:
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unknown workflow audit {audit}.");
+            }
+        }
+    }
+
+    private async Task<WorkflowStartAnswer> AnswerFromRowAsync(Guid executionId)
+    {
+        if (await store.FindAsync(executionId) is not { } snapshot)
+        {
+            return new WorkflowStartAnswer.Missing();
+        }
+
+        return snapshot.Row.State switch
+        {
+            MachineRunState.Finished when snapshot.Row.GrantedAt is null => new WorkflowStartAnswer.Cancelled(),
+            MachineRunState.Queued => new WorkflowStartAnswer.Queued(),
+            MachineRunState.RestartPending => new WorkflowStartAnswer.RestartPending(),
+            MachineRunState.Running or MachineRunState.Parked or MachineRunState.Finished => new WorkflowStartAnswer.Started(),
+            MachineRunState.Admitted => throw new InvalidOperationException(
+                $"Run {executionId} is still admitted after the workflow was reconciled: it belongs to another workflow than {this.GetPrimaryKey()}, "
+                + "or it was admitted while the reconcile ran."),
+            var state => throw new InvalidOperationException($"Unknown run state {state}."),
+        };
+    }
+
+    private async Task SendRunAsync(Guid executionId)
+    {
+        try
+        {
+            await GrainFactory.GetGrain<IWorkflowRunGrain>(executionId).Run();
+        }
+        catch (Exception exception)
+        {
+            LogRunNotSent(logger, exception, this.GetPrimaryKey(), executionId);
+        }
+    }
+
+    private async Task SendCancelAsync(Guid executionId)
+    {
+        try
+        {
+            await GrainFactory.GetGrain<IWorkflowRunGrain>(executionId).Cancel();
+        }
+        catch (Exception exception)
+        {
+            LogCancelNotSent(logger, exception, this.GetPrimaryKey(), executionId);
+        }
+    }
+
+    private async Task ArmAsync()
+    {
+        if (armed)
+        {
+            return;
+        }
+
+        var period = options.Value.BackstopPeriod;
+        await this.RegisterOrUpdateReminder(Backstop, period, period);
+        armed = true;
+    }
+
+    private async Task DisarmAsync()
+    {
+        armed = false;
+        if (await this.GetReminder(Backstop) is { } reminder)
+        {
+            await this.UnregisterReminder(reminder);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId}: run {ExecutionId} could not be told to run; the next reconcile tells it again.")]
+    private static partial void LogRunNotSent(ILogger logger, Exception exception, Guid workflowId, Guid executionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId}: run {ExecutionId} could not be told to cancel.")]
+    private static partial void LogCancelNotSent(ILogger logger, Exception exception, Guid workflowId, Guid executionId);
+}

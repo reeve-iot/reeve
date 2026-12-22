@@ -83,7 +83,7 @@ and nothing outside the process dials in.
 
 The cluster store holds the membership table (Orleans' ADO.NET clustering) and the reminder table (Orleans' ADO.NET
 reminder service). No grain storage provider is configured: the durable state of a run lives in the workflow library's
-tables, and a grain holds only what it can rebuild from them.
+tables, and a grain holds of a run or a budget only what it can rebuild from them.
 
 ### Address, port and certificates
 
@@ -156,8 +156,8 @@ services of its own feature.
 
 ### Which grains a backend silo hosts
 
-A backend silo hosts the grain classes of an explicit allow-list of assemblies (`BackendSilo.GrainAssemblies`, empty until a
-feature adds its own) and the assembly of Orleans' runtime (`Orleans.Runtime`, which holds the system grains such as the management grain, and which the silo cannot start without), and no others. Orleans' assemblies are not signed, so no key identifies them and no name is trusted: the runtime assembly is the one that holds `UseOrleans` (`OrleansSiloGenericHostExtensions`). `Reeve.Api` references `Reeve.PluginHost`, whose Orleans
+A backend silo hosts the grain classes of an explicit allow-list of assemblies (`BackendSilo.GrainAssemblies`, the assembly of
+Reeve's own grains) and the assembly of Orleans' runtime (`Orleans.Runtime`, which holds the system grains such as the management grain, and which the silo cannot start without), and no others. Orleans' assemblies are not signed, so no key identifies them and no name is trusted: the runtime assembly is the one that holds `UseOrleans` (`OrleansSiloGenericHostExtensions`). `Reeve.Api` references `Reeve.PluginHost`, whose Orleans
 assembly part would otherwise register the pool's grains (`PluginInstanceGrain`, `HostRegistryGrain`, `TypeScopeGrain`,
 `PoolSupervisorGrain`, `SiloTypeReleaseGrain`), and plugin-hosting grains must never be placeable on the backend cluster. A
 feature that adds a grain adds its assembly to the list.
@@ -166,47 +166,74 @@ feature that adds a grain adds its assembly to the list.
 
 A grain decides nothing about the state of a run or of a budget. Every transition is a call into the workflow library's
 kernel or run store; a grain decides only when and where to call. The tables the library owns stay the single truth, so a
-grain that is lost with its silo loses nothing, and the next activation reads the state again.
+grain that is lost with its silo loses nothing of a run or a budget, and the next activation reads the state again. What a
+grain keeps besides, such as the fire keys and the remembered refusals of [the workflow grain](#the-workflow-grain), is lost with it.
 
 A change of a grain interface or of the Orleans package changes what two builds can say to each other, so it is a full stop
 ([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)). Every grain interface, method and
 serializable type carries an `[Alias]`.
 
+### The workflow grain
+
+`WorkflowGrain`, one per workflow, decides when the workflow library's kernel is asked about that workflow's budget. No
+start site calls it: runs are not started through it.
+
+- `Open` is the call before a run is admitted. It arms the backstop, then refuses a fire whose de-duplication key is
+  held. `Admit` reconciles and answers what became of the run: started, queued, waiting for a restart, refused, cancelled
+  before it got a place, or missing. `PlaceReleased`, `Reconcile` and `Cancel` are the other calls.
+- A reconcile asks the kernel to decide, records the decisions, and tells the run grains to cancel or to run. The grain
+  never awaits a run grain. Every reconcile tells every running run to run again, so a lost message is sent again.
+- The backstop is a reminder of one minute, armed before the first reconcile of an activation. A tick reconciles, and
+  disarms the reminder when no run needs it and no `Open` came since the tick before. It covers a front door that died
+  between admission and `Admit`.
+- Fire de-duplication keys and refusals (kept five minutes, so that a second `Admit` answers the same) live in memory.
+  A new activation has neither: a fire repeated across a deactivation or the loss of the silo is admitted again.
+- After the kernel's commit, refused, queued and restart-pending runs are counted in the supersession metric, and a
+  refusal also goes to the log and to the audit sink. A reconcile that fails after a commit loses these for what it decided,
+  and the remembered refusal with them, so a repeated `Admit` answers that the run is missing. A failing
+  sink, meter or read is logged and changes nothing.
+- `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
+  It never delays or fails the start. It is added to a silo with `AddWorkflowBootSweep`, which the backend silo does not
+  call.
+
 ### The workflow run grain
 
 `WorkflowRunGrain`, keyed by the execution id, drives one machine run with the workflow library's driver kernel. No start
-uses it: `AddWorkflowRunGrain` is called by tests only, the backend silo's allow-list does not include its assembly, and
-no program source for it is registered. The rest of this section is what it does where it is registered.
+creates a machine run, so none is driven yet.
 
-**Threads.** The grain calls take in (`Run`, `Cancel`, `Deliver`, `HandBack`, a reminder) interleave with a running step:
+**Threads.** The calls the grain takes (`Run`, `Cancel`, `Deliver`, `HandBack`, a reminder) interleave with a running step:
 they only tell the kernel, which applies them between two instructions. A step runs off the grain's scheduler, so a block
 that blocks its thread does not stop the grain from taking a cancel. Each activation has its own kernel; its blocks share
 one application scope from one park to the next.
 
-**Schedule.** A run that is running holds the reminder `backstop`, due every retry interval (one minute), which
-brings it back when its silo is lost. A parked run holds none, unless it has a time to wake at: a durable wake is the
-reminder `wake`, a short one a timer of the activation. A run parked on a trigger alone does not keep its activation
-alive, and a delivery that finds none activates one.
+**Schedule.** A running run holds the reminder `backstop`, due every retry interval (one minute), which brings it back when
+its silo is lost. A run parked on a sleep or a recheck keeps `backstop` and wakes by a timer of the activation. A run
+parked on a trigger holds no `backstop` while nothing is queued for it, and its timeout, if it has one, is the reminder
+`wake`. It does not keep its activation alive, and a delivery that finds none activates one.
 
 **Place.** Only a replica that is eligible ([fencing](#fencing)) starts a leaf, and only a leaf whose block is registered
 and, for a pooled block, whose pool serves the plugin type. A replica that was fenced finishes the leaf it is running and
-starts no other: the activation migrates to another silo. A block that stays unavailable for
-`Workflow:Engine:RefusedReplayGiveUpAfterSeconds` ends the run `machine_block_not_registered`.
+starts no other: the activation migrates to another silo. While every silo is fenced, the run tries again once per retry
+interval. A block that stays unavailable for `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` ends the run
+`machine_block_not_registered`.
 
 **Stop.** A silo that stops gives a running leaf 20 s and then cancels it. The activation sends what was queued for it,
 deliveries and a cancel, to the next activation (the hand-back), which starts on another silo. A run whose silo is lost
-instead is brought back by `backstop`, and a leaf that was running runs again only if its block is idempotent. An
-activation that loses its run to another writer hands back the same way; a delivery that was lost twice this way is
-dropped with a warning.
+instead is brought back by `backstop`, and a leaf that was running runs again only if its block is idempotent; what was
+queued on that silo is lost with it. An activation that loses its run to another writer hands back the same way; a delivery
+that was lost twice this way is dropped with a warning.
 
-**Sweep.** A silo that starts calls `Run` for every running and parked run, so that a run without a reminder is driven
-too.
+**Sweep.** A silo that starts calls `Run` for every running and parked run, so that a run whose reminder is gone, such as
+after the cluster store was emptied, is driven too.
 
-**Program.** A parked or handed-over run ends `Failed` as `run_image_program_mismatch` when the program it is linked from
-again differs from the one that wrote its image. A program changes with a linked version, a callee's owner, the shape of a
-block it uses, the resolved ports of the workflows it calls, the checked type of a helper an expression reads, the type
-vocabulary, the expression namespaces, the compiler version and the lowering. A run also ends that way when its version no
-longer compiles. Nothing handles this: the operator starts the workflow again.
+**Program.** A run is linked again from the versions its image pins each time it is activated. It ends `Failed` as
+`run_image_program_mismatch` when that program differs from the one that wrote the image, when a pinned version no longer
+compiles, or when the root version is gone, and as `machine-link-callee-unavailable` when the version of a called workflow
+is gone. A program changes with a linked version, a callee's owner, the shape of a block it uses, the resolved ports of the
+workflows it calls, the checked type of a helper an expression reads, the type vocabulary, the expression namespaces, the
+compiler version and the lowering. While a plugin update that changes the shape of a block rolls out, the replicas hold
+different shapes, so a run that moves between them ends the same way. Nothing recovers such a run: the operator starts the
+workflow again.
 
 ### A stopping replica leaves the others' grains alone
 
