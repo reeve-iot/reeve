@@ -7,6 +7,7 @@ import { ensureReplicatedPool, REPLICAS_POOL_ID } from './pools'
 export const PROBE_TYPE_ID = 'e2e.probe'
 
 const HELD_DEADLINE_MS = 20_000
+const HELD_STEPS = 3
 
 export interface ProbeSubmit {
   done?: boolean
@@ -85,8 +86,11 @@ export async function createProbeInstance(api: APIRequestContext) {
 }
 
 export async function runHeldProbe(api: APIRequestContext, instanceId: string) {
-  const probe = await startAction(api, instanceId, 'probe')
-  await waitFor(`no type scope of ${PROBE_TYPE_ID} to be left before the probe step`, async () => {
+  const probes: Array<Awaited<ReturnType<typeof startAction>>> = []
+  while (probes.length < HELD_STEPS) {
+    probes.push(await startAction(api, instanceId, 'probe'))
+  }
+  await waitFor(`no type scope of ${PROBE_TYPE_ID} to be left before the probe steps`, async () => {
     const placement = await readPlacement(api, instanceId, PROBE_TYPE_ID)
     if (placement.settled && placement.scopes.length === 0) {
       return true
@@ -94,33 +98,39 @@ export async function runHeldProbe(api: APIRequestContext, instanceId: string) {
     throw new Error(`scopes still active or unknown: ${JSON.stringify(placement)}`)
   }, HELD_DEADLINE_MS)
 
-  let ended: string | undefined
-  const submitted = submitAction(api, probe)
-  submitted.then(
-    (result) => { ended = `it answered ${JSON.stringify(result)}` },
-    (error: unknown) => { ended = String(error) },
-  )
+  const ended: string[] = []
+  const submitted = probes.map((probe) => submitAction(api, probe))
+  for (const step of submitted) {
+    step.then(
+      (result) => { ended.push(`it answered ${JSON.stringify(result)}`) },
+      (error: unknown) => { ended.push(String(error)) },
+    )
+  }
 
-  const release = async () => submitAction(api, await startAction(api, instanceId, 'release'))
+  const releaseHeldSteps = async () => {
+    for (let remaining = HELD_STEPS - ended.length; remaining > 0; remaining--) {
+      await submitAction(api, await startAction(api, instanceId, 'release'))
+    }
+  }
   let held: PoolPlacement
   try {
-    held = await waitFor('the held step to show one type scope beside the instance', async () => {
-      if (ended) {
-        throw new FatalWaitError(`the probe step ended before it was released: ${ended}`)
+    held = await waitFor(`the ${HELD_STEPS} held steps to show one type scope each beside the instance`, async () => {
+      if (ended.length > 0) {
+        throw new FatalWaitError(`a probe step ended before it was released: ${ended.join('; ')}`)
       }
       const placement = await readPlacement(api, instanceId, PROBE_TYPE_ID)
-      if (placement.settled && placement.instances.length === 1 && placement.scopes.length === 1) {
+      if (placement.settled && placement.instances.length === 1 && placement.scopes.length === HELD_STEPS) {
         return placement
       }
       throw new Error(`placement: ${JSON.stringify(placement)}`)
     }, HELD_DEADLINE_MS)
   } catch (error) {
-    if (!ended) {
-      await release()
-    }
+    await releaseHeldSteps().catch((releaseError: unknown) => {
+      throw new AggregateError([error, releaseError], `${String(error)}; the release failed too: ${String(releaseError)}`)
+    })
     throw error
   }
-  await release()
+  await releaseHeldSteps()
 
-  return { instance: held.instances[0], scope: held.scopes[0], result: await submitted }
+  return { instance: held.instances[0], scopes: held.scopes, results: await Promise.all(submitted) }
 }
