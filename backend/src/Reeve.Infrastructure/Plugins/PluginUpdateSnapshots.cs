@@ -10,8 +10,7 @@ namespace Reeve.Infrastructure.Plugins;
 internal sealed partial class PluginUpdateSnapshots(
     ReeveDbContext db,
     ITrustedKeysSource trustedKeysSource,
-    ILogger<PluginRepositoryService> logger,
-    PluginsOptions options)
+    ILogger<PluginRepositoryService> logger)
 {
     internal async Task<Reeve.PluginAbstractions.PluginManifestPermissions?> RequestedPermissionsForVersionAsync(
         Guid repositoryId,
@@ -74,22 +73,10 @@ internal sealed partial class PluginUpdateSnapshots(
             PluginReleaseManifest.AnomalyDigest(manifest, release.Sha256));
     }
 
-    internal async Task<PluginSnapshot?> BuildPreviousSnapshotAsync(
-        Guid repositoryId, string pluginTypeId, string candidateVersion, CancellationToken cancellationToken)
+    internal async Task<PluginSnapshot?> BuildPreviousSnapshotAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
-        var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
-        var sourceRepositoryId = PluginInstallationPrecedence.Pick(installations, pluginTypeId)?.RepositoryId ?? repositoryId;
-        var repoRoot = Path.Combine(PluginInstalledArtifacts.ResolveInstallRoot(options), sourceRepositoryId.ToString("D"));
-        var onDisk = Directory.Exists(repoRoot)
-            ? await PreviousSnapshotAsync(repoRoot, pluginTypeId, candidateVersion, installations, logger, cancellationToken)
-            : null;
-        return onDisk ?? await SnapshotOfRetiredInstallAsync(installations, pluginTypeId, cancellationToken);
-    }
-
-    private async Task<PluginSnapshot?> SnapshotOfRetiredInstallAsync(
-        IReadOnlyList<PluginInstallation> installations, string pluginTypeId, CancellationToken cancellationToken)
-    {
-        var record = PluginInstallationPrecedence.Pick(installations, pluginTypeId);
+        var record = PluginInstallationPrecedence.Pick(
+            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId);
         if (record is null)
             return null;
         var manifestJson = string.IsNullOrWhiteSpace(record.ArtifactManifestJson)
@@ -98,7 +85,7 @@ internal sealed partial class PluginUpdateSnapshots(
                 .Select(r => r.ManifestJson)
                 .FirstOrDefaultAsync(cancellationToken)
             : record.ArtifactManifestJson;
-        return SnapshotOfRetiredRecord(manifestJson, installations, pluginTypeId, logger);
+        return SnapshotOf(record, manifestJson);
     }
 
     internal async Task<IReadOnlyList<PluginUpdateAnomaly>> SourceChangeAnomaliesAsync(
@@ -120,59 +107,16 @@ internal sealed partial class PluginUpdateSnapshots(
         ];
     }
 
-    internal static async Task<PluginSnapshot?> PreviousSnapshotAsync(
-        string repoRoot, string pluginTypeId, string candidateVersion, IReadOnlyList<PluginInstallation> installations,
-        ILogger logger, CancellationToken cancellationToken)
+    private PluginSnapshot? SnapshotOf(PluginInstallation record, string? manifestJson)
     {
-        static bool IsHigher(string candidateA, string currentBest) =>
-            AutoUpdateMatcher.TryParse(candidateA, out var a) && AutoUpdateMatcher.TryParse(currentBest, out var b)
-                ? AutoUpdateMatcher.Compare(a, b) > 0
-                : string.CompareOrdinal(candidateA, currentBest) > 0;
+        if (string.IsNullOrWhiteSpace(manifestJson))
+            return null;
 
-        PluginSnapshot? best = null;
-        string? bestVersion = null;
-        foreach (var dir in Directory.GetDirectories(repoRoot))
-        {
-            var version = Path.GetFileName(dir);
-            var manifestPath = Path.Combine(dir, InstalledPluginManifest.FileName);
-            if (!File.Exists(manifestPath))
-                continue;
-            ManifestDocument prevManifest;
-            bool retiredSignature;
-            try
-            {
-                var prevManifestJson = await File.ReadAllTextAsync(manifestPath, cancellationToken);
-                retiredSignature = PluginSignatureVerifier.TryStripRetiredAlgorithmSignatures(prevManifestJson, out var readable);
-                prevManifest = PluginReleaseManifest.ParseManifest(readable, logger);
-            }
-            catch (PluginInstallFailedException) { continue; }
+        var signedUnderRetiredAlgorithm = PluginSignatureVerifier.TryStripRetiredAlgorithmSignatures(manifestJson, out var readable);
+        ManifestDocument manifest;
+        try { manifest = PluginReleaseManifest.ParseManifest(readable, logger); }
+        catch (PluginInstallFailedException) { return null; }
 
-            if (!string.Equals(prevManifest.PluginTypeId.Trim(), pluginTypeId.Trim(), StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            var priorRecord = PluginInstallationPrecedence.Pick(installations, pluginTypeId);
-            if (priorRecord is null)
-                continue;
-            var isCandidate = string.Equals(version, candidateVersion, StringComparison.Ordinal);
-            if (isCandidate && !string.Equals(priorRecord.InstalledVersion, candidateVersion, StringComparison.Ordinal))
-                continue;
-
-            if (bestVersion is null || IsHigher(version, bestVersion))
-            {
-                bestVersion = version;
-                best = SnapshotOfInstalled(prevManifest, priorRecord, version, retiredSignature);
-            }
-        }
-        return best;
-    }
-
-    private static PluginSnapshot SnapshotOfInstalled(
-        ManifestDocument manifest, PluginInstallation record, string version, bool signedUnderRetiredAlgorithm)
-    {
-        var digest = manifest.Builds is null
-            ? manifest.Sha256
-            : PluginReleaseManifest.AnomalyDigest(manifest, string.Equals(record.InstalledVersion, version, StringComparison.Ordinal)
-                ? record.ArtifactSha256 ?? string.Empty : string.Empty);
         return new PluginSnapshot(
             manifest.PluginTypeId,
             manifest.DllAssetName ?? string.Empty,
@@ -181,26 +125,12 @@ internal sealed partial class PluginUpdateSnapshots(
             record.VerifyingPublicKeyMlDsa65,
             manifest.Capabilities,
             manifest.Version,
-            digest)
+            manifest.Builds is null
+                ? manifest.Sha256
+                : PluginReleaseManifest.AnomalyDigest(manifest, record.ArtifactSha256 ?? string.Empty))
         {
             SignedUnderRetiredAlgorithm = signedUnderRetiredAlgorithm,
         };
-    }
-
-    internal static PluginSnapshot? SnapshotOfRetiredRecord(
-        string? manifestJson, IReadOnlyList<PluginInstallation> installations, string pluginTypeId, ILogger logger)
-    {
-        var record = PluginInstallationPrecedence.Pick(installations, pluginTypeId);
-        if (record is null || !PluginSignatureVerifier.TryStripRetiredAlgorithmSignatures(manifestJson, out var readable))
-            return null;
-        try
-        {
-            return SnapshotOfInstalled(PluginReleaseManifest.ParseManifest(readable, logger), record, record.InstalledVersion, true);
-        }
-        catch (PluginInstallFailedException)
-        {
-            return null;
-        }
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Installed release '{Version}' of repository {RepositoryId} has an unreadable manifest; the install-time feasibility gate has no previous side and stands down.")]

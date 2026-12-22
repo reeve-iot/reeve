@@ -37,10 +37,6 @@ public sealed class IntegrationTestHostOwnedUnitsTests
         AdvertisedKinds().Should().NotContain(WorkloadOrphanSweepOwnedUnit.Key);
 
     [Fact]
-    public void No_host_this_suite_builds_runs_the_plugin_artifact_store_repair() =>
-        AdvertisedKinds().Should().NotContain(PluginArtifactStoreOwnedUnit.Key);
-
-    [Fact]
     public void The_hosts_this_suite_builds_still_register_the_other_idempotent_units() =>
         AdvertisedKinds().Should().Contain([OAuthTokenRefreshOwnedUnit.Key, WorkflowJournalReconcileOwnedUnit.Key]);
 

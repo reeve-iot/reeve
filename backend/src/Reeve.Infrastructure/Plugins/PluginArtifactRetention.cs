@@ -2,7 +2,6 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -18,10 +17,10 @@ public interface IPluginArtifactRetention
 
 internal sealed partial class PluginArtifactRetention(
     IServiceScopeFactory scopes,
-    Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider lockProvider,
-    IOptions<PluginsOptions> options,
     ILogger<PluginArtifactRetention> logger) : IPluginArtifactRetention
 {
+    private static readonly TimeSpan ReclaimDeadline = TimeSpan.FromMinutes(2);
+
     public async Task ReclaimAsync(
         Guid repositoryId, string pluginTypeId, string target, string? replaced, CancellationToken cancellationToken)
     {
@@ -31,7 +30,7 @@ internal sealed partial class PluginArtifactRetention(
         }
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(PluginRetentionHold.DetachedReclaimDeadline);
+        deadline.CancelAfter(ReclaimDeadline);
         try
         {
             await ReclaimCoreAsync(repositoryId, pluginTypeId, target.Trim(), replaced.Trim(), deadline.Token)
@@ -52,81 +51,58 @@ internal sealed partial class PluginArtifactRetention(
     private async Task ReclaimCoreAsync(
         Guid repositoryId, string pluginTypeId, string target, string replaced, CancellationToken cancellationToken)
     {
-        var budget = PluginRetentionHold.BudgetOf(options.Value);
-
-        HashSet<string> present;
-        await using (var scanScope = scopes.CreateAsyncScope())
-        {
-            present = await PresentDigestsAsync(
-                scanScope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
-                scanScope.ServiceProvider.GetRequiredService<IPluginArtifactStore>(),
-                repositoryId, pluginTypeId, cancellationToken).ConfigureAwait(false);
-        }
-
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var artifactStore = scope.ServiceProvider.GetRequiredService<IPluginArtifactStore>();
+        var present = await PresentDigestsAsync(db, artifactStore, repositoryId, pluginTypeId, cancellationToken).ConfigureAwait(false);
         if (present.Count == 0)
         {
             return;
         }
 
-        var (hold, blockedOn) = await PluginRetentionHold.TakeAsync(
-            lockProvider, repositoryId, pluginTypeId, budget, logger, cancellationToken).ConfigureAwait(false);
-        if (hold is null)
+        var record = PluginInstallationPrecedence.Pick(
+            await db.PluginInstallations.AsNoTracking().Where(i => i.RepositoryId == repositoryId)
+                .ToListAsync(cancellationToken).ConfigureAwait(false),
+            pluginTypeId);
+        if (record is null || !string.Equals(record.InstalledVersion?.Trim(), target, StringComparison.Ordinal))
         {
-            logger.LogWarning(
-                "Plugin retention: {Blocker} of '{PluginTypeId}' still held after {Budget}; its stored artifacts stay.",
-                blockedOn, pluginTypeId, budget);
             return;
         }
 
-        await using (hold)
+        var open = await scope.ServiceProvider.GetRequiredService<IActivePluginUpdates>()
+            .ForTypeAsync(pluginTypeId, cancellationToken).ConfigureAwait(false);
+        if (open is not null && !string.Equals(open.ToVersion.Trim(), target, StringComparison.Ordinal))
         {
-            await using var scope = scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var artifactStore = scope.ServiceProvider.GetRequiredService<IPluginArtifactStore>();
+            return;
+        }
 
-            var record = PluginInstallationPrecedence.Pick(
-                await db.PluginInstallations.AsNoTracking().Where(i => i.RepositoryId == repositoryId)
-                    .ToListAsync(cancellationToken).ConfigureAwait(false),
-                pluginTypeId);
-            if (record is null || !string.Equals(record.InstalledVersion?.Trim(), target, StringComparison.Ordinal))
+        if (await db.PluginOperations.AnyAsync(
+                operation => operation.PluginTypeId == pluginTypeId && operation.FinishedUtc == null && operation.ToVersion != target,
+                cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var (releases, thisTypeRows) = await ReadReleasesAsync(db, repositoryId, pluginTypeId, cancellationToken).ConfigureAwait(false);
+        var otherDigests = await DigestsOfOtherReleasesAsync(db, thisTypeRows, cancellationToken).ConfigureAwait(false);
+
+        var stored = releases.Where(r => present.Contains(r.Digest)).ToList();
+        var drop = PluginVersionRetention.Decide(
+            stored.Select(s => s.Version).Append(target).Append(replaced), target, replaced).Delete.ToHashSet(StringComparer.Ordinal);
+        if (drop.Count == 0)
+        {
+            return;
+        }
+
+        var protectedDigests = releases.Where(r => !drop.Contains(r.Version)).Select(r => r.Digest)
+            .Concat(otherDigests)
+            .Concat(await DigestsNamedByRecordsAsync(db, cancellationToken).ConfigureAwait(false))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var digest in stored.Where(s => drop.Contains(s.Version)).Select(s => s.Digest).Distinct(StringComparer.Ordinal))
+        {
+            if (!protectedDigests.Contains(digest))
             {
-                return;
-            }
-
-            var open = await scope.ServiceProvider.GetRequiredService<IActivePluginUpdates>()
-                .ForTypeAsync(pluginTypeId, cancellationToken).ConfigureAwait(false);
-            if (open is not null && !string.Equals(open.ToVersion.Trim(), target, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            var (releases, thisTypeRows) = await ReadReleasesAsync(db, repositoryId, pluginTypeId, cancellationToken).ConfigureAwait(false);
-            var otherDigests = await DigestsOfOtherReleasesAsync(db, thisTypeRows, cancellationToken).ConfigureAwait(false);
-
-            var stored = releases.Where(r => present.Contains(r.Digest)).ToList();
-            var drop = PluginVersionRetention.Decide(
-                stored.Select(s => s.Version).Append(target).Append(replaced), target, replaced).Delete.ToHashSet(StringComparer.Ordinal);
-            if (drop.Count == 0)
-            {
-                return;
-            }
-
-            var protectedDigests = releases.Where(r => !drop.Contains(r.Version)).Select(r => r.Digest)
-                .Concat(otherDigests)
-                .Concat(await DigestsNamedByRecordsAsync(db, cancellationToken).ConfigureAwait(false))
-                .ToHashSet(StringComparer.Ordinal);
-            foreach (var digest in stored.Where(s => drop.Contains(s.Version)).Select(s => s.Digest).Distinct(StringComparer.Ordinal))
-            {
-                if (hold.IsLost)
-                {
-                    LogPluginRetentionLocksWereLost(logger, pluginTypeId);
-                    return;
-                }
-
-                if (!protectedDigests.Contains(digest))
-                {
-                    await DeleteAsync(artifactStore, pluginTypeId, digest, cancellationToken).ConfigureAwait(false);
-                }
+                await DeleteAsync(artifactStore, pluginTypeId, digest, cancellationToken).ConfigureAwait(false);
             }
         }
     }
@@ -243,9 +219,6 @@ internal sealed partial class PluginArtifactRetention(
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin retention: the host is stopping; stored artifacts of '{PluginTypeId}' stay.")]
     private static partial void LogRetentionStoppedByShutdown(ILogger logger, string pluginTypeId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: the locks of '{PluginTypeId}' were lost; the remaining objects wait for the next pass.")]
-    private static partial void LogPluginRetentionLocksWereLost(ILogger logger, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: deleted stored artifact {Digest} of a superseded version of '{PluginTypeId}'.")]
     private static partial void LogPluginRetentionDeletedStoredArtifact(ILogger logger, string digest, string pluginTypeId);

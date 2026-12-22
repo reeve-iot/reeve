@@ -35,11 +35,10 @@ public sealed class SystemAlertBusPooledSlotTests
         var bus = Bus(created);
         var unpooled = new PluginAlertSubscriberType(typeof(Subscriber), Owner, PluginManifestPermissions.Empty);
 
-        var replacement = await bus.ReplaceOwnedAsync(Owner, [unpooled], RegistryCommits.Immediate, CancellationToken.None);
+        var replacement = await bus.ReplaceOwnedAsync(Owner, [unpooled], CancellationToken.None);
         await bus.PublishAsync(Alert("after"));
 
-        replacement.Result.Should().Be(AlertSubscriberReplacementResult.Failed);
-        replacement.Reason.Should().Contain("runs in a pool");
+        replacement.Failure.Should().Contain("runs in a pool");
         bus.HoldsSlotsOf(Owner).Should().BeFalse();
         created.DidNotReceiveWithAnyArgs().Create(default!, default!);
     }
@@ -49,10 +48,9 @@ public sealed class SystemAlertBusPooledSlotTests
     {
         var bus = Bus(null);
 
-        var replacement = await bus.ReplaceOwnedAsync(Owner, [InProcessAlertSubscribers.Entry(typeof(Subscriber), Owner)], RegistryCommits.Immediate, CancellationToken.None);
+        var replacement = await bus.ReplaceOwnedAsync(Owner, [InProcessAlertSubscribers.Entry(typeof(Subscriber), Owner)], CancellationToken.None);
 
-        replacement.Result.Should().Be(AlertSubscriberReplacementResult.Failed);
-        replacement.Reason.Should().Contain("not available");
+        replacement.Failure.Should().Contain("not available");
         bus.HoldsSlotsOf(Owner).Should().BeFalse();
     }
 
@@ -64,12 +62,12 @@ public sealed class SystemAlertBusPooledSlotTests
         Subscriber.Seen = seen;
         var entry = InProcessAlertSubscribers.Entry(typeof(Subscriber), Owner);
 
-        await bus.ReplaceOwnedAsync(Owner, [entry], RegistryCommits.Immediate, CancellationToken.None);
+        await bus.ReplaceOwnedAsync(Owner, [entry], CancellationToken.None);
         await bus.PublishAsync(Alert("before"));
-        var replacement = await bus.ReplaceOwnedAsync(Owner, [entry with { Pooled = entry.Pooled! with { Version = "2.0.0" } }], RegistryCommits.Immediate, CancellationToken.None);
+        var replacement = await bus.ReplaceOwnedAsync(Owner, [entry with { Pooled = entry.Pooled! with { Version = "2.0.0" } }], CancellationToken.None);
         await bus.PublishAsync(Alert("after"));
 
-        replacement.Result.Should().Be(AlertSubscriberReplacementResult.Replaced);
+        replacement.Failure.Should().BeNull();
         seen.Should().Equal("before", "after");
     }
 

@@ -14,8 +14,7 @@ internal sealed class PluginInstallAttempt(
     ManifestDocument manifest,
     InstallPluginFromRepositoryRequest request,
     bool isAutoUpdate,
-    CapabilityCaller caller,
-    CancellationToken installLockLost)
+    CapabilityCaller caller)
 {
     public Guid ActorUserId => actorUserId;
 
@@ -31,13 +30,19 @@ internal sealed class PluginInstallAttempt(
 
     public CapabilityCaller Caller => caller;
 
-    public CancellationToken InstallLockLost => installLockLost;
+    public Guid OperationId { get; set; }
 
     public string EntryAssetName => manifest.DllAssetName ?? string.Empty;
 
     public bool IsList => manifest.Builds is not null;
 
     public string? PlacementPoolId { get; set; }
+
+    public string PoolId { get; set; } = string.Empty;
+
+    public bool IsUpdate { get; set; }
+
+    public string? VersionBefore { get; set; }
 
     public PluginInstance? TargetInstance { get; set; }
 
@@ -71,9 +76,7 @@ internal sealed class PluginInstallAttempt(
 
     public IReadOnlyList<string> GrantedHosts { get; set; } = [];
 
-    public string TargetDir { get; set; } = string.Empty;
-
-    public string TargetPath { get; set; } = string.Empty;
+    public string EntryFileName { get; set; } = string.Empty;
 
     public object Refusal(string reason) => new { repo.Slug, release.Version, reason };
 
@@ -83,10 +86,9 @@ internal sealed class PluginInstallAttempt(
     public AuditEntry Failed(object metadata) => ReleaseEntry(PluginRepositoryService.InstallFailedAction, metadata);
 
     public InstallPluginFromRepositoryResponse Response(
-        bool requiresRestart = false, Guid? workloadUpdateIntentId = null, string? hostUpgradeReason = null, string? artifactRejectedReason = null)
+        Guid? workloadUpdateIntentId = null, string? hostUpgradeReason = null, string? artifactRejectedReason = null)
         => new(
-            manifest.PluginTypeId, release.Version, TargetPath,
-            RequiresRestart: requiresRestart,
+            manifest.PluginTypeId, release.Version,
             WorkloadUpdateIntentId: workloadUpdateIntentId,
             HostUpgradeReason: hostUpgradeReason,
             ArtifactRejectedReason: artifactRejectedReason);

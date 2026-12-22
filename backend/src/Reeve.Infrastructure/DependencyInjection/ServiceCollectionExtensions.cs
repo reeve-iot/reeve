@@ -70,7 +70,7 @@ public static partial class ServiceCollectionExtensions
         RegisterAdapterOutage(services);
         RegisterWorkloadConsent(services);
         RegisterWorkloadJobs(services, configuration);
-        RegisterModuleSwap(services);
+        RegisterWorkloadUpdates(services);
         RegisterWorkloadHostPorts(services, workloads);
 
         RegisterSecondFactors(services, configuration);

@@ -371,11 +371,6 @@ workloads:
   defaultStorageClassName: longhorn
 ```
 
-## Plugin roll target
-
-The chart sets no roll target. A plugin roll waits for as many live replicas as the backend cluster has active silos, so
-the chart supports no autoscaling. Membership below that count delays the roll, while every current census member is
-processed.
 
 ## MQTT integrations
 
@@ -664,8 +659,7 @@ securityContext:
 ```
 
 The root filesystem is read-only. The chart mounts `emptyDir` volumes at the paths that must be writable: `/tmp` on
-the backend (ASP.NET Core temporary files) and `/var/lib/reeve/plugins` ([plugin files](#plugin-files)), and `/tmp`
-(the PID file) and `/var/cache/nginx` (the cache and the server configuration the image renders at start) on the
+the backend (ASP.NET Core temporary files and unpacked [plugin files](#plugin-files)), and `/tmp` (the PID file) and `/var/cache/nginx` (the cache and the server configuration the image renders at start) on the
 frontend. The frontend container listens on port 8080; the frontend Service keeps its own `service.frontend.port`.
 
 The backend pod sets `automountServiceAccountToken: false`, and the backend container mounts what the platform's
@@ -679,7 +673,7 @@ cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the po
 replicaCount: 3
 ```
 
-The chart renders no HorizontalPodAutoscaler: a plugin roll waits for the active silos of the backend cluster, so you scale by changing
+The chart renders no HorizontalPodAutoscaler: you scale by changing
 `replicaCount`. Rate-limit
 counters live in Redis, so a per-user limit holds across replicas with no setting.
 
@@ -760,10 +754,11 @@ through the proxy cannot reach it there.
 
 ## Plugin files
 
-Built-in plugins ship in the image. Installed (marketplace) plugins go to `/var/lib/reeve/plugins`, an empty directory
-that each backend pod gets for itself. When a pod starts, the backend restores the installed plugin set recorded in the
-database from the cluster's copy in object storage, and from each plugin's source for any artifact that copy cannot
-supply. An unreachable source never blocks the boot: the plugin is restored on the next install broadcast or restart.
+No plugin ships in the image. Installed plugins live in the cluster's object storage, and the database records what is
+installed, so the chart has no volume for them. A backend pod unpacks what it needs of a plugin below `/tmp`. A replica
+that finds no usable copy in object storage downloads the plugin from its source again, and an unreachable source never
+blocks the boot ([where an installed artifact
+lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)).
 
 ## Database migration
 

@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -128,25 +127,12 @@ public sealed class PluginVersionRetentionTests
     }
 
     [Theory]
-    [InlineData(ReplicaTypeState.LoadedAt, "1.2.0", "1.2.0")]
-    [InlineData(ReplicaTypeState.LoadedAtNeedsRestart, "1.2.0", "1.2.0")]
-    [InlineData(ReplicaTypeState.RegisteredAtNothingRunning, "1.2.0", "1.2.0")]
-    [InlineData(ReplicaTypeState.LoadedAt, "1.3.0", null)]
-    [InlineData(ReplicaTypeState.Mixed, "1.2.0", null)]
-    [InlineData(ReplicaTypeState.NotRegistered, null, null)]
-    [InlineData(ReplicaTypeState.Booting, "1.2.0", null)]
-    public void The_replaced_version_is_what_this_replica_ran_before_and_not_the_target(
-        ReplicaTypeState state, string? version, string? expected)
+    [InlineData("1.2.0", "1.2.0")]
+    [InlineData("1.3.0", null)]
+    [InlineData(" ", null)]
+    [InlineData(null, null)]
+    public void The_replaced_version_is_what_this_replica_had_registered_before_and_not_the_target(string? registered, string? expected)
     {
-        var read = new TypeRuntimeState("acme", state, version, []);
-
-        PluginVersionRetention.ReplacedVersion(() => read, target: "1.3.0").Should().Be(expected);
-    }
-
-    [Fact]
-    public void An_unreadable_state_replaces_nothing()
-    {
-        PluginVersionRetention.ReplacedVersion(() => throw new InvalidOperationException("unreadable"), "1.3.0")
-            .Should().BeNull();
+        PluginVersionRetention.ReplacedVersion(registered, target: "1.3.0").Should().Be(expected);
     }
 }

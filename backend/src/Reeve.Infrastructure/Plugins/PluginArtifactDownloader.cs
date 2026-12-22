@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins.Providers;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
@@ -12,8 +11,7 @@ internal sealed class PluginArtifactDownloader(
     Providers.GitLabPluginProvider gitLabProvider,
     Reeve.Application.Repositories.IOciArtifactClient ociClient,
     IPluginArtifactStore artifactStore,
-    PluginsOptions options,
-    ILogger logger)
+    PluginsOptions options)
 {
     internal const string Sha256Prefix = "sha256:";
 
@@ -54,17 +52,12 @@ internal sealed class PluginArtifactDownloader(
         await artifactStore.PutAsync(release.Sha256, content, cancellationToken);
     }
 
-    internal async Task<byte[]> DownloadOciTarAndExtractAsync(
-        string reference, string sha256Lower, string? token, string targetDir, string expectedEntryPath,
-        IReadOnlyList<string>? buildEntries, CancellationToken cancellationToken)
+    internal async Task<byte[]> PullLayerAsync(string reference, string sha256Lower, string? token, CancellationToken cancellationToken)
     {
         var bareDigest = sha256Lower.StartsWith(Sha256Prefix, StringComparison.OrdinalIgnoreCase) ? sha256Lower[Sha256Prefix.Length..] : sha256Lower;
-        var layerDigest = Sha256Prefix + bareDigest;
-
-        byte[] blob;
         try
         {
-            blob = await ociClient.PullBlobAsync(reference, layerDigest, token, artifactStore.MaxArtifactBytes, cancellationToken);
+            return await ociClient.PullBlobAsync(reference, Sha256Prefix + bareDigest, token, artifactStore.MaxArtifactBytes, cancellationToken);
         }
         catch (Reeve.Application.Repositories.OciBlobTooLargeException ex)
         {
@@ -74,6 +67,13 @@ internal sealed class PluginArtifactDownloader(
         {
             throw new PluginInstallFailedException("oci_pull_failed", ex.Message);
         }
+    }
+
+    internal async Task<byte[]> DownloadOciTarAndExtractAsync(
+        string reference, string sha256Lower, string? token, string targetDir, string expectedEntryPath,
+        IReadOnlyList<string>? buildEntries, CancellationToken cancellationToken)
+    {
+        var blob = await PullLayerAsync(reference, sha256Lower, token, cancellationToken);
 
         bool foundEntrypoint;
         try
@@ -116,33 +116,20 @@ internal sealed class PluginArtifactDownloader(
 
         var buffer = new byte[64 * 1024];
         long total = 0;
-        try
+        int read;
+        while ((read = await network.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)) > 0)
         {
-            int read;
-            while ((read = await network.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)) > 0)
-            {
-                total += read;
-                if (RefuseOversizedAsset(total, options.MaxAssetSizeBytes, storeCap, expectedSha256Lower) is { } refusal)
-                    throw refusal;
+            total += read;
+            if (RefuseOversizedAsset(total, options.MaxAssetSizeBytes, storeCap, expectedSha256Lower) is { } refusal)
+                throw refusal;
 
-                hasher.AppendData(buffer, 0, read);
-                await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-            }
-            await file.FlushAsync(cancellationToken);
+            hasher.AppendData(buffer, 0, read);
+            await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
         }
-        catch
-        {
-            PluginInstalledArtifacts.TryClose(file, logger);
-            PluginInstalledArtifacts.TryDelete(targetPath, logger);
-            throw;
-        }
+        await file.FlushAsync(cancellationToken);
 
         var actual = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
         if (!string.Equals(actual, expectedSha256Lower, StringComparison.Ordinal))
-        {
-            PluginInstalledArtifacts.TryClose(file, logger);
-            PluginInstalledArtifacts.TryDelete(targetPath, logger);
             throw new PluginInstallFailedException("sha256_mismatch", $"DLL sha256 mismatch: expected {expectedSha256Lower}, actual {actual}.");
-        }
     }
 }

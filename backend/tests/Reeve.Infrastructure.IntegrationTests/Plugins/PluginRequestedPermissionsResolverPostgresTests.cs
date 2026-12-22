@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -58,17 +59,18 @@ public sealed class PluginRequestedPermissionsResolverPostgresTests
     }
 
     [Fact]
-    public async Task An_uninstalled_type_whose_code_is_still_loaded_is_granted_nothing_it_declares()
+    public async Task An_installed_build_whose_record_is_gone_is_granted_nothing_and_a_development_build_what_it_declares()
     {
         await using var db = TestDbContextFactory.Create(
-            nameof(An_uninstalled_type_whose_code_is_still_loaded_is_granted_nothing_it_declares));
-        db.PluginUninstallTombstones.Add(new PluginUninstallTombstone(Type));
-        await db.SaveChangesAsync();
-        db.ChangeTracker.Clear();
+            nameof(An_installed_build_whose_record_is_gone_is_granted_nothing_and_a_development_build_what_it_declares));
+        var installed = new PluginBuildRef.Artifact(Type, new string('a', 64), Guid.NewGuid(), "1.0.0", "Acme.Foo.dll", new string('b', 64));
+        var development = new PluginBuildRef.InDirectory("Acme.Foo.dll");
 
-        var codes = await EffectiveCodesAsync(db, new PluginManifestPermissions([PluginPermissions.HttpOutbound], [], [], []));
+        var ofInstalled = await EffectiveCodesAsync(db, PluginRequestedPermissionsResolver.WithoutInstallation(installed, DeclaredByCode));
+        var ofDevelopment = await EffectiveCodesAsync(db, PluginRequestedPermissionsResolver.WithoutInstallation(development, DeclaredByCode));
 
-        codes.Should().BeEmpty();
+        ofInstalled.Should().BeEmpty();
+        ofDevelopment.Should().BeEquivalentTo([Read, Scenes]);
     }
 
     [Fact]

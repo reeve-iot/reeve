@@ -53,8 +53,6 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
         ["PluginInstallation"] = Adds(
             w => new PluginInstallation(Guid.NewGuid(), "added-installation-type", "1.0.0", w.UserId, Later),
             "plugin_type", _ => "added-installation-type"),
-        ["PluginUninstallTombstone"] = Adds(
-            _ => new PluginUninstallTombstone("added-tombstone-type"), "plugin_type", _ => "added-tombstone-type"),
         ["PluginInstance"] = Adds(
             _ => new PluginInstance(AddedInstanceId, "added-plugin", "Added", true, Later), "plugin_instance", _ => AddedInstanceId.ToString()),
         ["PluginGrant"] = Adds(
@@ -215,7 +213,7 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
         ["PluginInstance.SignatureStatus"] = new(
             Load((w, db) => db.PluginInstances.SingleAsync(p => p.Id == w.PluginInstanceId)), "SignatureStatus", null, _ => null),
         ["PluginInstallation.SignatureStatus"] = new(
-            Load((w, db) => db.PluginInstallations.SingleAsync(i => i.PluginTypeId == w.InstallationTypeId)), "SignatureStatus", null, _ => null),
+            Load((w, db) => db.PluginInstallations.SingleAsync(i => i.PluginTypeId == w.InstallationTypeId)), "SignatureStatus", "plugin_type", w => w.InstallationTypeId),
         ["PluginGrant.UpdatedAtUtc"] = new(
             Load((w, db) => db.PluginGrants.SingleAsync(g => g.PluginTypeId == w.GrantTypeId)), "UpdatedAtUtc", null, _ => null),
         ["PluginGrant.UpdateRestorePointJson"] = new(

@@ -7,7 +7,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
-using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.Workloads.Abstractions;
 using Xunit;
 
@@ -34,23 +33,6 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
             ClusterChannels.WorkloadReconcileRequest,
             new WorkloadReconcileRequestMessage(Instance, "parameter-edit"),
             ["instanceId", "reason"]
-        },
-        {
-            ClusterChannels.ModuleSwapAck,
-            new ModuleSwapAck("replica-A", "zwave", "2.6.0", At)
-            {
-                State = "loadedAt",
-                Occurrences = [],
-                Incarnation = Guid.Empty,
-                Sequence = 1,
-            },
-            ["replicaId", "pluginTypeId", "loadedVersion", "atUtc", "isAnnounceNudge", "state", "occurrences", "incarnation", "sequence", "blocks", "alertSubscribers", "retirement"]
-        },
-        {
-            ClusterChannels.PluginInstall,
-            new Reeve.Infrastructure.Plugins.PluginInstallEvent(
-                "repo", "com.example.sink", "1.4.0", "replica-A", "replica-B", Instance),
-            ["repositoryId", "pluginTypeId", "version", "originReplicaId", "targetReplicaId", "intentId"]
         },
     };
 

@@ -1,11 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Applications;
 
 public enum PluginPoolFollowOutcome
 {
+    BuildsDiffer,
     NothingToUpdate,
     Updating,
     NeedsReview,
@@ -14,10 +16,18 @@ public enum PluginPoolFollowOutcome
 }
 
 public sealed partial class PluginPoolFollower(
-    IServiceScopeFactory scopes, IPluginSystemUserResolver systemUsers, ILogger<PluginPoolFollower> logger)
+    IBackendReplicas replicas,
+    IServiceScopeFactory scopes,
+    IPluginSystemUserResolver systemUsers,
+    ILogger<PluginPoolFollower> logger)
 {
     public async Task<PluginPoolFollowOutcome> FollowAsync(CancellationToken cancellationToken)
     {
+        if (replicas.Active.Any(replica => replica.Build != replicas.Self.Build))
+        {
+            return PluginPoolFollowOutcome.BuildsDiffer;
+        }
+
         await using var scope = scopes.CreateAsyncScope();
         var applications = scope.ServiceProvider.GetRequiredService<IWorkloadApplicationService>();
         try

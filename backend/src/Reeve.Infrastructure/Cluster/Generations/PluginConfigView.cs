@@ -30,7 +30,7 @@ public sealed class PluginConfigView(IClusterGenerations generations) : IConfigV
         generation.Head,
         generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType),
         generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType),
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType),
+        generation.Get<PluginTypeState>(PluginTypeState.AggregateType),
         generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType),
         generation.Get<PluginPoolState>(PluginPoolState.AggregateType));
 

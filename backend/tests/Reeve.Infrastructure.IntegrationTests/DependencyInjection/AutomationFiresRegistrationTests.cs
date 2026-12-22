@@ -65,7 +65,6 @@ public sealed class AutomationFiresRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddClusterCapture(configuration);
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         return services;
     }
 

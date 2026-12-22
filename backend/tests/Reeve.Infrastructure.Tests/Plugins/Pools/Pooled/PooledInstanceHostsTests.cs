@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -24,7 +25,7 @@ public sealed class PooledInstanceHostsTests
     private const string Probe = "host.test-probe";
 
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
-    private static readonly PluginTypeEntry Installed = new(TypeId, Guid.NewGuid(), "1.0.0", "sha", null);
+    private static readonly PluginTypeEntry Installed = new(TypeId, Guid.NewGuid(), "1.0.0", "sha", SignatureStatus.Verified);
 
     private readonly Guid instance = Guid.NewGuid();
     private readonly FakeTimeProvider clock = new();
@@ -157,12 +158,8 @@ public sealed class PooledInstanceHostsTests
     }
 
     [Fact]
-    public async Task An_instance_of_an_uninstalled_type_is_refused_and_a_bundled_type_is_served()
+    public async Task An_instance_of_a_type_without_an_installation_is_served()
     {
-        facts.Publish(Facts() with { Type = new PluginTypeEntry(TypeId, null, null, null, DateTimeOffset.UnixEpoch) });
-        (await RefusalOf("pool-a")).Should().Be(PluginCallCodes.InstanceUnknown);
-        (await RefusalOf(null)).Should().Be(PluginCallCodes.InstanceUnknown);
-
         facts.Publish(Facts() with { Type = null });
 
         (await RefusalOf("pool-a")).Should().BeNull();

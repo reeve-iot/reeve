@@ -42,7 +42,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginInstanceConvergence(
-            _refusals, _records, Options.Create(new PluginsOptions()), _time,
+            _refusals, _records, _time,
             NullLogger<PluginInstanceConvergence>.Instance, lifetime);
     }
 
@@ -54,15 +54,15 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), identity, membership,
+            _registry, identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 
     private PluginConfig Publish(params (Guid Id, bool Enabled)[] rows) =>
         _store.Publish(PluginInstanceState.Build(rows.Select(row => (row.Id, Type, row.Enabled, 1L)), null));
 
-    private Task Run(PluginConfig generation, bool membershipChanged = false, CancellationToken? superseded = null) =>
-        Convergence().RunAsync(generation, membershipChanged, superseded ?? CancellationToken.None);
+    private Task Run(PluginConfig generation, CancellationToken? superseded = null) =>
+        Convergence().RunAsync(generation, superseded ?? CancellationToken.None);
 
     [Fact]
     public async Task The_rows_of_the_generation_decide_which_instances_stand_refused()
@@ -89,19 +89,6 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         await run.WaitAsync(Bound);
 
         _refusals.Settled.Should().ContainSingle();
-    }
-
-    [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 0)]
-    public async Task A_change_of_membership_tells_the_targetable_cache(bool membershipChanged, int signals)
-    {
-        var seen = 0;
-        _records.TargetableMayHaveChanged += () => seen++;
-
-        await Run(Publish(), membershipChanged).WaitAsync(Bound);
-
-        seen.Should().Be(signals);
     }
 
     [Fact]

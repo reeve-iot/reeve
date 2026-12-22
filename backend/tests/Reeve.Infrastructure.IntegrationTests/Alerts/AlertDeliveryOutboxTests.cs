@@ -99,7 +99,6 @@ public sealed class AlertDeliveryOutboxTests
 
     [Theory]
     [InlineData("secret_unreadable", "plugin.secret_unreadable", IssueSeverity.Error)]
-    [InlineData("workload.a.module_swap_incomplete", "plugin.roll_incomplete", IssueSeverity.Warning)]
     [InlineData("workload.a.stuck", "workload.diagnostic", IssueSeverity.Warning)]
     [InlineData("workload.a.crashloop", "workload.diagnostic", IssueSeverity.Error)]
     public async Task Text_a_plugin_raised_is_attributed_to_its_instance_whatever_kind_its_code_maps_to(string code, string kind, IssueSeverity severity)

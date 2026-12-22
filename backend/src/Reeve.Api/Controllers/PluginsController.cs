@@ -254,12 +254,6 @@ public sealed class PluginsController(
                 StatusCodes.Status409Conflict,
                 CreateProblem(StatusCodes.Status409Conflict, exception.Message));
         }
-        catch (PluginInstallFailedException exception) when (exception.Reason == PluginInstallFailedException.InstallInProgressReason)
-        {
-            var problem = CreateProblem(StatusCodes.Status409Conflict, exception.Message);
-            problem.Extensions[ReasonKey] = exception.Reason;
-            return StatusCode(StatusCodes.Status409Conflict, problem);
-        }
         catch (PluginInstanceFeedsUtilityMetersException exception)
         {
             var problem = new ProblemDetails
@@ -310,6 +304,12 @@ public sealed class PluginsController(
             };
             problem.Extensions[ReasonKey] = "instances_exist";
             problem.Extensions["instances"] = exception.InstanceNames;
+            return StatusCode(StatusCodes.Status409Conflict, problem);
+        }
+        catch (PluginInstallFailedException exception)
+        {
+            var problem = CreateProblem(StatusCodes.Status409Conflict, exception.Message);
+            problem.Extensions[ReasonKey] = exception.Reason;
             return StatusCode(StatusCodes.Status409Conflict, problem);
         }
         catch (PluginTypeNotFoundException)

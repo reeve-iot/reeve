@@ -77,9 +77,8 @@ function observedBody(state: ObservedBodyState) {
       {state.abandonRefusedBySwap && (
         <InfoCallout tone="warning">
           <Typography variant="body2" data-testid="abandon-swap-notice">
-            This update is already swapping the plugin module to the new version, which cannot be
-            undone. It keeps retrying on its own — if a replica stays behind, check the “module swap
-            incomplete” issue on the plugin.
+            This update is already switching the plugin to the new version, which cannot be undone. It
+            keeps retrying on its own.
           </Typography>
         </InfoCallout>
       )}

@@ -1,15 +1,27 @@
 using Reeve.PluginAbstractions.Alerts;
 
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+
 namespace Reeve.Infrastructure.Plugins.Repairs;
 
-internal enum AlertSubscriberReplacementResult
+internal sealed record PluginAlertSubscriberType(
+    Type Type,
+    string OwnerPluginTypeId,
+    PluginManifestPermissions RequestedFallback)
 {
-    Replaced,
-    Failed,
-    Superseded,
+    private readonly string? name;
+
+    public string Name
+    {
+        get => name ?? Type.FullName ?? Type.Name;
+        init => name = value;
+    }
+
+    internal PooledPartsOwner? Pooled { get; init; }
 }
 
-internal sealed record AlertSubscriberReplacement(AlertSubscriberReplacementResult Result, string? Reason = null)
+internal sealed record AlertSubscriberReplacement(string? Failure = null)
 {
     public Task Retired { get; init; } = Task.CompletedTask;
 }
@@ -26,6 +38,5 @@ internal interface IAlertSubscriberSlots : IAlertSubscriberWithdrawal
     bool HoldsSlotsOf(string pluginTypeId);
 
     Task<AlertSubscriberReplacement> ReplaceOwnedAsync(
-        string pluginTypeId, IReadOnlyList<PluginAlertSubscriberType> types, RegistryCommit commit,
-        CancellationToken cancellationToken);
+        string pluginTypeId, IReadOnlyList<PluginAlertSubscriberType> types, CancellationToken cancellationToken);
 }

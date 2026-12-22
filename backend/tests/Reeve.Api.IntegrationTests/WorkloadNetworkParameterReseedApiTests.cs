@@ -45,12 +45,17 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
         this.factory = factory;
     }
 
-    public ValueTask InitializeAsync() => new ValueTask(factory.ResetDatabaseAsync());
+    public async ValueTask InitializeAsync()
+    {
+        await factory.ResetDatabaseAsync();
+        factory.PoolsAcceptEveryBuild = true;
+    }
 
     public ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         factory.GitHubHttpResponder = null;
+        factory.PoolsAcceptEveryBuild = false;
         return ValueTask.CompletedTask;
     }
 

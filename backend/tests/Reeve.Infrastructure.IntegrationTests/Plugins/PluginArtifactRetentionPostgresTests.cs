@@ -23,7 +23,6 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.Plugins.Testing;
 using Reeve.Workloads.Testing;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
@@ -90,7 +89,7 @@ public sealed class PluginArtifactRetentionPostgresTests
         await db.SaveChangesAsync();
 
         var store = await StoreHolding((SharedDigest, Now.AddSeconds(-30)));
-        var service = CreateService(db, store, new StubLockProvider(), now: Now);
+        var service = CreateService(db, store, now: Now);
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
@@ -108,17 +107,16 @@ public sealed class PluginArtifactRetentionPostgresTests
 
         var store = await StoreHolding((SharedDigest, LongSettled));
 
-        var lockProvider = new StubLockProvider(onAcquire: async () =>
+        var reinstalling = new ReinstallingArtifactStore(store, async () =>
         {
             db.PluginInstallations.Add(NewInstallation(PluginTypeId, SharedDigest));
             await db.SaveChangesAsync();
         });
-
-        var service = CreateService(db, store, lockProvider, now: Now);
+        var service = CreateService(db, reinstalling, now: Now);
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
-        lockProvider.RequestedKeys.Should().ContainSingle("the reference has to reappear between the two reads");
+        (await db.PluginInstallations.AsNoTracking().CountAsync()).Should().Be(1, "the reference reappears between the age read and the delete");
         (await store.GetAsync(SharedDigest, CancellationToken.None)).Should().NotBeNull(
             "a reference that appeared after the candidate was picked is a plugin someone has just installed, "
             + "and deleting its artifact leaves a record whose object no replica can obtain");
@@ -132,7 +130,7 @@ public sealed class PluginArtifactRetentionPostgresTests
         await db.SaveChangesAsync();
 
         var store = await StoreHolding((SharedDigest, LongSettled), (InFlightDigest, LongSettled));
-        var service = CreateService(db, store, new StubLockProvider(), now: Now);
+        var service = CreateService(db, store, now: Now);
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
@@ -157,7 +155,7 @@ public sealed class PluginArtifactRetentionPostgresTests
             .WriteAsync(Arg.Do<ApplicationAuditEntry>(entries.Add), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
 
-        var service = CreateService(db, store, new StubLockProvider(), now: Now, auditWriter: auditWriter);
+        var service = CreateService(db, store, now: Now, auditWriter: auditWriter);
 
         var act = () => service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
@@ -192,7 +190,7 @@ public sealed class PluginArtifactRetentionPostgresTests
             .WriteAsync(Arg.Do<ApplicationAuditEntry>(entries.Add), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
 
-        var service = CreateService(db, store, new StubLockProvider(), now: Now, auditWriter: auditWriter);
+        var service = CreateService(db, store, now: Now, auditWriter: auditWriter);
 
         var act = () => service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
@@ -206,77 +204,19 @@ public sealed class PluginArtifactRetentionPostgresTests
     }
 
     [Fact]
-    public async Task It_leaves_the_object_and_says_so_when_the_install_lock_stays_taken()
+    public async Task A_cancelled_request_does_not_skip_the_reclaim()
     {
-        await using var db = await TestDbContextFactory.CreateAsync(nameof(It_leaves_the_object_and_says_so_when_the_install_lock_stays_taken));
+        await using var db = await TestDbContextFactory.CreateAsync(nameof(A_cancelled_request_does_not_skip_the_reclaim));
         db.PluginInstallations.Add(NewInstallation(PluginTypeId, SharedDigest));
         await db.SaveChangesAsync();
-
         var store = await StoreHolding((SharedDigest, LongSettled));
-        var entries = new List<ApplicationAuditEntry>();
-        var auditWriter = Substitute.For<IAuditWriter>();
-        auditWriter
-            .WriteAsync(Arg.Do<ApplicationAuditEntry>(entries.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        var logger = new WarningCollector();
-        var service = CreateService(
-            db, store, new StubLockProvider(grant: false), now: Now, auditWriter: auditWriter,
-            options: new PluginsOptions { RetentionLockWaitSeconds = 0 }, logger: logger);
-
-        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-
-        (await store.GetAsync(SharedDigest, CancellationToken.None)).Should().NotBeNull(
-            "the lock is held by an install of this very plugin, so the reference read is a snapshot of a "
-            + "state that is being rewritten as it is read");
-        logger.Warnings.Should().ContainSingle(w => w.Contains("stayed taken") && w.Contains(SharedDigest));
-        var retained = entries.Should().ContainSingle(e => e.Action == PluginArtifactRetainedAction).Subject;
-        JsonSerializer.Serialize(retained.Metadata).Should().Contain("install_lock_held").And.Contain(SharedDigest);
-    }
-
-    [Fact]
-    public async Task It_waits_for_the_install_lock_and_then_deletes_the_object()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync(nameof(It_waits_for_the_install_lock_and_then_deletes_the_object));
-        db.PluginInstallations.Add(NewInstallation(PluginTypeId, SharedDigest));
-        await db.SaveChangesAsync();
-
-        var store = await StoreHolding((SharedDigest, LongSettled));
-        var locks = new StubLockProvider(deny: 2);
-        var service = CreateService(
-            db, store, locks, now: Now, options: new PluginsOptions { RetentionLockWaitSeconds = 30 });
-
-        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-
-        locks.RequestedKeys.Should().HaveCountGreaterThanOrEqualTo(3, "two refusals are waited out, the third attempt is granted");
-        (await store.GetAsync(SharedDigest, CancellationToken.None)).Should().BeNull(
-            "a lock that frees up inside the wait is a pass that can run");
-    }
-
-    [Fact]
-    public async Task A_cancelled_request_does_not_skip_the_tombstone_or_the_reclaim()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync(nameof(A_cancelled_request_does_not_skip_the_tombstone_or_the_reclaim));
-        db.PluginInstallations.Add(NewInstallation(PluginTypeId, SharedDigest));
-        await db.SaveChangesAsync();
-
-        var store = await StoreHolding((SharedDigest, LongSettled));
-
         using var request = new CancellationTokenSource();
-        var tombstonedWhenWaitBegan = false;
-        var recordGoneWhenWaitBegan = false;
-        var locks = new StubLockProvider(deny: 1, onAcquire: async () =>
-        {
-            tombstonedWhenWaitBegan |= await db.PluginUninstallTombstones.AsNoTracking().AnyAsync(t => t.TypeId == PluginTypeId);
-            recordGoneWhenWaitBegan |= !await db.PluginInstallations.AsNoTracking().AnyAsync(i => i.PluginTypeId == PluginTypeId);
-            request.Cancel();
-        });
-        var service = CreateService(
-            db, store, locks, now: Now, options: new PluginsOptions { RetentionLockWaitSeconds = 30 });
+        var pluginTypes = Substitute.For<IPluginTypeView>();
+        pluginTypes.RefreshAsync(Arg.Any<CancellationToken>()).Returns(_ => request.CancelAsync());
 
-        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, request.Token);
+        await CreateService(db, store, now: Now, pluginTypes: pluginTypes)
+            .UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, request.Token);
 
-        recordGoneWhenWaitBegan.Should().BeTrue("the record is what a peer's generation reads, committed before the wait");
-        tombstonedWhenWaitBegan.Should().BeTrue("the tombstone tells a peer the type is uninstalled, committed before the wait");
         (await store.GetAsync(SharedDigest, CancellationToken.None)).Should().BeNull(
             "the request being gone does not make an object nothing names worth keeping");
     }
@@ -304,7 +244,7 @@ public sealed class PluginArtifactRetentionPostgresTests
         await db.SaveChangesAsync();
 
         var store = await StoreHolding((older, LongSettled), (kept, LongSettled), (installed, LongSettled), (other, LongSettled));
-        var service = CreateService(db, store, new StubLockProvider(), now: Now);
+        var service = CreateService(db, store, now: Now);
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
@@ -334,7 +274,7 @@ public sealed class PluginArtifactRetentionPostgresTests
         await db.SaveChangesAsync();
 
         var store = await StoreHolding((older, LongSettled), (installed, LongSettled));
-        var service = CreateService(db, store, new StubLockProvider(), now: Now);
+        var service = CreateService(db, store, now: Now);
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
@@ -377,11 +317,9 @@ public sealed class PluginArtifactRetentionPostgresTests
     private static PluginManagementService CreateService(
         ReeveDbContext db,
         IPluginArtifactStore store,
-        IClusterMutexProvider? lockProvider = null,
         DateTimeOffset? now = null,
         IAuditWriter? auditWriter = null,
-        PluginsOptions? options = null,
-        ILogger<PluginManagementService>? logger = null)
+        IPluginTypeView? pluginTypes = null)
     {
         var systemClock = Substitute.For<ISystemClock>();
         systemClock.UtcNow.Returns(now ?? DateTimeOffset.UtcNow.AddHours(1));
@@ -394,43 +332,25 @@ public sealed class PluginArtifactRetentionPostgresTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
+            new InMemoryPluginOperations(),
             auditWriter ?? Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
                 db, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance),
             authorizationService,
             systemClock,
-            new SingleValueOptionsMonitor<PluginsOptions>(options ?? new PluginsOptions()),
+            new SingleValueOptionsMonitor<PluginsOptions>(new PluginsOptions()),
             HostModuleStore.ConsentStore(db),
             HostModuleStore.InstanceRepository(db),
             HostModuleStore.Context(db),
             artifactStore: store,
-            logger: logger,
-            distributedLockProvider: lockProvider ?? new StubLockProvider(),
+            pluginTypes: pluginTypes ?? Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
-    }
-
-    private sealed class WarningCollector : ILogger<PluginManagementService>
-    {
-        public List<string> Warnings { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (logLevel == LogLevel.Warning)
-            {
-                Warnings.Add(formatter(state, exception));
-            }
-        }
     }
 
     private sealed class SingleValueOptionsMonitor<T>(T value) : IOptionsMonitor<T>
@@ -441,37 +361,24 @@ public sealed class PluginArtifactRetentionPostgresTests
         public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 
-    private sealed class StubLockProvider(Func<Task>? onAcquire = null, bool grant = true, int deny = 0) : IClusterMutexProvider
+    private sealed class ReinstallingArtifactStore(IPluginArtifactStore inner, Func<Task> reinstall) : IPluginArtifactStore
     {
-        private int denied;
+        public long MaxArtifactBytes => inner.MaxArtifactBytes;
 
-        public List<string> RequestedKeys { get; } = [];
+        public Task PutAsync(string digest, byte[] content, CancellationToken cancellationToken = default)
+            => inner.PutAsync(digest, content, cancellationToken);
 
-        public async Task<IClusterMutex?> TryAcquireAsync(string lockKey, CancellationToken cancellationToken = default)
+        public Task<byte[]?> GetAsync(string digest, CancellationToken cancellationToken = default)
+            => inner.GetAsync(digest, cancellationToken);
+
+        public async Task<DateTimeOffset?> GetLastWrittenUtcAsync(string digest, CancellationToken cancellationToken = default)
         {
-            RequestedKeys.Add(lockKey);
-            if (onAcquire is not null)
-            {
-                await onAcquire();
-            }
-
-            return grant && denied++ >= deny ? new Handle() : null;
+            await reinstall();
+            return await inner.GetLastWrittenUtcAsync(digest, cancellationToken);
         }
 
-        private sealed class Handle : IClusterMutex
-        {
-            public string Key => "stub";
-
-            public string Token => "stub";
-
-            public CancellationToken Lost => CancellationToken.None;
-
-            public TimeSpan RemainingValidity { get; set; } = TimeSpan.FromSeconds(27);
-
-            public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
-
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
+        public Task<bool> DeleteAsync(string digest, CancellationToken cancellationToken = default)
+            => inner.DeleteAsync(digest, cancellationToken);
     }
 
     private sealed class MigratingArtifactStore(IPluginArtifactStore inner)

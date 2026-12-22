@@ -3,7 +3,6 @@ namespace Reeve.Infrastructure.Plugins.Runtime;
 public enum PartSwapResult
 {
     Swapped,
-    AfterRestart,
     NotSwapped,
 }
 
@@ -35,7 +34,6 @@ public sealed record BlockSwapOutcome(string? Version, PartSwapResult Result, st
         PartSwapResult.Swapped when Refused.Count > 0 =>
             $"blocks swapped live, except {string.Join(", ", Refused.Select(id => $"`{id}`"))}, which the block registry refused; the replica log names why",
         PartSwapResult.Swapped => "blocks swapped live",
-        PartSwapResult.AfterRestart => $"blocks after restart: {Reason}",
         _ => $"blocks not swapped: {Reason}",
     };
 }

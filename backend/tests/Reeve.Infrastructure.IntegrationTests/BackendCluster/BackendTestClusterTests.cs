@@ -39,47 +39,13 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_active_silo_count_follows_the_membership_as_a_silo_stops()
+    public async Task A_silo_that_stopped_gracefully_has_left_the_active_members_when_its_stop_returns()
     {
-        var survivor = cluster.Silos[0];
-        var backend = Substitute.For<IBackendCluster>();
-        backend.Grains.Returns(survivor.Grains);
-        var silos = new BackendSilos(backend, TimeProvider.System);
-
-        (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(3);
-
-        await cluster.KillAsync(cluster.Silos[2]);
-
-        var counted = 0;
-        await Spin.UntilAsync(
-            async () =>
-            {
-                try
-                {
-                    counted = await silos.CountActiveAsync(CancellationToken.None);
-                    return counted == 2;
-                }
-                catch (Exception)
-                {
-                    return false;
-                }
-            },
-            Generous,
-            "the stopped silo was still counted as active");
-        counted.Should().Be(2);
-    }
-
-    [Fact]
-    public async Task A_silo_that_stopped_gracefully_has_left_the_active_count_when_its_stop_returns()
-    {
-        var backend = Substitute.For<IBackendCluster>();
-        backend.Grains.Returns(cluster.Silos[0].Grains);
-        var silos = new BackendSilos(backend, TimeProvider.System);
-        (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(3);
+        var stopping = cluster.Silos[2].Name;
 
         await cluster.StopAsync(cluster.Silos[2]);
 
-        (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(2);
+        (await cluster.ActiveSiloNamesAsync()).Should().HaveCount(2).And.NotContain(stopping);
     }
 
     [Fact]

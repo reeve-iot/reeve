@@ -174,7 +174,7 @@ internal sealed class PoolHostArrangement
 
         var registry = replica.GetRequiredService<PluginRegistry>();
         return registry.FindRegistered(typeId) is { } registered
-            ? PluginTypeState.Offers(entry, registered)
+            ? registered.Version == ReleaseVersion
             : registry.IsInstanceless(typeId, ReleaseVersion)
                 && replica.GetRequiredService<IPooledPartsPlacement>().Types()
                     .Any(type => type.PluginTypeId == typeId && type.Version is null or ReleaseVersion);
@@ -237,15 +237,6 @@ internal sealed class PoolHostArrangement
         await previous.Silo.DisposeAsync();
         silos.Remove(pool.Id);
         return previous.Exits.Snapshot();
-    }
-
-    public async Task<IAsyncDisposable> HoldApplicationChangeAsync(HostedPool pool)
-    {
-        await using var scope = B.Services.CreateAsyncScope();
-        var row = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking().SingleAsync(candidate => candidate.Id == pool.Id);
-        return await C.Services.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>()
-            .TryAcquireAsync($"application-change:{row.ApplicationId}")
-            ?? throw new InvalidOperationException("The change of the application is held already.");
     }
 
     public async Task<HttpResponseMessage> DeletePoolAsync(HostedPool pool, FencedReplica? at = null)

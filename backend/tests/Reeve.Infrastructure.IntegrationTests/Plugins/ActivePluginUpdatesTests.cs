@@ -84,7 +84,7 @@ public sealed class ActivePluginUpdatesTests
         found.Should().NotBeNull();
         found!.IntentId.Should().Be(intentId);
         found.ToVersion.Should().Be("2.1.0");
-        var budget = await Checker(workloads).PhaseBudgetAsync(CancellationToken.None);
+        var budget = Checker(workloads).PhaseBudget;
         found.IsProgressing(Now.AddMinutes(1), budget).Should().BeTrue();
         found.IsProgressing(Now.AddDays(1), budget).Should().BeFalse("a phase past every budget the walk grants has stalled");
         (await Checker(workloads).ForTypeAsync("zwave", CancellationToken.None)).Should().BeNull();
@@ -155,5 +155,5 @@ public sealed class ActivePluginUpdatesTests
     }
 
     private static ActivePluginUpdates Checker(WorkloadsDbContext workloads)
-        => new(workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)), new FixedBackendSilos(1));
+        => new(workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)));
 }

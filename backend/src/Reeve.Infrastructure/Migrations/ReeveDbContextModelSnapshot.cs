@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222162953_DropWorkloadCommands";
+    public override string LastMigrationId => "20261222174556_AddPluginOperations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2784,11 +2784,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("deletion_cause");
 
-                b.Property<string>("DeletionHolder")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("deletion_holder");
-
                 b.Property<string>("DisplayName")
                     .IsRequired()
                     .HasMaxLength(200)
@@ -2847,6 +2842,94 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                         SignatureStatus = 0,
                         UpdatedAtUtc = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                     });
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.PluginOperation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("ActorUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("actor_user_id");
+
+                b.Property<DateTimeOffset>("ChangedUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("changed_utc");
+
+                b.Property<DateTimeOffset?>("FinishedUtc")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("finished_utc");
+
+                b.Property<string>("FromVersion")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("from_version");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("Phase")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("phase");
+
+                b.Property<string>("PluginTypeId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("plugin_type_id");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("reason");
+
+                b.Property<string>("ReasonCode")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("reason_code");
+
+                b.Property<string>("ReplicaId")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("replica_id");
+
+                b.Property<Guid?>("RepositoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("repository_id");
+
+                b.Property<DateTimeOffset>("StartedUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("started_utc");
+
+                b.Property<string>("ToVersion")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("to_version");
+
+                b.Property<Guid?>("WorkloadUpdateIntentId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("workload_update_intent_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PluginTypeId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_plugin_operations_open_type")
+                    .HasFilter("finished_utc IS NULL");
+
+                b.HasIndex("PluginTypeId", "StartedUtc")
+                    .HasDatabaseName("ix_plugin_operations_type_started");
+
+                b.ToTable("plugin_operations", "integration");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.PluginPool", b =>
@@ -3083,110 +3166,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("plugin_repository_releases", "integration");
-            });
-
-        modelBuilder.Entity("Reeve.Domain.Entities.PluginRollTurn", b =>
-            {
-                b.Property<string>("PluginTypeId")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)")
-                    .HasColumnName("plugin_type_id");
-
-                b.Property<string>("Acknowledged")
-                    .IsRequired()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("jsonb")
-                    .HasColumnName("acknowledged")
-                    .HasDefaultValueSql("'{}'::jsonb");
-
-                b.Property<DateTimeOffset?>("ClaimedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("claimed_at_utc");
-
-                b.Property<DateTimeOffset?>("ExpiresAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("expires_at_utc");
-
-                b.Property<DateTimeOffset?>("GivenUpAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("given_up_at_utc");
-
-                b.Property<string>("GivenUpBy")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
-                    .HasColumnName("given_up_by");
-
-                b.Property<Guid?>("HaltId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("halt_id");
-
-                b.Property<DateTimeOffset?>("HaltedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("halted_at_utc");
-
-                b.Property<string>("HaltedFaults")
-                    .HasColumnType("jsonb")
-                    .HasColumnName("halted_faults");
-
-                b.Property<string>("HaltedReason")
-                    .HasColumnType("text")
-                    .HasColumnName("halted_reason");
-
-                b.Property<string>("HaltedReplicaId")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)")
-                    .HasColumnName("halted_replica_id");
-
-                b.Property<Guid>("IntentId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("intent_id");
-
-                b.Property<int>("InterruptedTurns")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(0)
-                    .HasColumnName("interrupted_turns");
-
-                b.Property<string>("Outcome")
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)")
-                    .HasColumnName("outcome");
-
-                b.Property<string>("OutcomeReason")
-                    .HasColumnType("text")
-                    .HasColumnName("outcome_reason");
-
-                b.Property<DateTimeOffset?>("ReleasedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("released_at_utc");
-
-                b.Property<string>("ReplicaId")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)")
-                    .HasColumnName("replica_id");
-
-                b.Property<DateTimeOffset?>("RetriedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("retried_at_utc");
-
-                b.Property<string>("RetriedBy")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
-                    .HasColumnName("retried_by");
-
-                b.Property<string>("TargetVersion")
-                    .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)")
-                    .HasColumnName("target_version");
-
-                b.Property<Guid>("TurnId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("turn_id");
-
-                b.HasKey("PluginTypeId");
-
-                b.ToTable("plugin_roll_turns", "integration");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.RefreshToken", b =>
@@ -5840,23 +5819,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Name");
 
                 b.ToTable("object_storage_providers", "core");
-            });
-
-        modelBuilder.Entity("Reeve.Infrastructure.Persistence.PluginUninstallTombstone", b =>
-            {
-                b.Property<string>("TypeId")
-                    .HasColumnType("text")
-                    .HasColumnName("type_id");
-
-                b.Property<DateTimeOffset>("UninstalledUtc")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("uninstalled_utc")
-                    .HasDefaultValueSql("now()");
-
-                b.HasKey("TypeId");
-
-                b.ToTable("plugin_uninstall_tombstones", "core");
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.RuntimeSettings.RuntimeSettingsEntity", b =>

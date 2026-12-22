@@ -52,8 +52,6 @@ RUN set --; \
       --no-self-contained \
       -p:PublishReadyToRun=true -o /app/publish "$@"
 
-RUN mkdir -p /app/plugins
-
 FROM build AS e2e-build
 RUN set --; \
     if [ -n "$VERSION" ]; then set -- "$@" "-p:Version=${VERSION%%+*}" "-p:InformationalVersion=$VERSION"; fi; \
@@ -73,7 +71,6 @@ RUN --mount=type=bind,source=tools/third-party-notices/os-packages.sh,target=/tm
     sh /opt/reeve-base/prepare-runtime.sh \
  && sh /tmp/os-packages.sh /usr/share/doc/reeve/OS-PACKAGES.md
 COPY --from=build /app/publish .
-COPY --from=build --chown=app:app /app/plugins ./plugins
 RUN printf '\n## Operating system packages\n\n%s %s %s\n' \
       'The operating system packages of this image, with their licences' \
       'and the written offer for their source code, are listed in' \

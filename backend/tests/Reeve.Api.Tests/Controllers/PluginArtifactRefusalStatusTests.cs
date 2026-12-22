@@ -71,6 +71,36 @@ public sealed class PluginArtifactRefusalStatusTests
         actual.Should().BeEquivalentTo(Expected());
     }
 
+    [Theory]
+    [InlineData(PluginInstallFailedException.InstallPoolNotAnsweringReason, StatusCodes.Status503ServiceUnavailable)]
+    [InlineData(PluginInstallFailedException.NoPluginPoolReason, StatusCodes.Status409Conflict)]
+    [InlineData(PluginInstallFailedException.InstallPoolRequiredReason, StatusCodes.Status409Conflict)]
+    [InlineData(PluginInstallFailedException.InstallPoolDiffersReason, StatusCodes.Status409Conflict)]
+    public async Task A_refusal_about_the_plugin_pool_has_one_status_for_repository_and_auto_update_endpoints(string reason, int status)
+    {
+        var refusal = new PluginInstallFailedException(reason, "The plugin pool refuses.");
+        var expected = new Refusal(
+            status,
+            status,
+            refusal.Reason,
+            refusal.Reason);
+
+        var repositoryService = Substitute.For<IPluginRepositoryService>();
+        repositoryService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
+            .ThrowsAsyncForAnyArgs(refusal);
+        var repositoryResult = await CreateRepositoriesController(repositoryService)
+            .Install(RepoId, new InstallPluginFromRepositoryRequest("1.0.0", "Matter"), CancellationToken.None);
+
+        var marketplaceService = Substitute.For<IPluginMarketplaceService>();
+        marketplaceService.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), cancellationToken: Arg.Any<CancellationToken>())
+            .ThrowsAsyncForAnyArgs(refusal);
+        var marketplaceResult = await CreateAutoUpdateController(marketplaceService)
+            .Approve(PluginTypeId, new ResolveParkedAutoUpdateRequest("2.0.0"), CancellationToken.None);
+
+        Describe(repositoryResult.Result).Should().BeEquivalentTo(expected);
+        Describe(marketplaceResult.Result).Should().BeEquivalentTo(expected);
+    }
+
     [Fact]
     public async Task Auto_update_approval_separates_the_transient_artifact_refusal_from_the_permanent_ones()
     {

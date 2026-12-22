@@ -33,7 +33,7 @@ internal sealed class PluginsArea : ContractArea
             .Response<PluginReloadResponse>()
             .Response<PluginDiagnosticsIframeAllowlistResponse>()
             .Response<PluginUninstallResponse>()
-            .Response<PluginReplicaOutcomesResponse>()
+            .Response<PluginOperationDto>()
             .Response<PluginPoolResponse>()
             .Request<PluginPoolDeployRequest>()
             .Request<PluginPoolUpdateRequest>()
@@ -53,9 +53,6 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RequiresConsent))
                 .Default(true, "a backend that does not write it still gets the consent screen; skipping it is the unsafe reading");
 
-        area.Member<PluginReloadPreviewResponse>(nameof(PluginReloadPreviewResponse.BuildKnown))
-                .Default(true, "a backend that does not write it reads the runtime of the replica that served the request, as before");
-
         area.Member<PluginPoolResponse>(nameof(PluginPoolResponse.Types)).DefaultEmpty(MayBeAbsent)
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.RequiredProcesses)).Default(1, MayBeAbsent)
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.IsDefault)).Default(false, MayBeAbsent)
@@ -65,11 +62,7 @@ internal sealed class PluginsArea : ContractArea
 
         area.Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.SignatureStatus)).Default(0, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.LoadedAssemblySha256)).Optional(MayBeAbsent)
-            .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.PendingAssemblySha256)).Optional(MayBeAbsent)
-            .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.UpdateAvailable)).Default(false, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.InstanceActions)).DefaultEmpty(MayBeAbsent)
-            .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.RequiresRestart)).Default(false, MayBeAbsent)
-            .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.RestartReason)).Optional(MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.Views)).DefaultEmpty(MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.ManifestJson)).Default(null, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.InstalledVersion)).Default(null, MayBeAbsent)
@@ -93,10 +86,7 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginViewResponse>(nameof(PluginViewResponse.Label)).Optional(MayBeAbsent)
             .Member<PluginViewResponse>(nameof(PluginViewResponse.Content)).Optional(MayBeAbsent)
             .Member<PluginDiagnosticsIframeAllowlistResponse>(nameof(PluginDiagnosticsIframeAllowlistResponse.InstanceIds)).DefaultEmpty(MayBeAbsent)
-            .Member<PluginUninstallResponse>(nameof(PluginUninstallResponse.Reason)).Optional(MayBeAbsent)
-            .Member<PluginReplicaOutcomeResponse>(nameof(PluginReplicaOutcomeResponse.Update)).Default(null, MayBeAbsent)
-            .Member<PluginReplicaOutcomeResponse>(nameof(PluginReplicaOutcomeResponse.Uninstall)).Default(null, MayBeAbsent)
-            .Member<PluginReplicaOutcomesResponse>(nameof(PluginReplicaOutcomesResponse.CensusFault)).Default(null, MayBeAbsent);
+            .Member<PluginUninstallResponse>(nameof(PluginUninstallResponse.Reason)).Optional(MayBeAbsent);
     }
 
     private static void DefineRepositories(AreaBuilder area)
@@ -129,7 +119,6 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.ActiveTrustedKeyCount)).Optional(MayBeAbsent)
             .Member<TrustedSigningKeyDto>(nameof(TrustedSigningKeyDto.RevokedAtUtc)).Optional(MayBeAbsent)
             .Member<TrustedSigningKeyDto>(nameof(TrustedSigningKeyDto.RevokedByUserId)).Optional(MayBeAbsent)
-            .Member<InstallPluginFromRepositoryResponse>(nameof(InstallPluginFromRepositoryResponse.RequiresRestart)).Optional(MayBeAbsent)
             .Member<InstallPluginFromRepositoryResponse>(nameof(InstallPluginFromRepositoryResponse.WorkloadUpdateIntentId)).Optional(MayBeAbsent)
             .Member<InstallPluginFromRepositoryResponse>(nameof(InstallPluginFromRepositoryResponse.HostUpgradeReason)).Optional(MayBeAbsent)
             .Member<InstallPluginFromRepositoryResponse>(nameof(InstallPluginFromRepositoryResponse.ArtifactRejectedReason)).Optional(MayBeAbsent)
