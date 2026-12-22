@@ -6,9 +6,9 @@ using NSubstitute;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Telemetry;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.IntegrationTests.Cluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
@@ -24,6 +24,7 @@ public sealed class WorkloadCrossReplicaRoutingTests : IAsyncLifetime
     private static readonly Guid Instance = Guid.NewGuid();
 
     private readonly RedisContainerFixture _redisFixture = new();
+    private readonly LinkedClusterBuses _buses = new();
     private IConnectionMultiplexer _redis = null!;
     private ReeveDbContext _seedContext = null!;
     private string _dbName = null!;
@@ -64,8 +65,8 @@ public sealed class WorkloadCrossReplicaRoutingTests : IAsyncLifetime
         var replica = Substitute.For<IReplicaIdentity>();
         replica.ReplicaId.Returns(replicaId);
 
-        var redisBus = new RedisClusterBus(_redis, replica, new DomainMetrics(new NoOpMeterFactory()), NullLogger<RedisClusterBus>.Instance);
-        var bus = new Reeve.Infrastructure.Workloads.WorkloadClusterBus(new Lazy<IClusterBus>(() => redisBus));
+        var linked = _buses.Add();
+        var bus = new Reeve.Infrastructure.Workloads.WorkloadClusterBus(new Lazy<IClusterBus>(() => linked));
         var notifier = new WorkloadPresenceNotifier(bus, NullLogger<WorkloadPresenceNotifier>.Instance);
 
         var services = new ServiceCollection();
@@ -140,12 +141,6 @@ public sealed class WorkloadCrossReplicaRoutingTests : IAsyncLifetime
     private sealed class StubClock(DateTimeOffset now) : ISystemClock, IWorkloadClock
     {
         public DateTimeOffset UtcNow => now;
-    }
-
-    private sealed class NoOpMeterFactory : System.Diagnostics.Metrics.IMeterFactory
-    {
-        public System.Diagnostics.Metrics.Meter Create(System.Diagnostics.Metrics.MeterOptions options) => new(options);
-        public void Dispose() { }
     }
 
     private sealed class RecordingHandle : IWorkloadSessionHandle

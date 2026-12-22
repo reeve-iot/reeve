@@ -236,8 +236,8 @@ token was revoked ends with exit code 5 once, whichever call found out, and logs
 ### What the backend does with a pool's gateways
 
 Every serving replica of the backend holds one Orleans client per pool, built from the pool rows, never from a count
-you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A replica that does not serve, is
-fenced or is in safe mode holds none. The client reads the pool's gateways from the pool's membership rows, connects
+you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A replica that does not serve or is
+fenced holds none. The client reads the pool's gateways from the pool's membership rows, connects
 with the backend's certificate and accepts only a silo whose certificate carries the pool row's current token. A
 rotated token rebuilds the client at once, and a pool whose silo is started with the new token is reachable again
 without a restart of the backend. The backend's certificate is valid for a year and a client is rebuilt with a new one
@@ -292,7 +292,7 @@ An update is needed only when the built-in manifest of `plugin-pool` changes bet
 pools together, as one cohort of the type `plugin-pool`: the workloads keep one installed version for the type, so one
 pool is never updated apart from the others.
 
-- **On its own.** The cluster unit `plugin-pool-follower` runs on one replica, not in safe mode, at its start and every
+- **On its own.** The cluster unit `plugin-pool-follower` runs on one replica, at its start and every
   minute ([placed unit kinds](running-multiple-replicas.md#placed-unit-kinds)). When the pools lag the manifest and no
   update of them runs, and every pool is started, its consent is in order and it has a requirements fingerprint, and the
   new version widens no pool's consent and needs no privileged install, it starts the update as the system
@@ -440,7 +440,7 @@ pool is told the proxy's address by the backend, so the backend needs the sectio
   a type whose reload is refused for the missing section leaves the instance on its previous version, and the install
   reports no restart remedy and no badge.
 - A multi-replica host takes the section like any other. Each backend advertises its own address, and a pool is told the
-  address of a replica's listener it can reach. In safe mode the listener is not started.
+  address of a replica's listener it can reach.
 - The port is published on no host interface. In the Compose stack the services of the stack's default network, and
   with `docker-compose.docker-workloads.yml` every workload on `reeve-workloads`, can reach the port, so only the
   per-binding password admits a dial. In the chart the proxy listens on every address of the backend pod, which is
