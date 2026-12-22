@@ -7,7 +7,7 @@ also a silo of the Orleans [backend cluster](#the-backend-cluster), where Reeve'
 fleet of one and runs the same code paths.
 
 The shared rules are in [constraints](constraints.md#concurrency-and-multi-replica-operation). Operator procedures
-(scaling out, removing a replica, skips, floors) are in
+(scaling out, skips) are in
 [running multiple replicas](../operations/running-multiple-replicas.md).
 
 ```text
@@ -18,7 +18,7 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
     replica r1    replica r2    replica r3     each: every plugin, every hub, an applier,
           \           |            /           a silo of the backend cluster (silo port, mTLS)
    PostgreSQL: members and leases, owned units, held slots, change log,
-               status sections, command rows, boot state, roll turns,
+               command rows, roll turns,
                backend cluster membership and reminders (schema cluster)
    Redis:      hint bus, member-ask transport, window claims, SignalR backplane,
                sessions and sign-in flow stores, rate-limit counters
@@ -35,15 +35,14 @@ database clock. Reeve builds on these primitives:
 | Owned units (`reeve_cluster.owned`, one fencing token per tenure) | PostgreSQL | Work that runs on exactly one serving replica |
 | Held slots (`reeve_cluster.slot`) | PostgreSQL | Per-key mutexes and concurrency limits |
 | Change log and generations | PostgreSQL | Configuration state rebuilt on every replica |
-| Status registry (`reeve_cluster.member_status`) | PostgreSQL | Each replica's status report |
 | Claims | Redis | At-most-once windows |
 | Member ask and keyed ask | Redis | Requests between replicas |
 
 The `reeve_cluster` schema belongs to the library. Reeve reads it for diagnosis and through the library's API, and writes
-it only through the library. The one direct read is the start-up window check ([rolling upgrades](#rolling-upgrades)).
+it only through the library. The one direct read is the [start check](#the-start-check).
 
-The app always runs as a cluster, with one replica or many. Owned work, held mutexes, fire de-duplication, the
-host-build check, requests between replicas, configuration writes, the Matter bridge's live-state relay, the plugin
+The app always runs as a cluster, with one replica or many. Owned work, held mutexes, fire de-duplication,
+requests between replicas, configuration writes, the Matter bridge's live-state relay, the plugin
 roll's census and observation replication (on by default) run at every replica count. Only observation replication has an off switch,
 and no setting declares a replica count: the replicas that count are the active silos of the backend cluster.
 
@@ -85,7 +84,7 @@ process is the only client of its silo, and nothing outside the process dials in
 `IBackendReplicas` is the list of replicas, read from the membership of the silo and kept in memory. `Self` is this
 replica, `Active` is every replica whose silo is active, this one first, and `Changed` is raised when the set of active
 silos changes. A `ReplicaInfo` carries the replica id, the build, the advertised address and the start time of the silo.
-Before the silo is active, and in safe mode, the list holds only this replica, without an address.
+Before the silo is active the list holds only this replica, without an address.
 
 The cluster store holds the membership table (Orleans' ADO.NET clustering), the reminder table (Orleans' ADO.NET
 reminder service) and the state of grains (Orleans' ADO.NET grain storage, registered as the default provider). A grain
@@ -116,8 +115,8 @@ a replica that runs longer than a year has to be restarted, as a pool process do
 
 `BackendSiloHost` starts the silo in the `StartingAsync` step of the host, after the cluster library has joined and loaded
 the configuration and before the web server and every other hosted service start. It waits until the silo is active, so a
-service that starts, or a request that arrives, always finds a silo. The start-up watchdog counts this time. In safe mode
-the replica starts no silo for the whole life of the process.
+service that starts, or a request that arrives, always finds a silo. `Hosting:StartupTimeoutSeconds` bounds this time
+together with the rest of the host's start.
 
 A silo lives exactly as long as its process. When it cannot start, the start of the host fails and the process exits. When
 the cluster declares a running silo dead, Orleans' own fatal-error handler ends the process. In both cases the container
@@ -138,13 +137,10 @@ probes do not declare each other dead.
 ### The gate
 
 `IBackendCluster` is the one way code in the main host reaches the silo. `Grains` returns the silo's `IGrainFactory` once
-the silo is active. Before that, and in safe mode, the accessor throws `WorkflowHostStartingException`, which the API
+the silo is active. Before that the accessor throws `WorkflowHostStartingException`, which the API
 answers as `503` with `errorCode` `workflow_host_starting` and `Retry-After: 1`. The main container registers neither
 `IGrainFactory` nor `IClusterClient`: the pool clients are separate hosts too, and the gate leaves no ambiguity about which
 cluster a caller reaches.
-
-The degraded-tagged health check `backend-silo` is healthy when the grain factory can be read and degraded otherwise, which
-a replica that serves shows only in safe mode. It appears in `/health/details` and never in `/health/ready`.
 
 ### The bridge to application services
 
@@ -179,8 +175,9 @@ A grain decides nothing about the state of a run or of a budget. Every transitio
 kernel or run store; a grain decides only when and where to call. The tables the library owns stay the single truth, so a
 grain that is lost with its silo loses nothing, and the next activation reads the state again.
 
-A change of a grain interface or of the Orleans package changes what two builds can say to each other, so it is a full stop
-([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)). Every grain interface, method and
+A change of a grain interface or of a type it carries is a change of a message between replicas: it stays additive, or its
+release ships an empty migration
+([constraint](constraints.md#a-message-between-replicas-stays-additive)). Every grain interface, method and
 serializable type carries an `[Alias]`.
 
 ### A stopping replica leaves the others' grains alone
@@ -193,8 +190,8 @@ only the activations of the stopping silo end with it. The API is marked experim
 suppressed on that one call).
 
 Every silo of the backend cluster has to run the same directory: a silo with the local directory and one with the
-distributed directory do not agree on where an activation is registered. Every build that has a backend silo runs the
-distributed directory, so no two builds in a window differ here, and a change of the directory is a full stop.
+distributed directory do not agree on where an activation is registered. A release that changes the directory therefore
+ships a migration, an empty one if it needs no other.
 
 ## Replica identity
 
@@ -204,37 +201,28 @@ replica id plus a process id drawn once at process start, so a restarted pod tha
 process.
 
 The plugin roll's census and stage, the module-swap acknowledgement, the occurrence log and a member ask's expected
-process all key on the process id. A peer's process id comes from its `reeve` status section. The library's epoch is not
-used, because it changes at every join, including an in-process fence and rejoin. A running peer without a fresh `reeve`
-section makes the roll's census incomplete, and the roll waits.
+process all key on the process id. The library's epoch is not used, because it changes at every join, including an
+in-process fence and rejoin. A running peer that has not reported makes the roll's census incomplete, and the roll waits.
 
-### The roster is the library's
+### Two lists of replicas
 
-Every roster reader goes through the library's members: the status page, replica removal, the plugin roll's census, the
-host-build check, observation shares, requests between replicas, the recovery restart, the replica logs and the redescribe
-walk. Reeve keeps no membership table or heartbeat of its own. A crashed replica stops counting as running when its lease
-runs out (`Cluster:LeaseTtl`).
+The [fleet reader](#replica-status-and-alerting), and with it the status page, the replica logs, the restart and the
+alerts, takes the replicas from the membership of the backend cluster (`IBackendReplicas`). The plugin roll's census,
+observation shares, the request relay and the redescribe walk go through the cluster library's members. Reeve keeps no
+membership table or heartbeat of its own. In the library a crashed replica stops counting as running when its lease runs
+out (`Cluster:LeaseTtl`).
 
 A replica is **running** while its member row reads `joining` or `active` with a valid lease, or `fenced`. A `draining`
 row, an expired lease and an id with no row are not running. The library never deletes a member row, so "has a row" is not
-"running". A replica has **left** when its row reads `draining`, its lease is no longer valid and it ended more than 5 minutes
-ago on the database clock; only then does the status roster stop expecting a cleanly stopped replica. A replica that
-restarts under the same id is the same replica. Under Helm a replaced pod is a new replica, and its old id stops being
-expected 5 minutes after its lease ended. A crashed replica (an expired lease on a row that does not read `draining`)
-stays expected until its id joins again or `Coordination:MissingReplicaWindow` ends. A fenced replica stays expected
-until its id joins again; the window does not end it, and the operator step is in
-[running multiple replicas](../operations/running-multiple-replicas.md).
+"running". A replica that restarts under the same id is the same replica. Under Helm a replaced pod is a new replica.
 
 A fenced replica's process lives and is readmitted, so its flows wait rather than being adopted. A replica that exits
-while fenced keeps its `fenced` row and reads as running until the same id joins again. Its flows wait, its removal is
-refused and it holds alert clears. This case (a pod replaced, or a StatefulSet scaled down, during a fence) is refused,
-not handled. The operator deletes the row
+while fenced keeps its `fenced` row and reads as running until the same id joins again, and its flows wait. This case (a
+pod replaced, or a StatefulSet scaled down, during a fence) is refused, not handled. The operator deletes the row
 ([running multiple replicas](../operations/running-multiple-replicas.md)).
 
-Applied-snapshot agreement stops counting a fenced row 5 minutes after its lease ended, read on the database clock. After
-`Cluster:LeaseTtl` (30 s by default) a fenced replica's status writes are refused, so its report can only block an
-activation, never agree with one. A replica that returns under the same id gets a new epoch and installs the active
-version like any replica that joins after an activation.
+Applied-snapshot agreement counts the active replicas of the fleet report. A replica that joins after an activation, one
+that returns under its old id included, installs the active version.
 
 ## Exclusive work
 
@@ -252,8 +240,7 @@ outside the cluster calls `EnsureOwner()` immediately before it. A unit whose fe
 nothing.
 
 The unit host retries a start that threw, with a backoff growing from 1 s to 30 s. A single node starts its unit kinds one
-placement pass after it serves. The kinds a replica holds are in its `reeve` status section and on the Cluster tab. The
-list is advisory, because a kind can show on two replicas for a moment while it moves.
+placement pass after it serves.
 
 Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
 triggers only), the OAuth token
@@ -293,8 +280,8 @@ while a peer takes over.
 - Instance create and delete take the update-start mutex for one commit and carry no `Lost` check.
 
 The database initialiser and the demo seed run before the replica serves, when every cluster primitive refuses an acquire.
-They take `BootLock`, a PostgreSQL session lock on its own connection, bounded at 60 attempts 2 s apart with an unguarded
-fallback ([constraint](constraints.md#advisory-locks)). Without the fallback a slow first boot would become a crash loop.
+They take `BootLock`, a PostgreSQL session lock on its own connection, and wait for it as long as it is held
+([advisory locks](#advisory-locks)).
 
 ### Each at-most-once use names its store and its outage policy
 
@@ -351,10 +338,10 @@ effort, and each channel has a database-authoritative backstop.
 | Device-history sweep requested, observation appended | The owner's or reader's own timer |
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
-full-stop release ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-full-stop-release)), or a mixed-build
-fleet silently drops every hint. Each message carries the sender's replica id and a schema version. A receiver skips its own
-origin and tolerates payload changes, which the
-[overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window) keeps additive.
+release with a migration ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)), or
+replicas of two builds silently drop each other's hints. Each message carries the sender's replica id and a schema version.
+A receiver skips its own origin and tolerates payload changes, which
+[stay additive](constraints.md#a-message-between-replicas-stays-additive).
 
 ### Adapter commands use durable rows plus lossy hints
 
@@ -466,13 +453,16 @@ writes and plugin-reported device columns.
 
 ## Requests between replicas
 
-`IReplicaRequestRelay` is the port every caller uses for a request to another replica. It runs over the library's member
-ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-relay-port-sealed)).
+A replica's report, its log lines and its stop are asked through `IReplicaRequests`, a call between the silos of the
+[backend cluster](#the-backend-cluster) that names one replica
+([logs and restart](#logs-and-restart-ask-one-named-replica)). Every other request to another replica goes through the port
+`IReplicaRequestRelay`, which runs over the library's member ask
+([constraint](constraints.md#a-request-to-another-replica-goes-through-a-port)).
 
 | Call | Addresses | Used for |
 |---|---|---|
 | `SendAsync` | A process | Flow submits, the flow end hook |
-| `SendToReplicaAsync` | A replica id, no process check | Replica logs, the recovery restart, the redescribe walk, a plugin's holder call |
+| `SendToReplicaAsync` | A replica id, no process check | The redescribe walk, a plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
 
 A request for a unit kind's holder (the Matter link's verbs and its holder question) goes over the library's keyed ask to
@@ -580,27 +570,22 @@ crashed inside its lease still reads as running, and the ask to it waits `Device
 2 s before the walk moves on. The job stays durable in the device-model job store. Its lease is at least that timeout and
 is renewed while the job runs.
 
-### A recovery restart names its replica, and that replica confirms it
+### Logs and restart ask one named replica
 
-While the roster holds a running replica other than this one, a recovery restart that names no target is refused with 400
-and stops nothing. When the roster holds only this replica, or none, an unnamed restart stops this replica, fenced or
-joining included. Without session affinity the replica serving a request is whichever pod the balancer picked, so an
-implicit target would be a guess.
+`GET /api/system/replicas/{id}/logs` and `POST /api/system/replicas/{id}/restart` ask the replica the path names, this one
+included, through `IReplicaRequests` and wait at most 5 s. Without session affinity the replica serving a request is
+whichever the balancer picked, so no request means "this replica".
 
-A named peer is asked over the member ask. It checks that the id is its own, resets its failure count, schedules its stop
-and answers before the API returns 202, in any phase.
-
-| Outcome | Status |
+| Answer | Status |
 |---|---|
-| Accepted | 202 |
-| Peer is not running | 404 |
-| Roster unreadable within 2 s, or the peer does not take the request | 503 |
-| Peer does not answer | 504 |
-| Peer fails | 502 |
+| The replica answered | 200 for logs, 202 for a restart |
+| The replica is not an active member of the backend cluster | 404 `REPLICA_NOT_RUNNING` |
+| The replica did not answer in time | 503 `REPLICA_NO_ANSWER` |
 
-Some outcomes are ambiguous: "no running replica has that id" can look identical to a reply lost just after the target took
-the request and restarted. The status endpoint reports a peer's safe mode from that peer's status report, so a stopped
-peer's safe mode can show for the report's 45 s time to live.
+A restart needs `confirm: true` (400 `REPLICA_RESTART_CONFIRM_REQUIRED` otherwise) and the managed capability
+`HostOperations`. The audit entry is written before the request is sent. The replica answers first, waits 500 ms and stops
+its host with exit code 0, and the container runtime starts it again. `503` does not say that nothing happened: a replica
+that took the request and went down before its answer arrived looks the same.
 
 ## Fencing
 
@@ -612,14 +597,13 @@ cascades: one pod restarting past a failed entry would make every peer look behi
 A fenced replica:
 
 - refuses requests outside the reachable-when-fenced set with `503 replica_fenced`. That set is sign-in, `me`, health,
-  metrics, `version`, `client-config`, system status, replica logs, the recovery endpoints, plugin list, toggle and
-  restart, and the cluster status and skips;
+  metrics, `version`, `client-config`, system status, replica logs and restart, and the cluster status and skips;
 - aborts the connections it tracks and stops its unit kinds and mutexes;
 - rejoins with a full load.
 
 A single-replica home fenced by a long pause is an outage of the whole interface until it rejoins. A type whose full load
 keeps failing keeps the replica out of service. A skip opens the way when no replica has acknowledged the entry. Otherwise
-only a release that fixes the reconciler does. Safe mode runs the reconcilers too, so it is no way out.
+only a release that fixes the reconciler does.
 
 ### Eligibility after a fence
 
@@ -629,108 +613,121 @@ device-model job claims, trigger fires) read the singleton `ReplicaEligibility`.
 ([constraint](constraints.md#exclusive-work-stops-while-the-replica-is-fenced)). Readmission reads the local phase, never
 the readiness status, and requires that no fence was counted since the `Serving` read.
 
-## Safe mode
-
-Safe mode starts the host without plugins so an operator can recover from a plugin that breaks boot. It is engaged by the
-`--safe-mode` flag, or automatically after `Bootstrap:AutoEngageThreshold` consecutive failed boots of this replica.
-
-- **Immutable for the process.** It is set once in `Program.Main`. There is no runtime toggle, because anyone reaching an
-  admin endpoint could then disable OIDC mid-flight. A restart is the only way out.
-- **Per-replica boot streak.** Each replica keeps its own streak in `bootstrap.replica_boot_state`, keyed by replica id and
-  written before the host exists, so a healthy replica cannot mask a crash-looping sibling. A hosted service registered
-  last resets the streak once every hosted service has started. Only a failure the database records counts
-  ([constraint](constraints.md#only-a-boot-failure-the-database-records-counts)).
-- **Refusals are not failures.** A start-up window refusal is recorded as a reason (prefix `[window] `) and a time, never
-  as a count, so the orchestrator's restarts never engage safe mode.
-- **The fleet row is observational.** The singleton `bootstrap.boot_state` row is for operator and recovery-UI visibility
-  and never drives the automatic decision.
-- **It cannot cure the database.** Safe mode only withholds plugins. It does not help with an unmigrated or missing
-  database, a failing configuration load or a build outside the window.
-
-### A safe-mode replica leaves rotation and is fenced on the host side
-
-While a replica runs in safe mode, `/health/ready` answers 503 (the `safe-mode` check) and `/health/live` stays 200. A
-middleware answers every request whose endpoint is not marked `AllowWhenFenced` with 503 `replica_not_serving` and
-`Retry-After: 1`. What stays open is what a fenced member serves, which
-includes the Cluster tab. OIDC answers 503 and advertises no providers, so the login screen shows the local form recovery
-needs. With `DisableLocalLogin` set, only accounts holding the Administrator role may sign in locally there
-([authentication](security/authentication.md)).
-
-A safe-mode replica starts no silo of the backend cluster ([the backend cluster](#start-and-stop)).
-
-The replica stays `Serving` in the cluster library. It answers member asks (the restart relay), reports its status,
-applies the log and runs the database-only unit kinds. The placer gives it no kind that skips in safe mode or needs a
-running plugin, and it does not take the `workloads-engine` mutex. A replica that boots in safe mode resets its failure
-count at `ApplicationStarted`, so the restart a startup probe causes does not count as a failed boot.
-
-On a single replica under Kubernetes the Service then has no endpoint. The exits are in
-[troubleshooting](../operations/troubleshooting.md).
-
 ## Replica status and alerting
 
-Each replica's status report is its `reeve` section of the library's status registry. It is written to PostgreSQL every
-`Cluster:StatusReportInterval` (refused above 22.5 s) and includes the unit kinds the replica holds, its process id and the pool clients that are faulted. A
-replica the status page expects is Silent while its section is absent, unreadable or older than 45 s. A replica fenced for
-longer than `LeaseTtl` reads Silent, and so does one that exited while fenced, until the same id joins again.
+`IFleetReports` is the one reader of what the replicas say about themselves. It takes the active replicas of the backend
+cluster, asks all of them in parallel for their report and returns one entry per replica:
 
-A replica that serves the camera plane's ingest also writes a `media-plane` section holding its `IngestAddress`. A
-replica reads it to leave a camera path on the running replica that registered it
-([replicas share one path](camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
+- The report of the replica that asks is read in memory. With one replica nothing leaves the process.
+- A replica has 4 s to answer, longer than the 2 s a report waits for a plugin whose health getter hangs. One that does not
+  answer stays in the list without a report.
+- A replica that is gone by then drops out of the list.
+- Nothing is stored. The status page, the plugin health view, the applied snapshots, the camera ingest peers and the replica
+  alerts each ask when they need the answer.
 
-`GET /api/admin/cluster/status` answers the library's whole read to `home.manage` only, on a fenced replica too. Using
-PostgreSQL rather than Redis keeps the status page and alerts working while Redis is down.
+A report holds the plugin faults and plugin health, the instances waiting for a secret, the secret providers, the unresolved
+references, the errors of the managed configuration, the declared snapshots, the faulted pool clients and, on a replica that
+serves the camera plane's ingest, its ingest address. A replica reads that address to leave a camera path on the replica that
+registered it ([replicas share one path](camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
 
-The alert reconciler runs every 30 s on the owner of `replica-status-alert`. It raises on known-present conditions and
-clears only on positive evidence of absence. An unknown condition or an unreported replica clears nothing, and an expected
-replica without a fresh report holds every clear until it reports or leaves the window. A refused replica is silent, so its
-refusal is read from its own boot-state row. The alert row keeps the original raise time. A stored recovery override is
-announced and dropped once, by the owner of the alert reconciler.
+**A replica that dies** leaves the list when Orleans declares it dead, about 30 seconds after a crash. Until then its row on
+the Cluster tab reads "Did not answer". No table, history or alert follows it: the container platform shows a container that
+does not start, and its reason is the last line of that container's log.
+
+**Alerts.** The alert reconciler runs every 30 s on the owner of `replica-status-alert`. It raises on conditions a report
+shows and clears one only while every active replica has answered. An unknown condition clears nothing. A replica that has
+left the list holds nothing. When the fleet cannot be read, the pass does nothing. The alert row keeps the original raise
+time.
+
+`GET /api/admin/cluster/status` answers the cluster library's own read of its members, their fences and their status sections
+to `home.manage` only, on a fenced replica too. The replica that holds a unit kind is in `reeve_cluster.owned`.
 
 ## Start-up and shutdown
 
-**Start-up order.**
+A backend process has one way in and one way out. It checks the database, migrates it when that is safe, starts its silo and
+serves. If any step fails it exits, and the container runtime starts it again. Failed starts are neither counted nor stored,
+and there is no reduced mode of operation.
 
-1. Before it reads boot state, the backend retries an unreachable Postgres for `Database:StartupWaitSeconds` (90 s).
-2. Each boot step takes a Postgres session advisory lock for that step only ([below](#advisory-locks)).
-3. The start-up window check runs before any migration.
-4. The host joins the cluster library and loads the configuration, and then the backend cluster's silo becomes active
-   ([the backend cluster](#start-and-stop)).
-5. The other hosted services start one at a time, the web server among them.
+### The start sequence
 
-**Two bounds.**
+1. The settings are read and validated.
+2. The process waits for a PostgreSQL that does not accept connections yet, up to `Database:StartupWaitSeconds` (90 s).
+3. It takes the migration lock ([advisory locks](#advisory-locks)) for steps 4 to 6.
+4. It runs the [start check](#the-start-check).
+5. It applies the pending migrations and the seeds, in the order of
+   [the schema constraint](constraints.md#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock).
+6. It creates or updates the tables of the cluster store and releases the lock.
+7. The host starts: it waits for Redis, joins the cluster library, loads the configuration, and then the silo becomes active
+   ([start and stop](#start-and-stop)).
+8. The other hosted services start one at a time, the web server among them, so HTTP opens only on a replica whose silo is
+   active.
 
-- The start-up watchdog (`Bootstrap:MaxStartupSeconds`) gives the backend's own start a running-time budget. It expires
-  once and ends the process with code 75 as a counted boot failure. Its clock stops while the Redis start-up wait and the
-  cluster library's join run, so waiting for a dependency is not a failed boot
-  ([constraint](constraints.md#waiting-for-a-dependency-is-not-a-failed-boot)).
-- `Hosting:StartupTimeoutSeconds` (300 s, range 30 to 3600) is the host's own start timeout. It bounds the cluster
-  library's join and first full load, which retry without limit before the server listens, and every hosted service after
-  them. Past it the process exits 75 and the orchestrator restarts it. It matches the chart's startup probe. A start that
-  legitimately needs longer is a crash loop until the operator raises the setting and the probe.
+`Hosting:StartupTimeoutSeconds` (300 s, range 30 to 3600) bounds steps 7 and 8. The library's join and first full load retry
+without limit inside it. Steps 2 to 6 are outside it, and the chart's startup probe covers all of them. A start that
+legitimately needs longer repeats until the operator raises the setting and the probe.
 
-Migrations run before the host starts and are outside both bounds.
+**A failed start** writes one line, `[start] <type>: <message>`, to standard error and exits with code 75. An invalid managed
+configuration has its own line and exits with 78. A host that ends through a fault after it had started exits with 75 too, and
+a requested stop exits with 0. A start that always fails, for example on a bad setting, therefore repeats until a person reads
+that line and fixes the cause.
 
-**Database outages at boot.** A failure the database cannot take, because it is unreachable or not migrated yet, is logged
-as not counted and the process exits 75. A Postgres outage longer than the wait is therefore a restart loop that never
-reaches safe mode, and a failure before the boot-state table exists on a first install is not counted either.
+### The start check
 
-**Shutdown order.** Hosted services stop in reverse registration order. The member-ask dispatcher stops first and keeps a
-quarter of the shutdown timeout to finish the requests it took. Then the library's drain starts. It waits out the requests
-running at its start (up to `ProxyReadTimeout`) and ends by writing `draining`, so requests a replica took finish before
-peers can adopt its work. The backend cluster's silo stops last, after every hosted service.
+`SchemaCheck` compares the migrations this build knows with the ones the database has, for the host's, the workflow library's
+and the workloads library's chain, and reads which other backends are alive.
 
-The chart sizes `Hosting:ShutdownTimeoutSeconds` (199 s, after a 5 s preStop sleep) and the termination grace period
-(214 s) for both drains: the library's `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s) plus 5/16 of the
-timeout. Compose sets 204 s and 214 s. A values file that sets
-the shutdown below that does not render. A request that stays open without a bound ends on host stop
+| Database | Other backends | Result |
+|---|---|---|
+| Has a migration newer than the newest this build knows | any | Refused at once: the database is newer than this build |
+| Lacks a migration | none alive | Migrates |
+| Lacks a migration | at least one alive | Looks again every 5 s for 2 minutes, then is refused and names the replicas that still run |
+| Has every migration | any | Starts beside the others |
+
+A migration id starts with its timestamp, and only an applied id that sorts after the last known one counts as newer. An older
+unknown id is ignored, because a squashed chain leaves its ids in the history.
+
+`LiveBackends` reads the other backends from the membership table of the backend cluster: every row that is not dead, does not
+carry this replica's id and has a heartbeat younger than about 30 seconds on the database clock. A replica that holds a valid
+lease in `reeve_cluster.member` counts too. Two minutes outlive the row of a predecessor that crashed, so a restart never needs
+a hand. The host that wrote the heartbeat and the database have to agree on the time, as they do for Orleans itself.
+
+The start check asks nothing when there is nothing to migrate, so a database that is up to date never keeps a replica from
+starting. It does not compare builds, because replicas of two builds over one schema may serve side by side
+([upgrades](#upgrades)). It does not catch an old replica that starts in the seconds between the check and the new silo; that
+replica logs errors until it is replaced.
+
+The installer of the cluster store reads the same list and refuses to change the store's tables while another backend runs.
+The version of the store is the hash of its scripts plus a revision, so a new Orleans package with unchanged scripts leaves
+the store as it is.
+
+### Liveness and readiness
+
+`/health/live` answers while the process answers. `/health/ready` answers 200 once the host has started, which includes an
+active silo, and until it begins to stop, while the cluster library reports the replica as serving. PostgreSQL, Redis,
+discovery and the read replica are shown as degraded in `/health/details` and never take a replica out of rotation: they fail
+for every replica at once, and a request then gets a clear error instead of no backend
+([constraint](constraints.md#readiness-says-that-the-replica-started-and-serves)).
+
+### The stop budget
+
+`Hosting:ShutdownTimeoutSeconds` is the one budget of a stop, 45 s by default. Hosted services stop in reverse registration
+order. The member-ask dispatcher stops first and keeps a quarter of the budget to finish the requests it took. Then the
+library's drain starts. It waits out the requests running at its start (up to `ProxyReadTimeout`) and ends by writing
+`draining`, so requests a replica took finish before peers can adopt its work. The backend cluster's silo stops last, after
+every hosted service, and may take 30 s. What still runs when the budget is spent, a very large upload for example, is cut
+off.
+
+The chart sets 199 s, after a 5 s preStop sleep, and a termination grace period of 214 s, which hold the library's drain in
+full: `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s) plus 5/16 of the timeout. Compose sets 204 s and 214 s. A
+values file that sets the shutdown below that does not render. A request that stays open without a bound ends on host stop
 ([constraint](constraints.md#a-request-that-stays-open-ends-when-the-host-stops)).
 
 ## Timings
 
 The cluster timings are the same on every replica and sized for a Raspberry Pi 4 on an SD card, whose multi-second I/O
 stalls must not fence it. The library has no per-replica option, so a mixed fleet takes the slowest node's numbers.
-Changing them is a full-stop release
-([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)).
+A release that changes them ships a migration, an empty one if it needs no other
+([constraint](constraints.md#a-message-between-replicas-stays-additive)).
 
 | Option | Value | What it bounds |
 |---|---|---|
@@ -761,8 +758,7 @@ WebSocket upgrades gets no realtime, and nothing falls back to long polling or s
   device, read from the `access` state at broadcast time. The Redis backplane carries it to whichever replica holds the
   socket.
 - A replica that is not serving sends nothing, rather than push from a state that may miss a revocation.
-- Alert pushes carry only the id and go to the view-permission group (or to the users who may see the subject). Fleet
-  safe-mode state goes only to `home.manage` holders.
+- Alert pushes carry only the id and go to the view-permission group (or to the users who may see the subject).
 - A client that left its group to mute the stream leaves it again after each reconnect, and anything pushed while the
   socket was down is re-read by the clients ([clients](clients.md), [SignalR reference](../reference/signalr.md)).
 
@@ -825,8 +821,8 @@ theirs.
 
 **Halts, Retry and Give up.** A turn that fails, a turn that does not finish, and a fault at the new version reported from
 anywhere in the fleet each halt the walk in the row. A fault is keyed `[replica, incarnation, subject, version]`, the
-subject being `instance:{id}`, `registration:{type}` or `safe-mode`. A halt that gains a key is a new halt, so a Retry never
-acknowledges a fault its operator was not shown.
+subject being `instance:{id}` or `registration:{type}`. A halt that gains a key is a new halt, so a Retry never acknowledges
+a fault its operator was not shown.
 
 A halt survives a restart, a crash and a leader failover. It ends only by an operator's action:
 
@@ -835,12 +831,9 @@ A halt survives a restart, a crash and a leader failover. It ends only by an ope
 
 Both act only on an update the library reads as open at the plugin roll, and never inside the fence bound of an unreleased
 turn. A row left unreleased after a failed turn is read as a halt. The pin is committed, so each replica still loads the new
-version at its next boot, and a restart neither clears a halt nor works around it. Auto safe mode counts as a fault at the
-new version. Manual safe mode stays outside the walk. Deleting the instance under update, or the repository its module
-loads from, is refused. The operator side is in [upgrading](../operations/upgrading.md).
-
-**Safety gates.** A plugin update does not start while live replicas run different host builds. The gate reports versions
-and replica counts. With one replica a turn may fence the only replica serving.
+version at its next boot, and a restart neither clears a halt nor works around it. Deleting the instance under update, or
+the repository its module loads from, is refused. The operator side is in [upgrading](../operations/upgrading.md). With one
+replica a turn may fence the only replica serving.
 
 **The fleet is the active silos, no autoscaling.** The roll counts the active silos of the backend cluster on every
 call and waits until as many replicas are live. When the silos cannot be counted, the walk waits and says so; it never
@@ -851,46 +844,33 @@ it dead. The Helm chart renders no HorizontalPodAutoscaler. A count an autoscale
 makes the walk stall below it and a replica join mid-roll above it. Frontend replicas follow `replicaCount`
 unless `frontend.replicaCount` is set.
 
-## Rolling upgrades
+## Upgrades
 
-A release inside the running build's window is installed by a rolling update, replica by replica. A full-stop release and a
-jump from below the window are installed by a [full stop](../operations/upgrading.md#the-full-stop)
-([constraint](constraints.md#a-release-rolls-inside-its-window-and-a-full-stop-is-kept-for-the-rest)).
+A release with a migration needs every replica stopped: stop all, then start the new image. The
+[start check](#the-start-check) holds this, because a build that has to migrate does not start beside a running backend. A
+release without a migration may replace the replicas one at a time, and two builds then serve side by side over one database
+([constraint](constraints.md#a-schema-change-needs-every-replica-stopped)). What two builds say to each other stays additive,
+or the release ships an empty migration, which turns the upgrade into a stop
+([constraint](constraints.md#a-message-between-replicas-stays-additive)).
 
-**The window.** Every build carries `ReeveRollFrom`, the oldest host version it may serve beside. Its window is every build
-at or above it by SemVer precedence. A build that sets none has the exact window (an identical informational version).
-Every change is measured against the whole window
-([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)), and a window spans at most two
-adjacent releases of the cluster library ([constraint](constraints.md#releases-and-libraries)).
+An older build does not start on a database a newer one has migrated. Going back over a migration is a restore of the backup
+taken before the upgrade ([upgrading](../operations/upgrading.md)).
 
-**Build identity.** The build string is the full informational version, so two builds with different metadata are two
-builds. `IHostBuildConsensus` compares this replica's build string with the `Version` of every member that holds a valid
-lease and reads `joining` or `active`, at every replica count. A read fault, or this replica missing from the read, is a
-split. The install gate, the auto-update wait, the workload update, the roll stage and the status version box hold their
-work while the fleet runs more than one build. `ReeveRollFrom` is read from the `Reeve.Api` assembly and only the host
-checks it.
-
-**The start-up window check.** Before it migrates anything, a replica reads `reeve_cluster.member` itself, counts every
-unexpired lease on the database clock in any state except its own replica id, and compares the versions with its window.
-It then migrates the cluster library, raises the library's version floor to `ReeveRollFrom` and migrates the host's chain.
-The migration job and a replica that migrates nothing run the same steps.
-
-A refusal exits with code 76 and writes its reason into the replica's boot-state row. It is not a boot failure. Two builds
-that both pass before either has joined, and an old replica that rejoins after its lease expired, are not caught by the
-exact window. The `ReeveRollFrom` floor closes both. Rolling back after a gate has raised the floor is a full stop.
-
-**The host roll harness.** Run by hand, it builds the candidate image from the commit under test with `REEVE_ROLL_FROM` set
-for the pair, pulls the old release image, and rolls a three-replica stack from one to the other under checks. A window with
-nothing released inside it starts no stack and exits 0. See [end-to-end testing](../development/e2e-testing.md).
+The build string is the full informational version, so two builds with different metadata are two builds. The version box of
+the status page counts the builds of the active replicas.
 
 ## Advisory locks
 
-A boot step (the database initializer, the demo seed) takes a Postgres session advisory lock on its own unpooled
-connection, held for that step only ([constraint](constraints.md#advisory-locks)). Closing the connection frees the lock,
-while a pooled connector would return to the pool still holding it. The advisory key of a lock name is derived with a
-stable scheme shared by every build in the window, so builds exclude each other during a rolling upgrade. The step retries
-a bounded number of times and then runs unguarded with a warning. It never waits without bound. The lock needs a database
-session that belongs to its client, so a pooler in front of PostgreSQL runs in session mode.
+The start (the check, the migrations, the seeds and the cluster store) and the demo seed take a Postgres session advisory lock
+on their own unpooled connection, held for that step only ([constraint](constraints.md#advisory-locks)). Closing the connection
+frees the lock, while a pooled connector would return to the pool still holding it. The advisory key of a lock name is derived
+with a stable scheme shared by every build, so builds exclude each other.
+
+A process waits for the lock as long as another one holds it, logs that every 30 s, and never runs the step without it. The
+connection of the lock asks PostgreSQL for short TCP keepalives (15 s idle, then 3 probes 5 s apart), so the server drops the
+session of a node that died with the lock after about 30 s. Behind a proxy that answers keepalives itself, a person ends the
+dead session in PostgreSQL. The lock needs a database session that belongs to its client, so a pooler in front of PostgreSQL
+runs in session mode.
 
 Transaction-scoped advisory keys serialise short critical sections across replicas: creating the first data-protection key,
 helper dependency-graph writes, workflow creation across the demo seeder and configuration import, and every writer of the
@@ -898,8 +878,8 @@ workload-gateway URLs. Advisory locks go through the shared package ([constraint
 
 ## Related
 
-- [Running multiple replicas](../operations/running-multiple-replicas.md): scaling out, removing a replica, skips, floors.
-- [Upgrading](../operations/upgrading.md): rolling and full-stop upgrades, plugin-roll halts.
+- [Running multiple replicas](../operations/running-multiple-replicas.md): scaling out, status and restart, skips.
+- [Upgrading](../operations/upgrading.md): the full stop, plugin-roll halts.
 - [Workloads](workloads.md): sidecar sessions, the gateway and workload commands.
 - [Data](data.md): the database, migrations and boot.
 - [Plugins](plugins.md): install, activation and the type registry.
