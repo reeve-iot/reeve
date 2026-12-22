@@ -2725,7 +2725,6 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The pool offers the script host only with the permission, keeps the backend's clock, and throws the same exceptions for each trigger answer | `PoolScriptHostServicesTests` |
 | Only a privileged block of `csharp-script`, with scripting on, may register `CSharpScript` | `WorkflowBlockRegistryTests` |
 | A trigger arms, fires and stops in a type scope as [a workflow trigger runs in a type scope][trigger-scope] describes | `TriggerTypeEndpointsTests`, `TriggerWireTests` |
-| No workflow starts, resumes or recovers in safe mode | `ReeveWorkflowExecutionGateTests` |
 
 ### What proves the triggers and alert subscribers of a pooled type
 

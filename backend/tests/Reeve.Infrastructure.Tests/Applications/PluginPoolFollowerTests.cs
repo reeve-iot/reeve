@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Reeve.Contracts.Applications;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Applications;
@@ -78,6 +79,18 @@ public sealed class PluginPoolFollowerTests
 
         outcome.Should().Be(PluginPoolFollowOutcome.Updating);
         await applications.DidNotReceiveWithAnyArgs().PreviewPluginPoolsUpdateAsync(default);
+        await applications.DidNotReceiveWithAnyArgs().UpdatePluginPoolsAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task Nothing_is_started_while_the_update_is_held()
+    {
+        applications.PreviewPluginPoolsUpdateAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ApplicationRefusedException(ApplicationRefusedException.Held, "A workload provider switch is pending."));
+
+        var outcome = await Follower().FollowAsync(TestContext.Current.CancellationToken);
+
+        outcome.Should().Be(PluginPoolFollowOutcome.Refused);
         await applications.DidNotReceiveWithAnyArgs().UpdatePluginPoolsAsync(default, default!, default);
     }
 

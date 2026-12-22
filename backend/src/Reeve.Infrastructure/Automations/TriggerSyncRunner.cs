@@ -12,7 +12,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Automations.Triggers;
@@ -35,7 +34,6 @@ public sealed partial class TriggerSyncRunner(
     TriggerPluginRegistry triggerRegistry,
     IWorkflowEngine workflowEngine,
     AutomationTriggerReloader reloader,
-    ISafeModeState safeModeState,
     ILogger<TriggerSyncRunner> logger,
     TriggerRunDispatcher runDispatcher,
     ReeveWorkflowWakeSource wakeSource,
@@ -122,12 +120,8 @@ public sealed partial class TriggerSyncRunner(
     public static readonly IReadOnlySet<string> HostReservedTriggerConfigKeys =
         new[] { ReservedTriggerIdKey }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    public async Task<bool> RunCycleAsync(CancellationToken cancellationToken, TriggerLoop loop = TriggerLoop.Leader)
-    {
-        if (safeModeState.IsActive) return true;
-
-        return await SyncTriggersAsync(loop, cancellationToken);
-    }
+    public async Task<bool> RunCycleAsync(CancellationToken cancellationToken, TriggerLoop loop = TriggerLoop.Leader) =>
+        await SyncTriggersAsync(loop, cancellationToken);
 
     public async Task RunSyncLoopAsync(TriggerLoop loop, TimeSpan backstop, CancellationToken cancellationToken)
     {
@@ -138,9 +132,8 @@ public sealed partial class TriggerSyncRunner(
             var synced = false;
             try
             {
-                var safeMode = safeModeState.IsActive;
                 served = await RunCycleAsync(cancellationToken, loop);
-                synced = served && !safeMode;
+                synced = served;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

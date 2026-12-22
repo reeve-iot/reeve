@@ -9,18 +9,15 @@ using ReeveWorkflow.Core.Compilation;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed record PreparedPooledParts(NativeBlockSwap? Blocks, PooledTriggerSwap? Triggers, NativeAlertSubscriberSwap? AlertSubscribers);
+internal sealed record PreparedPooledParts(NativeBlockSwap? Blocks, NativeAlertSubscriberSwap? AlertSubscribers);
 
 internal sealed class PooledPartsRegistrar : IPooledPartsBoot
 {
     private readonly IPluginAssemblyPaths assemblyPaths;
     private readonly PooledPartsDescriber describer;
     private readonly WorkflowBlockRegistry blockRegistry;
-    private readonly TriggerPluginRegistry triggerRegistry;
-    private readonly AutomationTriggerReloader triggerReloader;
     private readonly NativeBootLedger ledger;
     private readonly PluginRuntimeRecords records;
-    private readonly PooledTriggerServices triggerServices;
     private readonly IPoolAssignments assignments;
     private readonly Repairs.IAlertSubscriberSlots alertSlots;
     private readonly PluginTypeActivationGate activationGate;
@@ -34,11 +31,8 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         IPluginAssemblyPaths assemblyPaths,
         IWorkflowTypeRegistry typeRegistry,
         WorkflowBlockRegistry blockRegistry,
-        TriggerPluginRegistry triggerRegistry,
-        AutomationTriggerReloader triggerReloader,
         NativeBootLedger ledger,
         PluginRuntimeRecords records,
-        PooledTriggerServices triggerServices,
         IPoolAssignments assignments,
         Repairs.IAlertSubscriberSlots alertSlots,
         PluginTypeActivationGate activationGate,
@@ -48,11 +42,8 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         this.assemblyPaths = assemblyPaths;
         describer = new PooledPartsDescriber(typeRegistry, logger);
         this.blockRegistry = blockRegistry;
-        this.triggerRegistry = triggerRegistry;
-        this.triggerReloader = triggerReloader;
         this.ledger = ledger;
         this.records = records;
-        this.triggerServices = triggerServices;
         this.assignments = assignments;
         this.alertSlots = alertSlots;
         this.activationGate = activationGate;
@@ -70,9 +61,9 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         if (SelectionRefusal(owner) is { } selectionRefusal)
         {
             logger.LogError(
-                "The workflow blocks, trigger types and alert subscribers of the pooled plugin type '{PluginTypeId}' are not registered: {Refusal}.",
+                "The workflow blocks and alert subscribers of the pooled plugin type '{PluginTypeId}' are not registered: {Refusal}.",
                 owner.PluginTypeId, selectionRefusal);
-            return new PooledParts([], [], [], selectionRefusal);
+            return new PooledParts([], [], selectionRefusal);
         }
 
         return describer.Describe(owner);
@@ -90,13 +81,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         var blocks = NativeBlockSwap.Prepare(
             owner.PluginTypeId, version, described.Blocks, described.Refused, blockRegistry, ledger, records, logger);
         var subscribers = PrepareSubscribers(owner, version, described.AlertSubscribers);
-        var triggerFactories = described.Triggers
-            .Select(descriptor => new PooledTriggerFactory(owner, descriptor, triggerServices))
-            .ToArray();
-        var triggers = triggerFactories.Length == 0 && triggerRegistry.OwnedBy(owner.PluginTypeId).Count == 0
-            ? null
-            : new PooledTriggerSwap(owner.PluginTypeId, version, triggerFactories, triggerRegistry, triggerReloader, logger);
-        return new PreparedPooledParts(blocks, triggers, subscribers);
+        return new PreparedPooledParts(blocks, subscribers);
     }
 
     public RegistryCommit CommitMakingCurrent(PooledPartsOwner owner, RegistryCommit commit)
@@ -206,11 +191,6 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         }
     }
 
-    public PooledTriggerSwap? PrepareTriggerRemoval(string pluginTypeId, string? version) =>
-        triggerRegistry.OwnedBy(pluginTypeId).Count == 0
-            ? null
-            : new PooledTriggerSwap(pluginTypeId, version, [], triggerRegistry, triggerReloader, logger);
-
     public void Forget(string pluginTypeId)
     {
         lock (sync)
@@ -227,7 +207,6 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
             {
                 var prepared = Prepare(owner, owner.Version);
                 _ = prepared.Blocks?.Complete([], null, RegistryCommits.Immediate);
-                _ = prepared.Triggers?.Complete([], null, RegistryCommits.Immediate);
                 if (prepared.AlertSubscribers is { } subscribers)
                 {
                     _ = await subscribers.CompleteAsync([], null, RegistryCommits.Immediate, cancellationToken).ConfigureAwait(false);
@@ -237,7 +216,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
             {
                 var reason = $"the parts could not be registered: {Cut(exception.Message)}";
                 logger.LogError(
-                    "The workflow blocks, trigger types and alert subscribers of the pooled plugin type '{PluginTypeId}' are not registered: {Reason}.",
+                    "The workflow blocks and alert subscribers of the pooled plugin type '{PluginTypeId}' are not registered: {Reason}.",
                     owner.PluginTypeId, reason);
                 records.RecordBlocks(owner.PluginTypeId, BlockSwapOutcome.NotSwapped(owner.Version, reason));
             }
@@ -260,7 +239,6 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
             var prepared = RefusedParts(owner, version, reason);
             var commit = CommitWhileCurrent(owner, RegistryCommits.Immediate);
             _ = prepared.Blocks?.Complete([], null, commit);
-            _ = prepared.Triggers?.Complete([], null, commit);
             if (prepared.AlertSubscribers is { } subscribers)
             {
                 _ = await subscribers.CompleteAsync([], null, commit, CancellationToken.None).ConfigureAwait(false);
@@ -270,7 +248,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         {
             logger.LogError(
                 exception,
-                "The workflow blocks, trigger types and alert subscribers of the refused plugin type '{PluginTypeId}' could not be withdrawn.",
+                "The workflow blocks and alert subscribers of the refused plugin type '{PluginTypeId}' could not be withdrawn.",
                 owner.PluginTypeId);
         }
     }
@@ -278,9 +256,6 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
     private PreparedPooledParts RefusedParts(PooledPartsOwner owner, string? version, string refusal) =>
         new(
             NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, refusal, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true),
-            triggerRegistry.OwnedBy(owner.PluginTypeId).Count == 0
-                ? null
-                : new PooledTriggerSwap(owner.PluginTypeId, version, [], triggerRegistry, triggerReloader, logger),
             PrepareSubscribers(owner, version, [], refusal));
 
     private NativeAlertSubscriberSwap? PrepareSubscribers(
