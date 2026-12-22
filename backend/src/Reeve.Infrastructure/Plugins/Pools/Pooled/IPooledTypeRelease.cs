@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Infrastructure.Automations;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -12,16 +11,12 @@ internal sealed class PooledTypeRelease(
     IPoolTypeReleases releases,
     IPooledTypeVerification verification,
     PooledPartsRegistrar parts,
-    TriggerPluginRegistry triggerTypes,
-    AutomationTriggerReloader triggerReloader,
     ILogger<PooledTypeRelease> logger) : IPooledTypeRelease
 {
     public void Release(string pluginTypeId)
     {
         verification.Forget(pluginTypeId);
         parts.Forget(pluginTypeId);
-        triggerTypes.UnregisterOwned(pluginTypeId);
-        triggerReloader.RequestSyncHere();
         _ = ReleaseAsync(pluginTypeId);
     }
 
