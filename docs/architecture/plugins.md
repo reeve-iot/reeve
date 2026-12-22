@@ -4050,14 +4050,13 @@ fault message. A new activation resumes from it: wanted instances are started (a
 A start or reload is stored before it runs as a back-off with one attempt more and no retry time, so it is on disk before
 the plugin can end the process. An activation that finds such an entry counts the start as failed and computes the retry
 time from its own clock, which starts a first failure again at once. Nothing tells which of the starts under way ended the
-process, so each of them counts. An instance that finished such a start on another replica reads as backing off until its retry, which
-confirms it. A supervisor that is deactivated gracefully takes the attempt back in one last write, so its successor sends
+process, so each of them counts. An instance that finished such a start on another replica reads as backing off until its
+retry, which confirms it. A supervisor that is deactivated gracefully takes the attempt back in one last write, so its successor sends
 the start again at once with the earlier failures only; if that write fails, the pool logs a Warning and the start counts.
 A successful start costs one write of its own. The confirmation of a running instance is not stored, so an ensure that
 changes nothing writes nothing, and a crash during a confirmation is not counted.
 
-A change is
-stored before it is adopted and before any effect runs: the supervisor computes the new state, writes it, then adopts it and starts the effects. A store that fails makes that `Ensure` or `Operate` fail with the old state kept and nothing started; the next one tries again. The result of a lifecycle step is adopted first and stored after.
+A change is stored before it is adopted and before any effect runs: the supervisor computes the new state, writes it, then adopts it and starts the effects. A store that fails makes that `Ensure` or `Operate` fail with the old state kept and nothing started; the next one tries again. The result of a lifecycle step is adopted first and stored after.
 
 **The instance grain.** `Start(build)` pulls its spec from the backend with the host call `host.instance.spec` and never
 stores it. The backend answers it with the code that assembles it
