@@ -38,6 +38,10 @@ The cluster library checks every database connection it opens and refuses a non-
 joins. A server-level value counts too, and the application role is held to `statement_timeout` as
 well: its fenced and claim transactions refuse at begin.
 
+Reeve needs one writable PostgreSQL primary that every backend replica connects to. Standbys are for failover and for the
+optional read-only connection (`ConnectionStrings:ReplicaDatabase`). Multi-primary PostgreSQL is not supported, and
+neither is a proxy that sends reads of the main connection to a standby, such as Pgpool-II with load balancing.
+
 Everything else has a working default, but Redis must be reachable on every deployment, one replica
 included: the backend opens the connection eagerly and every authenticated request reads its session
 from it. The chart holds the backend pod in an init container until Redis answers `PING`, and Compose
@@ -285,7 +289,7 @@ pools with the Manual provider ([plugin pools](plugin-pools.md#with-the-manual-p
 
 ### Stopping the stack
 
-The backend stops within 45 s (`Hosting:ShutdownTimeoutSeconds`), and its `stop_grace_period` is 60 s. Docker's default of
+The backend stops within 45 s (`Hosting:ShutdownTimeoutSeconds`), and its `stop_grace_period` is 55 s. Docker's default of
 10 s is shorter than the host's stop window, so a stack without it is killed part-way through stopping. Set both on a
 backend you add or in a Compose file you write.
 
