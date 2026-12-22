@@ -705,6 +705,23 @@ export const pluginPoolDeployRequestSchema = z.object({
 })
 export type PluginPoolDeployRequest = z.infer<typeof pluginPoolDeployRequestSchema>
 
+export const pluginPoolInstanceStateSchema = z.enum(['Starting', 'Running', 'Failed', 'Stopping', 'Stopped'])
+export type PluginPoolInstanceState = z.infer<typeof pluginPoolInstanceStateSchema>
+
+export const pluginPoolDetailInstanceResponseSchema = z.object({
+  instanceId: guidSchema,
+  name: z.string(),
+  pluginTypeId: z.string(),
+  enabled: z.boolean(),
+  state: pluginPoolInstanceStateSchema.nullable(),
+  healthStatus: z.string().nullable(),
+  healthMessage: z.string().nullable(),
+  faultCode: z.string().nullable(),
+  faultMessage: z.string().nullable(),
+  replicaKey: z.string().nullable(),
+})
+export type PluginPoolDetailInstanceResponse = z.infer<typeof pluginPoolDetailInstanceResponseSchema>
+
 export const pluginPoolInstanceResponseSchema = z.object({
   instanceId: guidSchema,
   name: z.string(),
@@ -734,6 +751,28 @@ export const pluginPoolResponseSchema = z.object({
   activeReplicas: z.number().int().nullable().default(null),
 })
 export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
+
+export const pluginPoolReplicaStateSchema = z.enum(['Active', 'NotResponding', 'Joining', 'Stopping', 'Dead'])
+export type PluginPoolReplicaState = z.infer<typeof pluginPoolReplicaStateSchema>
+
+export const pluginPoolReplicaResponseSchema = z.object({
+  key: z.string(),
+  hostName: z.string(),
+  state: pluginPoolReplicaStateSchema,
+  build: z.string().nullable(),
+  startedAt: z.iso.datetime({ offset: true }),
+  lastSeenAt: z.iso.datetime({ offset: true }),
+})
+export type PluginPoolReplicaResponse = z.infer<typeof pluginPoolReplicaResponseSchema>
+
+export const pluginPoolDetailsResponseSchema = z.object({
+  pool: pluginPoolResponseSchema,
+  replicas: z.array(pluginPoolReplicaResponseSchema).nullable(),
+  instances: z.array(pluginPoolDetailInstanceResponseSchema),
+  statesReadable: z.boolean(),
+  placementReadable: z.boolean(),
+})
+export type PluginPoolDetailsResponse = z.infer<typeof pluginPoolDetailsResponseSchema>
 
 export const pluginPoolSpreadResponseSchema = z.object({
   moved: z.number().int(),

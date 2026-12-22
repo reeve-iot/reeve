@@ -62,7 +62,7 @@ export function ApplicationWorkloadSettings({
   })
 
   if (detailQuery.isLoading) return <CircularProgress size={18} />
-  if (detailQuery.error || !detailQuery.data) {
+  if (!detailQuery.data) {
     return (
       <Alert severity="error" role="alert">
         {errorMessage(detailQuery.error, `The ${labels.subject} settings could not be read.`)}
@@ -294,7 +294,7 @@ function UpdateApplicationReview({
   })
 
   if (detailQuery.isLoading) return <CircularProgress size={18} />
-  if (detailQuery.error || !detailQuery.data) {
+  if (!detailQuery.data) {
     return (
       <Alert severity="error" role="alert">
         {errorMessage(detailQuery.error, `The ${labels.subject} settings could not be read.`)}

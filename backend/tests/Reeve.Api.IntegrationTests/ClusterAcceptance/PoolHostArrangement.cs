@@ -42,6 +42,7 @@ internal sealed class PoolHostArrangement
     private readonly ClusterAcceptanceFactory factory;
     private readonly ProbeFile probe = new();
     private readonly Dictionary<string, RunningSilo> silos = [];
+    private readonly List<RunningSilo> addedSilos = [];
     private readonly List<Guid> instances = [];
     private readonly List<string> pools = [];
     private readonly HashSet<FencedReplica> stopped = [];
@@ -205,6 +206,8 @@ internal sealed class PoolHostArrangement
             () => replica.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
             $"replica {index} connects its client to the silo of {pool.Id}",
             PoolHostBounds.Admission)));
+
+    public async Task AddSiloAsync(HostedPool pool) => addedSilos.Add(await StartSiloAsync(pool));
 
     public async Task LoseSiloAsync(HostedPool pool)
     {
@@ -672,7 +675,7 @@ internal sealed class PoolHostArrangement
             });
         }
 
-        foreach (var silo in silos.Values)
+        foreach (var silo in silos.Values.Concat(addedSilos))
         {
             await AttemptAsync(failures, async () => await silo.Silo.DisposeAsync());
         }

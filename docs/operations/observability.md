@@ -330,9 +330,10 @@ data, use `tools/sql-plan-compare`.
 
 | Metric | Type | Labels and notes |
 |---|---|---|
-| `reeve_workflow_executions_total` | counter | `status`, `trigger_type` |
-| `reeve_workflow_execution_duration_seconds` | histogram | `status`, `trigger_type` |
-| `reeve_active_workflows` | up-down counter | Absent until a workflow first runs |
+| `reeve_workflow_executions_total` | counter | `status`, `trigger_type`. A machine run is counted at most once, when it ends, without `trigger_type`; a crash right after the finishing commit loses the count |
+| `reeve_workflow_execution_duration_seconds` | histogram | `status`, `trigger_type`. A machine run's duration runs from its grant to its end, parks included, and has no `trigger_type` |
+| `reeve_active_workflows` | up-down counter | Absent until a workflow first runs. A machine run counts only while a replica executes it, not while it is parked; a run of the 1.x engine stays counted while parked. A process that dies takes its share of the count along |
+| `reeve_workflow_run_image_size_bytes` | histogram | No labels. Size of the image each commit of a machine run stores. No start creates a machine run, so it has no measurements. Buckets from 1 KiB to 16 MiB |
 | `reeve_workflow_node_errors_total` | counter | `block_type`, `policy`, `caught`, `exception_type` |
 | `reeve_workflow_supersession_total` | counter | `workflow_id`, `mode`, `outcome` |
 | `reeve_workflow_debug_sessions_total` | counter | `outcome` (`completed \| failed \| cancelled \| killed \| abandoned`) |

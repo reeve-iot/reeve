@@ -62,6 +62,29 @@ public sealed class OrleansDatabaseOptionsStartupTests
         Resolved(provider).Database.Should().Be("reeve");
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(";Maximum Pool Size=100")]
+    [InlineData(";Minimum Pool Size=20;Maximum Pool Size=50")]
+    public void A_connection_taken_from_the_application_database_has_a_small_pool(string poolSettings)
+    {
+        using var provider = Provider(Primary + poolSettings, null);
+
+        var resolved = Resolved(provider);
+        resolved.MaxPoolSize.Should().Be(10);
+        resolved.MinPoolSize.Should().BeLessThanOrEqualTo(10);
+    }
+
+    [Theory]
+    [InlineData("", 100)]
+    [InlineData(";Maximum Pool Size=42", 42)]
+    public void A_cluster_store_connection_keeps_its_own_pool_size(string poolSettings, int expected)
+    {
+        using var provider = Provider(Primary, Separate + poolSettings);
+
+        Resolved(provider).MaxPoolSize.Should().Be(expected);
+    }
+
     [Fact]
     public void A_search_path_in_the_configured_string_is_replaced_by_the_cluster_schema()
     {

@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -45,6 +46,8 @@ internal sealed class BackendTestCluster : IAsyncDisposable
     }
 
     public string StoreConnectionString { get; }
+
+    public string ConnectionString => database.Database.GetConnectionString()!;
 
     public IPoolCertificateAuthority Authority => authority;
 
@@ -106,6 +109,21 @@ internal sealed class BackendTestCluster : IAsyncDisposable
         silos.Add(silo);
         await PlacesGrainsEverywhereAsync(silo);
         return silo;
+    }
+
+    public async Task<BackendSilo> LaunchAsync(IServiceProvider main)
+    {
+        var launcher = new BackendSiloLauncher(
+            authority,
+            Options.Create(new BackendClusterOptions { AdvertisedAddress = IPAddress.Loopback.ToString(), SiloPort = SiloPorts.Next() }),
+            Options.Create(new OrleansDatabaseOptions { ConnectionString = StoreConnectionString }),
+            main.GetRequiredService<BackendSiloName>(),
+            main,
+            main.GetServices<BackendSiloForward>(),
+            main.GetServices<BackendSiloExtension>(),
+            NullLoggerFactory.Instance);
+        using var budget = new CancellationTokenSource(StartBudget);
+        return await launcher.LaunchAsync(budget.Token);
     }
 
     public async Task StopAsync(ClusterSilo silo)
@@ -176,7 +194,11 @@ internal sealed record SiloSetup
 {
     public Action<IServiceCollection>? Services { get; init; }
 
+    public Action<IServiceCollection, string>? ServicesOfSilo { get; init; }
+
     public Action<ISiloBuilder>? Silo { get; init; }
+
+    public ILoggerFactory? Loggers { get; init; }
 
     public FakeTimeProvider? Clock { get; init; }
 
@@ -211,6 +233,7 @@ internal sealed class ClusterSilo : IHostedLifecycleService
         builder.Services.AddBackendCluster();
         builder.Services.AddSingleton<IHostedService>(this);
         setup.Services?.Invoke(builder.Services);
+        setup.ServicesOfSilo?.Invoke(builder.Services, Name);
         main = builder.Build();
     }
 
@@ -281,7 +304,7 @@ internal sealed class ClusterSilo : IHostedLifecycleService
             ca,
             Main,
             Main.GetServices<BackendSiloForward>().Select(forward => forward.ServiceType).ToList(),
-            NullLoggerFactory.Instance,
+            setup.Loggers ?? NullLoggerFactory.Instance,
             setup.GrainAssemblies,
             Extend));
         await silo.StartAsync(cancellationToken);

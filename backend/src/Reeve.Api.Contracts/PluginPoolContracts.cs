@@ -79,3 +79,63 @@ public sealed record PluginPoolUpdateRequest(int? RequiredProcesses = null, int?
 
 public sealed record PluginPoolSpreadResponse(int Moved);
 
+
+/// <summary>One pool with what runs in it. <c>Replicas</c> is absent when the membership of the pool's cluster cannot be
+/// read. <c>Instances</c> lists every instance of the types placed in the pool. <c>StatesReadable</c> is false when the
+/// pool did not say what state its instances are in, and <c>PlacementReadable</c> is false when it did not say on which
+/// replica they run; each leaves only its own fields of the instances absent.</summary>
+public sealed record PluginPoolDetailsResponse(
+    PluginPoolResponse Pool,
+    IReadOnlyList<PluginPoolReplicaResponse>? Replicas,
+    IReadOnlyList<PluginPoolDetailInstanceResponse> Instances,
+    bool StatesReadable,
+    bool PlacementReadable);
+
+/// <summary>Where a replica of a pool stands. <c>NotResponding</c> is a member that is still listed as active and has not
+/// reported for too long, and <c>Dead</c> is a replica the cluster gave up on.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PluginPoolReplicaState
+{
+    Active,
+    NotResponding,
+    Joining,
+    Stopping,
+    Dead,
+}
+
+/// <summary>A replica of a pool. <c>Key</c> identifies it from one reading to the next and says nothing about where it
+/// is. <c>Build</c> is absent when the replica's name does not carry one. A <c>Dead</c> replica is listed only while the
+/// pool lists fewer replicas than it is set to run.</summary>
+public sealed record PluginPoolReplicaResponse(
+    string Key,
+    string HostName,
+    PluginPoolReplicaState State,
+    string? Build,
+    DateTimeOffset StartedAt,
+    DateTimeOffset LastSeenAt);
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PluginPoolInstanceState
+{
+    Starting,
+    Running,
+    Failed,
+    Stopping,
+    Stopped,
+}
+
+/// <summary>An instance of a type placed in a pool. <c>State</c> is absent when the pool reports none for it.
+/// <c>HealthStatus</c> and <c>HealthMessage</c> are given for a running instance, <c>FaultCode</c> and
+/// <c>FaultMessage</c> for a failed one. <c>ReplicaKey</c> is the key of the replica the instance is placed on, and is
+/// absent when it is placed on none of the listed replicas or the placement could not be read.</summary>
+public sealed record PluginPoolDetailInstanceResponse(
+    Guid InstanceId,
+    string Name,
+    string PluginTypeId,
+    bool Enabled,
+    PluginPoolInstanceState? State,
+    string? HealthStatus,
+    string? HealthMessage,
+    string? FaultCode,
+    string? FaultMessage,
+    string? ReplicaKey);

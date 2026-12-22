@@ -267,10 +267,13 @@ around that check.
 
 **Budget the connections.** Every pool counts against the server's `max_connections` on every replica: the
 primary pool, the optional replica pool, a pool of 4 that only loads the configuration,
-and the cluster library's own pools (four
+the cluster library's own pools (four
 bounded by `Database:Pool:MaxSize` for membership, member writes and the owned store, a
-renewal pool of 8, a read-index pool of 16, and a few unpooled connections; real use is a handful, but
-budget for the caps). Keep each pool's maximum at most 80 percent of `max_connections`, less superuser slots,
+renewal pool of 8, a read-index pool of 16, and a few unpooled connections) and the two pools of the
+[cluster store](deployment.md#the-cluster-store), one for the silo of the backend cluster and one for the plugin
+pools' clusters. Each of those two is capped at 10 when the store is in the application's database; a
+`ConnectionStrings:ClusterStore` you write is taken as written, with Npgsql's `Maximum Pool Size` of 100 unless it
+names one. Real use is a handful, but budget for the caps. Keep each pool's maximum at most 80 percent of `max_connections`, less superuser slots,
 health probes and backup tooling. The Compose stack runs Postgres with `max_connections=100`; raise it
 together with the pools.
 
@@ -907,7 +910,8 @@ storage and cost far more per run than a log row.
 |---|---|---|
 | `Workflow:Engine:ReplicaId` | none, required unless `REPLICA_ID` is set | The replica id, also stamped on execution rows. `REPLICA_ID` wins when both are set. On Kubernetes, set it from the pod name, which must be 100 characters or fewer; a longer one stops the replica starting. Unset, with no `REPLICA_ID`, the host refuses to start |
 | `Workflow:Engine:ResumeIntervalSeconds` | `30` | How often every replica's recovery sweep scans for runs a dead replica left behind. The claim is a compare-and-swap, so a row two sweeps see is taken by one. 1-3600 |
-| `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | Age, counted from the run's start, past which recovery stops retrying a replay that admission refuses (for example because a peer holds a `Single` workflow's place). A younger refused run returns to the next scan, about every five minutes. An older one ends `Failed` with `not_admitted`. A run already older than this when its replica dies gets exactly one admission attempt. 60-86400 |
+| `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | Age, counted from the run's start, past which recovery stops retrying a replay that admission refuses (for example because a peer holds a `Single` workflow's place). A younger refused run returns to the next scan, about every five minutes. An older one ends `Failed` with `not_admitted`. A run already older than this when its replica dies gets exactly one admission attempt. It is also how long the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain) waits for an unavailable block before it ends a run. 60-86400 |
+| `Workflow:Engine:RunImageWarningBytes` | `1048576` | A run image larger than this is logged as a Warning, once per activation of the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain), which no start uses. 65536-1073741824 |
 | `Workflow:Engine:ResumeMaxBatch` | `50` | Rows claimed per sweep. 1-1000 |
 | `Workflow:Engine:CancellationPollSeconds` | `5` | How often a sleeping `WaitForDuration` wakes to notice it was cancelled and renew its row. 1-3600 |
 | `Workflow:Engine:AuditTransitions` | `false` | Audits every state transition. Debugging only: high-throughput automations produce enormous volume |

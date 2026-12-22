@@ -5,6 +5,8 @@ import { setupUser } from '../../../test/userEvent'
 import { render } from '../../../test/render'
 import { server } from '../../../test/server'
 import { useAuthStore } from '../../auth/authStore'
+import { queryClient } from '../../../lib/queryClient'
+import { workloadQueryKeys } from '../../workloads/queryKeys'
 import type {
   Application,
   ApplicationPreviewResponse,
@@ -467,6 +469,24 @@ describe('Updating the Matter bridge', () => {
         requirementsFingerprint: 'fingerprint-2',
       },
     ])
+  })
+
+  it('keeps what was typed into the update settings when a later read of the workload fails', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+    await user.click(await screen.findByTestId('matter-bridge-review-update'))
+    const name = within(await screen.findByTestId('matter-bridge-update-settings')).getByLabelText(/Device name/)
+    await user.clear(name)
+    await user.type(name, 'Attic bridge')
+    server.use(http.get('/api/workloads/:id', () => new HttpResponse(null, { status: 503 })))
+
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: workloadQueryKeys.all })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(queryClient.getQueryCache().findAll({ queryKey: workloadQueryKeys.all }).map((query) => query.state.status)).toContain('error')
+    expect(within(screen.getByTestId('matter-bridge-update-settings')).getByLabelText(/Device name/)).toHaveValue('Attic bridge')
   })
 
   it('shows why the server refused the update', async () => {

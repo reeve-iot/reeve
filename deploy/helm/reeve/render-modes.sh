@@ -1040,14 +1040,14 @@ fi
 if want sd; then
 echo "== (sd) the two deadlines a stopping replica saves inside, and the switch they exist for =="
 
-sd_set=(--set backend.shutdown.timeoutSeconds=200 --set backend.shutdown.gracePeriodSeconds=210 --set backend.shutdown.preStopSleepSeconds=0)
+sd_set=(--set backend.shutdown.timeoutSeconds=240 --set backend.shutdown.gracePeriodSeconds=250 --set backend.shutdown.preStopSleepSeconds=0)
 sd_deploy="$(doc "$(helm template rel "$CHART" "${SETS[@]}" "${sd_set[@]}" 2>&1)" Deployment -backend$)"
-printf '%s\n' "$sd_deploy" | grep -q '^ *terminationGracePeriodSeconds: 210$' \
+printf '%s\n' "$sd_deploy" | grep -q '^ *terminationGracePeriodSeconds: 250$' \
   && ok "(sd-1) the Deployment carries the kill deadline" \
-  || bad "(sd-1) the Deployment has no terminationGracePeriodSeconds: 210"
-printf '%s\n' "$sd_deploy" | grep -A1 'name: Hosting__ShutdownTimeoutSeconds' | grep -q 'value: "200"' \
+  || bad "(sd-1) the Deployment has no terminationGracePeriodSeconds: 250"
+printf '%s\n' "$sd_deploy" | grep -A1 'name: Hosting__ShutdownTimeoutSeconds' | grep -q 'value: "240"' \
   && ok "(sd-1) the Deployment carries the host's own window" \
-  || bad "(sd-1) the Deployment has no Hosting__ShutdownTimeoutSeconds: 200"
+  || bad "(sd-1) the Deployment has no Hosting__ShutdownTimeoutSeconds: 240"
 
 refuses "(sd-3) a kill deadline the host's window would run past is refused, by both numbers" \
   'must be greater than backend.shutdown.timeoutSeconds' \
