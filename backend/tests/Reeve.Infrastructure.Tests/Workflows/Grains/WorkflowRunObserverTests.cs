@@ -79,33 +79,64 @@ public sealed class WorkflowRunObserverTests
     private WorkflowRunObserver Observer() => new(100, new WorkflowRunExecutionCount(metrics), metrics, notifier, logger);
 
     [Fact]
-    public async Task The_blocks_of_a_commit_are_published_in_order_with_a_call_running_once_and_the_callee_left_out()
+    public async Task The_blocks_of_a_called_workflow_and_of_one_it_calls_go_to_the_group_of_the_workflow_that_holds_them()
     {
+        var (child, grandchild) = (Guid.NewGuid(), Guid.NewGuid());
+        var inChild = Path("call", "inner");
+        var inGrandchild = Path("call", "deeper", "inner");
         var committed = Committed(1) with
         {
             Events =
             [
-                Started(Path("a")),
-                Finished(Path("a"), WorkflowExecutionStepStatus.Succeeded, outputs: Values("out")),
                 Started(Path("call")),
-                new CallEntered(At, 1, Path("call"), Guid.NewGuid(), Guid.NewGuid(), 0),
-                Started(MachineNodePath.Of(new("call", null), new("inner", "callee"))),
-                Finished(MachineNodePath.Of(new("call", null), new("inner", "callee")), WorkflowExecutionStepStatus.Succeeded),
-                Started(MachineNodePath.Of(new("loop", null), new("body", "body"))),
-                Finished(Path("skipped"), WorkflowExecutionStepStatus.Skipped),
-                Finished(Path("call"), WorkflowExecutionStepStatus.Failed, error: "no luck"),
+                Started(inChild, child),
+                Finished(inChild, WorkflowExecutionStepStatus.Succeeded, calls: CallStack(child)),
+                Started(inGrandchild, child, grandchild),
+                Finished(inGrandchild, WorkflowExecutionStepStatus.Failed, error: "no luck", calls: CallStack(child, grandchild)),
+                Finished(Path("call"), WorkflowExecutionStepStatus.Succeeded),
             ],
         };
-
         var observer = Observer();
 
         await observer.CommittedAsync(committed, CancellationToken.None);
         await observer.Published;
 
-        var run = $"{committed.Row.WorkflowId}/{committed.Row.ExecutionId}";
+        var (root, run) = (committed.Row.WorkflowId, committed.Row.ExecutionId);
         notifier.Told.Should().Equal(
-            $"started {run} a ", $"completed {run} a out", $"started {run} call ", $"started {run} body ",
-            $"completed {run} skipped ", $"failed {run} call no luck");
+            $"started {root}/{run} call ",
+            $"started {child}/{run} inner ", $"completed {child}/{run} inner ",
+            $"started {grandchild}/{run} inner ", $"failed {grandchild}/{run} inner no luck",
+            $"completed {root}/{run} call ");
+    }
+
+    [Fact]
+    public async Task A_run_cancelled_over_open_blocks_of_called_workflows_fails_each_in_its_own_group()
+    {
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var observer = Observer();
+        var running = Committed(1) with
+        {
+            Events =
+            [
+                Started(Path("call")),
+                Started(Path("call", "a"), first),
+                Started(Path("call", "other", "a"), first, second),
+            ],
+        };
+        var ended = running with
+        {
+            Events = [new RunFinished(At, 1, WorkflowExecutionStatus.Cancelled, "Workflow execution was cancelled.", null, null, false, null)],
+        };
+
+        await observer.CommittedAsync(running, CancellationToken.None);
+        await observer.CommittedAsync(ended, CancellationToken.None);
+        await observer.Published;
+
+        var (root, run) = (running.Row.WorkflowId, running.Row.ExecutionId);
+        notifier.Told.Skip(3).Should().BeEquivalentTo(
+            $"failed {root}/{run} call Workflow execution was cancelled.",
+            $"failed {first}/{run} a Workflow execution was cancelled.",
+            $"failed {second}/{run} a Workflow execution was cancelled.");
     }
 
     [Fact]
@@ -201,13 +232,23 @@ public sealed class WorkflowRunObserverTests
 
     private static readonly DateTimeOffset At = DateTimeOffset.UnixEpoch;
 
-    private static MachineNodePath Path(string id) => MachineNodePath.Of(id);
+    private static MachineNodePath Path(params string[] ids) =>
+        MachineNodePath.Of([.. ids.Select((id, index) => new MachineNodeSegment(id, index == 0 ? null : "callee"))]);
 
-    private static NodeStarted Started(MachineNodePath node) => new(At, 1, node, "probe", "Probe", 0, false);
+    private static string? CallStack(params Guid[] callees) => callees.Length == 0
+        ? null
+        : JsonSerializer.Serialize(callees.Select(callee => new { node = "call", workflowId = callee, versionId = Guid.NewGuid() }));
+
+    private static NodeStarted Started(MachineNodePath node, params Guid[] callees) =>
+        new(At, 1, node, "probe", "Probe", 0, false) { CallStackJson = CallStack(callees) };
 
     private static NodeFinished Finished(
-        MachineNodePath node, WorkflowExecutionStepStatus status, IReadOnlyDictionary<string, JsonElement>? outputs = null, string? error = null) =>
-        new(At, 1, node, "probe", status, At, At, 5, null, outputs, error is null ? null : new MachineNodeError(error, null, "{}"));
+        MachineNodePath node, WorkflowExecutionStepStatus status, IReadOnlyDictionary<string, JsonElement>? outputs = null, string? error = null,
+        string? calls = null) =>
+        new(At, 1, node, "probe", status, At, At, 5, null, outputs, error is null ? null : new MachineNodeError(error, null, "{}"))
+        {
+            CallStackJson = calls,
+        };
 
     private static Dictionary<string, JsonElement> Values(string name) => new() { [name] = JsonSerializer.SerializeToElement(1) };
 
