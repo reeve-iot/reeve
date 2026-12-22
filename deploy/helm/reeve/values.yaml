@@ -194,6 +194,7 @@ startupProbe:
   path: /health/ready
 
 backend:
+  environment: Production
   secretReferenceTimeoutSeconds: 240
   postgresStartupWaitSeconds: 90
   extraEnv: []

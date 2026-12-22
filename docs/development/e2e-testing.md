@@ -212,6 +212,63 @@ virtual-devices simulator image, runs `deploy/e2e/up.sh`, which builds the image
 Every native plugin type runs in the pool process, so the suite runs the `virtual-devices` and `notifications` plugin
 types there. See the CI section of [deploy/e2e/README.md](../../deploy/e2e/README.md#running-in-ci).
 
+### The Kubernetes job
+
+`.github/workflows/e2e-kubernetes.yml` runs the specs tagged `@replicas` against Reeve on a `kind` cluster of three
+nodes, one control-plane and two workers, with no node tainted. The Helm chart runs two backend replicas with the
+Kubernetes workload provider, over a TimescaleDB, the chart's built-in Redis and a mail catcher in the cluster. Nothing
+runs it except a hand start: CI calls it only when the CI run itself was started by hand, never on a pull request, a push
+or the nightly. Start it from the Actions tab, or:
+
+```bash
+gh workflow run e2e-kubernetes.yml --ref <branch>
+```
+
+The images are built from the checkout (the backend's `e2e` target and the `plugin-pool` target, with a layer cache in
+the Actions cache). The plugin artifacts and the pool image go to the same local mirror as the compose stack, which is
+attached to the `kind` network; each node's containerd reads it over plain HTTP, and the backend takes the pool image's
+digest from `Workloads:ProductImages:Components:plugin-pool` as it does on compose. The backend runs under the `E2E`
+environment through `backend.environment`. Installed plugins go to a scratch directory of each backend replica
+(`persistence.plugins` in `ephemeral` mode), since the chart's root filesystem is read-only; a replica that did not take
+the install, or that restarted, fills its own from the copy in the database's object storage.
+
+No pool container is written by hand. The support code (`frontend/e2e/support/pools.ts`) configures the Kubernetes
+provider through the API, deploys the pool `replicas` with three replicas the way an operator does (the `plugin-pool`
+preview, then `POST /api/plugins/pools`, both with the required parameters of the application type at their defaults),
+waits until three silos are active, makes it the default and assigns every unplaced type to it. A pool or simulator
+workload held for its configuration ends the wait at once with the workload's state message. It does that after every reset, which keeps the pool, so only a reset with `scope=all` costs a new
+pool. The seed endpoint of the compose stack is not used here. The simulator is published by a NodePort Service the support
+code applies, because the Kubernetes provider offers no host port; the runner reaches the backend through a NodePort
+Service with client-IP affinity, so the test clock and the other per-replica test state stay on one replica. All
+`kubectl` calls of the specs are in `frontend/e2e/support/kubernetes.ts`, which runs the binary at the absolute path in
+`E2E_KUBECTL`; the global setup refuses a Kubernetes run without it. Before a spec deletes or restarts pool pods it
+follows their logs into `followed/` under `E2E_KUBE_LOG_DIR`, which the job sets to the directory it uploads; without
+it those specs fail.
+
+The specs that only run here (`frontend/e2e/replicas.spec.ts`) skip themselves unless `E2E_WORKLOAD_PROVIDER=kubernetes`.
+They delete the pool pod that hosts the virtual devices instance and assert that within a minute of the deletion the
+instance runs on another silo and a command then reaches its device. They also roll the pool, wait for the old pods to
+be gone and for the instance to sit on one new pod, and then assert that the device answers again within 30 seconds.
+A command answered with 400 or 502 inside 10 seconds is repeated within the deadline, whatever it says. An attempt that
+takes longer or gets no answer, and any other status, fails the spec at once. Every refused attempt is attached to the
+test as `refused-command-attempts`.
+
+One spec runs an action flow of a pooled type while the type scope of its step and the instance are on different silos.
+The type is the probe fixture (`tools/roll-harness/plugins/RollProbe`), which the job builds with the fixtures'
+`build.sh` and pushes to the mirror with `deploy/e2e/push-probe-plugin.sh`. Its action `probe` does not answer until its
+action `release` has run on the same instance: a scope exists only while a step runs, so the spec reads where the pool
+holds both (`GET /api/test/pools/{poolId}/placement`) while the step is held.
+
+**A change whose behaviour depends on the number of pool or backend replicas tags its specs `@replicas`**, in the test
+title (`test('... @replicas', ...)`), and the spec must also pass on compose, which runs everything. A spec that merely
+uses a plugin is not tagged: it has to drive a pooled instance or a pooled type, where a second replica or silo can change
+the outcome. Webhook-receiver tests are not tagged, because the receiver's queue lives in one backend replica.
+
+If a step of the job fails with a message about a pod label, a `hosts.toml` or a name that does not resolve, it names the
+assumption that did not hold. The artifact `e2e-reports-kubernetes` holds the Playwright reports, the log of every backend
+and pool pod (all containers, with the container name as a prefix, and the previous log of a container that restarted),
+`kubectl get events -A` and `kubectl describe pods -A`.
+
 Support helpers live in `frontend/e2e/support/`: an authenticated API client, bootstrap credential handling, UI
 helpers, broker publishing, virtual-device seeding and assertions, notification and mail helpers, workflow builders and
 the clock control.
@@ -323,7 +380,8 @@ fixture's endpoint call to one of them.
 
 The fixtures are native plugins in `tools/roll-harness/plugins/`, built against the SDK packages of
 `Directory.Packages.props`, declared with `reeve-plugindev declare` and pushed unsigned with `oras` to the stack's
-`registry:3` service, all installed into the pool `roll`. `roll.switch-endpoint` reports the switch `endpoint-switch-1`
+`registry:3` service, all installed into the pool `roll`, except `roll.probe`, which only
+[the Kubernetes job](#the-kubernetes-job) installs. `roll.switch-endpoint` reports the switch `endpoint-switch-1`
 when `ON` or `OFF` is posted to `/api/plugins/roll.switch-endpoint/switch`; that post is the only simulated input. Three
 builds of `RollEcho` (`roll.echo-1` to `roll.echo-3`) each declare one workload with a password parameter and run
 nothing. Check 5 updates the first on the forward leg and the second on the way back, and never the third, so the
@@ -354,22 +412,26 @@ one before running.
 | Endpoint | Effect |
 | --- | --- |
 | `POST /api/test/reset` | Truncates application and auth data except the migration ledger, clears cached sessions, disables the preserved plugin instance rows (the platform-owned one aside) so the recovery sweep restarts nothing, stops running plugin instances so no stale loop writes device metadata, waits for the outage records those stops queue, and leaves each spec to enable the instance it needs. It takes every table's exclusive lock without waiting and, when one is held, releases the rest and waits for that one alone, so it never holds a table a concurrent reader needs next. It then re-runs the initializer to restore migration-seeded rows and the bootstrap administrator, and resets the clock |
-| `POST /api/test/clock` | Sets the clock to an absolute instant, body `{ "nowUtc": "…" }` |
-| `POST /api/test/time/advance?seconds=N` | Advances the clock |
+| `POST /api/test/clock` | Stops the clock at an absolute instant, body `{ "nowUtc": "…" }` |
+| `POST /api/test/clock/reset` | Makes the clock follow the real time again |
+| `POST /api/test/time/advance?seconds=N` | Stops the clock at its current answer plus `N` seconds |
+| `GET /api/test/pools/{poolId}/placement?instanceId=…&pluginTypeId=…` | Answers which silos of the pool list an activation of the instance (`instances`: empty when it is not activated, two while it moves) and which silos hold type scopes of the type (`scopes`, empty when no step or other scope is open), each with its silo address and IP. 404 when the answering replica is not connected to the pool, 503 when a silo or the connection goes away during the read |
 
 `POST /api/workflows/{id}/execute` is not test-only. It runs a workflow without a trigger for any caller holding the
 automation-management permission, and defaults to debug mode so execution logs and step errors are available.
 
-The test clock is frozen by default, so the session-outage pass never marks a source in an end-to-end run: every
-`LastSeenAtUtc` equals the pass's read instant and the bound is strict.
+The test clock follows the real time until a spec sets or advances it, and again after a reset. While it stands still
+the session-outage pass never marks a source: every `LastSeenAtUtc` equals the pass's read instant and the bound is
+strict. A spec tagged `@replicas` does not set or advance the test clock, because that moves one replica only.
 
 The workload gateway reads the same clock. Moving it forward past the 90-second heartbeat liveness window evicts the
 simulator's session from presence while its socket stays open. The next spec's plugin start asks that socket to
 reconnect, so that spec waits only for the simulator's reconnect.
 
 Workflow expressions read it too: `${now}` and its fields in a run and in the expression preview are the test clock,
-so a spec that depends on the hour sets the clock rather than reading the real time. A parked wait's condition is the
-exception: the waker evaluates it on the database's clock.
+so a spec that depends on the hour sets the clock rather than reading the real time, and one tagged `@replicas` builds
+its condition around the real time instead. A parked wait's condition is the exception: the waker evaluates it on the
+database's clock.
 
 ## Determinism
 

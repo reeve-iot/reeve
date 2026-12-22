@@ -26,7 +26,7 @@ test.describe('Suite 1: Device Control Roundtrip', () => {
     await api.dispose()
   })
 
-  test('Light on/off via dashboard widget with SignalR and Audit Log verification', async ({ page, request: baseRequest }, testInfo) => {
+  test('Light on/off via dashboard widget with SignalR and Audit Log verification @replicas', async ({ page, request: baseRequest }, testInfo) => {
     test.setTimeout(240_000)
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)
@@ -105,7 +105,7 @@ test.describe('Suite 1: Device Control Roundtrip', () => {
     await api.dispose()
   })
 
-  test('Brightness slider updates virtual device and UI reflected', async ({ page, request: baseRequest }, testInfo) => {
+  test('Brightness slider updates virtual device and UI reflected @replicas', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-dc-bright`
@@ -172,7 +172,7 @@ test.describe('Suite 1: Device Control Roundtrip', () => {
     await api.dispose()
   })
 
-  test('External state change reflected in UI without reload', async ({ page, request: baseRequest }, testInfo) => {
+  test('External state change reflected in UI without reload @replicas', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-dc-ext`

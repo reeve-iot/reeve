@@ -79,8 +79,7 @@ export async function loginThroughUi(
     if (loginResult === 'locked') {
       throw new Error(
         `${userName} is LOCKED OUT, not misconfigured — the account refused a candidate with "Account locked". `
-        + 'The E2E clock does not advance, so the lockout will not expire; reset the database '
-        + '(POST /api/test/reset) to clear it.',
+        + 'Reset the database (POST /api/test/reset) to clear it.',
       )
     }
 

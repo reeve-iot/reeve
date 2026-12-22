@@ -18,7 +18,7 @@ import { skipWithoutAdminPassword } from './support/prerequisites'
 test.describe('Automations & Workflows', () => {
   skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run automation E2E tests.')
 
-  test('Simple automation: trigger on device state, execute workflow', async ({ page, request: baseRequest }, testInfo) => {
+  test('Simple automation: trigger on device state, execute workflow @replicas', async ({ page, request: baseRequest }, testInfo) => {
     test.setTimeout(120_000)
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)

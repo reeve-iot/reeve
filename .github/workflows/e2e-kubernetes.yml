@@ -1,0 +1,178 @@
+name: E2E Kubernetes
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_VERSION: 11.0.x
+  ORAS_VERSION: 1.2.3
+  ORAS_SHA256: b4efc97a91f471f323f193ea4b4d63d8ff443ca3aab514151a30751330852827
+  KIND_VERSION: 0.33.0
+  KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+  KUBECTL_VERSION: 1.38.0
+  KUBECTL_SHA256: 1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd
+  HELM_VERSION: 4.3.3
+  HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+  KIND_NODE_IMAGE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+
+jobs:
+  e2e-kubernetes:
+    name: Replica specs on kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      E2E_WORKLOAD_PROVIDER: kubernetes
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
+      E2E_KUBE_NAMESPACE: reeve
+      E2E_KUBECTL: /usr/local/bin/kubectl
+      E2E_KUBE_LOG_DIR: ${{ github.workspace }}/kubernetes-logs
+      E2E_KUBE_MIRROR_REGISTRY: reeve-e2e-mirror:5000
+      E2E_PLUGIN_OCI_REFERENCE: reeve-e2e-mirror:5000/reeve-iot/reeve-plugin-virtual-devices
+      E2E_BACKEND_IMAGE: reeve-e2e-backend:ci
+      E2E_POOL_IMAGE: reeve-e2e-plugin-pool:local
+      E2E_RUN_ID: kube-${{ github.run_id }}
+      E2E_APP_BASE_URL: http://127.0.0.1:5173
+      E2E_API_BASE_URL: http://127.0.0.1:5000
+      E2E_MAILHOG_BASE_URL: http://127.0.0.1:8025
+      E2E_VIRTUAL_DEVICES_BASE_URL: http://127.0.0.1:5179
+      E2E_ADMIN_USERNAME: admin
+      E2E_SKIP_WARMUP: "1"
+      E2E_GLOBAL_TIMEOUT_MS: "2400000"
+      VIRTUAL_DEVICES_VERSION: "1.2.0"
+      REGISTRY: ghcr.io
+      SRC_REGISTRY: ghcr.io
+      PLUGIN_REPO: reeve-iot/reeve-plugin-virtual-devices
+      NOTIFICATIONS_PLUGIN_REPO: reeve-iot/reeve-common-plugins/notifications
+      PLAYWRIGHT_JUNIT_OUTPUT_NAME: results.xml
+      PLAYWRIGHT_JSON_OUTPUT_NAME: results.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install oras, kind, kubectl and helm
+        run: |
+          set -euo pipefail
+          fetch() {
+            local file="$RUNNER_TEMP/$1" url="$2" checksum="$3"
+            curl --proto '=https' --tlsv1.2 -fsSLo "$file" "$url"
+            echo "$checksum  $file" | sha256sum -c -
+          }
+          fetch oras.tar.gz "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz" "$ORAS_SHA256"
+          sudo tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C /usr/local/bin oras
+          fetch kind "https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/kind-linux-amd64" "$KIND_SHA256"
+          sudo install -m 0755 "$RUNNER_TEMP/kind" /usr/local/bin/kind
+          fetch kubectl "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl" "$KUBECTL_SHA256"
+          sudo install -m 0755 "$RUNNER_TEMP/kubectl" /usr/local/bin/kubectl
+          fetch helm.tar.gz "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz" "$HELM_SHA256"
+          sudo tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C /usr/local/bin --strip-components=1 linux-amd64/helm
+          oras version
+          kind version
+          kubectl version --client
+          helm version
+      - name: Choose the administrator password
+        run: |
+          set -euo pipefail
+          generated="Rv-$(openssl rand -hex 12)-Aa1!"
+          echo "::add-mask::$generated"
+          echo "E2E_ADMIN_PASSWORD=$generated" >> "$GITHUB_ENV"
+      - name: Fetch the plugin sources
+        run: deploy/e2e/fetch-device-source.sh
+      - name: Start the kind cluster in the background
+        run: |
+          setsid nohup bash -c 'if deploy/e2e/kubernetes-up.sh cluster; then echo ok > "$RUNNER_TEMP/kind.state"; else echo failed > "$RUNNER_TEMP/kind.state"; fi' > "$RUNNER_TEMP/kind.log" 2>&1 &
+      - name: Mirror the plugin artifacts
+        run: deploy/e2e/mirror-artifacts.sh
+      - name: Publish the probe plugin to the mirror
+        run: |
+          set -euo pipefail
+          sh tools/roll-harness/plugins/build.sh "$RUNNER_TEMP/fixtures"
+          deploy/e2e/push-probe-plugin.sh "$RUNNER_TEMP/fixtures/probe"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the backend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          target: e2e
+          load: true
+          tags: ${{ env.E2E_BACKEND_IMAGE }}
+          cache-from: type=gha,scope=e2e-kubernetes-backend
+          cache-to: type=gha,mode=max,scope=e2e-kubernetes-backend
+      - name: Build the plugin pool image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          target: plugin-pool
+          load: true
+          tags: ${{ env.E2E_POOL_IMAGE }}
+          cache-from: type=gha,scope=e2e-kubernetes-pool
+          cache-to: type=gha,mode=max,scope=e2e-kubernetes-pool
+      - name: Wait for the kind cluster
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 600))
+          until [[ -s "$RUNNER_TEMP/kind.state" ]]; do
+            if (( SECONDS >= deadline )); then cat "$RUNNER_TEMP/kind.log"; echo "the kind cluster did not come up in 600 seconds" >&2; exit 1; fi
+            sleep 3
+          done
+          cat "$RUNNER_TEMP/kind.log"
+          [[ "$(cat "$RUNNER_TEMP/kind.state")" == ok ]] || { echo "the kind cluster failed to start, see its log above" >&2; exit 1; }
+      - name: Deploy Reeve
+        run: |
+          set -euo pipefail
+          digest="$(deploy/e2e/push-pool-image.sh)"
+          echo "E2E_POOL_IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
+          E2E_POOL_IMAGE_DIGEST="$digest" deploy/e2e/kubernetes-up.sh deploy
+      - name: Install the frontend and the browser
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run e2e:install:ci
+      - name: Run the replica specs
+        working-directory: frontend
+        run: npm run e2e -- --grep @replicas --reporter=list,junit,html,json
+      - name: Collect logs
+        if: always()
+        run: deploy/e2e/collect-kubernetes-logs.sh kubernetes-logs
+      - name: Keep traces within budget
+        if: always()
+        env:
+          BUDGET_KB: "20480"
+        run: |
+          find frontend/test-results -name 'trace.zip' -printf '%k %p\n' 2>/dev/null | sort -rn > traces.txt || true
+          total="$(awk '{s+=$1} END{print s+0}' traces.txt)"
+          while read -r size path; do
+            if [ "$total" -gt "$BUDGET_KB" ]; then
+              rm -f "$path"
+              total=$((total - size))
+            fi
+          done < traces.txt
+          rm -f traces.txt
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-reports-kubernetes
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+            !frontend/test-results/**/*.webm
+            frontend/results.json
+            frontend/results.xml
+            kubernetes-logs/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Delete the cluster
+        if: always()
+        run: kind delete cluster --name reeve-e2e

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: e2e-backend-runner
+spec:
+  type: NodePort
+  sessionAffinity: ClientIP
+  selector:
+    app.kubernetes.io/name: reeve
+    app.kubernetes.io/instance: reeve
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080

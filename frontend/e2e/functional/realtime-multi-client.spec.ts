@@ -17,7 +17,7 @@ test.describe('Suite 5: Realtime Multi-Client', () => {
     await api.dispose()
   })
 
-  test('Admin toggle light reflected on Viewer dashboard in real-time', async ({ browser, request: baseRequest }, testInfo) => {
+  test('Admin toggle light reflected on Viewer dashboard in real-time @replicas', async ({ browser, request: baseRequest }, testInfo) => {
     test.setTimeout(240_000)
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)

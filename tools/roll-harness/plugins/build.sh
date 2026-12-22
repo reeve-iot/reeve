@@ -24,6 +24,7 @@ fixture() {
 }
 
 fixture switch RollSwitch/RollSwitch.csproj switch.json Roll.Switch.dll roll.switch-endpoint
+fixture probe RollProbe/RollProbe.csproj probe.json Roll.Probe.dll roll.probe
 for n in 1 2 3; do
   fixture "echo-${n}" RollEcho/RollEcho.csproj echo.json "Roll.Echo${n}.dll" "roll.echo-${n}" "-p:RollEchoNumber=${n}"
 done
