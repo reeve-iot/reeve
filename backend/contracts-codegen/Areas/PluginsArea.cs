@@ -37,6 +37,7 @@ internal sealed class PluginsArea : ContractArea
             .Response<PluginPoolResponse>()
             .Request<PluginPoolDeployRequest>()
             .Request<PluginPoolUpdateRequest>()
+            .Response<PluginPoolSpreadResponse>()
             .Request<CreatePluginInstanceRequest>()
             .Request<UpdatePluginInstanceRequest>()
             .Request<SetPluginInstanceEnabledRequest>();

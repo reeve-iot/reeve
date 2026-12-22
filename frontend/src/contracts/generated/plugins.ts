@@ -735,6 +735,11 @@ export const pluginPoolResponseSchema = z.object({
 })
 export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
 
+export const pluginPoolSpreadResponseSchema = z.object({
+  moved: z.number().int(),
+})
+export type PluginPoolSpreadResponse = z.infer<typeof pluginPoolSpreadResponseSchema>
+
 export const pluginPoolUpdateRequestSchema = z.object({
   requiredProcesses: z.number().int().nullable().optional(),
   replicas: z.number().int().nullable().optional(),

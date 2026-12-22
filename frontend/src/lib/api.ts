@@ -107,6 +107,7 @@ import {
   type PluginPoolDeployRequest,
   type PluginPoolUpdateRequest,
   pluginPoolResponseSchema,
+  pluginPoolSpreadResponseSchema,
   pluginPoolTypeResponseSchema,
   pluginReloadPreviewResponseSchema,
   pluginReloadResponseSchema,
@@ -3632,6 +3633,11 @@ export const apiClient = {
       apiRequest(
         { method: 'POST', url: `/api/plugins/pools/${encodeURIComponent(poolId)}/token` },
         z.undefined(),
+      ),
+    spread: (poolId: string) =>
+      apiRequest(
+        { method: 'POST', url: `/api/plugins/pools/${encodeURIComponent(poolId)}/spread` },
+        pluginPoolSpreadResponseSchema,
       ),
     remove: (poolId: string) =>
       apiRequest(

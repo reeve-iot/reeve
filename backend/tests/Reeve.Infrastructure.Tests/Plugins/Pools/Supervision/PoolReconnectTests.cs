@@ -136,6 +136,8 @@ public sealed class PoolReconnectTests
             return Task.FromResult(Observed);
         }
 
+        public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken) => Task.FromResult(Observed);
 
         public Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, long generation, CancellationToken cancellationToken) =>

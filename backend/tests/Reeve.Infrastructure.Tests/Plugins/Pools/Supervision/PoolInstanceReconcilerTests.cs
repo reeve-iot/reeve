@@ -828,6 +828,8 @@ public sealed class PoolInstanceReconcilerTests
 
         public List<string> Observed_ { get; } = [];
 
+        public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken)
         {
             lock (gate)

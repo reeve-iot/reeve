@@ -16,7 +16,9 @@ Added:
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
 - **The plugin pages show a running install, update or uninstall**, with its step, and why the last one failed
   ([one operation per install](docs/reference/plugin-installs.md#one-operation-per-install)).
-
+- **Spread plugins evenly over a pool's replicas.** A button on the card of a pool with more than one active replica
+  moves running plugins until the replicas' counts differ by at most one; each moved plugin restarts once
+  ([spreading the plugins](docs/operations/plugin-pools.md#spreading-the-plugins-over-the-replicas)).
 - **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
   ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
 
