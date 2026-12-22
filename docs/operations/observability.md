@@ -374,8 +374,8 @@ data, use `tools/sql-plan-compare`.
 | `reeve_discovery_candidates_total` | counter | `type` |
 | `reeve_discovery_scan_duration_seconds` | histogram | Per provider |
 | `reeve_matter_bridge_button_presses_total` | counter | `outcome` (`delivered \| deduplicated \| send_failed \| forwarded \| no_receiver \| dropped \| stale \| queue_full`) |
-| `reeve_cluster_bus_published_total` | counter | `channel` |
-| `reeve_cluster_bus_received_total` | counter | `channel`, counted after the own-origin skip |
+| `reeve_cluster_bus_published_total` | counter | `channel`, counted once per message that is sent to at least one other replica |
+| `reeve_cluster_bus_received_total` | counter | `channel`, counted once per subscriber |
 | `reeve_workload_instances` | observable gauge | `state`, read from the repository on every scrape |
 | `reeve_media_plane_viewer_negotiations_total` | counter | `result` (`connected \| fell-back \| no-fallback \| unreported`), `pair` (`lan \| public-port \| stun \| relay \| none`), `viewer_network` (`home \| outside \| unknown`), `plane_srflx`; counted by the replica that served the session, never an address, user or camera |
 | `reeve_helper_evaluations_triggered_total` | counter | `trigger_source` (`device \| helper \| user`) |
