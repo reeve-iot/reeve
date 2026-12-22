@@ -8,24 +8,6 @@ namespace Reeve.Infrastructure.Tests.Automations;
 
 public sealed class FirePayloadSchemaTests
 {
-    private sealed class DeclaresNothingFactory : ITriggerPluginFactory
-    {
-        public string TriggerTypeId => "DeclaresNothing";
-        public string DisplayName => "Declares Nothing";
-        public string Description => "A trigger type that reports no fire payload.";
-        public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
-        public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) =>
-            throw new NotSupportedException("Schema-only fixture.");
-    }
-
-    [Fact]
-    public void A_factory_that_declares_nothing_gets_the_empty_schema_for_free()
-    {
-        ITriggerPluginFactory factory = new DeclaresNothingFactory();
-
-        factory.FirePayloadSchema.Should().BeEmpty();
-    }
-
     [Fact]
     public void The_reserved_names_are_the_two_the_host_sets_last()
         => TriggerPayloadField.ReservedNames.Should().BeEquivalentTo(new[] { "id", "firedAt" });

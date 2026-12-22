@@ -42,7 +42,7 @@ public sealed class PluginPoolAssignmentRaceTests(PluginPoolWorld world) : IClas
     private static readonly PluginDeclaration Declaration = new(
         PluginDeclarationSchema.Current,
         new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], true),
-        new PluginPartsDescriptor([], [], []));
+        new PluginPartsDescriptor([], []));
 
     private readonly ConnectedPoolClients clients = new();
     private readonly string assemblyPath = Path.GetTempFileName();

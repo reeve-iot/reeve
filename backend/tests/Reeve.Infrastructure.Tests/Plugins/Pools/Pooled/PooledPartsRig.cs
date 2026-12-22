@@ -74,7 +74,7 @@ internal sealed class PooledPartsRig
         Blocks = new WorkflowBlockRegistry([], [], true, BlockLog);
     }
 
-    public static PluginDeclaration NoParts { get; } = new(PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], [], []));
+    public static PluginDeclaration NoParts { get; } = new(PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], []));
 
     public static string FixturePath { get; } = PoolFixtureAssemblies.PathOf("PluginForPool");
 
@@ -104,14 +104,14 @@ internal sealed class PooledPartsRig
     public static BlockTypeDescriptor FixtureBlock(string blockTypeId) =>
         FixtureParts.Value.Blocks.Single(block => block.BlockTypeId == blockTypeId);
 
-    public static PluginPartsDescriptor Parts(params BlockTypeDescriptor[] blocks) => new(blocks, [], []);
+    public static PluginPartsDescriptor Parts(params BlockTypeDescriptor[] blocks) => new(blocks, []);
 
     public PooledPartsOwner Owner(
         string pluginTypeId = FixtureTypeId, string? path = null, string? version = Version, PluginPartsDescriptor? parts = null)
     {
         return new PooledPartsOwner(
             pluginTypeId, new PluginBuildRef.InDirectory(path ?? FixturePath), version, PluginManifestPermissions.Empty,
-            new PluginDeclaration(PluginDeclarationSchema.Current, null, parts ?? new PluginPartsDescriptor([], [], [])));
+            new PluginDeclaration(PluginDeclarationSchema.Current, null, parts ?? new PluginPartsDescriptor([], [])));
     }
 
     public PooledPartsRegistrar Registrar() =>

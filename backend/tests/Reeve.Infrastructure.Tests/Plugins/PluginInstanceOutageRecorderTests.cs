@@ -306,7 +306,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         var descriptor = new PluginTypeDescriptor(
             TypeId,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
-            new PluginPartsDescriptor([], [], []));
+            new PluginPartsDescriptor([], []));
         return PooledFactories.Of(
             descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), new PooledBindings(), TimeProvider.System, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3),
             PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);

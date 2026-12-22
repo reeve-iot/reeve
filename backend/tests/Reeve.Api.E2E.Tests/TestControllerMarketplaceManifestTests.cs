@@ -122,7 +122,6 @@ public class TestControllerMarketplaceManifestTests
         Assert.Empty(factory.RequestedDeviceTypes);
         Assert.Empty(factory.RequestedHosts);
         Assert.Empty(reading.Declaration.Parts.Blocks);
-        Assert.Empty(reading.Declaration.Parts.Triggers);
         Assert.Empty(reading.Declaration.Parts.AlertSubscribers);
     }
 

@@ -639,7 +639,7 @@ public sealed class TestController : ControllerBase
                     Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Current,
                     new Reeve.PluginPackaging.Declarations.PluginFactoryDescriptor(
                         stub.DisplayName, stub.Description, E2EStubPlugin.Category, [], [], [], [], [], false),
-                    new Reeve.PluginPackaging.Declarations.PluginPartsDescriptor([], [], []))),
+                    new Reeve.PluginPackaging.Declarations.PluginPartsDescriptor([], []))),
         }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
     }
 }

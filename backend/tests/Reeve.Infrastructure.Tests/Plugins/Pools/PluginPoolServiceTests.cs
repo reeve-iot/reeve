@@ -1951,7 +1951,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private static readonly PluginDeclaration EgressDeclaration = new(
         PluginDeclarationSchema.Current,
         new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [PluginPermissions.HttpOutbound], [], [], true),
-        new PluginPartsDescriptor([], [], []));
+        new PluginPartsDescriptor([], []));
 
     private const string PartsTypeId = "acme-parts";
 

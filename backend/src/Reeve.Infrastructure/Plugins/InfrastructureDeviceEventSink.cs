@@ -305,7 +305,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             return;
         }
 
-        if (@event.EventType == BabyMonitorSoundIngest.ListeningEventType)
+        if (@event.EventType == DeviceEventTypeTokens.CameraListening)
         {
             await scope.ServiceProvider.GetRequiredService<IBabyMonitorListeningIngest>()
                 .OnListeningAsync(logicalDeviceId, @event.Payload.SoundClass, cancellationToken);

@@ -13,6 +13,7 @@ Added:
 - **Administrators can keep password sign-in while single sign-on is in use.**
   `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start. Under Compose set
   `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
+- **Reeve SDK 1.13.0.** The host provides SDK 1.13.0, so a plugin whose manifest requires it installs.
 - **A page for one plugin pool.** The name of a pool on the Pools tab opens its page: its replicas and their state, which
   instances run on each with their health and fault, the pool's open alerts, its actions, its deployment and its log. The
   pool alerts lead there ([the page of one pool](docs/operations/plugin-pools.md#the-page-of-one-pool)).

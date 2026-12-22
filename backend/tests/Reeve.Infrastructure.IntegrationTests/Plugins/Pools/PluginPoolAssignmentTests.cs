@@ -149,7 +149,7 @@ public sealed class PluginPoolAssignmentTests(PluginPoolWorld world) : IClassFix
         private static readonly PluginDeclaration Declaration = new(
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], true),
-            new PluginPartsDescriptor([], [], []));
+            new PluginPartsDescriptor([], []));
 
         private readonly PluginPoolAssignmentTests owner;
         private readonly PluginRegistry registry;

@@ -26,7 +26,7 @@ internal static class StoredPlugins
             [PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(new PluginDeclaration(
                 PluginDeclarationSchema.Current,
                 withFactory ? Factory(matcherType) : null,
-                new PluginPartsDescriptor(blocks, [], []))),
+                new PluginPartsDescriptor(blocks, []))),
         };
 
     private static PluginFactoryDescriptor Factory(string? matcherType) =>

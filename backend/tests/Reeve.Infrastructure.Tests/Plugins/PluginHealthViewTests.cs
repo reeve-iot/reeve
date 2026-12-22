@@ -479,7 +479,7 @@ public sealed class PluginHealthViewTests
         var descriptor = new PluginTypeDescriptor(
             Instance.PluginTypeId,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
-            new PluginPartsDescriptor([], [], []));
+            new PluginPartsDescriptor([], []));
         factories[Instance.PluginTypeId] = PooledFactories.Of(
             descriptor,
             PoolFixtureAssemblies.PathOf("PluginForPool"),

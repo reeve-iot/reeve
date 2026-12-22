@@ -14,7 +14,7 @@ namespace Reeve.Tests.Shared;
 
 internal sealed class InProcessAlertSubscribers(IServiceProvider root) : IPooledAlertSubscribers
 {
-    private static readonly PooledPartsOwner NoOwner = new("in-process", new PluginBuildRef.InDirectory("in-process.dll"), "1.0.0", PluginManifestPermissions.Empty, new PluginDeclaration(Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], [], [])));
+    private static readonly PooledPartsOwner NoOwner = new("in-process", new PluginBuildRef.InDirectory("in-process.dll"), "1.0.0", PluginManifestPermissions.Empty, new PluginDeclaration(Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], [])));
 
     public ISystemAlertSubscriber Create(PluginAlertSubscriberType entry, IPluginHostServices hostServices) =>
         (ISystemAlertSubscriber)ActivatorUtilities.CreateInstance(new HostOnly(hostServices, root), entry.Type);

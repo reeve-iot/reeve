@@ -140,7 +140,7 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
     {
         await using var h = new Harness();
         var heard = new DeviceEventOccurredEvent(
-            Guid.Empty, BabyMonitorSoundIngest.ListeningEventType, new DeviceEventPayload { SoundClass = "crying" }, Observed);
+            Guid.Empty, DeviceEventTypeTokens.CameraListening, new DeviceEventPayload { SoundClass = "crying" }, Observed);
 
         await ((IContributedDeviceEventSink)h.Sink).ContributeEventOntoDeviceAsync(CameraId, heard, Observed, CancellationToken.None);
 

@@ -431,7 +431,7 @@ public sealed class PluginPoolsApiTests : IDisposable
         var declaration = new PluginDeclaration(
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Egress fixture", "A fixture", PluginCategory.InputOutput, [], [], [PluginPermissions.HttpOutbound], [], [], false),
-            new PluginPartsDescriptor([], [], []));
+            new PluginPartsDescriptor([], []));
         factory.Services.GetRequiredService<PluginRegistry>().Register(
             factory.Services.GetRequiredService<PooledPluginFactories>().Create(typeId, "1.0.0", new PluginBuildRef.InDirectory("egress-fixture.dll"), declaration), "1.0.0");
 

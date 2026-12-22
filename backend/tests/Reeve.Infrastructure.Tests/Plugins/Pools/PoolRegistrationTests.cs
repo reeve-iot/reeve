@@ -133,7 +133,7 @@ public sealed class PoolRegistrationTests
         var records = provider.GetRequiredService<PluginRuntimeRecords>();
         verification.Should().BeOfType<PooledTypeVerification>();
 
-        var declared = PooledFactories.MinimalDeclaration with { Parts = new PluginPartsDescriptor([PooledPartsRig.FixtureBlock("pool-fixture.echo")], [], []) };
+        var declared = PooledFactories.MinimalDeclaration with { Parts = new PluginPartsDescriptor([PooledPartsRig.FixtureBlock("pool-fixture.echo")], []) };
         var owner = new PooledPartsOwner(WiredTypeId, new PluginBuildRef.InDirectory(wiredAssemblyPath), "1.0.0", PluginManifestPermissions.Empty, declared);
         await registrar.RegisterAsync(owner, CancellationToken.None);
         var described = new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts);

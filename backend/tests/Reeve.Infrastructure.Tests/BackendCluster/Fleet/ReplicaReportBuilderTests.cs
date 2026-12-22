@@ -260,7 +260,7 @@ public sealed class ReplicaReportBuilderTests
             new PluginTypeDescriptor(
                 pluginTypeId,
                 new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
-                new PluginPartsDescriptor([], [], [])),
+                new PluginPartsDescriptor([], [])),
             PoolFixtureAssemblies.PathOf("PluginForPool"),
             new PooledBindings(),
             TimeProvider.System,

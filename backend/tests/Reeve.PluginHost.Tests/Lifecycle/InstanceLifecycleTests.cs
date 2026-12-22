@@ -310,7 +310,7 @@ public sealed class InstanceLifecycleTests
     [Fact]
     public async Task The_description_of_the_type_the_pool_took_is_sent_with_the_spec_request_of_every_start_and_reload()
     {
-        var described = new PluginTypeDescriptor("fixture.plugin", null, new PluginPartsDescriptor([], [], []));
+        var described = new PluginTypeDescriptor("fixture.plugin", null, new PluginPartsDescriptor([], []));
         runtime.Described = described;
         var lifecycle = Lifecycle();
 
