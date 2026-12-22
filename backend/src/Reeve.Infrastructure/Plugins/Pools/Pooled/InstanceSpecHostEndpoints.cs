@@ -18,10 +18,6 @@ internal sealed class InstanceSpecHostEndpoints(IInstanceSpecSource specs) : IPo
             HostInstanceTargets.Release,
             json.InstanceReleaseRequest,
             PoolProtocolJson.Default.PoolEmpty,
-            async (request, _, _) =>
-            {
-                await specs.ReleaseAsync(request, replicaId).ConfigureAwait(false);
-                return new PoolEmpty();
-            });
+            (_, _, _) => Task.FromResult(new PoolEmpty()));
     }
 }

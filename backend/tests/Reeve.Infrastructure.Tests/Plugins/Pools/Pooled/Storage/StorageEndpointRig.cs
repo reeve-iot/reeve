@@ -24,7 +24,7 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
         Handles = new PooledHandles(Clock, NullLogger<PooledHandles>.Instance);
         Bindings = new PooledBindings([Handles], NullLogger<PooledBindings>.Instance);
         Pair = new LoopbackPair();
-        new StorageHostEndpoints(new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance), Handles).Register(Pair.A, ReplicaId);
+        new StorageHostEndpoints(NamedBindings.Only(Bindings), Handles).Register(Pair.A, ReplicaId);
         Binding = BindInstance(Storage);
     }
 

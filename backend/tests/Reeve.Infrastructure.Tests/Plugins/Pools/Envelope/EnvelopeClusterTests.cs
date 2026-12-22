@@ -16,6 +16,7 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
@@ -506,7 +507,7 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     {
         var client = await cluster.ClientAsync(clock);
         var bindings = new PooledBindings();
-        var endpoints = new ProbeEndpoints(new HostEndpoints(bindings, NullLogger<HostEndpoints>.Instance), replicaId, hostCalls, numbered);
+        var endpoints = new ProbeEndpoints(NamedBindings.Only(bindings), replicaId, hostCalls, numbered);
         var observer = new PoolHostObserver(PoolReplicaId.New(), [endpoints], TimeProvider.System, NullLogger.Instance);
         var replica = new BackendReplica(client, replicaId, bindings, observer);
         replicas.Add(replica);
