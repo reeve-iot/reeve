@@ -133,7 +133,7 @@ internal sealed class PluginReleaseInstaller(
             ? null
             : await typeActivationGate.EnterAsync(manifest.PluginTypeId, cancellationToken).ConfigureAwait(false);
         using var inFlightInstall = await installGate.EnterAsync(manifest.PluginTypeId, cancellationToken).ConfigureAwait(false);
-        using var layerStaging = PluginLayerStaging.Create(PluginLayerStaging.ResolveRoot(options));
+        using var layerStaging = await CreateLayerStagingAsync(attempt, cancellationToken);
 
         var staged = await staging.StageAsync(attempt, layerStaging, cancellationToken);
         await configMerge.SaveAsync(attempt, cancellationToken);
@@ -172,6 +172,19 @@ internal sealed class PluginReleaseInstaller(
             requiresRestart: requiresRestart,
             hostUpgradeReason: hostUpgradeReason,
             artifactRejectedReason: artifactRejectedReason);
+    }
+
+    private async Task<PluginLayerStaging> CreateLayerStagingAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return PluginLayerStaging.Create(PluginLayerStaging.ResolveRoot(options));
+        }
+        catch (PluginInstallFailedException ex)
+        {
+            await auditWriter.WriteAsync(attempt.Failed(attempt.Refusal(ex.Reason)), cancellationToken);
+            throw;
+        }
     }
 
     private async Task PutInstalledArtifactAsync(PluginInstallAttempt attempt, StagedPluginArtifact staged, CancellationToken cancellationToken)

@@ -83,7 +83,15 @@ internal sealed class ComposeStack
 
     public Task PauseAsync(string service) => DockerAsync("pause", Container(service));
 
-    public Task ResumeAsync(string service) => DockerAsync("unpause", Container(service));
+    public async Task ResumeAsync(string service)
+    {
+        await DockerAsync("unpause", Container(service));
+
+        // `docker compose up` gives up at once on a dependency that is still marked unhealthy from the pause.
+        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        while (await DockerAsync("inspect", "-f", "{{.State.Health.Status}}", Container(service)) != "healthy")
+            await Task.Delay(TimeSpan.FromSeconds(1), limit.Token);
+    }
 
     public Task CutNetworkAsync(string service) => DockerAsync("network", "disconnect", "-f", Network, Container(service));
 
