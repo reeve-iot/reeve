@@ -265,8 +265,7 @@ function renderResultSnackbars(props: ResultSnackbarsProps) {
         onClose={() => onDismissHostUpgrade()}
         data-testid="install-host-upgrade-snackbar"
       >
-        Installed, but this backend is too old to run it — {hostUpgradeReason} Upgrade the backend;
-        restarting the service will not help.
+        Installed, but this backend is too old to run it — {hostUpgradeReason} Upgrade the backend.
       </Alert>
     </Snackbar>
 
@@ -400,7 +399,6 @@ export function WorkloadInstallWizard({
   const [revealConfigErrors, setRevealConfigErrors] = useState(false)
 
   const [pendingAnomalies, setPendingAnomalies] = useState<PluginUpdateAnomaly[] | null>(null)
-  const [restartSnackbarOpen, setRestartSnackbarOpen] = useState(false)
   const [hostUpgradeReason, setHostUpgradeReason] = useState<string | null>(null)
   const [artifactRejectedReason, setArtifactRejectedReason] = useState<string | null>(null)
   const [showUpdateParameters, setShowUpdateParameters] = useState(false)
@@ -543,7 +541,7 @@ export function WorkloadInstallWizard({
       void wizardQueryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
       onInstalled?.(data)
       setInstallCommitted(true)
-      reportInstallOutcome(data, { setHostUpgradeReason, setArtifactRejectedReason, setRestartSnackbarOpen })
+      reportInstallOutcome(data, { setHostUpgradeReason, setArtifactRejectedReason })
       if (isUpdate) {
         setInstalledInstanceId(updateForInstanceId!)
         return
@@ -573,6 +571,9 @@ export function WorkloadInstallWizard({
         if (parametersIndex >= 0) setActiveIndex(parametersIndex)
         else setShowUpdateParameters(true)
       }
+    },
+    onSettled: () => {
+      void wizardQueryClient.invalidateQueries({ queryKey: queryKeys.pluginOperations })
     },
   })
 
@@ -904,21 +905,6 @@ export function WorkloadInstallWizard({
           deploy(codes)
         }}
       />
-
-      <Snackbar
-        open={restartSnackbarOpen}
-        autoHideDuration={10000}
-        onClose={() => setRestartSnackbarOpen(false)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      >
-        <Alert
-          severity="warning"
-          onClose={() => setRestartSnackbarOpen(false)}
-          data-testid="install-requires-restart-snackbar"
-        >
-          Installed, but this plugin could not load yet — restart the service to activate it.
-        </Alert>
-      </Snackbar>
 
       {renderResultSnackbars({
         instanceFailureReason,

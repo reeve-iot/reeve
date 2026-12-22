@@ -52,7 +52,7 @@ describe('PluginVersionsSection — the install target while the dialog is open'
       repositoryId: repoId, pluginTypeId: 'zwave', permissions: [], deviceTypesRequested: [], deviceTypesGranted: [],
       allDeviceTypesGranted: false, missingRequiredCodes: [], hostsRequested: [], hostsGranted: [], allHostsGranted: false,
     })))
-    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({ pluginTypeId: 'zwave', version: '2.0.0', assemblyPath: 'x', requiresRestart: false, artifactRejectedReason: null })
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({ pluginTypeId: 'zwave', version: '2.0.0', assemblyPath: 'x', artifactRejectedReason: null })
     const createSpy = vi.spyOn(apiClient.plugins, 'createInstance').mockResolvedValue(buildPluginInstance())
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
     const a = await screen.findByTestId('version-action-2.0.0')

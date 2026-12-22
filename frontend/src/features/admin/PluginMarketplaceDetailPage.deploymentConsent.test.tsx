@@ -262,7 +262,6 @@ describe('PluginMarketplaceDetailPage — user-initiated update routes deploymen
       pluginTypeId: 'zwave',
       version: '2.0.0',
       assemblyPath: 'x',
-      requiresRestart: false,
       artifactRejectedReason: null,
     })
 
@@ -291,7 +290,6 @@ describe('PluginMarketplaceDetailPage — user-initiated update routes deploymen
       pluginTypeId: 'acme-foo',
       version: '2.0.0',
       assemblyPath: 'x',
-      requiresRestart: false,
       artifactRejectedReason: null,
     })
 
@@ -331,7 +329,6 @@ describe('PluginMarketplaceDetailPage — user-initiated update routes deploymen
       pluginTypeId: 'acme-foo',
       version: '2.0.0',
       assemblyPath: 'x',
-      requiresRestart: false,
       artifactRejectedReason: null,
     })
 

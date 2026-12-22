@@ -58,8 +58,9 @@ import { NoPluginPoolNotice } from './NoPluginPoolNotice'
 import { usePluginPoolList } from './usePluginPoolList'
 import { usePoolPlacement } from './usePoolPlacement'
 import { PluginUninstallDialog } from './PluginUninstallDialog'
-import { PluginReplicaOutcomesPanel } from './PluginReplicaOutcomesPanel'
 import { pluginRunsPath } from './workflows/executions/pluginRuns'
+import { PluginOperationLine } from './PluginOperationLine'
+import { PLUGIN_OPERATION_RUNNING_TITLE, isPluginOperationOpen, usePluginOperations } from './usePluginOperations'
 import { PluginUpdateProgressAffordance } from './PluginUpdateProgressAffordance'
 import { PluginVersionsSection } from './PluginVersionsSection'
 import WorkloadUpdateFlowDialog from '../workloads/update/WorkloadUpdateFlowDialog'
@@ -108,15 +109,6 @@ function renderDetailGuard(
 function renderConsentRenewal(installedTypeId: string | null, canManage: boolean, detail: PluginMarketplaceDetail) {
   return installedTypeId && canManage && detail.deployment?.hasDeployment ? (
     <WorkloadConsentRenewalNotice pluginTypeId={installedTypeId} />
-  ) : undefined
-}
-
-function renderReplicaOutcomes(manifestTypeId: string | null, canManage: boolean, canViewRuns: boolean) {
-  return manifestTypeId && canManage ? (
-    <PluginReplicaOutcomesPanel
-      pluginTypeId={manifestTypeId}
-      runsPath={canViewRuns ? pluginRunsPath(manifestTypeId) : null}
-    />
   ) : undefined
 }
 
@@ -211,7 +203,7 @@ function renderInstallPanel({ switchFrom, latestVersion, canChange, canManage, c
               <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
                 {canChange
                   ? `Installs the latest version (v${latestVersion}).`
-                  : canManage ? CAPABILITY_SWITCHED_OFF_TITLE : 'Requires the integrations.manage permission.'}
+                  : canManage ? changeTitle : 'Requires the integrations.manage permission.'}
               </Typography>
     </>
   )
@@ -227,6 +219,7 @@ interface InstalledPanelContext {
   canViewRuns: boolean
   changeTitle: string | undefined
   updateBlockedTitle: string | undefined
+  operationRunning: boolean
   autoOpenUpdate: (instanceId: string | null) => boolean
   onUpdateDialogClosed: () => void
   onUninstall: (pluginTypeId: string) => void
@@ -257,6 +250,7 @@ function renderInstalledPanel(detail: PluginMarketplaceDetail, context: Installe
                       installedVersion={detail.installedVersion ?? null}
                       canManage={context.canChange}
                       updateBlockedTitle={context.updateBlockedTitle}
+                      operationRunning={context.operationRunning}
                       latestVersion={detail.latestVersion}
                       latestManifest={latestManifest}
                       latestManifestJson={detail.manifestJson}
@@ -291,8 +285,8 @@ function renderInstalledPanel(detail: PluginMarketplaceDetail, context: Installe
                     variant="outlined"
                     color="error"
                     data-testid="uninstall-type"
-                    disabled={!context.canChange}
-                    title={context.changeTitle}
+                    disabled={!context.canChange || context.operationRunning}
+                    title={context.changeTitle ?? (context.operationRunning ? PLUGIN_OPERATION_RUNNING_TITLE : undefined)}
                     onClick={() => context.onUninstall(installedTypeId)}
                   >
                     Uninstall
@@ -316,6 +310,7 @@ export function PluginMarketplaceDetailPage() {
   const changeTitle = changeTitleOf(canManage, pluginInstallOn)
   const installTitle = canChange ? (poolList.installBlockedReason ?? changeTitle) : changeTitle
   const canViewRuns = permissions.includes('audit.view')
+  const operationOf = usePluginOperations(canManage)
 
   const detailQuery = useQuery({
     queryKey: queryKeys.pluginMarketplaceDetail(repositoryId),
@@ -341,6 +336,9 @@ export function PluginMarketplaceDetailPage() {
   const switchFrom = notInstalled ? (detail.installedFrom ?? null) : null
   const manifestTypeId = pluginTypeIdOf(detail.manifestJson)
   const installedTypeId = notInstalled ? null : manifestTypeId
+  const operation = operationOf(manifestTypeId)
+  const operationRunning = isPluginOperationOpen(operation)
+  const operationTitle = operationRunning ? PLUGIN_OPERATION_RUNNING_TITLE : undefined
   const hasInstances = detail.installedInstances.length > 0
   const autoInstall = isAutoInstallRequested(searchParams, canInstall && notInstalled, dismissedFor !== repositoryId)
   if (autoInstall && installSessionFor !== repositoryId) {
@@ -366,6 +364,7 @@ export function PluginMarketplaceDetailPage() {
       </Link>
       {pluginInstallOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
       {(poolList.noPool || poolList.failed) && <NoPluginPoolNotice sx={{ mb: 2 }} failed={poolList.failed} />}
+      <PluginOperationLine operation={operation} instanceId={firstInstanceId} sx={{ mb: 2 }} />
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ alignItems: 'flex-start' }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ mb: 1 }}>
@@ -401,9 +400,9 @@ export function PluginMarketplaceDetailPage() {
             ? renderInstallPanel({
                 switchFrom,
                 latestVersion: detail.latestVersion,
-                canChange: canInstall,
+                canChange: canInstall && !operationRunning,
                 canManage,
-                changeTitle: installTitle,
+                changeTitle: installTitle ?? operationTitle,
                 onInstall: () => setManualInstallFor(repositoryId),
               })
             : renderInstalledPanel(detail, {
@@ -416,6 +415,7 @@ export function PluginMarketplaceDetailPage() {
                 canViewRuns,
                 changeTitle,
                 updateBlockedTitle: poolList.installBlockedReason,
+                operationRunning,
                 autoOpenUpdate: (instanceId) =>
                   updateSessionFor === repositoryId && instanceId === firstInstanceId,
                 onUpdateDialogClosed: () => {
@@ -426,8 +426,6 @@ export function PluginMarketplaceDetailPage() {
               })}
         </Paper>
       </Stack>
-
-      {renderReplicaOutcomes(manifestTypeId, canManage, canViewRuns)}
 
       {uninstallFor && (
         <PluginUninstallDialog
@@ -452,6 +450,7 @@ export function PluginMarketplaceDetailPage() {
         sourceSwitchFrom={switchFrom?.slug ?? null}
         latestVersion={detail.latestVersion}
         canManage={canChange}
+        blockedTitle={operationTitle}
         onInstalled={() => {
           void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
           void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositoryReleases(repositoryId) })
@@ -589,6 +588,7 @@ interface InstalledInstanceRowProps {
   installedVersion: string | null
   canManage: boolean
   updateBlockedTitle?: string
+  operationRunning?: boolean
   latestVersion: string
   latestManifest: PluginManifest | null
   latestManifestJson: string | null
@@ -644,7 +644,7 @@ function renderUpdateOutcomeAlerts(props: UpdateOutcomeAlertsProps) {
         onClose={onDismissHostUpgrade}
       >
         Installed v{latestVersion}, but this backend is too old to run it — {hostUpgradeReason} Upgrade the
-        backend; restarting the service will not help.
+        backend.
       </Alert>
     )}
     {artifactRejectedReason && (
@@ -662,7 +662,7 @@ function renderUpdateOutcomeAlerts(props: UpdateOutcomeAlertsProps) {
   )
 }
 
-export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, autoUpdateMode, installedVersion, canManage, updateBlockedTitle, latestVersion, latestManifest, latestManifestJson, deploymentBearing = false, autoOpenUpdate = false, onUpdateDialogClosed }: InstalledInstanceRowProps) {
+export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, autoUpdateMode, installedVersion, canManage, updateBlockedTitle, operationRunning = false, latestVersion, latestManifest, latestManifestJson, deploymentBearing = false, autoOpenUpdate = false, onUpdateDialogClosed }: InstalledInstanceRowProps) {
   const initialMode = (autoUpdateMode ?? 'None') as PluginAutoUpdateMode
   const [mode, setMode] = useState<PluginAutoUpdateMode>(initialMode)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
@@ -691,6 +691,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     mutationFn: (version: string) => apiClient.pluginMarketplace.approveAutoUpdate(pluginTypeId, version),
     onSuccess: () => {
       setApprovalNotice('Approved.')
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginOperations })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginAutoUpdate(pluginTypeId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
       window.setTimeout(() => setApprovalNotice(null), 2000)
@@ -721,6 +722,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
       setDeepLinkHighlight(true)
     }
   }
+  const operationTitle = operationRunning ? PLUGIN_OPERATION_RUNNING_TITLE : undefined
   const updateAvailable = isPluginUpdateAvailable(installedVersion, latestVersion)
   const placement = usePoolPlacement(latestManifest, canManage && updateAvailable, true)
   const updateViaDialog = deploymentBearing || placement.unplaced
@@ -732,7 +734,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     setDeepLinkFocusPending(false)
     onUpdateDialogClosed?.()
   }, [deepLinkFocusPending, placement.typesPending, onUpdateDialogClosed])
-  const [installRestartSnackbarOpen, setInstallRestartSnackbarOpen] = useState(false)
   const [updateAnomalies, setUpdateAnomalies] = useState<PluginUpdateAnomaly[] | null>(null)
   const [updateDoneVersion, setUpdateDoneVersion] = useState<string | null>(null)
   const [updateDoneToast, setUpdateDoneToast] = useState(false)
@@ -762,7 +763,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
       reportInstallOutcome(data, {
         setHostUpgradeReason,
         setArtifactRejectedReason,
-        setRestartSnackbarOpen: setInstallRestartSnackbarOpen,
       })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
@@ -777,6 +777,9 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     },
     onError: (error: unknown) => {
       setUpdateAnomalies(confirmationAnomaliesOf(error))
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginOperations })
     },
   })
 
@@ -908,8 +911,8 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
             ref={updateButtonRef}
             size="small"
             variant={deepLinkHighlight ? 'contained' : 'outlined'}
-            disabled={!canManage || updateMutation.isPending || updateBlockedTitle !== undefined || placement.typesPending || permissionsQuery.isPending || grantUnreadable}
-            title={updateBlockedTitle}
+            disabled={!canManage || updateMutation.isPending || updateBlockedTitle !== undefined || operationRunning || placement.typesPending || permissionsQuery.isPending || grantUnreadable}
+            title={updateBlockedTitle ?? operationTitle}
             data-testid="user-update-btn"
             onBlur={() => setDeepLinkHighlight(false)}
             onClick={() => {
@@ -988,7 +991,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
             reportInstallOutcome(response, {
               setHostUpgradeReason,
               setArtifactRejectedReason,
-              setRestartSnackbarOpen: setInstallRestartSnackbarOpen,
             })
             void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
             void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
@@ -1052,7 +1054,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
               size="small"
               variant="contained"
               color="success"
-              disabled={!canManage || approvalBusy || hostHold || deviceTypeHold !== null}
+              disabled={!canManage || approvalBusy || operationRunning || hostHold || deviceTypeHold !== null}
               onClick={() => {
                 if (deploymentBearing && instance) {
                   setReviewContext({ pluginInstanceId: instance.pluginInstanceId, toVersion: pendingVersion, observeOnly: false })
@@ -1060,6 +1062,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
                   approveMutation.mutate(pendingVersion)
                 }
               }}
+              title={operationTitle}
               data-testid="pending-approval-approve-btn"
             >
               {approveMutation.isPending ? 'Approving...' : 'Approve'}
@@ -1100,21 +1103,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
           }}
         />
       )}
-
-      <Snackbar
-        open={installRestartSnackbarOpen}
-        autoHideDuration={10000}
-        onClose={() => setInstallRestartSnackbarOpen(false)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      >
-        <Alert
-          severity="warning"
-          onClose={() => setInstallRestartSnackbarOpen(false)}
-          data-testid="install-requires-restart-snackbar"
-        >
-          Installed, but this plugin could not load yet — restart the service to activate it.
-        </Alert>
-      </Snackbar>
     </Box>
   )
 }
