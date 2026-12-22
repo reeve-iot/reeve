@@ -21,5 +21,11 @@ public static class BuiltInTriggerTypes
         StateChange, DeviceEvent, CameraObjectDetected, CameraPlateRecognized, CameraSoundDetected, CameraMotion,
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly FrozenSet<string> All = DeviceBound
+        .Concat([GeofenceEnter, GeofenceLeave, Cron, Sun, Webhook])
+        .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    public static bool Exists(string triggerTypeId) => All.Contains(triggerTypeId);
+
     public static bool IsDeviceBound(string triggerTypeId) => DeviceBound.Contains(triggerTypeId);
 }

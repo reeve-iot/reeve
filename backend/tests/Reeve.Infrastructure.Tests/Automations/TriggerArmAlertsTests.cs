@@ -50,7 +50,7 @@ public sealed class TriggerArmAlertsTests
         await host.SyncAsync();
         var alert = OpenAlerts().Should().ContainSingle().Subject;
         alert.Parameters["automationId"].Should().Be(_automationId.ToString("D"));
-        alert.Payload.Message.Should().Contain("Porch light").And.Contain($"trigger type '{MissingType}' is not installed");
+        alert.Payload.Message.Should().Contain("Porch light").And.Contain($"trigger type '{MissingType}' does not exist");
 
         _registry.Register(new StartingFactory(MissingType));
         await host.SyncAsync();
@@ -68,7 +68,7 @@ public sealed class TriggerArmAlertsTests
         await host.SyncAsync();
 
         OpenAlerts().Should().ContainSingle("each retried start fails again, so the failure dates from the first attempt")
-            .Which.Payload.Message.Should().Contain($"'{MissingType}' failed to start: the broker refused");
+            .Which.Payload.Message.Should().Contain($"'{MissingType}': the broker refused");
     }
 
     [Fact]
@@ -132,8 +132,8 @@ public sealed class TriggerArmAlertsTests
 
     [Theory]
     [InlineData(TriggerArmFailureReason.TimedOut, null, "'acme.trigger' did not finish starting in time")]
-    [InlineData(TriggerArmFailureReason.Faulted, "the broker refused", "'acme.trigger' failed to start: the broker refused")]
-    [InlineData(TriggerArmFailureReason.TypeNotRegistered, null, "trigger type 'acme.trigger' is not installed")]
+    [InlineData(TriggerArmFailureReason.Faulted, "the broker refused", "'acme.trigger': the broker refused")]
+    [InlineData(TriggerArmFailureReason.TypeNotRegistered, null, "trigger type 'acme.trigger' does not exist")]
     public async Task The_alert_names_why_each_trigger_cannot_be_armed(TriggerArmFailureReason reason, string? error, string expected)
     {
         var applied = await Reconciler("Porch light").ReconcileAsync(

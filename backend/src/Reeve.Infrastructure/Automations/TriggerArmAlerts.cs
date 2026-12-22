@@ -120,9 +120,9 @@ public sealed class TriggerArmAlerts(
 
     private static string Describe(UnarmedTrigger trigger) => trigger.Failure.Reason switch
     {
-        TriggerArmFailureReason.TypeNotRegistered => $"trigger type '{trigger.TriggerTypeId}' is not installed",
+        TriggerArmFailureReason.TypeNotRegistered => $"trigger type '{trigger.TriggerTypeId}' does not exist",
         TriggerArmFailureReason.TimedOut => $"'{trigger.TriggerTypeId}' did not finish starting in time",
-        _ => Bound($"'{trigger.TriggerTypeId}' failed to start: {trigger.Failure.Message}"),
+        _ => Bound($"'{trigger.TriggerTypeId}': {trigger.Failure.Message}"),
     };
 
     private static string Bound(string text) =>

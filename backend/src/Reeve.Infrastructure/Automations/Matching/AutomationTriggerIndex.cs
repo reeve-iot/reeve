@@ -43,6 +43,27 @@ internal sealed partial class AutomationTriggerIndex
         return new AutomationTriggerIndex(entries);
     }
 
+    public static void Check(string triggerTypeId, IReadOnlyDictionary<string, string> config)
+    {
+        if (!IsType(triggerTypeId, BuiltInTriggerTypes.StateChange))
+        {
+            Entries.EventMatcherFor(triggerTypeId, config);
+            Entries.DeviceOf(config);
+        }
+        else if (Guid.TryParse(config.GetValueOrDefault("helperId"), out _))
+        {
+            StateChangeMatcher.ForHelper(config);
+        }
+        else
+        {
+            StateChangeMatcher.ForDevice(config);
+            Entries.DeviceOf(config);
+        }
+    }
+
+    private static bool IsType(string triggerTypeId, string expected) =>
+        string.Equals(triggerTypeId, expected, StringComparison.OrdinalIgnoreCase);
+
     private sealed class Entries
     {
         public List<(Guid Watched, IndexedTrigger<StateChangeMatcher> Trigger)> DeviceState { get; } = [];
@@ -53,13 +74,13 @@ internal sealed partial class AutomationTriggerIndex
 
         public void Add(TriggerSyncRow row, IReadOnlyDictionary<string, string> config, ILogger logger)
         {
-            if (IsType(row, BuiltInTriggerTypes.StateChange))
+            if (IsType(row.TriggerTypeId, BuiltInTriggerTypes.StateChange))
             {
                 AddStateChange(row, config);
                 return;
             }
 
-            var matcher = EventMatcherFor(row, config);
+            var matcher = EventMatcherFor(row.TriggerTypeId, config);
             DeviceEvents.Add((DeviceOf(config), new(row, matcher)));
             if (matcher.ConfigurationWarning is { } warning)
             {
@@ -79,20 +100,17 @@ internal sealed partial class AutomationTriggerIndex
             }
         }
 
-        private static IDeviceEventMatcher EventMatcherFor(TriggerSyncRow row, IReadOnlyDictionary<string, string> config)
+        public static IDeviceEventMatcher EventMatcherFor(string triggerTypeId, IReadOnlyDictionary<string, string> config)
         {
-            if (IsType(row, BuiltInTriggerTypes.DeviceEvent)) return new DeviceEventMatcher(config);
-            if (IsType(row, BuiltInTriggerTypes.CameraObjectDetected)) return new CameraObjectMatcher(config);
-            if (IsType(row, BuiltInTriggerTypes.CameraSoundDetected)) return new CameraSoundMatcher(config);
-            if (IsType(row, BuiltInTriggerTypes.CameraPlateRecognized)) return new CameraPlateMatcher(config);
-            if (IsType(row, BuiltInTriggerTypes.CameraMotion)) return new CameraMotionMatcher(config);
-            throw new FormatException($"No device report can start a trigger of the type '{row.TriggerTypeId}'.");
+            if (IsType(triggerTypeId, BuiltInTriggerTypes.DeviceEvent)) return new DeviceEventMatcher(config);
+            if (IsType(triggerTypeId, BuiltInTriggerTypes.CameraObjectDetected)) return new CameraObjectMatcher(config);
+            if (IsType(triggerTypeId, BuiltInTriggerTypes.CameraSoundDetected)) return new CameraSoundMatcher(config);
+            if (IsType(triggerTypeId, BuiltInTriggerTypes.CameraPlateRecognized)) return new CameraPlateMatcher(config);
+            if (IsType(triggerTypeId, BuiltInTriggerTypes.CameraMotion)) return new CameraMotionMatcher(config);
+            throw new FormatException($"No device report can start a trigger of the type '{triggerTypeId}'.");
         }
 
-        private static bool IsType(TriggerSyncRow row, string triggerTypeId) =>
-            string.Equals(row.TriggerTypeId, triggerTypeId, StringComparison.OrdinalIgnoreCase);
-
-        private static Guid DeviceOf(IReadOnlyDictionary<string, string> config) =>
+        public static Guid DeviceOf(IReadOnlyDictionary<string, string> config) =>
             Guid.TryParse(config.GetValueOrDefault("deviceId"), out var deviceId)
                 ? deviceId
                 : throw new FormatException("It names no device to watch.");
