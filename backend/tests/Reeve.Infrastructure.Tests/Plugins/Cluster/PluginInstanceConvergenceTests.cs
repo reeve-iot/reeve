@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -37,23 +36,23 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
 
     public PluginInstanceConvergenceTests()
     {
-        _records = Records(safeMode: false);
+        _records = Records();
         _records.MarkBootFinished();
     }
 
     public void Dispose() => _stopping.Dispose();
 
-    private PluginInstanceConvergence Convergence(bool safeMode = false)
+    private PluginInstanceConvergence Convergence()
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginInstanceConvergence(
             _store, new PluginInstanceRowReconciler(_running, NullLogger<PluginInstanceRowReconciler>.Instance), _starter, _records,
-            new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
+            Options.Create(new PluginsOptions()), _time,
             _logger, lifetime);
     }
 
-    private PluginRuntimeRecords Records(bool safeMode)
+    private PluginRuntimeRecords Records()
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-a");
@@ -208,21 +207,9 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
     }
 
     [Fact]
-    public async Task Safe_mode_applies_nothing()
-    {
-        var id = Guid.NewGuid();
-        _running.Running(id, revision: 1);
-        var generation = Publish(Rows(null, (id, false, 1)));
-
-        await Convergence(safeMode: true).RunAsync(generation, 1, false, CancellationToken.None).WaitAsync(Bound);
-
-        _running.Stops.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Nothing_is_applied_before_boot_has_finished()
     {
-        _records = Records(safeMode: false);
+        _records = Records();
         var id = Guid.NewGuid();
         _running.Running(id, revision: 1);
         var generation = Publish(Rows(null, (id, false, 1)));

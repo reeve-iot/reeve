@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -40,7 +39,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
 
     public void Dispose() => _stopping.Dispose();
 
-    private PluginGrantConvergence Convergence(bool safeMode = false, IAlertSubscriberGrants? subscribers = null)
+    private PluginGrantConvergence Convergence(IAlertSubscriberGrants? subscribers = null)
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
@@ -48,7 +47,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
             _running, subscribers ?? Plugins.NoAlertSubscriberGrants.Instance,
             NullLogger<PluginGrantReconciler>.Instance);
         return new PluginGrantConvergence(
-            reconciler, _records, new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
+            reconciler, _records, Options.Create(new PluginsOptions()), _time,
             NullLogger<PluginGrantConvergence>.Instance, lifetime);
     }
 
@@ -142,11 +141,8 @@ public sealed class PluginGrantConvergenceTests : IDisposable
     }
 
     [Fact]
-    public async Task Applying_a_grant_generation_starts_the_recovery_waits_over_and_safe_mode_applies_none()
+    public async Task Applying_a_grant_generation_starts_the_recovery_waits_over()
     {
-        await Convergence(safeMode: true).RunAsync(Publish(Grant(Guid.NewGuid(), TypeT)), CancellationToken.None).WaitAsync(Bound);
-        _running.BackoffResets.Should().Be(0);
-
         await Run(Publish(Grant(Guid.NewGuid(), TypeT))).WaitAsync(Bound);
 
         _running.BackoffResets.Should().Be(1);
@@ -298,18 +294,6 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         await run.WaitAsync(Bound);
 
         _running.Reloads.Should().BeEmpty("a newer generation walks every facade against its own rows");
-    }
-
-    [Fact]
-    public async Task Safe_mode_applies_nothing()
-    {
-        var t = Wired(TypeT, Guid.NewGuid());
-        _running.Running.Add(t);
-        var generation = Publish(Grant(t.Grant.RepositoryId, TypeT));
-
-        await Convergence(safeMode: true).RunAsync(generation, CancellationToken.None).WaitAsync(Bound);
-
-        _running.Reloads.Should().BeEmpty();
     }
 
     [Fact]

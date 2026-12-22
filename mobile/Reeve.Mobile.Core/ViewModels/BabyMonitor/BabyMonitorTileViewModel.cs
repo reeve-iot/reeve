@@ -180,11 +180,11 @@ public sealed partial class BabyMonitorTileViewModel : ObservableObject
         {
             MonitorPhase.Alarming when view.Ring == RingKind.Test => ("Test alarm", ReadinessLight.Red),
             MonitorPhase.Alarming => ("Ringing", ReadinessLight.Red),
-            MonitorPhase.ConnectionLost => ("Not watching (quiet notification)", ReadinessLight.Red),
+            MonitorPhase.ConnectionLost => ("Not watching", ReadinessLight.Red),
             MonitorPhase.Starting => ("Starting", ReadinessLight.Amber),
             _ => ("Watching", ReadinessLight.Green),
         };
-        ShowOkButton = view.HasAlarm;
+        ShowOkButton = view.HasAlarm || view.Ring == RingKind.Lost;
         ShowTestButton = view.Phase == MonitorPhase.Active;
 
         AttentionText = BabyMonitorCopy.Attention(
@@ -192,7 +192,8 @@ public sealed partial class BabyMonitorTileViewModel : ObservableObject
             AlarmLight == ReadinessLight.Green ? null : AlarmText,
             view.HasAlarm && view.Phase != MonitorPhase.Alarming,
             CameraLight == ReadinessLight.Red,
-            PictureLight == ReadinessLight.Red);
+            PictureLight == ReadinessLight.Red,
+            health.Contains(BabyMonitorReasons.NotListening));
 
         var lines = BabyMonitorRecentEventFormatter.Lines(view.State?.RecentEvents, zone);
         if (!lines.SequenceEqual(RecentLines))

@@ -55,4 +55,18 @@ public sealed class BabyMonitorLivenessTests
         BabyMonitorLiveness.IsFault("no-picture").Should().BeTrue();
         BabyMonitorLiveness.IsFault("a-reason-from-a-newer-server").Should().BeTrue("an unknown reason must fail loud");
     }
+
+    [Theory]
+    [InlineData(LossKind.CameraOffline, BabyMonitorReasons.CameraOffline)]
+    [InlineData(LossKind.NotListening, BabyMonitorReasons.NotListening)]
+    [InlineData(LossKind.NoPicture, BabyMonitorReasons.NoPicture)]
+    [InlineData(LossKind.CameraHealth, "a-reason-from-a-newer-server")]
+    [InlineData(LossKind.CameraOffline, BabyMonitorReasons.NoPicture, BabyMonitorReasons.NotListening, BabyMonitorReasons.CameraOffline)]
+    [InlineData(LossKind.NotListening, "a-reason-from-a-newer-server", BabyMonitorReasons.NoPicture, BabyMonitorReasons.NotListening)]
+    public void Of_several_camera_faults_the_one_that_explains_the_most_is_named(LossKind expected, params string[] faults) =>
+        BabyMonitorLiveness.CameraLoss(faults).Should().Be(expected);
+
+    [Fact]
+    public void Without_a_camera_fault_there_is_no_camera_loss() =>
+        BabyMonitorLiveness.CameraLoss([]).Should().BeNull();
 }
