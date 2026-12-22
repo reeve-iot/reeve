@@ -39,7 +39,7 @@ internal static class PoolServiceRig
 
         return new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock, registry ?? EmptyRegistry(),
-            Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All,
+            new FakePluginConfigView(), DeploymentCapabilities.All,
             Substitute.For<IPoolPlacements>(), new PoolFailures(),
             new FixedPartsPlacement(),
             applications ?? Substitute.For<IWorkloadApplicationService>(),
