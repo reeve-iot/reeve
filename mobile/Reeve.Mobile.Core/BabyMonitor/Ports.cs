@@ -7,7 +7,8 @@ public sealed record BabyMonitorPhoneSettings(
     AlarmStyle Style,
     AlarmSound Sound,
     TimeOnly? AutoStopAt,
-    int VolumePercent = AlarmVolume.DefaultPercent)
+    int VolumePercent = AlarmVolume.DefaultPercent,
+    bool RingWhenBroken = true)
 {
     public static BabyMonitorPhoneSettings Default { get; } = new(AlarmStyle.SoundAndVibration, AlarmSound.SystemAlarm, null);
 }

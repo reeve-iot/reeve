@@ -26,7 +26,7 @@ internal static class SceneDispatchScopes
     {
         var deviceService = Substitute.For<IDeviceService>();
         deviceService
-            .SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+            .SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(call => Accepted(call.ArgAt<Guid>(1)));
         return deviceService;
     }
