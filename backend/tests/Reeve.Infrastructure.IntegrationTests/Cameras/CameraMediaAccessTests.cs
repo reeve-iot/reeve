@@ -2,7 +2,6 @@ using System.Data.Common;
 using System.Security.Claims;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Auditing;
@@ -167,12 +166,12 @@ public sealed class CameraMediaAccessTests
         var clock = new TestClock(Now);
         accessor ??= Substitute.For<ICurrentUserAccessor>();
         var authz = new AuthorizationService(
-            dbContext, HomeConfigs.Over(dbContext),
+            dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext),
             clock,
             currentUserAccessor: accessor,
             patScopeFilter: new PatScopeFilter(dbContext, Substitute.For<IAuditWriter>()));
         var accessContexts = TestAccessContexts.CreateOverStateLoadedNow(dbContext,
-            new MemoryCache(new MemoryCacheOptions()), authz, accessor);
+            authz, accessor);
 
         return new CameraMediaAccess(dbContext, accessContexts, clock);
     }

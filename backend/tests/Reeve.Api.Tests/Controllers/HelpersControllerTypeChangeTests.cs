@@ -1,8 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Api.Controllers;
 using Reeve.Application.Abstractions;
@@ -12,9 +10,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Authorization.Reconciling;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Xunit;
 
@@ -30,9 +26,6 @@ public sealed class HelpersControllerTypeChangeTests
         var authorization = Substitute.For<IAuthorizationService>();
         var accessContexts = new DeviceAccessContextProvider(
             Substitute.For<IConfigView<AccessState>>(),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new AuthorizationCacheOptions()),
-            new AuthorizationCacheClock(TimeProvider.System),
             authorization,
             Substitute.For<ICurrentUserAccessor>(),
             Substitute.For<IFeatureConfig<HomeConfig>>(),

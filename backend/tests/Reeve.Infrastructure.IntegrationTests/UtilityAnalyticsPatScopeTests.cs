@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using AwesomeAssertions;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Analytics;
@@ -75,7 +74,7 @@ public sealed class UtilityAnalyticsPatScopeTests
         var selector = new AnalyticsSourceSelector(TimeSpan.FromDays(7));
         var hourlyQueries = new DeviceTelemetryHourlyQueries(dbContext);
         var accessor = Substitute.For<ICurrentUserAccessor>();
-        var authz = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor);
+        var authz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor);
 
         var user = SeedHouseholdMemberWithNumericDevice(dbContext);
         accessor.UserId.Returns(user.Id);
@@ -90,7 +89,7 @@ public sealed class UtilityAnalyticsPatScopeTests
     {
         var clock = new TestClock(Now);
         var accessor = Substitute.For<ICurrentUserAccessor>();
-        var authz = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor);
+        var authz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor);
 
         var user = SeedHouseholdMemberWithNumericDevice(dbContext);
         accessor.UserId.Returns(user.Id);

@@ -75,15 +75,16 @@ lifetimes run down by up to one interval, so an idle session expires somewhere b
 the interval and the full lifetime. Start-up refuses an interval that is not below both the session
 lifetime and the cookie lifetime; keep it far below them.
 
-**A slide also re-reads the user's roles and permissions from the database.** The session holds a
+**A slide also re-reads the user's roles and permissions from the [access state](authorization.md#the-access-state).** The session holds a
 snapshot taken at sign-in, and the claim-gated policies, hubs and controllers read that snapshot. A grant
 changed without a purge (the boot-time seeder giving a role a new default, a migration) would otherwise
 wait for the next sign-in, which a 30-day sliding session may never need. On a slide the handler compares
-the database's grants with the snapshot and, if they differ, rewrites the snapshot and answers that
+the state's grants with the snapshot and, if they differ, rewrites the snapshot and answers that
 request from the new set; every replica reads it from Redis from then on. A grant or a revocation made by
 any path other than the admin API therefore reaches a live session within one slide interval, and at the
-first request a freshly started replica serves for that session. A user the database does not know, or
-who is not Active, has the session refused and removed at that check. When the database cannot answer (a
+first request a freshly started replica serves for that session. A user who is not Active has the session refused
+and removed at that check. A user the state does not hold yet, created an instant ago on another replica, is looked
+up in the database, and an unknown one is refused the same way. When the database cannot answer that lookup (a
 transient connection failure), the slide is skipped: the request is answered from the stored snapshot,
 neither lifetime is extended, and the session's requests on that replica try the slide again a minute later,
 so a database that does not answer at all stalls only the requests of a session that arrive before its read gives

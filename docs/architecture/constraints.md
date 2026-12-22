@@ -867,7 +867,7 @@ Persist correctness-critical state to shared infrastructure. A local cache is fi
 
 ### Access data is read from the `access` state
 
-What a user may see or do is decided from the `access` state of the generation the action reads, through `IConfigView<AccessState>`. Device access goes through `DeviceAccessContextProvider`, and a feature service keeps no copy. The cached context is keyed by the state's version, so a change is visible as soon as the replica applies it. Entries also expire after `Authorization:Cache:AccessContextTtl` (default 5 s, at most 5 min), which only bounds how long a superseded entry stays in memory. The household time zone is the one input read live, from the home feature. A replica that does not serve refuses an access check and skips a push.
+What a user may see or do is decided from the `access` state of the generation the action reads, through `IConfigView<AccessState>`. The rules live on `AccessState` alone; `IAuthorizationService` and `DeviceAccessContextProvider` ask it, and a feature service neither repeats a rule nor keeps a copy, so a change is visible as soon as the replica applies it. A user the state does not hold has no rights; only the session's grant source asks the database for such a user. The household time zone is the one input read live, from the home feature. A replica without a loaded state refuses an access check and skips a push.
 
 ### Exclusive work is placed by the cluster library
 

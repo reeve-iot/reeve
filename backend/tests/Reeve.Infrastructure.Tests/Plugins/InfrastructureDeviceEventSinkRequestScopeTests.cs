@@ -73,7 +73,7 @@ public sealed class InfrastructureDeviceEventSinkRequestScopeTests
         AccessState.Build(new AccessRows(
             [(Member, status)],
             [(Member, PermissionCodes.DevicesView)],
-            [], [], []), 1);
+            [], [], []));
 
     private static Task Deliver(IDeviceViewerSnapshotProvider provider, Channel<IReadOnlyCollection<Guid>> deliveries) =>
         deliveries.Writer.WriteAsync(provider.TryGetViewers(Device)?.UserIds ?? []).AsTask();

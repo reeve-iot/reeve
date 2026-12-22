@@ -477,10 +477,9 @@ own, smaller connection pool, and its health check is degraded-tagged and assert
 **A replica's copy of access data is derived from one state, not bounded by time.** Access checks read the `access`
 state of the cluster library, which a reconciler rebuilds in full after any access change, and a write is acknowledged
 once every serving replica has applied it or fenced, so a revoked grant is honoured as soon as the write is
-acknowledged ([rule](constraints.md#access-data-is-read-from-the-access-state)). A user's access context is cached
-under a key that carries the state's version; `AccessContextTtl` (5 s) bounds only how long a context of a superseded
-version stays in memory. A replica that does not serve refuses an access check with `ReplicaNotServingException`. The
-push audience of a device is part of the same state; see [authorization](security/authorization.md).
+acknowledged ([rule](constraints.md#access-data-is-read-from-the-access-state)). A replica without a loaded state
+refuses an access check with `ConfigurationNotLoadedException`. The push audience of a device is part of the same
+state; see [authorization](security/authorization.md).
 
 ## Object storage
 

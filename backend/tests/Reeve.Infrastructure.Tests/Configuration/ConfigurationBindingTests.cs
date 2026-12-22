@@ -80,7 +80,6 @@ public sealed class ConfigurationBindingTests
         Setting<WidgetGalleryOptions>("Widgets:GalleryPageSize", "12", o => o.GalleryPageSize, 12),
         Setting<HelpersOptions>("Helpers:MaxHelpers", "77", o => o.MaxHelpers, 77),
         Setting<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollOptions>("Workloads:PluginRoll:TurnBudgetSeconds", "400", o => o.TurnBudget, TimeSpan.FromSeconds(400)),
-        Setting<AuthorizationCacheOptions>("Authorization:Cache:AccessContextTtl", "00:00:30", o => o.AccessContextTtl, TimeSpan.FromSeconds(30)),
         Setting<BabyMonitorOptions>("BabyMonitor:SessionTtlSeconds", "120", o => o.SessionTtlSeconds, 120),
         Setting<WebAuthnOptions>("Authentication:WebAuthn:RpName", "Reeve Test", o => o.RpName, "Reeve Test"),
         Setting<Reeve.Infrastructure.Workloads.HostBootstrap.GatewayEndpointOptions>("Workloads:GatewayEndpoint:BackendPort", "9090", o => o.BackendPort, 9090),

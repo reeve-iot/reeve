@@ -22,17 +22,6 @@ public sealed class AccessReconcilerTests
     private static AccessRows NoRows() => new([], [], [], [], []);
 
     [Fact]
-    public async Task Each_build_has_a_higher_version_than_the_last()
-    {
-        var reconciler = Reconciler(new AdminPermissionRecheckNotifierProbe(), new DeviceAccessChangeSource());
-
-        var first = await reconciler.BuildAsync(() => Task.FromResult(NoRows()));
-        var second = await reconciler.BuildAsync(() => Task.FromResult(NoRows()));
-
-        second.Version.Should().BeGreaterThan(first.Version);
-    }
-
-    [Fact]
     public void The_deferred_work_requests_the_admin_recheck_and_tells_access_subscribers()
     {
         var recheck = new AdminPermissionRecheckNotifierProbe();
@@ -40,7 +29,7 @@ public sealed class AccessReconcilerTests
         var told = 0;
         using var subscription = changes.Subscribe(() => told++);
         var reconciler = Reconciler(recheck, changes);
-        var state = AccessState.Build(NoRows(), 1);
+        var state = AccessState.Build(NoRows());
         var generation = new FakeGenerationStore().Publish((AccessReconciler.Type, state));
 
         reconciler.ResultOf(state).Deferred!(generation, CancellationToken.None).IsCompletedSuccessfully.Should().BeTrue();
@@ -58,9 +47,9 @@ public sealed class AccessReconcilerTests
         using var subscription = changes.Subscribe(() => told++);
         var reconciler = Reconciler(recheck, changes);
         var store = new FakeGenerationStore();
-        var older = AccessState.Build(NoRows(), 1);
+        var older = AccessState.Build(NoRows());
         var generation = store.Publish((AccessReconciler.Type, older));
-        store.Publish((AccessReconciler.Type, AccessState.Build(NoRows(), 2)));
+        store.Publish((AccessReconciler.Type, AccessState.Build(NoRows())));
 
         reconciler.ResultOf(older).Deferred!(generation, CancellationToken.None).IsCompletedSuccessfully.Should().BeTrue();
 
