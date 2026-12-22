@@ -3,7 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Bootstrap;
-using Reeve.Cluster;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -12,7 +12,7 @@ namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginTypeCatchUp
 {
-    Task RunAsync(IGeneration generation, CancellationToken superseded);
+    Task RunAsync(PluginConfig config, CancellationToken superseded);
 }
 
 internal interface IPluginTypeUpdateProbe
@@ -31,7 +31,7 @@ internal sealed class ScopedPluginTypeUpdateProbe(IServiceScopeFactory scopes) :
 }
 
 internal sealed partial class PluginTypeCatchUp(
-    IClusterGenerations generations,
+    IConfigView<PluginConfig> view,
     PluginRegistry registry,
     PluginRuntimeRecords runtimeRecords,
     ISafeModeState safeMode,
@@ -47,11 +47,11 @@ internal sealed partial class PluginTypeCatchUp(
 {
     public const string AggregateType = "plugin_type";
 
-    public async Task RunAsync(IGeneration generation, CancellationToken superseded)
+    public async Task RunAsync(PluginConfig config, CancellationToken superseded)
     {
         if (safeMode.IsActive)
         {
-            LogPluginTypeCatchUpSafeMode(logger, generation.Head);
+            LogPluginTypeCatchUpSafeMode(logger, config.Number);
             return;
         }
 
@@ -61,14 +61,14 @@ internal sealed partial class PluginTypeCatchUp(
             if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
                 return;
 
-            var state = generation.Get<PluginTypeState>(AggregateType);
+            var state = config.Types;
             if (logger.IsEnabled(LogLevel.Debug))
             {
                 var installed = state.Types.Values.Count(entry => entry.IsInstalled);
                 var uninstalled = state.Types.Values.Count(entry => !entry.IsInstalled);
-                LogPluginTypeCatchUpWalking(logger, generation.Head, installed, uninstalled);
+                LogPluginTypeCatchUpWalking(logger, config.Number, installed, uninstalled);
             }
-            await DeferredWorkRetry.RunAsync(attempt => WalkAsync(generation, state, attempt, superseded), options.Value, timeProvider, interrupted.Token)
+            await DeferredWorkRetry.RunAsync(attempt => WalkAsync(state, attempt, superseded), options.Value, timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (IsInterrupted(superseded))
@@ -76,7 +76,7 @@ internal sealed partial class PluginTypeCatchUp(
         }
     }
 
-    private async Task<bool> WalkAsync(IGeneration generation, PluginTypeState state, int attempt, CancellationToken superseded)
+    private async Task<bool> WalkAsync(PluginTypeState state, int attempt, CancellationToken superseded)
     {
         var retry = false;
         foreach (var (key, entry) in state.Types)
@@ -100,7 +100,7 @@ internal sealed partial class PluginTypeCatchUp(
                     continue;
                 }
 
-                retry |= await ApplyEntryAsync(generation, key, entry, attempt, superseded).ConfigureAwait(false);
+                retry |= await ApplyEntryAsync(key, entry, attempt, superseded).ConfigureAwait(false);
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && IsInterrupted(superseded)))
             {
@@ -147,7 +147,7 @@ internal sealed partial class PluginTypeCatchUp(
             || registry.IsInstanceless(entry.TypeId, version);
     }
 
-    private async Task<bool> ApplyEntryAsync(IGeneration generation, string key, PluginTypeEntry entry, int attempt, CancellationToken superseded)
+    private async Task<bool> ApplyEntryAsync(string key, PluginTypeEntry entry, int attempt, CancellationToken superseded)
     {
         using var exclusive = await activationGate.EnterAsync(entry.TypeId, superseded).ConfigureAwait(false);
 
@@ -171,8 +171,9 @@ internal sealed partial class PluginTypeCatchUp(
             installEvent,
             write =>
             {
-                var written = DeferredActivation.ActivateKey<PluginTypeState, PluginTypeEntry>(
-                    generations, generation, AggregateType, state => state.Types.GetValueOrDefault(key), entry, _ => write());
+                var written = KeyUnchanged(key, entry);
+                if (written)
+                    write();
                 if (!commitRan)
                 {
                     commitRan = true;
@@ -237,18 +238,18 @@ internal sealed partial class PluginTypeCatchUp(
     }
 
     private bool KeyUnchanged(string key, PluginTypeEntry entry) =>
-        generations.Current is { } current
-        && ReferenceEquals(current.Get<PluginTypeState>(AggregateType).Types.GetValueOrDefault(key), entry);
+        view.TryGet() is { } current
+        && ReferenceEquals(current.Types.Types.GetValueOrDefault(key), entry);
 
     private bool IsStillTheSameEntry(string key, PluginTypeState built) =>
-        generations.Current is { } current
+        view.TryGet() is { } current
         && built.Types.TryGetValue(key, out var mine)
-        && ReferenceEquals(current.Get<PluginTypeState>(AggregateType).Types.GetValueOrDefault(key), mine);
+        && ReferenceEquals(current.Types.Types.GetValueOrDefault(key), mine);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: safe mode is active, so generation head {Head} is not applied.")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: safe mode is active, so configuration {Head} is not applied.")]
     private static partial void LogPluginTypeCatchUpSafeMode(ILogger logger, long head);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: walking the generation at head {Head}: {Installed} installed, {Uninstalled} uninstalled type(s).")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: walking the configuration {Head}: {Installed} installed, {Uninstalled} uninstalled type(s).")]
     private static partial void LogPluginTypeCatchUpWalking(ILogger logger, long head, int installed, int uninstalled);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: '{PluginTypeId}' {Version} needs nothing here: it is registered at that version or owned by the platform.")]

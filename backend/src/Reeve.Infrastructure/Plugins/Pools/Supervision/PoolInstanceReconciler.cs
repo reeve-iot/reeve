@@ -2,8 +2,10 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Bootstrap;
+using Reeve.Application.Generations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.PluginHost.Grains;
@@ -17,7 +19,7 @@ internal sealed partial class PoolInstanceReconciler(
     IPoolSupervisors supervisors,
     IPoolObserverRegistrations registrations,
     IPooledTypeBuilds builds,
-    IClusterGenerations generations,
+    IConfigView<PluginConfig> view,
     PooledProxies proxies,
     IPoolObservationSink applier,
     IPoolLossAlerts lossAlerts,
@@ -54,14 +56,13 @@ internal sealed partial class PoolInstanceReconciler(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var generation = PoolClientDemand.Serves(phase.Current, safeMode.IsActive) ? generations.Current : null;
-            if (generation is null)
+            var config = PoolClientDemand.Serves(phase.Current, safeMode.IsActive) ? view.TryGet() : null;
+            if (config is null)
             {
                 return;
             }
 
             lostPools = await RecordLossesAsync(cancellationToken).ConfigureAwait(false);
-            var inputs = DesiredInputs.Of(generation);
             var requested = resets.Requested;
             var connected = roster.Connected();
             var known = roster.Known();
@@ -72,7 +73,7 @@ internal sealed partial class PoolInstanceReconciler(
             var connectedIds = connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);
             proxies.Reach(connectedIds);
             var reload = await reaper.PassAsync(known, connectedIds, cancellationToken).ConfigureAwait(false);
-            await Task.WhenAll(connected.Select(pool => ReconcileAndSpendAsync(pool, inputs, requested, cancellationToken))).ConfigureAwait(false);
+            await Task.WhenAll(connected.Select(pool => ReconcileAndSpendAsync(pool, config, requested, cancellationToken))).ConfigureAwait(false);
             Reload(reload, cancellationToken);
         }
         finally
@@ -86,7 +87,7 @@ internal sealed partial class PoolInstanceReconciler(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!PoolClientDemand.Serves(phase.Current, safeMode.IsActive) || generations.Current is null)
+            if (!PoolClientDemand.Serves(phase.Current, safeMode.IsActive) || view.TryGet() is null)
             {
                 return;
             }
@@ -178,14 +179,13 @@ internal sealed partial class PoolInstanceReconciler(
 
     private bool StillInItsPool(ReapedInstance reaped)
     {
-        if (generations.Current is not { } generation)
+        if (view.TryGet() is not { } config)
         {
             return true;
         }
 
-        var inputs = DesiredInputs.Of(generation);
-        return inputs.Instances.Rows.TryGetValue(reaped.InstanceId, out var row)
-            && string.Equals(inputs.Assignments.TryPoolOf(row.PluginTypeId), reaped.PoolId, StringComparison.Ordinal);
+        return config.Instances.Rows.TryGetValue(reaped.InstanceId, out var row)
+            && string.Equals(config.Assignments.TryPoolOf(row.PluginTypeId), reaped.PoolId, StringComparison.Ordinal);
     }
 
     private async Task<IReadOnlySet<string>> RecordLossesAsync(CancellationToken cancellationToken)
@@ -246,22 +246,22 @@ internal sealed partial class PoolInstanceReconciler(
         }
     }
 
-    private async Task ReconcileAndSpendAsync(ConnectedPool pool, DesiredInputs inputs, long requested, CancellationToken cancellationToken)
+    private async Task ReconcileAndSpendAsync(ConnectedPool pool, PluginConfig config, long requested, CancellationToken cancellationToken)
     {
-        if (await ReconcileAsync(pool, inputs, resets.Pending(pool.PoolId, requested), cancellationToken).ConfigureAwait(false))
+        if (await ReconcileAsync(pool, config, resets.Pending(pool.PoolId, requested), cancellationToken).ConfigureAwait(false))
         {
             resets.Spend(pool.PoolId, requested);
         }
     }
 
-    private async Task<bool> ReconcileAsync(ConnectedPool pool, DesiredInputs inputs, bool resetting, CancellationToken cancellationToken)
+    private async Task<bool> ReconcileAsync(ConnectedPool pool, PluginConfig config, bool resetting, CancellationToken cancellationToken)
     {
         using var limit = new CancellationTokenSource(EnsureDeadline, clock);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
             await registrations.WhenRegisteredAsync(pool.PoolId, bound.Token).ConfigureAwait(false);
-            switch (await PoolDesiredSets.BuildAsync(pool.PoolId, inputs, builds, bound.Token).ConfigureAwait(false))
+            switch (await PoolDesiredSets.BuildAsync(pool.PoolId, config, builds, bound.Token).ConfigureAwait(false))
             {
                 case PoolDesired.Silent silent:
                     sent.TryRemove(pool.PoolId, out _);
@@ -351,9 +351,9 @@ internal sealed partial class PoolInstanceReconciler(
         try
         {
             var answer = await supervisors.OperateAsync(pool, instanceId, new InstanceOperation.Start(), generation, bound.Token).ConfigureAwait(false);
-            if (answer is OperatorAnswer.Stale && generations.Current is { } current)
+            if (answer is OperatorAnswer.Stale stale)
             {
-                await supervisors.OperateAsync(pool, instanceId, new InstanceOperation.Start(), current.Head, bound.Token).ConfigureAwait(false);
+                await supervisors.OperateAsync(pool, instanceId, new InstanceOperation.Start(), stale.HeldGeneration, bound.Token).ConfigureAwait(false);
             }
 
             return true;

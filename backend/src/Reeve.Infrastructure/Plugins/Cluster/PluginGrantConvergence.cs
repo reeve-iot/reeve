@@ -2,14 +2,13 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Bootstrap;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginGrantConvergence
 {
-    Task RunAsync(IGeneration generation, CancellationToken superseded);
+    Task RunAsync(PluginConfig config, CancellationToken superseded);
 }
 
 internal sealed partial class PluginGrantConvergence(
@@ -23,11 +22,11 @@ internal sealed partial class PluginGrantConvergence(
 {
     public const string AggregateType = "plugin_grant";
 
-    public async Task RunAsync(IGeneration generation, CancellationToken superseded)
+    public async Task RunAsync(PluginConfig config, CancellationToken superseded)
     {
         if (safeMode.IsActive)
         {
-            LogPluginGrantConvergenceSafeMode(logger, generation.Head);
+            LogPluginGrantConvergenceSafeMode(logger, config.Number);
             return;
         }
 
@@ -38,7 +37,7 @@ internal sealed partial class PluginGrantConvergence(
                 return;
             grantReconciler.ResetRecoveryBackoffs();
 
-            var store = new GenerationPluginGrantStore(generation.Get<PluginGrantState>(AggregateType));
+            var store = new GenerationPluginGrantStore(config.Grants);
             await DeferredWorkRetry.RunAsync(_ => WalkAsync(store, interrupted.Token), options.Value, timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }
@@ -61,6 +60,6 @@ internal sealed partial class PluginGrantConvergence(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin grant convergence: safe mode is active, so generation head {Head} is not applied.")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin grant convergence: safe mode is active, so configuration {Head} is not applied.")]
     private static partial void LogPluginGrantConvergenceSafeMode(ILogger logger, long head);
 }

@@ -39,7 +39,7 @@ public sealed class GrainPooledInstanceHealthTests
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         clients.For(Pool).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
         var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System, _ => grains);
-        proxies = new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
     }
 
     [Fact]
