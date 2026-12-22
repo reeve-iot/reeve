@@ -120,7 +120,7 @@ public sealed partial class ConfigFlowOrchestrator(
         var factory = pluginRegistry.Find(pluginTypeId);
         var loadedDeclaration = factory is null
             ? null
-            : PluginRequestedPermissionsResolver.FromFactory(factory);
+            : PluginRequestedPermissionsResolver.WithoutInstallation(factory);
         try
         {
             return await PluginRequestedPermissionsResolver

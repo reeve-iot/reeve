@@ -71,15 +71,17 @@ public sealed class PluginArtifactRefusalStatusTests
         actual.Should().BeEquivalentTo(Expected());
     }
 
-    [Fact]
-    public async Task A_silent_plugin_pool_is_retryable_for_repository_and_auto_update_endpoints()
+    [Theory]
+    [InlineData(PluginInstallFailedException.InstallPoolNotAnsweringReason, StatusCodes.Status503ServiceUnavailable)]
+    [InlineData(PluginInstallFailedException.NoPluginPoolReason, StatusCodes.Status409Conflict)]
+    [InlineData(PluginInstallFailedException.InstallPoolRequiredReason, StatusCodes.Status409Conflict)]
+    [InlineData(PluginInstallFailedException.InstallPoolDiffersReason, StatusCodes.Status409Conflict)]
+    public async Task A_refusal_about_the_plugin_pool_has_one_status_for_repository_and_auto_update_endpoints(string reason, int status)
     {
-        var refusal = new PluginInstallFailedException(
-            PluginInstallFailedException.InstallPoolNotAnsweringReason,
-            "The plugin pool does not answer.");
+        var refusal = new PluginInstallFailedException(reason, "The plugin pool refuses.");
         var expected = new Refusal(
-            StatusCodes.Status503ServiceUnavailable,
-            StatusCodes.Status503ServiceUnavailable,
+            status,
+            status,
             refusal.Reason,
             refusal.Reason);
 

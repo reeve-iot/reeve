@@ -91,7 +91,7 @@ public sealed class PluginUpkeepOperationsTests : IDisposable
 
         await LookTwiceAsync();
 
-        operations.All.Should().ContainSingle().Which.Reason.Should().Be("The server restarted during this operation. Uninstall it again.");
+        operations.All.Should().ContainSingle().Which.Reason.Should().Be("The server restarted during this operation. If the plugin is still listed, uninstall it again.");
     }
 
     [Fact]

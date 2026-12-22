@@ -128,7 +128,7 @@ public sealed partial class PluginManagementService(
             var verified = IsVerified(installations, factory.PluginTypeId, trustedKeys);
 
             var (grantRepositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
-                dbContext, factory.PluginTypeId, PluginRequestedPermissionsResolver.FromFactory(factory), ct);
+                dbContext, factory.PluginTypeId, PluginRequestedPermissionsResolver.WithoutInstallation(factory), ct);
             var requiredCodes = new HashSet<string>(requested.RequiredCodes, StringComparer.Ordinal);
 
             responses.Add(new PluginTypeResponse(
@@ -347,7 +347,7 @@ public sealed partial class PluginManagementService(
         var factory = pluginRegistry.Find(instance.PluginTypeId);
         var (repositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
             dbContext, instance.PluginTypeId,
-            factory is null ? null : PluginRequestedPermissionsResolver.FromFactory(factory), ct);
+            factory is null ? null : PluginRequestedPermissionsResolver.WithoutInstallation(factory), ct);
         if (!PluginConfigHostToken.AnyIn(requested.Hosts))
             return [];
 
@@ -368,7 +368,7 @@ public sealed partial class PluginManagementService(
     {
         var (_, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
             dbContext, pluginTypeId,
-            factory is null ? null : PluginRequestedPermissionsResolver.FromFactory(factory), ct);
+            factory is null ? null : PluginRequestedPermissionsResolver.WithoutInstallation(factory), ct);
         return requested.Hosts;
     }
 
@@ -470,7 +470,7 @@ public sealed partial class PluginManagementService(
         await RefuseParametersBeyondConsentAsync(factory.PluginTypeId, request.DeploymentParameters, createDeployment, ct).ConfigureAwait(false);
 
         var (grantRepositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
-            dbContext, request.PluginTypeId, PluginRequestedPermissionsResolver.FromFactory(factory), ct);
+            dbContext, request.PluginTypeId, PluginRequestedPermissionsResolver.WithoutInstallation(factory), ct);
         var config = PluginConfigRequiredFields.WithDeclaredDefaults(factory.ConfigurationSchema, request.Config, blankIsMissing: false,
             PluginConfigHostFields.ReadBy(requested.Hosts));
 

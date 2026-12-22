@@ -122,7 +122,7 @@ public sealed class PluginPermissionsService(
         var builtInFactory = pluginRegistry.Find(pluginTypeId);
         var (repositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
             db, pluginTypeId,
-            builtInFactory is null ? null : PluginRequestedPermissionsResolver.FromFactory(builtInFactory),
+            builtInFactory is null ? null : PluginRequestedPermissionsResolver.WithoutInstallation(builtInFactory),
             cancellationToken);
 
         if (repositoryId == PluginGrant.BundledRepositoryId

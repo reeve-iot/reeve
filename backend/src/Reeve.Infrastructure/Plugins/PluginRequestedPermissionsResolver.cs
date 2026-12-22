@@ -3,6 +3,8 @@ using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Builds;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads;
 using Reeve.PluginAbstractions;
 
@@ -16,6 +18,12 @@ internal static class PluginRequestedPermissionsResolver
             Array.Empty<string>(),
             factory.RequestedDeviceTypes?.ToArray() ?? Array.Empty<string>(),
             factory.RequestedHosts?.ToArray() ?? Array.Empty<string>());
+
+    public static PluginManifestPermissions WithoutInstallation(IPluginFactory factory) =>
+        factory is PooledPluginFactory pooled ? WithoutInstallation(pooled.Build, FromFactory(factory)) : FromFactory(factory);
+
+    public static PluginManifestPermissions WithoutInstallation(PluginBuildRef build, PluginManifestPermissions declared) =>
+        build is PluginBuildRef.Artifact ? PluginManifestPermissions.Empty : declared;
 
     internal static (Guid RepositoryId, PluginManifestPermissions Requested) OfInstallation(
         PluginInstallation installation, string? releaseManifestJson, PluginManifestPermissions declared)

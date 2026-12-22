@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -55,6 +56,21 @@ public sealed class PluginRequestedPermissionsResolverPostgresTests
 
         beforeSync.Should().BeEquivalentTo([PluginPermissions.HttpOutbound]);
         afterSync.Should().BeEquivalentTo(beforeSync);
+    }
+
+    [Fact]
+    public async Task An_installed_build_whose_record_is_gone_is_granted_nothing_and_a_development_build_what_it_declares()
+    {
+        await using var db = TestDbContextFactory.Create(
+            nameof(An_installed_build_whose_record_is_gone_is_granted_nothing_and_a_development_build_what_it_declares));
+        var installed = new PluginBuildRef.Artifact(Type, new string('a', 64), Guid.NewGuid(), "1.0.0", "Acme.Foo.dll", new string('b', 64));
+        var development = new PluginBuildRef.InDirectory("Acme.Foo.dll");
+
+        var ofInstalled = await EffectiveCodesAsync(db, PluginRequestedPermissionsResolver.WithoutInstallation(installed, DeclaredByCode));
+        var ofDevelopment = await EffectiveCodesAsync(db, PluginRequestedPermissionsResolver.WithoutInstallation(development, DeclaredByCode));
+
+        ofInstalled.Should().BeEmpty();
+        ofDevelopment.Should().BeEquivalentTo([Read, Scenes]);
     }
 
     [Fact]

@@ -165,8 +165,11 @@ public sealed class PluginPoolsApiTests : IDisposable
     public async Task Deleting_the_default_pool_leaves_no_default()
     {
         await ArrangeAdministratorAsync();
+        var poolId = NewPoolId();
+        (await DeployPoolAsync(poolId, "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await client.PostAsync($"/api/plugins/pools/{poolId}/default", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        (await client.DeleteAsync("/api/plugins/pools/default")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.DeleteAsync($"/api/plugins/pools/{poolId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var list = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
         list!.Should().NotContain(pool => pool.IsDefault);

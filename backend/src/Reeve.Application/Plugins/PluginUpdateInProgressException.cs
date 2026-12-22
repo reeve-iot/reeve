@@ -8,7 +8,7 @@ public sealed class PluginUpdateInProgressException : Exception
     public Guid? IntentId { get; }
 
     public static PluginUpdateInProgressException ForInstance(Guid instanceId, Guid intentId) => new(
-        $"Plugin instance '{instanceId}' is being updated (update {intentId}). Let the update complete, abandon it, or give it up if it is at its plugin roll, before deleting the instance.",
+        $"Plugin instance '{instanceId}' is being updated (update {intentId}). Let the update complete, or abandon it, before deleting the instance.",
         intentId);
 
     public static PluginUpdateInProgressException OperationOpenForInstance(Guid instanceId) => new(
@@ -16,7 +16,7 @@ public sealed class PluginUpdateInProgressException : Exception
         null);
 
     public static PluginUpdateInProgressException ForRepository(Guid repositoryId, Guid intentId) => new(
-        $"Plugin repository '{repositoryId}' is the source of an update in progress (update {intentId}). Let the update complete, abandon it, or give it up if it is at its plugin roll, before deleting the repository.",
+        $"Plugin repository '{repositoryId}' is the source of an update in progress (update {intentId}). Let the update complete, or abandon it, before deleting the repository.",
         intentId);
 
     public static PluginUpdateInProgressException ForPluginType(string pluginTypeId, Guid intentId) => new(

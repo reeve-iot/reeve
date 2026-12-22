@@ -66,7 +66,8 @@ internal sealed class NativePluginCatalogue(IHostRuntimeVersion hostRuntime, IOp
         if (build(entry.EntryPath) is not { } reference)
             return Refuse(pluginTypeId, version, NativePluginRefusals.ManifestUnreadable, NativePluginRefusals.ManifestUnreadableProblem(pluginTypeId, version));
 
-        return new NativeEntryReading.Found(new NativePluginEntry(pluginTypeId, version, reference, declared, manifest.Permissions)
+        return new NativeEntryReading.Found(new NativePluginEntry(pluginTypeId, version, reference, declared,
+            PluginRequestedPermissionsResolver.WithoutInstallation(reference, manifest.Permissions))
         {
             UnmetFloor = entry.UnmetFloor,
             DeploymentErrors = manifest.DeploymentErrors ?? [],

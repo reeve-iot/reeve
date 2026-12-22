@@ -95,6 +95,7 @@ public sealed partial class PluginRepositoriesApiTests
     [Fact]
     public async Task An_update_keeps_the_pool_after_the_default_moved_and_naming_another_pool_is_refused()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, version, dllBytes, _) = await SeedRepoWithReleaseAsync(useCorrectSha256: true);
         ConfigureGitHubResponderForAssetDownload(dllBytes);

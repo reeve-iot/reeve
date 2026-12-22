@@ -88,7 +88,7 @@ internal sealed partial class PluginUpkeepOperations(
     }
 
     private static string Interrupted(PluginOperationKind kind) => kind == PluginOperationKind.Uninstall
-        ? "The server restarted during this operation. Uninstall it again."
+        ? "The server restarted during this operation. If the plugin is still listed, uninstall it again."
         : "The server restarted during this operation. Nothing is half installed. Start it again.";
 
     private static string CodeOf(PluginUpdateOutcomeState state) => state switch

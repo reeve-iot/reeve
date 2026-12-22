@@ -58,6 +58,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
         TestAuthHandler.UserId = defaultUserId;
         TestAuthHandler.ExcludedPermissions.Remove(Reeve.Domain.Permissions.PermissionCodes.SecretsBind);
         factory.GitHubHttpResponder = null;
+        factory.PoolsAcceptEveryBuild = false;
         foreach (var derived in derivedFactories) derived.Dispose();
         return ValueTask.CompletedTask;
     }
@@ -235,6 +236,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
     [Fact]
     public async Task Installing_onto_an_existing_instance_audits_the_password_reference_bind_in_plugin_shape()
     {
+        factory.PoolsAcceptEveryBuild = true;
         var repoId = await SeedRepositoryAsync("octocat/repository-existing-instance-secret");
         var secretHost = WithSecretProvider();
         var client = secretHost.CreateClient();

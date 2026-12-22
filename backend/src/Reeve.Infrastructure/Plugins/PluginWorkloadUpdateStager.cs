@@ -273,7 +273,7 @@ internal sealed partial class PluginWorkloadUpdateStager(
         {
             UpdateStagingAnswer.RunningUpdateTargetsOtherVersion => new PluginInstallFailedException(
                 PluginRepositoryService.InstallInProgressReason,
-                $"An update of '{pluginTypeId}' to {staging.RunningTarget} is running, so {version} was not staged. Try again once it finishes; if its roll is halted, the roll has to be retried or given up first, and the update has to end after that."),
+                $"An update of '{pluginTypeId}' to {staging.RunningTarget} is running, so {version} was not staged. Try again once it finishes, or abandon it."),
             UpdateStagingAnswer.InstalledButParametersNotApplied => new PluginInstallFailedException(
                 PluginRepositoryService.InstallInProgressReason,
                 $"'{pluginTypeId}' just finished updating to {version}, so the submitted deployment parameters were not applied. Submit them again."),
@@ -456,7 +456,7 @@ internal sealed partial class PluginWorkloadUpdateStager(
             throw new PluginInstallFailedException(
                 PluginRepositoryService.UpdateAlreadyInProgressReason,
                 "An update of this plugin is already running, but it does not include the requested instance. Wait for it to "
-                + "finish before retrying; if its roll is halted, the roll has to be retried or given up first, and the update has to end after that.");
+                + "finish, or abandon it, before retrying.");
         }
 
         return new Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult

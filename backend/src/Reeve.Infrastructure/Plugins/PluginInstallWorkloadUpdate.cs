@@ -200,8 +200,7 @@ internal sealed class PluginInstallWorkloadUpdate(
             throw new PluginInstallFailedException(
                 PluginRepositoryService.UpdateAlreadyInProgressReason,
                 "An update of this plugin is already running with different deployment parameters. Wait for it to "
-                + "finish, or abandon it before its roll starts, before submitting new parameter values. If its roll is "
-                + "halted, the roll has to be retried or given up first, and the update has to end after that.");
+                + "finish, or abandon it, before submitting new parameter values.");
         }
 
         if (initiation.Outcome is not (WorkloadUpdateInitiationOutcome.Refused or WorkloadUpdateInitiationOutcome.PreconditionFailed))

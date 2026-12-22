@@ -220,15 +220,14 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     }
 
     [Fact]
-    public void A_running_update_refusal_says_what_to_do_when_the_roll_is_halted_and_not_that_a_halted_roll_finishes()
+    public void A_running_update_refusal_names_the_running_target_and_says_to_wait_or_abandon_it()
     {
         var staging = new UpdateStaging(
             UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, RunningTarget: "4.2.0");
 
         var message = PluginWorkloadUpdateStager.RefusalFor(staging, PluginTypeId, Candidate)!.Message;
 
-        message.Should().Contain("once it finishes").And.Contain("halted").And.Contain("retried or given up first")
-            .And.EndWith("and the update has to end after that.");
+        message.Should().Contain("4.2.0").And.Contain("once it finishes").And.Contain("or abandon it");
     }
 
     [Fact]

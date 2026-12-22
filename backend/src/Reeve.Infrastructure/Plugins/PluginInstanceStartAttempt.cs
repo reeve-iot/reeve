@@ -291,7 +291,7 @@ internal sealed class PluginInstanceStartAttempt(
     private async Task ResolvePermissionsAsync()
     {
         inPluginCode = true;
-        builtInRequested = PluginRequestedPermissionsResolver.FromFactory(factory!);
+        builtInRequested = PluginRequestedPermissionsResolver.WithoutInstallation(factory!);
         configSchema = factory!.ConfigurationSchema;
         inPluginCode = false;
 

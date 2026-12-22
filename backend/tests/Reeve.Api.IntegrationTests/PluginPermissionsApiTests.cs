@@ -37,6 +37,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
         TestAuthHandler.UserName = defaultUserName;
         factory.Clock.Reset();
         factory.GitHubHttpResponder = null;
+        factory.PoolsAcceptEveryBuild = false;
     }
 
     private async Task SeedAdministratorAsync()
@@ -184,6 +185,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
     [Fact]
     public async Task Update_ClampsGrantToCurrentRequestedSet_AndCarriesForward()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, _, dll) = await SeedRepoWithPermissionManifestAsync(
             permissions: new[] { PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound });
@@ -231,6 +233,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
     [Fact]
     public async Task Update_WithNewlyRequestedCode_DoesNotAutoGrantIt()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, _, dll) = await SeedRepoWithPermissionManifestAsync(
             permissions: new[] { PluginPermissions.DevicesRead });

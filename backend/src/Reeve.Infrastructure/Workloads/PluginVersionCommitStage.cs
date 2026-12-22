@@ -53,7 +53,7 @@ public sealed class PluginVersionCommitStage(
 
     public ValueTask<StageOutcome> DownAsync(WorkloadUpdateStageContext context, CancellationToken cancellationToken)
         => ValueTask.FromResult(StageOutcome.Failed(
-            $"{StageId} cannot be undone: a replica may already run the new plugin version, and nothing unloads it."));
+            $"{StageId} cannot be undone: the new plugin version is committed and may already have migrated its data."));
 
     private async Task CommitAsync(
         Guid repositoryId, string pluginTypeId, string targetVersion, CancellationToken cancellationToken)

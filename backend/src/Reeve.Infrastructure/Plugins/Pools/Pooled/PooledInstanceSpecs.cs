@@ -223,7 +223,7 @@ internal sealed partial class PooledInstanceSpecs(
             throw new PoolCallException(InstanceFaults.SecretsUnreadable, unreadable);
         }
 
-        var builtIn = PluginRequestedPermissionsResolver.FromFactory(factory);
+        var builtIn = PluginRequestedPermissionsResolver.WithoutInstallation(factory);
         var systemUserId = await manager.SystemUserResolver.GetSystemUserIdAsync(cancellationToken).ConfigureAwait(false);
         var (repositoryId, requested, _) = await manager.ResolveRequestedAsync(builtIn, request.PluginTypeId, logFailure: true, cancellationToken).ConfigureAwait(false);
         using var scope = manager.ScopeFactory.CreateScope();

@@ -368,7 +368,7 @@ public sealed class PluginsApiTests
         reloadResponse!.InstanceId.Should().Be(instanceId);
         reloadResponse.PluginTypeId.Should().Be("zigbee2mqtt");
         reloadResponse.ReplicaId.Should().NotBeNullOrEmpty();
-        reloadResponse.Message.Should().Contain("reloaded successfully");
+        reloadResponse.Message.Should().Be("The plugin instance was reloaded.");
     }
 
     [Fact]
