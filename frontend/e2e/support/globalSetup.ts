@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import { chromium, type FullConfig } from '@playwright/test'
 import { newApiContext } from './api'
-import { KUBERNETES_STACK } from './env'
+import { KUBECTL, KUBERNETES_STACK } from './env'
 import { loginThroughUi } from './ui'
 import { ensureVirtualDevicesPlugin } from './virtual-devices'
 
@@ -22,7 +24,15 @@ const HEAVY_ROUTES = [
   '/app/admin/plugin-marketplace',
 ]
 
+function requireKubectl() {
+  if (!isAbsolute(KUBECTL) || !existsSync(KUBECTL)) {
+    throw new Error(`set E2E_KUBECTL to the absolute path of the kubectl binary; it is '${KUBECTL}'`)
+  }
+}
+
 export default async function globalSetup(config: FullConfig) {
+  if (KUBERNETES_STACK) requireKubectl()
+
   try {
     await ensureSimulatorDeployed()
   } catch (error) {

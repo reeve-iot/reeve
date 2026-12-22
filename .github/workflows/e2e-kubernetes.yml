@@ -28,6 +28,7 @@ jobs:
       E2E_WORKLOAD_PROVIDER: kubernetes
       DOCKER_BUILD_RECORD_UPLOAD: "false"
       E2E_KUBE_NAMESPACE: reeve
+      E2E_KUBECTL: /usr/local/bin/kubectl
       E2E_KUBE_LOG_DIR: ${{ github.workspace }}/kubernetes-logs
       E2E_KUBE_MIRROR_REGISTRY: reeve-e2e-mirror:5000
       E2E_PLUGIN_OCI_REFERENCE: reeve-e2e-mirror:5000/reeve-iot/reeve-plugin-virtual-devices
@@ -62,8 +63,9 @@ jobs:
         run: |
           set -euo pipefail
           fetch() {
-            curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$1" "$2"
-            echo "$3  $RUNNER_TEMP/$1" | sha256sum -c -
+            local file="$RUNNER_TEMP/$1" url="$2" checksum="$3"
+            curl --proto '=https' --tlsv1.2 -fsSLo "$file" "$url"
+            echo "$checksum  $file" | sha256sum -c -
           }
           fetch oras.tar.gz "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz" "$ORAS_SHA256"
           sudo tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C /usr/local/bin oras
@@ -80,9 +82,9 @@ jobs:
       - name: Choose the administrator password
         run: |
           set -euo pipefail
-          password="Rv-$(openssl rand -hex 12)-Aa1!"
-          echo "::add-mask::$password"
-          echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          generated="Rv-$(openssl rand -hex 12)-Aa1!"
+          echo "::add-mask::$generated"
+          echo "E2E_ADMIN_PASSWORD=$generated" >> "$GITHUB_ENV"
       - name: Fetch the plugin sources
         run: deploy/e2e/fetch-device-source.sh
       - name: Start the kind cluster in the background

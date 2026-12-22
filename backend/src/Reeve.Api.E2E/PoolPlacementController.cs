@@ -58,7 +58,8 @@ public sealed class PoolPlacementController(IPoolClientRoster roster) : Controll
             .ToList();
         var scopes = statistics
             .Where(statistic => statistic.GrainId.Type == scopeType
-                && ScopeKeys.Parse(statistic.GrainId.Key.ToString()!).PluginTypeId == pluginTypeId.ToLowerInvariant())
+                && statistic.GrainId.Key.ToString() is { } key
+                && string.Equals(ScopeKeys.Parse(key).PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
             .Select(statistic => Of(statistic.SiloAddress))
             .ToList();
 

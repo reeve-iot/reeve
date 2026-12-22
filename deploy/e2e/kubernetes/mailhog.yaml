@@ -12,9 +12,18 @@ spec:
       labels:
         app: mailhog
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: mailhog
           image: mailhog/mailhog:v1.0.1
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+              ephemeral-storage: 32Mi
+            limits:
+              memory: 256Mi
+              ephemeral-storage: 128Mi
           ports:
             - containerPort: 1025
             - containerPort: 8025

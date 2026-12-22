@@ -54,7 +54,7 @@ async function requiredPoolParameters(api: APIRequestContext) {
   const type = types.find((candidate) => candidate.typeId === POOL_APPLICATION_TYPE)
   expect(type, 'the plugin-pool application type').toBeDefined()
   const { workloads } = JSON.parse(type!.deploymentJson) as {
-    workloads: Array<{ id: string; parameters?: Array<{ name: string; required?: boolean; default?: unknown }> }>
+    workloads: Array<{ id: string; parameters?: Array<{ name: string; required?: boolean; default?: string | number | boolean }> }>
   }
   const workload = workloads.find((candidate) => candidate.id === POOL_APPLICATION_TYPE)
   expect(workload, 'the plugin-pool workload of its application type').toBeDefined()

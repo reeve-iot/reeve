@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process'
-import { closeSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { KUBE_LOG_DIR, KUBE_NAMESPACE } from './env'
+import { KUBE_LOG_DIR, KUBE_NAMESPACE, KUBECTL } from './env'
 import { FatalWaitError, waitFor } from './api'
 
 const INSTANCE_LABEL = 'reeve-iot.dev/workload-instance'
@@ -23,7 +24,7 @@ export interface WorkloadPod {
 
 async function kubectl(args: string[], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('kubectl', ['--namespace', KUBE_NAMESPACE, ...args], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(KUBECTL, ['--namespace', KUBE_NAMESPACE, ...args], { stdio: ['pipe', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString() })
@@ -56,15 +57,16 @@ export async function workloadPodOn(instanceId: string, ip: string): Promise<Wor
   const pods = await workloadPods(instanceId)
   const pod = pods.find((candidate) => candidate.ip === ip)
   if (!pod) {
+    const listed = pods.map((candidate) => [candidate.name, candidate.ip].join('=')).join(', ')
     throw new Error(
-      `no pod labelled ${INSTANCE_LABEL}=${instanceId} has the address ${ip} a pool silo advertises; pods: ${pods.map((candidate) => `${candidate.name}=${candidate.ip}`).join(', ')}`,
+      `no pod labelled ${INSTANCE_LABEL}=${instanceId} has the address ${ip} a pool silo advertises; pods: ${listed}`,
     )
   }
   return pod
 }
 
 export async function workloadPodNames(instanceId: string): Promise<string[]> {
-  return (await workloadPods(instanceId)).map((pod) => pod.name).sort()
+  return (await workloadPods(instanceId)).map((pod) => pod.name).sort((left, right) => left.localeCompare(right))
 }
 
 export async function requireWorkloadPods(instanceId: string, expected: number): Promise<string[]> {
@@ -91,7 +93,7 @@ async function followPodLogs(name: string): Promise<void> {
   const out = openSync(logFile, 'w')
   const err = openSync(errorFile, 'w')
   const child = spawn(
-    'kubectl',
+    KUBECTL,
     ['--namespace', KUBE_NAMESPACE, 'logs', '--follow', '--all-containers', '--prefix', '--timestamps', name],
     { detached: true, stdio: ['ignore', out, err] },
   )
@@ -101,13 +103,12 @@ async function followPodLogs(name: string): Promise<void> {
   child.on('error', (error) => { startFailure = error })
   child.unref()
   await waitFor(`the log of the pod ${name} to stream into ${logFile}`, async () => {
-    if (statSync(logFile).size > 0) {
+    if ((await stat(logFile)).size > 0) {
       return true
     }
     if (startFailure || child.exitCode !== null) {
-      throw new FatalWaitError(
-        `kubectl logs --follow ${name} ended without a line: ${startFailure?.message ?? readFileSync(errorFile, 'utf8').trim()}`,
-      )
+      const reason = startFailure?.message ?? (await readFile(errorFile, 'utf8')).trim()
+      throw new FatalWaitError(`kubectl logs --follow ${name} ended without a line: ${reason}`)
     }
     return null
   }, 30_000, 200)
