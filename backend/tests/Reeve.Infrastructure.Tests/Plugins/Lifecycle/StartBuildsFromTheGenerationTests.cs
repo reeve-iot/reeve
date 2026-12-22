@@ -14,7 +14,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Tests.Plugins.Runtime;
 using Reeve.Application.Versioning;
 using Reeve.PluginAbstractions;
@@ -26,16 +25,14 @@ namespace Reeve.Infrastructure.Tests.Plugins.Lifecycle;
 public sealed class StartBuildsFromTheGenerationTests : PluginInstanceManagerExitTestBase
 {
     private readonly string _database = "start_from_generation_" + Guid.NewGuid().ToString("N");
-    private readonly FakeGenerationStore _generations = new();
+    private readonly FakePluginConfigView _generations = new();
     private readonly PluginGenerationGuard _guard;
     private readonly IAuditWriter _auditWriter = Substitute.For<IAuditWriter>();
     private IServiceScopeFactory? _scopes;
 
     public StartBuildsFromTheGenerationTests()
     {
-        var scopes = Substitute.For<IClusterScopeAccessor>();
-        scopes.Current.Returns((IClusterScope?)null);
-        _guard = new PluginGenerationGuard(_generations, scopes);
+        _guard = new PluginGenerationGuard(_generations);
     }
 
     protected override IPluginInstanceRowStore CreateInstanceRowStore(IServiceScopeFactory scopeFactory) =>
@@ -54,11 +51,11 @@ public sealed class StartBuildsFromTheGenerationTests : PluginInstanceManagerExi
         return _scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
     }
 
-    private FakeGeneration Publish(Guid id, bool enabled, long revision, params string[] grantedCodes) =>
+    private PluginConfig Publish(Guid id, bool enabled, long revision, params string[] grantedCodes) =>
         _generations.Publish(
-            (PluginInstanceConvergence.AggregateType, PluginInstanceState.Build([(id, TypeId, enabled, revision)], null)),
-            (PluginGrantConvergence.AggregateType, PluginGrantState.Build(
-                [new PluginGrant(PluginGrant.BundledRepositoryId, TypeId, grantedCodes, [], [], DateTimeOffset.UtcNow)], null)));
+            instances: PluginInstanceState.Build([(id, TypeId, enabled, revision)], null),
+            grants: PluginGrantState.Build(
+                [new PluginGrant(PluginGrant.BundledRepositoryId, TypeId, grantedCodes, [], [], DateTimeOffset.UtcNow)], null));
 
     private PluginHostServicesContext[] HostServicesContexts() =>
         _hostServices.ReceivedCalls()
@@ -66,7 +63,7 @@ public sealed class StartBuildsFromTheGenerationTests : PluginInstanceManagerExi
             .Select(call => (PluginHostServicesContext)call.GetArguments()[0]!)
             .ToArray();
 
-    private IGeneration?[] BuiltOnGenerations() =>
+    private PluginConfig?[] BuiltOnGenerations() =>
         _hostServices.ReceivedCalls()
             .Where(call => call.GetMethodInfo().Name == nameof(IPluginHostServicesFactory.CreateAsync))
             .Select(call => ((PluginHostServicesContext)call.GetArguments()[0]!).BuiltOn)
@@ -237,8 +234,8 @@ public sealed class StartBuildsFromTheGenerationTests : PluginInstanceManagerExi
         _hostServices.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                _generations.Publish((PluginInstanceConvergence.AggregateType,
-                    PluginInstanceState.Build([(id, TypeId, true, 1L), (Guid.NewGuid(), TypeId, true, 9L)], null)));
+                _generations.Publish(
+            instances: PluginInstanceState.Build([(id, TypeId, true, 1L), (Guid.NewGuid(), TypeId, true, 9L)], null));
                 return Task.FromResult(Substitute.For<IPluginHostServices>());
             });
 

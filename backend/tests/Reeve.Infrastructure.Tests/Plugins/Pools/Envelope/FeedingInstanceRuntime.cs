@@ -137,7 +137,7 @@ internal sealed class FeedHandler
     }
 }
 
-internal sealed class AllTypesFeedScopes() : PooledFeedScopes(NSubstitute.Substitute.For<Reeve.Cluster.IClusterGenerations>(), null!)
+internal sealed class AllTypesFeedScopes() : PooledFeedScopes(new FakePluginConfigView(), null!)
 {
     public override PluginDeviceTypeScope? Of(string pluginTypeId) => PluginDeviceTypeScope.AllTypes;
 }

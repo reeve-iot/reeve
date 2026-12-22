@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Text.Json;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Cluster;
@@ -27,7 +28,7 @@ public sealed class PooledEndpointGrantTests
     private const string Code = "http.endpoints";
 
     private readonly Guid instance = Guid.NewGuid();
-    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
+    private readonly FakePluginConfigView generations = new();
     private readonly PooledProxies proxies;
 
     public PooledEndpointGrantTests()
@@ -87,13 +88,11 @@ public sealed class PooledEndpointGrantTests
     [Fact]
     public void An_uninstalled_type_whose_instance_still_runs_serves_no_endpoint()
     {
-        var generation = Substitute.For<IGeneration>();
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(
+        generations.Publish(
+            types: new PluginTypeState(
             new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, null, null, null, DateTimeOffset.UnixEpoch) }
-                .ToFrozenDictionary()));
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType)
-            .Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
-        generations.Current.Returns(generation);
+                .ToFrozenDictionary()),
+            grants: new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
 
         proxies.Find(instance)!.HttpEndpoints.Should().BeFalse();
     }
@@ -101,7 +100,7 @@ public sealed class PooledEndpointGrantTests
     [Fact]
     public void A_replica_before_its_first_generation_serves_no_endpoint()
     {
-        generations.Current.Returns((IGeneration?)null);
+        generations.Unload();
 
         proxies.Find(instance)!.HttpEndpoints.Should().BeFalse();
     }
@@ -130,10 +129,9 @@ public sealed class PooledEndpointGrantTests
                     row => row.Repository,
                     row => new PluginGrantRow(row.Repository, [.. row.Codes], ImmutableArray<string>.Empty, ImmutableArray<string>.Empty)).ToFrozenDictionary()),
             }.ToFrozenDictionary();
-        var generation = Substitute.For<IGeneration>();
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(entries.ToFrozenDictionary()));
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(grants));
-        generations.Current.Returns(generation);
+        generations.Publish(
+            types: new PluginTypeState(entries.ToFrozenDictionary()),
+            grants: new PluginGrantState(grants));
     }
 
     private static InstanceState.Running Running() =>
