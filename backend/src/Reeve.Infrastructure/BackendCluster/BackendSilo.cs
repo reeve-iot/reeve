@@ -2,7 +2,6 @@ using System.Net;
 using System.Reflection;
 using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -10,53 +9,48 @@ using Orleans;
 using Orleans.Configuration;
 using Orleans.Hosting;
 using Orleans.Runtime;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
-using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.PluginHost.Grains.PoolCluster;
 
 namespace Reeve.Infrastructure.BackendCluster;
 
-internal interface IBackendSiloRun : IAsyncDisposable
-{
-    Task Ended { get; }
-
-    IGrainFactory Grains { get; }
-}
-
-internal sealed partial class BackendSilo : IBackendSiloRun
+internal sealed partial class BackendSilo : IAsyncDisposable
 {
     public const string AdoNetInvariant = "Npgsql";
 
-    public static readonly IReadOnlyCollection<Assembly> GrainAssemblies = [typeof(WorkflowGrain).Assembly];
+    public static readonly IReadOnlyCollection<Assembly> GrainAssemblies = [typeof(BackendSilo).Assembly];
 
     private static readonly Assembly OrleansRuntime = typeof(OrleansSiloGenericHostExtensions).Assembly;
 
     public static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(30);
 
+    public static readonly TimeSpan MembershipTablePeriod = TimeSpan.FromSeconds(5);
+
     private readonly IHost host;
     private readonly BackendSiloPlan plan;
     private readonly ILogger logger;
 
-    private BackendSilo(IHost host, BackendSiloPlan plan, Task ended, ILogger logger)
+    private BackendSilo(IHost host, BackendSiloPlan plan, ILogger logger)
     {
         this.host = host;
         this.plan = plan;
-        Ended = ended;
         this.logger = logger;
     }
 
-    public Task Ended { get; }
-
     public IGrainFactory Grains => host.Services.GetRequiredService<IGrainFactory>();
+
+    public SiloAddress Address => host.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
+
+    public IClusterMembershipService Membership => host.Services.GetRequiredService<IClusterMembershipService>();
 
     public static async Task<BackendSilo> StartAsync(BackendSiloPlan plan, CancellationToken cancellationToken)
     {
         var logger = plan.Loggers.CreateLogger<BackendSilo>();
-        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         IHost? host = null;
         try
         {
-            host = Build(plan, ended);
+            host = Build(plan);
             await host.StartAsync(cancellationToken).ConfigureAwait(false);
         }
         catch
@@ -66,23 +60,23 @@ internal sealed partial class BackendSilo : IBackendSiloRun
         }
 
         LogActive(logger, plan.SiloName, plan.Address.ToString(), plan.SiloPort);
-        return new BackendSilo(host, plan, ended.Task, logger);
+        return new BackendSilo(host, plan, logger);
     }
 
-    internal static IHost Build(BackendSiloPlan plan, TaskCompletionSource ended)
+    internal static IHost Build(BackendSiloPlan plan)
     {
         var loggers = new OrleansLoggerFactory(plan.Loggers, LogLevel.Warning);
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Services.AddSingleton<ILoggerFactory>(loggers);
         builder.Services.AddSingleton<IHostLifetime, BackendSiloHostLifetime>();
         BackendSiloBridge.Apply(builder.Services, plan.Main, plan.Forwarded);
-        builder.UseOrleans(silo => Configure(silo, plan, ended, loggers));
+        builder.UseOrleans(silo => Configure(silo, plan, loggers));
         return builder.Build();
     }
 
     public ValueTask DisposeAsync() => new(StopQuietlyAsync(host, plan, logger));
 
-    private static void Configure(ISiloBuilder silo, BackendSiloPlan plan, TaskCompletionSource ended, ILoggerFactory loggers)
+    private static void Configure(ISiloBuilder silo, BackendSiloPlan plan, ILoggerFactory loggers)
     {
         var listenOn = plan.Address.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any;
         silo.Configure<ClusterOptions>(options =>
@@ -98,6 +92,11 @@ internal sealed partial class BackendSilo : IBackendSiloRun
             options.GatewayPort = 0;
             options.SiloListeningEndpoint = new IPEndPoint(listenOn, plan.SiloPort);
         });
+        silo.Configure<ClusterMembershipOptions>(options =>
+        {
+            options.IAmAliveTablePublishTimeout = MembershipTablePeriod;
+            options.TableRefreshTimeout = MembershipTablePeriod;
+        });
         silo.UseAdoNetClustering(options =>
         {
             options.Invariant = AdoNetInvariant;
@@ -108,17 +107,21 @@ internal sealed partial class BackendSilo : IBackendSiloRun
             options.Invariant = AdoNetInvariant;
             options.ConnectionString = plan.ConnectionString;
         });
+        silo.AddAdoNetGrainStorageAsDefault(options =>
+        {
+            options.Invariant = AdoNetInvariant;
+            options.ConnectionString = plan.ConnectionString;
+        });
 #pragma warning disable ORLEANSEXP003
         silo.AddDistributedGrainDirectory();
 #pragma warning restore ORLEANSEXP003
+        silo.Services.AddSingleton<ReplicaLinkClient>();
+        silo.AddGrainService<ReplicaLinkService>();
         BackendSiloTls.Configure(
             silo,
             plan.Certificate,
             PoolCertificateValidator.ForBackendSilo(plan.Ca),
             loggers.CreateLogger(typeof(BackendSiloTls).FullName!));
-        silo.Services.Replace(ServiceDescriptor.Singleton<IFatalErrorHandler>(
-            new BackendSiloFatalErrorHandler(ended, loggers.CreateLogger<BackendSiloFatalErrorHandler>())));
-        silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(new EndSignal(ended));
         silo.Services.PostConfigure<GrainTypeOptions>(options => options.Classes.RemoveWhere(type => !Admitted(type, plan.GrainAssemblies)));
         plan.Extend?.Invoke(silo);
     }
@@ -154,18 +157,4 @@ internal sealed partial class BackendSilo : IBackendSiloRun
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The Orleans silo of the backend cluster did not stop cleanly: {Reason}")]
     private static partial void LogStopFailed(ILogger logger, string reason);
-
-    private sealed class EndSignal(TaskCompletionSource ended) : ILifecycleParticipant<ISiloLifecycle>
-    {
-        public void Participate(ISiloLifecycle lifecycle) =>
-            lifecycle.Subscribe(
-                nameof(BackendSilo),
-                ServiceLifecycleStage.First,
-                _ => Task.CompletedTask,
-                _ =>
-                {
-                    ended.TrySetResult();
-                    return Task.CompletedTask;
-                });
-    }
 }

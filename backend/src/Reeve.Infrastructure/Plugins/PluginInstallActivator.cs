@@ -32,8 +32,6 @@ internal sealed partial class PluginInstallActivator(
 
     private bool IsStopping => runtimeRecords.IsStopping;
 
-    private bool InSafeMode => runtimeRecords.SafeMode != SafeModeCause.Off;
-
     public Task<ActivationOutcome> EnsureLocalAndActivateAsync(PluginInstallEvent installEvent, CancellationToken cancellationToken) =>
         EnsureLocalAndActivateAsync(installEvent, RegistryCommits.Immediate, cancellationToken);
 
@@ -140,93 +138,23 @@ internal sealed partial class PluginInstallActivator(
     private async Task<string?> ActivateNativeInstancesAsync(
         string pluginTypeId, string target, List<ActivationCall> calls, CancellationToken cancellationToken)
     {
-        var runningIds = pluginInstanceManager.GetRunningInstanceIds(pluginTypeId);
-        string? hostFailure = null;
-
-        List<Guid> notRunning;
+        IReadOnlyCollection<Guid> enabled;
         try
         {
-            notRunning = (await enabledInstanceIds.ReadAsync(pluginTypeId, cancellationToken).ConfigureAwait(false))
-                .Except(runningIds)
-                .ToList();
+            enabled = [.. await enabledInstanceIds.ReadAsync(pluginTypeId, cancellationToken).ConfigureAwait(false)];
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex,
-                "Native hot-install broadcast: could not read the enabled instances of '{PluginTypeId}'; starting none of them now.",
+                "Native hot-install broadcast: could not read the enabled instances of '{PluginTypeId}'; none of them is checked now.",
                 pluginTypeId);
-            hostFailure = $"the enabled instances could not be read: {ex.Message}";
-            notRunning = [];
+            return $"the enabled instances could not be read: {ex.Message}";
         }
 
-        if (InSafeMode)
-        {
-            calls.AddRange(runningIds.Select(id => new ActivationCall(
-                CallKind.Reload, new FaultSubject.Instance(id), new CallResult.SkippedSafeMode())));
-            calls.AddRange(notRunning.Select(id => new ActivationCall(
-                CallKind.Start, new FaultSubject.Instance(id), new CallResult.SkippedSafeMode())));
-            return hostFailure;
-        }
-
-        foreach (var instanceId in runningIds)
-        {
-            var result = await pluginInstanceManager.ReloadPluginInstanceWithResultAsync(instanceId, cancellationToken).ConfigureAwait(false);
-            calls.Add(new ActivationCall(CallKind.Reload, new FaultSubject.Instance(instanceId), result));
-        }
-
-        var reloadedOntoTarget = 0;
-        var supervisedStarts = notRunning
-            .Select(instanceId => pluginInstanceManager.IsSupervised(instanceId)
-                ? StartAtTargetAsync(pluginTypeId, instanceId, target, cancellationToken)
-                : null)
-            .ToList();
-        var answers = new List<ActivationStartAnswer>(notRunning.Count);
-        for (var index = 0; index < notRunning.Count; index++)
-        {
-            answers.Add(supervisedStarts[index] is { } supervised
-                ? await supervised.ConfigureAwait(false)
-                : await StartAtTargetAsync(pluginTypeId, notRunning[index], target, cancellationToken).ConfigureAwait(false));
-        }
-
-        foreach (var answer in answers)
-        {
-            calls.Add(answer.Call);
-            if (answer.ReloadedOntoTarget)
-                reloadedOntoTarget++;
-        }
-
-        LogHotInstallInstancesActivated(
-            logger,
-            runningIds.Count + reloadedOntoTarget,
-            notRunning.Count - reloadedOntoTarget,
-            pluginTypeId);
-        return hostFailure;
-    }
-
-    private Task<ActivationStartAnswer> StartAtTargetAsync(
-        string pluginTypeId, Guid instanceId, string? target, CancellationToken cancellationToken) =>
-        ActivationStart.StartAtTargetAsync(
-            pluginInstanceManager, instanceId, pluginTypeId, target,
-            ct => InstallationRecordNamesAsync(pluginTypeId, target!, ct), logger, cancellationToken);
-
-    private async Task<bool> InstallationRecordNamesAsync(string pluginTypeId, string version, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var scope = scopeFactory.CreateScope();
-            var rows = await scope.ServiceProvider.GetRequiredService<IPluginInstallationRecords>()
-                .ReadAllAsync(cancellationToken).ConfigureAwait(false);
-            return string.Equals(
-                Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(rows, pluginTypeId)?.InstalledVersion?.Trim(),
-                version.Trim(), StringComparison.Ordinal);
-        }
-        catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
-        {
-            logger.LogWarning(ex,
-                "Plugin activation: the installation record of '{PluginTypeId}' could not be read, so no instance is reloaded onto {TargetVersion} now.",
-                pluginTypeId, version);
-            return false;
-        }
+        calls.AddRange(await Task.WhenAll(enabled.Select(instanceId =>
+            ActivationStart.StartAtTargetAsync(pluginInstanceManager, instanceId, target, cancellationToken))).ConfigureAwait(false));
+        LogHotInstallInstancesActivated(logger, enabled.Count, pluginTypeId);
+        return null;
     }
 
     public async ValueTask MigrateSensitiveConfigurationBestEffortAsync(string pluginTypeId, CancellationToken ct)
@@ -237,6 +165,6 @@ internal sealed partial class PluginInstallActivator(
                 .ConfigureAwait(false);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install broadcast: reloaded {Reloaded} and started {Started} instance(s) of '{PluginTypeId}' on this replica.")]
-    private static partial void LogHotInstallInstancesActivated(ILogger logger, int reloaded, int started, string pluginTypeId);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install broadcast: activated {Count} instance(s) of '{PluginTypeId}' on this replica.")]
+    private static partial void LogHotInstallInstancesActivated(ILogger logger, int count, string pluginTypeId);
 }

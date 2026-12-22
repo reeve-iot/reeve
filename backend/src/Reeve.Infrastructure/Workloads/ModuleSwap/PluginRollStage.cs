@@ -22,9 +22,7 @@ public sealed class PluginRollStage(
     Lazy<IModuleSwapCoordinator> coordinator,
     IPluginRollTurns turns,
     IPluginRollCensus census,
-    IHostBuildConsensus hostBuilds,
     IPluginRuntimeState runtimeState,
-    ReplicaProcessIdentity process,
     IBackendSilos silos,
     IReplicaIdentity identity,
     IHostApplicationLifetime lifetime,
@@ -157,7 +155,6 @@ public sealed class PluginRollStage(
             IntentId = context.IntentId,
             TargetVersion = context.ToVersion,
             SelfId = identity.ReplicaId,
-            SelfIncarnation = process.Local.ProcessId,
             Stopping = lifetime.ApplicationStopping.IsCancellationRequested,
         };
         if (facts.Stopping)
@@ -180,16 +177,6 @@ public sealed class PluginRollStage(
         catch (Exception ex) when (NotCancelled(ex, cancellationToken))
         {
             pinError = ex.Message;
-        }
-
-        HostBuildSplit? split;
-        try
-        {
-            split = await hostBuilds.FindSplitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (NotCancelled(ex, cancellationToken))
-        {
-            split = new HostBuildSplit(ex.Message, IsReadFault: true);
         }
 
         IReadOnlyList<RollCensusMember>? members = null;
@@ -249,7 +236,6 @@ public sealed class PluginRollStage(
         return facts with
         {
             PinCommitError = pinError,
-            Split = split,
             Census = members,
             CensusFault = censusFault,
             ActiveSilos = activeSilos,
@@ -312,7 +298,7 @@ public sealed class PluginRollStage(
 
         var row = facts.Row!;
         var unacknowledged = RollFaults.Unacknowledged(
-            facts.TargetVersion, RollTable.PeerReports(facts), facts.Own!, facts.SelfId, facts.SelfIncarnation, row.Acknowledged);
+            facts.TargetVersion, RollTable.PeerReports(facts), facts.Own!, row.Acknowledged);
         if (RollFaults.Plan(unacknowledged, row.HaltedFaults) is not { } plan)
         {
             return facts with { FaultWrite = RollFaultWriteResult.NothingToWrite };
@@ -504,15 +490,12 @@ public sealed class PluginRollStage(
         RollFixHint.WaitingDidNotRun =>
             $"{lag.Replica} could not run its turn and is sent it again after a pause. Fix the reason shown, or Give up "
             + "to end the update where it stands.",
-        RollFixHint.WaitingHostRollout =>
-            "The walk waits while the replicas run different host builds. Finish the host rollout, or Give up to end "
-            + "the update where it stands.",
         RollFixHint.WaitingFleet =>
             "The walk waits until as many replicas are live as the backend cluster has active silos. Let the missing "
             + "replicas come up, or Give up to end the update where it stands.",
         RollFixHint.WaitingBackendCluster =>
-            "The leader cannot count the active silos of the backend cluster. Check the backend-silo health check of "
-            + "the replica that leads the update, or Give up to end the update where it stands.",
+            "The leader cannot count the active silos of the backend cluster. Read the log of the replica that leads "
+            + "the update for what keeps its silo from answering, or Give up to end the update where it stands.",
         _ => "The fleet reloads one replica at a time and goes on by itself. If it stays here, check the named "
             + "replica's plugin host logs.",
     };

@@ -16,12 +16,13 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
           balancer / ingress (no affinity)
           /           |            \
     replica r1    replica r2    replica r3     each: every plugin, every hub, an applier,
-          \           |            /           a silo of the backend cluster (silo port, mTLS)
+          \           |            /           a silo of the backend cluster (silo port, mTLS),
+                                               which carries the hint bus
    PostgreSQL: members and leases, owned units, held slots, change log,
                status sections, command rows, boot state, roll turns,
                backend cluster membership and reminders (schema cluster)
-   Redis:      hint bus, member-ask transport, window claims, SignalR backplane,
-               sessions and sign-in flow stores, rate-limit counters
+   Redis:      member-ask transport, workflow signals, window claims,
+               SignalR backplane, sessions and sign-in flow stores, rate-limit counters
 ```
 
 ## The cluster library
@@ -69,21 +70,28 @@ flows fail closed, as sessions do. A new store for cross-request state is writte
 
 Every backend replica, a single one included, is a silo of one Orleans cluster, the backend cluster. The cluster library
 places exclusive work, holds mutexes and carries configuration; the backend cluster is where Reeve's own grains run. The
-two do not share state: the library's rows are in `reeve_cluster`, the backend cluster's membership and reminders are in
+two do not share state: the library's rows are in `reeve_cluster`, the backend cluster's membership, reminders and grain state are in
 the schema `cluster` ([the cluster store](../operations/deployment.md#the-cluster-store)). Plugin code never joins the
 backend cluster: its silos are backend replicas only ([constraint](constraints.md#the-backend-cluster-is-backend-replicas-only)).
 
 ### Silos are replicas
 
 `ClusterId` and `ServiceId` are `backend`, constants. A plugin pool's cluster is `pool:{pool id}`, so the two never
-collide in the one store. A silo is named `backend-{replica id}`, so a row of `cluster.OrleansMembershipTable` reads as
-the replica it belongs to. The silo runs in an inner host of its own, never in the web host: it starts late and restarts
-on its own while the replica serves. It has no gateway port. The replica's own process is the only client of its silo,
-and nothing outside the process dials in.
+collide in the one store. A silo is named `backend/{build}/{replica id}`, so a row of `cluster.OrleansMembershipTable`
+reads as the replica it belongs to and the build it runs. The column holds 150 characters, and a replica with a longer
+name does not start: the message names `REPLICA_ID`. The silo runs in an inner host of its own, never in the web host,
+but its life is the life of the process ([start and stop](#start-and-stop)). It has no gateway port. The replica's own
+process is the only client of its silo, and nothing outside the process dials in.
 
-The cluster store holds the membership table (Orleans' ADO.NET clustering) and the reminder table (Orleans' ADO.NET
-reminder service). No grain storage provider is configured: the durable state of a run lives in the workflow library's
-tables, and a grain holds of a run or a budget only what it can rebuild from them.
+`IBackendReplicas` is the list of replicas, read from the membership of the silo and kept in memory. `Self` is this
+replica, `Active` is every replica whose silo is active, this one first, and `Changed` is raised when the set of active
+silos changes. A `ReplicaInfo` carries the replica id, the build, the advertised address and the start time of the silo.
+Before the silo is active, and in safe mode, the list holds only this replica, without an address.
+
+The cluster store holds the membership table (Orleans' ADO.NET clustering), the reminder table (Orleans' ADO.NET
+reminder service) and the state of grains (Orleans' ADO.NET grain storage, registered as the default provider). A grain
+that wants its state kept takes an `IPersistentState<T>`. Domain data belongs in ordinary tables, the durable state of a
+run lives in the workflow library's tables, and no secret goes into grain state.
 
 ### Address, port and certificates
 
@@ -93,8 +101,7 @@ tables, and a grain holds of a run or a budget only what it can rebuild from the
 | `BackendCluster:AdvertisedAddress` | unset | The address the other replicas dial, an IP written in full (`10.4.0.7`), never a host name |
 
 Without `AdvertisedAddress` the silo advertises the first IPv4 address of the host that is neither loopback nor
-link-local. A host with none does not start its silo: the supervisor logs a Warning that names the setting and tries
-again after its backoff. A host name, an abbreviated address and a wildcard address are refused at start-up. The Helm chart
+link-local. A host with none does not start: the process exits with a message that names the setting. A host name, an abbreviated address and a wildcard address are refused at start-up. The Helm chart
 sets the address to the pod address and the port to `backend.silo.port`; Compose needs neither, because the replicas share
 a network and the automatic choice finds the container's address.
 
@@ -106,40 +113,39 @@ that subject: a silo refuses `backend` and `pool:*` leaves, and the pool validat
 certificate logs one Warning that names the reason and the subject. A leaf is valid for a year and nothing renews it, so
 a replica that runs longer than a year has to be restarted, as a pool process does.
 
-### Start, restart and stop
+### Start and stop
 
-`BackendSiloSupervisor` is a hosted service registered after the cluster library's services, so on shutdown it stops
-before the library's drain ([start-up and shutdown](#start-up-and-shutdown)). In safe mode it does nothing, for the whole
-life of the process: a safe-mode replica has no silo. Otherwise it waits for the host's `ApplicationStarted`, by which time
-the boot registration of the pooled parts has finished, since it runs before the host starts. It then starts the silo
-off the start path: the silo's start is no part of the host's start, the startup watchdog does not count it and
-readiness does not depend on it.
+`BackendSiloHost` starts the silo in the `StartingAsync` step of the host, after the cluster library has joined and loaded
+the configuration and before the web server and every other hosted service start. It waits until the silo is active, so a
+service that starts, or a request that arrives, always finds a silo. The start-up watchdog counts this time. In safe mode
+the replica starts no silo for the whole life of the process.
 
-When the only replica is killed and comes back with another address, its silo waits until the membership row of its dead
-predecessor is evicted, which can take a few minutes. Until then the health check `backend-silo` is degraded and whatever
-needs the silo waits. Serving and readiness are unaffected.
+A silo lives exactly as long as its process. When it cannot start, the start of the host fails and the process exits. When
+the cluster declares a running silo dead, Orleans' own fatal-error handler ends the process. In both cases the container
+runtime starts the replica again; nothing restarts a silo inside a living process.
 
-A silo that fails to start, or ends later because the cluster declared it dead, is disposed, and the supervisor starts a
-new one after a backoff (`ReconnectBackoff` of the adapter protocol package: 500 ms doubling to 30 s with full jitter, started afresh after a silo
-that ran). Orleans' fatal-error handler is replaced: where it would end the whole process, this one logs a Warning and
-signals the end of the silo, so the replica keeps serving. A stop is bounded at 30 s (`BackendSilo.StopBudget`), and that time is part of what the one
-`Hosting:ShutdownTimeoutSeconds` budget (235 s with the chart, 240 s with Compose) spends, with the other hosted services' stops.
-The silo stops first, then the member-request drain runs, then the library's drain.
+The silo stops in the `StoppedAsync` step, after every other hosted service has stopped, so a service can still call grains
+while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and that time is part of what the one
+`Hosting:ShutdownTimeoutSeconds` budget (235 s with the chart, 240 s with Compose) spends. A host that fails to start after
+its silo joined takes the silo out of the cluster when it is disposed.
+
+Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
+defaults. A silo joins only when every active silo of the table answers it. A replica that crashed and returns at a new
+address therefore first has to evict its old silo: it starts to probe it after about 15 s and declares it dead after three
+missed probes, so it is active after about 30 s. One that returns at the same address replaces its old row at once. A
+membership table that cannot be written for a while costs no silo its membership, because silos that answer each other's
+probes do not declare each other dead.
 
 ### The gate
 
-`IBackendCluster` is the one way code in the main host reaches the silo. `Grains` returns the silo's `IGrainFactory` while
-the silo is up. While it is starting, restarting or absent because of safe mode, the accessor throws
-`WorkflowHostStartingException`, which the API answers as `503` with `errorCode` `workflow_host_starting` and
-`Retry-After: 1`. `Status` carries the state (`Starting`, `Up`, `Restarting`, `SafeMode`) and the last failure. Callers read `Grains` on every call and never keep the
-factory, because a restart replaces the silo and the factory with it. A call in flight across a restart fails with Orleans' own
-exception, not with `WorkflowHostStartingException`, and the caller that needs a status code maps it. The main
-container registers neither `IGrainFactory` nor `IClusterClient`: the pool clients are separate hosts too, and the gate
-leaves no ambiguity about which cluster a caller reaches.
+`IBackendCluster` is the one way code in the main host reaches the silo. `Grains` returns the silo's `IGrainFactory` once
+the silo is active. Before that, and in safe mode, the accessor throws `WorkflowHostStartingException`, which the API
+answers as `503` with `errorCode` `workflow_host_starting` and `Retry-After: 1`. The main container registers neither
+`IGrainFactory` nor `IClusterClient`: the pool clients are separate hosts too, and the gate leaves no ambiguity about which
+cluster a caller reaches.
 
-The degraded-tagged health check `backend-silo` reads the status: healthy when the silo is up, degraded while it starts or
-restarts, and degraded with a description that says so in safe mode. It appears in `/health/details` and never in
-`/health/ready`, so a replica whose silo is down still serves everything that does not run on the backend cluster.
+No health check reads the silo: a replica that answers HTTP outside safe mode has an active silo, because the silo starts
+before the web server and the process ends with it.
 
 ### The bridge to application services
 
@@ -161,11 +167,12 @@ services of its own feature.
 
 ### Which grains a backend silo hosts
 
-A backend silo hosts the grain classes of an explicit allow-list of assemblies (`BackendSilo.GrainAssemblies`, the assembly of
-Reeve's own grains) and the assembly of Orleans' runtime (`Orleans.Runtime`, which holds the system grains such as the management grain, and which the silo cannot start without), and no others. Orleans' assemblies are not signed, so no key identifies them and no name is trusted: the runtime assembly is the one that holds `UseOrleans` (`OrleansSiloGenericHostExtensions`). `Reeve.Api` references `Reeve.PluginHost`, whose Orleans
+A backend silo hosts the grain classes of an explicit allow-list of assemblies (`BackendSilo.GrainAssemblies`, which holds
+`Reeve.Infrastructure`) and the assembly of Orleans' runtime (`Orleans.Runtime`, which holds the system grains such as the management grain, and which the silo cannot start without), and no others. Orleans' assemblies are not signed, so no key identifies them and no name is trusted: the runtime assembly is the one that holds `UseOrleans` (`OrleansSiloGenericHostExtensions`). `Reeve.Api` references `Reeve.PluginHost`, whose Orleans
 assembly part would otherwise register the pool's grains (`PluginInstanceGrain`, `HostRegistryGrain`, `TypeScopeGrain`,
 `PoolSupervisorGrain`, `SiloTypeReleaseGrain`), and plugin-hosting grains must never be placeable on the backend cluster. A
-feature that adds a grain adds its assembly to the list.
+feature keeps its grain interfaces and classes in its own folder of `Reeve.Infrastructure`, which references
+`Microsoft.Orleans.Sdk` so that the Orleans code generator runs for it.
 
 ### What a grain decides
 
@@ -436,8 +443,8 @@ while a peer takes over.
 - Instance create and delete take the update-start mutex for one commit and carry no `Lost` check.
 
 The database initialiser and the demo seed run before the replica serves, when every cluster primitive refuses an acquire.
-They take `BootLock`, a PostgreSQL session lock on its own connection, bounded at 60 attempts 2 s apart with an unguarded
-fallback ([constraint](constraints.md#advisory-locks)). Without the fallback a slow first boot would become a crash loop.
+They take `BootLock`, a PostgreSQL session lock on its own connection ([constraint](constraints.md#advisory-locks)). The
+initialiser waits for it as long as another replica holds it and never runs without it.
 
 ### Each at-most-once use names its store and its outage policy
 
@@ -479,14 +486,29 @@ the pool is not reachable, the call ended unconfirmed, or the instance holds no 
 
 ## The hint bus
 
-`IClusterBus` is one Redis pub/sub bus for every cross-replica hint. A broker fault never fails a caller. Publishes are best
-effort, and each channel has a database-authoritative backstop.
+`IClusterBus` carries every cross-replica hint over the [backend cluster](#the-backend-cluster). Each silo runs one grain
+service, the replica link, and a publish sends the message to the link of every other active silo. A publish never
+reaches the publishing replica, never fails a caller and does not wait for the replicas. Before the silo is active, on a
+single replica and in a composition without a silo it sends nothing.
+
+- **Order.** The messages of one sender reach a subscriber in the order they were published. The sender keeps a queue per
+  replica and sends the next message once that replica has taken the previous one, because Orleans does not keep the
+  order of calls that are under way at the same time. The receiver has a queue per subscription, so a slow
+  subscriber holds up nobody else.
+- **Loss.** A message that cannot be sent is logged and dropped, and nothing is repeated. A handler that throws is logged,
+  and the next message is handled. While a replica is frozen, the messages for it wait in the sender's memory and each
+  one is given up after 30 s; once the cluster declares the replica dead, its queue is dropped. The other replicas are
+  served meanwhile.
+- **Reconcile.** A subscriber that mirrors other state passes a callback that reads it again. It runs when it subscribes
+  and whenever a replica appears among the active ones.
+
+Publishes are best effort, and each channel has a database-authoritative backstop.
 
 | Hint | Backstop |
 |---|---|
 | Workload command nudge and completion | The caller's database poll of the command row |
 | Workload reconcile request | The leader's periodic drift pass |
-| Workload settings changed | The settings cache's short time to live and its reload on reconnect |
+| Workload settings changed | The settings cache's short time to live and its reload when a replica appears |
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Device ingest view changed | The view's absolute time to live |
 | Gateway presence events | The shared presence store |
@@ -495,9 +517,10 @@ effort, and each channel has a database-authoritative backstop.
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
 full-stop release ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-full-stop-release)), or a mixed-build
-fleet silently drops every hint. Each message carries the sender's replica id and a schema version. A receiver skips its own
-origin and tolerates payload changes, which the
-[overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window) keeps additive.
+fleet silently drops every hint. A message is the payload as JSON, and the
+[overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window) keeps its changes additive.
+
+The workflow library sends its restart and debugger signals over its own Redis publish/subscribe, not over this bus.
 
 ### Adapter commands use durable rows plus lossy hints
 
@@ -649,6 +672,23 @@ read it as running until its drain writes `draining`.
 pairing window, rotating its code and removing a fabric need their answer now, and a replay after the fact is wrong.
 Redescribe stays a durable job of its own, and workload commands stay durable in the workloads library.
 
+### A request over the replica link
+
+`IReplicaRequests.AskAsync` asks one replica by its id over the replica link of the [backend cluster](#the-backend-cluster).
+A feature registers its handler with `AddReplicaRequestHandler<THandler, TRequest, TAnswer>()`. The request type is the
+key, a second handler for it is refused at registration, and the handler runs in a scope of its own in the main host. A
+request to the own replica runs the same handler without the network.
+
+| Answer | Meaning |
+|---|---|
+| `Answered` | The handler's answer, which may be null |
+| `Gone` | No active replica has the id, or the replica died before it answered |
+| `NoAnswer` | The timeout passed, the message was refused, or the replica has no handler or its handler failed. Both replicas log what they know |
+
+The caller's cancellation surfaces as an exception. The caller's timeout ends the wait, not the handler, and no
+caller waits longer than 10 minutes for another replica. A replica that crashed without a trace counts as active until the cluster declares it dead,
+so a request to it waits until then or until the timeout. Nothing is repeated: the caller decides whether to ask again.
+
 ### Flow submits are forwarded to the owning process
 
 A plugin config, options, action or repair flow is owned by the process that started it, because a plugin may keep the
@@ -799,7 +839,7 @@ includes the Cluster tab. OIDC answers 503 and advertises no providers, so the l
 needs. With `DisableLocalLogin` set, only accounts holding the Administrator role may sign in locally there
 ([authentication](security/authentication.md)).
 
-A safe-mode replica starts no silo of the backend cluster ([the backend cluster](#start-restart-and-stop)).
+A safe-mode replica starts no silo of the backend cluster ([the backend cluster](#start-and-stop)).
 
 The replica stays `Serving` in the cluster library. It answers member asks (the restart relay), reports its status,
 applies the log and runs the database-only unit kinds. The placer gives it no kind that skips in safe mode or needs a
@@ -836,9 +876,9 @@ announced and dropped once, by the owner of the alert reconciler.
 1. Before it reads boot state, the backend retries an unreachable Postgres for `Database:StartupWaitSeconds` (90 s).
 2. Each boot step takes a Postgres session advisory lock for that step only ([below](#advisory-locks)).
 3. The start-up window check runs before any migration.
-4. The host starts, and its hosted services start one at a time.
-5. After `ApplicationStarted` the backend cluster's silo starts, off the start path
-   ([the backend cluster](#start-restart-and-stop)).
+4. The host joins the cluster library and loads the configuration, and then the backend cluster's silo becomes active
+   ([the backend cluster](#start-and-stop)).
+5. The other hosted services start one at a time, the web server among them.
 
 **Two bounds.**
 
@@ -857,15 +897,15 @@ Migrations run before the host starts and are outside both bounds.
 as not counted and the process exits 75. A Postgres outage longer than the wait is therefore a restart loop that never
 reaches safe mode, and a failure before the boot-state table exists on a first install is not counted either.
 
-**Shutdown order.** Hosted services stop in reverse registration order. The backend cluster's silo stops first, within 30 s
-(`BackendSilo.StopBudget`). The member-ask dispatcher stops next and keeps a
+**Shutdown order.** Hosted services stop in reverse registration order. The member-ask dispatcher stops first and keeps a
 quarter of the shutdown timeout to finish the requests it took. Then the library's drain starts. It waits out the requests
 running at its start (up to `ProxyReadTimeout`) and ends by writing `draining`, so requests a replica took finish before
-peers can adopt its work.
+peers can adopt its work. The backend cluster's silo stops last, after every hosted service, within 30 s
+(`BackendSilo.StopBudget`).
 
 The chart sizes `Hosting:ShutdownTimeoutSeconds` (235 s, after a 5 s preStop sleep) and the termination grace period
-(250 s) for the three in turn: the silo's 30 s, 5/16 of the timeout for the member-request drain, and the library's
-`StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s). Compose sets 240 s and 250 s. A values file that sets
+(250 s) for the three in turn: 5/16 of the timeout for the member-request drain, the library's `StopBudget` +
+`ProxyReadTimeout` + 2 × `RenewTimeout` (131 s), and the silo's 30 s. Compose sets 240 s and 250 s. A values file that sets
 the shutdown below that does not render. A request that stays open without a bound ends on host stop
 ([constraint](constraints.md#a-request-that-stays-open-ends-when-the-host-stops)).
 
@@ -886,7 +926,7 @@ Changing them is a full-stop release
 | `ApplyStallLimit`, `AckTimeout` (derived) | 30 s, 51 s | Fence after a stall (45 s with `ReconcileTimeout`); the longest a write waits |
 | `Cluster:ActionTimeBudget` | 55 s | The longest a writing handler is declared to take |
 | `Cluster:ProxyReadTimeout` | 120 s | The shortest read timeout of any proxy in front of a replica |
-| `Hosting:ShutdownTimeoutSeconds`, grace period | 235 s, 250 s (chart); 240 s, 250 s (Compose) | The silo's stop (30 s) and both drains: 235 s in all with the chart's value, 236 s with Compose's |
+| `Hosting:ShutdownTimeoutSeconds`, grace period | 235 s, 250 s (chart); 240 s, 250 s (Compose) | Both drains and the silo's stop (30 s): 235 s in all with the chart's value, 236 s with Compose's |
 
 `ProxyReadTimeout` must exceed `ReadIndexTimeout` plus `ActionTimeBudget` plus `AckTimeout`, which the library checks at
 start. A 60 s proxy read timeout would leave a 13 s `ActionTimeBudget`, too short for a plugin install with an inline
@@ -917,9 +957,9 @@ Starting, resuming and submitting a flow resolve the type the same way and answe
 the flow as it was. Every replica applies every enabled instance: an instance runs in its pool and every replica holds a proxy for it ([every replica runs the instances of a pool](plugins.md#every-replica-runs-the-instances-of-a-pool)). Creates, deletes, enables and disables reach each
 replica through the `plugin_instance` generation. See [plugins](plugins.md).
 
-**Balancer resend rules.** The chart's ingress and the Compose balancer resend a request to another replica after a
-connection error or a `503`, up to three tries, for idempotent methods only, and never after a read timeout
-([constraint](constraints.md#transport-and-proxies)). A refusal at admission means nothing ran. A request that timed out
+**Balancer resend rules.** The chart's ingress and the Compose balancer give a replica 2 s to accept a connection and then
+try the next one. After a connection error or a `503` they resend an idempotent request, up to three tries, never more
+than 5 s after it arrived and never after a read timeout ([constraint](constraints.md#transport-and-proxies)). A refusal at admission means nothing ran. A request that timed out
 may have committed.
 
 The balancer matches the status alone, so it may resend a `PUT` or `DELETE` answered `503 write_refused`. What those
@@ -964,7 +1004,7 @@ source repository, idempotently. It reloads nothing and never rolls back. Replic
 targetable type on `workload_module_swap_ack` and hand the same publish to their own coordinator, because the bus never
 delivers a replica its own publish. A blank version is the leader's re-announce nudge, not an acknowledgement. Reports of
 replicas the census has not listed for two intervals are forgotten, and a census fault skips the tick, so an unknown fleet
-never makes a peer look gone. After a reconnect a replica re-announces its own state and nudges the fleet to re-announce
+never makes a peer look gone. When a replica appears, each one re-announces its own state and nudges the fleet to re-announce
 theirs.
 
 **Halts, Retry and Give up.** A turn that fails, a turn that does not finish, and a fault at the new version reported from
@@ -1023,18 +1063,16 @@ A refusal exits with code 76 and writes its reason into the replica's boot-state
 that both pass before either has joined, and an old replica that rejoins after its lease expired, are not caught by the
 exact window. The `ReeveRollFrom` floor closes both. Rolling back after a gate has raised the floor is a full stop.
 
-**The host roll harness.** Run by hand, it builds the candidate image from the commit under test with `REEVE_ROLL_FROM` set
-for the pair, pulls the old release image, and rolls a three-replica stack from one to the other under checks. A window with
-nothing released inside it starts no stack and exits 0. See [end-to-end testing](../development/e2e-testing.md).
-
 ## Advisory locks
 
 A boot step (the database initializer, the demo seed) takes a Postgres session advisory lock on its own unpooled
 connection, held for that step only ([constraint](constraints.md#advisory-locks)). Closing the connection frees the lock,
 while a pooled connector would return to the pool still holding it. The advisory key of a lock name is derived with a
-stable scheme shared by every build in the window, so builds exclude each other during a rolling upgrade. The step retries
-a bounded number of times and then runs unguarded with a warning. It never waits without bound. The lock needs a database
-session that belongs to its client, so a pooler in front of PostgreSQL runs in session mode.
+stable scheme shared by every build in the window, so builds exclude each other during a rolling upgrade. The initializer
+tries every 2 s without a limit, logs at most every 30 s that it waits, and never runs without the lock. The connection of
+the lock sets short TCP keepalives on the server side, so PostgreSQL ends the session of a node that died, and frees its lock,
+after about 30 s. The lock needs a database session that belongs to its client, so a pooler in front of PostgreSQL runs in
+session mode.
 
 Transaction-scoped advisory keys serialise short critical sections across replicas: creating the first data-protection key,
 helper dependency-graph writes, workflow creation across the demo seeder and configuration import, and every writer of the

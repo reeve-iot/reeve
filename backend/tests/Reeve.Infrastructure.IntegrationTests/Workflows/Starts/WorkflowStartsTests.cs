@@ -64,7 +64,7 @@ public sealed class WorkflowStartsTests : IAsyncDisposable
         var id = result.Should().BeOfType<WorkflowStartResult.Started>().Which.ExecutionId;
         var victim = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
 
-        await world.Cluster.StopUngracefullyAsync(victim);
+        await world.Cluster.KillAsync(victim);
 
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         world.Board.Executions.Where(execution => execution.Node == "b").Should().ContainSingle().Which.Silo.Should().NotBe(victim.Name);

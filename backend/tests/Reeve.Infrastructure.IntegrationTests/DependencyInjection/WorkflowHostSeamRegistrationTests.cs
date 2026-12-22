@@ -118,7 +118,6 @@ public sealed class WorkflowHostSeamRegistrationTests
     }
 
     [Theory]
-    [InlineData(typeof(IWorkflowExecutionGate), typeof(ReeveWorkflowExecutionGate))]
     [InlineData(typeof(IWorkflowRunStateStore), typeof(Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore))]
     [InlineData(typeof(IWorkflowBlockSandbox), typeof(ReeveWorkflowBlockSandbox))]
     [InlineData(typeof(IWorkflowSuspensionStore), typeof(ReeveWorkflowSuspensionStore))]
@@ -250,7 +249,7 @@ public sealed class WorkflowHostSeamRegistrationTests
         var services = Collection();
         var reeveOwns = new[]
         {
-            typeof(IWorkflowMetrics), typeof(IWorkflowNodeObserver), typeof(IWorkflowExecutionGate),
+            typeof(IWorkflowMetrics), typeof(IWorkflowNodeObserver),
             typeof(IWorkflowAuditSink), typeof(IWorkflowAuthorization),
             typeof(IWorkflowRunStateStore),
             typeof(ReeveWorkflow.Core.Execution.IWorkflowBlocks),

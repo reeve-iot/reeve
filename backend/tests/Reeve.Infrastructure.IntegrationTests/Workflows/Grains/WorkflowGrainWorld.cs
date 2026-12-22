@@ -67,7 +67,7 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
         services = collection.BuildServiceProvider();
     }
 
-    public BackendSiloCluster Cluster { get; private set; } = null!;
+    public BackendTestCluster Cluster { get; private set; } = null!;
 
     public RunSignals Signals { get; } = new();
 
@@ -84,27 +84,28 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
     public static async Task<WorkflowGrainWorld> StartAsync(TimeSpan? backstopPeriod = null)
     {
         var world = new WorkflowGrainWorld(await TestDbContextFactory.CreateAsync(), backstopPeriod ?? TimeSpan.FromHours(1));
-        world.Cluster = await BackendSiloCluster.StartAsync(2, world.Setup());
+        world.Cluster = await BackendTestCluster.StartAsync(2, world.Setup());
         return world;
     }
 
-    public SiloSetup Setup(Action<ISiloBuilder>? extend = null) => new(
-        (collection, _) =>
+    public SiloSetup Setup(Action<ISiloBuilder>? extend = null) => new()
+    {
+        Services = collection =>
         {
             AddWorkflowStore(collection);
             collection.AddSingleton(Signals);
             collection.AddBackendSiloService<RunSignals>();
             collection.AddWorkflowGrains();
         },
-        [typeof(WorkflowGrain).Assembly, typeof(RecordingRunGrain).Assembly],
-        silo =>
+        Silo = silo =>
         {
             silo.Services.PostConfigure<GrainTypeOptions>(options => options.Classes.RemoveWhere(
                 type => typeof(IWorkflowRunGrain).IsAssignableFrom(type) && type != typeof(RecordingRunGrain)
                     || type == typeof(RecordingWorkflowGrain)));
             silo.Services.Configure<WorkflowGrainOptions>(options => options.BackstopPeriod = backstopPeriod);
             extend?.Invoke(silo);
-        });
+        },
+    };
 
     public IWorkflowGrain Workflow(Guid workflowId) => Grains.GetGrain<IWorkflowGrain>(workflowId);
 

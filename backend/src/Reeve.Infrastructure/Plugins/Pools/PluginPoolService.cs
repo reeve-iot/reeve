@@ -33,7 +33,7 @@ public sealed partial class PluginPoolService(
     IAuthorizationService authorizationService,
     ISystemClock clock,
     PluginRegistry pluginRegistry,
-    IConfigView<PluginTypeState> pluginTypeStateView,
+    IConfigView<PluginConfig> pluginConfig,
     IDeploymentCapabilities deploymentCapabilities,
     IPoolPlacements placements,
     PoolFailures failures,
@@ -505,7 +505,7 @@ public sealed partial class PluginPoolService(
                 .Select(assignment => new { assignment.PluginTypeId, assignment.PoolId })
                 .ToListAsync(cancellationToken))
             .ToDictionary(assignment => PluginTypeState.Fold(assignment.PluginTypeId), assignment => assignment.PoolId, StringComparer.Ordinal);
-        var state = pluginTypeStateView.TryGet();
+        var state = pluginConfig.TryGet()?.Types;
         var pooled = PluginTypeState.OfferedFactories(pluginRegistry, state)
             .OfType<PooledPluginFactory>()
             .ToDictionary(factory => PluginTypeState.Fold(factory.PluginTypeId), StringComparer.Ordinal);
@@ -739,7 +739,7 @@ public sealed partial class PluginPoolService(
             throw new PluginTypeNotFoundException(pluginTypeId ?? string.Empty);
         }
 
-        var entry = pluginTypeStateView.TryGet()?.Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));
+        var entry = pluginConfig.TryGet()?.Types.Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));
         var registered = pluginRegistry.FindRegistered(pluginTypeId);
         var partsOnly = PartsOnlyTypeOf(pluginTypeId);
         if (PluginTypeState.Uninstalled(entry) || (entry is null && registered is null && partsOnly is null))

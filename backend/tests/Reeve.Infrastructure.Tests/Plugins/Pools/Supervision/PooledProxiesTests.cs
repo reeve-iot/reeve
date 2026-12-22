@@ -34,7 +34,7 @@ public sealed class PooledProxiesTests
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
-        proxies = new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
     }
 
     [Fact]
@@ -252,7 +252,7 @@ public sealed class PooledProxiesTests
         new(
             [],
             new InstanceBuild(type, "sha", "digest", 1),
-            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
+            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(status, message, checkedAt ?? DateTimeOffset.UnixEpoch),
             incarnation);
 }

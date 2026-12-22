@@ -431,13 +431,11 @@ public sealed class SystemAlertBusSlotSwapTests
     {
         public int Refusals { get; set; }
 
-        public Reeve.Cluster.IGeneration? BeginBuild() => null;
+        public PluginConfig? BeginBuild() => null;
 
-        public bool TryArm(string pluginTypeId, Reeve.Cluster.IGeneration? builtOn, Func<bool> publish) =>
+        public bool TryArm(string pluginTypeId, PluginConfig? builtOn, Func<bool> publish) =>
             Refusals-- > 0 ? false : publish();
 
-        public bool TryRegister(Guid instanceId, Reeve.Cluster.IGeneration? builtOn, Func<bool> publish) => publish();
-
-        public IPluginDispatchView OpenDispatch() => throw new NotSupportedException();
+        public bool TryRegister(Guid instanceId, PluginConfig? builtOn, Func<bool> publish) => publish();
     }
 }

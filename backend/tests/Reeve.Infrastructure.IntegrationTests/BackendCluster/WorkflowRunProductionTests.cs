@@ -194,12 +194,12 @@ public sealed class WorkflowRunProductionTests : IAsyncLifetime
         var parked = await world.AdmitAsync();
         await world.Grain(world.Cluster.Silos[0], parked).Run();
         await world.ParkedAsync(parked);
-        await world.Cluster.StopGracefullyAsync(world.Cluster.Silos[0]);
+        await world.Cluster.StopAsync(world.Cluster.Silos[0]);
         var admitted = await world.AdmitAsync(reconcile: false);
         world.Clock.Advance(TimeSpan.FromHours(2));
         await using var main = world.HostProvider("launched");
 
-        await using var silo = await world.Cluster.LaunchAsync(main, "launched");
+        await using var silo = await world.Cluster.LaunchAsync(main);
 
         (await world.FinishedAsync(parked)).Outcome.Should().Be(MachineRunOutcome.Completed);
         await world.UntilAsync(admitted, row => row.State == MachineRunState.Parked, "the admitted run was not granted");

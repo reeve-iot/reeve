@@ -53,7 +53,7 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         await world.Grain(world.Cluster.Silos[0], id).Run();
         var victim = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
 
-        await world.Cluster.StopUngracefullyAsync(victim);
+        await world.Cluster.KillAsync(victim);
 
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         world.Board.CountOf("a").Should().Be(2);
@@ -70,7 +70,7 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         await world.Grain(world.Cluster.Silos[0], id).Run();
         var stopping = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
 
-        await world.Cluster.StopGracefullyAsync(stopping);
+        await world.Cluster.StopAsync(stopping);
 
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         world.Board.CountOf("a").Should().Be(2);
@@ -337,7 +337,7 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         await world.Grain(other, id).Cancel();
         world.Board.HoldFirst("a", honorsCancellation: true);
 
-        var stop = world.Cluster.StopGracefullyAsync(stopping);
+        var stop = world.Cluster.StopAsync(stopping);
         await world.CancelSignalledStop();
         hold.Release();
         await stop;
@@ -419,7 +419,7 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         await world.RunOthersAsync(1);
         LossWarningsOf(id).Should().BeEmpty();
 
-        await world.Cluster.StopGracefullyAsync(only);
+        await world.Cluster.StopAsync(only);
 
         LossWarningsOf(id).Should().ContainSingle();
     }
@@ -442,7 +442,7 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
 
     private async Task StopDuringLeafAsync(ClusterSilo silo, LeafHold hold)
     {
-        var stop = world.Cluster.StopGracefullyAsync(silo);
+        var stop = world.Cluster.StopAsync(silo);
         await world.CancelSignalledStop();
         hold.Release();
         await stop;

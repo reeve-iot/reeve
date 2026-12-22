@@ -138,8 +138,11 @@ internal sealed class AutomationsArea : ContractArea
             .Response<WebhookInvocationResponse>()
             .Request<ReplayWebhookRequest>();
 
-        area.Response<AutomationNotificationEvent>();
-        area.Member<AutomationNotificationEvent>(nameof(AutomationNotificationEvent.CameraMedia)).Optional(MayBeAbsent);
+        area.Response<AutomationNotificationEvent>()
+            .Response<UserNotificationListResponse>();
+        area.Member<AutomationNotificationEvent>(nameof(AutomationNotificationEvent.CameraMedia)).Optional(MayBeAbsent)
+            .Member<AutomationNotificationEvent>(nameof(AutomationNotificationEvent.Id)).Optional(MayBeAbsent)
+            .Member<UserNotificationResponse>(nameof(UserNotificationResponse.CameraMedia)).Optional(MayBeAbsent);
 
         area.Response<ExpressionContextSchemaResponse>()
             .Response<ExpressionPreviewResponse>()

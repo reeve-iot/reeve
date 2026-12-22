@@ -16,8 +16,7 @@ Fixed:
 
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
   answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
-  or a 403. A Helm install needs `persistence.plugins.enabled: true` and a mode to install plugins
-  ([plugin storage](docs/operations/helm-values.md#plugin-storage-across-replicas)).
+  or a 403.
 
 Upgrading:
 

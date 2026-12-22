@@ -193,12 +193,10 @@ public sealed class PluginRepositoriesController(
             {
                 "release_not_found" or "repository_not_found" => StatusCodes.Status404NotFound,
                 PluginInstallFailedException.InstallInProgressReason => StatusCodes.Status409Conflict,
-                PluginInstallFailedException.HostBuildsMixedReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.NoPluginPoolReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolRequiredReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolDiffersReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.PluginDirectoryNotWritableReason => StatusCodes.Status409Conflict,
-                PluginInstallFailedException.HostMembershipUnconfirmedReason => StatusCodes.Status503ServiceUnavailable,
                 PluginInstallFailedException.InstanceDeletedReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstanceNotNamedReason => StatusCodes.Status400BadRequest,
                 PluginArtifactStoreMigratingException.ArtifactStoreMigratingReason => StatusCodes.Status503ServiceUnavailable,

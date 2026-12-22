@@ -1,159 +1,143 @@
 using AwesomeAssertions;
-using Microsoft.AspNetCore.DataProtection;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Reeve.Application.Telemetry;
-using Reeve.Infrastructure.Integrations;
-using Reeve.Infrastructure.Persistence;
+using NSubstitute;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Tests.Automations;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
+using Reeve.PluginAbstractions.Onboarding;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Runtime;
 
-public sealed class PluginDispatchEligibilityTests : PluginInstanceManagerExitTestCore
+public sealed class PluginDispatchEligibilityTests
 {
-    private readonly string databaseName = "pim_dispatch_" + Guid.NewGuid().ToString("N");
+    private const string TypeId = "dispatch-package";
 
-    protected override IServiceScopeFactory ScopeFactory(IServiceCollection services)
+    private readonly AddedRemotePlugins remote = new();
+    private readonly ReplicaEligibility eligibility = new();
+    private readonly PluginInstanceManager manager;
+    private readonly Guid instanceId;
+
+    public PluginDispatchEligibilityTests()
     {
-        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(databaseName));
-        services.AddScoped(_ => _audit);
-        services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        services.AddScoped<PluginSensitiveConfigMigrator, Reeve.Infrastructure.Tests.Plugins.ConfigMigratorWithoutDatabaseLocks>();
-        services.AddScoped(provider => IntegrationSettingsStoreTestFactory.Create(
-            provider.GetRequiredService<ReeveDbContext>(), new EphemeralDataProtectionProvider(),
-            NullLogger<IntegrationSettingsStore>.Instance));
-        return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        manager = TestPluginInstanceManagers.Build(remote: remote, eligibility: eligibility);
+        instanceId = remote.Add(TypeId, new DispatchablePlugin());
     }
 
-    protected override DomainMetrics CreateMetrics() => TestDomainMetrics.Create();
+    private void Readmit() => eligibility.TryReadmit(eligibility.Fences).Should().BeTrue();
 
     [Fact]
-    public async Task A_running_instance_is_not_dispatched_to_while_the_replica_is_ineligible()
+    public void A_running_instance_is_not_dispatched_to_while_the_replica_is_ineligible()
     {
-        var manager = NewManager(new DispatchablePluginFactory());
-        AddInstanceRow();
-        await manager.StartInstanceAsync(_instanceId, default);
-        manager.GetInputPlugin(_instanceId).Should().NotBeNull();
+        manager.GetInputPlugin(instanceId).Should().NotBeNull();
 
-        _eligibility.Fence();
+        eligibility.Fence();
 
-        manager.GetInputPlugin(_instanceId).Should().BeNull();
-        manager.GetOutputPlugin(_instanceId).Should().BeNull();
+        manager.GetInputPlugin(instanceId).Should().BeNull();
+        manager.GetOutputPlugin(instanceId).Should().BeNull();
         manager.GetOutputPlugins().Should().BeEmpty();
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue("the instance itself keeps running; only dispatch to it stops");
+        manager.GetRunningInstanceIds(TypeId).Should().BeEmpty();
 
-        _eligibility.TryReadmit(_eligibility.Fences).Should().BeTrue();
+        Readmit();
 
-        manager.GetInputPlugin(_instanceId).Should().NotBeNull();
+        manager.GetInputPlugin(instanceId).Should().NotBeNull();
         manager.GetOutputPlugins().Should().ContainSingle();
-        await manager.StopInstanceAsync(_instanceId, default);
+        manager.GetRunningInstanceIds(TypeId).Should().Equal(instanceId);
     }
 
     [Fact]
     public async Task A_fenced_replica_hands_out_no_peer_callable_instance_and_a_serving_one_does()
     {
-        var manager = NewManager(new DispatchablePluginFactory());
-        AddInstanceRow();
-        await manager.StartInstanceAsync(_instanceId, default);
-        var caller = new PluginPeerInvokeAccess(Guid.NewGuid(), "caller-type", manager, NSubstitute.Substitute.For<IPluginAuditSink>());
-        manager.GetPeerCallableInstances().Should().ContainSingle(p => p.InstanceId == _instanceId);
-        caller.GetPeers().Should().ContainSingle(p => p.InstanceId == _instanceId);
+        var caller = new PluginPeerInvokeAccess(Guid.NewGuid(), "caller-type", manager, Substitute.For<IPluginAuditSink>());
+        manager.GetPeerCallableInstances().Should().ContainSingle(p => p.InstanceId == instanceId);
+        caller.GetPeers().Should().ContainSingle(p => p.InstanceId == instanceId);
 
-        _eligibility.Fence();
+        eligibility.Fence();
 
         manager.GetPeerCallableInstances().Should().BeEmpty();
         caller.GetPeers().Should().BeEmpty();
         await caller.Invoking(c => c.InvokeAsync(TypeId, "{}")).Should().ThrowAsync<PeerPluginNotAvailableException>();
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue("the instance itself keeps running; only dispatch to it stops");
 
-        _eligibility.TryReadmit(_eligibility.Fences).Should().BeTrue();
+        Readmit();
 
-        manager.GetPeerCallableInstances().Should().ContainSingle(p => p.InstanceId == _instanceId);
+        manager.GetPeerCallableInstances().Should().ContainSingle(p => p.InstanceId == instanceId);
         (await caller.InvokeAsync(TypeId, "{}")).Should().Be("pong");
-        await manager.StopInstanceAsync(_instanceId, default);
     }
 
     [Fact]
-    public async Task A_fenced_replica_hands_out_no_discovery_provider_and_a_serving_one_does()
+    public void A_fenced_replica_hands_out_no_discovery_and_no_onboarding_provider_and_a_serving_one_does()
     {
-        var manager = NewManager(new DispatchablePluginFactory());
-        AddInstanceRow();
-        await manager.StartInstanceAsync(_instanceId, default);
         manager.GetDiscoveryProviders().Should().ContainSingle();
+        manager.GetOnboardingProviders().Should().ContainSingle();
 
-        _eligibility.Fence();
+        eligibility.Fence();
 
         manager.GetDiscoveryProviders().Should().BeEmpty();
+        manager.GetOnboardingProviders().Should().BeEmpty();
 
-        _eligibility.TryReadmit(_eligibility.Fences).Should().BeTrue();
+        Readmit();
 
         manager.GetDiscoveryProviders().Should().ContainSingle();
-        await manager.StopInstanceAsync(_instanceId, default);
+        manager.GetOnboardingProviders().Should().ContainSingle();
     }
 
     [Fact]
-    public async Task A_plugin_types_output_locator_returns_only_its_own_types_running_instances()
+    public void A_plugin_types_output_locator_returns_only_its_own_types_running_instances()
     {
         const string otherTypeId = "another-package";
-        var other = Guid.NewGuid();
-        var manager = NewManager(new DispatchablePluginFactory());
-        Registry.Register(new DispatchablePluginFactory(otherTypeId), Registered);
-        AddInstanceRow();
-        AddInstanceRow(other, otherTypeId);
-        await manager.StartInstanceAsync(_instanceId, default);
-        await manager.StartInstanceAsync(other, default);
-        manager.GetOutputPlugins().Select(p => p.InstanceId).Should().BeEquivalentTo([_instanceId, other]);
+        var other = remote.Add(otherTypeId, new DispatchablePlugin());
+        manager.GetOutputPlugins().Select(p => p.InstanceId).Should().BeEquivalentTo([instanceId, other]);
 
         new OwnTypeOutputPluginLocator(manager, TypeId).GetOutputPlugins().Select(p => p.InstanceId)
-            .Should().Equal(_instanceId);
+            .Should().Equal(instanceId);
         new OwnTypeOutputPluginLocator(manager, otherTypeId.ToUpperInvariant()).GetOutputPlugins().Select(p => p.InstanceId)
             .Should().Equal(other);
 
-        _eligibility.Fence();
+        eligibility.Fence();
+
         new OwnTypeOutputPluginLocator(manager, TypeId).GetOutputPlugins().Should().BeEmpty();
-        _eligibility.TryReadmit(_eligibility.Fences).Should().BeTrue();
-        await manager.StopInstanceAsync(other, default);
-        await manager.StopInstanceAsync(_instanceId, default);
     }
 
-    private void AddInstanceRow() => AddInstanceRow(_instanceId, TypeId);
-
-    private void AddInstanceRow(Guid instanceId, string typeId)
+    [Fact]
+    public void Only_the_instances_that_have_a_capability_are_handed_out_for_it()
     {
-        using var db = new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(databaseName).Options);
-        db.PluginInstances.Add(new Reeve.Domain.Entities.PluginInstance(instanceId, typeId, "Instance", true, DateTimeOffset.UtcNow));
-        db.SaveChanges();
+        var plain = remote.Add("plain-package", new PlainPlugin());
+
+        manager.GetRunningInstanceIds("plain-package").Should().Equal(plain);
+        manager.GetInputPlugin(plain).Should().BeNull();
+        manager.GetOutputPlugins().Select(p => p.InstanceId).Should().Equal(instanceId);
+        manager.GetDiscoveryProviders().Should().ContainSingle().Which.ProviderType.Should().Be("dispatch-test");
+        manager.GetOnboardingProviders().Should().ContainSingle().Which.OnboardingKind.Should().Be("dispatch-kind");
+        manager.GetPeerCallableInstances().Select(p => p.InstanceId).Should().Equal(instanceId);
     }
 
-    private sealed class DispatchablePluginFactory(string typeId = TypeId) : IPluginFactory
+    private class PlainPlugin : IReevePlugin
     {
-        public string PluginTypeId => typeId;
-        public string DisplayName => "Dispatch test";
-        public string Description => "An input and output plugin that accepts everything.";
-        public PluginCategory Category => PluginCategory.Input;
-        public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
-        public IReadOnlyList<string> RequestedPermissions => [];
-
-        public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-            new DispatchablePlugin();
-    }
-
-    private sealed class DispatchablePlugin : IInputPlugin, IOutputPlugin, IPeerCallHandler, IDiscoveryProvider
-    {
-        public string ProviderType => "dispatch-test";
-        public Task<IReadOnlyList<DiscoveredCandidate>> DiscoverAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<DiscoveredCandidate>>([]);
-        public Task<string> HandlePeerCallAsync(PeerCallContext caller, string payload, CancellationToken ct) => Task.FromResult("pong");
         public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UtcNow);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class DispatchablePlugin
+        : PlainPlugin, IInputPlugin, IOutputPlugin, IPeerCallHandler, IDiscoveryProvider, IDeviceOnboardingProvider
+    {
+        public string ProviderType => "dispatch-test";
+        public string OnboardingKind => "dispatch-kind";
+        public string DisplayName => "Dispatch onboarding";
+
+        public Task<IReadOnlyList<DiscoveredCandidate>> DiscoverAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<DiscoveredCandidate>>([]);
+
+        public Task<string> HandlePeerCallAsync(PeerCallContext caller, string payload, CancellationToken ct) => Task.FromResult("pong");
+
+        public Task<OnboardingContext> GetContextAsync(CancellationToken ct) => Task.FromResult(new OnboardingContext());
+
+        public Task<CommissionResult> CompleteOnboardingAsync(
+            OnboardingResult result, OnboardingContext context, CancellationToken ct) =>
+            Task.FromResult(new CommissionResult("node", "fabric", CommissionStatus.Commissioned));
+
         public Task TriggerResyncAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>

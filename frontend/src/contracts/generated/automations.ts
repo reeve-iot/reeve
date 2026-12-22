@@ -32,6 +32,7 @@ export const automationNotificationEventSchema = z.object({
   level: z.string(),
   timestamp: z.iso.datetime({ offset: true }),
   cameraMedia: cameraNotificationMediaSchema.nullable().optional(),
+  id: z.number().int().nullable().optional(),
 })
 export type AutomationNotificationEvent = z.infer<typeof automationNotificationEventSchema>
 
@@ -839,6 +840,22 @@ export const updateWorkflowResponseSchema = z.object({
   publishDeferred: z.boolean(),
 })
 export type UpdateWorkflowResponse = z.infer<typeof updateWorkflowResponseSchema>
+
+export const userNotificationResponseSchema = z.object({
+  id: z.number().int(),
+  title: z.string(),
+  message: z.string(),
+  level: z.string(),
+  createdAtUtc: z.iso.datetime({ offset: true }),
+  cameraMedia: cameraNotificationMediaSchema.nullable().optional(),
+})
+export type UserNotificationResponse = z.infer<typeof userNotificationResponseSchema>
+
+export const userNotificationListResponseSchema = z.object({
+  items: z.array(userNotificationResponseSchema),
+  latestId: z.number().int(),
+})
+export type UserNotificationListResponse = z.infer<typeof userNotificationListResponseSchema>
 
 export const webhookInvocationResponseSchema = z.object({
   id: guidSchema,

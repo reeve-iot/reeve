@@ -22,7 +22,6 @@ using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Onboarding;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.PluginAbstractions;
@@ -169,7 +168,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                     owner.Egress,
                     NullLoggerFactory.Instance,
                     Options.Create(new PluginsOptions()),
-                    new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),
+                    new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions())),
                     new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
                     new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true))
                 .Create(pluginTypeId, "1.0.0", owner.assemblyPath, Declaration);
@@ -182,8 +181,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
         {
             var clock = Substitute.For<ISystemClock>();
             clock.UtcNow.Returns(Moment);
-            var view = Substitute.For<IConfigView<PluginTypeState>>();
-            view.TryGet().Returns((PluginTypeState?)null);
+            var view = new FakePluginConfigView();
+            view.Unload();
             return new PluginPoolService(
                 db, Substitute.For<IAuthorizationService>(), clock, registry, view, DeploymentCapabilities.All,
                 Substitute.For<IPoolPlacements>(), new PoolFailures(), new FixedPartsPlacement(),

@@ -6,14 +6,6 @@ frontend:
   replicaCount: null
   affinity: null
 
-persistence:
-  plugins:
-    enabled: false
-    mode: ""
-    size: 1Gi
-    storageClassName: ""
-    mountPath: /var/lib/reeve/plugins
-
 image:
   backend:
     repository: ghcr.io/reeve-iot/reeve-backend
@@ -100,9 +92,6 @@ resources:
       memory: 128Mi
 
 cluster:
-  fullStopUpgrade: false
-  rollingUpdate:
-    partition: 0
   leaseTtlSeconds: 30
   safetyMarginSeconds: 3
   stopBudgetSeconds: 5
@@ -135,7 +124,7 @@ nodeSelector: {}
 
 tolerations: []
 
-affinity: {}
+affinity: null
 
 clusterDomain: cluster.local
 
@@ -185,11 +174,15 @@ startupProbe:
   initialDelaySeconds: 10
   periodSeconds: 10
   timeoutSeconds: 5
-  failureThreshold: 41
+  # 180 x 10 s: half an hour, so the pod that migrates the database is not killed in the middle of a long migration.
+  failureThreshold: 180
   path: /health/ready
 
 backend:
   environment: Production
+  # Recreate stops every backend pod before the new ones start. RollingUpdate starts one extra pod and replaces the pods
+  # one by one: only for a release without a migration.
+  strategy: Recreate
   secretReferenceTimeoutSeconds: 240
   postgresStartupWaitSeconds: 90
   extraEnv: []
@@ -416,14 +409,6 @@ managed:
 ssrfGuard:
   connectTimeout: ""
   requestTimeout: ""
-
-databaseMigration:
-  enabled: true
-  serviceAccountName: ""
-  createServiceAccount: true
-  backoffLimit: 3
-  restartPolicy: Never
-  runMigrationsOnStartup: false
 
 metrics:
   prometheusEnabled: false

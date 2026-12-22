@@ -107,7 +107,7 @@ and its retention; see [History and retention](configuration.md#history-and-rete
   [the cluster store](deployment.md#the-cluster-store).
 - `transaction_timeout` and `statement_timeout` at 0 for the application role, the database and the server;
   the backend refuses a connection that has either.
-- With a standby, synchronous replication, and `wal_receiver_status_interval` at 1 s; see
+- With a standby, asynchronous replication, or synchronous replication that prefers availability; see
   [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg).
 - Enough `max_connections` for every replica's pools; see [Database](configuration.md#database).
 - Over TLS, `ssl_groups` listing the hybrid group first, for example

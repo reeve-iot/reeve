@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -86,7 +87,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 
     private WorkflowRunWorld(WorkflowRunWorldSettings settings) => this.settings = settings;
 
-    public BackendSiloCluster Cluster { get; private set; } = null!;
+    public BackendTestCluster Cluster { get; private set; } = null!;
 
     public OffsetClock Clock { get; } = new();
 
@@ -124,7 +125,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         int silos, IReadOnlyList<(string Id, string BlockTypeId)> nodes, WorkflowRunWorldSettings? settings = null)
     {
         var world = new WorkflowRunWorld(settings ?? new WorkflowRunWorldSettings());
-        world.Cluster = await BackendSiloCluster.StartAsync(0, world.Setup());
+        world.Cluster = await BackendTestCluster.StartAsync(0, world.Setup());
         await world.SeedAsync(nodes);
         for (var index = 0; index < silos; index++)
         {
@@ -226,7 +227,14 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return RunImageSerializer.Deserialize(snapshot.Image).Ending?.Failure?.Code;
     }
 
-    public ServiceProvider HostProvider(string name) => BuildMain(name);
+    public ServiceProvider HostProvider(string name)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(new BackendSiloName(BackendTestCluster.Build, name));
+        services.AddBackendCluster();
+        Register(services, name);
+        return services.BuildServiceProvider();
+    }
 
     public IWorkflowStarts FrontDoor(ClusterSilo silo, string replicaId = "replica-a")
     {
@@ -440,10 +448,11 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await Cluster.DisposeAsync();
     }
 
-    private SiloSetup Setup() => new(
-        (services, name) => Register(services, name),
-        [typeof(WorkflowRunGrain).Assembly, typeof(RecordingWorkflowGrain).Assembly],
-        silo =>
+    private SiloSetup Setup() => new()
+    {
+        Loggers = Logs,
+        ServicesOfSilo = RegisterWithoutHostedServices,
+        Silo = silo =>
         {
             silo.AddWorkflowRunGrain();
             silo.Services.Configure<WorkflowRunGrainOptions>(options =>
@@ -462,7 +471,15 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                     && type != (settings.RealWorkflowGrain ? typeof(WorkflowGrain) : typeof(RecordingWorkflowGrain))
                     || typeof(IWorkflowRunGrain).IsAssignableFrom(type) && type != typeof(WorkflowRunGrain)));
         },
-        Logs);
+    };
+
+    private void RegisterWithoutHostedServices(IServiceCollection services, string name)
+    {
+        var hosted = services.Where(service => service.ServiceType == typeof(IHostedService)).ToList();
+        Register(services, name);
+        services.RemoveAll<IHostedService>();
+        services.Add(hosted);
+    }
 
     private ServiceProvider BuildMain(string name)
     {

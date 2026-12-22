@@ -227,7 +227,7 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         var holder = world.Cluster.Silos.Single(silo =>
             silo.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress.Equals(address));
 
-        await world.Cluster.StopGracefullyAsync(holder);
+        await world.Cluster.StopAsync(holder);
         await world.FinishAsync(first);
         await Spin.UntilAsync(
             async () =>

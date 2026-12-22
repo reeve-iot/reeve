@@ -198,9 +198,7 @@ public sealed class SpecVerificationTests
 
     private static SpecRow Read(bool caughtUp)
     {
-        var generation = Substitute.For<Reeve.Cluster.IGeneration>();
-        generation.Head.Returns(caughtUp ? 5L : 4L);
-        return new SpecRow(generation, new PluginInstanceRow(TypeId, true, 1));
+        return new SpecRow(FakePluginConfigView.Config(caughtUp ? 5L : 4L), new PluginInstanceRow(TypeId, true, 1));
     }
 
     private static PooledTypeSource Source() => new(TypeId, "1.2.0", "/plugins/verified/Verified.dll", Sha, PooledFactories.MinimalDeclaration);

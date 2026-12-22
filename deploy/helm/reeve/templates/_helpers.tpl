@@ -88,33 +88,24 @@ Create the name of the service account to use
 {{- end }}
 {{- end }}
 
-{{- define "reeve.backend.migrationServiceAccountName" -}}
-{{- if .Values.databaseMigration.serviceAccountName }}{{ .Values.databaseMigration.serviceAccountName }}{{- else }}{{ printf "%s-db-migrate" (include "reeve.fullname" .) | trunc 63 | trimSuffix "-" }}{{- end }}
-{{- end }}
-
 {{/*
-Resolve the effective custom-plugin storage mode: ephemeral | perReplica, or empty when the plugin volume is off.
+Refuses values this chart no longer has: one entry per value, with what to do instead. An entry fires when the value is
+present at all, whatever it holds.
 */}}
-{{- define "reeve.plugins.mode" -}}
-{{- $p := .Values.persistence.plugins -}}
-{{- $p.mode -}}
-{{- end }}
-
-{{/*
-Validate the resolved plugin storage mode and the replica invariants. Invoked at the top of
-every backend workload template so the guard fires regardless of which workload renders.
-*/}}
-{{- define "reeve.plugins.validateMode" -}}
-{{- $p := .Values.persistence.plugins -}}
-{{- $mode := include "reeve.plugins.mode" . -}}
-{{- if and $mode (not (or (eq $mode "ephemeral") (eq $mode "perReplica"))) -}}
-{{- fail (printf "persistence.plugins.mode=%q is invalid. Must be one of: ephemeral, perReplica." $mode) -}}
+{{- define "reeve.removedValues.validate" -}}
+{{- $removed := list
+  (list "persistence.plugins" "was removed in 1.6.0: every backend pod keeps the installed plugins in an empty directory and restores them when it starts. Remove the persistence block from your values. If the backend ran as a StatefulSet (mode perReplica), scale it to 0 before you upgrade, and delete its volume claims afterwards.")
+  (list "databaseMigration" "was removed in 1.6.0: there is no migration Job, the first backend pod that starts migrates the database and the others wait for it. Remove the databaseMigration block from your values.")
+  (list "cluster.fullStopUpgrade" "was removed in 1.6.0: an upgrade stops every backend pod before the new ones start. Remove it from your values; backend.strategy=RollingUpdate replaces the pods one by one for a release without a migration.")
+  (list "cluster.rollingUpdate" "was removed in 1.6.0: the backend is always a Deployment, which has no partition. Remove it from your values.")
+-}}
+{{- range $removed -}}
+{{- $node := $.Values -}}
+{{- $present := true -}}
+{{- range $key := splitList "." (index . 0) -}}
+{{- if and $present (kindIs "map" $node) (hasKey $node $key) -}}{{- $node = index $node $key -}}{{- else -}}{{- $present = false -}}{{- end -}}
 {{- end -}}
-{{- if and $p.enabled (not $mode) -}}
-{{- fail "persistence.plugins.enabled=true requires persistence.plugins.mode: perReplica (each replica gets its own ReadWriteOnce PVC) or ephemeral (each replica gets its own emptyDir; the backend self-heals installed plugins on boot)." -}}
-{{- end -}}
-{{- if and (eq $mode "perReplica") (not $p.enabled) -}}
-{{- fail "persistence.plugins.mode=perReplica requires persistence.plugins.enabled=true — perReplica provisions a per-replica ReadWriteOnce PVC via the StatefulSet volumeClaimTemplates and has no volume to attach otherwise." -}}
+{{- if $present -}}{{- fail (printf "%s %s" (index . 0) (index . 1)) -}}{{- end -}}
 {{- end -}}
 {{- end }}
 
@@ -170,7 +161,7 @@ every backend workload template so the guard fires regardless of which workload 
 {{- $siloStop := 30 -}}
 {{- $drain := add $siloStop $library $dispatcher -}}
 {{- if le $grace $drain -}}
-{{- fail (printf "backend.shutdown.gracePeriodSeconds less backend.shutdown.preStopSleepSeconds (%d) must exceed the stop of the backend cluster's silo (%d) plus cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of backend.shutdown.timeoutSeconds (%d), %d in all: a replica that is stopping first stops its silo, then finishes the requests it took from peers and then answers the requests it holds, and the kubelet would kill it first. Raise gracePeriodSeconds." $grace $siloStop $library $dispatcher $drain) -}}
+{{- fail (printf "backend.shutdown.gracePeriodSeconds less backend.shutdown.preStopSleepSeconds (%d) must exceed the stop of the backend cluster's silo (%d) plus cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of backend.shutdown.timeoutSeconds (%d), %d in all: a replica that is stopping first finishes the requests it took from peers, then answers the requests it holds and then stops its silo, and the kubelet would kill it first. Raise gracePeriodSeconds." $grace $siloStop $library $dispatcher $drain) -}}
 {{- end -}}
 {{- if lt (int $timeout) (int $drain) -}}
 {{- fail (printf "backend.shutdown.timeoutSeconds (%d) must be at least the stop of the backend cluster's silo (%d) plus cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of itself (%d), %d in all: the host would stop before the drain does. Raise timeoutSeconds." $timeout $siloStop $library $dispatcher $drain) -}}
@@ -243,7 +234,49 @@ declared ingress host — NEVER a request Host header, which would be RP-ID conf
 {{- end }}
 
 {{/*
-The backend pod spec — the entire `template:` block shared by the backend Deployment and StatefulSet.
+The value of an affinity setting: unset, a soft rule that spreads the pods of one component over the nodes; an explicit
+value wins, and an empty map renders none. Call with (dict "root" $ "value" <value> "component" <component>).
+*/}}
+{{- define "reeve.affinity" -}}
+{{- if kindIs "invalid" .value -}}
+podAntiAffinity:
+  preferredDuringSchedulingIgnoredDuringExecution:
+    - weight: 100
+      podAffinityTerm:
+        topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            {{- include "reeve.selectorLabels" .root | nindent 12 }}
+            app.kubernetes.io/component: {{ .component }}
+{{- else if .value -}}
+{{ toYaml .value }}
+{{- end -}}
+{{- end }}
+
+{{/*
+The operator's tolerations plus 30 s for a node that is not ready or unreachable, where Kubernetes gives 300 s. Each of
+the two is left out when an operator's NoExecute toleration already covers it.
+*/}}
+{{- define "reeve.tolerations" -}}
+{{- $tolerations := .Values.tolerations | default list -}}
+{{- $covered := list -}}
+{{- range $tolerations -}}
+{{- if eq (.effect | default "NoExecute") "NoExecute" -}}{{- $covered = append $covered (.key | default "") -}}{{- end -}}
+{{- end -}}
+{{- range $key := list "node.kubernetes.io/not-ready" "node.kubernetes.io/unreachable" -}}
+{{- if not (or (has $key $covered) (has "" $covered)) -}}
+{{- $tolerations = append $tolerations (dict "key" $key "operator" "Exists" "effect" "NoExecute" "tolerationSeconds" 30) -}}
+{{- end -}}
+{{- end -}}
+{{- with $tolerations }}{{ toYaml . }}{{ end -}}
+{{- end }}
+
+{{- define "reeve.frontend.replicas" -}}
+{{- if kindIs "invalid" .Values.frontend.replicaCount }}{{ .Values.replicaCount }}{{ else }}{{ .Values.frontend.replicaCount }}{{ end -}}
+{{- end }}
+
+{{/*
+The backend pod spec: the entire `template:` block of the backend Deployment.
 MUST be invoked with the ROOT context `.` (for `$.Template.BasePath`) and `nindent 2` at the call site.
 */}}
 {{- define "reeve.backend.podSpec" -}}
@@ -251,7 +284,6 @@ MUST be invoked with the ROOT context `.` (for `$.Template.BasePath`) and `ninde
 {{- $_ := include "reeve.backend.silo.validate" . -}}
 {{- $_ := include "reeve.mediaPlane.validate" . -}}
 {{- $_ := include "reeve.secrets.validateSources" . -}}
-{{- $mode := include "reeve.plugins.mode" . -}}
 template:
   metadata:
     annotations:
@@ -350,7 +382,7 @@ template:
           {{- if .Values.postgresql.external.useCnpgSecret }}
           {{- include "reeve.postgresql.cnpgEnv" . | nindent 10 }}
           {{- end }}
-          {{- include "reeve.backend.hostSecretEnv" (dict "root" . "serving" true) | trim | nindent 10 }}
+          {{- include "reeve.backend.hostSecretEnv" . | trim | nindent 10 }}
           {{- if include "reeve.redis.passwordEnabled" . }}
           - name: Redis__Password_FILE
             value: {{ include "reeve.redis.passwordFile" . | quote }}
@@ -384,8 +416,6 @@ template:
               configMapKeyRef:
                 name: {{ include "reeve.fullname" . }}-config
                 key: bootstrap.email
-          - name: Database__Startup__RunMigrationsOnStartup
-            value: "{{ .Values.databaseMigration.runMigrationsOnStartup }}"
           {{- /* OIDC identity providers are configured at runtime via the DB/admin API, not static
                  config. CallbackBaseUrl MUST be the externally reachable app URL (default localhost). */}}
           - name: Authentication__Oidc__CallbackBaseUrl
@@ -573,17 +603,15 @@ template:
           - name: Tls__TrustedCaCertificates
             value: {{ $ca | quote }}
           {{- end }}
+          {{- /* Installed (custom) plugins are written to and loaded from this directory. Built-ins stay at
+                 /app/plugins from the image: this is an additional load root. */}}
+          - name: Plugins__CustomPluginsDirectory
+            value: /var/lib/reeve/plugins
           {{- /* Before extraEnv on purpose: the last duplicate name wins, so extraEnv can still set any
                  WorkloadObservationReplicationOptions key the chart does not surface. */}}
           {{- include "reeve.observationReplication.env" . | nindent 10 }}
           {{- with .Values.backend.extraEnv }}
           {{- toYaml . | nindent 10 }}
-          {{- end }}
-          {{- if .Values.persistence.plugins.enabled }}
-          {{- /* Installed (custom) plugins are written to and loaded from this PVC-backed dir. Built-ins
-                 stay at /app/plugins from the image — this is an ADDITIONAL load root. */}}
-          - name: Plugins__CustomPluginsDirectory
-            value: {{ .Values.persistence.plugins.mountPath | quote }}
           {{- end }}
           {{- /* No Workloads__Kubernetes__* env is emitted, and that is not an omission. Every one of those
                  settings - namespace, defaultStorageClassName, imagePullSecretName - lives in the
@@ -614,17 +642,15 @@ template:
             mountPath: /run/reeve-secrets/redis
             readOnly: true
           {{- end }}
-          {{- include "reeve.backend.hostSecretMounts" (dict "root" . "serving" true) | trim | nindent 10 }}
+          {{- include "reeve.backend.hostSecretMounts" . | trim | nindent 10 }}
           {{- if include "reeve.managed.mountNeeded" . }}
           - name: managed-config
             mountPath: {{ include "reeve.managed.directory" . }}
             readOnly: true
           {{- end }}
           {{- with .Values.backend.extraVolumeMounts }}{{ toYaml . | nindent 10 }}{{- end }}
-          {{- if .Values.persistence.plugins.enabled }}
           - name: plugins
-            mountPath: {{ .Values.persistence.plugins.mountPath }}
-          {{- end }}
+            mountPath: /var/lib/reeve/plugins
     volumes:
       - name: tmp
         emptyDir: {}
@@ -644,7 +670,7 @@ template:
                   - path: namespace
                     fieldRef:
                       fieldPath: metadata.namespace
-      {{- include "reeve.backend.hostSecretVolumes" (dict "root" . "serving" true) | trim | nindent 6 }}
+      {{- include "reeve.backend.hostSecretVolumes" . | trim | nindent 6 }}
       {{- if include "reeve.managed.mountNeeded" . }}
       - name: managed-config
         configMap:
@@ -667,27 +693,20 @@ template:
               path: bearer-token
       {{- end }}
       {{- with .Values.backend.extraVolumes }}{{ toYaml . | nindent 6 }}{{- end }}
-      {{- if .Values.persistence.plugins.enabled }}
-      {{- if eq $mode "ephemeral" }}
+      {{- /* Empty at every start: the backend restores the installed plugins into it. */}}
       - name: plugins
-        # Per-replica scratch root: each pod gets its own empty dir and the backend re-pulls the
-        # installed custom-plugin set into it on boot.
         emptyDir: {}
-      {{- end }}
-      {{- /* perReplica mode: the plugins volume is provided per-pod by the StatefulSet's
-             volumeClaimTemplates, so it is intentionally OMITTED from the pod spec here. */}}
-      {{- end }}
     {{- with .Values.nodeSelector }}
     nodeSelector:
       {{- toYaml . | nindent 6 }}
     {{- end }}
-    {{- with .Values.affinity }}
+    {{- with include "reeve.affinity" (dict "root" . "value" .Values.affinity "component" "backend") }}
     affinity:
-      {{- toYaml . | nindent 6 }}
+      {{- . | nindent 6 }}
     {{- end }}
-    {{- with .Values.tolerations }}
+    {{- with include "reeve.tolerations" . }}
     tolerations:
-      {{- toYaml . | nindent 6 }}
+      {{- . | nindent 6 }}
     {{- end }}
 {{- end }}
 
@@ -714,7 +733,7 @@ template:
 {{- $secretTimeout := int .Values.backend.secretReferenceTimeoutSeconds -}}
 {{- $startupBudget := add (int .Values.startupProbe.initialDelaySeconds) (mul (int .Values.startupProbe.periodSeconds) (int .Values.startupProbe.failureThreshold)) -}}
 {{- $secretRefConfigured := false -}}
-{{- $secretEnv := include "reeve.backend.startupSecretEnv" (dict "root" $ "serving" true) | fromYamlArray -}}
+{{- $secretEnv := include "reeve.backend.startupSecretEnv" $ | fromYamlArray -}}
 {{- range $entry := $secretEnv -}}
 {{- if hasSuffix "_ref" (lower $entry.name) -}}{{- $secretRefConfigured = true -}}{{- end -}}
 {{- end -}}
@@ -838,25 +857,6 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else }}{{ .Values.postgresql.clusterStore.existingSecretPasswordKey }}{{ end -}}
 {{- end -}}
 
-{{- define "reeve.backend.migrationClusterStoreSecretName" -}}
-{{- $r := .root -}}
-{{- $mode := include "reeve.secret.mode" (dict "root" $r "id" "cluster-store-password") -}}
-{{- if or (eq $mode "value") (eq $mode "externalSecret") }}{{- printf "%s-db-migrate-cluster-store" (include "reeve.fullname" $r) }}{{- else }}{{- include "reeve.clusterStore.passwordSecretName" $r }}{{- end -}}
-{{- end -}}
-
-{{- define "reeve.backend.migrationDatabaseSecretName" -}}
-{{- $r := .root -}}
-{{- $mode := include "reeve.secret.mode" (dict "root" $r "id" "database-password") -}}
-{{- $generated := eq $mode "value" -}}
-{{- if or $generated (eq $mode "externalSecret") }}{{- printf "%s-db-migrate-database" (include "reeve.fullname" $r) }}{{- else }}{{- include "reeve.database.passwordSecretName" $r }}{{- end -}}
-{{- end -}}
-
-{{- define "reeve.backend.migrationBootstrapSecretName" -}}
-{{- $r := .root -}}
-{{- $mode := include "reeve.secret.mode" (dict "root" $r "id" "bootstrap") -}}
-{{- if or (eq $mode "value") (eq $mode "externalSecret") }}{{- printf "%s-db-migrate-bootstrap" (include "reeve.fullname" $r) }}{{- else }}{{- include "reeve.secret.name" (dict "root" $r "source" $r.Values.secrets.bootstrapAdminPassword "fallback" (printf "%s-bootstrap" (include "reeve.fullname" $r)) "existingName" $r.Values.secrets.bootstrapAdminPassword.existingSecret) }}{{- end -}}
-{{- end -}}
-
 {{/*
 Whether any source supplies the database password. Env, mount and volume all key off this one answer.
 */}}
@@ -864,18 +864,13 @@ Whether any source supplies the database password. Env, mount and volume all key
 {{- if or .Values.database.password.ref .Values.database.password.file .Values.database.password.value .Values.database.password.existingSecret .Values.database.password.externalSecret .Values.postgresql.external.existingSecret }}true{{ end -}}
 {{- end -}}
 
-{{/*
-Host secrets, called with (dict "root" $ "serving" <bool>). Migration needs database/bootstrap secrets and
-Data Protection KEKs; JWT and OIDC secrets remain serving-only.
-*/}}
 {{- define "reeve.backend.hostSecretEnv" -}}
-{{- $r := .root -}}
-{{ include "reeve.backend.secretProviderEnv" $r }}
+{{ include "reeve.backend.secretProviderEnv" . }}
 {{ include "reeve.backend.startupSecretEnv" . }}
 {{- end -}}
 
 {{- define "reeve.backend.startupSecretEnv" -}}
-{{- $r := .root -}}
+{{- $r := . -}}
 - name: REEVE_SECRET_REF_TIMEOUT_SECONDS
   value: {{ $r.Values.backend.secretReferenceTimeoutSeconds | quote }}
 - name: Database__StartupWaitSeconds
@@ -887,7 +882,6 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 - name: Database__Password_FILE
   value: {{ if $r.Values.database.password.file }}{{ $r.Values.database.password.file | quote }}{{ else }}"/run/reeve-secrets/database-password/password"{{ end }}
 {{- end }}
-{{- if .serving }}
 {{- if $r.Values.secrets.jwtSigningKey.ref }}
 - name: Authentication__Jwt__SigningKey_REF
   value: {{ $r.Values.secrets.jwtSigningKey.ref | quote }}
@@ -905,7 +899,6 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 {{- end }}
 {{- end }}
 {{ include "reeve.clusterAsk.env" $r }}
-{{- end }}
 {{- if $r.Values.secrets.bootstrapAdminPassword.ref }}
 - name: BootstrapAdmin__InitialPassword_REF
   value: {{ $r.Values.secrets.bootstrapAdminPassword.ref | quote }}
@@ -1048,7 +1041,7 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 {{- end -}}
 
 {{- define "reeve.backend.hostSecretMounts" -}}
-{{- $r := .root -}}
+{{- $r := . -}}
 {{- include "reeve.backend.secretProviderMounts" $r }}
 {{- if and (include "reeve.postgresql.clusterStore.enabled" $r) (not $r.Values.postgresql.clusterStore.password.file) (not $r.Values.postgresql.clusterStore.password.ref) }}
 - name: secret-cluster-store-password
@@ -1060,7 +1053,6 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
   mountPath: /run/reeve-secrets/database-password
   readOnly: true
 {{- end }}
-{{- if .serving }}
 {{- if and (not $r.Values.secrets.jwtSigningKey.file) (not $r.Values.secrets.jwtSigningKey.ref) }}
 - name: secret-jwt
   mountPath: /run/reeve-secrets/jwt
@@ -1076,7 +1068,6 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 - name: secret-{{ $item.id }}
   mountPath: /run/reeve-secrets/{{ $item.id }}
   readOnly: true
-{{- end }}
 {{- end }}
 {{- if and (not $r.Values.secrets.bootstrapAdminPassword.file) (not $r.Values.secrets.bootstrapAdminPassword.ref) }}
 - name: secret-bootstrap
@@ -1098,26 +1089,25 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 {{- end -}}
 
 {{- define "reeve.backend.hostSecretVolumes" -}}
-{{- $r := .root -}}
+{{- $r := . -}}
 {{- $full := include "reeve.fullname" $r -}}
 {{- include "reeve.backend.secretProviderVolumes" $r }}
 {{- if and (include "reeve.postgresql.clusterStore.enabled" $r) (not $r.Values.postgresql.clusterStore.password.file) (not $r.Values.postgresql.clusterStore.password.ref) }}
 - name: secret-cluster-store-password
   secret:
-    secretName: {{ if .migration }}{{ include "reeve.backend.migrationClusterStoreSecretName" (dict "root" $r) }}{{ else }}{{ include "reeve.clusterStore.passwordSecretName" $r }}{{ end }}
+    secretName: {{ include "reeve.clusterStore.passwordSecretName" $r }}
     items:
-      - key: {{ if and .migration (eq (include "reeve.backend.migrationClusterStoreSecretName" (dict "root" $r)) (printf "%s-db-migrate-cluster-store" $full)) }}password{{ else }}{{ include "reeve.clusterStore.passwordSecretKey" $r }}{{ end }}
+      - key: {{ include "reeve.clusterStore.passwordSecretKey" $r }}
         path: password
 {{- end }}
 {{- if and (include "reeve.database.passwordConfigured" $r) (not $r.Values.database.password.file) (not $r.Values.database.password.ref) }}
 - name: secret-database-password
   secret:
-    secretName: {{ if .migration }}{{ include "reeve.backend.migrationDatabaseSecretName" (dict "root" $r) }}{{ else }}{{ include "reeve.database.passwordSecretName" $r }}{{ end }}
+    secretName: {{ include "reeve.database.passwordSecretName" $r }}
     items:
-      - key: {{ if and .migration (eq (include "reeve.backend.migrationDatabaseSecretName" (dict "root" $r)) (printf "%s-db-migrate-database" $full)) }}password{{ else }}{{ include "reeve.database.passwordSecretKey" $r }}{{ end }}
+      - key: {{ include "reeve.database.passwordSecretKey" $r }}
         path: password
 {{- end }}
-{{- if .serving }}
 {{- if and (not $r.Values.secrets.jwtSigningKey.file) (not $r.Values.secrets.jwtSigningKey.ref) }}
 - name: secret-jwt
   secret:
@@ -1143,13 +1133,12 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
       - key: {{ include "reeve.secret.key" (dict "source" $item.source "fallback" "key") }}
         path: key
 {{- end }}
-{{- end }}
 {{- if and (not $r.Values.secrets.bootstrapAdminPassword.file) (not $r.Values.secrets.bootstrapAdminPassword.ref) }}
 - name: secret-bootstrap
   secret:
-    secretName: {{ if .migration }}{{ include "reeve.backend.migrationBootstrapSecretName" (dict "root" $r) }}{{ else }}{{ include "reeve.secret.name" (dict "root" $r "source" $r.Values.secrets.bootstrapAdminPassword "fallback" (printf "%s-bootstrap" $full) "existingName" $r.Values.secrets.bootstrapAdminPassword.existingSecret) }}{{ end }}
+    secretName: {{ include "reeve.secret.name" (dict "root" $r "source" $r.Values.secrets.bootstrapAdminPassword "fallback" (printf "%s-bootstrap" $full) "existingName" $r.Values.secrets.bootstrapAdminPassword.existingSecret) }}
     items:
-      - key: {{ if and .migration (eq (include "reeve.backend.migrationBootstrapSecretName" (dict "root" $r)) (printf "%s-db-migrate-bootstrap" $full)) }}password{{ else }}{{ include "reeve.secret.key" (dict "source" $r.Values.secrets.bootstrapAdminPassword "fallback" "password") }}{{ end }}
+      - key: {{ include "reeve.secret.key" (dict "source" $r.Values.secrets.bootstrapAdminPassword "fallback" "password") }}
         path: password
 {{- end }}
 {{- $kekMode := include "reeve.secret.mode" (dict "root" $r "id" "dataprotection-kek") -}}
@@ -1188,7 +1177,7 @@ Host={{ .Values.postgresql.external.host }};Port={{ include "reeve.postgresql.po
 
 {{/*
 Env vars that source individual DB connection parts from a CNPG *-app secret.
-Rendered into backend Deployment and the migration Job when
+Rendered into the backend Deployment when
 postgresql.external.useCnpgSecret=true. The names match $(...) placeholders
 in reeve.postgresql.connectionString.
 */}}
@@ -1220,7 +1209,7 @@ The connection string of a cluster database of its own, without a password: the 
 through ClusterStore__Password_FILE or ClusterStore__Password_REF, from the sources of postgresql.clusterStore.password; the server
 is the one of postgresql.external. It renders only when postgresql.clusterStore.database is set. Without it the cluster
 store lives in the schema "cluster" of the application database and the backend needs no setting. Rendered into the
-backend pods and the migration Job, which installs the cluster store.
+backend pods, which install the cluster store.
 */}}
 {{- define "reeve.postgresql.clusterStore.enabled" -}}
 {{- if (.Values.postgresql.clusterStore | default dict).database }}true{{ end -}}
@@ -1688,7 +1677,7 @@ Kubernetes Secret / external secret store without inline values.
 {{- range $id := list "kek" "kekPrevious" }}
 {{- $source := index $.Values.dataProtection $id -}}
 {{- if or $source.value $source.externalSecret }}
-{{- fail (printf "SECURITY: dataProtection.%s value and externalSecret sources are not safe for the pre-upgrade migration Job; use an operator-created existingSecret, file, or ref." $id) }}
+{{- fail (printf "SECURITY: dataProtection.%s value and externalSecret sources are not supported, because the chart renders no Secret for a key-encryption key; use an operator-created existingSecret, file, or ref." $id) }}
 {{- end }}
 {{- end }}
 {{- if not (include "reeve.secret.mode" (dict "root" . "id" "oidc-state")) }}

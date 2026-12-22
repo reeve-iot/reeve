@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Automations;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Plugins;
 using Reeve.Application.Telemetry;
 using Reeve.Domain.Entities;
@@ -52,7 +51,7 @@ public sealed class NativeSensitiveConfigActivationPassTests
                     NullLogger<PluginArtifactBootReconciler>.Instance),
                 new PluginOrphanArtifactBootReporter(new EfPluginInstallationRecords(scopes), options,
                     NullLogger<PluginOrphanArtifactBootReporter>.Instance),
-                scopes, new TablePluginInstanceRowStore(scopes), new SafeModeState(false, null), startup, new ServingReplicaPhase(), TimeProvider.System, logger);
+                scopes, new TablePluginInstanceRowStore(scopes), startup, new ServingReplicaPhase(), logger);
 
             await service.StartAsync(CancellationToken.None);
             await startup.WaitSettledAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
@@ -68,9 +67,9 @@ public sealed class NativeSensitiveConfigActivationPassTests
     }
 
     [Fact]
-    public async Task Native_replica_broadcast_migrates_settings_before_reloading_instances()
+    public async Task Native_replica_broadcast_migrates_settings_before_starting_instances()
     {
-        using var db = TestDbContextFactory.Create(nameof(Native_replica_broadcast_migrates_settings_before_reloading_instances));
+        using var db = TestDbContextFactory.Create(nameof(Native_replica_broadcast_migrates_settings_before_starting_instances));
         var instanceId = Guid.NewGuid();
         await SeedAsync(db, instanceId);
         var provider = ScopedMigrator(db);
@@ -83,8 +82,9 @@ public sealed class NativeSensitiveConfigActivationPassTests
             await File.WriteAllTextAsync(Path.Combine(artifact, InstalledPluginManifest.FileName),
                 $$"""{"pluginTypeId":"{{PluginTypeId}}","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"native.dll","version":"{{version}}"}""");
             var manager = Substitute.For<IPluginInstanceManager>();
-            manager.GetRunningInstanceIds(PluginTypeId).Returns([instanceId]);
-            manager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
+            var enabled = new FakeEnabledPluginInstanceIds();
+            enabled.Enable(PluginTypeId, instanceId);
+            manager.StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
                 .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(version));
             var rePull = Substitute.For<IPluginArtifactRePull>();
             rePull.EnsureArtifactPresentAsync(repoId, version, Arg.Any<CancellationToken>())
@@ -96,7 +96,7 @@ public sealed class NativeSensitiveConfigActivationPassTests
                     Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(version),
                 });
             var installer = new PluginInstallActivator(manager,
-                new FakeEnabledPluginInstanceIds(), rePull,
+                enabled, rePull,
                 nativeRegistrar, Registry(), provider.GetRequiredService<IServiceScopeFactory>(),
                 NullLogger<PluginInstallActivator>.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
 
@@ -105,7 +105,7 @@ public sealed class NativeSensitiveConfigActivationPassTests
                 CancellationToken.None);
 
             outcome.Verdict.Should().Be(ActivationVerdict.Succeeded);
-            await manager.Received(1).ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
+            await manager.Received(1).StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
             AssertEncryptedAndReadable(db, instanceId);
         }
         finally

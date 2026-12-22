@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -17,7 +16,7 @@ internal static class PluginLifecycleCall
 
     internal static async Task RunAsync(
         Func<CancellationToken, Task> call, string member, TimeSpan budget, TimeProvider time,
-        ILogger logger, string owner, Action<Task>? onAbandoned = null, CancellationToken cancellationToken = default)
+        ILogger logger, string owner, CancellationToken cancellationToken = default)
     {
         var callCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var running = Task.Run(() => call(callCancellation.Token), CancellationToken.None);
@@ -36,7 +35,6 @@ internal static class PluginLifecycleCall
                         "The abandoned {Member} of {Owner} has ended ({Status}).", member, owner, running.Status);
                 },
                 CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            onAbandoned?.Invoke(running);
             throw new PluginLifecycleOverrunException(member, running);
         }
     }
@@ -76,22 +74,4 @@ internal static class PluginLifecycleCall
             await stillRunning.ContinueWith(static _ => { }, CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).ConfigureAwait(false);
     }
-}
-
-internal sealed class PluginAbandonedCalls
-{
-    private readonly ConcurrentDictionary<Guid, Task> pending = new();
-
-    internal void Track(Guid instanceId, Task call)
-    {
-        var settled = call.ContinueWith(static _ => { }, CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        var current = pending.AddOrUpdate(instanceId, settled, (_, earlier) => Task.WhenAll(earlier, settled));
-        _ = current.ContinueWith(_ => pending.TryRemove(KeyValuePair.Create(instanceId, current)), CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-    }
-
-    internal bool IsPending(Guid instanceId) => pending.TryGetValue(instanceId, out var call) && !call.IsCompleted;
-
-    internal Task Settled(Guid instanceId) => pending.TryGetValue(instanceId, out var call) ? call : Task.CompletedTask;
 }

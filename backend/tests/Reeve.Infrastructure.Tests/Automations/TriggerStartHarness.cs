@@ -7,7 +7,6 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Workflows;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
@@ -60,7 +59,7 @@ internal sealed class TriggerStartHarness : IAsyncDisposable
         _scopes.CreateScope().Returns(scope);
         _factory = new Factory(this);
         Runner = new TriggerSyncRunner(_scopes, new TriggerPluginRegistry([_factory], []),
-            _engine, TestTriggerSync.Reloader(), new SafeModeState(false, null),
+            _engine, TestTriggerSync.Reloader(),
             runnerLogger, Dispatcher, TestWakeSource.Over(),
             TestTriggerSync.Gate(_scopes), TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider, new ReplicaEligibility(), TestTriggerSync.DatabaseSource(_scopes), TestTriggerSync.Serving());

@@ -26,10 +26,8 @@ K_REDIS_MAXMEMORY_KEY="redis.builtin.maxmemory"
 K_ABSENT="<absent>"
 K_RE_FRONTEND='-frontend$'
 K_RE_BACKEND='-backend$'
-K_RE_DB_MIGRATE='-db-migrate$'
 K_REPLICA_ID_NAME='name: REPLICA_ID'
 K_FIELD_PATH_NAME='fieldPath: metadata.name'
-K_STRATEGY_RECREATE='type: Recreate'
 K_RE_REL_BACKEND='^rel-reeve-backend$'
 K_RE_REL_CLUSTER_ASK='^rel-reeve-cluster-ask$'
 
@@ -204,9 +202,9 @@ ONLY=""
 if [[ "${1:-}" = "--only" ]]; then
   ONLY="${2:-}"
   case "$ONLY" in
-    r|s|t|u|obs|sd|gw|fh|rm|fe|er|cl|ask|pool|silo|mp) ;;
+    r|s|t|u|obs|sd|gw|fh|rm|be|fe|er|cl|ask|pool|silo|mp) ;;
     "") echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2 ;;
-    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, obs, sd, gw, fh, rm, fe, er, cl, ask, pool, silo, mp)" >&2; exit 2 ;;
+    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, obs, sd, gw, fh, rm, be, fe, er, cl, ask, pool, silo, mp)" >&2; exit 2 ;;
   esac
 elif [[ -n "${1:-}" ]]; then
   echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2
@@ -606,19 +604,17 @@ if want rm; then
   fi
   cluster_value="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store --set postgresql.clusterStore.password.value=Cluster-Value-1 2>&1)"
   if grep -q 'name: rel-reeve-cluster-store-password' <<<"$cluster_value" && grep -q 'secretName: rel-reeve-cluster-store-password' <<<"$cluster_value" \
-    && grep -q 'name: rel-reeve-db-migrate-cluster-store' <<<"$cluster_value" && grep -q 'secretName: rel-reeve-db-migrate-cluster-store' <<<"$cluster_value" \
     && ! grep -q 'Cluster-Value-1.*Cluster__' <<<"$cluster_value"; then
-    ok "(cluster store) a password value creates the Secret the backend mounts and a hook copy for the migration Job"
+    ok "(cluster store) a password value creates the Secret the backend mounts"
   else
-    bad "(cluster store) a password value must create a Secret for the backend and one for the migration Job"
+    bad "(cluster store) a password value must create the Secret the backend mounts"
   fi
   cluster_external="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store --set postgresql.clusterStore.password.externalSecret.storeRef.name=vault --set postgresql.clusterStore.password.externalSecret.remoteRef.key=reeve/cluster 2>&1)"
   cluster_target="$(awk "$K_AWK_TARGET_NAME" <<<"$(doc "$cluster_external" ExternalSecret 'rel-reeve-cluster-store-password')")"
-  if [[ -n "$cluster_target" ]] && grep -q "secretName: $cluster_target" <<<"$cluster_external" \
-    && [[ -n "$(doc "$cluster_external" ExternalSecret 'rel-reeve-db-migrate-cluster-store-source')" ]]; then
-    ok "(cluster store) an externalSecret password targets the mounted Secret and has a hook copy for the migration Job"
+  if [[ -n "$cluster_target" ]] && grep -q "secretName: $cluster_target" <<<"$cluster_external"; then
+    ok "(cluster store) an externalSecret password targets the mounted Secret"
   else
-    bad "(cluster store) an externalSecret password must match its mounted Secret and have a migration hook copy"
+    bad "(cluster store) an externalSecret password must match its mounted Secret"
   fi
   cluster_ref="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store --set postgresql.clusterStore.password.ref=bao:reeve/cluster#password 2>&1)"
   if grep -q 'name: ClusterStore__Password_REF' <<<"$cluster_ref" && ! grep -q 'secret-cluster-store-password' <<<"$cluster_ref"; then
@@ -646,51 +642,77 @@ if want rm; then
     --set secrets.jwtSigningKey.existingSecret=jwt-secret
 fi
 
+if want be; then
+echo "== (be) one backend Deployment that migrates at its start, its strategy, and the values that are gone =="
+kinds() { awk '/^kind: /{k=$2;next} k&&/^  name: /{print k"/"$2;k=""}' <<<"$1"; }
+be_default="$(helm template rel "$CHART" "${SETS[@]}" 2>&1)"
+be_deploy="$(doc "$be_default" Deployment "$K_RE_REL_BACKEND")"
+[[ -n "$be_deploy" ]] && [[ "$(kinds "$be_default" | grep -E '^(StatefulSet|Job)/')" = StatefulSet/redis ]] \
+  && ok "(be-1) the backend is a Deployment, and the only StatefulSet is Redis" \
+  || bad "(be-1) the backend must be the one Deployment, without a StatefulSet or a Job: $(kinds "$be_default" | tr '\n' ' ')"
+be_argocd="$(helm template rel "$CHART" "${SETS[@]}" --set argocd.enabled=true --set replicaCount=2 2>&1)"
+grep -q '^kind: Deployment$' <<<"$be_argocd" && ! grep -qE 'helm\.sh/hook|argocd\.argoproj\.io/hook' <<<"$be_default$be_argocd" \
+  && ok "(be-1) no object is a Helm or Argo CD hook" || bad "(be-1) the chart must render no hook"
+be_strategy() { grep -A3 '^  strategy:$' <<<"$1" | sed -n 's/^    *//p' | paste -sd' ' -; }
+[[ "$(be_strategy "$be_deploy")" = "type: Recreate rollingUpdate: null" ]] \
+  && ok "(be-2) the default strategy is Recreate and clears a rollingUpdate block" \
+  || bad "(be-2) the default strategy must be Recreate with rollingUpdate null (got '$(be_strategy "$be_deploy")')"
+be_rolling="$(tmpl backend-deployment.yaml --set backend.strategy=RollingUpdate)"
+[[ "$(be_strategy "$be_rolling")" = "type: RollingUpdate rollingUpdate: maxSurge: 1" ]] && grep -q '^      maxUnavailable: 0$' <<<"$be_rolling" \
+  && ok "(be-2) RollingUpdate starts one extra pod and takes none away" \
+  || bad "(be-2) RollingUpdate must render maxSurge 1 and maxUnavailable 0"
+refuses "(be-2) any other strategy is refused" "backend.strategy must be Recreate or RollingUpdate" "${SETS[@]}" --set backend.strategy=OnDelete
+grep -A1 '^ *- name: plugins$' <<<"$be_deploy" | grep -q 'emptyDir: {}' \
+  && grep -A1 '^ *- name: plugins$' <<<"$be_deploy" | grep -q 'mountPath: /var/lib/reeve/plugins$' \
+  && poenv Plugins__CustomPluginsDirectory "$be_deploy" /var/lib/reeve/plugins \
+  && ok "(be-3) installed plugins go to an empty directory of the pod" \
+  || bad "(be-3) the plugin directory must be an emptyDir at /var/lib/reeve/plugins that the backend is told about"
+be_startup="$(grep -A7 '^ *startupProbe:$' <<<"$be_deploy")"
+[[ $(($(awk '$1 == "periodSeconds:" { print $2 }' <<<"$be_startup") * $(awk '$1 == "failureThreshold:" { print $2 }' <<<"$be_startup"))) -ge 1800 ]] \
+  && ok "(be-4) the startup probe leaves a migration half an hour" || bad "(be-4) the startup probe must allow at least 1800 s"
+be_block() { awk -v key="$2:" 'on && /^      [^ ]/ && $1 != "-" { exit } on { print } /^      [^ ]/ && $1 == key { on = 1 }' <<<"$1"; }
+be_affinity="$(be_block "$be_deploy" affinity)"
+grep -q 'preferredDuringSchedulingIgnoredDuringExecution' <<<"$be_affinity" && grep -q 'topologyKey: kubernetes.io/hostname' <<<"$be_affinity" \
+  && grep -q 'app.kubernetes.io/component: backend' <<<"$be_affinity" \
+  && ok "(be-5) backend pods prefer different nodes" || bad "(be-5) the default backend affinity must prefer different nodes for backend pods"
+be_custom="$(tmpl backend-deployment.yaml --set affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight=7)"
+[[ "$(be_block "$be_custom" affinity | grep -cE 'weight: 7$|podAntiAffinity')" -eq 1 ]] \
+  && [[ -z "$(be_block "$(tmpl backend-deployment.yaml --set-json 'affinity={}')" affinity)" ]] \
+  && ok "(be-5) an affinity of the operator replaces the default, and an empty one removes it" || bad "(be-5) the operator's affinity must win"
+be_tolerations() { be_block "$1" tolerations | awk '$1 == "-" { sub(/^ *- /, ""); if (e != "") print e; e = $0; next } { sub(/^ */, ""); e = e " " $0 } END { if (e != "") print e }'; }
+BE_NOT_READY='effect: NoExecute key: node.kubernetes.io/not-ready operator: Exists tolerationSeconds: 30'
+BE_UNREACHABLE='effect: NoExecute key: node.kubernetes.io/unreachable operator: Exists tolerationSeconds: 30'
+be_named='tolerations=[{"key":"node.kubernetes.io/unreachable","operator":"Exists","effect":"NoExecute","tolerationSeconds":5}]'
+be_other='tolerations=[{"operator":"Exists","effect":"NoSchedule"}]'
+be_all='tolerations=[{"operator":"Exists"}]'
+for be_tpl in backend-deployment.yaml frontend-deployment.yaml; do
+  [[ "$(be_tolerations "$(tmpl "$be_tpl")")" = "$BE_NOT_READY"$'\n'"$BE_UNREACHABLE" ]] \
+    && ok "(be-6) $be_tpl: the pods leave a lost node after 30 s" || bad "(be-6) $be_tpl must tolerate a lost node for 30 s"
+  be_got="$(be_tolerations "$(tmpl "$be_tpl" --set-json "$be_named")")"
+  grep -q 'unreachable.*tolerationSeconds: 5$' <<<"$be_got" && grep -qxF "$BE_NOT_READY" <<<"$be_got" && [[ "$(wc -l <<<"$be_got")" -eq 2 ]] \
+    && ok "(be-6) $be_tpl: a taint the operator names keeps the operator's time" || bad "(be-6) $be_tpl must not add a second toleration for a taint the operator names"
+  [[ "$(be_tolerations "$(tmpl "$be_tpl" --set-json "$be_other")" | wc -l)" -eq 3 ]] && [[ "$(be_tolerations "$(tmpl "$be_tpl" --set-json "$be_all")")" = "operator: Exists" ]] \
+    && ok "(be-6) $be_tpl: only a toleration that covers NoExecute replaces the defaults" || bad "(be-6) $be_tpl must keep the defaults beside a NoSchedule toleration and drop them beside one for everything"
+done
+printf 'persistence:\n  plugins: {}\n' >"$TMP"/removed-plugins.yaml
+printf 'databaseMigration: {}\n' >"$TMP"/removed-migration.yaml
+refuses "(be-7) an empty persistence.plugins block left in the values is refused" "persistence.plugins was removed in 1.6.0: .*Remove the persistence block" "${SETS[@]}" -f "$TMP"/removed-plugins.yaml
+refuses "(be-7) an empty databaseMigration block left in the values is refused" "databaseMigration was removed in 1.6.0: .*Remove the databaseMigration block" "${SETS[@]}" -f "$TMP"/removed-migration.yaml
+refuses "(be-7) persistence.plugins.enabled=false is refused" "persistence.plugins was removed in 1.6.0" "${SETS[@]}" --set persistence.plugins.enabled=false
+refuses "(be-7) databaseMigration.enabled=true is refused" "databaseMigration was removed in 1.6.0" "${SETS[@]}" --set databaseMigration.enabled=true
+refuses "(be-7) cluster.fullStopUpgrade=false is refused, naming backend.strategy" "cluster.fullStopUpgrade was removed in 1.6.0: .*backend.strategy=RollingUpdate" "${SETS[@]}" --set cluster.fullStopUpgrade=false
+refuses "(be-7) cluster.rollingUpdate.partition is refused" "cluster.rollingUpdate was removed in 1.6.0" "${SETS[@]}" --set cluster.rollingUpdate.partition=0
+fi
+
 if [[ -z "$ONLY" ]]; then
 
-echo "== (a) default (plugin volume off): a Deployment, no StatefulSet =="
-OUT="$(tmpl backend-deployment.yaml)"
-echo "$OUT" | grep -q "^kind: Deployment" && ok "backend-deployment is a Deployment" || bad "backend-deployment should be a Deployment"
-SS="$(tmpl backend-statefulset.yaml)"
-empty "$SS" && ok "backend-statefulset renders empty" || bad "backend-statefulset should be empty without a plugin volume"
-
-echo "== (b) ephemeral =="
-OUT="$(tmpl backend-deployment.yaml --set persistence.plugins.enabled=true --set persistence.plugins.mode=ephemeral)"
-echo "$OUT" | grep -q "^kind: Deployment" && ok "backend-deployment is a Deployment" || bad "backend-deployment should be a Deployment"
-echo "$OUT" | awk '/^      volumes:/{v=1} v' | grep -A4 "^        - name: plugins" | grep -q "emptyDir: {}" && ok "plugins volume is emptyDir" || bad "plugins volume should be emptyDir"
-
-echo "== (c) perReplica (replicas=2) =="
-PR=(--set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set replicaCount=2)
-SS="$(tmpl backend-statefulset.yaml "${PR[@]}")"
-echo "$SS" | grep -q "^kind: StatefulSet" && ok "backend-statefulset is a StatefulSet" || bad "backend-statefulset should be a StatefulSet"
-echo "$SS" | grep -q "volumeClaimTemplates:" && ok "has volumeClaimTemplates" || bad "should have volumeClaimTemplates"
-echo "$SS" | grep -q "serviceName:" && ok "has serviceName" || bad "should have serviceName"
-HS="$(tmpl backend-headless-service.yaml "${PR[@]}")"
-echo "$HS" | grep -q "clusterIP: None" && ok "headless service clusterIP: None" || bad "headless service should be clusterIP: None"
-DEP="$(tmpl backend-deployment.yaml "${PR[@]}")"
-empty "$DEP" && ok "backend-deployment renders empty" || bad "backend-deployment should be empty in perReplica"
-
-echo "== (e) guard DENIES an enabled plugin volume with no mode =="
-if helm template "$CHART" "${SETS[@]}" --set persistence.plugins.enabled=true >/dev/null 2>"$TMP"/guard-err.txt; then
-  bad "guard should FAIL enabled=true without a mode"
-else
-  grep -q "requires persistence.plugins.mode" "$TMP"/guard-err.txt && ok "guard fails and names the two modes" || bad "guard failed but without the expected message"
-fi
-
-echo "== (f) guard ALLOWS perReplica+replicas=2 =="
-if helm template "$CHART" "${SETS[@]}" "${PR[@]}" >/dev/null 2>"$TMP"/allow-err.txt; then
-  ok "perReplica + 2 replicas renders"
-else
-  bad "perReplica + 2 replicas should render"; cat "$TMP"/allow-err.txt
-fi
-
 echo "== (g) more than one replica renders with no rate-limit storage setting, and emits no Storage =="
-if RL_TWO="$(helm template "$CHART" "${SETS[@]}" --set persistence.plugins.enabled=true --set persistence.plugins.mode=ephemeral --set replicaCount=2 2>"$TMP"/rl-two.txt)"; then
-  ok "ephemeral+2 replicas renders"
+if RL_TWO="$(helm template "$CHART" "${SETS[@]}" --set replicaCount=2 2>"$TMP"/rl-two.txt)"; then
+  ok "two replicas render"
   rlstorage "$RL_TWO" && bad "two replicas should not emit RateLimiting__Storage" \
     || ok "two replicas emit no RateLimiting__Storage"
 else
-  bad "ephemeral+2 replicas should render"; cat "$TMP"/rl-two.txt
+  bad "two replicas should render"; cat "$TMP"/rl-two.txt
 fi
 
 echo "== (j) the default single-replica render emits no Storage =="
@@ -704,13 +726,7 @@ echo "== (k) the chart renders no HorizontalPodAutoscaler =="
 helm template "$CHART" "${SETS[@]}" --set replicaCount=3 2>/dev/null | grep -q HorizontalPodAutoscaler \
   && bad "a replicaCount=3 render should carry no HorizontalPodAutoscaler" || ok "a replicaCount=3 render carries no HorizontalPodAutoscaler"
 
-echo "== (l) ServiceMonitor selects ONLY the ClusterIP backend service (perReplica) =="
-SVCS="$(helm template "$CHART" "${SETS[@]}" "${PR[@]}" --set prometheus.enabled=true --set prometheus.serviceMonitor.enabled=true 2>/dev/null)"
-N_BACKEND=$(printf '%s' "$SVCS" | awk '/^kind: Service$/{s=1} /^kind: /{if($2!="Service")s=0} s&&/app.kubernetes.io\/component: backend$/{c++} END{print c+0}')
-grep -q "app.kubernetes.io/component: backend-headless" <<<"$SVCS" && ok "headless service carries component=backend-headless" || bad "headless service should carry component=backend-headless"
-grep -q "publishNotReadyAddresses: true" <<<"$SVCS" && ok "headless still publishes not-ready addresses" || bad "headless should still publish not-ready addresses"
-awk '/name: .*-backend-headless/{h=1} h&&/selector:/{s=1} s&&/component: backend$/{print "SEL-OK"; exit}' <<<"$SVCS" | grep -q "SEL-OK" && ok "headless spec.selector still targets component=backend pods" || bad "headless spec.selector should still target component=backend pods"
-
+echo "== (l) the ServiceMonitor scrapes with the credentials of the backend =="
 SM=(--set prometheus.serviceMonitor.enabled=true)
 for src in "value=render-metrics-token" "existingSecret.name=ops-metrics" \
   "externalSecret.storeRef.name=vault --set metrics.bearerTokenSource.externalSecret.remoteRef.key=reeve/metrics"; do
@@ -777,7 +793,7 @@ echo "$WL_RBAC" | grep -q 'resources: \["nodes"\]' && ok "always-on ClusterRole 
 echo "$WL_RBAC" | awk '/resources: \["nodes"\]/{getline; print}' | grep -Eq "$K_RE_GET_LIST" && ok "nodes is get/list (read-only) on default install" || bad "nodes should be get/list"
 echo "$WL_RBAC" | awk '/^kind: ClusterRoleBinding$/{b=1} b&&/namespace:/{print; exit}' | grep -q "namespace: reeve-rel" && ok "nodes ClusterRoleBinding subject SA lives in the release namespace" || bad "nodes ClusterRoleBinding subject SA should be in the release namespace"
 echo "$WL_RBAC" | awk '/^kind: Role$/{r=1} r&&/namespace:/{print; exit}' | grep -q "namespace: reeve-rel" && ok "Role namespace defaults to release namespace" || bad "Role should default to release namespace"
-BE="$(tmpl backend-deployment.yaml --set persistence.plugins.enabled=true --set persistence.plugins.mode=ephemeral "${WLSET[@]}")"
+BE="$(tmpl backend-deployment.yaml "${WLSET[@]}")"
 echo "$BE" | grep -q "Workloads__Kubernetes__" && bad "backend env must NOT export Workloads__Kubernetes__* — nothing binds them" || ok "backend env omits the unbound Workloads__Kubernetes__* block"
 echo "$BE" | grep -q "Workloads__Kubernetes__AllowKubeconfig" && bad "backend env must NOT expose the AllowKubeconfig dev seam" || ok "backend env omits the AllowKubeconfig dev seam"
 echo "$BE" | grep -q "Workloads__DefaultStorageClassName" && bad "backend env must NOT export Workloads__DefaultStorageClassName when the value is empty" || ok "backend env omits the storage-class seed by default"
@@ -994,9 +1010,6 @@ refuses "(u-2) the refusal points at the documentation section" "docs/operations
 ADAPTERS_REFUSAL="the chart no longer deploys the Matter bridge"
 refuses "(u-2) adapters.matterBridge.enabled is refused, naming the bridge application" "$ADAPTERS_REFUSAL" "${SETS[@]}" --set adapters.matterBridge.enabled=true
 refuses "(u-2) a left-over adapters.matterBridge block is refused even when disabled" "$ADAPTERS_REFUSAL" "${SETS[@]}" --set adapters.matterBridge.enabled=false
-U_PER_REPLICA=(--set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica)
-refuses "(u-3) the refusal fires in the default mode" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true
-refuses "(u-3) the refusal fires in the perReplica mode" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true "${U_PER_REPLICA[@]}"
 u_component() {
   local label="$1" want="$2" pod="$3"
   if podlabels "$pod" | grep -qx "app.kubernetes.io/component: $want"; then
@@ -1057,9 +1070,6 @@ obsis "(obs-10) explicit off survives scaling" "$o_two_off" Enabled false
 
 o_on="$(obsrender --set redis.builtin.enabled=true)"
 obsis "(obs-2) feature on, built-in Redis at its 256mb default" "$o_on" RedisMaxmemoryBytes 268435456
-o_ss="$(tmpl backend-statefulset.yaml --set redis.builtin.enabled=true \
-  --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set replicaCount=2)"
-obsis "(obs-2) the StatefulSet pod spec carries Redis settings" "$o_ss" RedisMaxmemoryBytes 268435456
 
 o_ovr="$(obsrender --set workloads.observationReplication.perStreamBudgetBytes=16777216 \
   --set workloads.observationReplication.totalBudgetBytes=134217728 \
@@ -1212,14 +1222,6 @@ printf '%s\n' "$sd_deploy" | grep -A1 'name: Hosting__ShutdownTimeoutSeconds' | 
   && ok "(sd-1) the Deployment carries the host's own window" \
   || bad "(sd-1) the Deployment has no Hosting__ShutdownTimeoutSeconds: 240"
 
-sd_sts="$(tmpl backend-statefulset.yaml --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica "${sd_set[@]}")"
-printf '%s\n' "$sd_sts" | grep -q '^ *terminationGracePeriodSeconds: 250$' \
-  && ok "(sd-2) the StatefulSet carries the kill deadline too" \
-  || bad "(sd-2) the StatefulSet has no terminationGracePeriodSeconds: 250"
-printf '%s\n' "$sd_sts" | grep -A1 'name: Hosting__ShutdownTimeoutSeconds' | grep -q 'value: "240"' \
-  && ok "(sd-2) the StatefulSet carries the host's own window too" \
-  || bad "(sd-2) the StatefulSet has no Hosting__ShutdownTimeoutSeconds: 240"
-
 refuses "(sd-3) a kill deadline the host's window would run past is refused, by both numbers" \
   'must exceed backend.shutdown.timeoutSeconds' \
   "${SETS[@]}" --set backend.shutdown.gracePeriodSeconds=35
@@ -1235,10 +1237,6 @@ sd_sleep_deploy="$(doc "$(helm template rel "$CHART" "${SETS[@]}" 2>&1)" Deploym
 printf '%s\n' "$sd_sleep_deploy" | grep -A2 '^ *preStop:' | grep -q 'seconds: 5$' \
   && ok "(sd-5) the backend sleeps in preStop by default" \
   || bad "(sd-5) the backend Deployment has no preStop sleep of 5 s"
-sd_sleep_sts="$(tmpl backend-statefulset.yaml --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica)"
-printf '%s\n' "$sd_sleep_sts" | grep -A2 '^ *preStop:' | grep -q 'seconds: 5$' \
-  && ok "(sd-5) the StatefulSet sleeps in preStop too" \
-  || bad "(sd-5) the backend StatefulSet has no preStop sleep of 5 s"
 printf '%s\n' "$sd_deploy" | grep -q 'preStop:' \
   && bad "(sd-5) a zero sleep still rendered a preStop" \
   || ok "(sd-5) a zero sleep renders no preStop"
@@ -1337,8 +1335,6 @@ gwcase() {
 gwcase "(gw-1) default release name" Deployment
 gwcase "(gw-2) fullnameOverride, a release not named reeve" Deployment --set fullnameOverride=custom
 gwcase "(gw-3) nameOverride" Deployment --set nameOverride=home
-gwcase "(gw-4) perReplica StatefulSet" StatefulSet --set fullnameOverride=custom \
-  --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set replicaCount=2
 ca_inline="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set-string 'tls.trustedCaCertificates=-----BEGIN CERTIFICATE-----\\nYWJj\\n-----END CERTIFICATE-----' 2>&1)" Deployment "$K_RE_BACKEND")"
 grep -A1 'name: Tls__TrustedCaCertificates' <<<"$ca_inline" | grep -Fq 'value: "-----BEGIN CERTIFICATE-----\\nYWJj\\n-----END CERTIFICATE-----"' \
   && ok "(gw-6) inline trusted CA is quoted and remains a single-line escaped PEM" \
@@ -1442,12 +1438,17 @@ printf '%s\n' "$fe_default" | grep -q 'mountPath: /var/cache/nginx$' \
   || bad "(fe-7) /var/cache/nginx is not mounted; the entrypoint cannot render the config"
 printf '%s\n' "$fe_default" | grep -q 'mountPath: /etc/nginx/conf.d' \
   && bad "(fe-7) a conf.d mount shadows the image's config" || ok "(fe-7) conf.d is left to the image"
+fe_budget() { doc "$(helm template rel "$CHART" "${SETS[@]}" "$@" 2>&1)" PodDisruptionBudget "$K_RE_FRONTEND"; }
+fe_budget_two="$(fe_budget --set frontend.replicaCount=2)"
+grep -q 'minAvailable: 1$' <<<"$fe_budget_two" && [[ "$(grep -c 'app.kubernetes.io/component: frontend$' <<<"$fe_budget_two")" -eq 2 ]] \
+  && ok "(fe-8) two frontend replicas get a disruption budget of their own" || bad "(fe-8) two frontend replicas must get a PodDisruptionBudget that selects them"
+[[ -z "$(fe_budget)$(fe_budget --set replicaCount=2 --set frontend.replicaCount=1)$(fe_budget --set replicaCount=2 --set podDisruptionBudget.enabled=false)" ]] \
+  && ok "(fe-8) one frontend replica, or podDisruptionBudget.enabled=false, gets none" || bad "(fe-8) a single frontend replica must get no PodDisruptionBudget"
 fi
 
 echo "== (coord) the backend always runs as a cluster =="
 coord_one="$(tmpl backend-deployment.yaml --set replicaCount=1)"
 coord_two="$(tmpl backend-deployment.yaml --set replicaCount=2)"
-coord_stop="$(tmpl backend-deployment.yaml --set replicaCount=2 --set cluster.fullStopUpgrade=true)"
 for coord_render in "$coord_one" "$coord_two"; do
   grep -q 'Coordination__Clustered\|Workloads__PluginRoll__FleetSize' <<<"$coord_render" \
     && bad "(coord) the chart must not export a coordination mode or a plugin roll fleet size" \
@@ -1455,155 +1456,66 @@ for coord_render in "$coord_one" "$coord_two"; do
 done
 if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_one" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_one" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) one replica derives REPLICA_ID from pod name"; else bad "(coord) one replica must derive REPLICA_ID from pod name"; fi
 if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_two" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_two" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) the Deployment derives REPLICA_ID from pod name"; else bad "(coord) the Deployment must derive REPLICA_ID from pod name"; fi
-coord_stateful="$(tmpl backend-statefulset.yaml --set replicaCount=2 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica)"
-if grep -q 'kind: StatefulSet' <<<"$coord_stateful" && grep -q "$K_REPLICA_ID_NAME" <<<"$coord_stateful" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_stateful" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) the StatefulSet derives REPLICA_ID from pod name"; else bad "(coord) the StatefulSet must derive REPLICA_ID from pod name"; fi
-grep -q 'type: RollingUpdate' <<<"$coord_one" && ! grep -q "$K_STRATEGY_RECREATE" <<<"$coord_one" \
-  && ok "(coord) a single replica rolls like any other" || bad "(coord) a single replica must render RollingUpdate by default"
-grep -q "$K_STRATEGY_RECREATE" <<<"$coord_stop" \
-  && ok "(coord) fullStopUpgrade renders Recreate" || bad "(coord) fullStopUpgrade must render Recreate"
 ! rlstorage "$coord_two" \
   && ok "(coord) replicaCount=2 renders no rate limiting storage key" || bad "(coord) replicaCount=2 must render no rate limiting storage key"
-coord_per_replica="$(helm template rel "$CHART" "${SETS[@]}" --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set replicaCount=2 2>&1)"
-grep -q 'kind: StatefulSet' <<<"$coord_per_replica" \
-  && ok "(coord) perReplica with several replicas renders" || bad "(coord) perReplica with several replicas must render"
-echo "== (mig) the db-migrate Job carries the secrets --migrate-only needs and none of the serving-only ones =="
-file_env_map() {
-  awk '$1 == "-" && $2 == "name:" && $3 ~ /_(FILE|REF)$/ { n = $3; next }
-       n && $1 == "value:" { v = $2; gsub(/"/, "", v); print n "=" v; n = "" }
-       n && $1 == "-" { n = "" }' <<<"$1" | sort
+echo "== (sec) the backend carries every start-up secret from each kind of source, and the start-up waits fit the probe =="
+sec_case() {
+  local label="$1" backend name; shift
+  backend="$(doc "$(helm template rel "$CHART" "${SETS[@]}" "$@" 2>&1)" Deployment "$K_RE_BACKEND")"
+  for name in Database__Password BootstrapAdmin__InitialPassword Authentication__Jwt__SigningKey Authentication__Oidc__StateSigningKey; do
+    grep -qE "name: ${name}_(FILE|REF)\$" <<<"$backend" || { bad "$label (the backend carries no $name)"; return; }
+  done
+  file_env_mounts_ok "$backend" && ok "$label" || bad "$label (a *_FILE path of the backend is not mounted in it)"
 }
-mig_drift() {
-  local line
-  while IFS= read -r line; do
-    case "${line%%=*}" in
-      Database__Password_FILE|Database__Password_REF|BootstrapAdmin__InitialPassword_FILE|BootstrapAdmin__InitialPassword_REF|DataProtection__Kek_FILE|DataProtection__Kek_REF|DataProtection__KekPrevious_FILE|DataProtection__KekPrevious_REF) ;;
-      *) continue ;;
-    esac
-    grep -qxF "$line" <<<"$(file_env_map "$2")" || printf '%s\n' "$line"
-  done <<<"$(file_env_map "$1")"
-}
-mig_case() {
-  local label="$1"; shift
-  local full backend job drift serving
-  full="$(helm template rel "$CHART" "${SETS[@]}" "$@" 2>&1)"
-  backend="$(doc "$full" StatefulSet "$K_RE_BACKEND")"; [[ -n "$backend" ]] || backend="$(doc "$full" Deployment "$K_RE_BACKEND")"
-  job="$(doc "$full" Job "$K_RE_DB_MIGRATE")"
-  if [[ -z "$backend" ]] || [[ -z "$job" ]]; then bad "$label (no backend workload or no db-migrate Job rendered)"; return; fi
-  drift="$(mig_drift "$backend" "$job")"
-  serving="$(file_env_map "$job" | grep -E '^Authentication__' | tr '\n' ' ')"
-  if [[ -n "$drift" ]]; then bad "$label (the migrate Job lacks: $(printf '%s' "$drift" | tr '\n' ' '))"
-  elif [[ -n "$serving" ]]; then bad "$label (the migrate Job carries serving-only secrets: $serving)"
-  elif ! grep -Eq 'Authentication__Oidc__StateSigningKey_(FILE|REF)' <<<"$backend"; then bad "$label (the backend carries no OIDC state key)"
-  elif ! file_env_mounts_ok "$job"; then bad "$label (a *_FILE path of the migrate Job is not mounted in it)"
-  else ok "$label"; fi
-}
-mig_case "(mig-1) inline values"
-mig_case "(mig-3) existingSecret for every secret" \
+sec_case "(sec-1) inline values"
+sec_case "(sec-2) existingSecret for every secret" \
   --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.existingSecret=my-jwt \
   --set secrets.bootstrapAdminPassword.value= --set secrets.bootstrapAdminPassword.existingSecret=my-bootstrap \
   --set secrets.oidcStateSigningKey.value= --set secrets.oidcStateSigningKey.existingSecret=my-state
-mig_case "(mig-4) file paths for every secret" \
+sec_case "(sec-3) file paths for every secret" \
   --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.file=/run/ext/jwt \
   --set secrets.bootstrapAdminPassword.value= --set secrets.bootstrapAdminPassword.file=/run/ext/bootstrap \
   --set secrets.oidcStateSigningKey.value= --set secrets.oidcStateSigningKey.file=/run/ext/state --set database.password.file=/run/ext/db \
   --set-json 'backend.extraVolumes=[{"name":"ext","emptyDir":{}}]' --set-json 'backend.extraVolumeMounts=[{"name":"ext","mountPath":"/run/ext"}]'
-mig_case "(mig-5) externalSecret for every secret" \
+sec_case "(sec-4) externalSecret for every secret" \
   --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.externalSecret.storeRef.name=default --set secrets.jwtSigningKey.externalSecret.remoteRef.key=reeve/jwt \
   --set secrets.bootstrapAdminPassword.value= --set secrets.bootstrapAdminPassword.externalSecret.storeRef.name=default --set secrets.bootstrapAdminPassword.externalSecret.remoteRef.key=reeve/bootstrap \
   --set secrets.oidcStateSigningKey.value= --set secrets.oidcStateSigningKey.externalSecret.storeRef.name=default --set secrets.oidcStateSigningKey.externalSecret.remoteRef.key=reeve/state
-mig_case "(mig-kek-1) operator-created KEK Secrets reach migration Job" \
+sec_case "(sec-5) operator-created KEK Secrets are mounted" \
   --set dataProtection.kek.value= --set dataProtection.kek.existingSecret=precreated-current --set dataProtection.kekPrevious.existingSecret=precreated-previous
-mig_case "(mig-kek-2) KEK file sources reach migration Job" \
+sec_case "(sec-6) KEK file sources are mounted" \
   --set dataProtection.kek.file=/run/ext/current --set dataProtection.kekPrevious.file=/run/ext/previous \
   --set-json 'backend.extraVolumes=[{"name":"ext","emptyDir":{}}]' --set-json 'backend.extraVolumeMounts=[{"name":"ext","mountPath":"/run/ext"}]'
-mig_ref="$(helm template rel "$CHART" "${SETS[@]}" --set dataProtection.kek.ref=vault:dp#current --set dataProtection.kekPrevious.ref=vault:dp#previous 2>&1)"
-mig_ref_job="$(doc "$mig_ref" Job "$K_RE_DB_MIGRATE")"
-if grep -q 'DataProtection__Kek_REF' <<<"$mig_ref_job" && grep -q 'DataProtection__KekPrevious_REF' <<<"$mig_ref_job"; then ok "(mig-kek-3) provider references reach migration Job"; else bad "(mig-kek-3) provider references are missing from migration Job"; fi
-ref_job_render="$(helm template rel "$CHART" "${SETS[@]}" --set argocd.enabled=true --set databaseMigration.enabled=true --set databaseMigration.serviceAccountName=provider-migrate --set serviceAccount.name=provider-auth 2>&1)"
-ref_job="$(doc "$ref_job_render" Job "$K_RE_DB_MIGRATE")"
-ref_sa="$(doc "$ref_job_render" ServiceAccount '^provider-auth$')"
-ref_migration_sa="$(doc "$ref_job_render" ServiceAccount "$K_RE_DB_MIGRATE")"
-if grep -q 'serviceAccountName: provider-migrate' <<<"$ref_job" \
-  && grep -q 'serviceAccountName: provider-auth' <<<"$(doc "$ref_job_render" Deployment "$K_RE_BACKEND")$(doc "$ref_job_render" StatefulSet "$K_RE_BACKEND")" \
-  && ! grep -Eq 'helm.sh/hook|argocd.argoproj.io/hook' <<<"$ref_sa" \
-  && [[ -z "$ref_migration_sa" ]]; then
-  ok "(mig-6) existing migration identity is operator-owned and release identity remains an ordinary resource"
-else
-  bad "(mig-6) existing migration identity or release ServiceAccount lifecycle is wrong"
-fi
-default_job_render="$(helm template rel "$CHART" "${SETS[@]}" --set argocd.enabled=true --set databaseMigration.enabled=true 2>&1)"
-default_job="$(doc "$default_job_render" Job "$K_RE_DB_MIGRATE")"
-default_backend_sa="$(doc "$default_job_render" ServiceAccount '^rel-reeve$')"
-default_migration_sa="$(doc "$default_job_render" ServiceAccount '^rel-reeve-db-migrate$')"
-if grep -q 'serviceAccountName: rel-reeve-db-migrate' <<<"$default_job" \
-  && grep -q 'helm.sh/hook-weight.*-15' <<<"$default_migration_sa" \
-  && grep -q 'argocd.argoproj.io/sync-wave.*-12' <<<"$default_migration_sa" \
-  && ! grep -Eq 'helm.sh/hook|argocd.argoproj.io/hook' <<<"$default_backend_sa" \
-  && grep -q 'secretName: reeve-db-app' <<<"$default_job" \
-  && grep -q 'secretName: rel-reeve-db-migrate-bootstrap' <<<"$default_job"; then
-  ok "(mig-6) default Job has its lower-weight hook identity, operator DB credential, and owned bootstrap credential"
-else
-  bad "(mig-6) default Job identity, credential ownership, or hook ordering is wrong"
-fi
-extra_env_job="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Authentication__Jwt__SigningKey_REF","value":"home:reeve/jwt#key"},{"name":"SecretProviders__0__Id","value":"home"}]' 2>&1)" Job "$K_RE_DB_MIGRATE")"
-if ! grep -Eq 'Authentication__Jwt__SigningKey(_FILE|_REF)?' <<<"$extra_env_job" && grep -q 'SecretProviders__0__Id' <<<"$extra_env_job"; then
-  ok "(mig-9) extra serving-secret refs are filtered while provider configuration reaches the Job"
-else
-  bad "(mig-9) serving-secret refs leaked through backend.extraEnv or provider configuration was lost"
-fi
+kek_ref="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set dataProtection.kek.ref=vault:dp#current --set dataProtection.kekPrevious.ref=vault:dp#previous 2>&1)" Deployment "$K_RE_BACKEND")"
+if grep -q 'DataProtection__Kek_REF' <<<"$kek_ref" && grep -q 'DataProtection__KekPrevious_REF' <<<"$kek_ref"; then ok "(sec-7) provider references reach the backend"; else bad "(sec-7) KEK provider references are missing from the backend"; fi
 state_ref_render="$(helm template rel "$CHART" "${SETS[@]}" --set secrets.oidcStateSigningKey.value= --set secrets.oidcStateSigningKey.ref=home:reeve/state#key 2>&1)"
 if grep -q 'Authentication__Oidc__StateSigningKey_REF' <<<"$state_ref_render" \
   && ! grep -q 'secret-oidc-state' <<<"$state_ref_render"; then
-  ok "(mig-10) OIDC state key refs render without a Secret mount"
+  ok "(sec-8) OIDC state key refs render without a Secret mount"
 else
-  bad "(mig-10) OIDC state key ref delivery did not use *_REF"
+  bad "(sec-8) OIDC state key ref delivery did not use *_REF"
 fi
-refuses "(mig-11) startup references require the startup probe" "startupProbe.enabled must remain true" \
+refuses "(sec-9) startup references require the startup probe" "startupProbe.enabled must remain true" \
   "${SETS[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.ref=home:reeve/jwt#key --set startupProbe.enabled=false
-refuses "(mig-12) reference timeout leaves a 60-second cold-start margin" "leave at least 60 seconds" \
-  "${SETS[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.ref=home:reeve/jwt#key --set backend.secretReferenceTimeoutSeconds=271
+refuses "(sec-10) reference timeout leaves a 60-second cold-start margin" "leave at least 60 seconds" \
+  "${SETS[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.ref=home:reeve/jwt#key --set startupProbe.failureThreshold=41 --set backend.secretReferenceTimeoutSeconds=271
 no_ref_small_probe="$(helm template rel "$CHART" "${SETS[@]}" --set startupProbe.failureThreshold=1 --set startupProbe.enabled=true --set backend.secretReferenceTimeoutSeconds=9999 --set backend.postgresStartupWaitSeconds=0 2>&1)"
 if grep -q '^kind: Deployment$' <<<"$no_ref_small_probe" && grep -q 'failureThreshold: 1' <<<"$no_ref_small_probe"; then
-  ok "(mig-13) no-ref render keeps its small enabled probe and long reference timeout"
+  ok "(sec-11) no-ref render keeps its small enabled probe and long reference timeout"
 else
-  bad "(mig-13) chart rejected or failed to render a no-ref configuration with a small enabled probe budget"
-fi
-db_copy_render="$(helm template rel "$CHART" "${SETS[@]}" --set databaseMigration.enabled=true --set database.password.value=render-db-copy-secret 2>&1)"
-db_copy_job="$(doc "$db_copy_render" Job "$K_RE_DB_MIGRATE")"
-db_copy_release_secret="$(doc "$db_copy_render" Secret '^rel-reeve-postgresql-secret$')"
-db_copy_migration_secret="$(doc "$db_copy_render" Secret '^rel-reeve-db-migrate-database$')"
-if grep -q 'secretName: rel-reeve-db-migrate-database' <<<"$db_copy_job" \
-  && grep -q 'password: .*render-db-copy-secret' <<<"$db_copy_release_secret" \
-  && grep -q 'password: .*render-db-copy-secret' <<<"$db_copy_migration_secret"; then
-  ok "(mig-14) the migration DB copy follows the release Secret source"
-else
-  bad "(mig-14) the migration DB copy differs from the release Secret source"
-fi
-argocd_bootstrap_secret="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set databaseMigration.enabled=true --set argocd.enabled=true 2>&1)" Secret '^rel-reeve-db-migrate-bootstrap$')"
-if grep -q 'helm.sh/hook.*pre-install,pre-upgrade' <<<"$argocd_bootstrap_secret" \
-  && grep -q 'argocd.argoproj.io/hook.*PreSync' <<<"$argocd_bootstrap_secret"; then
-  ok "(mig-15) generated migration Secret is a Helm and Argo hook"
-else
-  bad "(mig-15) generated migration Secret lost its hook identity"
-fi
-argocd_external_secret="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set databaseMigration.enabled=true --set argocd.enabled=true --set secrets.bootstrapAdminPassword.value= --set secrets.bootstrapAdminPassword.externalSecret.storeRef.name=default --set secrets.bootstrapAdminPassword.externalSecret.remoteRef.key=reeve/bootstrap 2>&1)" ExternalSecret '^rel-reeve-db-migrate-bootstrap-source$')"
-if grep -q 'helm.sh/hook.*pre-install,pre-upgrade' <<<"$argocd_external_secret" \
-  && grep -q 'argocd.argoproj.io/hook.*PreSync' <<<"$argocd_external_secret"; then
-  ok "(mig-16) migration ExternalSecret is a Helm and Argo hook"
-else
-  bad "(mig-16) migration ExternalSecret lost its hook identity"
+  bad "(sec-11) chart rejected or failed to render a no-ref configuration with a small enabled probe budget"
 fi
 extra_env_ref_refusal="$(helm template rel "$CHART" "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Database__Password_REF","value":"home:reeve/db#password"}]' --set startupProbe.enabled=false 2>&1)"
 if grep -q 'startupProbe.enabled must remain true' <<<"$extra_env_ref_refusal"; then
-  ok "(mig-17) extraEnv provider refs participate in the startup-probe guard"
+  ok "(sec-12) extraEnv provider refs participate in the startup-probe guard"
 else
-  bad "(mig-17) startup-probe guard missed a provider ref supplied through extraEnv"
+  bad "(sec-12) startup-probe guard missed a provider ref supplied through extraEnv"
 fi
 state_ref_refusal="$(helm template rel "$CHART" "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Authentication__Oidc__StateSigningKey_REF","value":"home:reeve/state#key"}]' --set startupProbe.enabled=false 2>&1)"
 if grep -q 'startupProbe.enabled must remain true' <<<"$state_ref_refusal"; then
-  ok "(mig-17) extraEnv OIDC state references participate in the startup-probe guard"
+  ok "(sec-12) extraEnv OIDC state references participate in the startup-probe guard"
 else
-  bad "(mig-17) startup-probe guard missed an OIDC state ref supplied through extraEnv"
+  bad "(sec-12) startup-probe guard missed an OIDC state ref supplied through extraEnv"
 fi
 startup_ref_config_case() {
   local label="$1"; shift
@@ -1611,14 +1523,14 @@ startup_ref_config_case() {
   sufficient="$(helm template rel "$CHART" "${SETS[@]}" "$@" 2>&1)"
   insufficient="$(helm template rel "$CHART" "${SETS[@]}" "$@" --set startupProbe.failureThreshold=1 2>&1)"
   if grep -q '^kind: Deployment$' <<<"$sufficient"; then
-    ok "(mig-18) $label renders with a sufficient startup probe"
+    ok "(sec-13) $label renders with a sufficient startup probe"
   else
-    bad "(mig-18) $label should render with a sufficient startup probe"
+    bad "(sec-13) $label should render with a sufficient startup probe"
   fi
   if grep -q 'leave at least 60 seconds' <<<"$insufficient"; then
-    ok "(mig-18) $label refuses an insufficient startup probe"
+    ok "(sec-13) $label refuses an insufficient startup probe"
   else
-    bad "(mig-18) $label should refuse an insufficient startup probe"
+    bad "(sec-13) $label should refuse an insufficient startup probe"
   fi
 }
 startup_ref_config_case "Data Protection KEK reference" \
@@ -1631,39 +1543,28 @@ startup_ref_config_case "extraEnv _REF supplied through valueFrom" \
   --set-json 'backend.extraEnv=[{"name":"Metrics__BearerToken_REF","valueFrom":{"secretKeyRef":{"name":"rel-reeve-jwt","key":"signing-key"}}}]'
 startup_ref_config_case "lower-case extraEnv _ref setting" \
   --set-json 'backend.extraEnv=[{"name":"Database__Password_ref","value":"home:reeve/db#password"}]'
-pg_wait_render="$(helm template rel "$CHART" "${SETS[@]}" --set databaseMigration.enabled=true --set backend.postgresStartupWaitSeconds=45 2>&1)"
-if grep -A1 'name: Database__StartupWaitSeconds' <<<"$(doc "$pg_wait_render" Deployment "$K_RE_BACKEND")" | grep -q 'value: "45"' \
-  && grep -A1 'name: Database__StartupWaitSeconds' <<<"$(doc "$pg_wait_render" Job "$K_RE_DB_MIGRATE")" | grep -q 'value: "45"'; then
-  ok "(mig-19) the Postgres start-up wait reaches the backend and the migration Job"
-else
-  bad "(mig-19) Database__StartupWaitSeconds is missing from the backend or the migration Job"
-fi
-refuses "(mig-19) the Postgres wait must fit inside the startup probe" "postgresStartupWaitSeconds plus 20 seconds" \
-  "${SETS[@]}" --set backend.postgresStartupWaitSeconds=600
-refuses "(mig-19) the Postgres wait counts against the reference timeout's margin" "leave at least 60 seconds" \
-  "${SETS[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.ref=home:reeve/jwt#key --set backend.postgresStartupWaitSeconds=150
-refuses "(mig-19) the Postgres wait is range-checked" "between 0 and 600" \
+pg_wait="$(tmpl backend-deployment.yaml --set backend.postgresStartupWaitSeconds=45)"
+grep -A1 'name: Database__StartupWaitSeconds' <<<"$pg_wait" | grep -q 'value: "45"' \
+  && ok "(sec-14) the Postgres start-up wait reaches the backend" || bad "(sec-14) Database__StartupWaitSeconds is missing from the backend"
+refuses "(sec-14) the Postgres wait must fit inside the startup probe" "postgresStartupWaitSeconds plus 20 seconds" \
+  "${SETS[@]}" --set startupProbe.failureThreshold=41 --set backend.postgresStartupWaitSeconds=600
+refuses "(sec-14) the Postgres wait counts against the reference timeout's margin" "leave at least 60 seconds" \
+  "${SETS[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.ref=home:reeve/jwt#key --set startupProbe.failureThreshold=41 --set backend.postgresStartupWaitSeconds=150
+refuses "(sec-14) the Postgres wait is range-checked" "between 0 and 600" \
   "${SETS[@]}" --set backend.postgresStartupWaitSeconds=601
-refuses "(mig-19) extraEnv cannot bypass the Postgres wait's budget check" "use backend.postgresStartupWaitSeconds" \
+refuses "(sec-14) extraEnv cannot bypass the Postgres wait's budget check" "use backend.postgresStartupWaitSeconds" \
   "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Database__StartupWaitSeconds","value":"9999"}]'
-mig_full="$(helm template rel "$CHART" "${SETS[@]}" 2>&1)"
-mig_job="$(doc "$mig_full" Job "$K_RE_DB_MIGRATE")"
-mig_backend="$(doc "$mig_full" StatefulSet "$K_RE_BACKEND")"; [[ -n "$mig_backend" ]] || mig_backend="$(doc "$mig_full" Deployment "$K_RE_BACKEND")"
-mig_stripped="$(grep -v 'BootstrapAdmin__InitialPassword_FILE' <<<"$mig_job")"
-mig_drift "$mig_backend" "$mig_stripped" | grep -q 'BootstrapAdmin__InitialPassword_FILE' \
-  && ok "(mig-14) a migrate Job without a secret --migrate-only needs is reported" \
-  || bad "(mig-14) the drift check did not notice a migrate Job without the bootstrap password"
-refuses "(mig-9) value KEKs are refused before the migration Job can depend on a sync Secret" "pre-upgrade migration Job" \
+refuses "(sec-15) a value for the KEK is refused" "renders no Secret for a key-encryption key" \
   "${SETS[@]}" --set dataProtection.kek.value=Y2hhbmdlLW1lLXN5bnRoZXRpYy1rZXk=
-refuses "(mig-10) externalSecret KEKs are refused before the migration Job can depend on an ESO sync" "pre-upgrade migration Job" \
+refuses "(sec-16) an externalSecret for the KEK is refused" "renders no Secret for a key-encryption key" \
   "${SETS[@]}" --set dataProtection.kek.externalSecret.storeRef.name=vault --set dataProtection.kek.externalSecret.remoteRef.key=reeve/dp
-refuses "(mig-11) value previous KEKs are refused before the migration Job can depend on a sync Secret" "pre-upgrade migration Job" \
+refuses "(sec-17) a value for the previous KEK is refused" "renders no Secret for a key-encryption key" \
   "${SETS[@]}" --set dataProtection.kekPrevious.value=Y2hhbmdlLW1ldGEtc3ludGhldGljLWtleQ==
-refuses "(mig-12) externalSecret previous KEKs are refused before the migration Job can depend on an ESO sync" "pre-upgrade migration Job" \
+refuses "(sec-18) an externalSecret for the previous KEK is refused" "renders no Secret for a key-encryption key" \
   "${SETS[@]}" --set dataProtection.kekPrevious.externalSecret.storeRef.name=vault --set dataProtection.kekPrevious.externalSecret.remoteRef.key=reeve/dp-old
-refuses "(mig-13) no OIDC state key source refuses the render" "oidcStateSigningKey" \
+refuses "(sec-19) no OIDC state key source refuses the render" "oidcStateSigningKey" \
   "${SETS[@]}" --set secrets.oidcStateSigningKey.value=
-refuses "(mig-15) the refusal names every source form" "externalSecret, file, or ref" \
+refuses "(sec-19) the refusal names every source form" "externalSecret, file, or ref" \
   "${SETS[@]}" --set secrets.oidcStateSigningKey.value=
 
 if want er; then
@@ -1692,33 +1593,27 @@ refuses "(er-4) the frontend switched on without a DSN refuses the render" "erro
 fi
 
 echo "== (providers) mounted provider configuration =="
-provider_kube="$(helm template rel "$CHART" "${SETS[@]}" --set databaseMigration.enabled=true --set-json 'secretProviders=[{"id":"bao","type":"vault","parameters":{"address":"https://bao.example","kvMount":"kv","caBundle":{"configMap":"bao-ca","key":"ca.crt"},"auth":{"method":"kubernetes","kubernetes":{"mountPath":"k8s","role":"reeve","audience":"openbao","expirationSeconds":7200}},"allowedPrefixes":["reeve/","home/"]}}]' 2>&1)"
-provider_kube_job="$(doc "$provider_kube" Job "$K_RE_DB_MIGRATE")"
-provider_kube_backend="$(doc "$provider_kube" StatefulSet "$K_RE_BACKEND")"; [[ -n "$provider_kube_backend" ]] || provider_kube_backend="$(doc "$provider_kube" Deployment "$K_RE_BACKEND")"
+provider_kube="$(helm template rel "$CHART" "${SETS[@]}" --set-json 'secretProviders=[{"id":"bao","type":"vault","parameters":{"address":"https://bao.example","kvMount":"kv","caBundle":{"configMap":"bao-ca","key":"ca.crt"},"auth":{"method":"kubernetes","kubernetes":{"mountPath":"k8s","role":"reeve","audience":"openbao","expirationSeconds":7200}},"allowedPrefixes":["reeve/","home/"]}}]' 2>&1)"
+provider_kube_backend="$(doc "$provider_kube" Deployment "$K_RE_BACKEND")"
 if grep -q 'SecretProviders__0__Parameters__Auth__Kubernetes__ServiceAccountTokenFile' <<<"$provider_kube_backend" \
   && grep -q 'audience:.*openbao' <<<"$provider_kube_backend" \
   && grep -q 'expirationSeconds: 7200' <<<"$provider_kube_backend" \
   && grep -q 'Parameters__CaBundle' <<<"$provider_kube_backend" \
-  && grep -q 'name: "bao-ca"' <<<"$provider_kube_backend" \
-  && grep -q 'SecretProviders__0__Id' <<<"$provider_kube_job" \
-  && grep -q 'audience:.*openbao' <<<"$provider_kube_job"; then
-  ok "kubernetes auth projects audience token and CA in backend and migration pods"
+  && grep -q 'name: "bao-ca"' <<<"$provider_kube_backend"; then
+  ok "kubernetes auth projects audience token and CA in the backend pods"
 else
-  bad "kubernetes provider configuration or migration pod projection is missing"
+  bad "kubernetes provider configuration is missing"
 fi
 provider_vault="$(helm template rel "$CHART" "${SETS[@]}" -f "$CHART/tests/values-secret-providers-vault.yaml" 2>&1)"
-provider_vault_backend="$(doc "$provider_vault" StatefulSet "$K_RE_BACKEND")"; [[ -n "$provider_vault_backend" ]] || provider_vault_backend="$(doc "$provider_vault" Deployment "$K_RE_BACKEND")"
-provider_vault_job="$(doc "$provider_vault" Job "$K_RE_DB_MIGRATE")"
+provider_vault_backend="$(doc "$provider_vault" Deployment "$K_RE_BACKEND")"
 if grep -q 'SecretProviders__0__Parameters__Address' <<<"$provider_vault_backend" \
   && grep -q 'https://bao.example:8200' <<<"$provider_vault_backend" \
   && grep -q 'SecretProviders__0__Parameters__Auth__Kubernetes__Role' <<<"$provider_vault_backend" \
   && grep -q 'expirationSeconds: 3600' <<<"$provider_vault_backend" \
-  && grep -q 'SecretProviders__0__Id' <<<"$provider_vault_job" \
-  && grep -q 'audience:.*openbao' <<<"$provider_vault_job" \
-  && grep -q 'DataProtection__Kek_REF' <<<"$provider_vault_job"; then
-  ok "vault values render valid provider config and projected auth for backend and migration Job"
+  && grep -q 'DataProtection__Kek_REF' <<<"$provider_vault_backend"; then
+  ok "vault values render valid provider config and projected auth"
 else
-  bad "vault provider values or migration Job projection are incomplete: ${provider_vault:0:300}"
+  bad "vault provider values are incomplete: ${provider_vault:0:300}"
 fi
 provider_approle="$(helm template rel "$CHART" "${SETS[@]}" --set-json 'secretProviders=[{"id":"vault","type":"vault","parameters":{"address":"https://vault.example","kvMount":"secret","auth":{"method":"approle","approle":{"roleId":{"existingSecret":{"name":"vault-ids","key":"role_id"}},"secretId":{"existingSecret":{"name":"vault-ids","key":"secret_id"}}}}}}]' 2>&1)"
 if grep -q 'AppRole__RoleId__File' <<<"$provider_approle" \
@@ -1788,100 +1683,26 @@ refuses "CA source accepts only one Kubernetes object" "accepts only one of conf
   --set-json 'secretProviders=[{"id":"bad","type":"vault","parameters":{"address":"https://vault","kvMount":"kv","caBundle":{"configMap":"ca","secret":"ca-secret","key":"ca.crt"},"auth":{"method":"token","token":{"existingSecret":{"name":"t","key":"token"}}}}}]'
 
 if want cl; then
-echo "== (cl) the cluster library: replica id, timings, full-stop upgrade, drain budget, ingress retries =="
+echo "== (cl) the cluster library: replica id, timings, drain budget, ingress retries =="
 clenv() { printf '%s\n' "$1" | grep -A1 "name: $2\$" | sed -n 's/^ *value: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' | head -n1; }
 clsecs() { IFS=: read -r h m x <<<"$1"; echo $((10#$h * 3600 + 10#$m * 60 + 10#$x)); }
 clreplica() { grep -A4 "$K_REPLICA_ID_NAME" <<<"$1" | grep -q "$K_FIELD_PATH_NAME"; }
 
 cl_one="$(tmpl backend-deployment.yaml --set replicaCount=1)"
 cl_three="$(tmpl backend-deployment.yaml --set replicaCount=3)"
-cl_sts="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica)"
-clreplica "$cl_one" && clreplica "$cl_three" && clreplica "$cl_sts" \
-  && ok "(cl-1) REPLICA_ID is the pod name at one and three replicas and in the StatefulSet" \
-  || bad "(cl-1) REPLICA_ID must come from metadata.name at every replica count and workload kind"
-
-cl_job="$(tmpl backend-migration-job.yaml)"
-if [[ "$(clenv "$cl_job" REPLICA_ID)" = reeve-migrate ]] && ! grep -qi 'redis' <<<"$cl_job"; then
-  ok "(cl-2) the migration Job names itself reeve-migrate and carries no Redis setting"
-else
-  bad "(cl-2) the migration Job needs REPLICA_ID=reeve-migrate and no Redis setting"
-fi
-
-cl_three_stop="$(tmpl backend-deployment.yaml --set replicaCount=3 --set cluster.fullStopUpgrade=true)"
-clroll() { grep -q 'type: RollingUpdate' <<<"$1" && grep -q 'maxSurge: 0' <<<"$1" && grep -q 'maxUnavailable: 1' <<<"$1"; }
-clroll "$cl_three" && ! grep -q "$K_STRATEGY_RECREATE" <<<"$cl_three" \
-  && ok "(cl-3) by default the Deployment rolls one pod at a time with no spare" \
-  || bad "(cl-3) the Deployment must render RollingUpdate with maxSurge 0 and maxUnavailable 1 by default"
-grep -q "$K_STRATEGY_RECREATE" <<<"$cl_three_stop" && ! grep -q 'type: RollingUpdate' <<<"$cl_three_stop" \
-  && ok "(cl-3) with fullStopUpgrade on the Deployment stops every replica before the new release starts" \
-  || bad "(cl-3) fullStopUpgrade=true must render the Deployment as Recreate"
-cl_roll="$(tmpl backend-deployment.yaml --set replicaCount=3 --set cluster.fullStopUpgrade=false)"
-clroll "$cl_roll" \
-  && ok "(cl-3) an explicit fullStopUpgrade=false renders the same strategy as the default" \
-  || bad "(cl-3) fullStopUpgrade=false must render RollingUpdate with maxSurge 0 and maxUnavailable 1"
-cl_roll_one="$(tmpl backend-deployment.yaml --set replicaCount=1 --set cluster.fullStopUpgrade=false)"
-clroll "$cl_roll_one" \
-  && ok "(cl-3) a single replica rolls with no spare, so it never overlaps its replacement" \
-  || bad "(cl-3) a single replica must render RollingUpdate with maxSurge 0 and maxUnavailable 1"
-
-clstrategy() { awk '$1 == "updateStrategy:" { getline; print $2; exit }' <<<"$1"; }
-cl_sts_stop="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set cluster.fullStopUpgrade=true)"
-cl_sts_one="$(tmpl backend-statefulset.yaml --set replicaCount=1 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set cluster.fullStopUpgrade=true)"
-cl_sts_new="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set cluster.fullStopUpgrade=true --set image.backend.tag=v9.9.9)"
-[[ "$(clstrategy "$cl_sts_stop")" = OnDelete ]] && [[ "$(clstrategy "$cl_sts_one")" = OnDelete ]] \
-  && ok "(cl-3) with fullStopUpgrade on a StatefulSet replaces no pod by itself" \
-  || bad "(cl-3) a StatefulSet must render updateStrategy OnDelete while fullStopUpgrade is on (got '$(clstrategy "$cl_sts_stop")' and '$(clstrategy "$cl_sts_one")')"
-[[ "$(clstrategy "$cl_sts_new")" = OnDelete ]] && grep -q 'ghcr.io/reeve-iot/reeve-backend:v9.9.9' <<<"$cl_sts_new" \
-  && ok "(cl-3) a new backend image tag changes the pod template and still leaves a full-stop StatefulSet on OnDelete" \
-  || bad "(cl-3) a new image tag must not move a full-stop StatefulSet off OnDelete"
-[[ "$(clstrategy "$cl_sts")" = RollingUpdate ]] \
-  && ok "(cl-3) by default a StatefulSet rolls its pods" \
-  || bad "(cl-3) the default must render a StatefulSet updateStrategy RollingUpdate (got '$(clstrategy "$cl_sts")')"
-cl_sts_roll="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set cluster.fullStopUpgrade=false)"
-[[ "$(clstrategy "$cl_sts_roll")" = RollingUpdate ]] \
-  && ok "(cl-3) an explicit fullStopUpgrade=false renders a StatefulSet RollingUpdate, as the default does" \
-  || bad "(cl-3) fullStopUpgrade=false must render a StatefulSet updateStrategy RollingUpdate"
-grep -q "$K_STRATEGY_RECREATE" <<<"$cl_three_stop" && [[ "$(clstrategy "$cl_sts_stop")" = OnDelete ]] \
-  && ok "(cl-3) the same value stops the Deployment (Recreate) and the StatefulSet (OnDelete)" \
-  || bad "(cl-3) fullStopUpgrade must drive both workload kinds"
-
-clpart() { awk '$1 == "partition:" { print $2; exit }' <<<"$1"; }
-cl_sts_part="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set cluster.rollingUpdate.partition=2)"
-cl_sts_part_stop="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set cluster.fullStopUpgrade=true --set cluster.rollingUpdate.partition=2)"
-[[ "$(clpart "$cl_sts")" = 0 ]] && [[ "$(clpart "$cl_sts_part")" = 2 ]] \
-  && ok "(cl-8) a rolling StatefulSet renders partition 0 by default and the value given" \
-  || bad "(cl-8) cluster.rollingUpdate.partition must render in a rolling StatefulSet (got '$(clpart "$cl_sts")' and '$(clpart "$cl_sts_part")')"
-[[ -z "$(clpart "$cl_sts_part_stop")" ]] && [[ "$(clstrategy "$cl_sts_part_stop")" = OnDelete ]] \
-  && ok "(cl-8) under the full stop the partition value is ignored and OnDelete stays" \
-  || bad "(cl-8) a partition set beside fullStopUpgrade must not reach an OnDelete StatefulSet"
-
-clmaxu() { awk '$1 == "maxUnavailable:" { print $2; exit }' <<<"$1"; }
-clru() { awk '$1 == "updateStrategy:" { getline; getline; print; exit }' <<<"$1" | sed 's/^ *//'; }
-cl_sts_mu_ok=1
-for kv in "" 1.33.0 1.35.2 1.36.4 1.37.0 v1.37.2-eks-0a1b2c3; do
-  cl_sts_kv="$(tmpl backend-statefulset.yaml ${kv:+--kube-version "$kv"} --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set cluster.rollingUpdate.partition=1)"
-  { [[ "$(clmaxu "$cl_sts_kv")" = 1 ]] && [[ "$(clpart "$cl_sts_kv")" = 1 ]]; } || { cl_sts_mu_ok=0; cl_sts_mu_bad="${kv:-default}"; }
-done
-[[ "$cl_sts_mu_ok" = 1 ]] \
-  && ok "(cl-9) a rolling StatefulSet renders maxUnavailable beside the partition on every Kubernetes version, so the chart owns every field the API server can default" \
-  || bad "(cl-9) a rolling StatefulSet must render maxUnavailable 1 and the partition whatever the Kubernetes version (failed at ${cl_sts_mu_bad:-})"
-cl_sts_stop_p1="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set cluster.fullStopUpgrade=true --set cluster.rollingUpdate.partition=1)"
-[[ "$(clstrategy "$cl_sts_stop_p1")" = OnDelete ]] && [[ "$(clru "$cl_sts_stop_p1")" = "rollingUpdate: null" ]] \
-  && [[ -z "$(clmaxu "$cl_sts_stop_p1")" ]] && [[ -z "$(clpart "$cl_sts_stop_p1")" ]] \
-  && ok "(cl-9) the full-stop render owns no rollingUpdate field, so an apply turning it on removes the ones the rolling render owned" \
-  || bad "(cl-9) fullStopUpgrade=true must render OnDelete with rollingUpdate null and neither partition nor maxUnavailable (got '$(clru "$cl_sts_stop_p1")')"
+clreplica "$cl_one" && clreplica "$cl_three" \
+  && ok "(cl-1) REPLICA_ID is the pod name at one and three replicas" \
+  || bad "(cl-1) REPLICA_ID must come from metadata.name at every replica count"
 
 cl_pdb_one="$(tmpl pdb.yaml --set replicaCount=1)"
 cl_pdb_three="$(tmpl pdb.yaml --set replicaCount=3)"
-cl_pdb_three_stop="$(tmpl pdb.yaml --set replicaCount=3 --set cluster.fullStopUpgrade=true)"
 cl_pdb_off="$(tmpl pdb.yaml --set replicaCount=3 --set podDisruptionBudget.enabled=false)"
 cl_pdb_forced="$(tmpl pdb.yaml --set replicaCount=1 --set podDisruptionBudget.enabled=true)"
 [[ -z "$cl_pdb_one" ]] && ! grep -q 'kind: PodDisruptionBudget' <<<"$(helm template rel "$CHART" "${SETS[@]}" 2>&1)" \
   && ok "(cl-8) a single replica renders no PodDisruptionBudget by default" \
   || bad "(cl-8) the default single-replica render must carry no PodDisruptionBudget"
 grep -q 'kind: PodDisruptionBudget' <<<"$cl_pdb_three" && grep -q 'minAvailable: 1' <<<"$cl_pdb_three" \
-  && grep -q 'kind: PodDisruptionBudget' <<<"$cl_pdb_three_stop" \
-  && ok "(cl-8) more than one replica renders the PodDisruptionBudget with the full stop on and off" \
+  && ok "(cl-8) more than one replica renders the PodDisruptionBudget" \
   || bad "(cl-8) replicaCount above 1 must render the PodDisruptionBudget by default"
 [[ -z "$cl_pdb_off" ]] && grep -q 'kind: PodDisruptionBudget' <<<"$cl_pdb_forced" \
   && ok "(cl-8) podDisruptionBudget.enabled overrides the replica-count default both ways" \
@@ -1890,22 +1711,19 @@ grep -q 'kind: PodDisruptionBudget' <<<"$cl_pdb_three" && grep -q 'minAvailable:
 cl_dg=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 cl_dg_args=(--set "image.backend.digest=$cl_dg" --set "image.frontend.digest=$cl_dg")
 cl_img() { printf '%s\n' "$1" | sed -n 's/^ *image: "\{0,1\}\(ghcr\.io\/reeve-iot[^"]*\)"\{0,1\}$/\1/p' | sort -u; }
-cl_dg_sts="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica "${cl_dg_args[@]}")"
 cl_dg_dep="$(tmpl backend-deployment.yaml "${cl_dg_args[@]}")"
-cl_dg_job="$(tmpl backend-migration-job.yaml "${cl_dg_args[@]}")"
 cl_dg_fe="$(tmpl frontend-deployment.yaml "${cl_dg_args[@]}")"
 cl_be="ghcr.io/reeve-iot/reeve-backend@$cl_dg"
-[[ "$(cl_img "$cl_dg_sts")" = "$cl_be" ]] && [[ "$(cl_img "$cl_dg_dep")" = "$cl_be" ]] && [[ "$(cl_img "$cl_dg_job")" = "$cl_be" ]] \
-  && ok "(cl-7) image.backend.digest is the image of the StatefulSet pods, the Deployment pods and the migration Job" \
-  || bad "(cl-7) image.backend.digest must replace the tag everywhere the backend image is named (got '$(cl_img "$cl_dg_sts")' '$(cl_img "$cl_dg_dep")' '$(cl_img "$cl_dg_job")')"
+[[ "$(cl_img "$cl_dg_dep")" = "$cl_be" ]] \
+  && ok "(cl-7) image.backend.digest is the image of the backend pods" \
+  || bad "(cl-7) image.backend.digest must replace the tag (got '$(cl_img "$cl_dg_dep")')"
 [[ "$(cl_img "$cl_dg_fe")" = "ghcr.io/reeve-iot/reeve-frontend@$cl_dg" ]] \
   && ok "(cl-7) image.frontend.digest is the frontend image" \
   || bad "(cl-7) image.frontend.digest must render repository@digest (got '$(cl_img "$cl_dg_fe")')"
 cl_tag_pods="$(cl_img "$(tmpl backend-deployment.yaml --set replicaCount=3 --set image.backend.tag=v7.7.7)")"
-cl_tag_job="$(cl_img "$(tmpl backend-migration-job.yaml --set image.backend.tag=v7.7.7)")"
-[[ "$cl_tag_job" = "$cl_tag_pods" ]] && [[ "${cl_tag_pods##*:}" = "v7.7.7" ]] \
-  && ok "(cl-7) with no digest the image carries the tag given, in the pods and the migration Job alike" \
-  || bad "(cl-7) with no digest the migration Job and the pods must both name the tag given (pods '$cl_tag_pods', job '$cl_tag_job')"
+[[ "${cl_tag_pods##*:}" = "v7.7.7" ]] \
+  && ok "(cl-7) with no digest the image carries the tag given" \
+  || bad "(cl-7) with no digest the pods must name the tag given (got '$cl_tag_pods')"
 cl_dg_tag="$(tmpl backend-deployment.yaml --set image.backend.tag=v9.9.9 --set "image.backend.digest=$cl_dg")"
 [[ "$(cl_img "$cl_dg_tag")" = "$cl_be" ]] \
   && ok "(cl-7) a digest wins over a tag that is also set" \
@@ -1962,14 +1780,18 @@ cl_ing="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=true --s
 cl_main="$(doc "$cl_ing" Ingress '^rel-reeve$')"
 cl_hubs="$(doc "$cl_ing" Ingress -long$)"
 ann() { printf '%s\n' "$1" | grep -F "nginx.ingress.kubernetes.io/$2\"" | sed 's/^.*": *"\([^"]*\)"$/\1/'; }
-if [[ "$(ann "$cl_main" proxy-next-upstream)" = "error http_503" ]] && [[ "$(ann "$cl_main" proxy-next-upstream-tries)" = 3 ]] \
+cl_retries() {
+  [[ "$(ann "$1" proxy-connect-timeout)" = 2 ]] && [[ "$(ann "$1" proxy-next-upstream)" = "error timeout http_503" ]] \
+    && [[ "$(ann "$1" proxy-next-upstream-tries)" = 3 ]] && [[ "$(ann "$1" proxy-next-upstream-timeout)" = 5 ]]
+}
+if cl_retries "$cl_main" \
   && [[ "$(ann "$cl_main" proxy-read-timeout)" = "$cl_proxy" ]] && grep -q 'path: /api$' <<<"$cl_main" \
   && ! grep -q 'path: /hubs' <<<"$cl_main" && ! grep -q 'path: /ws/workloads' <<<"$cl_main"; then
-  ok "(cl-6) /api retries a 503 on another replica, never a timeout, and reads as long as the library declared"
+  ok "(cl-6) /api gives a backend 2 s to accept, tries another one within 5 s, and reads as long as the library declared"
 else
-  bad "(cl-6) the /api Ingress needs proxy-next-upstream 'error http_503', 3 tries and the declared read timeout, without the hub paths"
+  bad "(cl-6) the /api Ingress needs the connect timeout, the retries of 5 s and the declared read timeout, without the hub paths"
 fi
-if [[ "$(ann "$cl_hubs" proxy-next-upstream)" = "error http_503" ]] && [[ "$(ann "$cl_hubs" proxy-read-timeout)" -ge 3600 ]] \
+if cl_retries "$cl_hubs" && [[ "$(ann "$cl_hubs" proxy-read-timeout)" -ge 3600 ]] \
   && grep -q 'path: /hubs$' <<<"$cl_hubs" && grep -q 'path: /ws/workloads$' <<<"$cl_hubs" && ! grep -q 'path: /api' <<<"$cl_hubs"; then
   ok "(cl-6) /hubs and /ws/workloads sit in a second Ingress with a long read timeout"
 else
@@ -1979,10 +1801,12 @@ grep -q 'cert-manager.io/cluster-issuer' <<<"$cl_main" && grep -q 'cert-manager.
   && ok "(cl-6) the operator's own annotations reach both Ingress objects" \
   || bad "(cl-6) ingress.annotations must be merged into both Ingress objects"
 cl_ing_user="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=true \
-  --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-read-timeout=150' -s templates/ingress.yaml)"
+  --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-read-timeout=150' \
+  --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-next-upstream-timeout=9' -s templates/ingress.yaml)"
 [[ "$(ann "$(doc "$cl_ing_user" Ingress '^rel-reeve$')" proxy-read-timeout)" = 150 ]] \
-  && ok "(cl-6) a longer read timeout the operator sets wins over the chart's" \
-  || bad "(cl-6) an operator's proxy-read-timeout above the declared one must win"
+  && [[ "$(ann "$(doc "$cl_ing_user" Ingress -long$)" proxy-next-upstream-timeout)" = 9 ]] \
+  && ok "(cl-6) a longer read timeout and a retry time the operator sets win over the chart's" \
+  || bad "(cl-6) an operator's annotations must win"
 refuses "(cl-6) an operator read timeout below the declared proxy read timeout is refused" "ingress.annotations nginx.ingress.kubernetes.io/proxy-read-timeout" \
   "${SETS[@]}" --set ingress.enabled=true --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-read-timeout='$((cl_proxy - 1))
 cl_ing_short="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=true --set cluster.proxyReadTimeoutSeconds=60 -s templates/ingress.yaml)"
@@ -2088,26 +1912,12 @@ refuses "(ask) a previous key without a key is refused" "previousKeySource only 
   "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true --set cluster.ask.previousKeySource.value=render-modes-previous-cluster-ask-key-48-chars-x
 refuses "(ask) accepting unsigned Asks without a key is refused" "acceptUnauthenticated only applies while introducing" \
   "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true --set cluster.ask.acceptUnauthenticated=true
-
-ask_job="$(tmpl backend-migration-job.yaml --set databaseMigration.enabled=true)"
-! grep -q 'Cluster__Redis__\|cluster-ask' <<<"$ask_job" \
-  && ok "(ask) the migration Job runs no relay and carries no Ask key" \
-  || bad "(ask) the migration Job must not carry the Ask key"
-ask_sts="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica)"
-[[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_sts")" = /run/reeve-secrets/cluster-ask/key ]] \
-  && grep -q 'secretName: release-name-reeve-cluster-ask$' <<<"$(askvol "$ask_sts" cluster-ask)" \
-  && ok "(ask) the StatefulSet backend reads the same key" \
-  || bad "(ask) the StatefulSet backend must mount the Ask key too"
 fi
 
 echo "== (managed) the managed configuration directory =="
 mg_files='managed.files={"egress.json":{"Managed":{"Egress":{"Entries":[]}}}}'
-mg_job="$(helm template rel "$CHART" "${SETS[@]}" --set-json "$mg_files" -s templates/backend-migration-job.yaml)"
-grep -qi 'managed__directory\|managed-config' <<<"$mg_job" \
-  && bad "(managed) the migration hook Job must not mount or name the managed directory (its ConfigMap is no hook resource)" \
-  || ok "(managed) the migration hook Job neither mounts nor names the managed directory"
-mg_sts="$(helm template rel "$CHART" "${SETS[@]}" --set-json "$mg_files")"
-grep -q 'name: Managed__Directory' <<<"$mg_sts" && grep -q 'name: managed-config' <<<"$mg_sts" \
+mg_all="$(helm template rel "$CHART" "${SETS[@]}" --set-json "$mg_files")"
+grep -q 'name: Managed__Directory' <<<"$mg_all" && grep -q 'name: managed-config' <<<"$mg_all" \
   && ok "(managed) the backend mounts the managed ConfigMap and names its directory" \
   || bad "(managed) the backend must mount the managed ConfigMap and set Managed__Directory"
 mg_wl='managed.files={"workloads.json":{"Managed":{"WorkloadProviders":{"Manual":{"ExternalGatewayUrl":""}},"WorkloadOrchestrator":{"Provider":"manual"}}}}'
@@ -2155,9 +1965,8 @@ else
   bad "(pool-3) the proxy must listen on 0.0.0.0:1080 and be advertised as \$(REEVE_POD_IP), defined once and before it"
 fi
 po_multi="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 2>&1)" Deployment "$K_RE_REL_BACKEND")"
-po_per_replica="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica 2>&1)" StatefulSet "$K_RE_REL_BACKEND")"
-if [[ -n "$po_multi" ]] && po_egress_ok "$po_multi" 1080 && [[ -n "$po_per_replica" ]] && po_egress_ok "$po_per_replica" 1080; then
-  ok "(pool-3) with several replicas and with per-replica storage every backend advertises its own pod address"
+if [[ -n "$po_multi" ]] && po_egress_ok "$po_multi" 1080; then
+  ok "(pool-3) with several replicas every backend advertises its own pod address"
 else
   bad "(pool-3) every backend replica must advertise its own pod address"
 fi
@@ -2214,11 +2023,10 @@ else
   bad "(silo-1) the backend must declare the port silo (11111) and set BackendCluster__SiloPort and BackendCluster__AdvertisedAddress=\$(REEVE_POD_IP) after REEVE_POD_IP"
 fi
 si_multi="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 2>&1)" Deployment "$K_RE_REL_BACKEND")"
-si_per_replica="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica 2>&1)" StatefulSet "$K_RE_REL_BACKEND")"
-if [[ -n "$si_multi" ]] && si_ok "$si_multi" 11111 && [[ -n "$si_per_replica" ]] && si_ok "$si_per_replica" 11111; then
-  ok "(silo-2) with several replicas and with per-replica storage every backend pod is a silo"
+if [[ -n "$si_multi" ]] && si_ok "$si_multi" 11111; then
+  ok "(silo-2) with several replicas every backend pod is a silo"
 else
-  bad "(silo-2) the multi-replica Deployment and the per-replica StatefulSet must declare the silo port and its address"
+  bad "(silo-2) the multi-replica Deployment must declare the silo port and its address"
 fi
 si_port="$(helm template rel "$CHART" "${SETS[@]}" --set backend.silo.port=11200 2>&1)"
 if si_ok "$(doc "$si_port" Deployment "$K_RE_REL_BACKEND")" 11200 && ! grep -qE '11111|11200' <<<"$(doc "$si_port" Service "$K_RE_REL_BACKEND")"; then
@@ -2248,12 +2056,6 @@ if [[ -n "$mp_backend" ]] && poenv Cameras__MediaPlane__IngestAddress "$mp_backe
   ok "(mp-1) the backend's ingest address is its own pod address, defined before it, and the only media plane setting by default"
 else
   bad "(mp-1) the backend must carry Cameras__MediaPlane__IngestAddress at \$(REEVE_POD_IP) and no other media plane setting"
-fi
-mp_per_replica="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica 2>&1)" StatefulSet "$K_RE_REL_BACKEND")"
-if [[ -n "$mp_per_replica" ]] && poenv Cameras__MediaPlane__IngestAddress "$mp_per_replica" 'http://\$\(REEVE_POD_IP\):8080/'; then
-  ok "(mp-1) with per-replica storage every backend gives its own pod address"
-else
-  bad "(mp-1) every backend replica must give its own pod address as the ingest address"
 fi
 if empty "$(doc "$mp_default" Deployment 'media')" && empty "$(doc "$mp_default" Service 'media')" \
   && empty "$(doc "$mp_default" Secret 'media')" && empty "$(doc "$mp_default" ConfigMap 'media')" \

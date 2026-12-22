@@ -28,7 +28,7 @@ public sealed class PluginPermissionsService(
     IClusterBus clusterBus,
     Microsoft.Extensions.Logging.ILogger<PluginPermissionsService> logger,
     Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? consentEnforcer,
-    IConfigView<PluginTypeState> pluginTypeStateView,
+    IConfigView<PluginConfig> pluginConfig,
     IDeploymentCapabilities deploymentCapabilities) : IPluginPermissionsService
 {
     public async Task<PluginPermissionsResponse> GetPermissionsAsync(
@@ -120,7 +120,7 @@ public sealed class PluginPermissionsService(
     {
         if (!PluginTypeIdForm.IsCanonical(pluginTypeId)) throw new PluginTypeNotFoundException(pluginTypeId ?? string.Empty);
 
-        var pinned = pluginTypeStateView.TryGet();
+        var pinned = pluginConfig.TryGet()?.Types;
         var entry = pinned?.Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));
         if (PluginTypeState.Uninstalled(entry))
             throw new PluginTypeNotFoundException(pluginTypeId.Trim());

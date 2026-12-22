@@ -1,3 +1,4 @@
+{{- include "reeve.removedValues.validate" . }}
 {{- include "reeve.validateSecrets" . }}
 {{- include "reeve.networkPolicy.validate" . }}
 {{- include "reeve.adapters.validate" . }}

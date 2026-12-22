@@ -372,7 +372,7 @@ describe('useWorkflowDebugSession', () => {
       const closed = mockConnection.onclose.mock.calls[0]![0] as () => void
       await act(async () => { closed() })
       expect(result.current.isConnected).toBe(false)
-      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_000) })
 
       expect(mockConnection.start).toHaveBeenCalledTimes(2)
       expect(mockConnection.invoke.mock.calls.filter((call) => call[0] === 'JoinDebugSession')).toHaveLength(2)

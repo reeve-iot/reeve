@@ -44,24 +44,9 @@ internal sealed record PluginEffectiveGrant(IReadOnlyCollection<string> Codes, P
 }
 
 internal sealed record PluginGrantSnapshot(string PluginTypeId, Guid RepositoryId,
-    PluginManifestPermissions Requested, PluginEffectiveGrant Effective,
-    Func<CancellationToken, Task<(Guid RepositoryId, PluginManifestPermissions Requested)>>? ResolveProvisionalAsync = null)
+    PluginManifestPermissions Requested, PluginEffectiveGrant Effective)
 {
-    public bool IsProvisional => ResolveProvisionalAsync is not null;
     public static PluginGrantSnapshot? Of(IPluginHostServices host) => (host as PluginHostServices)?.GrantSnapshot;
-}
-
-internal readonly record struct RunningPluginGrant(Guid InstanceId, PluginGrantSnapshot Grant);
-
-internal interface IRunningPluginGrants
-{
-    IReadOnlyList<RunningPluginGrant> RunningGrants();
-
-    bool TryRequestReloadForGrant(Guid instanceId, PluginEffectiveGrant current, out Task<PluginInstanceManager.LaneAnswer> completion);
-
-    void ResetRecoveryBackoffs()
-    {
-    }
 }
 
 internal readonly record struct AlertSubscriberGrant(string SubscriberType, PluginGrantSnapshot Grant, bool Withdrawn);

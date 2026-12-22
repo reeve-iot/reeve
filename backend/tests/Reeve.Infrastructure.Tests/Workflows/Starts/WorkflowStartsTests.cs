@@ -7,7 +7,6 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Orleans;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Workflows;
 using ReeveExpressionNamespaces = Reeve.Infrastructure.Automations.ReeveExpressionNamespaces;
 using Reeve.Infrastructure.Automations.Blocks;
@@ -127,9 +126,7 @@ public sealed class WorkflowStartsTests
     [Fact]
     public async Task A_replica_without_a_silo_claims_and_reads_nothing()
     {
-        var safeMode = Substitute.For<ISafeModeState>();
-        safeMode.IsActive.Returns(true);
-        var gate = new BackendClusterGate(safeMode);
+        var gate = new BackendClusterGate();
 
         var start = () => StartAsync(Fired("key"), gate);
 

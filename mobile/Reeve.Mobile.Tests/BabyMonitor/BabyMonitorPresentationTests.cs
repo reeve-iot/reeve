@@ -8,7 +8,7 @@ public sealed class BabyMonitorPresentationTests
 {
     private static readonly DateTimeOffset LocalOrigin = new(2026, 10, 8, 2, 0, 0, TimeSpan.Zero);
 
-    private static BabyMonitorAlarmContent? Alarm(MachineDriver d) => BabyMonitorPresentation.Alarm(d.S, 2, LocalOrigin);
+    private static BabyMonitorAlarmContent? Alarm(MachineDriver d) => BabyMonitorPresentation.Alarm(d.S, 2, LocalOrigin, [d.S]);
 
     private static (MachineDriver Driver, Guid Episode) Ringing()
     {
@@ -137,7 +137,7 @@ public sealed class BabyMonitorPresentationTests
         Alarm(d).Should().BeNull("a reminder is a quiet notice and rings nothing");
 
         var unheard = d.S with { OpenEpisodeId = episode, OpenAcknowledged = false, Heard = null };
-        BabyMonitorPresentation.Alarm(unheard, 1, LocalOrigin).Should().BeNull();
+        BabyMonitorPresentation.Alarm(unheard, 1, LocalOrigin, [unheard]).Should().BeNull();
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class BabyMonitorPresentationTests
         var (d, _) = Ringing();
         var other = d.S with { Heard = new HeardRing(Guid.NewGuid(), 1, TimeSpan.Zero) };
 
-        BabyMonitorPresentation.Alarm(other, 1, LocalOrigin).Should().BeNull("the phone has not rung the open episode");
+        BabyMonitorPresentation.Alarm(other, 1, LocalOrigin, [other]).Should().BeNull("the phone has not rung the open episode");
     }
 
     [Fact]
@@ -179,6 +179,28 @@ public sealed class BabyMonitorPresentationTests
         item.Kind.Should().Be(LossKind.NoServer);
         item.Alerts.Should().BeTrue();
         content.Title.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void A_loss_ring_says_the_monitor_is_not_working_and_names_the_cause_of_every_room_once()
+    {
+        var nursery = new MachineDriver("Nursery");
+        nursery.Run();
+        nursery.RunUntil(nursery.Now + 6 * TimeSpan.FromMinutes(1), nursery.OkBeats(() => nursery.State(health: [BabyMonitorReasons.NotListening])));
+        var ringing = nursery.S with { Ring = new MonitorRing(RingKind.Lost, nursery.Now, null) };
+        MonitorSession Offline(string name) => MonitorSession.Off(Guid.NewGuid(), name) with
+        {
+            Lifecycle = MonitorLifecycle.Running, Loss = new MonitorLoss(LossKind.NoServer, nursery.Now, true),
+        };
+
+        var content = BabyMonitorPresentation.Alarm(ringing, 2, LocalOrigin, [ringing, Offline("Den"), Offline("Attic")])!;
+
+        content.Kind.Should().Be(RingKind.Lost);
+        content.EpisodeId.Should().BeNull();
+        content.Title.Should().Be("The baby monitor is not working");
+        content.Body.Split('\n').Should().HaveCount(2, "two rooms that lost the same server say so once")
+            .And.Contain(line => line.Contains("Nobody hears Nursery"));
+        BabyMonitorPresentation.HasAlarm(ringing).Should().BeFalse("a loss ring is not an alarm that waits for an answer");
     }
 
     [Fact]

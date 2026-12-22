@@ -44,13 +44,21 @@ internal sealed class HostRegistryGrain(TimeProvider clock, LocalMigrants migran
         return Task.CompletedTask;
     }
 
+    public Task<LiveReplicas> Live() =>
+        Task.FromResult(new LiveReplicas(
+            !WarmingUp,
+            [
+                .. entries.Values.Where(Live).Select(entry => entry.Registration).OrderBy(registration => registration.ReplicaId, StringComparer.Ordinal)
+                    .Select(registration => new LiveReplica(registration.ReplicaId, registration.Incarnation, registration.EgressProxyAddress, registration.Observer)),
+            ]));
+
     public Task<IReadOnlyList<string>?> Replicas() =>
-        Task.FromResult<IReadOnlyList<string>?>(clock.GetUtcNow() - activatedAt < Warmup
+        Task.FromResult<IReadOnlyList<string>?>(WarmingUp
             ? null
             : [.. entries.Where(pair => Live(pair.Value)).Select(pair => pair.Key).Order(StringComparer.Ordinal)]);
 
     public Task<IReadOnlyDictionary<string, string>?> Incarnations() =>
-        Task.FromResult<IReadOnlyDictionary<string, string>?>(clock.GetUtcNow() - activatedAt < Warmup
+        Task.FromResult<IReadOnlyDictionary<string, string>?>(WarmingUp
             ? null
             : entries.Where(pair => Live(pair.Value)).ToDictionary(pair => pair.Key, pair => pair.Value.Registration.Incarnation, StringComparer.Ordinal));
 
@@ -88,6 +96,8 @@ internal sealed class HostRegistryGrain(TimeProvider clock, LocalMigrants migran
             activatedAt = now - Warmup;
         }
     }
+
+    private bool WarmingUp => clock.GetUtcNow() - activatedAt < Warmup;
 
     private bool Live(Entry entry) => clock.GetUtcNow() - entry.RegisteredAt < HostRegistryTimings.Expiry;
 
