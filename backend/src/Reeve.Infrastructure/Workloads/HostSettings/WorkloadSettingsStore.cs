@@ -28,22 +28,9 @@ public sealed class WorkloadSettingsStore(
 
     internal const string PausedKey = "reconciliation-paused";
 
-    public async Task<WorkloadOrchestratorSettings?> LoadAsync(CancellationToken cancellationToken = default)
-    {
-        var rows = await db.WorkloadSettings.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (rows.Count == 0)
-        {
-            return null;
-        }
-
-        var providers = rows.FirstOrDefault(row => row.Feature == WorkloadSettingsFeatures.Providers)?.Document ?? "{}";
-        var selection = rows.FirstOrDefault(row => row.Feature == WorkloadSettingsFeatures.Selection)?.Document ?? "{}";
-        var configured = managed.ProvidersManaged
-            ? rows.FirstOrDefault(row => row.Feature == WorkloadSettingsFeatures.ConfiguredProviders)?.Document
-            : null;
-        var paused = await runtime.GetAsync<bool>(RuntimeCategory, PausedKey, cancellationToken).ConfigureAwait(false);
-        return protection.Unprotect(new WorkloadSettingsRows(providers, selection, configured).ToDocument(paused));
-    }
+    public async Task<WorkloadOrchestratorSettings?> LoadAsync(CancellationToken cancellationToken = default) =>
+        WorkloadsConfigGroup.Document(
+            await WorkloadsConfigGroup.LoadAsync(db, cancellationToken).ConfigureAwait(false), protection, managed);
 
     public Task SaveAsync(WorkloadOrchestratorSettings document, CancellationToken cancellationToken = default) =>
         SaveAsync(document, WorkloadSettingsParts.All, cancellationToken);

@@ -67,7 +67,7 @@ public sealed class DeclaredWorkloadSettingsWriterTests
     }
 
     private static WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig> FeatureConfig(HostSettingsHarness harness, bool managed) =>
-        new(FeatureKeys.WorkloadOrchestrator, harness.Source, managed, WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>.Orchestrator);
+        new(FeatureKeys.WorkloadOrchestrator, harness.Settings, managed, WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>.Orchestrator);
 
     [Fact]
     public async Task A_declaration_appears_in_the_ordinary_rows_with_its_secrets_encrypted_and_every_replica_serves_it()
@@ -80,8 +80,8 @@ public sealed class DeclaredWorkloadSettingsWriterTests
         (await harness.HostRowsTextAsync()).Should().NotContain(DockerToken).And.Contain("registry.test");
         await using var otherContext = await TestDbContextFactory.CreateAsync("declared_workloads_written", ensureFresh: false);
         var other = Harness(otherContext, Both);
-        await other.Source.RefreshAsync();
-        var served = await other.Source.GetAsync();
+        await other.Settings.ReloadAsync(CancellationToken.None);
+        var served = other.Settings.Current.Library;
         served.Provider.Should().Be(DockerProvider.Id);
         served.ConfiguredProviders.Should().Equal(DockerProvider.Id);
         JsonSerializer.Serialize(served.Providers).Should().Contain(DockerToken);
@@ -133,7 +133,7 @@ public sealed class DeclaredWorkloadSettingsWriterTests
         await using var db = await TestDbContextFactory.CreateAsync("declared_workloads_in_use");
         var harness = Harness(db, ProvidersOnly, InstanceOn(DockerProvider.Id));
         await harness.Store.SaveAsync(Installation(provider: "manual"));
-        await harness.Source.RefreshAsync();
+        await harness.Settings.ReloadAsync(CancellationToken.None);
         var rows = await harness.HostRowsTextAsync();
         var writer = harness.DeclaredWriter(Declaration(ManualOnly));
 
@@ -159,7 +159,7 @@ public sealed class DeclaredWorkloadSettingsWriterTests
         await using var db = await TestDbContextFactory.CreateAsync("declared_workloads_reference");
         var harness = Harness(db, Both);
         await harness.Store.SaveAsync(Installation());
-        await harness.Source.RefreshAsync();
+        await harness.Settings.ReloadAsync(CancellationToken.None);
         var providers = await harness.HostRowStateAsync("providers");
 
         await harness.DeclaredWriter(Declaration(
@@ -222,7 +222,7 @@ public sealed class DeclaredWorkloadSettingsWriterTests
         (await declared.HostRowsTextAsync()).Should().Be(rows, "a write that reaches the store leaves the declared parts out");
 
         var handedBack = Harness(db, Nothing);
-        await handedBack.Source.RefreshAsync();
+        await handedBack.Settings.ReloadAsync(CancellationToken.None);
         var stored = (await handedBack.Store.LoadAsync())!;
         JsonSerializer.Serialize(stored.Providers).Should().Contain(DockerToken);
         stored.ConfiguredProviders.Should().BeNull();

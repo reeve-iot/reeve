@@ -286,7 +286,8 @@ at render time for this reason; a value passed through `backend.extraEnv` goes a
 | `REEVE_PRIMARY_DB_CONNECTION` | unset | Design-time only: the connection string the EF tooling's context factory uses. The running host never reads it |
 
 **Budget the connections.** Every pool counts against the server's `max_connections` on every replica: the
-primary pool, the object-storage pool, the optional replica pool, and the cluster library's own pools (four
+primary pool, the object-storage pool, the optional replica pool, a pool of 4 that only loads the configuration,
+and the cluster library's own pools (four
 bounded by `Database:Pool:MaxSize` for membership, member writes, acknowledgements and the owned store, a
 renewal pool of 8, a read-index pool of 16, and unpooled applier connections; real use is a handful, but
 budget for the caps). Keep each pool's maximum at most 80 percent of `max_connections`, less superuser slots,

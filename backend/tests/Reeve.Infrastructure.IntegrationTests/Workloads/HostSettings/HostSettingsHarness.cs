@@ -10,8 +10,10 @@ using Npgsql;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Alerts;
+using Reeve.Application.Generations;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Persistence;
@@ -68,13 +70,16 @@ internal sealed class HostSettingsHarness
         Judge.JudgeAsync(Arg.Any<WorkloadOrchestratorSettings>(), Arg.Any<WorkloadSettingsHostFacts>(), Arg.Any<CancellationToken>())
             .Returns(new WorkloadSettingsVerdict());
         Scope = new WorkloadSettingsWriteScope(db, new WorkloadSettingsWriteLock(db));
-        var sourceServices = new ServiceCollection();
-        sourceServices.AddScoped(_ => db);
-        sourceServices.AddScoped<IWorkloadSettingsStore>(_ => Store);
-        Source = new DatabaseWorkloadSettingsSource(sourceServices.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+        var protection = new WorkloadSecretProtection(Keys, Rules);
+        Settings = new ConfigSnapshot<StoredWorkloadSettings, WorkloadSettingsSnapshot>(
+            ConfigGroup.Workloads,
+            ct => WorkloadsConfigGroup.LoadAsync(db, ct),
+            (stored, _) => WorkloadsConfigGroup.Build(stored, protection, this.managed),
+            TimeProvider.System,
+            NullLogger<ConfigSnapshot<StoredWorkloadSettings, WorkloadSettingsSnapshot>>.Instance);
     }
 
-    public DatabaseWorkloadSettingsSource Source { get; }
+    public ConfigSnapshot<StoredWorkloadSettings, WorkloadSettingsSnapshot> Settings { get; }
 
     public TestClock Clock { get; }
 
@@ -84,16 +89,13 @@ internal sealed class HostSettingsHarness
         repository.ListAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Instances);
         volumes.ListActiveAsync(Arg.Any<CancellationToken>()).Returns((IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume>)[]);
         Judge = new WorkloadOrchestratorSettingsJudge(
-            Source,
+            new ReloadedSource(Settings),
             repository,
             volumes,
             provider.GetRequiredService<ICompiledProviderCatalog>(),
             provider.GetServices<IWorkloadProviderSettingsCodec>(),
             provider.GetServices<IWorkloadProviderAutoDetect>());
-        useSourceAsRefresh = true;
     }
-
-    private bool useSourceAsRefresh;
 
     private readonly IWorkloadInstanceRepository repository = Substitute.For<IWorkloadInstanceRepository>();
 
@@ -125,9 +127,7 @@ internal sealed class HostSettingsHarness
             scopes,
             managed,
             new DeclaredWorkloadSettingsReader(declaration, ManagedDirectoryState.None, secrets, new KnownSecretRegistry(), time),
-            new ManagedWorkloadJudgement(scopes, Source),
-            Source,
-            Substitute.For<IWorkloadOrchestratorSettingsChanges>(),
+            new ManagedWorkloadJudgement(scopes, new ReloadedSource(Settings)),
             new EfOpenAlertReader(scopes),
             time,
             NullLogger<DeclaredWorkloadSettingsWriter>.Instance);
@@ -150,10 +150,7 @@ internal sealed class HostSettingsHarness
         provider.GetRequiredService<ICompiledProviderCatalog>(),
         Judge,
         Served(),
-        useSourceAsRefresh ? Source : Substitute.For<IWorkloadSettingsRefresh>(),
-        Substitute.For<IWorkloadOrchestratorSettingsChanges>(),
         managed,
-        NullLogger<WorkloadOrchestratorSettingsWriter>.Instance,
         DeploymentCapabilities.All);
 
     public WorkloadProviderId ActiveProvider { get; set; } = Reeve.Workloads.Providers.Kubernetes.KubernetesProvider.Id;
@@ -250,6 +247,15 @@ internal sealed class HostSettingsHarness
         return string.Join(
             "\n",
             await db.Database.SqlQuery<string>($"SELECT document::text AS \"Value\" FROM integration.workload_settings ORDER BY feature").ToListAsync());
+    }
+}
+
+internal sealed class ReloadedSource(ConfigSnapshot<StoredWorkloadSettings, WorkloadSettingsSnapshot> settings) : IWorkloadOrchestratorSettingsSource
+{
+    public async ValueTask<WorkloadOrchestratorSettings> GetAsync(CancellationToken cancellationToken = default)
+    {
+        await settings.ReloadAsync(cancellationToken);
+        return settings.Current.Library;
     }
 }
 

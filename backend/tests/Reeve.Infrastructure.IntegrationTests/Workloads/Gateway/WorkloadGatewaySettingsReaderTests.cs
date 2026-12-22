@@ -47,10 +47,10 @@ public sealed class WorkloadGatewaySettingsReaderTests
         await using var db = await TestDbContextFactory.CreateAsync("gateway_reader_parity");
         var harness = new HostSettingsHarness(db);
         await Seed(harness);
-        var source = SourceOver(db, harness);
-        await source.RefreshAsync();
+        var settings = harness.Settings;
+        await settings.ReloadAsync(CancellationToken.None);
 
-        var read = await new WorkloadGatewaySettingsReader(source).ReadAsync();
+        var read = await new WorkloadGatewaySettingsReader(settings).ReadAsync();
 
         read.DockerGatewayUrl.Should().Be(Stored.DockerGatewayUrl);
         read.KubernetesGatewayUrl.Should().Be(Stored.KubernetesGatewayUrl);
@@ -66,10 +66,10 @@ public sealed class WorkloadGatewaySettingsReaderTests
     public async Task With_nothing_saved_the_reader_answers_no_url()
     {
         await using var db = await TestDbContextFactory.CreateAsync("gateway_reader_unseeded");
-        var source = SourceOver(db, new HostSettingsHarness(db));
-        await source.RefreshAsync();
+        var settings = new HostSettingsHarness(db).Settings;
+        await settings.ReloadAsync(CancellationToken.None);
 
-        var read = await new WorkloadGatewaySettingsReader(source).ReadAsync();
+        var read = await new WorkloadGatewaySettingsReader(settings).ReadAsync();
 
         read.DockerGatewayUrl.Should().BeNull();
         read.KubernetesGatewayUrl.Should().BeNull();
@@ -82,28 +82,28 @@ public sealed class WorkloadGatewaySettingsReaderTests
         await using var db = await TestDbContextFactory.CreateAsync("gateway_reader_namespace");
         var harness = new HostSettingsHarness(db);
         await Seed(harness);
-        var source = SourceOver(db, harness);
-        await source.RefreshAsync();
+        var settings = harness.Settings;
+        await settings.ReloadAsync(CancellationToken.None);
 
-        (await new WorkloadGatewaySettingsReader(source).ReadAsync()).KubernetesNamespace.Should().Be("reeve");
+        (await new WorkloadGatewaySettingsReader(settings).ReadAsync()).KubernetesNamespace.Should().Be("reeve");
     }
 
     [Fact]
-    public async Task A_row_committed_by_another_context_is_seen_after_a_refresh_and_not_before()
+    public async Task A_row_committed_by_another_context_is_seen_after_a_reload_and_not_before()
     {
         await using var db = await TestDbContextFactory.CreateAsync("gateway_reader_committed");
         var harness = new HostSettingsHarness(db);
         await Seed(harness);
-        var source = SourceOver(db, harness);
-        await source.RefreshAsync();
-        var reader = new WorkloadGatewaySettingsReader(source);
+        var settings = harness.Settings;
+        await settings.ReloadAsync(CancellationToken.None);
+        var reader = new WorkloadGatewaySettingsReader(settings);
         await using (var other = await TestDbContextFactory.CreateAsync("gateway_reader_committed", ensureFresh: false))
         {
             await new HostSettingsHarness(other).GatewayWriter().ReplaceAsync(Stored with { DockerGatewayUrl = "ws://committed" }, default);
         }
 
         (await reader.ReadAsync()).DockerGatewayUrl.Should().Be(Stored.DockerGatewayUrl);
-        await source.RefreshAsync();
+        await settings.ReloadAsync(CancellationToken.None);
         (await reader.ReadAsync()).DockerGatewayUrl.Should().Be("ws://committed");
     }
 
@@ -111,14 +111,6 @@ public sealed class WorkloadGatewaySettingsReaderTests
     {
         await harness.OrchestratorWriter().UpdateAsync(HostSettingsHarness.Installation(), default);
         await harness.GatewayWriter().ReplaceAsync(Stored, default);
-    }
-
-    private static DatabaseWorkloadSettingsSource SourceOver(ReeveDbContext db, HostSettingsHarness harness)
-    {
-        var services = new ServiceCollection();
-        services.AddScoped(_ => db);
-        services.AddScoped<IWorkloadSettingsStore>(_ => harness.Store);
-        return new DatabaseWorkloadSettingsSource(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
     }
 
     private static GatewayBaseUrlBuilder Builder(string optionSet) => new(

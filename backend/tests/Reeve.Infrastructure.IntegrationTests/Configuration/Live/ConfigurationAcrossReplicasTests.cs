@@ -30,7 +30,10 @@ namespace Reeve.Infrastructure.IntegrationTests.Configuration.Live;
 [Collection("InfrastructureIntegration")]
 public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
 {
+    private const int MostTicks = 120;
+
     private static readonly TimeSpan Generous = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan TimeToLoad = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(5);
 
     private readonly FakeTimeProvider clock = new(DateTimeOffset.UtcNow);
@@ -103,13 +106,21 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
 
     private static IEnumerable<IConfigSnapshot> Snapshots(ClusterSilo silo) => silo.Main.GetServices<IConfigSnapshot>();
 
-    private Task TickUntilAsync(Func<bool> condition) => Spin.UntilAsync(
-        () =>
+    private async Task TickUntilAsync(Func<bool> condition)
+    {
+        for (var tick = 1; ; tick++)
         {
             clock.Advance(Tick);
-            return condition();
-        },
-        Generous);
+            try
+            {
+                await Spin.UntilAsync(condition, TimeToLoad);
+                return;
+            }
+            catch (TimeoutException) when (tick < MostTicks)
+            {
+            }
+        }
+    }
 
     private async Task RenameHomeAsync(string name)
     {
