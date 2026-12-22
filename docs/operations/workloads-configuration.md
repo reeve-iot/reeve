@@ -27,16 +27,16 @@ Node-local workload state lives under `/var/lib/reeve/workloads/{pluginTypeId}/{
 | Setting | Default | Range | Effect |
 |---|---|---|---|
 | `HelloTimeoutSeconds` | `10` | 1-120 | How long a new connection may take to send its hello |
-| `ServerPingSeconds` | `25` | 1-60 | How often the gateway pings a session |
+| `ServerPingSeconds` | `25` | 1-60 | How often the gateway pings a session. At every second ping it also checks that the session's token is still valid |
 | `HandshakeRateLimitPermits` | `20` | 1-10000 | Handshakes one source may attempt per window |
 | `HandshakeRateLimitWindowSeconds` | `60` | 1-3600 | The window |
-| `ReauthWindowSeconds` | `300` | 30-86400 | A session this close to its token's expiry is sent a reauth frame |
+| `ReauthWindowSeconds` | `300` | 30-86400 | A session this close to its token's expiry is sent one reauth frame |
 | `CommandTimeoutSeconds` | `30` | 1-300 | How long a command sent from another replica waits for its response before it is marked timed out. It is also the answer budget of a plugin call passed to the replica that holds the plugin's connection lease, capped at `Cluster:ActionTimeBudget` minus 2 s |
 | `CommandPollIntervalMilliseconds` | `250` | 50-10000 | How often the waiting replica polls for the response |
 | `PresenceSweepSeconds` | `30` | 5-600 | How often the shared presence store is scanned for sessions that missed their heartbeat |
 | `CompletedCommandRetentionHours` | `24` | 1-8760 | How long command rows are kept after their outcome (after creation for rows still pending) |
-| `InstallEvacuationTimeoutSeconds` | `15` | 1-600 | No effect on a reload, which does not wait for the sessions it closes. Still checked against its range and against `InstallFenceMaxHoldSeconds` |
-| `InstallFenceMaxHoldSeconds` | `120` | 1-3600 | Longest a reload fence may hold registrations. Must exceed `InstallEvacuationTimeoutSeconds`. Keep it the same on every replica, and change it only while no update is at its plugin roll |
+| `InstallEvacuationTimeoutSeconds` | `15` | 1-600 | No effect. Still checked against its range and against `InstallFenceMaxHoldSeconds` |
+| `InstallFenceMaxHoldSeconds` | `120` | 1-3600 | Part of the lease arithmetic of [the plugin roll](#the-plugin-roll) and of the grace period after which a session plugin's devices show offline. Must exceed `InstallEvacuationTimeoutSeconds`. Keep it the same on every replica, and change it only while no update is at its plugin roll |
 | `RecentHandshakeFailureWindowHours` | `24` | 1-8760 | How long a failed handshake counts as recent on System status and in the gateway-status endpoint. Older failures are not counted or listed |
 
 ### Sidecar environment
@@ -56,7 +56,7 @@ frame has arrived for more than three times this value, and never sooner than 90
 ### Tokens and approval
 
 - Workload tokens are stored hashed, carry no permission codes and are never logged.
-- Rotating a token revokes the old value at once and closes any live session on it.
+- Rotating a token revokes the old value at once and closes any live session on it. When the replica that holds the session misses the message, the session closes at its next token check, within about 50 s, or later while the database is away.
 - A Docker or Kubernetes workload is re-applied with a fresh token on its next permitted apply, with no operator action. The token the rotation returns stays valid, but that workload does not use it.
 - A manual workload, or one handed over to manual management, keeps the revoked token until its artifact is rendered and applied again.
 - Parameter edits, token rotation and workload commands are refused while an update is in flight on that instance.

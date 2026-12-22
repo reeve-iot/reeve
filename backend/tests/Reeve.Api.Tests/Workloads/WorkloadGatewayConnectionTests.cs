@@ -11,7 +11,6 @@ using Reeve.Api.Workloads;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Api.Tests.Workloads;
@@ -25,7 +24,7 @@ public sealed class WorkloadGatewayConnectionTests
 
     private static WorkloadGatewayConnection NewConnection(
         FakeWebSocket socket, IWorkloadSessionSink sink, DateTimeOffset? expiry = null, TimeProvider? time = null)
-        => new(socket, Instance, Guid.NewGuid(), Hello(), Now, expiry, sink, new FakeConfigActionRunner(), time ?? new FakeTimeProvider(), NullLogger.Instance);
+        => new(socket, Instance, Guid.NewGuid(), Hello(), Now, expiry, sink, time ?? new FakeTimeProvider(), NullLogger.Instance);
 
     [Fact]
     public void LastActivityUtc_is_initialized_to_the_connect_time()
@@ -43,18 +42,12 @@ public sealed class WorkloadGatewayConnectionTests
     {
         using var socket = new FakeWebSocket();
         var connection = NewConnection(socket, new RecordingSink());
-        var touches = new List<DateTimeOffset>();
 
         socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateHeartbeat()));
         socket.CompleteInbound();
 
-        await connection.ReceiveLoopAsync(
-            () => Now.AddSeconds(5),
-            activity => { touches.Add(activity); return Task.CompletedTask; },
-            CancellationToken.None);
+        await connection.ReceiveLoopAsync(() => Now.AddSeconds(5), CancellationToken.None);
 
-        touches.Should().ContainSingle().Which.Should().Be(Now.AddSeconds(5),
-            "an inbound heartbeat must advance cluster presence liveness via the touch callback");
         connection.LastActivityUtc.Should().Be(Now.AddSeconds(5));
     }
 
@@ -65,14 +58,13 @@ public sealed class WorkloadGatewayConnectionTests
         var connection = NewConnection(socket, new ThrowingSink());
 
         socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
-        socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateHeartbeat()));
+        socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
         socket.CompleteInbound();
 
-        var activityCount = 0;
-        await connection.ReceiveLoopAsync(() => Now, _ => { activityCount++; return Task.CompletedTask; }, CancellationToken.None);
+        await connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
 
-        activityCount.Should().BeGreaterThanOrEqualTo(1, "the loop kept reading after the sink threw");
-        socket.SentFrames.Should().Contain(f => f.Type == SessionFrameType.Ack);
+        socket.SentFrames.Where(f => f.Type == SessionFrameType.Ack).Should().HaveCount(2, "the loop kept reading after the sink threw");
+        connection.IsClosed.Should().BeFalse();
     }
 
     [Fact]
@@ -85,7 +77,7 @@ public sealed class WorkloadGatewayConnectionTests
         socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
         socket.CompleteInbound();
 
-        await connection.ReceiveLoopAsync(() => Now, _ => Task.CompletedTask, CancellationToken.None);
+        await connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
 
         socket.SentFrames.Should().Contain(f => f.Type == SessionFrameType.Error,
             "a mid-session HELLO must be answered with an unexpected_hello ERROR frame (mock parity, M-hello)");
@@ -106,7 +98,7 @@ public sealed class WorkloadGatewayConnectionTests
         socket.EnqueueInbound(SessionProtocol.Serialize(frame));
         socket.CompleteInbound();
 
-        await connection.ReceiveLoopAsync(() => Now, _ => Task.CompletedTask, CancellationToken.None);
+        await connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
 
         sink.DataFrames.Should().ContainSingle()
             .Which.DataKind.Should().Be("matterBridgeCanonicalCommand");
@@ -157,7 +149,7 @@ public sealed class WorkloadGatewayConnectionTests
         clock.SetNow(Now.AddSeconds(2));
 
         var time = new FakeTimeProvider();
-        var watchdog = WorkloadGatewayEndpoint.RunHeartbeatForTestAsync(connection, clock, options, time, _ => Task.CompletedTask, CancellationToken.None);
+        var watchdog = WorkloadGatewayEndpoint.RunHeartbeatForTestAsync(connection, clock, options, time, CancellationToken.None);
         time.Advance(options.ServerPingInterval);
         await watchdog.WaitAsync(TimeSpan.FromSeconds(30));
 
@@ -167,28 +159,25 @@ public sealed class WorkloadGatewayConnectionTests
     }
 
     [Fact]
-    public async Task A_dispatch_longer_than_the_liveness_window_keeps_the_session_and_its_presence_alive()
+    public async Task A_dispatch_longer_than_the_liveness_window_keeps_the_session_alive()
     {
         using var socket = new FakeWebSocket();
         var sink = new BlockingSnapshotSink();
         var connection = NewConnection(socket, sink);
         var clock = new StepClock(Now);
         socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
-        var receive = connection.ReceiveLoopAsync(() => clock.UtcNow, _ => Task.CompletedTask, CancellationToken.None);
+        var receive = connection.ReceiveLoopAsync(() => clock.UtcNow, CancellationToken.None);
         await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var stalled = Now + HeartbeatPolicy.LivenessTimeout(connection.HeartbeatSeconds) + TimeSpan.FromSeconds(30);
         clock.SetNow(stalled);
-        var touched = new TaskCompletionSource<DateTimeOffset>(TaskCreationOptions.RunContinuationsAsynchronously);
         var time = new FakeTimeProvider();
         using var stop = new CancellationTokenSource();
         var watchdog = WorkloadGatewayEndpoint.RunHeartbeatForTestAsync(
-            connection, clock, new WorkloadGatewayOptions { ServerPingSeconds = 1 }, time,
-            activity => { touched.TrySetResult(activity); return Task.CompletedTask; }, stop.Token);
+            connection, clock, new WorkloadGatewayOptions { ServerPingSeconds = 1 }, time, stop.Token);
         time.Advance(TimeSpan.FromSeconds(1));
 
-        (await touched.Task.WaitAsync(TimeSpan.FromSeconds(30))).Should().Be(stalled,
-            "while the server's own dispatch runs, the watchdog refreshes presence instead of judging the peer silent");
+        await socket.HeartbeatSent.Task.WaitAsync(TimeSpan.FromSeconds(30));
         connection.IsClosed.Should().BeFalse("time spent inside the server's dispatch is not peer silence");
 
         sink.Release.TrySetResult();
@@ -210,7 +199,7 @@ public sealed class WorkloadGatewayConnectionTests
         var time = new FakeTimeProvider();
         var connection = NewConnection(socket, sink, time: time);
         socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
-        var receive = connection.ReceiveLoopAsync(() => Now, _ => Task.CompletedTask, CancellationToken.None);
+        var receive = connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
         await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         time.Advance(HeartbeatPolicy.StalledDispatchTimeout(connection.HeartbeatSeconds) - TimeSpan.FromSeconds(1));
@@ -233,7 +222,7 @@ public sealed class WorkloadGatewayConnectionTests
         var time = new FakeTimeProvider();
         var connection = NewConnection(socket, sink, time: time);
         socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
-        var receive = connection.ReceiveLoopAsync(() => Now, _ => Task.CompletedTask, CancellationToken.None);
+        var receive = connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
         await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         await connection.CloseAsync("token expired", CancellationToken.None);
@@ -255,7 +244,7 @@ public sealed class WorkloadGatewayConnectionTests
         socket.EnqueueInbound(frame);
         socket.CompleteInbound();
 
-        await connection.ReceiveLoopAsync(() => Now, _ => Task.CompletedTask, CancellationToken.None);
+        await connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
 
         sink.DataFrames.Should().ContainSingle();
         socket.SentFrames.Count(sent => sent.Type == SessionFrameType.Ack).Should().Be(2);
@@ -268,15 +257,13 @@ public sealed class WorkloadGatewayConnectionTests
         var connection = NewConnection(socket, new RecordingSink());
         var clock = new StepClock(Now + HeartbeatPolicy.LivenessTimeout(connection.HeartbeatSeconds) + TimeSpan.FromSeconds(1));
         var time = new FakeTimeProvider();
-        var touches = 0;
 
         var watchdog = WorkloadGatewayEndpoint.RunHeartbeatForTestAsync(
-            connection, clock, new WorkloadGatewayOptions { ServerPingSeconds = 1 }, time,
-            _ => { touches++; return Task.CompletedTask; }, CancellationToken.None);
+            connection, clock, new WorkloadGatewayOptions { ServerPingSeconds = 1 }, time, CancellationToken.None);
         time.Advance(TimeSpan.FromSeconds(1));
 
         (await watchdog.WaitAsync(TimeSpan.FromSeconds(30))).Should().Be(WorkloadSessionDisconnectCause.HeartbeatTimeout);
-        touches.Should().Be(0);
+        socket.SentFrames.Should().BeEmpty("a session judged dead is closed, not pinged");
     }
 
     private sealed class BlockingSnapshotSink : IWorkloadSessionSink
@@ -331,6 +318,7 @@ public sealed class WorkloadGatewayConnectionTests
     {
         private readonly Channel<byte[]?> _inbound = Channel.CreateUnbounded<byte[]?>();
         public List<SessionEnvelope> SentFrames { get; } = new();
+        public TaskCompletionSource HeartbeatSent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void EnqueueInbound(string frameJson) => _inbound.Writer.TryWrite(Encoding.UTF8.GetBytes(frameJson));
         public void CompleteInbound() => _inbound.Writer.TryWrite(null);
@@ -367,6 +355,8 @@ public sealed class WorkloadGatewayConnectionTests
                 {
                     SentFrames.Add(envelope);
                 }
+
+                if (envelope.Type == SessionFrameType.Heartbeat) HeartbeatSent.TrySetResult();
             }
 
             return Task.CompletedTask;

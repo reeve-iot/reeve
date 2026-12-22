@@ -399,30 +399,30 @@ before a session is constructed:
 3. Protocol overlap: `m.minSupported <= s.version` and `s.minSupported <= m.version`. A non-numeric or
    blank version fails closed.
 
-Registration supersedes any prior session of the instance. The durable command backlog is sent only
-after HELLO_ACK, because the client drops a COMMAND that arrives before it.
+Registration supersedes any prior session of the instance.
 
 Handshake attempts are rate-limited per connection source by a per-replica, in-memory fixed-window
 limiter, with IPv6 sources sharing a window per /64. A permit is refunded on success or when the refusal
-is the host's own (a reload fence, a drain), so a healthy reconnect is never charged.
+is the host's own (a drain, a failed registration), so a healthy reconnect is never charged.
 
 Inbound frames are de-duplicated and acked before dispatch, so a sink fault does not tear the session
-down. Each frame except a command response is dispatched as one configuration action with its own pin. A frame that arrives while the replica does not serve ends the session, so the adapter reconnects and resyncs; a Matter bridge notification refused in such a window (for example a fabric event) is not replayed by the reconnect. The close is recorded as a transport error and named in the replica's log. A command response still completes its command, and its requester times out as after an aborted socket if the response never arrives. A tagged frame (`dataKind`) whose payload does not bind is logged and dropped. For a pooled plugin the frame's call to the plugin's ingestor is a call on the instance's grain: what the plugin writes while it handles the frame is written at the host, under the host's own handling, and not in the unit of work and the pin of the replica that holds the session. A fenced replica closes its session as for any other frame.
+down. A frame is handled outside any request, and what handles it reads the configuration as it is when the frame arrives, not as it was when the socket opened. A frame whose handling fails is logged and dropped. A tagged frame (`dataKind`) whose payload does not bind is logged and dropped. For a pooled plugin the frame's call to the plugin's ingestor is a call on the instance's grain: what the plugin writes while it handles the frame is written at the host, under the host's own handling, and not in a unit of work of the replica that holds the session.
 
-Token expiry closes the session. A sweep first sends a `reauth` frame so the sidecar reconnects with a
-freshly read token instead of the socket dropping.
+Each session looks after its own token, on the replica that holds its socket:
 
-### A plugin reload fences new sessions on this replica
+- **Renewal.** Once the token is within `ReauthWindowSeconds` of its expiry, the next heartbeat is followed by
+  one `reauth` frame, so the sidecar reconnects with a freshly read token instead of the socket dropping. A
+  session is asked once: its expiry is the one its handshake read, and a renewed token arrives with a new
+  session. Expiry closes the session.
+- **Revocation.** Revoking or rotating a token tells the replica that holds the session to close it. That
+  message can be lost, so every second heartbeat interval (50 s by default) the session also reads its token
+  from the database and closes with the cause `ServerRevokedToken` when the token is no longer valid. The read
+  runs beside the heartbeat, never ahead of it, and is given up after 5 s. A database that does not answer
+  closes nothing: the session stays open and the next check asks again.
 
-During a plugin reload this replica declines new session registrations for the instance. The WebSocket is
-accepted and closed with 1001 (`EndpointUnavailable`), and the adapter reconnects on its own backoff.
-Before it closes each session it evacuates, the reload tries to send a CLOSE frame (best effort, bounded at
-2 s), so the session client starts that backoff again from the first step. The declines during the fence
-climb it only for that one reload.
+### An instance start asks its adapters for a fresh snapshot
 
-The fence is per process, not in Redis, so a replica that dies holding one wedges no install. It is
-raised before evacuation and lifted only after the swap, because a session registered in between would
-bind to the instance about to be replaced. A wedged socket does not stop the reload. After an instance
+A plugin reload leaves the adapter sessions of the instance open and refuses no new one. After an instance
 starts, session resync sends a CLOSE frame to each session this replica holds so each sidecar reconnects
 with a full snapshot. For a pooled plugin every replica sends it for the sessions it holds when the pool's observation first lists the instance as running, or in another incarnation than before ([the supervisor's observation](plugins.md#the-pool-supervisor-and-the-instance-lifecycle)). Before it does, the replica lifts the block it put on the instance's workload frames when it stopped the instance or when the pool released the binding this replica had issued. The pool may take the new spec from a peer, and only the replica that answers a spec lifts the block itself, so without this the sessions held here would reconnect into a replica that drops every frame they send. An instance the observation lists as running again in the same incarnation once its pool is reached again has the block lifted without a resync. A frame that reaches the instance while it is reloading or restarting fails its call and is dropped with the sink's rate-limited log line, and the resync that follows the start re-asserts it. How the swap is placed across replicas is on [cluster](cluster.md).
 
@@ -516,9 +516,8 @@ carries the sidecar's obligations so a workload author does not re-derive them.
   for a frame of its own fails the session. The outbound queue is bounded and drops the newest frame when
   full, reporting the drop to the caller. Every SNAPSHOT is followed by the last health the adapter
   published. Backoff is bounded exponential with jitter, and a session that served for the backoff cap
-  resets it. A CLOSE frame from the gateway after the handshake, such as the resync after an instance start
-  or the evacuation before a reload, also resets it, so the sidecar's first reconnect attempt comes within the
-  first backoff step.
+  resets it. A CLOSE frame from the gateway after the handshake, such as the resync after an instance start,
+  also resets it, so the sidecar's first reconnect attempt comes within the first backoff step.
 - Private data kinds: `PublishAsync(payload, dataKind, typeInfo)` (`publishData(payload, dataKind)` in
   Node) sends a kind the gateway hands to the plugin's `IAdapterDataFrameIngestor`. A blank kind, a well-known one (`state`, `discovered`,
   `health`), `snapshot`, and a frame above the 1 MiB cap are refused with an argument error. A data frame

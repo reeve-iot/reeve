@@ -66,10 +66,7 @@ public sealed class ShutdownAwareEndpointsTests
         services.AddSingleton(clock);
         services.AddSingleton(registry ?? Substitute.For<IWorkloadSessionRegistry>());
         services.AddSingleton(Substitute.For<IWorkloadSessionSink>());
-        services.AddSingleton<Reeve.Application.Generations.IConfigActionRunner>(new FakeConfigActionRunner());
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton<IWorkloadRegistrationFence>(
-            sp => new WorkloadRegistrationFence(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadGatewayOptions { ServerPingSeconds = 3600 }));
         services.AddSingleton(rateLimiter ?? Substitute.For<IWorkloadHandshakeRateLimiter>());
         var tokens = Substitute.For<IWorkloadTokenService>();

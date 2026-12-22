@@ -20,7 +20,6 @@ using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Workloads.Abstractions;
-using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Api.Tests.Workloads;
@@ -372,10 +371,7 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         services.AddSingleton<ISystemClock>(clock ?? new AdvancingClock(SessionNow));
         services.AddSingleton(registry ?? new NoopSessionRegistry());
         services.AddSingleton<IWorkloadSessionSink, NoopSessionSink>();
-        services.AddSingleton<Reeve.Application.Generations.IConfigActionRunner>(new FakeConfigActionRunner());
         services.AddSingleton(time ?? TimeProvider.System);
-        services.AddSingleton<IWorkloadRegistrationFence>(
-            sp => new WorkloadRegistrationFence(sp.GetRequiredService<TimeProvider>()));
         services.Configure<WorkloadGatewayOptions>(o => { });
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadGatewayOptions { ServerPingSeconds = pingSeconds }));
 
