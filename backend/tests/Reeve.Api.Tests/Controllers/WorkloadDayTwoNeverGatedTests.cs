@@ -5,8 +5,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Api.Controllers;
+using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
-using Reeve.Application.Configuration.Snapshots;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Workloads.ProviderSwitch;
@@ -38,9 +38,9 @@ public sealed class WorkloadDayTwoNeverGatedTests
             AutoDetected = false,
             Providers = [],
         });
-        var status = Substitute.For<IAppliedSnapshotStatusReader>();
-        status.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<AppliedSnapshotFeatureStatus>>([]));
-        gate = new WorkloadProviderSwitchGate(configuration, ManagedOrchestrator(), settings, status);
+        var alerts = Substitute.For<IOpenAlertReader>();
+        alerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        gate = new WorkloadProviderSwitchGate(configuration, ManagedOrchestrator(), settings, alerts);
         registered[typeof(IWorkloadProviderSwitchGate)] = gate;
         registered[typeof(IDeploymentCapabilities)] = Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All;
 

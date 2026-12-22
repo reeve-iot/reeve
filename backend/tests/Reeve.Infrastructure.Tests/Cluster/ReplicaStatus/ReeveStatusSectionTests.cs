@@ -54,7 +54,7 @@ public sealed class ReeveStatusSectionTests
 
     private ReeveStatusSection Section()
     {
-        return new(process, safeMode, plugins, startup, registry, providers, diagnostics, held, configurationErrors, new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
+        return new(process, safeMode, plugins, startup, registry, providers, diagnostics, held, configurationErrors,
             new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, () => new Reeve.Tests.Shared.NoPoolClients()),
             new Reeve.Tests.Shared.FixedPoolClientFaults(poolClientFaults));
     }

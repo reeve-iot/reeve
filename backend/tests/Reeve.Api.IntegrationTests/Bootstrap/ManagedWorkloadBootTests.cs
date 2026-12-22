@@ -1,6 +1,11 @@
 using System.Net;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Infrastructure.Workloads.HostSettings;
+using Reeve.Workloads.Abstractions.Contracts;
+using Reeve.Workloads.Providers.Kubernetes;
 
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 
@@ -8,7 +13,7 @@ namespace Reeve.Api.IntegrationTests.Bootstrap;
 public sealed class ManagedWorkloadBootTests(ReeveApiFactory factory)
 {
     [Fact]
-    public async Task A_replica_that_declares_both_workload_sections_boots_on_version_0_and_serves()
+    public async Task A_replica_that_declares_both_workload_sections_boots_and_writes_them_to_the_ordinary_rows()
     {
         await factory.ResetDatabaseAsync();
         try
@@ -19,12 +24,23 @@ public sealed class ManagedWorkloadBootTests(ReeveApiFactory factory)
                 await replica.Services.WaitUntilServingAsync();
 
                 (await client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.OK);
+                await Spin.UntilAsync(
+                    async () => await StoredAsync(replica.Services) is { Provider: { } provider, ConfiguredProviders: { Count: 2 } }
+                        && provider == KubernetesProvider.Id,
+                    TimeSpan.FromMinutes(2),
+                    "the declared settings never reached the rows");
             }
         }
         finally
         {
             await factory.ResetDatabaseAsync();
         }
+    }
+
+    private static async Task<WorkloadOrchestratorSettings?> StoredAsync(IServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IWorkloadSettingsStore>().LoadAsync();
     }
 
     private static void Declaring(IWebHostBuilder builder)

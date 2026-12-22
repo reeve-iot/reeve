@@ -75,12 +75,10 @@ public sealed class WorkloadOrchestratorSettingsWriter(
             if (judged)
             {
                 await refresh.RefreshAsync(cancellationToken).ConfigureAwait(false);
-                var judgedDocument = AnyManaged
-                    ? ManagedWorkloadWrites.Judged(proposed, await managed.ServedAsync(cancellationToken).ConfigureAwait(false), managed)
-                    : proposed;
+                var judgedDocument = ManagedWorkloadWrites.Judged(proposed, stored, managed);
                 WorkloadSettingsRefusal.ThrowIfRefused(
                     await judge.JudgeAsync(judgedDocument, new WorkloadSettingsHostFacts(), cancellationToken).ConfigureAwait(false),
-                    managed.ProvidersManaged ? judgedDocument.ConfiguredProviders : null);
+                    judgedDocument.ConfiguredProviders);
             }
 
             await store.SaveAsync(proposed, ManagedWorkloadWrites.Writable(managed), cancellationToken).ConfigureAwait(false);
@@ -91,10 +89,6 @@ public sealed class WorkloadOrchestratorSettingsWriter(
             await PublishAsync().ConfigureAwait(false);
         }
     }
-
-    private bool AnyManaged =>
-        managed.ProvidersManaged || managed.OrchestratorManaged
-        || managed.HeldBySnapshot(FeatureKeys.WorkloadProviders) || managed.HeldBySnapshot(FeatureKeys.WorkloadOrchestrator);
 
     public async Task<bool> SeedIfNeverSavedAsync(
         WorkloadOrchestratorSettings settings, CancellationToken cancellationToken = default)
@@ -122,13 +116,5 @@ public sealed class WorkloadOrchestratorSettingsWriter(
         return seeded;
     }
 
-    private Task PublishAsync() => WorkloadSettingsChangePublisher.PublishAsync(
-        async token =>
-        {
-            await refresh.RefreshAsync(token).ConfigureAwait(false);
-            await changes.ChangedAsync(token).ConfigureAwait(false);
-        },
-        logger,
-        "Publishing the workload settings change failed; the next refresh or change entry brings every replica current.",
-        TimeProvider.System);
+    private Task PublishAsync() => WorkloadSettingsChangePublisher.PublishAsync(refresh, changes, logger);
 }

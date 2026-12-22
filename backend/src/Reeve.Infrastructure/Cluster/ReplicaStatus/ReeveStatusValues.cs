@@ -36,8 +36,6 @@ public sealed record ReeveStatusValues
 
     public IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationErrors { get; init; }
 
-    public IReadOnlyList<DeclaredSnapshotStatus>? DeclaredSnapshots { get; init; }
-
     public IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationAwaitingRestart { get; init; }
 
     public IReadOnlyList<PoolClientFaultStatus>? PoolClientFaults { get; init; }
@@ -62,5 +60,5 @@ public sealed record ReeveStatusValues
         new(replicaId, buildVersion, ProcessStartedAtUtc, SafeMode, SafeModeReason, PluginFaultsKnown, FaultedPlugins,
             PluginsWaitingForSecret, SecretProvidersKnown, SecretProviders, UnresolvedSecretReferences,
             UnresolvedSecretReferencesScannedAtUtc, reportedAtUtc, HeldUnitKinds, ProcessId, PluginHealth, ManagedConfigurationErrors,
-            DeclaredSnapshots, ManagedConfigurationAwaitingRestart, PoolClientFaults);
+            ManagedConfigurationAwaitingRestart, PoolClientFaults);
 }

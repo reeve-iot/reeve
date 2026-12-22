@@ -1,8 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Configuration.Live;
-using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.Infrastructure.Workloads.ManagedState;
@@ -16,12 +14,6 @@ public static partial class ServiceCollectionExtensions
     {
         services.AddConfigurationCore();
         services.AddManagedConfigurationReporting();
-        services.AddAppliedSnapshotKernel();
-        services.AddReeveJob<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotExecutor>(
-            Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotExecutor.Key, Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotExecutor.Eligibility);
-        services.AddReeveJob<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotRetentionJob>(
-            Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotRetentionJob.Key, Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotRetentionJob.Eligibility);
-        services.AddScoped<Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader, Reeve.Infrastructure.Configuration.Snapshots.EfAppliedSnapshotStatusReader>();
         services.AddWorkloadManagedState();
     }
 

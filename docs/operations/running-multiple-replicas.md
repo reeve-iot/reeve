@@ -58,7 +58,6 @@ Two cases are refused rather than supported:
 - **A step that runs past the `/api` proxy timeout.** A polling step's single submit may run for up to `ConfigFlow:PollingSubmitTimeoutMs` (180 s), but the `/api` proxies (the frontend image, the Compose balancer and the chart's ingress) cut the request at 120 s. The step then gets a 504 with no error code from the proxy, which the web application does not retry. A plugin keeps each poll short by running a long operation in the background and answering the poll at once.
 - **An exit while fenced.** The library writes `draining` only from `joining` or `active`. A replica that stops or crashes while fenced therefore keeps its `fenced` row, and the row reads as running until the same id joins again. This happens when a pod is replaced while its replica is fenced: on a Deployment `REPLICA_ID` is the pod name, so a new pod is a new id, and a StatefulSet pod removed by a scale-down never returns. Until then:
   - the replica-status alerts for it never clear
-  - applied-snapshot activation waits for it for at most 5 minutes after its lease ended
   - the plugins and secrets boxes read incomplete
   - its removal from the Cluster tab answers 409
   - the flows it owned answer `FLOW_OWNER_BUSY`
@@ -195,7 +194,6 @@ These unit kinds are registered on every replica and placed by the cluster libra
 | Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `command-cleanup`, `device-model-retention`, `onboarding-session-maintenance`, `plugin-grant-restore`, `secret-reference-refresh`, `trusted-keys-revalidation` |
 | Periodic (leader jobs) | `discovery-cleanup`, `blueprint-validation`, `media-plane-path-sweep` |
 | Storage | `object-storage-migration` |
-| Configuration (leader jobs) | `applied-snapshots`, `applied-snapshot-retention` |
 
 The library also places three convergent units of its own: `reeve.once-sweeper`, `reeve.command-sweep` and `reeve.primitive-retention` (which deletes slot rows 24 h after they end).
 

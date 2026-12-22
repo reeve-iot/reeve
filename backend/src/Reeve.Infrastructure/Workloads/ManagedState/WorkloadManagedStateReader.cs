@@ -1,28 +1,24 @@
 using Microsoft.Extensions.Configuration;
+using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
-using Reeve.Application.Configuration.Snapshots;
-using Reeve.Application.ReplicaStatus;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.Abstractions;
-using Reeve.Workloads.Abstractions.Contracts;
 
 namespace Reeve.Infrastructure.Workloads.ManagedState;
 
 public interface IWorkloadManagedStateReader
 {
     Task<WorkloadManagedState?> ReadAsync(CancellationToken cancellationToken);
-
-    IDisposable ServeUnservedAsDefaults();
 }
 
 public sealed class WorkloadManagedStateReader(
     IConfiguration configuration,
-    IAppliedSnapshotDeclarations declarations,
-    IAppliedSnapshotStatusReader statusReader,
+    IOpenAlertReader openAlerts,
     IManagedWorkloadSettings managedSettings,
+    IWorkloadOrchestratorSettingsSource settingsSource,
     IWorkloadProviderSwitchGate switchGate) : IWorkloadManagedStateReader
 {
     private const string TokenField = "Token";
@@ -34,22 +30,14 @@ public sealed class WorkloadManagedStateReader(
         var orchestratorManaged = managedSettings.OrchestratorManaged;
         if (!providersManaged && !orchestratorManaged) return null;
 
-        var heads = await statusReader.ReadAsync(cancellationToken).ConfigureAwait(false);
-        var declared = declarations.Current();
-        WorkloadOrchestratorSettings settings;
-        using (managedSettings.ServeUnservedAsDefaults())
-        {
-            settings = await managedSettings.ServedAsync(cancellationToken).ConfigureAwait(false);
-        }
-
+        var declarations = await PendingDeclarations.ReadAsync(openAlerts, cancellationToken).ConfigureAwait(false);
+        var settings = await settingsSource.GetAsync(cancellationToken).ConfigureAwait(false);
         var pending = await switchGate.ReadAsync(cancellationToken).ConfigureAwait(false);
         return new WorkloadManagedState
         {
-            Providers = providersManaged ? FeatureState(FeatureKeys.WorkloadProviders, declared, heads) : null,
-            Orchestrator = orchestratorManaged ? FeatureState(FeatureKeys.WorkloadOrchestrator, declared, heads) : null,
-            ConfiguredProviders = providersManaged && managedSettings.NotServedReason(FeatureKeys.WorkloadProviders) is not null
-                ? null
-                : settings.ConfiguredProviders?.Select(provider => provider.Value).Order(StringComparer.Ordinal).ToArray(),
+            Providers = providersManaged ? FeatureState(FeatureKeys.WorkloadProviders, declarations) : null,
+            Orchestrator = orchestratorManaged ? FeatureState(FeatureKeys.WorkloadOrchestrator, declarations) : null,
+            ConfiguredProviders = settings.ConfiguredProviders?.Select(provider => provider.Value).Order(StringComparer.Ordinal).ToArray(),
             SwitchPending = pending is null ? null : new WorkloadProviderSwitchPendingState
             {
                 DeclaredTarget = pending.DeclaredTarget,
@@ -62,30 +50,13 @@ public sealed class WorkloadManagedStateReader(
         };
     }
 
-    public IDisposable ServeUnservedAsDefaults() => managedSettings.ServeUnservedAsDefaults();
-
-    private WorkloadManagedFeatureState FeatureState(
-        string feature, IReadOnlyList<DeclaredSnapshotStatus> declared, IReadOnlyList<AppliedSnapshotFeatureStatus> heads)
+    private static WorkloadManagedFeatureState FeatureState(string feature, IReadOnlyDictionary<string, PendingDeclaration> declarations) => new()
     {
-        var status = declared.FirstOrDefault(item => string.Equals(item.Feature, feature, StringComparison.Ordinal));
-        var head = heads.FirstOrDefault(item => string.Equals(item.Feature, feature, StringComparison.Ordinal));
-        var error = status?.Error ?? (status is { UnresolvedReferences.Count: > 0 }
-            ? "Cannot resolve " + string.Join(", ", status.UnresolvedReferences.Select(item => $"{item.Field} ({item.Reference})"))
-            : null);
-        return new WorkloadManagedFeatureState
-        {
-            Feature = feature,
-            DeclaredSha = status?.Sha,
-            DeclarationError = error,
-            Active = head?.Active is { } active
-                ? new WorkloadManagedActiveVersion { Version = active.Version, Sha = active.Sha, ActivatedAtUtc = active.ActivatedAtUtc }
-                : null,
-            Pending = head is { PendingCode: { } code, PendingReason: { } reason, PendingSinceUtc: { } since }
-                ? new WorkloadManagedPending { Code = code, Reason = reason, SinceUtc = since }
-                : null,
-            NotServedReason = managedSettings.NotServedReason(feature),
-        };
-    }
+        Feature = feature,
+        Pending = declarations.GetValueOrDefault(feature) is { Code: { } code, Reason: { } reason, PendingSinceUtc: { } since }
+            ? new WorkloadManagedPending { Code = code, Reason = reason, SinceUtc = since }
+            : null,
+    };
 
     private List<WorkloadManagedSecret> DeclaredSecrets()
     {

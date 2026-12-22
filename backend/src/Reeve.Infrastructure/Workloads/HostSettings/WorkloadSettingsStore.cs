@@ -3,6 +3,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
+using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.Abstractions.Contracts;
 
 namespace Reeve.Infrastructure.Workloads.HostSettings;
@@ -20,6 +21,7 @@ public sealed class WorkloadSettingsStore(
     ReeveDbContext db,
     IRuntimeSettingsStore runtime,
     WorkloadSecretProtection protection,
+    IManagedWorkloadSettings managed,
     ISystemClock clock) : IWorkloadSettingsStore
 {
     internal const string RuntimeCategory = "workload-orchestrator";
@@ -36,8 +38,11 @@ public sealed class WorkloadSettingsStore(
 
         var providers = rows.FirstOrDefault(row => row.Feature == WorkloadSettingsFeatures.Providers)?.Document ?? "{}";
         var selection = rows.FirstOrDefault(row => row.Feature == WorkloadSettingsFeatures.Selection)?.Document ?? "{}";
+        var configured = managed.ProvidersManaged
+            ? rows.FirstOrDefault(row => row.Feature == WorkloadSettingsFeatures.ConfiguredProviders)?.Document
+            : null;
         var paused = await runtime.GetAsync<bool>(RuntimeCategory, PausedKey, cancellationToken).ConfigureAwait(false);
-        return protection.Unprotect(new WorkloadSettingsRows(providers, selection).ToDocument(paused));
+        return protection.Unprotect(new WorkloadSettingsRows(providers, selection, configured).ToDocument(paused));
     }
 
     public Task SaveAsync(WorkloadOrchestratorSettings document, CancellationToken cancellationToken = default) =>
@@ -54,6 +59,14 @@ public sealed class WorkloadSettingsStore(
         if (parts.HasFlag(WorkloadSettingsParts.Providers) && (current is null || !current.SameProviders(plain)))
         {
             await UpsertRowAsync(WorkloadSettingsFeatures.Providers, protectedRows.ProvidersJson, now, cancellationToken).ConfigureAwait(false);
+            if (protectedRows.ConfiguredProvidersJson is { } configured)
+            {
+                await UpsertRowAsync(WorkloadSettingsFeatures.ConfiguredProviders, configured, now, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await RemoveRowAsync(WorkloadSettingsFeatures.ConfiguredProviders, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         if (parts.HasFlag(WorkloadSettingsParts.Selection) && (current is null || !current.SameSelection(plain)))
@@ -62,6 +75,15 @@ public sealed class WorkloadSettingsStore(
         }
 
         await runtime.SetAsync(RuntimeCategory, PausedKey, document.ReconciliationPaused, ct: cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RemoveRowAsync(string feature, CancellationToken cancellationToken)
+    {
+        if (await db.WorkloadSettings.SingleOrDefaultAsync(row => row.Feature == feature, cancellationToken).ConfigureAwait(false) is { } row)
+        {
+            db.WorkloadSettings.Remove(row);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task UpsertRowAsync(string feature, string document, DateTimeOffset now, CancellationToken cancellationToken)

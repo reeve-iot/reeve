@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using NSubstitute;
 using Reeve.Infrastructure.Workloads.HostSettings;
 using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.Abstractions;
@@ -14,15 +13,9 @@ namespace Reeve.Infrastructure.Tests.Workloads.Managed;
 
 public sealed class ManagedWorkloadWritesTests
 {
-    private static IManagedWorkloadSettings Managed(bool providers, bool orchestrator)
-    {
-        var managed = Substitute.For<IManagedWorkloadSettings>();
-        managed.ProvidersManaged.Returns(providers);
-        managed.OrchestratorManaged.Returns(orchestrator);
-        return managed;
-    }
+    private static ManagedWorkloadSettings Managed(bool providers, bool orchestrator) => new(providers, orchestrator);
 
-    private static readonly WorkloadOrchestratorSettings Served = Doc(
+    private static readonly WorkloadOrchestratorSettings Stored = Doc(
         """{ "provider": "docker", "providers": { "docker": {}, "manual": {} }, "mirrors": [ { "matchRegistry": "a", "mirrorRegistry": "b" } ] }""")
         with { ConfiguredProviders = [DockerProvider.Id, ManualProvider.Id] };
 
@@ -30,9 +23,9 @@ public sealed class ManagedWorkloadWritesTests
         """{ "provider": "kubernetes", "providers": { "kubernetes": {} } }""");
 
     [Fact]
-    public void A_selection_written_beside_a_managed_list_is_judged_against_the_served_list_and_its_configured_ids()
+    public void A_selection_written_beside_a_managed_list_is_judged_against_the_stored_list_and_its_configured_ids()
     {
-        var judged = ManagedWorkloadWrites.Judged(Proposed, Served, Managed(providers: true, orchestrator: false));
+        var judged = ManagedWorkloadWrites.Judged(Proposed, Stored, Managed(providers: true, orchestrator: false));
 
         judged.Provider.Should().Be(KubernetesProvider.Id);
         judged.Providers.Keys.Should().BeEquivalentTo([DockerProvider.Id, ManualProvider.Id]);
@@ -40,9 +33,9 @@ public sealed class ManagedWorkloadWritesTests
     }
 
     [Fact]
-    public void A_provider_entry_written_beside_a_managed_selection_is_judged_against_the_served_selection()
+    public void A_provider_entry_written_beside_a_managed_selection_is_judged_against_the_stored_selection()
     {
-        var judged = ManagedWorkloadWrites.Judged(Proposed, Served, Managed(providers: false, orchestrator: true));
+        var judged = ManagedWorkloadWrites.Judged(Proposed, Stored, Managed(providers: false, orchestrator: true));
 
         judged.Provider.Should().Be(DockerProvider.Id);
         judged.Mirrors.Should().ContainSingle();
