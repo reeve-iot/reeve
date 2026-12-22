@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Cluster;
@@ -34,7 +33,6 @@ internal sealed partial class PluginTypeCatchUp(
     IClusterGenerations generations,
     PluginRegistry registry,
     PluginRuntimeRecords runtimeRecords,
-    ISafeModeState safeMode,
     IPluginTypeApplier applier,
     IPluginTypeUpdateProbe updateProbe,
     PluginTypeActivationGate activationGate,
@@ -49,12 +47,6 @@ internal sealed partial class PluginTypeCatchUp(
 
     public async Task RunAsync(IGeneration generation, CancellationToken superseded)
     {
-        if (safeMode.IsActive)
-        {
-            LogPluginTypeCatchUpSafeMode(logger, generation.Head);
-            return;
-        }
-
         try
         {
             using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
@@ -244,9 +236,6 @@ internal sealed partial class PluginTypeCatchUp(
         generations.Current is { } current
         && built.Types.TryGetValue(key, out var mine)
         && ReferenceEquals(current.Get<PluginTypeState>(AggregateType).Types.GetValueOrDefault(key), mine);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: safe mode is active, so generation head {Head} is not applied.")]
-    private static partial void LogPluginTypeCatchUpSafeMode(ILogger logger, long head);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: walking the generation at head {Head}: {Installed} installed, {Uninstalled} uninstalled type(s).")]
     private static partial void LogPluginTypeCatchUpWalking(ILogger logger, long head, int installed, int uninstalled);

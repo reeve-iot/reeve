@@ -1,5 +1,6 @@
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
@@ -48,6 +49,12 @@ public readonly record struct WorkloadCommandAwaitOutcome(
 
 public interface IWorkloadSessionRegistry
 {
+    event Action<WorkloadSessionInfo>? LocalSessionOpened;
+
+    event Action<WorkloadSessionInfo>? LocalSessionClosed;
+
+    ValueTask<AdapterSessionLocation> LocateAsync(Guid instanceId, CancellationToken cancellationToken = default);
+
     ValueTask<bool> IsOnlineAsync(Guid instanceId, CancellationToken cancellationToken = default);
 
     ValueTask<WorkloadSessionInfo?> GetSessionAsync(Guid instanceId, CancellationToken cancellationToken = default);

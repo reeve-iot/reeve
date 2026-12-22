@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as signalR from '@microsoft/signalr'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { createRestartLoop, hubConnectionBuilder, isHubWriteUnconfirmed, stopOnClusterRefusal, type RestartLoop } from '../../../../lib/hubConnection'
+import { createRestartLoop, hubConnectionBuilder, IMMEDIATE_RECONNECT, isHubWriteUnconfirmed, stopOnClusterRefusal, type RestartLoop } from '../../../../lib/hubConnection'
 import { WRITE_UNCONFIRMED_NOTICE } from '../../../../lib/apiErrors'
 import { api } from '../../../../lib/api'
 
@@ -144,7 +144,7 @@ export function useWorkflowDebugSession({
 
     const connect = async () => {
       const connection = hubConnectionBuilder('/hubs/workflow-debug')
-        .withAutomaticReconnect([0, 1000, 2000, 5000, 10000])
+        .withAutomaticReconnect(IMMEDIATE_RECONNECT)
         .configureLogging(signalR.LogLevel.Warning)
         .build()
 
@@ -225,7 +225,6 @@ export function useWorkflowDebugSession({
           restartLoop.schedule()
           return
         }
-        restartLoop.reset()
         if (!isMounted) return
         setIsConnected(true)
         await join().catch((err) => console.error('WorkflowDebugHub: join failed', err))

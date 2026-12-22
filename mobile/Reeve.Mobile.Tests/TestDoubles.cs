@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Windows.Input;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -1343,14 +1344,62 @@ internal sealed class FakeBootstrapPasswordFlowState : IBootstrapPasswordFlowSta
     }
 }
 
+internal sealed class ActivitySignal
+{
+    private volatile TaskCompletionSource next = New();
+
+    public void Pulse() => Interlocked.Exchange(ref next, New()).TrySetResult();
+
+    public async Task UntilAsync(Func<bool> condition)
+    {
+        while (true)
+        {
+            var pulse = next.Task;
+            if (condition())
+            {
+                return;
+            }
+
+            await pulse.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    private static TaskCompletionSource New() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+}
+
+internal sealed class TimerObservingClock : FakeTimeProvider
+{
+    private readonly ConcurrentQueue<TimeSpan> armed = new();
+    private readonly ActivitySignal activity = new();
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = base.CreateTimer(callback, state, dueTime, period);
+        armed.Enqueue(dueTime);
+        activity.Pulse();
+        return timer;
+    }
+
+    public int Armed(TimeSpan dueTime) => armed.Count(due => due == dueTime);
+
+    public Task ArmedAsync(TimeSpan dueTime, int times) => activity.UntilAsync(() => Armed(dueTime) >= times);
+}
+
+internal sealed class FakeNetworkAvailability : INetworkAvailability
+{
+    public event Action? BecameAvailable;
+
+    public void RaiseAvailable() => BecameAvailable?.Invoke();
+}
+
 internal sealed class FakeDeviceHubConnection : IDeviceHubConnection
 {
     private readonly Dictionary<string, Delegate> handlers = new(StringComparer.Ordinal);
 
+    public ActivitySignal Activity { get; set; } = new();
+
     public HubConnectionState State { get; set; } = HubConnectionState.Disconnected;
 
-    public int StartCalls { get; private set; }
-    public int StopCalls { get; private set; }
     public int DisposeCalls { get; private set; }
 
     public Func<Exception>? StartFault { get; set; }
@@ -1361,10 +1410,10 @@ internal sealed class FakeDeviceHubConnection : IDeviceHubConnection
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        StartCalls++;
+        State = HubConnectionState.Connecting;
         if (StartBlocker is not null)
         {
-            await StartBlocker;
+            await StartBlocker.WaitAsync(cancellationToken);
         }
 
         if (StartFault is not null)
@@ -1374,18 +1423,14 @@ internal sealed class FakeDeviceHubConnection : IDeviceHubConnection
         }
 
         State = HubConnectionState.Connected;
-    }
-
-    public Task StopAsync(CancellationToken cancellationToken)
-    {
-        StopCalls++;
-        State = HubConnectionState.Disconnected;
-        return Task.CompletedTask;
+        Activity.Pulse();
     }
 
     public ValueTask DisposeAsync()
     {
         DisposeCalls++;
+        State = HubConnectionState.Disconnected;
+        Activity.Pulse();
         return ValueTask.CompletedTask;
     }
 
@@ -1397,12 +1442,6 @@ internal sealed class FakeDeviceHubConnection : IDeviceHubConnection
         }
     }
 
-    public void SimulatePermanentDisconnect() => State = HubConnectionState.Disconnected;
-
-    public event Action? Reconnected;
-
-    public string? ConnectionId { get; set; } = Guid.NewGuid().ToString("N");
-
     public List<(string Method, object? Argument)> Invocations { get; } = [];
 
     public Func<Exception>? InvokeFault { get; set; }
@@ -1412,6 +1451,7 @@ internal sealed class FakeDeviceHubConnection : IDeviceHubConnection
     public async Task InvokeAsync(string methodName, object? argument, CancellationToken cancellationToken)
     {
         Invocations.Add((methodName, argument));
+        Activity.Pulse();
         if (InvokeBlocker is { } blocker)
         {
             InvokeBlocker = null;
@@ -1424,22 +1464,13 @@ internal sealed class FakeDeviceHubConnection : IDeviceHubConnection
         }
     }
 
-    public void SimulateReconnected()
-    {
-        State = HubConnectionState.Connected;
-        ConnectionId = Guid.NewGuid().ToString("N");
-        Reconnected?.Invoke();
-    }
-
-    public void RaiseReconnected() => Reconnected?.Invoke();
-
-    public event Action<Exception?>? Reconnecting;
-
     public event Action<Exception?>? Closed;
 
-    public void RaiseReconnecting(Exception? error) => Reconnecting?.Invoke(error);
-
-    public void RaiseClosed(Exception? error) => Closed?.Invoke(error);
+    public void Lose(Exception? error = null)
+    {
+        State = HubConnectionState.Disconnected;
+        Closed?.Invoke(error);
+    }
 }
 
 internal sealed class FakeMainThreadDispatcher : IMainThreadDispatcher
@@ -1480,7 +1511,12 @@ internal sealed class FakeDeviceHubConnectionFactory : IDeviceHubConnectionFacto
 
     public List<FakeDeviceHubConnection> Created { get; } = [];
     public int CreateCalls => Created.Count;
+
+    public List<int> OpenAtCreate { get; } = [];
+
     public Uri? LastHubUrl { get; private set; }
+
+    public ActivitySignal Activity { get; } = new();
 
     public FakeDeviceHubConnection Enqueue(FakeDeviceHubConnection connection)
     {
@@ -1492,8 +1528,35 @@ internal sealed class FakeDeviceHubConnectionFactory : IDeviceHubConnectionFacto
     {
         LastHubUrl = hubUrl;
         var connection = queued.Count > 0 ? queued.Dequeue() : new FakeDeviceHubConnection();
+        connection.Activity = Activity;
+        OpenAtCreate.Add(Created.Count(open => open.DisposeCalls == 0));
         Created.Add(connection);
+        Activity.Pulse();
         return connection;
+    }
+
+    public Task CreatedAsync(int count) => Activity.UntilAsync(() => Created.Count >= count);
+}
+
+internal static class DeviceHubReplacement
+{
+    public static async Task LoseAndReplaceAsync(this FakeDeviceHubConnectionFactory factory, DeviceUpdatesClient client, bool visible)
+    {
+        var next = factory.CreateCalls + 1;
+        var resynchronised = false;
+        void OnResynchronised()
+        {
+            resynchronised = true;
+            factory.Activity.Pulse();
+        }
+
+        client.Resynchronised += OnResynchronised;
+        factory.Created[^1].Lose();
+        await client.StartAsync();
+        await factory.Activity.UntilAsync(() => factory.CreateCalls == next
+            && (visible ? resynchronised : factory.Created[^1].Invocations.Count > 0));
+        client.Resynchronised -= OnResynchronised;
+        await client.SetAppVisibleAsync(visible);
     }
 }
 
@@ -1578,6 +1641,16 @@ internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
     public TaskCompletionSource? StartEntered { get; set; }
 
     public bool IsConnected { get; private set; }
+
+    public bool IsInterrupted { get; private set; }
+
+    public event Action? InterruptedChanged;
+
+    public void SetInterrupted(bool interrupted)
+    {
+        IsInterrupted = interrupted;
+        InterruptedChanged?.Invoke();
+    }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
