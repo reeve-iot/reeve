@@ -40,7 +40,6 @@ internal sealed partial class AdapterSessionExchange(
         registry.LocalSessionOpened -= OnOpened;
         registry.LocalSessionClosed -= OnClosed;
         running.ForEach(item => item.Dispose());
-        running.Clear();
         return Task.CompletedTask;
     }
 
