@@ -31,7 +31,7 @@ public sealed class PluginUpkeepAcrossReplicasTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await (await TestDbContextFactory.CreateAsync(database)).DisposeAsync();
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup((services, _) => AddUpkeep(services), BackendSilo.GrainAssemblies));
+        cluster = await BackendTestCluster.StartAsync(2, AddUpkeep);
     }
 
     public ValueTask DisposeAsync() => cluster.DisposeAsync();
@@ -43,7 +43,7 @@ public sealed class PluginUpkeepAcrossReplicasTests : IAsyncLifetime
         await survivor.Grains.GetGrain<IPluginUpkeepGrain>(0).EnsureRunning();
         var interrupted = await Operations(lost).BeginAsync(Install, TestContext.Current.CancellationToken);
 
-        await cluster.StopUngracefullyAsync(lost);
+        await cluster.KillAsync(lost);
         await survivor.Grains.GetGrain<IPluginUpkeepGrain>(0).EnsureRunning();
 
         await Spin.UntilAsync(async () => (await OpenAsync(survivor)).Count == 0, TimeSpan.FromMinutes(2));
