@@ -38,6 +38,13 @@ Stored password values are encrypted with the host's Data Protection key ring, s
 together with every database backup. See [upgrading](../operations/upgrading.md) and
 [backup and restore](../operations/backup-and-restore.md).
 
+## Logs
+
+`GET /api/workloads/{id}/logs` answers the recent lines of a workload's log. The optional `replica` names the replica to
+read, at most 256 characters; an empty value counts as not given. The answer's `replica` is the one the lines come from,
+where the provider names it. A named replica whose log cannot be read is answered with 200, no lines and a message. The
+live tail is in [SignalR hubs](signalr.md).
+
 ## Docker drives one daemon
 
 The Docker provider acts on the one daemon its backend reaches and has no identity for that daemon. Reeve registers its

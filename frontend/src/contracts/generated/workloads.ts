@@ -467,6 +467,7 @@ export const workloadLogsResponseSchema = z.object({
   lines: z.array(workloadLogLineSchema),
   truncated: z.boolean(),
   message: z.string().nullable(),
+  replica: z.string().nullable().optional(),
 })
 export type WorkloadLogsResponse = z.infer<typeof workloadLogsResponseSchema>
 
