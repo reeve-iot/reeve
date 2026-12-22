@@ -26,7 +26,6 @@ public sealed class WidgetGalleryServiceTests : IDisposable
     {
         GalleryPageSize = 30,
         PreviewSessionTtlMinutes = 15,
-        MaxPreviewSessionsPerUser = 5,
     };
 
     public WidgetGalleryServiceTests()

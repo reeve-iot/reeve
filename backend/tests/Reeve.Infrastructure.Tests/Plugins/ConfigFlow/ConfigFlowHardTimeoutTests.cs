@@ -104,7 +104,7 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
 
         var oauthOptions = Options.Create(new PluginOAuthOptions());
         var oauthHandler = new OAuthStepHandler(
-            redis,
+            new Reeve.Infrastructure.Tests.Plugins.OAuth.InMemoryOneTimeTokens(),
             oauthOptions,
             auditWriter,
             loggerFactory.CreateLogger<OAuthStepHandler>(),
