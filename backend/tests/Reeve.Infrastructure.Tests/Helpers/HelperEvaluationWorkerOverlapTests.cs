@@ -50,7 +50,6 @@ public sealed class HelperEvaluationWorkerOverlapTests : IAsyncLifetime
             _clock,
             Options.Create(new HelpersOptions()),
             HelperWorkerTestGraphs.Empty(_clock, Substitute.For<IHelperEvaluationQueue>()),
-            new ServingReplicaPhase(),
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
     }
 

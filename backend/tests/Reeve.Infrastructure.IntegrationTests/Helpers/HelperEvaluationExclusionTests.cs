@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Helpers;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
@@ -150,14 +149,8 @@ public sealed class HelperEvaluationExclusionTests
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             clock,
             Options.Create(new HelpersOptions()),
-            graphs, new ServingPhase(),
+            graphs,
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
-    }
-
-    private sealed class ServingPhase : IReplicaPhase
-    {
-        public ReplicaPhase Current => ReplicaPhase.Serving;
-        public Task<ReplicaPhase> WaitForChangeAsync(ReplicaPhase seen, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class MutableState : IHelperResolver

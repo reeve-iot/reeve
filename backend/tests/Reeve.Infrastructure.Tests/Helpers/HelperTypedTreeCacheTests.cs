@@ -39,7 +39,6 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
             new FixedClock(Now),
             Options.Create(new HelpersOptions()),
             HelperWorkerTestGraphs.Empty(new FixedClock(Now), Substitute.For<IHelperEvaluationQueue>()),
-            new ServingReplicaPhase(),
             _cache,
             HomeConfigs.Default,
             NullLogger<HelperEvaluationWorker>.Instance);
