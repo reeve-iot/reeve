@@ -64,10 +64,12 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         var homes = new BindingHomes();
         var watch = new HomeLossWatch(observers, homes, clock, loggerFactory.CreateLogger<HomeLossWatch>());
         watch.Start();
+        var replicas = new HostReplicas(observers, clock, loggerFactory.CreateLogger<HostReplicas>());
+        replicas.Start();
         var caller = new GatedPoolCaller(new ObserverHostCaller(observers, homes, clock, process), clock);
         var files = new PoolPluginFiles(filesDirectory, caller, clock, loggerFactory.CreateLogger<PoolPluginFiles>());
-        var instances = new PoolInstanceHost(caller, files, new PoolOutputLocators(observations, instanceCalls), clock, loggerFactory) { Homes = homes };
-        var types = new PoolTypeHost(caller, files, instances, clock, loggerFactory) { InstanceCalls = instanceCalls, Homes = homes };
+        var instances = new PoolInstanceHost(caller, replicas, files, new PoolOutputLocators(observations, instanceCalls), clock, loggerFactory) { Homes = homes };
+        var types = new PoolTypeHost(caller, replicas, files, instances, clock, loggerFactory) { InstanceCalls = instanceCalls, Homes = homes };
         var meters = new PluginMeterForwarder(caller, observers, clock, loggerFactory.CreateLogger<PluginMeterForwarder>());
         meters.Start();
         var instanceHandlers = new PoolHandlerRegistry();
@@ -78,7 +80,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         instanceHandlers.Seal();
         scopeHandlers.Seal();
         lifecycleHandlers.Seal();
-        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), types, [meters, watch, types, instances, files, caller]);
+        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), types, [meters, watch, replicas, types, instances, files, caller]);
     }
 
     public async Task<CallResult> CallInstanceAsync(Guid instanceId, PoolCall call, CancellationToken cancellationToken) =>
