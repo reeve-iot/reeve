@@ -13,6 +13,7 @@ namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed partial class WorkflowGrain(
     IMachineRunStore store,
+    WorkflowRunStop stop,
     WorkflowAdmissionRecorder recorder,
     IApplicationClock clock,
     IOptions<WorkflowGrainOptions> options,
@@ -74,10 +75,21 @@ internal sealed partial class WorkflowGrain(
 
     public async Task<WorkflowCancelAnswer> Cancel(Guid executionId)
     {
-        var cancellation = await Kernel().CancelAsync(executionId, CancellationToken.None);
+        MachineWorkflowCancel cancellation;
+        try
+        {
+            cancellation = await Kernel().CancelAsync(executionId, CancellationToken.None);
+        }
+        catch (Exception fault)
+        {
+            placements.Fail(executionId, fault);
+            throw;
+        }
+
         switch (cancellation)
         {
             case MachineWorkflowCancel.Cancelled:
+                placements.Answer(executionId, new WorkflowStartAnswer.Cancelled());
                 return WorkflowCancelAnswer.Cancelled;
             case MachineWorkflowCancel.ForwardToRun:
                 _ = SendCancelAsync(executionId);
@@ -108,10 +120,24 @@ internal sealed partial class WorkflowGrain(
 
     private async Task<MachineWorkflowActions> ReconcileCoreAsync()
     {
+        try
+        {
+            return await ReconcileRunsAsync();
+        }
+        catch (Exception fault)
+        {
+            FailPlaced(fault);
+            throw;
+        }
+    }
+
+    private async Task<MachineWorkflowActions> ReconcileRunsAsync()
+    {
         var workflowId = this.GetPrimaryKey();
         await ArmAsync();
         var actions = await Kernel().ReconcileAsync(CancellationToken.None);
         Remember(actions.Audit);
+        AnswerPlaced(actions);
         await recorder.RecordAsync(workflowId, actions);
         foreach (var executionId in actions.Cancel)
         {

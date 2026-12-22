@@ -1,19 +1,37 @@
-namespace Reeve.Infrastructure.Workflows.Starts;
+namespace Reeve.Application.Workflows;
 
-internal sealed class WorkflowStartUnansweredException : Exception
+public enum WorkflowStartUnansweredKind
 {
-    private WorkflowStartUnansweredException(Guid workflowId, Guid executionId, string message, Exception? inner)
+    Undecided,
+    RunGone,
+}
+
+public sealed class WorkflowStartUnansweredException : Exception
+{
+    private WorkflowStartUnansweredException(
+        WorkflowStartUnansweredKind kind, Guid workflowId, Guid executionId, string message, Exception? inner)
         : base(message, inner)
     {
+        Kind = kind;
         WorkflowId = workflowId;
         ExecutionId = executionId;
     }
+
+    public WorkflowStartUnansweredKind Kind { get; }
+
+    public string Code => Kind switch
+    {
+        WorkflowStartUnansweredKind.Undecided => "workflow_start_undecided",
+        WorkflowStartUnansweredKind.RunGone => "workflow_run_gone",
+        _ => throw new InvalidOperationException($"Unknown unanswered start {Kind}."),
+    };
 
     public Guid WorkflowId { get; }
 
     public Guid ExecutionId { get; }
 
     public static WorkflowStartUnansweredException AdmitFailed(Guid workflowId, Guid executionId, Exception fault) => new(
+        WorkflowStartUnansweredKind.Undecided,
         workflowId,
         executionId,
         $"Run {executionId} of workflow '{workflowId}' is stored, and the workflow did not say whether it starts. "
@@ -23,6 +41,7 @@ internal sealed class WorkflowStartUnansweredException : Exception
         fault);
 
     public static WorkflowStartUnansweredException RunGone(Guid workflowId, Guid executionId) => new(
+        WorkflowStartUnansweredKind.RunGone,
         workflowId,
         executionId,
         $"Run {executionId} of workflow '{workflowId}' did not start: the workflow no longer holds it, so it was refused "
