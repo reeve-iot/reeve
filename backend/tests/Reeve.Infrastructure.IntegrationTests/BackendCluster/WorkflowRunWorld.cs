@@ -212,6 +212,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return RunImageSerializer.Deserialize(snapshot.Image).Ending?.Failure?.Code;
     }
 
+    public IReadOnlyDictionary<Guid, Guid> Pins => pins;
+
     public ServiceProvider HostProvider(string name) => BuildMain(name);
 
     public async Task RewriteVersionAsync(Guid workflowId, IReadOnlyList<(string Id, string BlockTypeId)> nodes)
@@ -497,24 +499,13 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         };
     }
 
-    private async Task<MachineLinkRoot> StoredRootAsync(IServiceProvider provider)
-    {
-        var root = (await CalleeAsync(provider, WorkflowId, pins[WorkflowId], CancellationToken.None))!;
-        return new MachineLinkRoot(
-            root.Program, root.Verdict, WorkflowId, root.OwnerId, root.RunPolicy, pins, new StoredCallees(this, provider));
-    }
-
-    private async Task<MachineCallee?> CalleeAsync(
-        IServiceProvider provider, Guid workflowId, Guid versionId, CancellationToken cancellationToken)
-    {
-        using var scope = provider.GetRequiredService<IWorkflowRunScopeFactory>().CreateScope();
-        var workflow = (await scope.Store.LoadAsync(workflowId, cancellationToken))!;
-        var version = (await scope.Store.LoadVersionAsync(versionId, cancellationToken))!;
-        var verdict = await provider.GetRequiredService<WorkflowCompilationService>().EnsureProgramAsync(version, pins, cancellationToken);
-        var program = verdict.Program ?? throw new InvalidOperationException(
-            string.Join("; ", verdict.Verdict.Diagnostics.Select(diagnostic => diagnostic.Message)));
-        return new MachineCallee(program, verdict.Verdict, workflow.CreatedByUserId, new MachineCalleeRunPolicy(null, null));
-    }
+    private async Task<MachineLinkRoot> StoredRootAsync(IServiceProvider provider) =>
+        await provider.GetRequiredService<WorkflowLinkRoots>().BuildAsync(
+            WorkflowId,
+            pins,
+            refusal => new InvalidOperationException(string.Join("; ", refusal.Verdict.Diagnostics.Select(diagnostic => diagnostic.Message))),
+            CancellationToken.None)
+        ?? throw new InvalidOperationException("The seeded version is not stored.");
 
     private Dictionary<string, JsonElement> ConfigOf(string blockTypeId) => blockTypeId switch
     {
@@ -540,12 +531,6 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync();
-    }
-
-    private sealed class StoredCallees(WorkflowRunWorld world, IServiceProvider provider) : IMachineCalleeSource
-    {
-        public async ValueTask<MachineCallee?> LoadAsync(Guid workflowId, Guid versionId, CancellationToken cancellationToken) =>
-            await world.CalleeAsync(provider, workflowId, versionId, cancellationToken);
     }
 
     private sealed class NoLifecycle : ILifecycleParticipant<ISiloLifecycle>

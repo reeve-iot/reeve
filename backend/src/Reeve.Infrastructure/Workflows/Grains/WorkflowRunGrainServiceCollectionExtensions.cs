@@ -7,7 +7,6 @@ using Orleans.Hosting;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
-using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.Machine.Kernel;
@@ -21,9 +20,9 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
         services.TryAddSingleton<IWorkflowBlockPools, WorkflowBlockPools>();
         services.AddSingleton<WorkflowRunEligibility>();
         services.AddSingleton<WorkflowRunScripting>();
+        services.AddSingleton<WorkflowLinkRoots>();
         services.AddSingleton<IMachineProgramSource>(provider => new WorkflowRunProgramSource(
-            provider.GetRequiredService<IWorkflowRunScopeFactory>(),
-            provider.GetRequiredService<WorkflowCompilationService>(),
+            provider.GetRequiredService<WorkflowLinkRoots>(),
             provider.GetRequiredService<WorkflowRunScripting>(),
             provider.GetRequiredService<TimeProvider>(),
             TimeSpan.FromSeconds(

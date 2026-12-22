@@ -175,6 +175,31 @@ public sealed class WorkflowRunProductionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_link_root_hands_a_callee_that_does_not_compile_to_the_caller_and_is_null_without_its_version()
+    {
+        world = await WorkflowRunWorld.StartAsync(
+            0, [("s", "SubWorkflow")], new WorkflowRunWorldSettings { StoredPrograms = true, Callee = [("c", Probe)] });
+        await using var main = world.HostProvider("front-door");
+        var roots = main.GetRequiredService<WorkflowLinkRoots>();
+        var refused = new List<WorkflowVersionRefusal>();
+        Exception Refuse(WorkflowVersionRefusal refusal)
+        {
+            refused.Add(refusal);
+            return new InvalidOperationException("refused by the caller");
+        }
+
+        var root = (await roots.BuildAsync(world.WorkflowId, world.Pins, Refuse, CancellationToken.None))!;
+        await world.RewriteVersionAsync(world.CalleeId, [("c", Probe), ("c", Probe)]);
+        var load = async () => await root.Callees.LoadAsync(world.CalleeId, world.VersionOf(world.CalleeId), CancellationToken.None);
+
+        await load.Should().ThrowAsync<InvalidOperationException>().WithMessage("refused by the caller");
+        refused.Should().ContainSingle().Which.Should().Match<WorkflowVersionRefusal>(
+            refusal => refusal.WorkflowId == world.CalleeId && refusal.VersionId == world.VersionOf(world.CalleeId));
+        var unknown = new Dictionary<Guid, Guid> { [world.WorkflowId] = Guid.NewGuid() };
+        (await roots.BuildAsync(world.WorkflowId, unknown, Refuse, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_silo_started_by_the_launcher_runs_both_boot_sweeps()
     {
         world = await WorkflowRunWorld.StartAsync(1, AroundAWait, new WorkflowRunWorldSettings { StoredPrograms = true });
