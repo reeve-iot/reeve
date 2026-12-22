@@ -59,7 +59,6 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterPeopleAndPlaces(IServiceCollection services)
     {
-        services.AddScoped<ILocationService, LocationService>();
         services.AddScoped<IUserPresenceDeviceRemoval, Reeve.Infrastructure.Locations.UserPresenceDeviceRemoval>();
         services.AddScoped<IUserPreferencesService, UserPreferencesService>();
         services.AddScoped<IOnboardingService, OnboardingService>();

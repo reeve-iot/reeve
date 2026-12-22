@@ -16,7 +16,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Cluster.Redis;
 using Reeve.Infrastructure.Authorization.Reconciling;
-using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Cluster.Slots;
 using Reeve.Infrastructure.Cluster.Units;
@@ -196,7 +195,6 @@ public sealed class ClusterHostRegistrationTests
         await using var provider = services.BuildServiceProvider();
 
         IClusterSlots? slots = null;
-        object? cooldown = null;
         object? fireDedup = null;
         var resolution = Task.Run(() =>
         {
@@ -205,11 +203,9 @@ public sealed class ClusterHostRegistrationTests
             slots = provider.GetRequiredService<IClusterSlots>();
             provider.GetRequiredService<IClusterStatus>();
             provider.GetRequiredService<Reeve.Application.Authentication.IOidcRefreshLease>();
-            provider.GetRequiredService<IRedisClaims>();
-            cooldown = provider.GetRequiredService<ICooldownGate>();
             fireDedup = provider.GetRequiredService<ReeveWorkflow.Core.Execution.IWorkflowFireDedup>();
             provider.GetRequiredService<IConfigView<AccessState>>();
-            provider.GetRequiredService<ITriggerSyncSource>();
+            provider.GetRequiredService<IConfigView<Reeve.Infrastructure.Automations.Reconciling.AutomationState>>();
             provider.GetRequiredService<IConfigView<WorkflowState>>();
             provider.GetRequiredService<IConfigView<OidcConfig>>();
             provider.GetRequiredService<IFeatureConfig<OidcConfig>>();
@@ -233,8 +229,7 @@ public sealed class ClusterHostRegistrationTests
             ["plugin_type", "plugin_instance", "plugin_grant", "plugin_pool", "plugin_pool_assignment", "device", "access", "helper", "automation", "workflow", "utility_meter", "egress", "home", "indexes", "oidc", "object-storage", "media_plane", "workload_settings", "matter_bridge", "applied_snapshot"],
             "access follows device so the ownership index stamp window stays short");
         slots.Should().BeOfType<DeadlockRetryingClusterSlots>("every mutex acquire goes through the deadlock retry");
-        cooldown.Should().BeOfType<Reeve.Infrastructure.Automations.Triggers.ClusterCooldownGate>("the host registers the Redis claims it is built on");
-        fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveWorkflowFireDedup>();
+        fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.EveryFireIsNew>("every start is made once, so none is held back as a duplicate");
     }
 
     [Fact]

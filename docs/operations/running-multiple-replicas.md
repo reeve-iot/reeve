@@ -134,7 +134,7 @@ Plugin install and instance changes, config and repair flows, the restart of a n
 | Replica-count consumers | The device event sink reads the declared count. Observation shares use live membership after their first successful refresh. Workload session relays, Matter bridge frame relays and defaulted cluster-port warnings run on every replica. The Matter live-state relay, forwarder and owner-side primary-database probe run on every replica. |
 | Matter bridge | State and button presses behind round-robin are in [the Matter bridge guide](matter-bridge.md#how-commands-behave-across-replicas). |
 | Device and energy access | Every access check (device reads, lists and commands, camera media, analytics and utility meters) and every realtime push is decided from the `access` configuration state, which each replica rebuilds when an access change is applied. A role, override, time window or user-status change is honoured on a replica once the write that made it is acknowledged. A replica that does not serve (starting, or fenced) refuses an access check with `ReplicaNotServingException` and sends no push. |
-| Automations and helpers | An automation or trigger edit wakes every replica's trigger sync when the `automation` or `workflow` generation holding it is applied there, so arming follows within moments. A replica that has not applied it yet waits for the generation or for the next 30 s cycle of the owning path (the trigger host's for leader-owned trigger types, which are the triggers of pooled plugins too, and the replica's own for feed-driven ones). In that window the old trigger's fires start no run. A webhook served by the trigger leader can keep the previous secret or enabled state for at most the 30 s sync. A workflow, inputs or debug-mode edit applies from the next run without re-arming. A helper edit or a device rename re-wires every serving replica's helper graph once the write is acknowledged. |
+| Automations and helpers | An automation or trigger edit is in effect on every serving replica once the write is acknowledged: each builds its trigger index from the generation it applied. A webhook call and the start of every run read the automation from PostgreSQL, so a replica that is still behind starts no run from an old trigger. A workflow, inputs or debug-mode edit applies from the next run. A helper edit or a device rename re-wires every serving replica's helper graph once the write is acknowledged. |
 | Egress allowlist | Follows the `egress` generation applied by each serving replica. |
 | Plugin instance page | The blocked-outcome fields (*Rejected*, *Backend too old*) describe the replica that served the page; for an instance that runs in a pool they are empty there. The loaded build comes from the pool's status report for such an instance, one or two status intervals after the pool reads it, and is empty while that report is not read. The health badge names the replica the health comes from. Reload completion is reported once the replica that ran the reload, the host for such an instance, reports healthy or running in the fleet health. A workload the operator switched to Manual keeps its Docker binding, so its logs and status are unavailable on every replica that mounts no Docker socket until it is reinstalled on Kubernetes or run on a backend that mounts the Docker socket. |
 | Install remedy badges | Remedy bookkeeping is in memory, per replica, one slot per instance. *Backend too old*: this backend does not provide the SDK or the .NET version the build needs, and the reason names it; a restart does not change that. *Rejected*: the replica refuses the installed version for another reason, which the badge names. A successful start of the instance clears a badge, and a later install replaces or clears it. Only the replica that served the install writes *Rejected*; a start or reload on any replica can write *Backend too old* ([the outcome table](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered) holds the conditions). |
@@ -152,7 +152,7 @@ Unit kinds start after the replica serves. The placer puts every kind on the onl
 
 No mutex is granted before the replica serves or while it is fenced, and its holder loses it at drain start. A `Single` workflow run triggered during start-up, a fence or a drain is skipped (see [the workflow run lock](#the-workflow-run-lock)). The workloads engine leads only once the replica serves, its units stop for the length of every fence and from drain start, and `switch-to-manual` answers 409 "Another replica is currently coordinating…" while the replica does not serve.
 
-Every keyed fire pays a claim, and every Parallel or Queued run a slot. The workflow library is told it has peers at every replica count. A single node therefore claims each fire that carries a key in Redis (the window claim, which also collapses a repeat of the same key inside the window) and takes a PostgreSQL slot for each Parallel or Queued run, renewed every 10 s while it runs. A Parallel or Queued run that would start during a fence or a drain is refused its slot.
+Every Parallel or Queued run pays a slot. The workflow library is told it has peers at every replica count, so a single node takes a PostgreSQL slot for each of them, renewed every 10 s while it runs. A Parallel or Queued run that would start during a fence or a drain is refused its slot.
 
 A plugin connection lease is refused whenever the replica is not serving. Plugin instances start only after the replica first serves, but a fence or a drain later refuses leases again, and a database error reaches the plugin as an exception from the acquire. A plugin must retry the acquire on a bounded interval, because one that reads `null` as final never opens its connection. A lease whose holder crashed is free after at most 30 s, the mutex's time to live.
 
@@ -164,10 +164,7 @@ A leader the broker cannot reach lets go. Its mutex is released when its link dr
 
 ## How coordination works
 
-PostgreSQL arbitrates ownership, liveness and held slots, so a partition collapses to one question for each replica: can it reach the database? There are two exceptions:
-
-- Fire de-duplication and trigger cooldowns are window claims on the cluster library's Redis claims with the `Grant` policy. While Redis does not answer, each replica that sees an event runs it and a cooldown admits. Rate limits stay on Redis through the host's own store and fail closed.
-- Config and repair flows keep their state and recorded owner in Redis, and a step write lands only while the writing process is still the recorded owner.
+PostgreSQL arbitrates ownership, liveness and held slots, so a partition collapses to one question for each replica: can it reach the database? There is one exception. Config and repair flows keep their state and recorded owner in Redis, and a step write lands only while the writing process is still the recorded owner.
 
 Locks that guard owned work (plugin operations, plugin connections, workflow runs, the workloads engine) are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
 
@@ -185,7 +182,7 @@ These unit kinds are registered on every replica and placed by the cluster libra
 |---|---|
 | Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the observation sweep, the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
 | Plugins and repositories | the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
-| Automations | the workflow journal reconcile, the helper time tick, the trigger host |
+| Automations | the workflow journal reconcile |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
 | Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `command-cleanup`, `device-model-retention`, `onboarding-session-maintenance`, `secret-reference-refresh` |
 | Periodic (leader jobs) | `discovery-cleanup`, `blueprint-validation`, `media-plane-path-sweep` |
@@ -232,8 +229,6 @@ the owner's next status or progress save finds the row finished and ends its pas
 
 The OAuth token refresh checks ownership immediately before every refresh request. A refresh rotates the refresh token at the identity provider. Once the request is sent, the send, the read of the answer and the save of the rotated token proceed even if the stop begins meanwhile, because aborting would lose the token. The client's 10 s timeout bounds this, so the hand-over may overrun the stop budget by that long.
 
-The trigger host stops firing its schedule-driven and inbound triggers when the stop begins and disarms them when it loses the kind. Triggers fed by a per-replica ingest feed stay armed on every replica.
-
 The Matter bridge link holds the tenure itself. How its commands behave across replicas is in [the Matter bridge guide](matter-bridge.md#how-commands-behave-across-replicas).
 
 ### The workloads engine
@@ -251,8 +246,7 @@ A replica that has begun shutting down hands its unit kinds over at the start of
 
 The workflow run lock is a cluster mutex. A `Single` or `Restart` run holds one for its length, and the four workflow sweeps (execution history, version retention, debug-session retention and the compilation sweep) take it for one pass.
 
-- A replica gets the lock and claims a keyed fire only while it serves, at every replica count. In a cluster, a fire it sees during its start-up, a fence or its drain is claimed and run by a serving peer that saw it too. A fire only that replica sees is not run: an event its own plugin connection ingested before closing, or a keyed fire of a leader-owned trigger between its drain start and the trigger host's stop. On a single node such a fire is dropped.
-- A Cron or Sun fire carries no key and is not claimed, but a draining owner is refused the run lock or run slot its mode needs, so its run does not start.
+- A replica gets the lock only while it serves, at every replica count. A run that a trigger starts on a replica in its start-up, a fence or its drain is refused the lock or the run slot its mode needs, so it does not start. No other replica runs it instead.
 - A draining replica's lock reads invalid at the start of its drain. Its run ends at its next heartbeat (at most 10 s later plus its cancel time) and releases the key. A peer starts a run only after that release, so there is no overlap.
 - A fenced replica's run ends at its next heartbeat too. Its non-dispatch steps can therefore overlap a peer's run by up to 10 s after the fence's first step plus the step's cancel time. Dispatch is refused from fence step 4.
 - A sweep already running when its lock is lost finishes its pass. A crashed replica's run lock frees after the mutex's 30 s time to live.
@@ -310,7 +304,7 @@ Leave `idle_in_transaction_session_timeout` unset for the Reeve role, or above y
 
 Configuration is written to PostgreSQL, and the same transaction appends an entry to the cluster library's change log. This covers users, roles and access overrides, plugin installations, instances and grants, devices and their sources, helpers, automations and triggers, workflows, utility meters, the egress allowlist, OIDC, media-plane, workload and Matter bridge settings. Every replica's applier reads the log, rebuilds the state of each changed type from one database snapshot, and publishes it as a new generation. Requests read the generation they pinned when they were admitted. Background work pins one per action and does nothing while the replica does not serve.
 
-A write is answered once every serving replica has applied it. The next request, on any replica, sees it. What follows the answer is the work a generation starts rather than holds: plugin instance starts and reloads, trigger arms, the Matter exposure gate's rebuild, the egress allowlist's install, the utility-meter index, the device ownership index, the workload-settings view, the OIDC metadata cache and the plugin type registry. Until a replica has done it, a request or background dispatch to a plugin instance the write retired is answered as though the instance were not running, and a fire from a retired trigger starts no run. The Matter gate and the egress allowlist keep their previous contents for that moment.
+A write is answered once every serving replica has applied it. The next request, on any replica, sees it. What follows the answer is the work a generation starts rather than holds: plugin instance starts and reloads, the Matter exposure gate's rebuild, the egress allowlist's install, the utility-meter index, the device ownership index, the workload-settings view, the OIDC metadata cache and the plugin type registry. Until a replica has done it, a request or background dispatch to a plugin instance the write retired is answered as though the instance were not running. The Matter gate and the egress allowlist keep their previous contents for that moment.
 
 A write waits for the slowest serving replica. A crashed replica is waited for until its lease runs out, so a write can take up to `AckTimeout` (51 s with the shipped timings) after a crash. A replica whose applier stops progressing for `ReconcileTimeout` plus `ApplyStallLimit` (45 s) fences itself and stops being waited for. When the wait runs out, the write answers `202` with `write_unconfirmed`: it is committed, but not every replica has confirmed it. The web application and the companion show a notice and re-read. In the web application, an error answer that carries `Reeve-Replication: unconfirmed` gets the same notice.
 
@@ -349,7 +343,7 @@ With a synchronous PostgreSQL standby a commit waits for the standby before it i
 | Plugin artifacts | The cluster keeps one copy of each installed artifact in object storage, and a replica reads it when it needs a file of the plugin. When the copy is missing, the replica downloads the recorded release again and puts it back. When neither has the files, the plugin's instances cannot start; the backend boots all the same ([where an installed artifact lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)). |
 | An install, update or uninstall whose replica went away | The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) ends it as `interrupted` within about half a minute after the cluster drops the replica, and the type can be installed again. |
 | Config, options, action and repair flows | Every submit runs on the process that started the flow, whichever replica receives it ([config and repair flows](#config-and-repair-flows-across-replicas)). |
-| Automations | Schedule-driven and inbound trigger types fire once cluster-wide, only from the replica that holds the `trigger-host` kind, armed on its own 30 s cycle. While no replica holds the kind, none runs them. Feed-driven triggers (state change, device event, geofence) run on every replica's own 30 s cycle and fire from whichever replica sees the event. The trigger types of a pooled plugin are armed by the replica that holds the `trigger-host` kind, in a scope of the plugin's pool, on the same 30 s cycle and at once when the pool connects to it; the pass also asks each armed trigger's scope whether it is still open and arms it again when it is not ([the lanes](../architecture/automation.md#triggers-lie-in-two-lanes-feed-and-leader)). The trigger-scoped claim collapses duplicate fires using the armed trigger identity, at every replica count. |
+| Automations | Every event is evaluated once, on the replica that receives it: device and helper changes, location reports and webhook calls. Schedule and sun triggers are started by one clock for the installation, which moves to another replica when its own stops ([what happens when a replica dies](#automations-when-a-replica-dies)). |
 | Egress allowlist | A committed edit is loaded by the `egress` reconciler on every replica. |
 | Deleting a workflow | Every replica cancels the runs it holds when its `workflow` pass applies the delete, and each cancelled run is audited once, by the replica that held it. A peer that has not applied the delete keeps its run until the run's next attempt, which the database refuses, so the run ends as a failure without its audit entry. |
 | Expression-derived helpers | The dependency graph comes from the `helper` and `device` states of the generation an evaluation reads. The cycle check on save reads PostgreSQL under a graph-wide advisory lock, so two edits on different replicas cannot save a cycle together. Evaluating one helper is serial cluster-wide (a per-helper advisory lock is held through the read, compare and write), so replicas that both see a device change do not both emit it, and a later evaluation never writes an older value over a newer one. The debounce is per process. |
@@ -385,6 +379,21 @@ An instance that another operation (a permission-grant reload, a configuration r
 
 The [health pass](../reference/alerts.md#the-health-pass) asks the same question every 30 s and raises the plugin-fault, secret-provider and unresolved-reference alerts while a report shows the condition. An alert clears only while every active replica has answered and none reports the condition. A replica that has left the list holds no alert open. A replica that has just restarted reports what it does not know yet as unknown, which keeps the alert as it is. The details are in [alerts](../reference/alerts.md#replica-status-reports).
 
+## Automations when a replica dies
+
+No trigger belongs to a replica, so nothing has to be moved or registered again.
+
+| Trigger | What happens |
+|---|---|
+| Device, helper and camera triggers | The reports go to another replica, which holds the same triggers in memory. A change that happened in between is seen at the next report, because the previous value is the state stored in PostgreSQL. |
+| Schedules and sun triggers | The clock starts on another replica: within seconds to about a minute after a crash, and about 70 seconds after a power cut. It runs what was due in between once, if it is at most 10 minutes old. An older occurrence is not run and raises `automation.schedule_missed` ([schedules](../reference/automation-and-workflows.md#schedules-and-missed-occurrences)). |
+| Geofences | The phone sends its next report to another replica. The zone a phone was in is stored, so a crossing that was not stored yet is seen then. |
+| Webhooks | A call whose connection breaks got no 202 and has to be repeated by its caller. Any replica answers it. A stored call without a run can remain in the history. |
+
+Lost are the fires that waited in the memory of the dead replica, and an occurrence whose mark was stored but whose run had
+not started. A run that had started follows the recovery rules of the workflow engine
+([recovery](../architecture/automation.md#recovery)). While PostgreSQL is away no automation starts on any replica.
+
 ## Redis in a cluster
 
 Redis is mandatory on every deployment. Start-up aborts if it does not answer PING within `Redis:StartupWaitSeconds` or reports a version below 8.4. Reeve keeps these in Redis:
@@ -394,7 +403,6 @@ Redis is mandatory on every deployment. Start-up aborts if it does not answer PI
 - sign-in challenges, second-factor counters and rate-limit counters
 - workload adapter presence (the ground truth for session liveness)
 - telemetry last values and copy claims
-- window claims for fire de-duplication and cooldowns
 - observation-replication streams
 
 Failure behaviour differs by feature:
@@ -402,7 +410,6 @@ Failure behaviour differs by feature:
 | Feature | While Redis does not answer |
 |---|---|
 | Rate limits, failed-login gate | Fail closed |
-| Fire de-duplication, trigger cooldowns | Admit (`Grant`): each replica that sees an event runs it |
 | Telemetry de-duplication | Fails open: duplicate rows, no lost readings ([below](#telemetry-de-duplication)) |
 | Workload presence | A read for one instance propagates the fault, so a Redis blip is never read as "offline" and healthy sockets are not force-closed. Fleet-wide presence reads and writes swallow faults. |
 | Workload handshake limiter | Fails open |

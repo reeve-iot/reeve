@@ -40,7 +40,7 @@ public static class TriggerSetSatisfiability
 
         try
         {
-            return condition.DescribesState(TriggerSyncRunner.ParseTriggerConfiguration(configurationJson));
+            return condition.DescribesState(TriggerConfiguration.Parse(configurationJson));
         }
         catch (System.Text.Json.JsonException)
         {

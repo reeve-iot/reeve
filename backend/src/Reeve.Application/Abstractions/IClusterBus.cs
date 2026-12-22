@@ -9,7 +9,6 @@ public static class ClusterChannels
 {
     public const string SecretRefreshRequested = "secret_refresh_requested";
     public const string SecretRefreshCandidates = "secret_refresh_candidates";
-    public const string UserLocationUpdates = "user_location_updates";
     public const string WorkflowRestartCancel = "workflow_restart_cancel";
     public const string WorkflowDebugCommands = "workflow_debug_commands";
     public const string WorkflowDebugBreakpoints = "workflow_debug_breakpoints";
@@ -49,7 +48,6 @@ public static class ClusterChannels
     {
         SecretRefreshRequested,
         SecretRefreshCandidates,
-        UserLocationUpdates,
         WorkflowRestartCancel,
         WorkflowDebugCommands,
         WorkflowDebugBreakpoints,

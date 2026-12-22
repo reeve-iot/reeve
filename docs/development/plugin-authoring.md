@@ -41,7 +41,7 @@ Reference only the published packages: the plugin abstractions, the contracts, t
 | `version` | yes | Strict three-part semantic version. |
 | `displayName` | yes | Shown to operators. |
 | `dllAssetName` | yes | The entry assembly filename: a plain filename matching a strict pattern, with no path separators. |
-| `capabilities` | no | Strings naming what the plugin provides: `input`, `output`, `notification`, `trigger` or `block`. `reeve-plugindev validate` refuses a declared `input`, `output` or `notification` the factory's plugin type does not implement, and the marketplace filters on the list. |
+| `capabilities` | no | Strings naming what the plugin provides: `input`, `output`, `notification` or `block`. `reeve-plugindev validate` refuses a declared `input`, `output` or `notification` the factory's plugin type does not implement, and the marketplace filters on the list. |
 | `sha256` | yes, unless `builds` | Lowercase hex digest of the artifact. |
 | `builds` | no | One entry per target framework, written by `reeve-plugindev pack`. See [publishing builds](#publishing-builds-for-several-runtimes-reeve-plugindev-pack). |
 | `signature` | no | Base64 ML-DSA-65 over the build or file digest and the manifest digest. See [distribution](../reference/plugin-distribution.md#signing). |
@@ -179,7 +179,7 @@ Your release pipeline reads the resolved plugin-abstractions package version out
 A native plugin's manifest needs a `declared` section: what the plugin's code says about itself, in the form the
 backend reads without loading the code. It holds the factory section (display name, description, category,
 configuration schema, discovery matchers, requested permissions, device types and hosts, and whether the factory
-supports the config flow) and the parts section (the workflow blocks, triggers and alert subscribers, ordered by type
+supports the config flow) and the parts section (the workflow blocks and alert subscribers, ordered by type
 id and class name). The tool generates it and checks it. Do not write it by hand: `reeve-plugindev declare` rewrites
 it from the build, `pack` writes it into the packed manifest, and `validate` compares it with the code.
 
@@ -191,14 +191,14 @@ plugin needs a member it adds; your users then upgrade the platform first.
 - **Where it lives.** In the packed manifest of a release, which is the manifest the backend installs, and in the copy
   of `reeve-plugin.json` in a build output when `declare` runs there (a generated project's build does). The manifest
   you commit does not hold it: `pack` never writes the source manifest.
-- **One plugin type per assembly.** The entry assembly exports at most one plugin type (a block-only or trigger-only
+- **One plugin type per assembly.** The entry assembly exports at most one plugin type (a block-only
   plugin exports none), and its type id is the manifest's `pluginTypeId`. `declare` and `pack` refuse an assembly with
   several, and a build that references an assembly it does not ship and the plugin host does not provide.
 - **The schema version.** `declared.schemaVersion` is 1, and a backend reads a section whose version is at least
   `PluginDeclarationSchema.Minimum` (1); a lower one is refused with the advice to pack again. The records the section
   holds grow only by members a reader can do without, which the strict reader exempts from its required set when they
   are added; a member a reader needs raises that minimum, so a release packed before the change must be packed again.
-- **The bounds.** At most 256 blocks, 64 triggers, 64 alert subscribers and 256 entries in any other list, 2048
+- **The bounds.** At most 256 blocks, 64 alert subscribers and 256 entries in any other list, 2048
   characters in any text, and 1 MiB for the whole manifest. A refusal names the member path
   (`declared.parts.blocks[1].inputs[0].type`) and never a value.
 - **What stays hand-written.** Everything else in the manifest: the identity and version fields, `capabilities`,
@@ -247,8 +247,8 @@ When Reeve moves to a newer runtime, the same `builds` list carries the move. Li
 
 An assembly that declares factories but no registration contributes nothing: `reeve-plugindev declare` writes a section
 without a factory, and the install is refused as `nothing_declared` when the section holds no part either. A factory
-reaches the host only through a registration. An assembly with no factory types at all is unaffected, so a block-only or
-trigger-only plugin ships its own registration kind and installs normally.
+reaches the host only through a registration. An assembly with no factory types at all is unaffected, so a block-only
+plugin ships its own registration kind and installs normally.
 
 The factory declares the plugin type id, display name, description, category and the flat configuration schema, and creates instances given the instance id, the persisted configuration and the host facade.
 
@@ -413,10 +413,7 @@ subscribers are described by the pool and each runs in a type scope of the
 pool, built from the host services, a logger factory and a logger only. The bus queues an alert for it instead of
 awaiting the subscriber, so `PublishAsync` has returned before the subscriber ran, order per subscriber is kept, and an
 alert is lost when no pool replica is published within 30 seconds of its turn, 64 alerts already wait or the slot is
-replaced while they wait. Its trigger types
-are registered in the backend from the pool's description, under the rule that the id of a trigger type is its plugin's
-own (see [Triggers](../reference/automation-and-workflows.md#triggers)), and its triggers (see [triggers of a pooled
-type](#triggers-of-a-pooled-type)), workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)),
+replaced while they wait. Its workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)),
 configuration flows, repair flows and instance action flows run in the pool. A flow step sees the host
 services of the plugin except the ones that belong to an instance (see "Multi-step configuration"). An action step's
 audit sink, logger, issue registry, data protector and own-device event sink are its instance's, and its cache and the
@@ -518,7 +515,7 @@ A plugin that detects sounds on a camera also reports that it is listening. Cont
 
 A native plugin runs in a pool process apart from the backend, the workload of a `plugin-pool` application that Reeve
 deploys through its workload provider ([plugin pools](../operations/plugin-pools.md)). The code does not share a process with the host, and it has one copy: the instance runs in the pool, and nowhere else.
-The unit is one package. Every instance of the package and its type-level parts (trigger and workflow-block
+The unit is one package. Every instance of the package and its type-level parts (workflow-block
 registrations, alert subscribers, config, repair and action flows) share it, and nothing else is guaranteed to share
 it, neither the host nor another package. Do not rely on static state either way: an instance runs in a load context of
 its own, while the type-level parts of one assembly share a type context. Keep shared state behind the host facade or in
@@ -582,7 +579,7 @@ What a plugin notices in a pool:
   - `Subscribe` and `Unsubscribe` make no call to the host and do not block.
   - A state that does not fit into one call (1 MiB) after JSON escaping, from about 170 KiB of state, is not sent to your instance, and the host logs a warning.
   - A handler may be subscribed in the constructor, but an update published before the instance has been created is dropped, so the first update it sees can follow `StartAsync`.
-- Values in `object?` bags are JSON-shaped: a string, a boolean, a number, null or a `JsonElement`. That covers flow answers and `ConfigFlowResult.Finish`, trigger fire payloads, audit and issue metadata, diagnostics, discovery metadata and adapter message properties. The host already hands flow answers over as a string or a `JsonElement`, never as the CLR type a step's field suggests.
+- Values in `object?` bags are JSON-shaped: a string, a boolean, a number, null or a `JsonElement`. That covers flow answers and `ConfigFlowResult.Finish`, audit and issue metadata, diagnostics, discovery metadata and adapter message properties. The host already hands flow answers over as a string or a `JsonElement`, never as the CLR type a step's field suggests.
 - Only the SDK's own subtypes cross. Report `CanonicalDevice` and `TypedDiscoveredDevice` through the records `Reeve.Contracts` and the SDK define, never a subclass of your own. The host drops a state whose `CanonicalDevice` is not a `Reeve.Contracts` type and logs why. A discovered device of an unknown subtype is stored as `Unknown`.
 - A discovered device carries every feature its record requires, such as a light's `State`, a cover's `Position` or a lock's `LockState`. The host refuses a discovery that leaves one null, names the missing capability key in the error, and stores nothing for that device.
 - A completed `IDeviceEventSink` call means accepted, not stored. A state change completes once the host has buffered it. The host applies one source's states in order and, under ingest pressure, keeps the latest and may drop the ones before it. The other calls complete once applied today, but do not depend on that.
@@ -743,39 +740,12 @@ which plugins share a pool:
   same owner, in the same execution and on the same trigger chain, and a workflow it triggers runs on that replica. If that
   replica stops, the pool closes the scope and the triggered run ends with it.
 
-### Triggers of a pooled type
+### A plugin starts automations through its devices
 
-The triggers of a native plugin run in the pool: the backend registers their types from the `declared` section of its
-`reeve-plugin.json` and arms each trigger in a scope of its own. What you meet:
-
-- The `CancellationToken` your `StartAsync` receives lives until the trigger is stopped or its scope closes; it is
-  cancelled before `StopAsync` is called.
-- Your `ILogger` is the only host service of the scope: there is no facade, no egress gate and no other capability, and its category is `Plugin.<plugin type id>.<trigger id>` in the pool's log. A client your trigger builds itself reaches
-  the network from the pool process, with the backend's network.
-- The runner gives your `StartAsync` its usual 5 s, and they also cover the opening of your scope, so the
-  first arm of your type on a new pool process, which verifies your assembly there and loads it, can run out of them and
-  is tried again at the next pass. With no pool running the arm fails at once, and a pool that restarts has each of its
-  triggers armed again with a new `Create` and `StartAsync`, without an alert while it comes back. A `StartAsync` that
-  never returns is tried again at every pass and each try stays in the pool until it restarts.
-- After a pool restart the old trigger's `StopAsync` is never called, because its process died, and the new trigger is
-  created and started without it. Whatever your `StartAsync` registers elsewhere, such as a subscription at a remote
-  service, must tolerate being registered a second time.
-- A fire after the stop began is dropped and the call returns normally. Fires of one trigger reach the backend in the
-  order you made them.
-- A `DateTime` or `DateTimeOffset` value in a fire payload is dropped and logged at Warning naming the key, and the run
-  it wakes carries no note of it. Send a date as an
-  ISO string or a number. A date inside a nested object crosses as its ISO text.
-- A number in a fire payload arrives in the backend as a 64-bit integer when it is one and as a `double` otherwise, and
-  a payload fits one call of about a mebibyte of JSON.
-- A fire that cannot be delivered, because the backend refused it, it is over the limit or its scope closed, is dropped
-  and `FireAsync` returns normally with a Warning in the log, and only your own cancelled token is thrown on.
-- A fire made after a start of the backend starts a run that is skipped, not queued, until the backend has finished
-  registering the blocks, trigger types and alert subscribers of every pooled plugin, not only yours. A pooled plugin
-  whose description failed is registered later and is not waited for.
-- A trigger type id must be your plugin's own: an id that a built-in type or another plugin holds
-  is refused for your plugin alone and its other trigger types are registered.
-- An update of your plugin restarts its armed triggers on the new version at the next sync, without a restart of the
-  backend, and an uninstall stops them.
+A plugin contributes no trigger type. Report what happened as a state or as a device event of a device, and the
+installation's `StateChange` and `DeviceEvent` triggers and the camera triggers start the automation
+([triggers](../reference/automation-and-workflows.md#triggers)). A trigger type that the `declared` section lists beside
+other parts is ignored with one warning, and a plugin that declares nothing else is refused as `nothing_declared`.
 
 ### Alert subscribers of a pooled type
 
@@ -1062,7 +1032,7 @@ new PluginConfigField("nodeId", "Device", PluginConfigFieldType.Select, Required
 }
 ```
 
-Options are sent for `Select` fields only. The automation editor renders a trigger type's fields the same way, so a trigger field declared `Select` gets the same select (see [configuring a trigger in the editor](../reference/automation-and-workflows.md#trigger-types)). The companion app renders no config forms, so it needs nothing.
+Options are sent for `Select` fields only. The companion app renders no config forms, so it needs nothing.
 
 ### Client-gated flows and client-value steps
 

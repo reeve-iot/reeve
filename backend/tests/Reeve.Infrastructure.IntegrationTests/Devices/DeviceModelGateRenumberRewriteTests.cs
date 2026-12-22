@@ -7,16 +7,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Automations;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Automations;
+using Reeve.Infrastructure.IntegrationTests.Plugins;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 
@@ -104,14 +103,13 @@ public sealed class DeviceModelGateRenumberRewriteTests
         services.AddScoped<IDeviceReferenceSource, ChannelLabelReferenceSource>();
         services.AddSingleton(clock);
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(Substitute.For<IAutomationTriggerReloader>());
         services.AddSingleton(Substitute.For<IDeviceModelFindingDeltaNotifier>());
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
         services.AddSingleton(Substitute.For<IDeviceModelRedescribeHandler>());
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
         await using var provider = services.BuildServiceProvider();
         var worker = new DeviceModelJobWorker(provider.GetRequiredService<IServiceScopeFactory>(), new DeviceModelJobSignal(),
-            Options.Create(new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), new Reeve.Tests.Shared.TestTriggerSync.SettablePhase());
+            Options.Create(new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), new ServingReplicaPhase());
         for (var turn = 0; turn < 20 && await worker.RunOneAsync(CancellationToken.None); turn++) { }
     }
 
