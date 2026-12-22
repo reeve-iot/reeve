@@ -214,7 +214,7 @@ public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
         });
         var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
         var predicateFeed = new ReeveWorkflowPredicateWakeFeed(
-            typedFeed, wakeSource, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance);
+            typedFeed, wakeSource, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance);
         await predicateFeed.StartAsync(CancellationToken.None);
 
         await using var sink = CreateSink(provider, instanceId, clock, typedFeed);

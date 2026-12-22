@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
-using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Workloads.Abstractions;
 
@@ -43,7 +42,7 @@ public sealed class IntegrationTestHostOwnedUnitsTests
 
     [Fact]
     public void The_hosts_this_suite_builds_still_register_the_other_idempotent_units() =>
-        AdvertisedKinds().Should().Contain([HelperTimeTickOwnedUnit.Key, WorkflowJournalReconcileOwnedUnit.Key]);
+        AdvertisedKinds().Should().Contain([OAuthTokenRefreshOwnedUnit.Key, WorkflowJournalReconcileOwnedUnit.Key]);
 
     private IReadOnlyList<string> AdvertisedKinds() =>
         factory.Services.GetRequiredService<IClusterCapabilities>().Current

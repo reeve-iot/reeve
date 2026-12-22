@@ -23,8 +23,7 @@ backend is the same database.
   shows that more of them are left.
 - PostgreSQL 18 is the minimum. The schema relies on features of that release, such as the builtin
   `pg_c_utf8` collation behind case-insensitive room names and `old.*` in an upsert's `RETURNING`.
-- Redis 8.4 is the minimum, and the backend refuses to start against an older server. The
-  window claims and the baby monitor use the native compare-and-set of that release (`SET … IFEQ`);
+- Redis 8.4 is the minimum, and the backend refuses to start against an older server.
   Redis runs no server-side code ([rule](constraints.md#redis-runs-no-server-side-code)). The Redis startup
   validator performs the version check.
 - Npgsql auto-prepare is off. The backend sets no `Max Auto Prepare`, so Npgsql keeps its default of

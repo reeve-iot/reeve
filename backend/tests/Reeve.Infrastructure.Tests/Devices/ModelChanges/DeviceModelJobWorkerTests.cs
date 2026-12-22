@@ -52,7 +52,7 @@ public sealed class DeviceModelJobWorkerTests
     public async Task A_draining_replica_does_not_claim_a_model_job()
     {
         var store = Substitute.For<IDeviceModelJobStore>();
-        var phase = new Reeve.Tests.Shared.TestTriggerSync.SettablePhase { Current = ReplicaPhase.Draining };
+        var phase = Phase(ReplicaPhase.Draining);
 
         var worked = await Create(store, Substitute.For<IDeviceModelRevalidator>(), phase: phase).RunOneAsync(CancellationToken.None);
 
@@ -378,7 +378,14 @@ public sealed class DeviceModelJobWorkerTests
         var provider = services.BuildServiceProvider();
         var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
         return new DeviceModelJobWorker(scopeFactory, signal ?? new DeviceModelJobSignal(),
-            Microsoft.Extensions.Options.Options.Create(options ?? new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance, eligibility ?? new ReplicaEligibility(), phase ?? new Reeve.Tests.Shared.TestTriggerSync.SettablePhase());
+            Microsoft.Extensions.Options.Options.Create(options ?? new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance, eligibility ?? new ReplicaEligibility(), phase ?? Phase(ReplicaPhase.Serving));
+    }
+
+    private static IReplicaPhase Phase(ReplicaPhase current)
+    {
+        var phase = Substitute.For<IReplicaPhase>();
+        phase.Current.Returns(current);
+        return phase;
     }
 
     private sealed class CountingSignal(int waitsToReach) : IDeviceModelJobSignal

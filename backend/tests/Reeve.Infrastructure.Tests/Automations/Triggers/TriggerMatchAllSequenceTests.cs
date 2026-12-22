@@ -5,17 +5,25 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
+using Reeve.Application.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Fires;
+using Reeve.Infrastructure.Automations.Matching;
+using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Automations.Matching;
 using Reeve.PluginAbstractions;
 using Xunit;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
-using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Automations.Triggers;
 
@@ -102,11 +110,12 @@ public sealed class TriggerMatchAllSequenceTests
         private const string InsideKey = "sensor.temperature";
 
         private readonly ReeveDbContext _db;
-        private readonly Feed _feed = new();
-        private readonly IServiceScopeFactory _scopeFactory;
+        private readonly InfrastructureDeviceStateFeed _feed = new(NullLogger<InfrastructureDeviceStateFeed>.Instance);
+        private readonly AutomationView _view = new();
+        private readonly Queue<AutomationFire> _matched = new();
+        private readonly TriggerFeedSubscriber _subscriber;
         private readonly AutomationTriggerMatchGate _gate;
         private readonly AutomationTriggerMatchMode _matchMode;
-        private readonly List<ITriggerPlugin> _plugins = [];
 
         private Guid _automationId;
         private Guid _insideDeviceId;
@@ -118,12 +127,21 @@ public sealed class TriggerMatchAllSequenceTests
         private Home(ReeveDbContext db, IServiceScopeFactory scopeFactory, AutomationTriggerMatchMode matchMode)
         {
             _db = db;
-            _scopeFactory = scopeFactory;
             _matchMode = matchMode;
             _gate = new AutomationTriggerMatchGate(
                 scopeFactory,
                 new TriggerStateConditionRegistry([new StateChangeStateCondition(scopeFactory)]),
-                Reeve.Tests.Shared.TestTriggerSync.NoRemovedDevices, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
+                Reeve.Tests.Shared.TestMatchGate.NoRemovedDevices, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
+
+            var fires = Substitute.For<IAutomationFires>();
+            fires.When(service => service.Enqueue(Arg.Any<AutomationFire>())).Do(call => _matched.Enqueue(call.Arg<AutomationFire>()));
+            var clock = Substitute.For<ISystemClock>();
+            clock.UtcNow.Returns(Now);
+            _subscriber = new TriggerFeedSubscriber(
+                _feed, new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
+                new AutomationTriggerIndexes(_view, NullLogger<AutomationTriggerIndex>.Instance), fires, clock,
+                Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
+                NullLogger<TriggerFeedSubscriber>.Instance);
         }
 
         public static Home Create(AutomationTriggerMatchMode matchMode = AutomationTriggerMatchMode.All)
@@ -159,11 +177,11 @@ public sealed class TriggerMatchAllSequenceTests
             var outsideTrigger = AddTrigger(_outsideDeviceId, "lt", "10");
             _db.SaveChanges();
 
-            await StartPluginAsync(insideTrigger);
-            await StartPluginAsync(outsideTrigger);
-
-            await _feed.PublishAsync(Snapshot(_insideDeviceId));
-            await _feed.PublishAsync(Snapshot(_outsideDeviceId));
+            _view.State = AutomationState.Build(
+                [new AutomationRow(_automationId, true, Guid.NewGuid(), null, false, Guid.NewGuid())],
+                [.. new[] { insideTrigger, outsideTrigger }.Select(trigger =>
+                    new TriggerRow(trigger.Id, _automationId, trigger.TriggerTypeId, trigger.ConfigurationJson, true))]);
+            await _subscriber.StartAsync(CancellationToken.None);
         }
 
         public Task SetInsideAsync(double temperature) => SetAsync(_insideDeviceId, "Inside", temperature);
@@ -176,11 +194,27 @@ public sealed class TriggerMatchAllSequenceTests
                 .Include(d => d.Sources)
                 .ThenInclude(s => s.CurrentState)
                 .First(d => d.Id == deviceId);
-            device.Sources.First().CurrentState!.Update(
-                JsonDocument.Parse("{}"), Now, Now, TypedState(deviceId, name, temperature));
+            var state = device.Sources.First().CurrentState!;
+            var replaced = state.TypedStateJson!.RootElement.GetRawText();
+            var reported = Sensor(deviceId, name, temperature);
+            state.Update(JsonDocument.Parse("{}"), Now, Now, TypedState(reported));
             _db.SaveChanges();
 
-            await _feed.PublishAsync(Snapshot(deviceId));
+            await _feed.PublishAsync(
+                new DeviceStateSnapshot(deviceId, $"ext-{deviceId:N}", "{}", Now)
+                {
+                    CanonicalState = CanonicalCapabilityValueReader.BuildAll(CanonicalDeviceStateReader.From(reported), descriptor: null),
+                },
+                DeviceStateWriteBuilder.For(true, device.Sources.First().Id, 2, true, replaced, descriptor: null),
+                CancellationToken.None);
+            while (_matched.TryDequeue(out var fire))
+            {
+                var subject = await _gate.LoadAsync(fire.AutomationId, CancellationToken.None);
+                if (await _gate.AdmitRunAsync(fire, subject, CancellationToken.None) is not null)
+                {
+                    _runs++;
+                }
+            }
         }
 
         private AutomationTrigger AddTrigger(Guid deviceId, string @operator, string toValue)
@@ -198,26 +232,6 @@ public sealed class TriggerMatchAllSequenceTests
             return trigger;
         }
 
-        private async Task StartPluginAsync(AutomationTrigger trigger)
-        {
-            var config = TriggerSyncRunner.ParseTriggerConfiguration(trigger.ConfigurationJson);
-            var plugin = new StateChangeTriggerPluginFactory(_feed, _scopeFactory).Create(config);
-            var triggerId = trigger.Id;
-            var identity = new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson);
-            var lastKnown = new AutomationRunParameters(Guid.NewGuid(), null, false);
-
-            var context = new TriggerContext(Guid.NewGuid(), async (_, _, ct) =>
-            {
-                if (await _gate.AdmitRunAsync(_automationId, triggerId, identity, lastKnown, ct) is not null)
-                {
-                    Interlocked.Increment(ref _runs);
-                }
-            });
-
-            await plugin.StartAsync(context, CancellationToken.None);
-            _plugins.Add(plugin);
-        }
-
         private Guid SeedSensor(string name, double temperature)
         {
             var deviceId = Guid.NewGuid();
@@ -225,46 +239,21 @@ public sealed class TriggerMatchAllSequenceTests
             _db.LogicalDevices.Add(new LogicalDevice(deviceId, "Sensor", name, roomId: null, source, Now));
             _db.SaveChanges();
             _db.DeviceCurrentStates.Add(new DeviceCurrentState(
-                source.Id, JsonDocument.Parse("{}"), Now, Now, TypedState(deviceId, name, temperature)));
+                source.Id, JsonDocument.Parse("{}"), Now, Now, TypedState(Sensor(deviceId, name, temperature))));
             _db.SaveChanges();
             return deviceId;
         }
 
-        private static DeviceStateSnapshot Snapshot(Guid deviceId) =>
-            new(deviceId, $"ext-{deviceId:N}", "{}", Now);
+        private static CanonicalContracts.SensorDevice Sensor(Guid deviceId, string name, double temperature) =>
+            new(deviceId, $"ext-{deviceId:N}", name, Online: true, LastUpdateUtc: Now, Temperature: temperature);
 
-        private static JsonDocument TypedState(Guid deviceId, string name, double temperature)
-        {
-            var sensor = new CanonicalContracts.SensorDevice(
-                deviceId, $"ext-{deviceId:N}", name, Online: true, LastUpdateUtc: Now, Temperature: temperature);
-            return JsonSerializer.SerializeToDocument(sensor, sensor.GetType(), SinkOptions);
-        }
+        private static JsonDocument TypedState(CanonicalContracts.SensorDevice sensor) =>
+            JsonSerializer.SerializeToDocument(sensor, sensor.GetType(), SinkOptions);
 
         public async ValueTask DisposeAsync()
         {
-            foreach (var plugin in _plugins)
-            {
-                await plugin.DisposeAsync();
-            }
-
+            await _subscriber.StopAsync(CancellationToken.None);
             await _db.DisposeAsync();
-        }
-    }
-
-    private sealed class Feed : IDeviceStateFeed
-    {
-        private readonly List<Func<DeviceStateSnapshot, CancellationToken, Task>> _handlers = new();
-
-        public void Subscribe(Func<DeviceStateSnapshot, CancellationToken, Task> handler) => _handlers.Add(handler);
-
-        public void Unsubscribe(Func<DeviceStateSnapshot, CancellationToken, Task> handler) => _handlers.Remove(handler);
-
-        public async Task PublishAsync(DeviceStateSnapshot snapshot)
-        {
-            foreach (var handler in _handlers.ToArray())
-            {
-                await handler(snapshot, CancellationToken.None);
-            }
         }
     }
 }

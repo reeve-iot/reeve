@@ -198,7 +198,7 @@ public sealed class WaitKeyRoutingTests
             ? new CanonicalCapabilityStateValue(CapabilityKind.Number, Number: 30)
             : new CanonicalCapabilityStateValue(CapabilityKind.Toggle, Toggle: true);
 
-        var woken = await ChangeAsync(routing, changed, property, value, TestTriggerSync.EveryDeviceVisible);
+        var woken = await ChangeAsync(routing, changed, property, value, TestMatchGate.EveryDeviceVisible);
 
         var key = $"{changed:D}/{property}";
         routing.MachineKeys.Contains(key).Should().Be(!onTheOtherDevice && property == Brightness);
@@ -227,7 +227,7 @@ public sealed class WaitKeyRoutingTests
         var (routing, device, _) = await PropertyRoutingAsync(nameof(The_bare_device_key_is_only_a_scan_index_and_never_a_delivery_key));
 
         var woken = await ChangeAsync(
-            routing, device, "light.isOn", new CanonicalCapabilityStateValue(CapabilityKind.Toggle, Toggle: true), TestTriggerSync.EveryDeviceVisible);
+            routing, device, "light.isOn", new CanonicalCapabilityStateValue(CapabilityKind.Toggle, Toggle: true), TestMatchGate.EveryDeviceVisible);
 
         routing.MachineKeys.Should().Contain(device.ToString("D"));
         routing.MachineKeys.Should().Contain($"{device:D}/{Brightness}");

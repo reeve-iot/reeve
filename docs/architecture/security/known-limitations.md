@@ -54,7 +54,7 @@ rule holds all the same.
 ### A native plugin's manifest is not signed
 
 A native plugin's `reeve-plugin.json` carries the `declared` section that the backend builds the plugin's type, its
-workflow blocks, triggers and alert subscribers from, and the manifest is not covered by the artifact's signature: a
+workflow blocks and alert subscribers from, and the manifest is not covered by the artifact's signature: a
 signature covers the build's files, and the manifest is written by the host or the packer beside them. Whoever can
 write the plugin directory can change the section. Verification before the first use limits what that buys: the pool
 describes the assembly at the first use of a type on each pool process and the backend refuses the type when the

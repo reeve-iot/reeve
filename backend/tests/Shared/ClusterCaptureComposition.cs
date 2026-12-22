@@ -37,7 +37,6 @@ public static class ClusterCaptureComposition
         });
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IClusterMutexProvider, InProcessMutexes>();
-        services.TryAddSingleton<IRedisClaims, FakeRedisClaims>();
         services.AddConfigView<AccessState>(AccessReconciler.Type);
         services.AddConfigView<HomeConfig>(HomeReconciler.Type);
         services.AddFeatureConfig<HomeConfig>(FeatureKeys.Home);

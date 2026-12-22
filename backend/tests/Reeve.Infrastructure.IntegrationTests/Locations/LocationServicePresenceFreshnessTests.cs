@@ -1,10 +1,12 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
+using Reeve.Infrastructure.IntegrationTests.Geofences;
 using Reeve.Infrastructure.Locations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -34,10 +36,11 @@ public class LocationServicePresenceFreshnessTests
             dbContext,
             Substitute.For<IDeviceRealtimeNotifier>(),
             new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>()),
-            Substitute.For<IUserLocationFeed>(),
+            new GeofenceFireRig(userId),
+            new GeofenceFireRig(userId),
             systemClock,
             HomeConfigs.Over(dbContext),
-            WindowClaimRig.FirstWins());
+            NullLogger<LocationService>.Instance);
     }
 
     private static UpdateUserLocationRequest Request(double latitude, DateTimeOffset at, double longitude = 18.6) =>

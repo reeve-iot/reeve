@@ -444,7 +444,7 @@ its own event rather than a richer object detection, because recognition resolve
 canonical-only and has no Matter counterpart.
 
 Detection and plate events carry the camera's own event id, which builds the links to that detection's snapshot and
-clip and tells two detections apart in the fire-dedup key. Two dedicated camera trigger types read these events; the
+clip and tells two detections apart. Two dedicated camera trigger types read these events; the
 generic device-event trigger's picker keeps its scene-controller filter, which every existing button automation
 depends on, so it is not widened to cameras. Detection projection runs before deduplication, or a message refused as a
 false positive consumes the tracked object's identity and swallows the corrected follow-up.

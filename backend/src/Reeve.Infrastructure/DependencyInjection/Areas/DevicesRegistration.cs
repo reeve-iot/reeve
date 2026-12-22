@@ -59,9 +59,6 @@ public static partial class ServiceCollectionExtensions
     {
         services.AddSingleton<InfrastructureDeviceStateFeed>();
         services.AddSingleton<IDeviceStateFeed>(sp => sp.GetRequiredService<InfrastructureDeviceStateFeed>());
-        services.AddSingleton<InfrastructureUserLocationFeed>();
-        services.AddSingleton<IUserLocationFeed>(sp => sp.GetRequiredService<InfrastructureUserLocationFeed>());
-        services.AddSingleton(sp => new Lazy<IUserLocationFeed>(() => sp.GetRequiredService<IUserLocationFeed>()));
         services.AddSingleton<InfrastructureTypedDeviceStateFeed>();
         services.AddSingleton<ITypedDeviceStateFeed>(sp => sp.GetRequiredService<InfrastructureTypedDeviceStateFeed>());
         services.AddSingleton<InfrastructureDeviceEventFeed>();
