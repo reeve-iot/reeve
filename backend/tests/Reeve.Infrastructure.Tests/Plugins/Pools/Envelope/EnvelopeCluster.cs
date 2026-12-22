@@ -135,6 +135,23 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         return host.Services.GetRequiredService<IClusterClient>();
     }
 
+    public async Task KillClientAsync(IClusterClient client)
+    {
+        var host = clientHosts.Single(host => ReferenceEquals(host.Services.GetRequiredService<IClusterClient>(), client));
+        clientHosts.Remove(host);
+        using var noGrace = new CancellationTokenSource();
+        await noGrace.CancelAsync();
+        try
+        {
+            await host.StopAsync(noGrace.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        host.Dispose();
+    }
+
     public async ValueTask DisposeAsync()
     {
         foreach (var host in clientHosts)

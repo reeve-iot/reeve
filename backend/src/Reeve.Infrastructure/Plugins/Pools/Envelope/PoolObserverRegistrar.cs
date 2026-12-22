@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
@@ -33,6 +35,7 @@ internal sealed partial class PoolObserverRegistrar(
     AutomationTriggerReloader triggerReloader,
     Func<(string Host, int Port)?> egressEndpoint,
     IReplicaPhase phase,
+    IBackendReplicas replicas,
     TimeProvider clock,
     ILogger<PoolObserverRegistrar> logger) : BackgroundService, IPoolObserverRegistrations, IPoolReregistrations
 {
@@ -40,13 +43,19 @@ internal sealed partial class PoolObserverRegistrar(
 
     public static readonly TimeSpan RetryAfterFailure = TimeSpan.FromSeconds(1);
 
+    private readonly Channel<string> departed = Channel.CreateUnbounded<string>();
+
     private readonly SemaphoreSlim round = new(1, 1);
+
+    private readonly Lock seenGate = new();
 
     private readonly ConcurrentDictionary<string, Published> published = new(StringComparer.Ordinal);
 
     private readonly ConcurrentDictionary<string, TaskCompletionSource> registered = new(StringComparer.Ordinal);
 
     private readonly ConcurrentDictionary<string, DateTimeOffset?> registeredOver = new(StringComparer.Ordinal);
+
+    private HashSet<string> seenActive = new(StringComparer.Ordinal);
 
     public Task WhenRegisteredAsync(string poolId, CancellationToken cancellationToken) =>
         SignalOf(poolId).Task.WaitAsync(cancellationToken);
@@ -108,10 +117,49 @@ internal sealed partial class PoolObserverRegistrar(
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         removals.BeforeRemoval(UnregisterAsync);
+        replicas.Changed += NoteDeparted;
+        NoteDeparted();
         return base.StartAsync(cancellationToken);
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        replicas.Changed -= NoteDeparted;
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(RegisterInRoundsAsync(stoppingToken), ForgetDepartedAsync(stoppingToken));
+
+    private void NoteDeparted()
+    {
+        lock (seenGate)
+        {
+            var active = replicas.Active.Select(active => active.ReplicaId).ToHashSet(StringComparer.Ordinal);
+            foreach (var gone in seenActive.Except(active))
+            {
+                departed.Writer.TryWrite(gone);
+            }
+
+            seenActive = active;
+        }
+    }
+
+    private async Task ForgetDepartedAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await foreach (var gone in departed.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+            {
+                await Task.WhenAll(roster.Connected().Select(pool => UnregisterFromAsync(pool.PoolId, pool.Client, gone))).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task RegisterInRoundsAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(HostRegistryTimings.RegisterInterval, clock);
         var tick = timer.WaitForNextTickAsync(stoppingToken).AsTask();
@@ -199,19 +247,22 @@ internal sealed partial class PoolObserverRegistrar(
 
     private async Task UnregisterAsync(string poolId, IClusterClient client)
     {
-        if (!published.TryGetValue(poolId, out var registered) || !ReferenceEquals(registered.Client, client))
+        if (published.TryGetValue(poolId, out var registered) && ReferenceEquals(registered.Client, client))
         {
-            return;
+            await UnregisterFromAsync(poolId, client, replica.ReplicaId).ConfigureAwait(false);
         }
+    }
 
+    private async Task UnregisterFromAsync(string poolId, IClusterClient client, string replicaId)
+    {
         try
         {
             using var limit = new CancellationTokenSource(UnregisterDeadline, clock);
-            await client.GetGrain<IHostRegistryGrain>(poolId).Unregister(replica.ReplicaId).WaitAsync(limit.Token).ConfigureAwait(false);
+            await client.GetGrain<IHostRegistryGrain>(poolId).Unregister(replicaId).WaitAsync(limit.Token).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            LogNotUnregistered(logger, poolId, exception.Message);
+            LogNotUnregistered(logger, replicaId, poolId, exception.Message);
         }
     }
 
@@ -237,8 +288,8 @@ internal sealed partial class PoolObserverRegistrar(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The host observer could not be registered with the pool {PoolId}; the next round tries again: {Reason}")]
     private static partial void LogNotRegistered(ILogger logger, string poolId, string reason);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "This replica could not unregister from the pool {PoolId} when it dropped the pool's client; the pool forgets it when its registration expires: {Reason}")]
-    private static partial void LogNotUnregistered(ILogger logger, string poolId, string reason);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The backend replica {ReplicaId} could not be unregistered from the pool {PoolId}; the pool forgets it when its registration expires: {Reason}")]
+    private static partial void LogNotUnregistered(ILogger logger, string replicaId, string poolId, string reason);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The observer reference of a retired pool client could not be deleted: {Reason}")]
     private static partial void LogNotDeleted(ILogger logger, string reason);

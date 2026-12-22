@@ -490,6 +490,19 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         GC.KeepAlive(answering);
     }
 
+    [Fact]
+    public async Task A_host_call_to_a_backend_whose_client_was_cut_off_ends_as_undelivered_before_its_deadline()
+    {
+        var replica = await BackendAsync("replica-a");
+        var registry = replica.Client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId);
+        (await registry.Home("replica-a").WaitAsync(Guard)).Should().NotBeNull();
+        await cluster.KillClientAsync(replica.Client);
+
+        var call = () => cluster.Host.CallAsync("host.probe", new InstanceRef(Guid.NewGuid()), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(PoolDeadlines.Call, Route: new PoolRoute.Replica("replica-a")), CancellationToken.None).WaitAsync(Guard);
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding, Guid instance, string target = "test.instance.probe") =>
         replica.Caller().CallAsync(target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolPingJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
 
