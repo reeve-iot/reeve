@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Discovery.Mdns;

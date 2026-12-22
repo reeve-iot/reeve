@@ -59,7 +59,7 @@ in effect for it, and the tool warns when the source has one.
   `auth.user_push_devices`, `auth.user_totp_enrollments`, `auth.user_webauthn_credentials`,
   `integration.data_protection_keys`, `integration.oauth_client_tokens`, `integration.repository_credentials`,
   `integration.workload_tokens`, `integration.workload_commands`, `integration.integration_settings`,
-  `core.runtime_settings`, `core.object_storage`, `core.object_storage_migration_objects`,
+  `core.runtime_settings`, `core.object_storage`,
   `workloads.workload_instances` (parameters may carry secrets), `automations.webhook_invocations` (headers),
   `automation.workflow_debug_blobs` and `automation.workflow_debug_snapshots`. For a hypertable among them the chunks
   are excluded too, and the restore fails if any listed table holds a row.

@@ -26,7 +26,7 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
 
     private readonly string _pool;
 
-    private ObjectStorageReplica(ServiceProvider services, ObjectStorageHold hold, string replicaId, string pool)
+    private ObjectStorageReplica(IServiceProvider services, ObjectStorageHold hold, string replicaId, string pool)
     {
         Services = services;
         Hold = hold;
@@ -34,7 +34,7 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
         _pool = pool;
     }
 
-    public ServiceProvider Services { get; }
+    public IServiceProvider Services { get; }
     public string ReplicaId { get; }
     public ObjectStorageHold Hold { get; }
     public ObjectStorageMigrationEngine Engine => Services.GetRequiredService<ObjectStorageMigrationEngine>();
@@ -53,17 +53,35 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
             SeedStoredFilesystemProvider(db, fsRoot);
         }
 
-        var hold = new ObjectStorageHold();
-        var services = new ServiceCollection();
-        services.AddLogging();
         var name = "replica-" + Guid.NewGuid().ToString("N");
         var main = new NpgsqlConnectionStringBuilder(db.Database.GetConnectionString())
         {
             Pooling = true,
             ApplicationName = name,
         };
+        var hold = new ObjectStorageHold();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        AddStorage(services, main.ConnectionString, fsRoot, hold, databaseBackedCaps, managed);
+        services.AddStorageSwitch(name);
+        services.AddScoped<StorageSwitchStep>();
+        services.AddSingleton(Substitute.For<IBackendCluster>());
+        return new ObjectStorageReplica(services.BuildServiceProvider(), hold, name, main.ConnectionString);
+    }
 
-        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(main.ConnectionString));
+    public static ObjectStorageReplica Of(IServiceProvider services, string replicaId) =>
+        new(services, services.GetRequiredService<ObjectStorageHold>(), replicaId, string.Empty);
+
+    public static void AddStorage(
+        IServiceCollection services,
+        string connectionString,
+        string fsRoot,
+        ObjectStorageHold hold,
+        bool databaseBackedCaps = false,
+        bool managed = true)
+    {
+        services.AddSingleton(hold);
+        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(connectionString));
         services.AddSingleton(TestDbContextFactory.DataProtectionProvider);
         services.AddSingleton<ObjectStorageEncryptor>();
         services.AddSingleton(sp => databaseBackedCaps
@@ -95,15 +113,11 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
         services.AddSingleton<IObjectStorageBackendCapProvider>(sp =>
             new RegisteredBackendCapProvider(sp.GetRequiredService<BackendCapReader>(), new[] { "db", "fs" }));
         services.AddScoped<IObjectStorageProvider, ObjectStorageProvider>();
-        services.AddStorageSwitch(name);
-        services.AddScoped<StorageSwitchStep>();
-        services.AddSingleton(Substitute.For<IBackendCluster>());
         var feature = Substitute.For<IFeatureConfig<ObjectStorageConfig>>();
         feature.IsManaged.Returns(managed);
         services.AddSingleton(feature);
         services.AddSingleton<IDeploymentCapabilities>(DeploymentCapabilities.All);
         services.AddScoped<IObjectStorageAdministrationService, ObjectStorageAdministrationService>();
-        return new ObjectStorageReplica(services.BuildServiceProvider(), hold, name, main.ConnectionString);
     }
 
     private static void SeedStoredFilesystemProvider(ReeveDbContext db, string fsRoot)
@@ -216,7 +230,7 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Hold.Release();
-        await Services.DisposeAsync();
+        await ((ServiceProvider)Services).DisposeAsync();
         await using var pooled = new NpgsqlConnection(_pool);
         NpgsqlConnection.ClearPool(pooled);
     }
@@ -253,6 +267,7 @@ internal sealed class ObjectStorageHold
     private readonly object _sync = new();
     private TaskCompletionSource? _release;
     private bool _writes;
+    private int _passing;
 
     private TaskCompletionSource _entered = NewSource();
 
@@ -260,7 +275,7 @@ internal sealed class ObjectStorageHold
 
     public void ArmWrites() => Arm(writes: true);
 
-    public void ArmReads() => Arm(writes: false);
+    public void ArmReads(int passing = 0) => Arm(writes: false, passing);
 
     public void Release()
     {
@@ -281,6 +296,11 @@ internal sealed class ObjectStorageHold
                 return Task.CompletedTask;
             }
 
+            if (_passing-- > 0)
+            {
+                return Task.CompletedTask;
+            }
+
             release = _release;
             _entered.TrySetResult();
         }
@@ -288,11 +308,12 @@ internal sealed class ObjectStorageHold
         return release.Task;
     }
 
-    private void Arm(bool writes)
+    private void Arm(bool writes, int passing = 0)
     {
         lock (_sync)
         {
             _writes = writes;
+            _passing = passing;
             _release = NewSource();
             _entered = NewSource();
         }
