@@ -621,7 +621,7 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `install_pool_differs` | The request named a pool other than the one the native type already runs in. |
 | `install_pool_unknown` | The pool the request named does not exist. |
 
-The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `host_builds_mixed`, `instance_deleted`, `no_plugin_pool`, `install_pool_required` and `install_pool_differs` answer 409. `instance_not_named` answers 400. `host_membership_unconfirmed` and `artifact_store_migrating` answer 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
+The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `instance_deleted`, `no_plugin_pool`, `install_pool_required` and `install_pool_differs` answer 409. `instance_not_named` answers 400. `artifact_store_migrating` answers 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
 
 ## What an operator will meet
 

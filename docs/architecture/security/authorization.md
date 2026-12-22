@@ -440,7 +440,7 @@ The set of endpoints reachable without authentication is closed and deliberate: 
 options and password sign-in, passkey login start and finish, the second-factor login step, the anonymous
 reset-link redeem, webhook triggers, the plugin OAuth callback, the public widget runtime, and
 provider-authenticated assistant endpoints. Each carries its own compensating control. `/health/details`
-answers anonymously with statuses only; the safe-mode reason, the unresolved secret reference count and check
+answers anonymously with statuses only; the unresolved secret reference count and check
 descriptions need `home.manage`. The anonymous identity-provider list returns only id and display name.
 
 Minimal-API endpoints and real-time hubs are not covered by the automated controller route check.

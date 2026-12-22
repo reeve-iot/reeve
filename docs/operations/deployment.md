@@ -29,7 +29,7 @@ and a length of at least 32 characters, and the initial password for presence on
 | `BootstrapAdmin:InitialPassword` | The first administrator. Flagged must-change, so the first sign-in issues a password-change token rather than a session |
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
 | `ConnectionStrings:ClusterStore` (optional) | Another database for the cluster store (the plugin pools' clusters and the backend cluster); without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
-| `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership, recovery and the workflow store. Required on every start, a single replica and `--migrate-only` included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
+| `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership and the workflow store. Required on every start, a single replica included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
 | An MQTT broker, if an integration needs one | Reeve ships none. Run your own (any MQTT 3.1.1 or 5 broker) and name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
 
 The cluster library checks every database connection it opens and refuses a non-zero
@@ -43,8 +43,8 @@ included: the backend opens the connection eagerly and every authenticated reque
 from it. The chart holds the backend pod in an init container until Redis answers `PING`, and Compose
 starts the backend after Redis's healthcheck passes. After a host reboot the Docker daemon restarts
 containers in no particular order, so the backend also retries Redis for `Redis:StartupWaitSeconds`
-(90 s by default) before it counts a failed boot, and PostgreSQL for `Database:StartupWaitSeconds`
-(90 s by default) before it exits without counting one. Once the database has answered, an error during
+(90 s by default) and PostgreSQL for `Database:StartupWaitSeconds`
+(90 s by default) before it exits with code 75. Once the database has answered, an error during
 start, such as losing the connection while the migration advisory lock is held, ends the process; the
 container restart policy or the pod brings it back.
 
@@ -164,7 +164,7 @@ Compose stacks need nothing, because the replicas share a network and each adver
 pod address and `backend.silo.port`. Set `BackendCluster:AdvertisedAddress` to an IP address (never a host name) when a replica has
 more than one non-loopback address and the first is not the one its peers reach.
 
-A change of the Microsoft.Orleans package or of Reeve's store revision changes the store, and the release that carries it is a
+A change of Microsoft.Orleans' PostgreSQL scripts or of Reeve's store revision changes the store, and the release that carries it is a
 full stop ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
 replicas are running refuses to change it.
 

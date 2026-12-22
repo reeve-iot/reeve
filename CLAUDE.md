@@ -26,8 +26,8 @@ place added to the `changes` job in `.github/workflows/ci.yml`.
 ## Rules to read before changing code
 
 [docs/architecture/constraints.md](docs/architecture/constraints.md) holds the hard rules: layering, what a plugin may
-reference, how a contract may grow without breaking older plugins, migrations, raw SQL, and how a change has to work
-while builds of adjacent releases run side by side over one database. Where existing code contradicts a constraint,
+reference, how a contract may grow without breaking older plugins, migrations, raw SQL, and upgrades: a release with a
+migration needs every replica stopped, and a change of a message between replicas stays additive. Where existing code contradicts a constraint,
 the code is the defect; do not copy it.
 
 Read the guide for the area you change: [backend projects](docs/development/backend-projects.md) (including

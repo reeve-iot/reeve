@@ -596,8 +596,8 @@ Rules to keep:
 
 - A session's entries all carry its open (or last re-arm) marker's millisecond, so a stream id says where
   an entry stands, not when it was written. No `MINID` or age-based retention may be added.
-- The cursor and stream-id shape is not additive. A change to it is gated or re-keyed before builds roll
-  ([constraints](constraints.md#a-release-rolls-inside-its-window-and-a-full-stop-is-kept-for-the-rest)).
+- The cursor and stream-id shape is not additive. A change to it ships with a migration, so
+  that no two builds read one stream ([constraints](constraints.md#a-message-between-replicas-stays-additive)).
 
 The store uses a dedicated Redis connection, because a conditioned transaction holds the shared
 multiplexer's write lock for a round trip. Stream sizes are bounded by byte shares of a budget derived from

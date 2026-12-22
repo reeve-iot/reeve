@@ -34,6 +34,7 @@ public sealed class BootLock : IBootLockProvider
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await ShortenKeepalivesAsync(connection, cancellationToken).ConfigureAwait(false);
             var key = AdvisoryLockKey.FromRaw(KeyOf(name));
             if (await AdvisorySessionLock.TryLockAsync(connection, key, cancellationToken: cancellationToken).ConfigureAwait(false))
             {
@@ -48,6 +49,13 @@ public sealed class BootLock : IBootLockProvider
 
         await connection.DisposeAsync().ConfigureAwait(false);
         return null;
+    }
+
+    private static async Task ShortenKeepalivesAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(
+            "SET tcp_keepalives_idle = 15; SET tcp_keepalives_interval = 5; SET tcp_keepalives_count = 3", connection);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     // The server frees a session lock only once the backend process has exited, which happens after the client's
@@ -74,9 +82,9 @@ public sealed class BootLock : IBootLockProvider
 
 public static partial class BootLockGate
 {
-    public const int DefaultAttempts = 60;
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
 
-    public static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan LogInterval = TimeSpan.FromSeconds(30);
 
     public static async Task RunAsync(
         IBootLockProvider locks,
@@ -84,29 +92,33 @@ public static partial class BootLockGate
         Func<Task> work,
         ILogger logger,
         TimeProvider time,
-        int attempts = DefaultAttempts,
-        TimeSpan? interval = null,
         CancellationToken cancellationToken = default)
     {
-        var wait = interval ?? DefaultInterval;
-        for (var attempt = 1; attempt <= attempts; attempt++)
-        {
-            await using var held = await locks.TryAcquireAsync(name, cancellationToken).ConfigureAwait(false);
-            if (held is not null)
-            {
-                await work().ConfigureAwait(false);
-                return;
-            }
-
-            LogLockHeldElsewhere(logger, attempt);
-            await Task.Delay(wait, time, cancellationToken).ConfigureAwait(false);
-        }
-
-        logger.LogWarning(
-            "Could not acquire the database initializer lock; running InitializeAsync unguarded as a fallback.");
+        await using var held = await WaitAsync(locks, name, logger, time, cancellationToken).ConfigureAwait(false);
         await work().ConfigureAwait(false);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Database initializer lock held by another replica (attempt {Attempt}); waiting.")]
-    private static partial void LogLockHeldElsewhere(ILogger logger, int attempt);
+    private static async Task<IAsyncDisposable> WaitAsync(
+        IBootLockProvider locks, string name, ILogger logger, TimeProvider time, CancellationToken cancellationToken)
+    {
+        long? logged = null;
+        while (true)
+        {
+            if (await locks.TryAcquireAsync(name, cancellationToken).ConfigureAwait(false) is { } held)
+            {
+                return held;
+            }
+
+            if (logged is not { } last || time.GetElapsedTime(last) >= LogInterval)
+            {
+                LogHeldElsewhere(logger, name);
+                logged = time.GetTimestamp();
+            }
+
+            await Task.Delay(Interval, time, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Another replica holds the start lock {Name}; waiting until it is free.")]
+    private static partial void LogHeldElsewhere(ILogger logger, string name);
 }

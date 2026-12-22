@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Reeve.Infrastructure.Startup;
 
 namespace Reeve.Infrastructure.OrleansStore;
 
@@ -31,6 +32,8 @@ public static class OrleansStoreServiceCollectionExtensions
                     : configuration.GetConnectionString(OrleansDatabaseOptions.PrimaryConnectionStringName);
                 options.ConnectionString = string.IsNullOrWhiteSpace(text) ? null : OrleansDatabaseOptions.InSchema(text);
             });
+        services.AddSingleton<LiveBackends>();
+        services.AddSingleton<SchemaCheck>();
         services.AddSingleton<OrleansStoreInstaller>();
         return services;
     }

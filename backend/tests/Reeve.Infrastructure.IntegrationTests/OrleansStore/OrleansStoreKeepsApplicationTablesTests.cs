@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
-using Reeve.Infrastructure.Cluster.HostWindow;
+using Reeve.Infrastructure.IntegrationTests.Startup;
 using Reeve.Infrastructure.OrleansStore;
 using Xunit;
 
@@ -12,8 +12,8 @@ namespace Reeve.Infrastructure.IntegrationTests.OrleansStore;
 [Collection("InfrastructureIntegration")]
 public sealed class OrleansStoreKeepsApplicationTablesTests
 {
-    private static readonly StoreVersion First = new("10.4.2+store.1");
-    private static readonly StoreVersion Second = new("10.4.2+store.2");
+    private static readonly StoreVersion First = new("sha256:scripts+1");
+    private static readonly StoreVersion Second = new("sha256:scripts+2");
 
     [Fact]
     public async Task No_table_of_the_application_model_is_in_the_store_schema_and_all_survive_a_reinstall()
@@ -28,7 +28,7 @@ public sealed class OrleansStoreKeepsApplicationTablesTests
             .ToList();
         var installer = new OrleansStoreInstaller(
             Options.Create(new OrleansDatabaseOptions { ConnectionString = OrleansDatabaseOptions.InSchema(connectionString) }),
-            new NoOtherMembers(),
+            TestLiveBackends.Over(connectionString),
             NullLogger<OrleansStoreInstaller>.Instance);
 
         await installer.EnsureAsync(First);
@@ -51,14 +51,5 @@ public sealed class OrleansStoreKeepsApplicationTablesTests
         }
 
         missing.Should().BeEmpty();
-    }
-
-    private sealed class NoOtherMembers : IHostWindowCheck
-    {
-        public Task DecideAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task RaiseFloorAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task<bool> OtherMembersLiveAsync(CancellationToken cancellationToken) => Task.FromResult(false);
     }
 }
