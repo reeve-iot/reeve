@@ -37,21 +37,19 @@ internal static class ChildHostEnvironment
     }
 
     public static Dictionary<string, string> Serving(
-        IClusterTestServices services, string? replicaId, string leaseTtl, int maxStartupSeconds, out int port)
+        IClusterTestServices services, string? replicaId, string leaseTtl, out int port)
     {
         port = FreePort();
         var environment = MigrationJob(services, replicaId);
         environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
         environment["BackendCluster__AdvertisedAddress"] = "127.0.0.1";
         environment["BackendCluster__SiloPort"] = SiloPorts.NextSetting();
-        environment["Bootstrap__MaxStartupSeconds"] = maxStartupSeconds.ToString(CultureInfo.InvariantCulture);
         environment["Cluster__LeaseTtl"] = leaseTtl;
         environment["Cluster__ProxyReadTimeout"] = "00:10:00";
         environment["Redis__ConnectionString"] = services.RedisConnectionString;
         environment["Cluster__Redis__AskAuthenticationKey"] = "ClusterStartupAskAuthenticationKeyAtLeast32BytesLong0123";
         environment["Authentication__Jwt__SigningKey"] = "ClusterStartupJwtSigningKeyMustBeAtLeast32CharsLong0123";
         environment["Authentication__Oidc__StateSigningKey"] = "ClusterStartupOidcStateSigningKeyMustBeAtLeast32CharsLong";
-        environment["Database__Startup__RunMigrationsOnStartup"] = "false";
         return environment;
     }
 
@@ -67,6 +65,7 @@ internal sealed class ChildHost : IDisposable
 {
     private readonly Process process;
     private readonly StringBuilder log = new();
+    private readonly List<string> errors = [];
 
     private ChildHost(Process process) => this.process = process;
 
@@ -79,6 +78,17 @@ internal sealed class ChildHost : IDisposable
             lock (log)
             {
                 return log.ToString();
+            }
+        }
+    }
+
+    public IReadOnlyList<string> Errors
+    {
+        get
+        {
+            lock (log)
+            {
+                return [.. errors];
             }
         }
     }
@@ -112,7 +122,7 @@ internal sealed class ChildHost : IDisposable
 
         var child = new ChildHost(new Process { StartInfo = psi });
         child.process.OutputDataReceived += (_, e) => child.Append(e.Data);
-        child.process.ErrorDataReceived += (_, e) => child.Append(e.Data);
+        child.process.ErrorDataReceived += (_, e) => child.Append(e.Data, isError: true);
         child.process.Start();
         child.process.BeginOutputReadLine();
         child.process.BeginErrorReadLine();
@@ -176,7 +186,7 @@ internal sealed class ChildHost : IDisposable
     private static string ContentRootOfEveryChild() =>
         Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "reeve-cluster-start")).FullName;
 
-    private void Append(string? line)
+    private void Append(string? line, bool isError = false)
     {
         if (line is null)
         {
@@ -186,6 +196,10 @@ internal sealed class ChildHost : IDisposable
         lock (log)
         {
             log.AppendLine(line);
+            if (isError)
+            {
+                errors.Add(line);
+            }
         }
     }
 }

@@ -123,7 +123,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         builder.UseEnvironment("Development");
         silos.AddTo(builder);
-        builder.UseSetting("Bootstrap:WatchdogEnabled", "false");
         builder.UseSetting("BootstrapAdmin:InitialPassword", "TestPassword123!");
         builder.UseSetting("BabyMonitor:Enabled", "true");
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");

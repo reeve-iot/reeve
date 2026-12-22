@@ -21,17 +21,16 @@ public sealed class FleetReportsTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup(
-            (services, _) =>
+        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup
+        {
+            Services = services =>
             {
                 services.AddClusterBus();
-                services.AddSingleton<Lifetime>();
-                services.AddSingleton<IHostApplicationLifetime>(main => main.GetRequiredService<Lifetime>());
                 services.AddReplicaRequestHandler<FullReportHandler, ReadReplicaReport, ReplicaStatusReport>();
                 services.AddReplicaRequestHandler<StopReplicaHandler, StopReplica, StopAccepted>();
                 services.AddSingleton<IFleetReports, FleetReports>();
             },
-            BackendSilo.GrainAssemblies));
+        });
         await Spin.UntilAsync(
             () => cluster.Silos.All(silo => silo.Replicas.Active.Count == 2), Generous, "the replicas did not see each other");
     }
@@ -55,7 +54,7 @@ public sealed class FleetReportsTests : IAsyncLifetime
     [Fact]
     public async Task A_replica_that_was_killed_holds_up_no_read_and_leaves_the_list()
     {
-        await cluster.StopUngracefullyAsync(cluster.Silos[1]);
+        await cluster.KillAsync(cluster.Silos[1]);
 
         (await ReadAsync(cluster.Silos[0])).Reports.Keys.Should().Equal("replica-0");
 
@@ -71,9 +70,12 @@ public sealed class FleetReportsTests : IAsyncLifetime
             .AskAsync<StopReplica, StopAccepted>("replica-1", new StopReplica("admin"), Generous, CancellationToken.None);
 
         answer.Should().BeOfType<ReplicaAnswer<StopAccepted>.Answered>();
-        await cluster.Silos[1].Main.GetRequiredService<Lifetime>().Stopped.WaitAsync(Generous);
-        cluster.Silos[0].Main.GetRequiredService<Lifetime>().Stopped.IsCompleted.Should().BeFalse();
+        await Spin.UntilAsync(() => Stopping(cluster.Silos[1]), Generous, "the replica that accepted the stop kept running");
+        Stopping(cluster.Silos[0]).Should().BeFalse();
     }
+
+    private static bool Stopping(ClusterSilo silo) =>
+        silo.Main.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.IsCancellationRequested;
 
     private static Task<Fleet> ReadAsync(ClusterSilo silo) =>
         silo.Main.GetRequiredService<IFleetReports>().ReadAsync(CancellationToken.None).WaitAsync(Generous);
@@ -109,20 +111,5 @@ public sealed class FleetReportsTests : IAsyncLifetime
             [new ManagedConfigurationError("capabilities", "changed", At)],
             [new PoolClientFaultStatus("garage", PoolClientFaultKind.BuildMismatch, At, ["10.0.0.7:30000"], "old", "2", "1")],
             "http://replica.invalid:8080/");
-    }
-
-    private sealed class Lifetime : IHostApplicationLifetime
-    {
-        private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Stopped => stopped.Task;
-
-        public CancellationToken ApplicationStarted => CancellationToken.None;
-
-        public CancellationToken ApplicationStopping => CancellationToken.None;
-
-        public CancellationToken ApplicationStopped => CancellationToken.None;
-
-        public void StopApplication() => stopped.TrySetResult();
     }
 }

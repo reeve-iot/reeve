@@ -3,7 +3,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Reeve.Api.ClusterHost;
 using Reeve.Api.Configuration;
 using Reeve.Cluster.Redis;
@@ -22,7 +21,7 @@ public sealed class ClusterAskAuthenticationTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly);
+        services.AddReeveClusterHost(configuration, migrateOnly);
         return services.BuildServiceProvider();
     }
 

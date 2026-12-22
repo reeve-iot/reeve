@@ -57,7 +57,6 @@ public sealed class MigrateOnlyWithoutServingSecretsTests : IAsyncLifetime
         psi.Environment.Remove("Authentication__Jwt__SigningKey");
         psi.Environment.Remove("Authentication__Oidc__StateSigningKey");
         psi.Environment["Redis__ConnectionString"] = "127.0.0.1:1";
-        psi.Environment["Bootstrap__WatchdogEnabled"] = "false";
 
         var output = new StringBuilder();
         using var process = new Process { StartInfo = psi };

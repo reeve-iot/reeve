@@ -30,7 +30,6 @@ public static partial class ServiceCollectionExtensions
         RegisterRetentionOptions(services, configuration);
         RegisterDeviceIngest(services, configuration);
         RegisterLoginLockout(services, configuration);
-        RegisterDatabaseStartup(services, configuration);
         RegisterOnboardingOptions(services, configuration);
         RegisterBootRecovery(services, configuration);
 
