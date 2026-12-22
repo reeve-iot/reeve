@@ -59,7 +59,7 @@ nothing whose loss breaks correctness. Each Redis use states what happens when R
 
 ### State kept in Redis has no in-memory twin
 
-The second-factor, passkey, step-up and OIDC hand-off stores, repair-flow sessions and widget previews live in Redis at
+The second-factor, passkey, step-up and OIDC hand-off stores and widget previews live in Redis at
 every replica count. There is no in-memory implementation in production and no backend switch. Nothing pins a follow-up
 request to the replica that served the first one, so a per-replica store would break the flow. While Redis is down these
 flows fail closed, as sessions do. A new store for cross-request state is written against Redis or PostgreSQL
@@ -525,6 +525,14 @@ is never forwarded again, and when the owner is gone the receiver adopts the flo
 The web application and the companion retry a busy owner for 249 s, which covers the longest stop and the lease of a
 replica killed before it wrote `draining`.
 
+### A repair flow is one grain
+
+A repair flow is one activation of the dialog grain (`IDialogGrain`) in the memory of the replica that started it, and
+nothing of it is stored. The replica a step arrives at takes the turn from the grain, runs the step itself and saves the
+result, so no step is forwarded. The grain gives one turn at a time and takes it back when its bound passes, which covers a
+replica that dies inside a step. A step that comes back after its turn or its flow ended is refused, and a finish repairs
+nothing unless it is the one that ended the flow. When the replica that holds the grain stops, the flow is gone.
+
 ### Flows of a pooled type run on any replica
 
 A flow of a plugin type that runs in a pool keeps its work in the pool, in the type's factory, not in a backend process, so
@@ -534,9 +542,9 @@ adopts a flow whose owner is gone (`FlowPlacement.Roaming`), so one takeover win
 503 `FLOW_OWNER_BUSY`, which the client retries. The step then runs here: the replica opens a scope in the pool, calls it
 and closes it (see [plugins](plugins.md)).
 
-- No start is relayed. `configflow.start` and `repairflow.start` do not exist, and a start refuses nothing because of the
+- No start is relayed. `configflow.start` does not exist, and a start refuses nothing because of the
   replica it arrived at.
-- `configflow.submit`, `repairflow.submit` and `configflow.end` still exist, for the flows of types that run in the
+- `configflow.submit` and `configflow.end` still exist, for the flows of types that run in the
   backend process.
 - A step of a flow whose pool this replica has no client for fails as the call of an instance does: a configuration, options
   or repair step answers a retry, and a start answers the pool's absence.

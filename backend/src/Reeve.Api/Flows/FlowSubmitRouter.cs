@@ -19,7 +19,6 @@ public sealed partial class FlowSubmitRouter(
     ILogger<FlowSubmitRouter> logger)
 {
     public const string ConfigFlowSubmit = "configflow.submit";
-    public const string RepairFlowSubmit = "repairflow.submit";
 
     internal static readonly TimeSpan ForwardingSlack = TimeSpan.FromSeconds(10);
 

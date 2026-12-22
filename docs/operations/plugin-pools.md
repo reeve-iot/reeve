@@ -591,8 +591,8 @@ Every replica of the backend holds a client connection to every pool, and no rep
   answers 503 `plugin_pool_unreachable`. Enabling an instance writes its row and the supervisor starts it; the create, the
   enable, or an edit that enables it answers once the replica that took it sees the instance running or failed, or after
   20 seconds. Configuration, options, action and repair flows of pooled types run on any replica: the replica that receives
-  a start or a step opens a scope of the flow in the pool, and a submit that arrives at another replica than the one that
-  started the flow takes the flow over. An in-process plugin starts on every replica.
+  a start or a step opens a scope of the flow in the pool, and a config-flow submit that arrives at another replica than the
+  one that started the flow takes the flow over. An in-process plugin starts on every replica.
 - **A block and an alert of a pool.** A workflow block of a pooled type runs in the pool for a workflow that any replica
   runs: the run opens a scope in the pool from the replica it runs on and calls it there, and its secret inputs are
   revealed by that replica. A replica that stops while its run is going closes the run's scope in the pool, which the pool

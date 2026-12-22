@@ -151,7 +151,9 @@ internal sealed class ReauthorizeRepairFlow : IRepairFlow
 }
 ```
 
-A repair flow's session lives in Redis for 15 minutes from its last step. Answers to fields declared `Sensitive` (or of
+A repair flow lives in the memory of one backend process for 15 minutes from its last step, and any replica can run its
+next step. It is gone when that process stops: the next step then answers `410`, and the person starts the repair again. A
+flow runs one step at a time, so a second submit while a step runs answers `409`. A step may take 3 minutes. Answers to fields declared `Sensitive` (or of
 type `Password`) are stored encrypted with the same Data Protection purpose the config flows use, and are decrypted only
 for the plugin's submit, where they arrive as the plain values the operator typed.
 

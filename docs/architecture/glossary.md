@@ -184,7 +184,7 @@ failure, are in [the table of an install's
 outcome](plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 
 **Config flow** — an opt-in multi-step interactive setup a plugin drives, in place of a flat form.
-**Flow owner** is the process that started a config or repair flow and runs its every submit; another
+**Flow owner** is the process that started a config flow and runs its every submit; another
 process **adopts** the flow — becomes its owner — once that one no longer runs (its replica stopped, crashed and its
 lease expired, or now runs another process), or when none is recorded.
 

@@ -4482,12 +4482,12 @@ before the write, so no `WATCH` is needed. Reconciliation adds a slot for an act
 slot whose flow key is gone; it is safe to run twice. A release that faults costs the slot for a grace of
 `max(2 minutes, 2 × the reconcile interval)` plus one interval.
 
-### Repair flows reuse the flow step contract with their own store
+### Repair flows reuse the flow step contract with their own state
 
 A repair flow is started from an issue, not from an instance, and creates no plugin instance at its finish, so
-it reuses the configuration-flow step contract but keeps its own session store. Sessions are shared across
-replicas with a 15-minute sliding TTL, and writes and removal are atomic against the recorded owner. Answers
-round-trip through Redis as JSON elements. User-facing behaviour: [repairs](../reference/repairs.md).
+it reuses the configuration-flow step contract but keeps its own state, in the
+[dialog grain](cluster.md#a-repair-flow-is-one-grain) for 15 minutes from the last step. The state is one JSON text, so
+earlier answers come back as JSON elements. User-facing behaviour: [repairs](../reference/repairs.md).
 
 ### Flows of a pooled type
 

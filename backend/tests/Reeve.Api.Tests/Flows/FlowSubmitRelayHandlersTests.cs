@@ -10,7 +10,6 @@ using Reeve.Api.Flows;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
 using Reeve.Application.Plugins.ConfigFlow;
-using Reeve.Application.Repairs;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Cluster;
 
@@ -21,7 +20,6 @@ public sealed class FlowSubmitRelayHandlersTests : IAsyncLifetime
     private readonly Dictionary<string, Func<string, CancellationToken, Task<string>>> handlers = [];
     private readonly ReplicaEligibility eligibility = new();
     private readonly IConfigFlowOrchestrator configFlows = Substitute.For<IConfigFlowOrchestrator>();
-    private readonly IRepairFlowOrchestrator repairFlows = Substitute.For<IRepairFlowOrchestrator>();
     private readonly IPersonalAccessTokenService tokens = Substitute.For<IPersonalAccessTokenService>();
     private readonly HttpContextAccessor accessor = new();
     private FlowSubmitRelayHandlers hosted = null!;
@@ -37,7 +35,6 @@ public sealed class FlowSubmitRelayHandlersTests : IAsyncLifetime
             });
         var services = new ServiceCollection()
             .AddSingleton(configFlows)
-            .AddSingleton(repairFlows)
             .AddSingleton(tokens)
             .BuildServiceProvider();
         var router = new FlowSubmitRouter(
@@ -78,20 +75,6 @@ public sealed class FlowSubmitRelayHandlersTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_fenced_replica_answers_a_forwarded_repair_flow_submit_with_a_retry_and_runs_nothing()
-    {
-        eligibility.Fence();
-        var payload = JsonSerializer.Serialize(
-            new FlowSubmitEnvelope<RepairFlowSubmitRequest>(Guid.NewGuid(), "flow-1", new RepairFlowSubmitRequest("step", new Dictionary<string, object?>())),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
-
-        var reply = Parse(await handlers[FlowSubmitRouter.RepairFlowSubmit](payload, CancellationToken.None));
-
-        reply.ShouldAskToRetry();
-        await repairFlows.DidNotReceiveWithAnyArgs().SubmitAsync(default, default!, default!, default!, default);
-    }
-
-    [Fact]
     public async Task A_readmitted_replica_runs_the_forwarded_submit_again()
     {
         eligibility.Fence();
@@ -111,20 +94,6 @@ public sealed class FlowSubmitRelayHandlersTests : IAsyncLifetime
             .Returns<Task<ConfigFlowSubmitResult>>(_ => throw new FlowOwnerLostException("flow-1"));
 
         var reply = Parse(await handlers[FlowSubmitRouter.ConfigFlowSubmit](ConfigPayload(), CancellationToken.None));
-
-        reply.ShouldAskToRetry();
-    }
-
-    [Fact]
-    public async Task A_forwarded_repair_flow_step_the_owner_lost_to_a_peer_meanwhile_answers_a_retry()
-    {
-        repairFlows.SubmitAsync(Arg.Any<Guid>(), "flow-1", "step", Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<CancellationToken>())
-            .Returns<Task<RepairFlowSubmitResult>>(_ => throw new FlowOwnerLostException("flow-1"));
-        var payload = JsonSerializer.Serialize(
-            new FlowSubmitEnvelope<RepairFlowSubmitRequest>(Guid.NewGuid(), "flow-1", new RepairFlowSubmitRequest("step", new Dictionary<string, object?>())),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
-
-        var reply = Parse(await handlers[FlowSubmitRouter.RepairFlowSubmit](payload, CancellationToken.None));
 
         reply.ShouldAskToRetry();
     }

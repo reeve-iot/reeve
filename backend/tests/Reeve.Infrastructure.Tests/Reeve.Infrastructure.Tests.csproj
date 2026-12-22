@@ -147,7 +147,7 @@
     <Compile Include="..\Shared\Fakes\InMemoryWebAuthnChallengeStore.cs" Link="Shared\Fakes\InMemoryWebAuthnChallengeStore.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryStepUpTokenStore.cs" Link="Shared\Fakes\InMemoryStepUpTokenStore.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryOidcHandoffStore.cs" Link="Shared\Fakes\InMemoryOidcHandoffStore.cs" />
-    <Compile Include="..\Shared\Fakes\InMemoryRepairFlowSessionStore.cs" Link="Shared\Fakes\InMemoryRepairFlowSessionStore.cs" />
+    <Compile Include="..\Shared\Fakes\InMemoryDialogs.cs" Link="Shared\Fakes\InMemoryDialogs.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryRateLimitStorage.cs" Link="Shared\Fakes\InMemoryRateLimitStorage.cs" />
     <Compile Include="..\Shared\Fakes\LoginAttemptGates.cs" Link="Shared\Fakes\LoginAttemptGates.cs" />
     <Compile Include="..\Shared\Fakes\FakeTargetableTypes.cs" Link="Shared\Fakes\FakeTargetableTypes.cs" />

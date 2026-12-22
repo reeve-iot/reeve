@@ -6,11 +6,9 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Plugins.ConfigFlow;
-using Reeve.Application.Repairs;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
-using Reeve.Infrastructure.Plugins.Repairs;
 using StackExchange.Redis;
 using Xunit;
 
@@ -21,7 +19,6 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
 {
     private IConnectionMultiplexer redis = null!;
     private RedisConfigFlowStore configFlows = null!;
-    private RedisRepairFlowSessionStore repairFlows = null!;
 
     public async ValueTask InitializeAsync()
     {
@@ -29,7 +26,6 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
         configFlows = new RedisConfigFlowStore(
             redis, Options.Create(new ConfigFlowOptions()), new SystemClock(),
             NullLogger<RedisConfigFlowStore>.Instance);
-        repairFlows = new RedisRepairFlowSessionStore(redis, NullLogger<RedisRepairFlowSessionStore>.Instance);
     }
 
     public ValueTask DisposeAsync()
@@ -97,22 +93,6 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
     }
 
     [Fact]
-    public async Task A_repair_flow_is_adopted_by_exactly_one_process_and_not_after_it_is_removed()
-    {
-        var gone = Process("gone");
-        var session = NewRepairSession(gone);
-        await repairFlows.CreateAsync(session, default);
-        var contenders = Enumerable.Range(0, 8).Select(i => Process($"peer-{i}")).ToList();
-
-        var changes = await Task.WhenAll(contenders.Select(c => repairFlows.ChangeOwnerAsync(session.FlowId, gone, c, default)));
-        await repairFlows.RemoveAsync(session.FlowId, default);
-
-        changes.Count(c => c == FlowOwnerChange.Changed).Should().Be(1);
-        (await repairFlows.ChangeOwnerAsync(session.FlowId, null, Process("later"), default)).Should().Be(FlowOwnerChange.Gone);
-        (await repairFlows.GetAsync(session.FlowId, default)).Should().BeNull();
-    }
-
-    [Fact]
     public async Task A_save_racing_the_removal_of_its_flow_never_brings_it_back()
     {
         var multiplexers = new List<IConnectionMultiplexer>();
@@ -157,53 +137,6 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
                 multiplexer.Dispose();
             }
         }
-    }
-
-    [Fact]
-    public async Task A_stale_owners_repair_step_write_is_refused_after_a_peer_adopted_the_session()
-    {
-        var stale = Process("stale");
-        var adopter = Process("adopter");
-        var session = NewRepairSession(stale);
-        await repairFlows.CreateAsync(session, default);
-        var readBeforeAdoption = await repairFlows.GetAsync(session.FlowId, default);
-        await repairFlows.ChangeOwnerAsync(session.FlowId, stale, adopter, default);
-        var before = await redis.GetDatabase().StringGetAsync(RedisRepairFlowSessionStore.SessionKey(session.FlowId));
-
-        var write = () => repairFlows.SetAsync(readBeforeAdoption! with { CurrentStepId = "done" }, stale, default);
-
-        await write.Should().ThrowAsync<FlowOwnerLostException>();
-        (await redis.GetDatabase().StringGetAsync(RedisRepairFlowSessionStore.SessionKey(session.FlowId)))
-            .Should().Be(before, "a refused write changes nothing in Redis");
-        var saved = await repairFlows.GetAsync(session.FlowId, default);
-        saved!.Owner.Should().Be(adopter);
-        saved.CurrentStepId.Should().Be(session.CurrentStepId);
-    }
-
-    [Fact]
-    public async Task The_owners_repair_step_write_lands_and_slides_the_session()
-    {
-        var owner = Process("owner");
-        var session = NewRepairSession(owner);
-        await repairFlows.CreateAsync(session, default);
-
-        await repairFlows.SetAsync(session with { CurrentStepId = "done" }, owner, default);
-
-        var saved = await repairFlows.GetAsync(session.FlowId, default);
-        saved!.Owner.Should().Be(owner);
-        saved.CurrentStepId.Should().Be("done");
-    }
-
-    [Fact]
-    public async Task A_repair_step_write_for_a_session_with_no_recorded_owner_is_refused()
-    {
-        var session = NewRepairSession(Process("owner")) with { Owner = null };
-        await repairFlows.CreateAsync(session, default);
-
-        var write = () => repairFlows.SetAsync(session with { CurrentStepId = "done" }, Process("late"), default);
-
-        await write.Should().ThrowAsync<FlowOwnerLostException>("a flow nobody owns is adopted before it runs a step");
-        (await repairFlows.GetAsync(session.FlowId, default))!.CurrentStepId.Should().Be(session.CurrentStepId);
     }
 
     [Fact]
@@ -302,14 +235,10 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
     public async Task The_store_deletes_a_flow_whoever_owns_it()
     {
         var flow = await SaveConfigFlowAsync(Process("owner"));
-        var session = NewRepairSession(Process("owner"));
-        await repairFlows.CreateAsync(session, default);
 
         await configFlows.DeleteAsync(flow.FlowId, default);
-        await repairFlows.RemoveAsync(session.FlowId, default);
 
         (await configFlows.GetAsync(flow.FlowId, default)).Should().BeNull();
-        (await repairFlows.GetAsync(session.FlowId, default)).Should().BeNull();
     }
 
     [Fact]
@@ -364,46 +293,6 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
         (await ClaimEndAsync(flow.FlowId, owner)).Should().BeFalse();
 
         (await redis.GetDatabase().KeyExistsAsync(EndClaimKey(flow.FlowId))).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_stale_owners_repair_removal_is_refused_after_a_peer_adopted_the_session()
-    {
-        var stale = Process("stale");
-        var adopter = Process("adopter");
-        var session = NewRepairSession(stale);
-        await repairFlows.CreateAsync(session, default);
-        await repairFlows.ChangeOwnerAsync(session.FlowId, stale, adopter, default);
-
-        var remove = () => repairFlows.RemoveAsOwnerAsync(session.FlowId, stale, default);
-
-        await remove.Should().ThrowAsync<FlowOwnerLostException>();
-        (await repairFlows.GetAsync(session.FlowId, default))!.Owner.Should().Be(adopter);
-    }
-
-    [Fact]
-    public async Task The_owners_repair_removal_ends_the_session_and_repeating_it_changes_nothing()
-    {
-        var owner = Process("owner");
-        var session = NewRepairSession(owner);
-        await repairFlows.CreateAsync(session, default);
-
-        await repairFlows.RemoveAsOwnerAsync(session.FlowId, owner, default);
-        await repairFlows.RemoveAsOwnerAsync(session.FlowId, owner, default);
-
-        (await repairFlows.GetAsync(session.FlowId, default)).Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_repair_removal_for_a_session_with_no_recorded_owner_is_refused()
-    {
-        var session = NewRepairSession(Process("owner")) with { Owner = null };
-        await repairFlows.CreateAsync(session, default);
-
-        var remove = () => repairFlows.RemoveAsOwnerAsync(session.FlowId, Process("late"), default);
-
-        await remove.Should().ThrowAsync<FlowOwnerLostException>();
-        (await repairFlows.GetAsync(session.FlowId, default)).Should().NotBeNull();
     }
 
     [Fact]
@@ -475,36 +364,6 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
     }
 
     [Fact]
-    public async Task An_adoption_between_a_stale_repair_removals_read_and_its_commit_refuses_the_removal()
-    {
-        var stale = Process("stale");
-        var adopter = Process("adopter");
-        var session = NewRepairSession(stale);
-        await repairFlows.CreateAsync(session, default);
-        var adopted = false;
-
-        var removal = await FlowAdoption.RemoveAsOwnerAsync(
-            redis.GetDatabase(),
-            RedisRepairFlowSessionStore.SessionKey(session.FlowId),
-            raw =>
-            {
-                if (!adopted)
-                {
-                    adopted = true;
-                    repairFlows.ChangeOwnerAsync(session.FlowId, stale, adopter, default).GetAwaiter().GetResult()
-                        .Should().Be(FlowOwnerChange.Changed);
-                }
-
-                return JsonSerializer.Deserialize<RepairFlowSession>(raw, Web);
-            },
-            s => s.Owner,
-            stale);
-
-        removal.Outcome.Should().Be(FlowWrite.NotOwner);
-        (await repairFlows.GetAsync(session.FlowId, default))!.Owner.Should().Be(adopter);
-    }
-
-    [Fact]
     public async Task A_refused_step_write_logs_the_flow_the_recorded_owner_and_this_process()
     {
         var stale = Process("stale");
@@ -530,20 +389,6 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
 
     private Task<bool> ClaimEndAsync(string flowId, ReplicaProcess owner) =>
         configFlows.ClaimEndAsOwnerAsync(flowId, owner, EndClaimKey(flowId), owner.ReplicaId, TimeSpan.FromMinutes(5), default);
-
-    private static RepairFlowSession NewRepairSession(ReplicaProcess owner) => new()
-    {
-        FlowId = Guid.NewGuid().ToString("N"),
-        UserId = Guid.NewGuid(),
-        IssueId = Guid.NewGuid(),
-        PluginInstanceId = Guid.NewGuid(),
-        PluginTypeId = "test",
-        RepairFlowId = "rejoin",
-        CurrentStepId = "confirm",
-        PriorStepAnswers = new Dictionary<string, Dictionary<string, object?>>(),
-        LastTouchedAtUtc = DateTimeOffset.UtcNow,
-        Owner = owner,
-    };
 
     private async Task<ConfigFlowState> SaveConfigFlowAsync(ReplicaProcess? owner)
     {

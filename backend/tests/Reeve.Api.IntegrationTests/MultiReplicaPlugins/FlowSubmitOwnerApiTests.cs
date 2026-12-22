@@ -85,7 +85,7 @@ public sealed class FlowSubmitOwnerApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_repair_submit_served_by_the_peer_runs_on_the_replica_that_started_the_repair()
+    public async Task A_repair_submit_runs_on_the_replica_it_reaches()
     {
         var issueId = await SeedIssueAsync();
         var start = await a.CreateClient().PostAsync($"/api/alerts/{issueId}/repair/start", content: null);
@@ -98,7 +98,7 @@ public sealed class FlowSubmitOwnerApiTests : IAsyncLifetime
 
         submit.StatusCode.Should().Be(HttpStatusCode.OK, await submit.Content.ReadAsStringAsync());
         (await submit.Content.ReadFromJsonAsync<RepairFlowSubmitResponse>())!.Done.Should().BeTrue();
-        log.Submits(flowId).Should().Equal(["a"]);
+        log.Submits(flowId).Should().Equal(["b"]);
     }
 
     [Fact]

@@ -177,8 +177,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IConfigFlowEndNotifier>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.ConfigFlow.ConfigFlowEndHookRunner>());
         services.AddReeveJob<ConfigFlowReconciliationJob>(ConfigFlowReconciliationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
 
-        services.AddSingleton<IRepairFlowSessionStore, Reeve.Infrastructure.Plugins.Repairs.RedisRepairFlowSessionStore>();
-
         services.AddSingleton<IRepairFlowOrchestrator, Reeve.Infrastructure.Plugins.Repairs.RepairFlowOrchestrator>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Repairs.IRepairFlowHostServicesFactory, Reeve.Infrastructure.Plugins.Repairs.RepairFlowHostServicesFactory>();
     }

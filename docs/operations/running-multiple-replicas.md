@@ -84,7 +84,7 @@ runs only in its pool, so the walk is how the job reaches it from a replica that
 
 The ingress needs no session affinity. Plain round-robin works, and so does a controller with no cookie persistence at all, such as Cilium's Gateway API implementation. The web application and the companion app open the hub WebSocket directly instead of negotiating a connection id first, so one connection is one request, and the Redis backplane carries every group and broadcast to whichever replica holds the socket. The route to the backend must pass WebSocket upgrades, because nothing falls back to server-sent events or long polling.
 
-Everything else a client does across requests (sessions, OIDC, passkey and TOTP challenges, config and repair flows, plugin OAuth, widget previews) is held in Redis, PostgreSQL or a signed cookie, whatever the replica count. Every named rate-limit budget is shared by all replicas through Redis, and every second-factor attempt, challenge and one-time token is spent atomically there. See [authentication](../architecture/security/authentication.md).
+Everything else a client does across requests (sessions, OIDC, passkey and TOTP challenges, config flows, plugin OAuth, widget previews) is held in Redis, PostgreSQL or a signed cookie, whatever the replica count. A repair flow is held in the memory of one replica and reachable from all of them. Every named rate-limit budget is shared by all replicas through Redis, and every second-factor attempt, challenge and one-time token is spent atomically there. See [authentication](../architecture/security/authentication.md).
 
 ### Clients that negotiate need affinity
 
@@ -102,7 +102,9 @@ ingress:
 
 ### Config and repair flows across replicas
 
-A config or repair flow runs every submit on the replica that started it, because a plugin may keep the flow's work in memory. A replica that receives a submit forwards it over the member ask and returns the owner's answer. A replica that is stopping starts no new submit and finishes the ones it has taken, for up to a quarter of `Hosting:ShutdownTimeoutSeconds`, then cancels them and answers 500. Once its member row reads `draining`, which follows the library's own drain, its flows continue on whichever replica receives their next submit.
+A repair flow runs each step on the replica the submit reaches, one step at a time: a second submit meanwhile answers `409`. Its state is in the memory of the replica that started it, so it ends with that replica, the next submit answers `410`, and the repair is started again.
+
+A config flow runs every submit on the replica that started it, because a plugin may keep the flow's work in memory. A replica that receives a submit forwards it over the member ask and returns the owner's answer. A replica that is stopping starts no new submit and finishes the ones it has taken, for up to a quarter of `Hosting:ShutdownTimeoutSeconds`, then cancels them and answers 500. Once its member row reads `draining`, which follows the library's own drain, its flows continue on whichever replica receives their next submit.
 
 | Answer | Meaning | Client behaviour |
 |---|---|---|
@@ -170,7 +172,7 @@ A leader the broker cannot reach lets go. Its mutex is released when its link dr
 PostgreSQL arbitrates ownership, liveness and held slots, so a partition collapses to one question for each replica: can it reach the database? There are two exceptions:
 
 - Fire de-duplication, trigger cooldowns and the baby monitor's claims are window claims on the cluster library's Redis claims with the `Grant` policy. While Redis does not answer, each replica that sees an event runs it and a cooldown admits. Rate limits stay on Redis through the host's own store and fail closed.
-- Config and repair flows keep their state and recorded owner in Redis, and a step write lands only while the writing process is still the recorded owner.
+- Config flows keep their state and recorded owner in Redis, and a step write lands only while the writing process is still the recorded owner.
 
 Locks that guard owned work (plugin operations, plugin connections, workflow runs, the workloads engine) are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
 
@@ -287,7 +289,7 @@ A readmitted replica takes new tenures. The units it held start again only if th
 - a `Single` workflow run: up to 10 s of non-dispatch steps after step 0, plus the step's cancel time
 - the workflow library's sweeps: the rest of one pass
 - a plugin install, update, sync or retention pass, a broadcast apply on one replica, or the creation of an instance under the update-start lock: one step
-- a config or repair flow: nothing, because a step that finishes after a peer adopted the flow is not written
+- a config flow: nothing, because a step that finishes after a peer adopted the flow is not written
 
 At a drain the mutex holders do not overlap, because each releases only after its effects stopped. A unit whose stop runs past `StopBudget` can overlap its successor by one call already past its check.
 
@@ -355,7 +357,8 @@ With a synchronous PostgreSQL standby a commit waits for the standby before it i
 | A replica that missed an uninstall | Uninstall writes a durable type tombstone together with the installation-row deletion, and every replica's `plugin_type` generation carries it. The replica's sweep matches factory registrations to a manifest in the reportable install root, re-reads the tombstone under the type's locks and deletes the artifact before eviction. A reinstall that lands first wins, unreadable state changes nothing, and a removal that meets a busy lock or fails is retried. It keeps directories newer than the tombstone cutoff. It does nothing when the install root is missing or overlaps the bundled one. Both log a warning, and the directory is then removed by hand with a restart. |
 | An uninstall interrupted midway | The tombstone commits with the removed installation rows, so every replica can finish local artifact deletion and type eviction if the origin crashes after the commit. The cluster's stored object copy is deleted after local files. A crash before that cleanup strands the object, because object storage has no uninstall sweep. A retry can answer 404 because the installation rows are already gone. |
 | Plugin artifacts | Per-replica storage self-heals at boot from the recorded installed set, reading the cluster's own copy in object storage before the plugin's repository and re-populating that copy whenever it falls back. An unreachable source costs a plugin only when there is no usable object either, which includes an installation record that carries no digest. A plugin neither source can produce is absent, never a failed boot. The repair of an artifact the cluster holds no copy of runs every 6 hours on the owner of `plugin-artifact-store` and skips an artifact whose install lock is held. A drain whose put outlasts the stop budget leaves the lock held until the old owner disposes, so the new owner's first pass skips that artifact (an Information line names it). A fence between the owner's lock check and its put can leave one stray object after a peer's uninstall, which nothing reads. |
-| Config, options, action and repair flows | Every submit runs on the process that started the flow, whichever replica receives it ([config and repair flows](#config-and-repair-flows-across-replicas)). |
+| Repair flows | A step runs on the replica it reaches. The flow ends when the replica that started it stops. |
+| Config, options and action flows | Every submit runs on the process that started the flow, whichever replica receives it ([config and repair flows](#config-and-repair-flows-across-replicas)). |
 | Automations | Schedule-driven and inbound trigger types fire once cluster-wide, only from the replica that holds the `trigger-host` kind, armed on its own 30 s cycle. While no replica holds the kind, none runs them. Feed-driven triggers (state change, device event, geofence) run on every replica's own 30 s cycle and fire from whichever replica sees the event. The trigger types of a pooled plugin are armed by the replica that holds the `trigger-host` kind, in a scope of the plugin's pool, on the same 30 s cycle and at once when the pool connects to it; the pass also asks each armed trigger's scope whether it is still open and arms it again when it is not ([the lanes](../architecture/automation.md#triggers-lie-in-two-lanes-feed-and-leader)). The trigger-scoped claim collapses duplicate fires using the armed trigger identity, at every replica count. |
 | Egress allowlist | A committed edit is loaded by the `egress` reconciler on every replica. |
 | Deleting a workflow | Every replica cancels the runs it holds when its `workflow` pass applies the delete, and each cancelled run is audited once, by the replica that held it. A peer that has not applied the delete keeps its run until the run's next attempt, which the database refuses, so the run ends as a failure without its audit entry. |
@@ -406,7 +409,7 @@ The owner of `replica-status-alert` reads the sections every 30 s and raises the
 Redis is mandatory on every deployment. Start-up aborts if it does not answer PING within `Redis:StartupWaitSeconds` or reports a version below 8.4 (waiting for it does not count as a failed boot). Reeve keeps these in Redis:
 
 - plugin install broadcasts and cluster-bus hints, and the member-ask relay
-- OAuth state (15-minute TTL, with the PKCE verifier), repair-flow sessions (sliding TTL), config-flow state and widget preview sessions
+- OAuth state (15-minute TTL, with the PKCE verifier), config-flow state and widget preview sessions
 - sign-in challenges, second-factor counters and rate-limit counters
 - workload adapter presence (the ground truth for session liveness)
 - telemetry last values and copy claims
@@ -422,7 +425,7 @@ Failure behaviour differs by feature:
 | Telemetry de-duplication | Fails open: duplicate rows, no lost readings ([below](#telemetry-de-duplication)) |
 | Workload presence | A read for one instance propagates the fault, so a Redis blip is never read as "offline" and healthy sockets are not force-closed. Fleet-wide presence reads and writes swallow faults. |
 | Workload handshake limiter | Fails open |
-| OAuth, repair and config flows | Cannot resume on a peer replica |
+| OAuth and config flows | Cannot resume on a peer replica |
 | Cross-replica frame delivery | Commands to a device whose adapter session another replica holds fail for the length of the outage, with or without observation replication |
 | Cluster-bus subscriptions | A subscription made during the outage logs `Cluster bus: Redis disconnected; subscription to channel … deferred until reconnect` at Warning and subscribes when Redis returns. A subscribe that times out while connected logs `failed to subscribe to channel …; retrying` and is retried from 5 s, doubling, capped at 5 min. Once subscribed, a component that mirrors database state re-reads it. Hints published meanwhile are not replayed. |
 

@@ -6,7 +6,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Authentication;
 using Reeve.Application.Plugins.ConfigFlow;
-using Reeve.Application.Repairs;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using IAuthorizationService = Reeve.Application.Authorization.IAuthorizationService;
@@ -28,10 +27,6 @@ public sealed class FlowSubmitRelayHandlers(
             RunAsync<ConfigFlowSubmitRequest>(payload, (services, envelope, token) =>
                 PluginConfigFlowController.SubmitHereAsync(
                     services.GetRequiredService<IConfigFlowOrchestrator>(), envelope.UserId, envelope.FlowId, envelope.Request, token), ct)));
-        registrations.Add(relay.Handle(FlowSubmitRouter.RepairFlowSubmit, (payload, ct) =>
-            RunAsync<RepairFlowSubmitRequest>(payload, (services, envelope, token) =>
-                AlertRepairFlowsController.SubmitRepairFlowHereAsync(
-                    services.GetRequiredService<IRepairFlowOrchestrator>(), envelope.UserId, envelope.FlowId, envelope.Request, token), ct)));
         registrations.Add(relay.Handle(ConfigFlowEndRelay.Kind, async (payload, ct) =>
         {
             if (router.IsFenced)

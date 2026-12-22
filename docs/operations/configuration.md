@@ -384,7 +384,7 @@ that owns that kind. Running a fleet is described in [running multiple replicas]
 | `RateLimiting:Concurrency:QueueLimit` | `0` | Requests that may queue at saturation; 0 answers 429 immediately |
 
 Manual plugin repository sync is limited to ten calls per hour per user, and manual discovery scans to five.
-Sign-in challenges, step-up tokens, OIDC hand-offs, repair flows and widget previews live in Redis at every
+Sign-in challenges, step-up tokens, OIDC hand-offs and widget previews live in Redis at every
 replica count; there is no per-store switch.
 
 Redis **8.4 or newer** is required, built-in or external: the backend uses `EXPIRE ... NX`, `GETDEL`,
