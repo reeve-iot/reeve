@@ -27,7 +27,7 @@ version in `ReeveSdkVersion`.
 | `mobile/Reeve.Mobile` | MAUI UI bound to Core view models. Android |
 | `services/` | The Matter bridge microservice and its wire-protocol contract |
 | `deploy/` | Docker Compose stacks, Helm chart, operator scripts |
-| `tools/` | Repository tooling: benchmarks, the roll harness, conformance generators |
+| `tools/` | Repository tooling: benchmarks, conformance generators |
 | `docs/` | Architecture, operations, reference and development documentation |
 
 `Reeve.slnx` references the backend, service, tool and test projects and the mobile core and test projects; the two Android workload projects under `mobile/` are built separately. There is no plugin source in this tree. Every
