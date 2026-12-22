@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Reeve.Api.Flows;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Plugins;
@@ -19,8 +18,7 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class AlertRepairFlowsController(
     IAlertQuery alerts,
-    IRepairFlowOrchestrator repairFlowOrchestrator,
-    FlowSubmitRouter submitRouter) : ReeveControllerBase
+    IRepairFlowOrchestrator repairFlowOrchestrator) : ReeveControllerBase
 {
     /// <summary>Start the repair flow associated with an issue.</summary>
     [HttpPost("start")]
@@ -61,11 +59,12 @@ public sealed class AlertRepairFlowsController(
         }
     }
 
-    /// <summary>Submit the current step in a repair flow. Runs on the process that owns the flow, wherever the
-    /// request arrives.</summary>
+    /// <summary>Submit the current step in a repair flow. Runs on the process the request reaches; a flow runs one
+    /// step at a time.</summary>
     [HttpPost("{flowId}/submit")]
     [ProducesResponseType<RepairFlowSubmitResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status410Gone)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
@@ -80,7 +79,6 @@ public sealed class AlertRepairFlowsController(
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
 
-        FlowPlacement placement;
         try
         {
             if (await RefuseUnlessFlowBelongsAndMayActAsync(userId, id, flowId, cancellationToken) is { } refused)
@@ -88,33 +86,7 @@ public sealed class AlertRepairFlowsController(
                 return refused;
             }
 
-            placement = await repairFlowOrchestrator.GetPlacementAsync(userId, flowId, cancellationToken);
-        }
-        catch (Exception ex) when (MapSubmitException(ex) is { } mapped)
-        {
-            return mapped;
-        }
-
-        return await submitRouter.SubmitAsync(
-            FlowSubmitRouter.RepairFlowSubmit,
-            placement,
-            new FlowSubmitEnvelope<RepairFlowSubmitRequest>(userId, flowId, request, FlowSubmitRouter.PatTokenIdOf(User)),
-            (from, ct) => repairFlowOrchestrator.TryAdoptAsync(flowId, from, ct),
-            ct => SubmitRepairFlowHereAsync(repairFlowOrchestrator, userId, flowId, request, ct),
-            cancellationToken);
-    }
-
-    internal static async Task<ObjectResult> SubmitRepairFlowHereAsync(
-        IRepairFlowOrchestrator orchestrator,
-        Guid userId,
-        string flowId,
-        RepairFlowSubmitRequest request,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var result = await orchestrator.SubmitAsync(userId, flowId, request.StepId, request.Answers, cancellationToken);
-            return new OkObjectResult(MapSubmit(result));
+            return Ok(MapSubmit(await repairFlowOrchestrator.SubmitAsync(userId, flowId, request.StepId, request.Answers, cancellationToken)));
         }
         catch (Exception ex) when (MapSubmitException(ex) is { } mapped)
         {
@@ -131,7 +103,8 @@ public sealed class AlertRepairFlowsController(
         },
         RepairFlowAccessDeniedException => new NotFoundObjectResult(
             CreateProblem(StatusCodes.Status404NotFound, "Repair flow not found.")),
-        FlowOwnerLostException => FlowSubmitRouter.OwnerBusyProblem(),
+        RepairFlowBusyException => new ConflictObjectResult(
+            CreateProblem(StatusCodes.Status409Conflict, "This step is already running.")),
         _ => null,
     };
 

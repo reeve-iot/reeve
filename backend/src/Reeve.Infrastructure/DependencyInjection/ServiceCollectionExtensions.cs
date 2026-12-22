@@ -17,8 +17,9 @@ public static partial class ServiceCollectionExtensions
         RegisterKnownSecrets(services, configuration);
         RegisterCredentialProtection(services, configuration);
         RegisterRedis(services, configuration);
-        RegisterSessions(services);
-        RegisterRateLimits(services, configuration);
+        RegisterSessions(services, configuration);
+        services.AddOidcSessionRefresh();
+        RegisterOidcSettings(services);
         RegisterReplicaRequests(services);
         services.AddAutomationFires();
         services.AddTriggerMatching();
@@ -74,6 +75,7 @@ public static partial class ServiceCollectionExtensions
         RegisterWorkloadHostPorts(services, workloads);
 
         RegisterSecondFactors(services, configuration);
+        RegisterOneTimeValues(services);
         RegisterHousehold(services);
         RegisterAuditAndEgressLog(services);
         RegisterDashboards(services);

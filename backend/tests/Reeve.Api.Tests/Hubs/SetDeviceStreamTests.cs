@@ -11,7 +11,6 @@ public sealed class SetDeviceStreamTests
     private static (DeviceUpdatesHub Hub, IGroupManager Groups) Build(string? userIdentifier)
     {
         var hub = new DeviceUpdatesHub(
-            Substitute.For<IUserConnectionRegistry>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceUpdatesHub>.Instance);
         var context = Substitute.For<HubCallerContext>();
         context.ConnectionId.Returns("conn-1");

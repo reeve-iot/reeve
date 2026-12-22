@@ -15,7 +15,7 @@ the camera side (motion gate, media paths) is in [camera-media.md](camera-media.
 | Sound ingest | every replica, on the local device-event feed and on `camera.listening` reports | nothing; it finds the camera's profiles in a short-lived index and calls their rooms |
 | Room | one grain per profile (`BabyMonitorProfileGrain`, logic in `BabyMonitorRoom`), on any replica | in memory: sessions, recent detections, camera health, the last sign of listening; in grain storage: the open episode and the recent events |
 | Picture probe | called by the room, in the background | snapshot or negotiation checks of a camera with a live session |
-| Delivery | the room, over SignalR (`babyMonitor` on `DeviceUpdatesHub`, backplaned by Redis) | messages to a per-user group |
+| Delivery | the room, over SignalR (`babyMonitor` on `DeviceUpdatesHub`, relayed between replicas over the bus) | messages to a per-user group |
 | Phone runtime | the Android companion (`Reeve.Mobile.Core/BabyMonitor/`, Android pieces behind ports) | ringing, notifications, the per-profile episode memory, readiness |
 
 A sound takes one path: the camera's plugin reports it to the replica that runs the plugin, that replica calls the

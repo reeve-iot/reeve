@@ -12,7 +12,6 @@ public static class ClusterChannels
     public const string WorkflowDebugBreakpoints = "workflow_debug_breakpoints";
 
     public const string WorkflowDebugCommandAcks = "workflow_debug_command_acks";
-    public const string WorkflowWatchersChanged = "workflow_watchers_changed";
 
     public const string ObjectStorageStateChanged = "object_storage_state_changed";
 
@@ -27,6 +26,8 @@ public static class ClusterChannels
 
     public const string HubCredentialRevoked = "hub_credential_revoked";
 
+    public const string HubRelay = "hub_relay";
+
     public const string DeviceIngestViewChanged = "device_ingest_view_changed";
 
     public const string MatterBridgeButtonPress = "matter_bridge_button_press";
@@ -37,13 +38,13 @@ public static class ClusterChannels
         WorkflowDebugCommands,
         WorkflowDebugBreakpoints,
         WorkflowDebugCommandAcks,
-        WorkflowWatchersChanged,
         ObjectStorageStateChanged,
         MatterBridgeLiveState,
         GatewaySessionLists,
         GatewaySessionTerminate,
         WorkloadReconcileRequest,
         HubCredentialRevoked,
+        HubRelay,
         DeviceIngestViewChanged,
         MatterBridgeButtonPress,
     };

@@ -1,11 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
-using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.ConfigFlow;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -15,7 +11,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
     private static readonly string[] Moved =
     [
         WorkflowJournalReconcileOwnedUnit.Key,
-        ConfigFlowReconciliationJob.Key,
     ];
 
     [Fact]

@@ -344,6 +344,15 @@ between replicas that are never taken, not as an error at start.
 The replica and workload alerts are raised and cleared every 30 seconds by the
 [health pass](../reference/alerts.md#the-health-pass), which runs on one replica. Running a fleet is described in [running multiple replicas](running-multiple-replicas.md).
 
+## Sessions
+
+Sign-in sessions are rows in PostgreSQL. See [authentication](../architecture/security/authentication.md#sessions).
+
+| Setting | Default | Effect |
+|---|---|---|
+| `Sessions:LifetimeDays` | `30` | Server-side session lifetime. Range 1-365. |
+| `Sessions:SlideIntervalMinutes` | `60` | How long after its last extension a session in use has its lifetime extended and its cookie sent again. Must be below both the session lifetime and the 30-day cookie lifetime, or the host refuses to start. An idle session expires between the lifetime minus this interval and the full lifetime |
+
 ## Redis, rate limiting and shedding
 
 | Setting | Default | Effect |
@@ -351,17 +360,14 @@ The replica and workload alerts are raised and cleared every 30 seconds by the
 | `Redis:ConnectionString` | none (`localhost:6379` in Development and E2E) | **Required** on every deployment, single replica included: a host without it refuses to start naming the key. It must answer a PING within `Redis:StartupWaitSeconds`, so an unreachable endpoint aborts start-up rather than degrading. The chart and Compose add `abortConnect=false`; without it the first failed connect aborts start-up at once, before that wait. |
 | `Redis:Password` | unset | Password, combined with the connection string. Any [secret source](#secret-settings-and-their-sources) |
 | `Redis:StartupWaitSeconds` | `90` | How long start-up keeps retrying a Redis that does not answer PING. 0-600, 0 tries once. A try comes about every 7 s, each with a warning. It covers a Redis that restarts or loads its data alongside the backend. Needs `abortConnect=false`. Counted against `Hosting:StartupTimeoutSeconds`, and refused unless at least 10 s below it |
-| `Redis:SessionLifetimeDays` | `30` | Server-side session lifetime. Range 1-365. |
-| `Redis:SessionSlideIntervalMinutes` | `60` | How often, at most, one replica slides a session's lifetime and re-issues its cookie. Must be below both the session lifetime and the 30-day cookie lifetime, or the host refuses to start. An idle session expires between the lifetime minus this interval and the full lifetime; sign-out takes effect on the next request |
-| `RateLimiting:KeyPrefix` | `ratelimit` | Prefix of the Redis counter keys: `{KeyPrefix}:{policy}:{partition}`, for example `ratelimit:pat-create:{userId}`. Every named policy counts in Redis on every topology, so a limit holds across the whole cluster. A request authenticated by a personal access token counts in its own bucket, so a runaway script cannot lock its owner's browser session out |
 | `RateLimiting:Auth:PermitLimit`, `RateLimiting:Auth:WindowSeconds` | `10`, `60` | The `auth` policy on the sign-in endpoints and the plugin OAuth callback: requests per address per window |
 | `RateLimiting:BlueprintSync:PermitLimit`, `RateLimiting:BlueprintSync:WindowSeconds` | `1`, `60` | Manual blueprint repository syncs per window |
-| `RateLimiting:Concurrency:MaxConcurrentRequests` | `80` | Global back-pressure limiter: with this many API requests in flight, the next answers 429 with `Retry-After: 1` at once instead of queuing until the database pool times out. Size it around four times `Database:Pool:MaxSize`. The metrics endpoint, and the health endpoints when the request carries no credential, are exempt, so probes always answer. Long-lived connections do not count: SignalR hubs, the workload gateway, live camera streams and sockets, event clips and the Matter-bridge media stream |
-| `RateLimiting:Concurrency:QueueLimit` | `0` | Requests that may queue at saturation; 0 answers 429 immediately |
+| `RateLimiting:Concurrency:MaxConcurrentRequests` | `80` | Global back-pressure limiter: with this many API requests in flight, further ones wait in a queue instead of all competing for the database pool. Size it around four times `Database:Pool:MaxSize`. The metrics endpoint, and the health endpoints when the request carries no credential, are exempt, so probes always answer. Long-lived connections do not count: SignalR hubs, the workload gateway, live camera streams and sockets, event clips and the Matter-bridge media stream |
+| `RateLimiting:Concurrency:QueueLimit` | `200` | Requests that may wait at saturation, so that the clients reconnecting after a restart are not refused. The next one answers 429 with `Retry-After: 1`; 0 refuses at once |
 
 Manual plugin repository sync is limited to ten calls per hour per user, and manual discovery scans to five.
-Sign-in challenges, step-up tokens, OIDC hand-offs, repair flows and widget previews live in Redis at every
-replica count; there is no per-store switch.
+Sign-in challenges, step-up tokens and OIDC hand-offs live in PostgreSQL at every replica count; there is no per-store
+switch.
 
 Redis **8.4 or newer** is required, built-in or external: the backend uses `EXPIRE ... NX`, `GETDEL`,
 `SET ... NX ... GET` and the native compare-and-set `SET ... IFEQ` and `DELEX ... IFEQ`, and refuses to start
@@ -496,10 +502,10 @@ whether to trust the provider's e-mail claim, and whether to skip Reeve's own se
 signing in through a provider is sent with `prompt=login`, and the form warns when a provider's settings would
 let an administrator in without a fresh credential. **Role sync from an identity provider is authoritative and
 destructive:** every sync strips the account's roles and re-grants whatever the claim matched, falling back to
-the default household role, so a mistyped claim name demotes every federated user, administrators included, on
-their next sign-in. Only the built-in administrator keeps its Administrator role, so group membership alone
-cannot revoke that role from an identity linked to it; see
-[authentication](../architecture/security/authentication.md) for how to revoke it instead.
+the default household role, so a mistyped claim name demotes every federated user, administrators included,
+within minutes: a sync runs at sign-in and again about every five minutes while a session is used. Only
+the built-in administrator keeps its Administrator role, so group membership alone cannot revoke that role from an
+identity linked to it; see [authentication](../architecture/security/authentication.md) for how to revoke it instead.
 
 Failed password sign-ins block the source address, never the account; wrong authenticator codes at sign-in are also counted per account:
 
@@ -509,9 +515,8 @@ Failed password sign-ins block the source address, never the account; wrong auth
 | `Auth:Lockout:MaxAttempts` | `5` | Failed sign-ins an address may make in one window, and wrong authenticator codes an account may get; the next is answered 429. Range 1-1000. |
 | `Auth:Lockout:DurationSeconds` | `900` | Length of the fixed window the first counted attempt of an address or account starts. Range 60-86400. |
 
-The address count lives in Redis under `{RateLimiting:KeyPrefix}:login-failures:{address}`, the per-account
-authenticator-code count under `{RateLimiting:KeyPrefix}:totp-failures:{userId}` (the user id as 32 hex digits,
-no hyphens). Deleting a key clears that block before its window ends. The counted address is the one
+Both counts live in the memory of each replica, so N replicas together allow up to N times as many tries, and a
+restart clears them. The counted address is the one
 [forwarded headers](#forwarded-headers-and-the-counted-client-address) resolve.
 
 Fixed and not configurable: a mid-login second-factor challenge that expires after five minutes and is destroyed
@@ -523,10 +528,7 @@ no migration.
 | Setting | Default | Effect |
 |---|---|---|
 | `Authorization:Cache:AccessContextTtl` | `00:00:05` | How long a replica keeps the cached context of what a user may see and control. The entry is keyed by the access state's version, so this only limits how long a superseded version stays in memory. A revocation reaches a replica when it applies the change, which a write waits for before it is acknowledged. 100 ms to 5 min, or the replica refuses to boot |
-| `AdminPermissionRevalidation:Interval` | `00:00:05` | How often an open administrative session (a debug session, a live log stream) re-checks that its user still holds the permission it opened with |
-| `AdminPermissionRevalidation:RecheckGrace` | `00:00:15` | How long a check may keep failing to answer before the session is closed |
-| `AdminPermissionRevalidation:CheckTimeout` | `00:00:05` | Bound on one check |
-| `SignalR:CredentialRevalidation:Interval` | `00:01:00` | How often a realtime hub connection re-validates the session or token it was opened with; a revoked one is disconnected |
+| `SignalR:CredentialRevalidation:Interval` | `00:01:00` | How often a replica checks the sessions and tokens of its open realtime connections, and the admin groups they are in. A revoked one is disconnected. A check the database does not answer disconnects nothing |
 
 ## HTTP surface
 
@@ -721,16 +723,12 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 
 | Setting | Default | Effect |
 |---|---|---|
-| `ConfigFlow:TtlSeconds` | `1800` | Lifetime of an open configuration flow. Flow state lives in Redis; a Redis that is down fails flows quickly instead of holding requests. Range 60-86400. |
-| `ConfigFlow:ExpiryBackstopSeconds` | `3600` | Extra time flow state is kept after its deadline. Range 60-86400. |
-| `ConfigFlow:MaxConcurrentPerUser` | `5` | Open flows per user. Range 1-100. |
+| `ConfigFlow:TtlSeconds` | `1800` | Lifetime of an open configuration, options or action flow after its last step. Flow state lives in the memory of one replica and ends with it. Range 60-86400. |
 | `ConfigFlow:SubmitTimeoutMs` | `30000` | How long a step's submit may take; a plugin that runs past it is cancelled and the flow fails. Range 1000-300000. |
 | `ConfigFlow:PollingSubmitTimeoutMs` | `180000` | The same for a polling step, such as a commissioning, which is long-running by nature. Range 1000-600000. |
 | `ConfigFlow:EndHookTimeoutMs` | `5000` | Bound on the plugin's end-of-flow hook. Range 100-60000. |
-| `ConfigFlow:ReconciliationIntervalSeconds` | `60` | How often abandoned flows are reconciled. Range 10-3600. |
-| `ConfigFlow:SweepBatchSize` | `200` | Overdue flows the reconciliation sweep ends per pass. Range 1-10000. |
 | `Plugins:OAuth:PublicBaseUrl` | unset | The external URL OAuth-based flows build their redirect address from. Behind a proxy it must be the external URL. Set up an OAuth plugin from the web app opened on this same origin: the callback page announces completion only to its own origin |
-| `Plugins:OAuth:StateTtlSeconds` | `900` | Lifetime of an OAuth hand-off |
+| `Plugins:OAuth:StateTtlSeconds` | `900` | Lifetime of an OAuth hand-off, which is stored encrypted in PostgreSQL |
 | `Plugins:OAuth:RefreshAheadSeconds` | `300` | How long before expiry a plugin's OAuth token is refreshed when the plugin asks for it |
 | `Plugins:OAuth:AllowNonPkcePluginTypes__<n>` | empty | Plugin types allowed to run an OAuth flow without PKCE |
 
@@ -743,8 +741,7 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 | `Blueprints:Marketplace:MarketplacePageSize` | `30` | Page size of the marketplace listing |
 | `Blueprints:Marketplace:RecentUpdatesDays` | `30` | Window of the recent-updates view |
 | `Widgets:GalleryPageSize` | `30` | Page size of the widget gallery. Range 1-200. |
-| `Widgets:PreviewSessionTtlMinutes` | `15` | Lifetime of a widget preview session (stored in Redis). Range 1-120. |
-| `Widgets:MaxPreviewSessionsPerUser` | `5` | Open preview sessions per user. Range 1-50. |
+| `Widgets:PreviewSessionTtlMinutes` | `15` | Lifetime of a widget preview session (stored in PostgreSQL). Range 1-120. |
 
 ### Demo content
 
@@ -848,7 +845,7 @@ alert catalogue.
 | `DeviceIngest:BatchWindow` | `00:00:00.020` | Zero to 500 ms. How long a device state batch stays open for more updates after its first one; the most latency batching adds to a state push. Zero writes only what is already queued. A batch already full (50 updates) when the window would start is written at once; one that fills during the window still waits it out |
 | `DeviceIngest:SinkQueueByteBudget` | 16 MiB | Bytes queued for the state sink, and separately for its realtime push queue. Per-item overhead plus the smallest payload must fit it |
 | `DeviceIngest:ProcessQueueByteBudget` | 256 MiB | Bytes queued in the whole process by the state and feed queues |
-| `DeviceIngest:RealtimeProcessQueueByteBudget` | 64 MiB | Bytes queued in the whole process by realtime pushes, separate from the state budget so a slow backplane can only evict pushes |
+| `DeviceIngest:RealtimeProcessQueueByteBudget` | 64 MiB | Bytes queued in the whole process by realtime pushes, separate from the state budget so slow sends can only evict pushes |
 | `DeviceIngest:QueueItemOverheadBytes` | `1024` | Bytes counted for each queued item on top of its payload |
 | `TelemetryIngest:SourceTimeWindow` | `00:02:00` | Above zero, at most a day. A reading is stored under the device's own timestamp only when that lies this close to the moment it was received, in either direction, and is no further than this behind the series' latest stored reading. Otherwise it is stored under the receive time. The same window bounds how current device state is ordered and how far ahead of receipt a device time can keep state fresh. A wider window keeps more readings at their true time but lets a skewed bridge clock move rows into another billing period |
 | `Audit:RetentionDays` | `365` | 1-3650. Enforced by the daily step `audit-retention`, which also runs after every start |
@@ -1350,7 +1347,7 @@ others wait up to 2 minutes for it ([database migration](helm-values.md#database
 
 ### Redis (`redis`)
 
-A Redis endpoint is required at every replica count (cache, sessions, rate-limit counters, SignalR backplane):
+A Redis endpoint is required at every replica count (cache, short-lived state, cluster coordination):
 the backend does not boot without one. Enable exactly one of `builtin` and `external`; neither or both fails the
 render. An external Redis must be 8.4 or newer.
 
@@ -1378,7 +1375,7 @@ Redis that restarts during an upgrade, the backend itself retries `PING` for `Re
 default), which the chart's `abortConnect=false` on the connection string makes possible. The chart has no Redis
 TLS setting.
 
-The built-in Redis holds the session store, and plugin workloads run in the release namespace by default. To keep
+The built-in Redis holds device observations and requests between replicas, and plugin workloads run in the release namespace by default. To keep
 them away from it, set `redis.builtin.passwordSource` and add a network policy of your own that admits only the backend
 pods; the chart ships none (see [Network policy](deployment.md#network-policy), which has an example). Host-network pods
 are not governed by a pod selector, and most CNIs admit traffic from a node to its own pods, so a host-network workload on

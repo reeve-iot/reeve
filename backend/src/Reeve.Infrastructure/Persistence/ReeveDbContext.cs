@@ -144,6 +144,10 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
 
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+
+    public DbSet<OneTimeToken> OneTimeTokens => Set<OneTimeToken>();
+
     public DbSet<WorkloadToken> WorkloadTokens => Set<WorkloadToken>();
 
     public DbSet<Reeve.Domain.Workloads.WorkloadSessionDiagnostics> WorkloadSessionDiagnostics
@@ -1132,6 +1136,28 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasDatabaseName("ix_user_webauthn_credentials_credential_id");
             builder.HasIndex(entity => new { entity.UserId, entity.RevokedAtUtc })
                 .HasDatabaseName("ix_user_webauthn_credentials_user_id_revoked_at_utc");
+        });
+
+        modelBuilder.Entity<UserSession>(builder =>
+        {
+            builder.ToTable("user_sessions", "auth");
+            builder.HasKey(entity => entity.Key);
+            builder.Property(entity => entity.UserName).HasMaxLength(100);
+            builder.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(entity => entity.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            builder.HasIndex(entity => entity.UserId);
+            builder.HasIndex(entity => entity.ExpiresAt);
+        });
+
+        modelBuilder.Entity<OneTimeToken>(builder =>
+        {
+            builder.ToTable("one_time_tokens", "auth");
+            builder.IsUnlogged();
+            builder.HasKey(entity => new { entity.KeyHash, entity.Purpose });
+            builder.Property(entity => entity.Payload).HasColumnType(ByteaColumnType);
+            builder.HasIndex(entity => entity.ExpiresAt);
         });
     }
 

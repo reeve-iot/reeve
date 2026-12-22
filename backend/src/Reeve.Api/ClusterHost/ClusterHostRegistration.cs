@@ -53,7 +53,6 @@ internal static class ClusterHostRegistration
         services.AddReeveClusterAspNetCore(options => options.WriteError = ReeveClusterErrorWriter.WriteAsync);
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>());
         services.AddClusterMutex(configuration);
-        services.AddOidcRefreshLease();
 
         services.AddReeveClusterCapture();
         services.AddGenerationReaders();

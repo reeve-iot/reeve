@@ -4,13 +4,18 @@ namespace Reeve.Infrastructure.Authentication;
 
 public interface ITotpChallengeStore
 {
-    string CreateChallenge(Guid userId, string primaryMethod, string? bindingChallenge = null, FederatedSessionLink? federation = null);
+    Task<string> CreateChallengeAsync(
+        Guid userId,
+        string primaryMethod,
+        string? bindingChallenge = null,
+        FederatedSessionLink? federation = null,
+        CancellationToken cancellationToken = default);
 
-    TotpChallengeResolution? Resolve(string token);
+    Task<TotpChallengeResolution?> ResolveAsync(string token, CancellationToken cancellationToken = default);
 
-    TotpChallengeResolution? Peek(string token);
+    Task<TotpChallengeResolution?> PeekAsync(string token, CancellationToken cancellationToken = default);
 
-    bool Invalidate(string token);
+    Task<bool> InvalidateAsync(string token, CancellationToken cancellationToken = default);
 }
 
 internal static class TotpChallengeStoreConstants
@@ -20,6 +25,6 @@ internal static class TotpChallengeStoreConstants
     public static readonly TimeSpan Expiry = TimeSpan.FromMinutes(5);
 }
 
-public sealed record TotpChallengeEntry(Guid UserId, string PrimaryMethod, int Attempts, string? BindingChallenge = null, FederatedSessionLink? Federation = null);
+public sealed record TotpChallengeEntry(Guid UserId, string PrimaryMethod, string? BindingChallenge = null, FederatedSessionLink? Federation = null);
 
 public sealed record TotpChallengeResolution(Guid UserId, string PrimaryMethod, bool RateLimitExceeded, string? BindingChallenge = null, FederatedSessionLink? Federation = null);

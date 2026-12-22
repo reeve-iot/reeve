@@ -143,12 +143,9 @@ public sealed class WidgetsController(
 
         if (previewMode)
         {
-            var session = await previewSessionService.GetAsync(installationId, cancellationToken);
+            var session = await previewSessionService.GetAsync(installationId, userId, cancellationToken);
             if (session == null)
                 return NotFound();
-
-            if (session.UserId != userId)
-                return Forbid();
 
             var cacheEntry = await widgetService.GetInstalledRuntimeFromCacheAsync(
                 session.RepositoryId, session.WidgetId, cancellationToken);
@@ -224,12 +221,9 @@ public sealed class WidgetsController(
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized();
 
-        var session = await previewSessionService.GetAsync(sessionId, cancellationToken);
+        var session = await previewSessionService.GetAsync(sessionId, userId, cancellationToken);
         if (session == null)
             return NotFound();
-
-        if (session.UserId != userId)
-            return Forbid();
 
         var file = await widgetService.GetCacheFileAsync(session.RepositoryId, session.WidgetId, fileName, cancellationToken);
         if (file == null)

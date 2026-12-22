@@ -109,6 +109,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<WidgetRepositoryService>();
         services.AddScoped<IWidgetRepositoryService>(sp => sp.GetRequiredService<WidgetRepositoryService>());
         services.AddScoped<IWidgetGalleryService, WidgetGalleryService>();
-        services.AddSingleton<IWidgetPreviewSessionService, Reeve.Infrastructure.Widgets.RedisWidgetPreviewSessionService>();
+        services.AddScoped<IWidgetPreviewSessionService, WidgetPreviewSessionService>();
     }
 }

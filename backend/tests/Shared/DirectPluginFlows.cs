@@ -9,8 +9,6 @@ namespace Reeve.Tests.Shared;
 
 internal sealed class DirectPluginFlows(PluginRegistry pluginRegistry, IPluginInstanceManager pluginInstanceManager) : IPluginFlows
 {
-    public bool IsPooled(string pluginTypeId) => false;
-
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         string pluginTypeId, IPluginFactory factory, Guid subjectId, CancellationToken cancellationToken)
     {

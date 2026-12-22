@@ -1,5 +1,4 @@
 using System.Threading.RateLimiting;
-using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Reeve.Api.Authentication;
 using Reeve.Api.ExceptionHandling;
@@ -8,7 +7,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Cluster;
 using Reeve.Infrastructure.BackendCluster.Link;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.RateLimiting;
 
 namespace Reeve.Api.Registration;
@@ -68,19 +66,17 @@ internal static class ApiRegistration
         var blueprintSyncRateLimitWindowSeconds = configuration.GetValue<int?>("RateLimiting:BlueprintSync:WindowSeconds") ?? 60;
 
         var concurrencyMaxRequests = configuration.GetValue<int?>("RateLimiting:Concurrency:MaxConcurrentRequests") ?? 80;
-        var concurrencyQueueLimit = configuration.GetValue<int?>("RateLimiting:Concurrency:QueueLimit") ?? 0;
+        var concurrencyQueueLimit = configuration.GetValue<int?>("RateLimiting:Concurrency:QueueLimit") ?? 200;
 
         services.AddRateLimiter(options =>
         {
-            static RateLimitPartition<string> Shared(HttpContext context, string policy, string partition, int permitLimit, TimeSpan window)
-            {
-                var storage = context.RequestServices.GetRequiredService<IRateLimitStorage>();
-                var storageOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingStorageOptions>>().Value;
-                var clock = context.RequestServices.GetRequiredService<ISystemClock>();
-                var timeProvider = context.RequestServices.GetRequiredService<TimeProvider>();
-                return RateLimitingExtensions.GetDistributedFixedWindowPartition(
-                    storage, storageOptions, clock, timeProvider, policy, partition, permitLimit, window);
-            }
+            static RateLimitPartition<string> FixedWindow(string partition, int permitLimit, TimeSpan window) =>
+                RateLimitPartition.GetFixedWindowLimiter(partition, _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = permitLimit,
+                    Window = window,
+                    QueueLimit = 0,
+                });
 
             static string UserOrAnonymous(HttpContext context) =>
                 context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
@@ -124,50 +120,50 @@ internal static class ApiRegistration
                 await Task.CompletedTask;
             };
             options.AddPolicy("auth", context =>
-                Shared(context, "auth", ClientAddress(context), authRateLimitPermit, TimeSpan.FromSeconds(authRateLimitWindowSeconds)));
+                FixedWindow(ClientAddress(context), authRateLimitPermit, TimeSpan.FromSeconds(authRateLimitWindowSeconds)));
             options.AddPolicy("webhooks", context =>
-                Shared(context, "webhooks", context.GetRouteValue("webhookId")?.ToString() ?? "global", 5, TimeSpan.FromSeconds(10)));
+                FixedWindow(context.GetRouteValue("webhookId")?.ToString() ?? "global", 5, TimeSpan.FromSeconds(10)));
             options.AddPolicy("blueprints-sync", context =>
-                Shared(context, "blueprints-sync", context.GetRouteValue("id")?.ToString() ?? "global",
+                FixedWindow(context.GetRouteValue("id")?.ToString() ?? "global",
                     blueprintSyncRateLimitPermit, TimeSpan.FromSeconds(blueprintSyncRateLimitWindowSeconds)));
             options.AddPolicy("widgets-sync", context =>
-                Shared(context, "widgets-sync", context.GetRouteValue("id")?.ToString() ?? "global", 1, TimeSpan.FromSeconds(60)));
+                FixedWindow(context.GetRouteValue("id")?.ToString() ?? "global", 1, TimeSpan.FromSeconds(60)));
 
             options.AddPolicy("discovery-scan", context =>
-                Shared(context, "discovery-scan", UserOrAnonymous(context), 5, TimeSpan.FromHours(1)));
+                FixedWindow(UserOrAnonymous(context), 5, TimeSpan.FromHours(1)));
 
             options.AddPolicy("pat-create", context =>
-                Shared(context, "pat-create", UserOrAnonymous(context), 5, TimeSpan.FromHours(1)));
+                FixedWindow(UserOrAnonymous(context), 5, TimeSpan.FromHours(1)));
 
             options.AddPolicy("password-change", context =>
-                Shared(context, "password-change", UserOrAnonymous(context), 5, TimeSpan.FromMinutes(15)));
+                FixedWindow(UserOrAnonymous(context), 5, TimeSpan.FromMinutes(15)));
 
             options.AddPolicy("step-up-password", context =>
-                Shared(context, "step-up-password", UserOrAnonymous(context), 5, TimeSpan.FromMinutes(15)));
+                FixedWindow(UserOrAnonymous(context), 5, TimeSpan.FromMinutes(15)));
 
             options.AddPolicy("blueprints-validate-all", context =>
-                Shared(context, "blueprints-validate-all", UserOrClient(context), 1, TimeSpan.FromMinutes(1)));
+                FixedWindow(UserOrClient(context), 1, TimeSpan.FromMinutes(1)));
 
             options.AddPolicy("plugin-sync", context =>
-                Shared(context, "plugin-sync", UserOrClient(context), 10, TimeSpan.FromHours(1)));
+                FixedWindow(UserOrClient(context), 10, TimeSpan.FromHours(1)));
 
             options.AddPolicy("2fa-verify", context =>
-                Shared(context, "2fa-verify", ClientAddress(context), 100, TimeSpan.FromMinutes(1)));
+                FixedWindow(ClientAddress(context), 100, TimeSpan.FromMinutes(1)));
 
             options.AddPolicy("2fa-enroll-verify", context =>
-                Shared(context, "2fa-enroll-verify", UserOrClient(context), 10, TimeSpan.FromHours(1)));
+                FixedWindow(UserOrClient(context), 10, TimeSpan.FromHours(1)));
 
             options.AddPolicy("2fa-step-up", context =>
-                Shared(context, "2fa-step-up", UserOrAnonymous(context), 30, TimeSpan.FromHours(1)));
+                FixedWindow(UserOrAnonymous(context), 30, TimeSpan.FromHours(1)));
 
             options.AddPolicy("secrets-bind", context =>
-                Shared(context, "secrets-bind", UserOrAnonymous(context), 60, TimeSpan.FromHours(1)));
+                FixedWindow(UserOrAnonymous(context), 60, TimeSpan.FromHours(1)));
 
             options.AddPolicy("2fa-webauthn-verify", context =>
-                Shared(context, "2fa-webauthn-verify", ClientAddress(context), 100, TimeSpan.FromMinutes(1)));
+                FixedWindow(ClientAddress(context), 100, TimeSpan.FromMinutes(1)));
 
             options.AddPolicy("2fa-webauthn-enroll-verify", context =>
-                Shared(context, "2fa-webauthn-enroll-verify", UserOrClient(context), 10, TimeSpan.FromHours(1)));
+                FixedWindow(UserOrClient(context), 10, TimeSpan.FromHours(1)));
         });
     }
 

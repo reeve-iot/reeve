@@ -210,7 +210,7 @@ public sealed class BackupCodeRegenerateApiTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await response.ReadDetailAsync()).Should().Be("no_confirmed_factor");
 
-        factory.Redeem(token, userId, StepUpPurpose.RegenerateBackupCodes).Should().BeTrue(
+        (await factory.RedeemAsync(token, userId, StepUpPurpose.RegenerateBackupCodes)).Should().BeTrue(
             "a refusal unrelated to the factor must leave the step-up token redeemable");
     }
 

@@ -51,8 +51,8 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
 
     private static readonly HashSet<string> WebOnlyModes = new(StringComparer.Ordinal) { "Form", "OAuth2", "Validate" };
 
-    private static readonly TimeSpan BusyRetryDelay = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan BusyRetryFor = TimeSpan.FromSeconds(249);
+    private static readonly TimeSpan LoadingRetryDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan LoadingRetryFor = TimeSpan.FromSeconds(249);
 
     private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan MinimumPollInterval = TimeSpan.FromMilliseconds(500);
@@ -329,7 +329,7 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
         ct.ThrowIfCancellationRequested();
         try
         {
-            return await SubmitWhileBusyAsync(stepId, answers, ct);
+            return await SubmitWhilePluginLoadsAsync(stepId, answers, ct);
         }
         catch (ApiException exception) when (exception.StatusCode == (int)HttpStatusCode.Gone)
         {
@@ -355,10 +355,10 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
         }
     }
 
-    private async Task<ConfigFlowSubmitResponse> SubmitWhileBusyAsync(
+    private async Task<ConfigFlowSubmitResponse> SubmitWhilePluginLoadsAsync(
         string stepId, IReadOnlyDictionary<string, object?> answers, CancellationToken ct)
     {
-        var giveUpAt = clock.GetUtcNow() + BusyRetryFor;
+        var giveUpAt = clock.GetUtcNow() + LoadingRetryFor;
         while (true)
         {
             try
@@ -366,10 +366,10 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
                 return await api.SubmitAsync(flowId!, stepId, answers, ct);
             }
             catch (ApiException exception) when (
-                exception.ErrorCode is ConfigFlowErrorCodes.FlowOwnerBusy or ConfigFlowErrorCodes.PluginTypeNotLoaded
+                exception.ErrorCode is ConfigFlowErrorCodes.PluginTypeNotLoaded
                 && clock.GetUtcNow() < giveUpAt)
             {
-                await Task.Delay(BusyRetryDelay, clock, ct);
+                await Task.Delay(LoadingRetryDelay, clock, ct);
             }
         }
     }

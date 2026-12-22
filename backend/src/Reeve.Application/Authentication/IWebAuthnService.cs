@@ -13,7 +13,7 @@ public interface IWebAuthnService
         Guid userId,
         string enrollmentChallengeToken,
         string attestationResponseJson,
-        Func<bool>? commitGate = null,
+        Func<CancellationToken, Task<bool>>? commitGate = null,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<WebAuthnBeginAssertionResult> BeginAssertionAsync(
@@ -43,7 +43,7 @@ public interface IWebAuthnService
         Guid userId,
         Guid credentialId,
         string? currentPassword,
-        Func<bool>? commitGate = null,
+        Func<CancellationToken, Task<bool>>? commitGate = null,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<bool> HasActiveCredentialsAsync(Guid userId, CancellationToken cancellationToken = default);

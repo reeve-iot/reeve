@@ -16,7 +16,6 @@ using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.TestInfrastructure.MockOAuthProvider;
-using StackExchange.Redis;
 
 namespace Reeve.Api.IntegrationTests.Plugins;
 
@@ -149,33 +148,6 @@ public sealed class OAuthFlowTests : IAsyncLifetime
         var resp2 = await client.GetAsync(callbackUrl);
         resp2.StatusCode.Should().Be(HttpStatusCode.BadRequest,
             because: "replaying a consumed state must return 400");
-    }
-
-    [Fact]
-    public async Task StartFlow_sets_redis_state_key_with_900s_ttl()
-    {
-        var adminId = await factory.CreateUserAsync("oauth-admin", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
-        TestAuthHandler.UserId = adminId;
-
-        var startResp = await client.PostAsJsonAsync("/api/plugins/config-flow/start",
-            new ConfigFlowStartRequest(MockPluginTypeId));
-        startResp.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = await startResp.Content.ReadFromJsonAsync<ConfigFlowStartResponse>();
-        var authUrl = body!.Step.OAuthAuthorizationUrl!;
-        var qs = HttpUtility.ParseQueryString(new Uri(authUrl).Query);
-        var state = qs["state"]!;
-
-        using var scope = derivedFactory.Services.CreateScope();
-        var redis = scope.ServiceProvider.GetRequiredService<IConnectionMultiplexer>();
-        var db = redis.GetDatabase();
-        var ttl = await db.KeyTimeToLiveAsync(OAuthStepHandler.BuildStateKey(state));
-
-        ttl.Should().NotBeNull("the state key must have a TTL");
-        ttl!.Value.TotalSeconds.Should().BeGreaterThan(890,
-            because: "TTL must be approximately 900 seconds");
-        ttl.Value.TotalSeconds.Should().BeLessThanOrEqualTo(900,
-            because: "TTL must not exceed the configured 15-minute window");
     }
 
     [Fact]

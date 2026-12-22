@@ -134,7 +134,7 @@ A custom widget is a static bundle in an iframe with `sandbox="allow-scripts"` a
 - Every action key is a real canonical controllable capability key. A write to a critical capability waits for the resident's confirmation in the host.
 - The configuration form is generated from the widget's JSON Schema. A repository's trust level only selects the install warning.
 
-Preview mounts the production runtime with identical sandbox attributes and policy. The bridge intercepts every SDK call, blocks state mutation and returns placeholder data. Preview sessions live in Redis, because one request creates a preview and another, possibly on a different replica, reads its files. Nothing reaches the database. A per-user cap evicts the oldest session.
+Preview mounts the production runtime with identical sandbox attributes and policy. The bridge intercepts every SDK call, blocks state mutation and returns placeholder data. A preview session is an encrypted row in `auth.one_time_tokens`, because one request creates a preview and another, possibly on a different replica, reads its files. Only the user who started the preview can read it; anyone else gets 404. No installation row is written, and the session's lifetime ends it.
 
 A widget repository is an OCI artifact (integrity anchored by the layer digest) or a hosted-Git release (anchored by the asset checksum) whose host is on the allowlist. Raw files from a Git tree are not accepted. A stored credential for a private source is attached only when the request host belongs to the repository's provider. Sync runs on one replica, and the database row is what makes a widget installed, so record it only after the files are written. Details are in [reference/custom-widgets.md](../reference/custom-widgets.md).
 

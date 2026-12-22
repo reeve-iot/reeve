@@ -374,7 +374,7 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
     }
 
     [Fact]
-    public async Task An_oidc_provider_switching_idp_roles_on_A_changes_the_gate_on_B_and_C_when_acknowledged()
+    public async Task An_oidc_provider_switching_idp_roles_on_A_is_read_on_B_and_C_when_acknowledged()
     {
         var peers = await BeginAsync();
         await AdministratorAsync("oidc");
@@ -384,7 +384,7 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
         await factory.AwaitAppliedAsync();
         foreach (var peer in peers)
         {
-            SettingsReconcilerReplicaTests.RulesOutOn(peer, provider).Should().BeTrue("the provider takes no roles from the IdP");
+            (await SettingsReconcilerReplicaTests.TakesRolesOnAsync(peer, provider)).Should().BeFalse("the provider takes no roles from the IdP");
         }
 
         var response = await WriteAsync(() => host.PutAsJsonAsync(
@@ -393,7 +393,7 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
         response.EnsureSuccessStatusCode();
         foreach (var peer in peers)
         {
-            SettingsReconcilerReplicaTests.RulesOutOn(peer, provider).Should().BeFalse("the acknowledged write made the provider sync roles");
+            (await SettingsReconcilerReplicaTests.TakesRolesOnAsync(peer, provider)).Should().BeTrue("the acknowledged write made the provider sync roles");
         }
 
         AssertNoFence();

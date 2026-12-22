@@ -22,6 +22,10 @@ Added:
 - **Webhook calls are deleted after 90 days.**
 - **The plugin pages show a running install, update or uninstall**, with its step, and why the last one failed
   ([one operation per install](docs/reference/plugin-installs.md#one-operation-per-install)).
+- **The web app and the phone stay signed in while Reeve restarts.** They reconnect by themselves and say since when the
+  screen is out of date.
+- **A role change at the identity provider takes effect after about five minutes**, on every replica. A session whose
+  refresh token the provider refuses ends at once.
 - **A plugin instance keeps running when a backend replica stops or dies.** It is no longer tied to the replica that
   started it: every replica reaches it, and its own calls go to a replica that is up. The connections and uploads the
   lost replica was serving end with it.
@@ -57,6 +61,10 @@ Fixed:
   skip a backend that does not accept a connection in that time. The Compose balancer sends a GET once more when its
   replica left while the request waited.
 - **`docker compose up --wait` waits for the backend.** The Compose backend has a health check.
+- **A Redis outage no longer affects sign-in, sessions, dialogs or live updates**, and a database outage no longer
+  disconnects open clients.
+- **One failing device no longer stops a scene.** Commands, scenes and location reports finish even if the client
+  disconnects, and answer 504 after 30 seconds.
 - **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
   stayed a member for minutes, and plugins that were reached through it did not answer.
 
@@ -139,6 +147,22 @@ Upgrading:
     `plugin-artifact-store` and `plugin-pool-follower`.
 - **An application deploy that is cut off leaves an application without workloads.** Remove it and deploy again. The
   automatic update of the plugin pools waits until all replicas run one build.
+- **Everyone signs in once more.** Sessions are stored in PostgreSQL. A sign-in, step-up, plugin sign-in, widget preview
+  or dialog that is open during the upgrade is started again, and a two-factor reset link issued before it stops working.
+- **A crash of the database or a failover to a standby ends open sign-ins, step-ups, plugin sign-ins and widget previews**
+  and voids two-factor reset links. Sessions stay.
+- **A configuration, options, action or repair dialog ends with the replica that holds it** and is started again. The error
+  codes `FLOW_OWNER_BUSY` and `FLOW_OWNER_NO_ANSWER` and the limit of open dialogs per user are gone.
+- **Rate limits count per replica**, so several replicas together allow more. `RateLimiting:Concurrency:QueueLimit`
+  defaults to 200 instead of 0: a request above the concurrency limit waits instead of being refused.
+- **Device command endpoints no longer read `Idempotency-Key`.**
+- **Check the roles claim of your identity provider.** Roles are read again about every five minutes, so a mistyped claim
+  takes the roles from signed-in users within minutes. The provider sees up to one refresh per active session in five minutes.
+- **Settings renamed:** `Redis:SessionLifetimeDays` is `Sessions:LifetimeDays`, and `Redis:SessionSlideIntervalMinutes` is
+  `Sessions:SlideIntervalMinutes`. The old names are not read.
+- **Settings no longer read:** `RateLimiting:KeyPrefix`, `Widgets:MaxPreviewSessionsPerUser`,
+  `AdminPermissionRevalidation:Interval`, `:RecheckGrace` and `:CheckTimeout`, and `ConfigFlow:MaxConcurrentPerUser`,
+  `:ReconciliationIntervalSeconds`, `:ExpiryBackstopSeconds` and `:SweepBatchSize`.
 - **A command to an adapter is sent once and stored nowhere.** It fails at once when the replica that holds the adapter's
   session stops, and the adapter may still have carried it out. A migration drops `integration.workload_commands`, and
   the settings `CommandPollIntervalMilliseconds`, `PresenceSweepSeconds`, `CompletedCommandRetentionHours`,

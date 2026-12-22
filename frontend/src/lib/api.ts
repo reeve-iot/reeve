@@ -420,7 +420,7 @@ import {
   type ApplicationUpdateRequest,
 } from '../contracts/generated/applications'
 import { api as axiosInstance, apiRequest, apiRequestWithHeader } from './http'
-import { submitWhileFlowUnavailable } from './flowSubmitRetry'
+import { submitWhilePluginLoads } from './flowSubmitRetry'
 
 function withQuery(path: string, query: string | null | undefined): string {
   return query ? `${path}?${query}` : path
@@ -1965,7 +1965,7 @@ export const apiClient = {
         configFlowStartResponseSchema,
       ),
     submit: (flowId: string, payload: ConfigFlowSubmitRequest) =>
-      submitWhileFlowUnavailable(() =>
+      submitWhilePluginLoads(() =>
         apiRequest(
           { method: 'POST', url: `/api/plugins/config-flow/${flowId}/submit`, data: payload },
           configFlowSubmitResponseSchema,
@@ -4152,7 +4152,7 @@ export const apiClient = {
         repairFlowStartResponseSchema,
       ),
     submitRepairFlow: (issueId: string, flowId: string, payload: RepairFlowSubmitRequest) =>
-      submitWhileFlowUnavailable(() =>
+      submitWhilePluginLoads(() =>
         apiRequest(
           { method: 'POST', url: `/api/alerts/${issueId}/repair/${flowId}/submit`, data: payload },
           repairFlowSubmitResponseSchema,

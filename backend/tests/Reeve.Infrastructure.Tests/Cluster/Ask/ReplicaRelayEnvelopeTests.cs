@@ -14,7 +14,7 @@ public sealed class ReplicaRelayEnvelopeTests
     [Fact]
     public void A_sealed_request_hides_its_body_and_opens_to_what_was_sealed()
     {
-        var request = new ReplicaRelayRequest(Guid.NewGuid(), "configflow.submit", Guid.NewGuid(), Marker);
+        var request = new ReplicaRelayRequest(Guid.NewGuid(), "replica.logs", Guid.NewGuid(), Marker);
 
         var bytes = envelope.SealRequest(request);
 
@@ -86,7 +86,7 @@ public sealed class ReplicaRelayEnvelopeTests
     [Fact]
     public void A_sealed_request_does_not_open_as_an_answer_to_itself()
     {
-        var request = new ReplicaRelayRequest(Guid.NewGuid(), "configflow.submit", null, Marker);
+        var request = new ReplicaRelayRequest(Guid.NewGuid(), "replica.logs", null, Marker);
 
         envelope.OpenAnswer(envelope.SealRequest(request), request.Id).Should().BeNull();
     }

@@ -45,10 +45,7 @@ public sealed class AdminUpdatesHubTests
         var (hub, groups) = Build(registry, userId, TokenClaims(), PermissionCodes.EgressView);
         await hub.OnConnectedAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
-        await registry.RecheckAsync((_, _) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>
-            { PermissionCodes.EgressView, PermissionCodes.IntegrationsManage, PermissionCodes.HomeManage, PermissionCodes.DevicesManage }),
-            DateTimeOffset.UtcNow, TimeSpan.FromSeconds(15), CancellationToken.None, tokenIsLive: (_, _) => Task.FromResult(true))
-            .WaitAsync(TimeSpan.FromSeconds(5));
+        await registry.RecheckAsync(_ => new HashSet<string> { PermissionCodes.EgressView, PermissionCodes.IntegrationsManage, PermissionCodes.HomeManage, PermissionCodes.DevicesManage }).WaitAsync(TimeSpan.FromSeconds(5));
 
         JoinedGroups(groups).Should().BeEquivalentTo([AdminHubGroups.Permission(PermissionCodes.EgressView)]);
     }
@@ -62,28 +59,13 @@ public sealed class AdminUpdatesHubTests
         var session = new AdminConnectionRegistry();
         var (sessionHub, sessionGroups) = Build(session, Guid.NewGuid(), [], PermissionCodes.EgressView);
         await sessionHub.OnConnectedAsync();
-        Task<IReadOnlySet<string>> Roles(Guid _, CancellationToken __) =>
-            Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { PermissionCodes.EgressView, PermissionCodes.IntegrationsManage });
+        IReadOnlySet<string> Roles(Guid _) => new HashSet<string> { PermissionCodes.EgressView, PermissionCodes.IntegrationsManage };
 
-        await token.RecheckAsync(Roles, DateTimeOffset.UtcNow, TimeSpan.FromSeconds(15), CancellationToken.None, tokenIsLive: (_, _) => Task.FromResult(true));
-        await session.RecheckAsync(Roles, DateTimeOffset.UtcNow, TimeSpan.FromSeconds(15), CancellationToken.None);
+        await token.RecheckAsync(Roles);
+        await session.RecheckAsync(Roles);
 
         Removed(tokenGroups).Should().BeEquivalentTo([AdminHubGroups.Permission(PermissionCodes.HomeManage)]);
         JoinedGroups(sessionGroups).Should().Contain(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage));
-    }
-
-    [Fact]
-    public async Task A_connection_of_a_revoked_or_expired_token_leaves_every_group_even_while_its_owner_keeps_the_roles()
-    {
-        var registry = new AdminConnectionRegistry();
-        var (hub, groups) = Build(registry, Guid.NewGuid(), TokenClaims(), PermissionCodes.EgressView, PermissionCodes.DevicesManage);
-        await hub.OnConnectedAsync().WaitAsync(TimeSpan.FromSeconds(5));
-
-        await registry.RecheckAsync((_, _) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { PermissionCodes.EgressView, PermissionCodes.DevicesManage }),
-            DateTimeOffset.UtcNow, TimeSpan.FromSeconds(15), CancellationToken.None, tokenIsLive: (_, _) => Task.FromResult(false)).WaitAsync(TimeSpan.FromSeconds(5));
-
-        Removed(groups).Should().BeEquivalentTo(JoinedGroups(groups));
-        registry.Count.Should().Be(0);
     }
 
     [Fact]
@@ -99,8 +81,7 @@ public sealed class AdminUpdatesHubTests
 
         await limitedHub.OnConnectedAsync();
         await openHub.OnConnectedAsync();
-        await registry.RecheckAsync((_, _) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { PermissionCodes.DevicesManage, PermissionCodes.AutomationsManage }),
-            DateTimeOffset.UtcNow, TimeSpan.FromSeconds(15), CancellationToken.None, tokenIsLive: (_, _) => Task.FromResult(true)).WaitAsync(TimeSpan.FromSeconds(5));
+        await registry.RecheckAsync(_ => new HashSet<string> { PermissionCodes.DevicesManage, PermissionCodes.AutomationsManage }).WaitAsync(TimeSpan.FromSeconds(5));
 
         JoinedGroups(limitedGroups).Should().Contain(AdminHubGroups.Permission(PermissionCodes.DevicesManage)).And.NotContain(AdminHubGroups.User(limited));
         JoinedGroups(openGroups).Should().Contain(AdminHubGroups.User(open));
@@ -126,8 +107,7 @@ public sealed class AdminUpdatesHubTests
         var (hub, groups) = Build(registry, userId, TokenClaims(), PermissionCodes.DevicesManage);
         await hub.OnConnectedAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
-        await registry.RecheckAsync((_, _) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { PermissionCodes.DevicesManage, PermissionCodes.AutomationsManage }),
-            DateTimeOffset.UtcNow, TimeSpan.FromSeconds(15), CancellationToken.None, tokenIsLive: (_, _) => Task.FromResult(true)).WaitAsync(TimeSpan.FromSeconds(5));
+        await registry.RecheckAsync(_ => new HashSet<string> { PermissionCodes.DevicesManage, PermissionCodes.AutomationsManage }).WaitAsync(TimeSpan.FromSeconds(5));
 
         JoinedGroups(groups).Should().BeEquivalentTo([AdminHubGroups.Permission(PermissionCodes.DevicesManage)]);
     }
@@ -180,8 +160,7 @@ public sealed class AdminUpdatesHubTests
         var (hub, groups) = Build(registry, userId, PermissionCodes.HomeManage, PermissionCodes.IntegrationsManage);
         await hub.OnConnectedAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
-        await registry.RecheckAsync((_, _) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>()), DateTimeOffset.UtcNow.AddSeconds(16),
-            TimeSpan.FromSeconds(15), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        await registry.RecheckAsync(_ => new HashSet<string>()).WaitAsync(TimeSpan.FromSeconds(5));
 
         var left = groups.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IGroupManager.RemoveFromGroupAsync))
             .Select(call => (string)call.GetArguments()[1]!).ToArray();
@@ -207,7 +186,6 @@ public sealed class AdminUpdatesHubTests
             .AddLogging()
             .AddSignalR().Services
             .AddSingleton<AdminConnectionRegistry>()
-            .AddSingleton(TimeProvider.System)
             .BuildServiceProvider();
         var activator = provider.GetRequiredService<IHubActivator<AdminUpdatesHub>>();
 
@@ -239,7 +217,7 @@ public sealed class AdminUpdatesHubTests
         var hubContext = Substitute.For<IHubContext<AdminUpdatesHub>>();
         var groups = Substitute.For<IGroupManager>();
         hubContext.Groups.Returns(groups);
-        var hub = new AdminUpdatesHub(registry, hubContext, TimeProvider.System);
+        var hub = new AdminUpdatesHub(registry, hubContext);
         var context = Substitute.For<HubCallerContext>();
         context.ConnectionId.Returns("connection");
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, userId.ToString()) };
