@@ -14,7 +14,7 @@ using Orleans.Hosting;
 using Orleans.Reminders;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.Cluster.HostWindow;
+using Reeve.Infrastructure.IntegrationTests.Startup;
 using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
@@ -62,7 +62,7 @@ internal sealed class BackendTestCluster : IAsyncDisposable
         }.ConnectionString;
         var installer = new OrleansStoreInstaller(
             Options.Create(new OrleansDatabaseOptions { ConnectionString = store }),
-            new NoOtherMembers(),
+            TestLiveBackends.Over(database.Database.GetConnectionString()!),
             NullLogger<OrleansStoreInstaller>.Instance);
         await installer.EnsureAsync();
         var authority = new PoolCertificateAuthority(
@@ -169,15 +169,6 @@ internal sealed class BackendTestCluster : IAsyncDisposable
         await Spin.UntilAsync(
             () => Silos.All(observer => Silos.All(observer.CanPlaceOn)), StartBudget, "the silos did not see each other as members");
         await caller.Grains.GetGrain<IManagementGrain>(0).ForceRuntimeStatisticsCollection([.. Silos.Select(silo => silo.Address)]);
-    }
-
-    private sealed class NoOtherMembers : IHostWindowCheck
-    {
-        public Task DecideAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task RaiseFloorAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task<bool> OtherMembersLiveAsync(CancellationToken cancellationToken) => Task.FromResult(false);
     }
 }
 
