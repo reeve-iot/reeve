@@ -9,7 +9,6 @@ namespace Reeve.PluginHost.Tests.Cluster;
 public sealed class PoolSupervisorAvailabilityTests
 {
     private const string PoolId = "pool-availability";
-    private const long Generation = 7;
 
     private static readonly InstanceBuild Build = new(InstanceMoveSilos.PluginType, "sha", null, 0);
 
@@ -41,14 +40,14 @@ public sealed class PoolSupervisorAvailabilityTests
         var running = Guid.NewGuid();
         var stopped = Guid.NewGuid();
         var supervisor = await SupervisedOnLeavingAsync(silos, [running, stopped]);
-        var answer = await Guarded.For(supervisor.Operate(stopped, new InstanceOperation.Stop(), Generation), "the operator stop");
+        var answer = await Guarded.For(supervisor.Operate(stopped, new InstanceOperation.Stop(), 0), "the operator stop");
         answer.Should().BeOfType<OperatorAnswer.Accepted>();
 
         await Guarded.For(silos.Leaving.KillAsync(), "the death of the leaving silo");
         await Guarded.For(silos.WhenPulledAsync(InstanceMoveSilos.Target, running), "the spec pull of the running instance on the remaining silo");
 
         var observed = await Guarded.For(supervisor.Observe(), "the observation of the supervisor");
-        observed.Instances.Single(instance => instance.InstanceId == stopped).State.Should().BeOfType<InstanceState.Stopped>();
+        observed.Instances.Should().NotContain(instance => instance.InstanceId == stopped);
         silos.Pulls.Should().NotContain(pull => pull.Silo == InstanceMoveSilos.Target && pull.InstanceId == stopped);
     }
 
@@ -56,16 +55,16 @@ public sealed class PoolSupervisorAvailabilityTests
     {
         foreach (var id in ids)
         {
-            var started = await Guarded.For(InstanceMoveSilos.PlacedAsync(silos.Leaving, () => silos.GrainOn(silos.Leaving, id).Start(Build, Generation)), "the start on the leaving silo");
+            var started = await Guarded.For(InstanceMoveSilos.PlacedAsync(silos.Leaving, () => silos.GrainOn(silos.Leaving, id).Start(Build)), "the start on the leaving silo");
             started.Should().BeOfType<InstanceState.Running>();
         }
 
         var supervisor = silos.Staying.Grains.GetGrain<IPoolSupervisorGrain>(PoolId);
-        var desired = new DesiredInstances(Generation, [.. ids.Select(id => new DesiredInstance(id, Build))]);
+        var desired = new DesiredInstances(0, [.. ids.Select(id => new DesiredInstance(id, Build))]);
         await Guarded.For(InstanceMoveSilos.PlacedAsync(silos.Staying, () => supervisor.Ensure(desired)), "the ensure that places the supervisor on the remaining silo");
         foreach (var id in ids)
         {
-            var answer = await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start(), Generation), "the settling of the instance in the supervisor");
+            var answer = await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start(), 0), "the settling of the instance in the supervisor");
             answer.Should().BeOfType<OperatorAnswer.Accepted>();
         }
 

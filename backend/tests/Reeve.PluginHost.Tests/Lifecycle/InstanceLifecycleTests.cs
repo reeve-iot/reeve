@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginAbstractions;
@@ -30,7 +31,7 @@ public sealed class InstanceLifecycleTests
     [Fact]
     public async Task A_start_pulls_the_spec_creates_starts_and_answers_running_with_the_facts()
     {
-        var state = await Lifecycle().StartAsync(V1, 1);
+        var state = await Lifecycle().StartAsync(V1);
 
         var running = state.Should().BeOfType<InstanceState.Running>().Subject;
         running.LoadedBuild.Should().Be(V1);
@@ -43,11 +44,11 @@ public sealed class InstanceLifecycleTests
     public async Task A_running_instance_names_the_backend_replica_that_issued_its_current_binding_as_its_home()
     {
         var lifecycle = Lifecycle();
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
         specs.Home = "backend-b";
 
-        var reloaded = await lifecycle.ReloadAsync(V1, 1);
-        var confirmed = await lifecycle.StartAsync(V1, 1);
+        var reloaded = await lifecycle.ReloadAsync(V1);
+        var confirmed = await lifecycle.StartAsync(V1);
 
         reloaded.Should().BeOfType<InstanceState.Running>().Which.HomeReplicaId.Should().Be("backend-b");
         confirmed.Should().BeOfType<InstanceState.Running>().Which.HomeReplicaId.Should().Be("backend-b");
@@ -57,9 +58,9 @@ public sealed class InstanceLifecycleTests
     public async Task A_start_of_a_running_instance_answers_running_without_creating_it_again()
     {
         var lifecycle = Lifecycle();
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
 
-        var state = await lifecycle.StartAsync(V2, 1);
+        var state = await lifecycle.StartAsync(V2);
 
         state.Should().BeOfType<InstanceState.Running>().Which.LoadedBuild.Should().Be(V1);
         runtime.Log.Should().Equal("create", "start");
@@ -72,7 +73,7 @@ public sealed class InstanceLifecycleTests
         var lifecycle = Lifecycle();
         runtime.Hold("create");
 
-        var start = lifecycle.StartAsync(V1, 1);
+        var start = lifecycle.StartAsync(V1);
         await runtime.Reached("create");
         var stop = lifecycle.StopAsync();
         stop.IsCompleted.Should().BeFalse();
@@ -89,9 +90,9 @@ public sealed class InstanceLifecycleTests
     {
         var lifecycle = Lifecycle();
         runtime.Captured = Drained;
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
 
-        var state = await lifecycle.ReloadAsync(V2, 1);
+        var state = await lifecycle.ReloadAsync(V2);
 
         state.Should().BeOfType<InstanceState.Running>().Which.LoadedBuild.Should().Be(V2);
         runtime.Log.Should().Equal("create", "start", "capture", "dispose", "create", "start", "restore");
@@ -106,12 +107,12 @@ public sealed class InstanceLifecycleTests
     {
         var lifecycle = Lifecycle();
         runtime.Captured = Drained;
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
         runtime.FailOn("create");
 
-        var failed = await lifecycle.ReloadAsync(V2, 1);
+        var failed = await lifecycle.ReloadAsync(V2);
         runtime.FailOn(null);
-        var recovered = await lifecycle.StartAsync(V2, 1);
+        var recovered = await lifecycle.StartAsync(V2);
 
         failed.Should().BeOfType<InstanceState.Failed>();
         recovered.Should().BeOfType<InstanceState.Running>();
@@ -125,11 +126,11 @@ public sealed class InstanceLifecycleTests
     {
         var lifecycle = Lifecycle();
         runtime.Captured = Drained;
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
 
         await lifecycle.StopAsync();
         var kept = drain.Held;
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
 
         kept.Should().Equal(Drained);
         runtime.Restored.Should().Equal(Drained);
@@ -141,10 +142,10 @@ public sealed class InstanceLifecycleTests
     {
         var lifecycle = Lifecycle();
         runtime.Captured = new byte[DrainLimits.MaxBytes + 1];
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
 
         var stopped = await lifecycle.StopAsync();
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
 
         stopped.Should().BeOfType<InstanceState.Stopped>();
         drain.Held.Should().BeNull();
@@ -156,7 +157,7 @@ public sealed class InstanceLifecycleTests
     {
         var lifecycle = Lifecycle();
         runtime.Captured = new byte[DrainLimits.MaxBytes];
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
 
         await lifecycle.StopAsync();
 
@@ -167,7 +168,7 @@ public sealed class InstanceLifecycleTests
     public async Task A_capture_that_overruns_its_budget_is_given_up_on_the_clock_and_the_stop_goes_on_without_a_drain()
     {
         var lifecycle = Lifecycle();
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
         runtime.Hold("capture");
 
         var stop = lifecycle.StopAsync();
@@ -185,7 +186,7 @@ public sealed class InstanceLifecycleTests
     {
         specs.Refusal = new Fault(InstanceFaults.NotStartable, "The instance is disabled.", new Dictionary<string, string>());
 
-        var state = await Lifecycle().StartAsync(V1, 1);
+        var state = await Lifecycle().StartAsync(V1);
 
         state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Code.Should().Be(InstanceFaults.NotStartable);
         runtime.Log.Should().BeEmpty();
@@ -196,7 +197,7 @@ public sealed class InstanceLifecycleTests
     {
         runtime.FailOn("start");
 
-        var state = await Lifecycle().StartAsync(V1, 1);
+        var state = await Lifecycle().StartAsync(V1);
 
         state.Should().BeOfType<InstanceState.Failed>();
         runtime.Log.Should().Equal("create", "start", "dispose");
@@ -208,7 +209,7 @@ public sealed class InstanceLifecycleTests
     {
         runtime.FailWith("create", new PoolCallException("factory_failed", "The factory failed."));
 
-        var state = await Lifecycle().StartAsync(V1, 1);
+        var state = await Lifecycle().StartAsync(V1);
 
         state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Should().BeEquivalentTo(new { Code = "factory_failed", Message = "The factory failed." });
     }
@@ -217,7 +218,7 @@ public sealed class InstanceLifecycleTests
     public async Task A_stop_whose_dispose_fails_answers_failed_and_the_instance_stays_stoppable()
     {
         var lifecycle = Lifecycle();
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
         runtime.FailOn("dispose");
 
         var failed = await lifecycle.StopAsync();
@@ -245,7 +246,7 @@ public sealed class InstanceLifecycleTests
     public async Task A_step_that_outruns_its_budget_on_the_clock_fails_the_start_as_a_timeout_and_cleans_up()
     {
         runtime.Hold("create");
-        var start = Lifecycle().StartAsync(V1, 3);
+        var start = Lifecycle().StartAsync(V1);
         await runtime.Reached("create");
 
         clock.Advance(SupervisorTimings.StepBudget);
@@ -254,7 +255,6 @@ public sealed class InstanceLifecycleTests
         state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Code.Should().Be(InstanceFaults.LifecycleTimeout);
         runtime.Log.Should().Equal("create", "dispose");
         specs.Releases.Should().Be(1);
-        specs.LastGeneration.Should().Be(3);
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public sealed class InstanceLifecycleTests
     {
         runtime.FailWith("create", new TaskCanceledException("The request was canceled."));
 
-        var state = await Lifecycle().StartAsync(V1, 1);
+        var state = await Lifecycle().StartAsync(V1);
 
         state.Should().BeOfType<InstanceState.Failed>();
         specs.Releases.Should().Be(1);
@@ -275,7 +275,7 @@ public sealed class InstanceLifecycleTests
         drain.Hold(Drained);
         drain.FailDiscard = true;
 
-        var state = await lifecycle.StartAsync(V1, 1);
+        var state = await lifecycle.StartAsync(V1);
 
         state.Should().BeOfType<InstanceState.Running>();
         lifecycle.IsRunning.Should().BeTrue();
@@ -289,7 +289,7 @@ public sealed class InstanceLifecycleTests
         drain.Hold(Drained);
         runtime.FailWith("restore", new TaskCanceledException("The restore was canceled."));
 
-        var state = await lifecycle.StartAsync(V1, 1);
+        var state = await lifecycle.StartAsync(V1);
 
         state.Should().BeOfType<InstanceState.Running>();
         lifecycle.IsRunning.Should().BeTrue();
@@ -300,7 +300,7 @@ public sealed class InstanceLifecycleTests
     public async Task A_dispose_that_is_canceled_fails_the_stop_and_keeps_the_instance_stoppable()
     {
         var lifecycle = Lifecycle();
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
         runtime.FailWith("dispose", new TaskCanceledException("The dispose was canceled."));
 
         var failed = await lifecycle.StopAsync();
@@ -313,7 +313,7 @@ public sealed class InstanceLifecycleTests
     public async Task A_step_is_cut_after_thirty_seconds_and_not_before()
     {
         runtime.Hold("create");
-        var start = Lifecycle().StartAsync(V1, 1);
+        var start = Lifecycle().StartAsync(V1);
         await runtime.Reached("create");
 
         clock.Advance(TimeSpan.FromSeconds(29));
@@ -332,10 +332,10 @@ public sealed class InstanceLifecycleTests
         runtime.Described = described;
         var lifecycle = Lifecycle();
 
-        await lifecycle.StartAsync(V1, 1);
+        await lifecycle.StartAsync(V1);
         specs.LastDescribed.Should().BeSameAs(described);
         runtime.Described = null;
-        await lifecycle.ReloadAsync(V2, 2);
+        await lifecycle.ReloadAsync(V2);
 
         specs.LastDescribed.Should().BeNull();
     }
@@ -346,7 +346,7 @@ public sealed class InstanceLifecycleTests
         runtime.FailWith("describe", new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no plugin type 'fixture.plugin'."));
         specs.Refusal = new Fault(InstanceFaults.TypeNotFound, "type_not_found: The assembly exports no plugin type 'fixture.plugin'.", new Dictionary<string, string>());
 
-        var state = await Lifecycle().StartAsync(V1, 1);
+        var state = await Lifecycle().StartAsync(V1);
 
         specs.LastDescription.Should().Be(new TypeDescription.NotExported(new DescribeRefusal(PluginCallCodes.TypeNotFound, "The assembly exports no plugin type 'fixture.plugin'.")));
         var failed = state.Should().BeOfType<InstanceState.Failed>().Subject;
@@ -361,7 +361,7 @@ public sealed class InstanceLifecycleTests
     {
         runtime.FailWith("describe", new PoolCallException(code, "The assembly cannot be loaded."));
 
-        var state = await Lifecycle().StartAsync(V1, 1);
+        var state = await Lifecycle().StartAsync(V1);
 
         state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Code.Should().Be(InstanceFaults.NotStartable);
         specs.Pulls.Should().Be(0);
@@ -372,7 +372,7 @@ public sealed class InstanceLifecycleTests
     {
         runtime.FailWith("describe", new PoolCallException(PoolCallCodes.SessionEnded, "The call was cut."));
 
-        var state = await Lifecycle().StartAsync(V1, 1);
+        var state = await Lifecycle().StartAsync(V1);
 
         var failed = state.Should().BeOfType<InstanceState.Failed>().Subject;
         InstanceFaults.IsRefusal(failed.Fault.Code).Should().BeFalse();
@@ -383,12 +383,12 @@ public sealed class InstanceLifecycleTests
     public async Task An_instance_keeps_its_incarnation_while_it_runs_and_a_reload_gives_it_a_new_one_and_a_confirmation_refreshes_the_health()
     {
         var lifecycle = Lifecycle();
-        var first = (await lifecycle.StartAsync(V1, 1)).Should().BeOfType<InstanceState.Running>().Subject;
+        var first = (await lifecycle.StartAsync(V1)).Should().BeOfType<InstanceState.Running>().Subject;
         runtime.HealthMessage = "fresh";
 
-        var again = (await lifecycle.StartAsync(V1, 1)).Should().BeOfType<InstanceState.Running>().Subject;
-        var third = (await lifecycle.StartAsync(V1, 1)).Should().BeOfType<InstanceState.Running>().Subject;
-        var reloaded = (await lifecycle.ReloadAsync(V2, 1)).Should().BeOfType<InstanceState.Running>().Subject;
+        var again = (await lifecycle.StartAsync(V1)).Should().BeOfType<InstanceState.Running>().Subject;
+        var third = (await lifecycle.StartAsync(V1)).Should().BeOfType<InstanceState.Running>().Subject;
+        var reloaded = (await lifecycle.ReloadAsync(V2)).Should().BeOfType<InstanceState.Running>().Subject;
 
         again.Incarnation.Should().Be(first.Incarnation);
         third.Incarnation.Should().Be(first.Incarnation);
@@ -399,13 +399,35 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
+    public async Task Each_start_and_reload_logs_the_instance_and_its_type_before_plugin_code_runs_and_a_confirmation_logs_nothing()
+    {
+        var logs = new RecordingLoggerFactory();
+        var lifecycle = new InstanceLifecycle(id, runtime, specs, drain, clock, logs.CreateLogger("instance"));
+        runtime.Hold("create");
+        var start = lifecycle.StartAsync(V1);
+        await runtime.Reached("create");
+        var beforeTheCreateEnded = logs.Entries;
+        runtime.Let("create");
+        await start.WaitAsync(Guard);
+
+        await lifecycle.StartAsync(V1);
+        var afterTheConfirmation = logs.Entries;
+        await lifecycle.ReloadAsync(V2);
+
+        beforeTheCreateEnded.Should().ContainSingle(entry => entry.Level == LogLevel.Information).Which.Message
+            .Should().Contain(id.ToString()).And.Contain(V1.PluginTypeId);
+        afterTheConfirmation.Should().HaveCount(1);
+        logs.Entries.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task A_confirmation_that_finds_no_slot_in_the_pool_begins_the_instance_again()
     {
         var lifecycle = Lifecycle();
-        var first = (await lifecycle.StartAsync(V1, 1)).Should().BeOfType<InstanceState.Running>().Subject;
+        var first = (await lifecycle.StartAsync(V1)).Should().BeOfType<InstanceState.Running>().Subject;
         runtime.FailWith("health", new PoolCallException(PluginCallCodes.InstanceUnknown, "The instance is not running in this pool."));
 
-        var second = await lifecycle.StartAsync(V1, 2);
+        var second = await lifecycle.StartAsync(V1);
 
         runtime.Log.Should().Equal("create", "start", "create", "start");
         specs.Pulls.Should().Be(2);
@@ -454,14 +476,11 @@ public sealed class InstanceLifecycleTests
     private sealed class FakeSpecs : IInstanceSpecs
     {
         private int pulls;
-        private long lastGeneration;
         private int releases;
 
         public string Home { get; set; } = "backend-a";
 
         public int Pulls => Volatile.Read(ref pulls);
-
-        public long LastGeneration => Volatile.Read(ref lastGeneration);
 
         public int Releases => Volatile.Read(ref releases);
 
@@ -471,12 +490,11 @@ public sealed class InstanceLifecycleTests
 
         public TypeDescription? LastDescription { get; private set; }
 
-        public Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, TypeDescription description, CancellationToken cancellationToken)
+        public Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, TypeDescription description, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref pulls);
             LastDescription = description;
             LastDescribed = (description as TypeDescription.Described)?.Descriptor;
-            Volatile.Write(ref lastGeneration, generation);
             InstanceSpecResult result = Refusal is { } fault
                 ? new InstanceSpecResult.Refused(fault)
                 : new InstanceSpecResult.Spec(new CreateInstanceRequest(
