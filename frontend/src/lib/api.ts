@@ -3857,12 +3857,13 @@ export const apiClient = {
       ),
     logs: (
       id: string,
-      options?: { tailLines?: number; previous?: boolean },
+      options?: { tailLines?: number; previous?: boolean; replica?: string },
       signal?: AbortSignal,
     ) => {
       const search = new URLSearchParams()
       if (options?.tailLines !== undefined) search.set('tailLines', String(options.tailLines))
       if (options?.previous !== undefined) search.set('previous', String(options.previous))
+      if (options?.replica !== undefined) search.set('replica', options.replica)
       const qs = search.toString()
       return apiRequest(
         { method: 'GET', url: withQuery(`/api/workloads/${id}/logs`, qs) },
