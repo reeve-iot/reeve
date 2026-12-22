@@ -2,7 +2,6 @@ using System.Text.Json;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -600,7 +599,7 @@ public sealed class SceneActivationCanonicalCommandTests
             services.AddScoped(sp =>
             {
                 var scopedContext = sp.GetRequiredService<ReeveDbContext>();
-                var deviceAuthz = new AuthorizationService(scopedContext, HomeConfigs.Over(scopedContext), clock);
+                var deviceAuthz = new AuthorizationService(scopedContext, AccessViews.Over(scopedContext), HomeConfigs.Over(scopedContext), clock);
                 var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
                 return new DeviceService(
                     scopedContext,
@@ -611,7 +610,7 @@ public sealed class SceneActivationCanonicalCommandTests
                     Substitute.For<IAuditWriter>(),
                     authorizationService: deviceAuthz,
                     currentUserAccessor: deviceAccessor,
-                    accessContexts: TestAccessContexts.Create(scopedContext, Substitute.For<IMemoryCache>(), deviceAuthz, deviceAccessor),
+                    accessContexts: TestAccessContexts.Create(scopedContext, deviceAuthz, deviceAccessor),
                     ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
                     logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
             });

@@ -84,7 +84,7 @@ public sealed class WorkflowOwnerDeviceViewTests
         var view = new WorkflowOwnerDeviceView(Scopes(db, caller), NullLogger<WorkflowOwnerDeviceView>.Instance);
 
         caller.Signs(TokenWithoutPermissions(ownerId));
-        (await new AuthorizationService(db, HomeConfigs.Over(db), Clock(), currentUserAccessor: caller)
+        (await new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), Clock(), currentUserAccessor: caller)
                 .GetEffectiveDeviceAccessAsync(ownerId, deviceId)).CanView
             .Should().BeFalse("a token without permissions, read from the ambient caller, would refuse the device");
 
@@ -144,7 +144,7 @@ public sealed class WorkflowOwnerDeviceViewTests
     {
         var services = new ServiceCollection();
         services.AddSingleton(db.WorkflowStore());
-        services.AddSingleton<IAuthorizationService>(new AuthorizationService(db, HomeConfigs.Over(db), Clock(), currentUserAccessor: caller));
+        services.AddSingleton<IAuthorizationService>(new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), Clock(), currentUserAccessor: caller));
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
     }
 

@@ -463,7 +463,7 @@ public sealed class AuthServiceTests
         {
             StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
             CallbackBaseUrl = "http://localhost:5000"
-        }), new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()), Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance), oidcBackchannelClient, TestDomainMetrics.Create(), Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock), new InMemoryOidcHandoffStore(clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
+        }), new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()), Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance), oidcBackchannelClient, TestDomainMetrics.Create(), Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock), new InMemoryOidcHandoffStore(clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
         var challenge = await authService.CreateOidcChallengeAsync(new OidcChallengeRequest(providerId));
 
         var response = await authService.HandleOidcCallbackAsync(new OidcCallbackQuery(challenge.State, "code-456", null, null), challenge.SignedPkcePayload);
@@ -1551,7 +1551,7 @@ public sealed class AuthServiceTests
                 StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
                 CallbackBaseUrl = "http://localhost:5000",
                 AdministratorPasswordSignIn = administratorPasswordSignIn
-            }), new LoginAttemptGate(counters ?? LoginCounters, Options.Create(new RateLimitingStorageOptions()), Options.Create(lockout ?? new LoginLockoutOptions { MaxAttempts = MaxAttempts }), NullLogger<LoginAttemptGate>.Instance), OidcBackchannelClient, TestDomainMetrics.Create(), totpService ?? Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new AuthorizationService(DbContext, HomeConfigs.Over(DbContext), Clock), new InMemoryOidcHandoffStore(Clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
+            }), new LoginAttemptGate(counters ?? LoginCounters, Options.Create(new RateLimitingStorageOptions()), Options.Create(lockout ?? new LoginLockoutOptions { MaxAttempts = MaxAttempts }), NullLogger<LoginAttemptGate>.Instance), OidcBackchannelClient, TestDomainMetrics.Create(), totpService ?? Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new AuthorizationService(DbContext, AccessViews.Over(DbContext), HomeConfigs.Over(DbContext), Clock), new InMemoryOidcHandoffStore(Clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
         }
     }
 

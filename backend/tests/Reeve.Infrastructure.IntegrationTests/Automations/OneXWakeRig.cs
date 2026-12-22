@@ -37,7 +37,7 @@ internal sealed record OneXWakeRig(
             services.AddScoped<IAuthorizationService>(provider =>
             {
                 var scoped = provider.GetRequiredService<ReeveDbContext>();
-                return new AuthorizationService(scoped, HomeConfigs.Over(scoped), new TestClock(DateTimeOffset.UtcNow));
+                return new AuthorizationService(scoped, AccessViews.Over(scoped), HomeConfigs.Over(scoped), new TestClock(DateTimeOffset.UtcNow));
             });
         }
 

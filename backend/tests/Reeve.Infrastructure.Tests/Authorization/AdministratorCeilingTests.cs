@@ -106,7 +106,7 @@ public sealed class AdministratorCeilingTests
             await dbContext.SaveChangesAsync();
 
             var clock = new TestClock(DateTimeOffset.UtcNow);
-            return new CeilingFixture(dbContext, new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock));
+            return new CeilingFixture(dbContext, new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock));
         }
 
         public Task<Guid> SeedAdministratorAsync() =>
