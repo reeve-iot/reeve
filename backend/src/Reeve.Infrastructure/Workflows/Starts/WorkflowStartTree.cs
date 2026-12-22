@@ -40,6 +40,14 @@ internal sealed record WorkflowStartTree(
                     return null;
                 }
 
+                if (callee.HasImportWarnings)
+                {
+                    throw new WorkflowValidationException(
+                        $"Workflow '{calleeId}', which this workflow calls, cannot be executed because it has import "
+                        + "references this host could not resolve. Edit that workflow to fix the references, or re-import "
+                        + "it with the correct mappings.");
+                }
+
                 callees.Add(new WorkflowStartVersion(callee, current));
                 return (current.Id, current.DefinitionJson);
             },

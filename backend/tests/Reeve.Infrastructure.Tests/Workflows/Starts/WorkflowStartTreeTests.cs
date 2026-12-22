@@ -40,6 +40,19 @@ public sealed class WorkflowStartTreeTests
     }
 
     [Fact]
+    public async Task A_callee_with_unresolved_import_references_refuses_the_start()
+    {
+        var broken = world.Add(Owner);
+        broken.SetImportWarnings("[]");
+        var root = world.Add(Owner, broken.Id);
+
+        var read = () => Read(root.Id);
+
+        (await read.Should().ThrowAsync<WorkflowValidationException>()).Which.Message
+            .Should().Contain(broken.Id.ToString()).And.Contain("import references");
+    }
+
+    [Fact]
     public async Task A_callee_that_is_missing_unpublished_or_not_referenceable_is_left_out()
     {
         var unpublished = world.Unpublished(Owner);

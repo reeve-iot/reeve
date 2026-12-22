@@ -25,6 +25,7 @@ internal sealed partial class WorkflowStarts(
 {
     public async Task<WorkflowStartResult> StartAsync(WorkflowStartCommand command, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var grain = cluster.Grains.GetGrain<IWorkflowGrain>(command.WorkflowId);
         switch (await grain.Open(FireOf(command)))
         {
@@ -84,7 +85,7 @@ internal sealed partial class WorkflowStarts(
         }
         catch (Exception fault)
         {
-            throw new WorkflowStartUnansweredException(workflowId, executionId, fault);
+            throw WorkflowStartUnansweredException.AdmitFailed(workflowId, executionId, fault);
         }
 
         return answer switch
@@ -98,7 +99,7 @@ internal sealed partial class WorkflowStarts(
                     workflowId, mode.ToString(), refused.Outcome,
                     WorkflowRefusals.Rejected(workflowId, mode.ToString(), refused.Reason)),
             WorkflowStartAnswer.Refused refused => new WorkflowStartResult.NotStarted(refused.Outcome, refused.Reason),
-            WorkflowStartAnswer.Missing => throw new WorkflowStartUnansweredException(workflowId, executionId, null),
+            WorkflowStartAnswer.Missing => throw WorkflowStartUnansweredException.RunGone(workflowId, executionId),
             _ => throw new InvalidOperationException($"Unknown workflow start answer {answer}."),
         };
     }

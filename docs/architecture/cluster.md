@@ -215,8 +215,8 @@ It takes a start in this order, and each step runs only after the one before it 
 8. The program is linked, which asks the host's start admission about each called workflow.
 9. The run is stored as an admitted row, and `Admit` on the workflow grain answers what became of it.
 
-A called workflow that is switched off, or whose owner may not use a privileged block it holds, refuses the whole start,
-not only the node that calls it.
+A called workflow that is switched off, whose owner may not use a privileged block it holds, or that has import
+references this installation could not resolve, refuses the whole start, not only the node that calls it.
 
 | What happened | The caller gets | History row |
 |---|---|---|
@@ -239,9 +239,16 @@ run. A run that would end while it starts and was asked for by a trigger writes 
 `automation.run.refused_at_start`, because no caller is there to read the error: give the workflow a block, or fix the
 container that refuses its entry.
 
-`WorkflowStartUnansweredException` means that the run is stored and the grain did not say what became of it, or no longer
-finds it. It carries the workflow's and the run's id. Do not start the workflow again: the workflow grain's `backstop`
-decides the run. Look it up in the history of the workflow.
+`WorkflowStartUnansweredException` carries the workflow's and the run's id and has two meanings, told apart by its
+message:
+
+- `Admit` failed. The run is stored and the workflow grain's `backstop` decides it, so do not start the workflow again.
+  Look the run up in the history of the workflow; a run that never appears there was refused by the budget.
+- The grain no longer holds the run. It was refused or removed and did not start, and it may be started again.
+
+Two other faults reach the caller as they are. When `Open` fails with an Orleans error, the fire may be claimed already,
+so a repeat inside the window may answer `fire_dedup`. When the database fails while the run is stored, it is unknown
+whether the run was stored: look in the history before starting the workflow again.
 
 ### The workflow run grain
 
