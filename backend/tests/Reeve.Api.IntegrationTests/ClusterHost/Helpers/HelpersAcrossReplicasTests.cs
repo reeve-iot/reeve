@@ -78,6 +78,23 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
         await EventuallyAsync(async () => await ValueOfAsync(helper) == "2");
     }
 
+    [Fact]
+    public async Task A_device_report_on_a_fenced_replica_reevaluates_the_helper()
+    {
+        await PrepareAsync();
+        var kitchen = await CreateDeviceAsync("kitchen");
+        await using var replica = await StartReplicaAsync(null);
+        var helper = await CreateHelperAsync("warm", "kitchen");
+        await EventuallyAsync(async () => await ValueOfAsync(helper) == "1");
+        await factory.AwaitAppliedAsync(replica.Services);
+
+        await replica.FenceAsync();
+        await SetStateAsync(kitchen, 2);
+        await PublishAsync(replica, kitchen);
+
+        await EventuallyAsync(async () => await ValueOfAsync(helper) == "2");
+    }
+
     private async Task PrepareAsync()
     {
         await factory.ResetDatabaseAsync();

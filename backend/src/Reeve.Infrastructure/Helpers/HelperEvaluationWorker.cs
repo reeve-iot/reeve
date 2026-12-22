@@ -11,7 +11,6 @@ using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Expressions;
 using Reeve.Application.Configuration;
 using Reeve.Application.Helpers;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Infrastructure.Configuration;
@@ -30,7 +29,6 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
     private readonly InfrastructureDeviceStateFeed _stateFeed;
     private readonly ISystemClock _clock;
     private readonly HelperGraphs _graphs;
-    private readonly IReplicaPhase _phase;
     private readonly IFeatureConfig<HomeConfig> _homeConfig;
     private readonly HelperEvaluationContextBuilder _contextBuilder;
     private readonly HelperTypedTreeCache _treeCache;
@@ -68,7 +66,6 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
         ISystemClock clock,
         IOptions<HelpersOptions> helpersOptions,
         HelperGraphs graphs,
-        IReplicaPhase phase,
         HelperTypedTreeCache treeCache,
         IFeatureConfig<HomeConfig> homeConfig,
         ILogger<HelperEvaluationWorker> logger)
@@ -78,7 +75,6 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
         _stateFeed = stateFeed;
         _clock = clock;
         _graphs = graphs;
-        _phase = phase;
         _treeCache = treeCache;
         _homeConfig = homeConfig;
         _contextBuilder = new HelperEvaluationContextBuilder(clock, homeConfig);
@@ -359,9 +355,6 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
     private async Task<DebounceWait?> ProcessRequestAsync(
         HelperEvaluationRequest request, bool bypassDebounce, CancellationToken cancellationToken)
     {
-        if (_phase.Current != ReplicaPhase.Serving)
-            return null;
-
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
 

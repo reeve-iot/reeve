@@ -323,7 +323,7 @@ public sealed class HelperCycleDetectionTests
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new TestClock(Now),
             Options.Create(new HelpersOptions()),
-            graph.Graphs, new ServingReplicaPhase(),
+            graph.Graphs,
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
 
         await worker.ProcessRequestForTestAsync(
@@ -383,7 +383,7 @@ public sealed class HelperCycleDetectionTests
         var worker = new HelperEvaluationWorker(
             queue, services.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-            new TestClock(Now), Options.Create(new HelpersOptions()), graph.Graphs, new ServingReplicaPhase(),
+            new TestClock(Now), Options.Create(new HelpersOptions()), graph.Graphs,
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
 
         for (var tick = 0; tick < 25; tick++)

@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Helpers;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Domain.Entities;
@@ -20,24 +19,10 @@ public sealed class HelperEvaluationWorkerGenerationTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-18T10:00:00Z");
 
-    private readonly SwitchablePhase _phase = new();
     private readonly string _databaseName = Guid.NewGuid().ToString("N");
 
     [Fact]
-    public async Task A_replica_that_does_not_serve_drops_the_request_before_opening_a_scope()
-    {
-        var scopes = Substitute.For<IServiceScopeFactory>();
-        var worker = Worker(scopes, HelperWorkerTestGraphs.Empty(new TestClock(Now), Substitute.For<IHelperEvaluationQueue>()));
-        var request = new HelperEvaluationRequest(Guid.NewGuid(), HelperTriggerSource.Device, Now);
-
-        _phase.Current = ReplicaPhase.Loading;
-        await worker.ProcessRequestForTestAsync(request, CancellationToken.None);
-        scopes.DidNotReceive().CreateScope();
-        worker.GetEvaluationsForHelper(request.HelperId).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_serving_replica_evaluates_the_request()
+    public async Task A_request_is_evaluated_and_its_value_stored()
     {
         var scopes = Services();
         var worker = Worker(scopes.GetRequiredService<IServiceScopeFactory>(), HelperWorkerTestGraphs.Empty(new TestClock(Now), Substitute.For<IHelperEvaluationQueue>()));
@@ -97,17 +82,9 @@ public sealed class HelperEvaluationWorkerGenerationTests
         new TestClock(Now),
         Options.Create(new HelpersOptions()),
         graphs,
-        _phase,
         new HelperTypedTreeCache(),
         HomeConfigs.Default,
         NullLogger<HelperEvaluationWorker>.Instance);
-
-    private sealed class SwitchablePhase : IReplicaPhase
-    {
-        public ReplicaPhase Current { get; set; } = ReplicaPhase.Serving;
-        public Task<ReplicaPhase> WaitForChangeAsync(ReplicaPhase seen, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-    }
 
     private sealed class RecordingResolver : IHelperResolver
     {

@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -25,7 +24,6 @@ internal static class TestPluginInstanceManagers
         PluginRegistry? registry = null,
         IPluginInstanceRowStore? rows = null,
         TimeProvider? time = null,
-        ReplicaEligibility? eligibility = null,
         ILogger<PluginInstanceManager>? logger = null,
         IPluginGenerationGuard? generationGuard = null,
         IHostApplicationLifetime? lifetime = null)
@@ -45,7 +43,6 @@ internal static class TestPluginInstanceManagers
             logger ?? NullLogger<PluginInstanceManager>.Instance,
             rows ?? Substitute.For<IPluginInstanceRowStore>(),
             time ?? TimeProvider.System,
-            eligibility ?? new ReplicaEligibility(),
             generationGuard ?? PermissivePluginGenerationGuard.Instance,
             records ?? TestPluginRuntimeRecords.Create(),
             remote is null ? NoRemotePlugins.Lookup : () => remote,

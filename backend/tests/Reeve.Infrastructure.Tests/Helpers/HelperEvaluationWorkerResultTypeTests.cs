@@ -36,7 +36,6 @@ public sealed class HelperEvaluationWorkerResultTypeTests : IAsyncLifetime
             new FixedClock(Now),
             Options.Create(new HelpersOptions()),
             HelperWorkerTestGraphs.Empty(new FixedClock(Now), Substitute.For<IHelperEvaluationQueue>()),
-            new ServingReplicaPhase(),
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
         return ValueTask.CompletedTask;
     }

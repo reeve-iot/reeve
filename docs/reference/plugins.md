@@ -324,9 +324,8 @@ peer-callable instance is a distinct error from an empty reply; calling a type w
 instances without naming one is another. Call depth is capped so a cycle terminates. Peer invoke
 resolves through the instances that run on the replica and those that run in a pool, each
 instance id once; a call to the second kind goes to the instance in its pool, so it can end as not available when
-the pool is not connected and as a failed call when it may have run. While the replica is fenced, an empty
-peer list or a not-available error means "not now", not "no such peer": the peer keeps running and answers again after
-readmission, so the plugin re-queries or retries.
+the pool is not connected and as a failed call when it may have run. While the pool is not connected, an empty
+peer list or a not-available error means "not now", not "no such peer", so the plugin re-queries or retries.
 
 Where such a contract is a **category** rather than one pair's private arrangement, its wire shape
 ships in `Reeve.PluginAbstractions` so the two sides cannot drift and neither has to copy the other's

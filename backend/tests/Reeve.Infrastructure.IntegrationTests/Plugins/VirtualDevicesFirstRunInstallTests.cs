@@ -450,20 +450,6 @@ public sealed class VirtualDevicesFirstRunInstallTests
     }
 
     [Fact]
-    public async Task SeedAsync_does_not_start_the_plugin_on_demand_before_the_replica_serves()
-    {
-        using var dbContext = TestDbContextFactory.Create(nameof(SeedAsync_does_not_start_the_plugin_on_demand_before_the_replica_serves), ensureCreated: false);
-        TestDbContextFactory.MigrateEveryChain(dbContext);
-        var pluginManager = Substitute.For<IPluginInstanceManager>();
-        var (seeder, instanceId, _) = ArrangeReachableSeeder(dbContext, plugin: null, pluginManager, new NotServingPhase());
-
-        var result = await seeder.SeedAsync(DemoTarget(), CancellationToken.None);
-
-        result.Outcome.Should().Be(DemoSeedOutcome.PluginNotRunning);
-        await pluginManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task SeedAsync_seeds_when_the_start_answers_running_although_the_dispatch_view_does_not_name_the_instance()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(SeedAsync_seeds_when_the_start_answers_running_although_the_dispatch_view_does_not_name_the_instance), ensureCreated: false);
@@ -513,7 +499,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
 
     private static (VirtualDevicesDemoContentSeeder Seeder, Guid InstanceId, (string SourceId, string Type, string Room)[] Catalog) ArrangeReachableSeeder(
         ReeveDbContext dbContext, IInputPlugin? plugin,
-        IPluginInstanceManager? pluginManager = null, Reeve.Cluster.IReplicaPhase? replicaPhase = null,
+        IPluginInstanceManager? pluginManager = null,
         IHttpClientFactory? httpFactory = null, TimeSpan? simulatorCallTimeout = null,
         Func<Guid, WorkloadInstance?>? workload = null, TimeSpan? workloadHealthTimeout = null)
     {
@@ -557,7 +543,6 @@ public sealed class VirtualDevicesFirstRunInstallTests
             Substitute.For<IPluginRepositoryService>(),
             httpFactory,
             pluginManager,
-            replicaPhase: replicaPhase,
             simulatorCallTimeout: simulatorCallTimeout,
             workloadHealthTimeout: workloadHealthTimeout);
 
@@ -571,7 +556,6 @@ public sealed class VirtualDevicesFirstRunInstallTests
         IHttpClientFactory? httpFactory = null,
         IPluginInstanceManager? pluginManager = null,
         IPluginManagementService? pluginManagement = null,
-        Reeve.Cluster.IReplicaPhase? replicaPhase = null,
         IDemoWorkloadPreflight? preflight = null,
         TimeSpan? simulatorCallTimeout = null,
         TimeSpan? workloadHealthTimeout = null,
@@ -588,7 +572,6 @@ public sealed class VirtualDevicesFirstRunInstallTests
             pluginRepo,
             pluginManagement ?? Substitute.For<IPluginManagementService>(),
             contentBuilder,
-            replicaPhase ?? new ServingReplicaPhase(),
             preflight ?? PassingPreflight(),
             runtimeState ?? EmptyRuntimeState(),
             Reeve.Application.Versioning.HostRuntimeVersion.Current,
@@ -638,14 +621,6 @@ public sealed class VirtualDevicesFirstRunInstallTests
         state.Read(Arg.Any<string>()).Returns(call => new TypeRuntimeState(
             call.Arg<string>(), occurrences));
         return state;
-    }
-
-    private sealed class NotServingPhase : Reeve.Cluster.IReplicaPhase
-    {
-        public Reeve.Cluster.ReplicaPhase Current => Reeve.Cluster.ReplicaPhase.CatchingUp;
-
-        public Task<Reeve.Cluster.ReplicaPhase> WaitForChangeAsync(Reeve.Cluster.ReplicaPhase seen, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Reeve.Cluster.ReplicaPhase.CatchingUp);
     }
 
     private static DemoContentTarget DemoTarget() =>

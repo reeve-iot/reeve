@@ -297,8 +297,7 @@ backend you add or in a Compose file you write.
 A single-replica installation runs as a cluster like any other. The
 cluster library's lease, its unit kinds and its held mutexes run at every replica count: a single node
 starts its unit kinds one placement pass after it serves, grants no mutex before it serves or while it is
-fenced, and a PostgreSQL outage long enough to fence it stops its unit kinds. A plugin connection lease is
-therefore refused while the replica is not serving, and plugins retry. Read
+fenced, and a PostgreSQL outage long enough to fence it stops its unit kinds. Read
 [Running multiple replicas](running-multiple-replicas.md) before scaling out.
 
 ## Kubernetes and Helm

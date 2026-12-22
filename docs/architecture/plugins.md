@@ -449,8 +449,8 @@ the table, and the replica that writes a change does not start, restart, reload 
 ([constraints](constraints.md#a-component-is-built-from-the-configuration-it-begins-against)). A spec for a start is handed
 to the pool only when the instance's current state is still the object the build read and the type's grant state is still
 the one the configuration held; otherwise the next ensure asks again. An accessor that hands a running plugin to a request or
-to background work answers "not running" on a replica that is not eligible for work, and for an instance of a type that is
-assigned to another pool than the one the copy runs in
+to background work answers "not running" for an instance of a type that is assigned to another pool than the one the copy
+runs in
 ([constraints](constraints.md#a-running-plugin-is-dispatched-to-through-the-checked-accessors)).
 
 A plugin type install keeps its inline pull and hot-load, because the configuration carries no files. No enable, configuration or
@@ -1547,7 +1547,8 @@ call that touches them, with the runtime's text. The `reeve-plugindev validate` 
 installed. The pool checks host types each time it describes an assembly. An assembly that cannot be read is answered
 `assembly_not_loadable` with its file name.
 
-A device report that no backend replica answers does not fail in the plugin. The pool keeps the newest report of each device
+A device report that no backend replica answers does not fail in the plugin, and neither does one that the backend cannot
+store because the database is away (answered as `session_ended`). The pool keeps the newest report of each device
 and kind in memory (`PendingDeviceReports`): a discovery, a state, an availability, capabilities and a removal, which
 replaces everything kept of its device. It tries again after one second and then every five seconds, sends the reports in
 the order of their last change with the discovery of a device first, and gives a raw state the time of its report. It keeps
@@ -2623,8 +2624,8 @@ asked at listing time; one that has stopped or whose silo has left since the obs
 it. A call to it that fails reaches the plugin as the same exceptions as any other host call (`TimeoutException` for a
 deadline, otherwise `HostCallFailedException`), and a pool whose supervisor cannot be asked fails the whole listing the
 same way, because a partial list would pass for the whole one. The forwarding object refuses `StartAsync` and
-`StopAsync`, which belong to the pool. Unlike the backend's locator it asks neither whether the replica is eligible nor
-whether an instance is admitted to dispatch, so on a fenced replica it still returns the instances that run in its pool.
+`StopAsync`, which belong to the pool. Unlike the backend's locator it does not ask whether an instance is admitted to
+dispatch.
 `IHostTlsTrust` (facade `tls.trust`) is carried whatever the grant, for every binding whose host services hold it (those
 of an instance always do), and `IHttpEgress` when the grant holds `http.outbound`, as [a pooled plugin's HTTP
 egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
@@ -3324,20 +3325,20 @@ revoked token goes through the bound, and a fatal error of the silo goes through
 
 ### The backend's pool clients
 
-Every backend replica that serves holds one Orleans `IClusterClient` per pool, each in a small host of its own
+Every backend replica holds one Orleans `IClusterClient` per pool, each in a small host of its own
 (`OrleansPoolClient`, built by `OrleansPoolClientFactory`). `IPoolClients.For(pool id)` is the lookup that later code
 uses to get a grain reference. It answers a closed `PoolClientResult`: `Connected(client)`, `NotConnected(reason)`
 or `Unknown` (no pool of that id is live on this replica). No result is a refusal because of a build.
 
 **Which clients exist.** The set follows the pools of the plugin configuration
 ([pools and the assignment of a type](#pools-and-the-assignment-of-a-type)). A change of them only wakes
-`PoolClientSupervisor` (`IPoolClientIntake.Offer`); on every pass the supervisor reads the current configuration itself. It decides what is
-wanted in `PoolClientDemand`: a client per pool, with the fingerprint of the pool row's current token hash, only while
-the replica's phase is `Serving`. A replica that is starting, fenced or draining
-wants none, and an install without pools holds none. The supervisor applies the demand again at every change of phase,
-at every wake-up and every 30 seconds, which retries a client that could not be created. `PoolClientPlan` turns the
+`PoolClientSupervisor` (`IPoolClientIntake.Offer`); on every pass the supervisor reads the current configuration itself. It
+wants a client per pool, with the fingerprint of the pool row's current token hash. Before the configuration is loaded it
+does nothing, and an install without pools holds no client. It applies the set again at every wake-up and every
+30 seconds, which retries a client that could not be created. The clients are closed when the host stops, after the
+reconciler and the observer registration have ended. A fence closes none. `PoolClientPlan` turns the
 wanted and the held pools into steps: `Remove` for a pool that is gone, and `Create` for a pool with no usable client,
-a client of another fingerprint, or a client whose certificate ends within 30 days and before the authority does. A client whose start ended stays as it is, with its fault, until a rotation, a change of phase or a restart. A certificate that already ends with the authority is not renewed, and the replica logs one Warning per client that the authority ends and how to issue a new one.
+a client of another fingerprint, or a client whose certificate ends within 30 days and before the authority does. A client whose start ended stays as it is, with its fault, until a rotation or a restart. A certificate that already ends with the authority is not renewed, and the replica logs one Warning per client that the authority ends and how to issue a new one.
 `PoolClients` runs them one at a time, and `Create` over a held client builds the new one first and disposes the old one
 after. A rotated token changes the fingerprint, so a replica never keeps refusing the silos of a rotated token. A
 renewal that fails keeps the working client. A deleted pool's client is disposed.
@@ -3503,15 +3504,14 @@ of the backend replica id and the pool id, so it is the same after a disconnect,
 and checks its subject and kind exactly. The binding in the `HostCall` becomes the call's binding
 meta. The bindings a replica issues for a pool must carry that id (`PoolHostObservers.IdOf`).
 
-**Registration.** `PoolObserverRegistrar` runs on every replica; it registers only while the replica serves
-(`PoolClientDemand.Serves`, the gate of the pool clients). A round registers the observer of each pool whose
+**Registration.** `PoolObserverRegistrar` runs on every replica. A round registers the observer of each pool whose
 client is connected (`IPoolClientRoster`) with the pool's `HostRegistryGrain`, carrying the replica id and the egress proxy
 address (`host:port`, bracketed for an IPv6 host, absent without a proxy). Rounds run at start, every 30 seconds
 (`HostRegistryTimings`) and when a pool's client becomes connected; they never overlap, the pools of a round register
 concurrently, and each registration is bounded by the interval. The observer reference is made once per client and
 published again each round, also after a failed registration. A pool whose client is not connected for a while keeps its
 observer, and with it what the observer mirrors for the pool; the observer and its reference are retired only when the pool
-leaves the client set or the replica stops serving.
+leaves the client set or the replica stops.
 The grain keeps the latest registration of each replica in memory, drops expired ones when a replica registers, and
 forgets one that is not renewed within 90 seconds; `Live()` answers the registered replicas, each with its id, its incarnation, its egress proxy address and its observer, and whether the list is complete, which it is not in the first 35 seconds after an activation without a table. `Unregister(replica id)` forgets a replica at once: a backend replica does it for itself in every pool when it stops, and for another one that it sees leave the backend cluster. A registration that fails is logged at Warning and tried again in the next round.
 
@@ -3687,10 +3687,10 @@ running, and the backend starts, stops and moves none. The grain prefers the rep
 connected client of the pool it moves to another one and answers "not connected", and the caller asks once more after a
 second.
 
-**When it is asked.** Every serving replica runs `PoolInstanceReconciler`. For each pool its client is connected to it
+**When it is asked.** Every replica runs `PoolInstanceReconciler`. For each pool its client is connected to it
 asks for an apply on each change of the configuration (instances, assignments, plugin types or grants), when a pool
-client connects, and every 30 seconds, after its own observer is registered with the pool. A replica that is not
-serving or is fenced asks for nothing.
+client connects, and every 30 seconds, after its own observer is registered with the pool. A replica that has not loaded
+the configuration yet asks for nothing.
 
 **What the set holds.** A member is an enabled instance of a type that is assigned to the pool. An uninstall removes the
 assignment with the installation, so the instances of an uninstalled type are no members. What

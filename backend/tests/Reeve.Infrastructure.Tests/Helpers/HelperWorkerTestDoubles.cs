@@ -1,19 +1,12 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
-
-internal sealed class ServingReplicaPhase : IReplicaPhase
-{
-    public ReplicaPhase Current => ReplicaPhase.Serving;
-    public Task<ReplicaPhase> WaitForChangeAsync(ReplicaPhase seen, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-}
 
 internal static class HelperWorkerTestGraphs
 {

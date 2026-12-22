@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -45,15 +44,13 @@ public sealed class PoolReconnectTests
         var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
         proxies = new PooledProxies(registry, () => callers, config, TimeProvider.System);
         Answers(Running());
-        var phase = Substitute.For<IReplicaPhase>();
-        phase.Current.Returns(ReplicaPhase.Serving);
         var registrations = Substitute.For<IPoolObserverRegistrations>();
         registrations.WhenRegisteredAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         var clock = new FakeTimeProvider();
         var observers = new PoolHostObservers(() => [], "replica-a", clock, NullLoggerFactory.Instance);
         reconciler = new PoolInstanceReconciler(
             roster, Substitute.For<IPoolSupervisors>(), applies, registrations, config, proxies, Substitute.For<IPoolObservationSink>(), NoLosses(), new PoolEnsureSignal(),
-            new PoolViewerCutoff(() => bindings, () => observers, clock), phase, clock, NullLogger<PoolInstanceReconciler>.Instance);
+            new PoolViewerCutoff(() => bindings, () => observers, clock), clock, NullLogger<PoolInstanceReconciler>.Instance);
     }
 
     private void Answers(PoolObserved observed) =>

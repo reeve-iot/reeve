@@ -7,7 +7,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
-using Reeve.Cluster;
 using Reeve.Application.Auditing;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations.Seams;
@@ -72,14 +71,7 @@ public sealed class ClockRepresentativesTests
             clock,
             options,
             graphs,
-            new ServingPhase(),
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
-    }
-
-    private sealed class ServingPhase : IReplicaPhase
-    {
-        public ReplicaPhase Current => ReplicaPhase.Serving;
-        public Task<ReplicaPhase> WaitForChangeAsync(ReplicaPhase seen, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     [Fact]

@@ -494,7 +494,7 @@ Expressions are parsed and size-checked at write time.
   because every replica runs a dispatcher and a worker. The change event is emitted after the commit, and the value is
   written only when it changed.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
-  comes from a helper, and never on a replica that is not serving. The freshness gate runs before dispatch, so a stale
+  comes from a helper. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.
 - Counter increments are debounced per replica (200 ms) and flushed under a per-helper cluster-wide advisory lock, so
   none is lost across replicas.

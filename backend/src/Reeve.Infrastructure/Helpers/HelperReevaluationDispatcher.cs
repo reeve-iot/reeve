@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -17,7 +16,6 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     private readonly IHelperEvaluationQueue _queue;
     private readonly HelperMetrics _metrics;
     private readonly ISystemClock _clock;
-    private readonly IReplicaPhase _phase;
     private readonly ILogger<HelperReevaluationDispatcher> _logger;
 
     private readonly TimeSpan _staleTtl;
@@ -31,7 +29,6 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         IHelperEvaluationQueue queue,
         HelperMetrics metrics,
         ISystemClock clock,
-        IReplicaPhase phase,
         IOptions<AutomationFreshnessOptions> freshnessOptions,
         IOptions<TelemetryIngestOptions> telemetryIngestOptions,
         ILogger<HelperReevaluationDispatcher> logger)
@@ -41,7 +38,6 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         _queue = queue;
         _metrics = metrics;
         _clock = clock;
-        _phase = phase;
         _staleTtl = freshnessOptions.Value.StaleTtl;
         _sourceTimeWindow = telemetryIngestOptions.Value.SourceTimeWindow;
         _logger = logger;
@@ -70,7 +66,7 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
             return Task.CompletedTask;
         }
 
-        if (_phase.Current != ReplicaPhase.Serving || _graphs.TryGet() is not { } graph)
+        if (_graphs.TryGet() is not { } graph)
             return Task.CompletedTask;
 
         if (snapshot.SourceId.StartsWith(HelperEventConstants.SourceIdPrefix, StringComparison.Ordinal))

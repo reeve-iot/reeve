@@ -283,9 +283,9 @@ token was revoked ends with exit code 5 once, whichever call found out, and logs
 
 ### What the backend does with a pool's gateways
 
-Every serving replica of the backend holds one Orleans client per pool, built from the pool rows, never from a count
-you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A replica that does not serve or is
-fenced holds none. The client reads the pool's gateways from the pool's membership rows, connects
+Every replica of the backend holds one Orleans client per pool, built from the pool rows, never from a count
+you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A fence closes
+none. The client reads the pool's gateways from the pool's membership rows, connects
 with the backend's certificate and accepts only a silo whose certificate carries the pool row's current token. A
 rotated token rebuilds the client at once, and a pool whose silo is started with the new token is reachable again
 without a restart of the backend. The backend's certificate is valid for a year and a client is rebuilt with a new one
@@ -658,8 +658,13 @@ Plugins keep running through most outages. This is what is lost or waits, by wha
 - When the pool process or the instance stops before a backend answers again, the kept reports are lost.
 
 **PostgreSQL is away.** The backend starts, stops and moves no plugin and reads no change of a configuration. The
-plugins that run go on, and the changes follow when it is back. A backend replica that is without PostgreSQL for longer
-stops serving; when none serves, it is as if no backend replica answered.
+plugins that run go on, and the changes follow when it is back.
+
+- The backend replicas stay connected to the pools and keep the newest state of each device in memory until it can be
+  stored. A replica that stops before then loses it.
+- A discovery, a removal, or a change of availability or capabilities waits in the pool, as when no backend replica
+  answers.
+- A button press, a ring or another momentary event in that time can be lost.
 
 **A pool process dies.** Its instances stop, and their state in memory is lost. They start again on another process of
 the pool, or when the workload provider has started the process again. While the pool is away, its devices and alerts

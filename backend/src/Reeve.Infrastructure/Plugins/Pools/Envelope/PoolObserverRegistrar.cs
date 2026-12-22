@@ -4,7 +4,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Reeve.Infrastructure.BackendCluster;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -32,7 +31,6 @@ internal sealed partial class PoolObserverRegistrar(
     IReplicaIdentity replica,
     ReplicaProcessIdentity process,
     Func<(string Host, int Port)?> egressEndpoint,
-    IReplicaPhase phase,
     IBackendReplicas replicas,
     TimeProvider clock,
     ILogger<PoolObserverRegistrar> logger) : BackgroundService, IPoolObserverRegistrations, IPoolReregistrations
@@ -83,8 +81,7 @@ internal sealed partial class PoolObserverRegistrar(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return !PoolClientDemand.Serves(phase.Current)
-                || roster.Connected().FirstOrDefault(pool => pool.PoolId == poolId) is not { } connected
+            return roster.Connected().FirstOrDefault(pool => pool.PoolId == poolId) is not { } connected
                 || await RegisterAsync(connected, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -100,10 +97,8 @@ internal sealed partial class PoolObserverRegistrar(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var serving = PoolClientDemand.Serves(phase.Current);
-            var connected = serving ? roster.Connected() : [];
-            var results = await Task.WhenAll(connected.Select(pool => RegisterAsync(pool, cancellationToken))).ConfigureAwait(false);
-            Retire(serving ? roster.Known() : new HashSet<string>());
+            var results = await Task.WhenAll(roster.Connected().Select(pool => RegisterAsync(pool, cancellationToken))).ConfigureAwait(false);
+            Retire(roster.Known());
             return results.All(registered => registered);
         }
         finally

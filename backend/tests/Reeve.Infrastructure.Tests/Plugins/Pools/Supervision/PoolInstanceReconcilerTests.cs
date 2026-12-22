@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -39,7 +38,6 @@ public sealed class PoolInstanceReconcilerTests
     private readonly CollectedLog log = new();
     private readonly PoolEnsureSignal signal = new();
     private readonly PooledBindings bindings = new();
-    private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
     private readonly FixedPluginConfig config = new();
     private readonly PluginRegistry registry = new(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
     private readonly PooledProxies proxies;
@@ -47,13 +45,12 @@ public sealed class PoolInstanceReconcilerTests
     public PoolInstanceReconcilerTests()
     {
         proxies = new PooledProxies(registry, () => throw new InvalidOperationException(), config, TimeProvider.System);
-        phase.Current.Returns(ReplicaPhase.Serving);
     }
 
     private PoolInstanceReconciler Reconciler()
     {
         var observers = new PoolHostObservers(() => [], "replica-a", clock, NullLoggerFactory.Instance);
-        return new(roster, supervisors, applies, registrations, config, proxies, sink, lossAlerts, signal, new PoolViewerCutoff(() => bindings, () => observers, clock), phase, clock, log);
+        return new(roster, supervisors, applies, registrations, config, proxies, sink, lossAlerts, signal, new PoolViewerCutoff(() => bindings, () => observers, clock), clock, log);
     }
 
     private static InstanceState Failed(string code) => new InstanceState.Failed(new Fault(code, "failed", new Dictionary<string, string>()));
@@ -67,7 +64,7 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task A_serving_replica_applies_every_connected_pool_after_its_observer_is_registered_there()
+    public async Task A_pass_applies_every_connected_pool_after_its_observer_is_registered_there()
     {
         roster.Add("pool-b");
 
@@ -79,11 +76,8 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task A_replica_that_is_fenced_or_has_not_read_the_configuration_applies_nothing()
+    public async Task A_replica_that_has_not_read_the_configuration_applies_nothing()
     {
-        phase.Current.Returns(ReplicaPhase.Fenced);
-        await Reconciler().PassAsync(CancellationToken.None);
-        phase.Current.Returns(ReplicaPhase.Serving);
         config.Value = null;
         await Reconciler().PassAsync(CancellationToken.None);
 

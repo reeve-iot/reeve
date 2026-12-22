@@ -447,7 +447,7 @@ channel that exists only so each physical button is addressable and nameable. It
 canonical state. A picker that offers only channels with canonical state is right for commands and wrong for a naming
 panel, which must reach every declared channel.
 
-A device event goes to its viewers in one call. A replica that does not serve sends nothing. A removed device has no access
+A device event goes to its viewers in one call. A replica that has not loaded the access rules yet sends nothing. A removed device has no access
 rules left, so a holder of `devices.manage` can read its events even if it was hidden from them while it lived.
 
 ## Discovery
@@ -567,8 +567,8 @@ transaction it was handed. A new writer of several workflow or automation rows m
 
 ### Model jobs and retention
 
-- Model jobs (redescribe, collapse, revalidation) are claimed through a lease decided on the database clock. A worker claims
-  nothing unless its replica is Serving. A job kind written by a newer build stays queued for that build.
+- Model jobs (redescribe, collapse, revalidation) are claimed through a lease decided on the database clock. Every
+  replica runs a worker. A job kind written by a newer build stays queued for that build.
   `DeviceModel:RedescribeCallTimeout` may not exceed `DeviceModel:LeaseDuration`.
 - A job that applied a model event reads pending until its paired revalidation is done. A source whose device link was
   cleared has nothing to re-describe against.
