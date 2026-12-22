@@ -55,9 +55,7 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
 
     public static ISiloBuilder AddWorkflowRunGrain(this ISiloBuilder silo)
     {
-        silo.Services.AddOptions<WorkflowRunGrainOptions>();
-        silo.Services.AddSingleton<WorkflowRunStop>();
-        silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(sp => sp.GetRequiredService<WorkflowRunStop>());
+        silo.AddWorkflowRunStop();
         silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>, WorkflowRunBootSweep>();
         return silo;
     }

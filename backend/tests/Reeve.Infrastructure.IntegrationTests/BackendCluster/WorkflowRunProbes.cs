@@ -38,6 +38,9 @@ internal sealed class RecordingWorkflowGrain(PlaceRecorder places) : Grain, IWor
 
     public Task<WorkflowStartAnswer> Admit(Guid executionId) => throw new NotSupportedException();
 
+    public Task<WorkflowStartAnswer> Placed(Guid executionId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task Reconcile() => throw new NotSupportedException();
 
     public Task<WorkflowCancelAnswer> Cancel(Guid executionId) => throw new NotSupportedException();
@@ -73,7 +76,11 @@ internal sealed class LeafBoard
 
     public void Resume(JsonElement outcome) => resumed.Enqueue(outcome.GetRawText());
 
+    private readonly ConcurrentDictionary<string, bool> failing = new(StringComparer.Ordinal);
+
     public int CountOf(string node) => executions.Count(execution => execution.Node == node);
+
+    public void Fail(string node) => failing[node] = true;
 
     public LeafHold HoldFirst(string node, bool honorsCancellation)
     {
@@ -94,6 +101,11 @@ internal sealed class LeafBoard
     public Task ExecuteAsync(string silo, string node, CancellationToken cancellationToken)
     {
         executions.Enqueue((silo, node));
+        if (failing.ContainsKey(node))
+        {
+            throw new InvalidOperationException("the probe failed");
+        }
+
         return holds.TryRemove(node, out var hold) ? hold.WaitAsync(silo, cancellationToken) : Task.CompletedTask;
     }
 }

@@ -2,7 +2,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Orleans;
-using Orleans.Runtime.Placement;
 using Orleans.Runtime;
 using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Core.Hosting;
@@ -14,6 +13,7 @@ internal sealed partial class WorkflowRunGrain(
     IWorkflowRunKernels kernels,
     WorkflowRunStop stop,
     ISiloStatusOracle silos,
+    IMachineRunStore store,
     IOptions<WorkflowRunGrainOptions> options,
     ILogger<WorkflowRunGrain> logger) : Grain, IWorkflowRunGrain, IRemindable, IWorkflowRunAlarms
 {
@@ -30,6 +30,7 @@ internal sealed partial class WorkflowRunGrain(
     private IWorkflowRunKernel? run;
     private Closure closure;
     private bool scheduled;
+    private bool delayed;
     private bool ticking;
     private bool firstStepDelayed;
     private bool wakeBeforeStep;
@@ -238,6 +239,7 @@ internal sealed partial class WorkflowRunGrain(
     private void StepAfter(TimeSpan due)
     {
         scheduled = true;
+        delayed = due > TimeSpan.Zero;
         firstStepDelayed = false;
         stepTimer.Change(due, Timeout.InfiniteTimeSpan);
     }
@@ -313,6 +315,8 @@ internal sealed partial class WorkflowRunGrain(
                 StepAfter(retryInterval);
             }
 
+            ticking = false;
+            AnswerIfStopping();
             return;
         }
         finally
@@ -336,10 +340,12 @@ internal sealed partial class WorkflowRunGrain(
             case MachineRunStep.Idle idle:
                 missed.Clear();
                 DelayDeactivation(idle.KeepAlive ? TimeSpan.MaxValue : TimeSpan.Zero);
+                await AnswerOnIdleAsync();
                 break;
             case MachineRunStep.Held:
                 missed.Clear();
                 DelayDeactivation(TimeSpan.MaxValue);
+                AnswerIfStopping();
                 break;
             case MachineRunStep.Ended:
                 var ended = CloseAsync(Closure.Final);
@@ -379,31 +385,23 @@ internal sealed partial class WorkflowRunGrain(
         run = null;
         closure = reason;
         scheduled = false;
+        AnswerClosed(reason);
         return closing.DisposeAsync();
     }
 
     private void Move()
     {
-        var others = OtherSilos();
-        if (others.Length == 0)
+        if (GrainMoves.Target(silos) is not { } target)
         {
             DeactivateOnIdle();
             return;
         }
 
-        RequestContext.Set(IPlacementDirector.PlacementHintKey, others[Random.Shared.Next(others.Length)]);
-        try
+        using (GrainMoves.Toward(target))
         {
             MigrateOnIdle();
         }
-        finally
-        {
-            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
-        }
     }
-
-    private SiloAddress[] OtherSilos() =>
-        [.. silos.GetApproximateSiloStatuses(onlyActive: true).Keys.Where(silo => !silo.Equals(silos.SiloAddress))];
 
     private void HandOver(IReadOnlyList<MachineRunDelivery> undelivered, bool cancelPending, bool afterLost)
     {
@@ -414,7 +412,7 @@ internal sealed partial class WorkflowRunGrain(
             LogDeliveryDropped(logger, ExecutionId, dropped.Key, dropped.WaitSequence);
         }
 
-        if (stop.Stopping && OtherSilos().Length == 0)
+        if (stop.Stopping && GrainMoves.Target(silos) is null)
         {
             ReportLost(plan.HandBack);
             return;

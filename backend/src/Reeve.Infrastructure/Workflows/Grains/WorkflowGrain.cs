@@ -13,6 +13,8 @@ namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed partial class WorkflowGrain(
     IMachineRunStore store,
+    WorkflowRunStop stop,
+    ISiloStatusOracle silos,
     WorkflowAdmissionRecorder recorder,
     IApplicationClock clock,
     IOptions<WorkflowGrainOptions> options,
@@ -78,6 +80,7 @@ internal sealed partial class WorkflowGrain(
         switch (cancellation)
         {
             case MachineWorkflowCancel.Cancelled:
+                placements.Answer(executionId, new WorkflowStartAnswer.Cancelled());
                 return WorkflowCancelAnswer.Cancelled;
             case MachineWorkflowCancel.ForwardToRun:
                 _ = SendCancelAsync(executionId);
@@ -112,6 +115,7 @@ internal sealed partial class WorkflowGrain(
         await ArmAsync();
         var actions = await Kernel().ReconcileAsync(CancellationToken.None);
         Remember(actions.Audit);
+        AnswerPlaced(actions);
         await recorder.RecordAsync(workflowId, actions);
         foreach (var executionId in actions.Cancel)
         {

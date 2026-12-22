@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Reflection;
 using System.Text.Json;
 using Contoso.Reeve.Plugin;
@@ -17,6 +18,8 @@ using Reeve.Application.Automations;
 using Reeve.Application.Blueprints;
 using Reeve.Application.Configuration;
 using Reeve.Application.Widgets;
+using Reeve.Application.Workflows;
+using ReeveWorkflow.Machine.Kernel;
 using Reeve.Domain.Entities;
 using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Abstractions;
@@ -42,6 +45,45 @@ public sealed class DomainExceptionHandlerTests
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         body.GetProperty("detail").GetString().Should().Contain(missing);
+    }
+
+    public static TheoryData<Exception, int, string> RunsWithoutAKnownEnd()
+    {
+        var workflowId = Guid.NewGuid();
+        var runId = Guid.NewGuid();
+        return new TheoryData<Exception, int, string>
+        {
+            {
+                WorkflowStartUnansweredException.AdmitFailed(workflowId, runId, new TimeoutException()),
+                StatusCodes.Status504GatewayTimeout, "workflow_start_undecided"
+            },
+            { WorkflowStartUnansweredException.RunGone(workflowId, runId), StatusCodes.Status409Conflict, "workflow_run_gone" },
+            { new WorkflowOutcomeLostException(workflowId, runId, null), StatusCodes.Status504GatewayTimeout, "child_outcome_lost" },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(RunsWithoutAKnownEnd))]
+    public async Task A_run_without_a_known_end_answers_with_the_ids_to_look_it_up_by(Exception thrown, int status, string code)
+    {
+        var (context, body) = await HandleRawAsync(thrown);
+
+        context.Response.StatusCode.Should().Be(status);
+        context.Response.Headers.ContainsKey("Retry-After").Should().BeFalse();
+        body.GetProperty("errorCode").GetString().Should().Be(code);
+        body.GetProperty("detail").GetString().Should().Be(thrown.Message);
+        body.TryGetProperty("workflowId", out _).Should().BeTrue();
+        body.TryGetProperty("executionId", out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_start_of_a_workflow_with_nothing_to_run_answers_400_with_its_code()
+    {
+        var (context, body) = await HandleRawAsync(new ReeveWorkflow.Core.Execution.WorkflowStartRefusedException(
+            Guid.NewGuid(), MachineKernelRules.RunEndsAtStart, "no blocks to run"));
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        body.GetProperty("code").GetString().Should().Be(MachineKernelRules.RunEndsAtStart);
     }
 
     [Fact]

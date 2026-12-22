@@ -1,0 +1,119 @@
+#pragma warning disable RWMACHINE001
+
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+using Orleans;
+using Reeve.Application.Workflows;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Starts;
+using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Expressions;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Hosting.Defaults;
+using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine;
+using ReeveWorkflow.Machine.Testing;
+
+namespace Reeve.Infrastructure.Tests.Workflows.Starts;
+
+public sealed class WorkflowCallsFaultTests
+{
+    private readonly IWorkflowStarts starts = Substitute.For<IWorkflowStarts>();
+    private readonly IBackendCluster cluster = Substitute.For<IBackendCluster>();
+    private readonly IGrainFactory grains = Substitute.For<IGrainFactory>();
+    private readonly IWorkflowRunGrain runGrain = Substitute.For<IWorkflowRunGrain>();
+    private readonly IWorkflowGrain workflowGrain = Substitute.For<IWorkflowGrain>();
+    private readonly IMachineRunStore store = Substitute.For<IMachineRunStore>();
+    private readonly Guid workflowId = Guid.NewGuid();
+    private readonly Guid runId = Guid.NewGuid();
+
+    public WorkflowCallsFaultTests()
+    {
+        cluster.Grains.Returns(grains);
+        grains.GetGrain<IWorkflowRunGrain>(runId).Returns(runGrain);
+        grains.GetGrain<IWorkflowGrain>(workflowId).Returns(workflowGrain);
+    }
+
+    [Fact]
+    public async Task A_wait_that_fails_answers_from_the_row_of_a_finished_run()
+    {
+        await StartedAsync();
+        runGrain.Settled(Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException());
+        Stored(MachineRunState.Finished, MachineRunOutcome.Cancelled);
+
+        var result = await CallAsync();
+
+        result.Should().Be(new WorkflowCallResult.Cancelled(runId));
+    }
+
+    [Fact]
+    public async Task A_wait_that_fails_for_a_run_still_going_says_the_outcome_is_lost_and_does_not_ask_again()
+    {
+        await StartedAsync();
+        runGrain.Settled(Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException());
+        Stored(MachineRunState.Running, null);
+
+        var call = () => CallAsync();
+
+        var lost = (await call.Should().ThrowAsync<WorkflowOutcomeLostException>()).Which;
+        lost.ExecutionId.Should().Be(runId);
+        lost.WorkflowId.Should().Be(workflowId);
+        await runGrain.Received(1).Settled(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_caller_that_goes_away_cancels_the_run_only_when_the_call_says_so(bool cancelsRun)
+    {
+        await StartedAsync();
+        using var caller = new CancellationTokenSource();
+        runGrain.Settled(Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await caller.CancelAsync();
+            throw new OperationCanceledException(caller.Token);
+#pragma warning disable CS0162
+            return WorkflowRunSettling.Moved;
+#pragma warning restore CS0162
+        });
+
+        var call = () => CallAsync(cancelsRun, caller.Token);
+
+        await call.Should().ThrowAsync<OperationCanceledException>();
+        await workflowGrain.Received(cancelsRun ? 1 : 0).Cancel(runId);
+    }
+
+    private async Task StartedAsync()
+    {
+        var blocks = new RegisteredWorkflowBlocks([new RecordingBlock(new RecordingLedger(), idempotent: true)]);
+        var linked = await MachineCompiledWorkflow
+            .Compile(
+                MachineGraphs.Chain(new GraphStep("a", RecordingBlock.DefaultTypeId)),
+                new CatalogueBlockShapeSource(blocks),
+                CanvasSignature.Empty)
+            .LinkStartAsync(
+                MachineLinkGates.AllowAll,
+                new MachineLinkStartChecks(blocks, new WorkflowGraphExecutorOptions(), TimeProvider.System.GetUtcNow()),
+                CancellationToken.None);
+        starts.StartWithProgramAsync(Arg.Any<WorkflowStartCommand>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkflowStartedProgram(new WorkflowStartResult.Started(runId), linked.Program));
+    }
+
+    private void Stored(MachineRunState state, MachineRunOutcome? outcome) =>
+        store.FindAsync(runId, Arg.Any<CancellationToken>()).Returns(new MachineRunSnapshot(
+            new MachineRunRow(
+                runId, workflowId, state, null, outcome, 1, 0, 1, Guid.NewGuid(), null,
+                WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, DateTimeOffset.UnixEpoch, null,
+                outcome is null ? null : DateTimeOffset.UnixEpoch),
+            [], "{}"));
+
+    private Task<WorkflowCallResult> CallAsync(bool cancelsRun = false, CancellationToken cancellationToken = default) =>
+        new WorkflowCalls(starts, cluster, store, null!, TimeProvider.System, NullLogger<WorkflowCalls>.Instance)
+            .CallAsync(
+                new WorkflowCall(new WorkflowStartCommand(workflowId)) { CancelsRun = cancelsRun }, cancellationToken);
+}

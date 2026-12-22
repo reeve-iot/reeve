@@ -236,7 +236,10 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return services.BuildServiceProvider();
     }
 
-    public IWorkflowStarts FrontDoor(ClusterSilo silo, string replicaId = "replica-a")
+    public IWorkflowStarts FrontDoor(ClusterSilo silo, string replicaId = "replica-a") =>
+        FrontDoorServices(silo, replicaId).GetRequiredService<IWorkflowStarts>();
+
+    public ServiceProvider FrontDoorServices(ClusterSilo silo, string replicaId = "replica-a")
     {
         var services = new ServiceCollection();
         Register(services, $"front-door-{frontDoors.Count}");
@@ -259,7 +262,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddWorkflowStarts();
         var provider = services.BuildServiceProvider();
         frontDoors.Add(provider);
-        return provider.GetRequiredService<IWorkflowStarts>();
+        return provider;
     }
 
     public EnablementBook Enablement { get; } = new();
@@ -321,15 +324,20 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             .Where(entry => entry.ExecutionLogId == executionLogId).Select(entry => (string?)entry.Message).ToListAsync();
     }
 
-    public async Task RewriteVersionAsync(Guid workflowId, IReadOnlyList<(string Id, string BlockTypeId)> nodes)
+    public Task RewriteVersionAsync(Guid workflowId, IReadOnlyList<(string Id, string BlockTypeId)> nodes) =>
+        RewriteDefinitionAsync(workflowId, GraphOf(nodes));
+
+    public async Task RewriteDefinitionAsync(Guid workflowId, WorkflowDefinition definition, string? outputParametersJson = null)
     {
-        var json = JsonSerializer.Serialize(GraphOf(nodes));
+        var json = JsonSerializer.Serialize(definition);
         var versionId = pins[workflowId];
         await using var provider = DatabaseProvider();
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowVersions
             .Where(version => version.Id == versionId)
-            .ExecuteUpdateAsync(set => set.SetProperty(version => version.DefinitionJson, json));
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(version => version.DefinitionJson, json)
+                .SetProperty(version => version.OutputParametersJson, outputParametersJson));
     }
 
     public Task MoveVersionToTheCalleeAsync(Guid workflowId) =>
