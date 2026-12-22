@@ -396,7 +396,7 @@ polls for an absence.
 | 2 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one except the kinds the harness lists as removed (`REMOVED_UNIT_KINDS`). Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability; a row of a listed kind is not judged |
 | 3 | outsider refused | a candidate process started with `--roll-from-for-testing 99.0.0` exits 76 and records a `[window] ` reason with no consecutive failure and no member row. `/api/system/status` shows the replica as `Refused` with its `refusalReason` |
 | 4 | an event fires once | a StateChange trigger on the switch the fixture reports. Per step the fire claim keys are cleared, OFF then ON is posted to the endpoint of one replica, every replica shows each state, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
-| 5 | plugin update | on a mixed step an update of a deployment-bearing plugin answers 409 `host_builds_mixed` on a replica of each build. After the leg's last replacement the same call is accepted |
+| 5 | plugin update | after the leg's last replacement an update of a deployment-bearing plugin is accepted. A mixed step does not ask |
 | 6 | parameter encryption | a fresh sentinel written to a workload parameter is absent from `workloads.workload_instances` and `enc:v1:` is present (a direct read) |
 
 The driver exits 1 when a check fails and 2 on an infrastructure fault or an incomplete step. A check that did not run

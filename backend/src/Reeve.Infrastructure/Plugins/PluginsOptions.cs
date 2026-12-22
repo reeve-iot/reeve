@@ -34,10 +34,6 @@ public sealed class PluginsOptions
 
     public string[] VerifiedPublicKeys { get; set; } = Array.Empty<string>();
 
-    public int InstallLockWaitSeconds { get; set; } = 120;
-
-    public int RetentionLockWaitSeconds { get; set; } = 120;
-
     public int AutoUpdateMaxAttempts { get; set; } = 3;
 
     public AssemblyWatchOptions AssemblyWatch { get; set; } = new();

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -198,6 +199,10 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             cancellationToken: CancellationToken.None);
 
         response.WorkloadUpdateIntentId.Should().Be(clickedIntentId);
+        (await db.PluginOperations.AsNoTracking().SingleAsync()).Should().Match<PluginOperation>(operation =>
+            operation.Phase == PluginOperationPhase.UpdatingContainers
+            && operation.WorkloadUpdateIntentId == clickedIntentId
+            && operation.FinishedUtc == null);
         await ((IWorkloadUpdateCohortInitiator)initiator).Received(1).InitiateCohortAsync(
             Arg.Is<WorkloadUpdateCohortInitiationRequest>(request =>
                 request.Members.Count == 2
@@ -218,52 +223,6 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             Arg.Is<IReadOnlyDictionary<string, WorkloadPrivilegeRequirements>>(profile =>
                 profile.Count == 1 && profile.ContainsKey("agent") && profile["agent"].Privileged),
             Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_build_split_refuses_before_the_cohort_or_consent_is_started()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_build_split_refuses_before_the_cohort_or_consent_is_started));
-        TestPoolRows.AddDefault(db);
-        Seed(db);
-        var initiator = Substitute.For<IWorkloadUpdateInitiator, IWorkloadUpdateCohortInitiator>();
-        var consent = Substitute.For<IDeploymentConsentStore>();
-        var hostBuilds = Substitute.For<IHostBuildConsensus>();
-        var calls = 0;
-        hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult<HostBuildSplit?>(calls++ == 0
-                ? null
-                : new HostBuildSplit("Replicas run different builds.")));
-        var rows = Substitute.For<IWorkloadInstanceRepository>();
-        foreach (var id in new[] { clickedInstanceId, siblingInstanceId })
-        {
-            rows.ListByPluginInstanceAsync(id, Arg.Any<CancellationToken>())
-                .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
-                    [WorkloadInstance.Create(Guid.NewGuid(), id, "cohort-agent", "agent", At)]));
-        }
-        rows.ListByPluginInstanceAsync(instanceWithoutWorkloadsId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([]));
-        var requirements = Substitute.For<IWorkloadRequirementsService>();
-        requirements.ForUpdateAsync(Arg.Any<Guid>(), CandidateVersion,
-                Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<IReadOnlyCollection<string>?>(),
-                Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(RequirementsFound()));
-        var puller = Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
-        puller.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(BuildTarWithRealAssembly()));
-        Directory.CreateDirectory(pluginsRoot);
-
-        var act = () => Service(db, initiator, consent, hostBuilds, rows, requirements, puller).InstallAsync(
-            actorId, repositoryId,
-            new InstallPluginFromRepositoryRequest(CandidateVersion, "Cohort Agent",
-                AcknowledgedAnomalies: ["unsigned_install"], InstanceId: clickedInstanceId), cancellationToken: CancellationToken.None);
-
-        var refusal = await act.Should().ThrowAsync<PluginInstallFailedException>();
-        refusal.Which.Reason.Should().Be(PluginInstallFailedException.HostBuildsMixedReason);
-        await ((IWorkloadUpdateCohortInitiator)initiator).DidNotReceiveWithAnyArgs()
-            .InitiateCohortAsync(default!, default);
-        await consent.DidNotReceiveWithAnyArgs().WidenProfileAsync(default, default!, default!, default, default);
-        await hostBuilds.Received(2).FindSplitAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -299,7 +258,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         };
 
         var act = () => Service(db, initiator, consent, rows: rows).WorkloadUpdates.InitiateWorkloadUpdateCohortAsync(
-            actorId, Repository(), Release(), repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
+            actorId, repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
             members, new Dictionary<string, string?> { ["port"] = "5541" }, null,
             new PluginGrant(repositoryId, PluginTypeId, [DeploymentGrantPrecedence.DeployCode], [], [], At),
             new Dictionary<string, WorkloadPrivilegeRequirements>(), new Dictionary<string, IReadOnlyList<string>>(),
@@ -325,24 +284,12 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
                 [WorkloadInstance.Create(Guid.NewGuid(), clickedInstanceId, PluginTypeId, "agent", At)]));
         rows.ListByPluginInstanceAsync(siblingInstanceId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([]));
+            .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
+                [WorkloadInstance.Create(Guid.NewGuid(), siblingInstanceId, PluginTypeId, "agent", At)]));
         rows.ListByPluginInstanceAsync(instanceWithoutWorkloadsId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([]));
 
-        var locks = Substitute.For<IClusterMutexProvider>();
-        locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
-        {
-            if (call.ArgAt<string>(0) == PluginInstallLocks.UpdateStartLockKey(PluginTypeId))
-            {
-                rows.ListByPluginInstanceAsync(siblingInstanceId, Arg.Any<CancellationToken>())
-                    .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
-                        [WorkloadInstance.Create(Guid.NewGuid(), siblingInstanceId, PluginTypeId, "agent", At)]));
-            }
-
-            return Task.FromResult<IClusterMutex?>(Substitute.For<IClusterMutex>());
-        });
-
-        var act = () => Service(db, initiator, Substitute.For<IDeploymentConsentStore>(), rows: rows, locks: locks)
+        var act = () => Service(db, initiator, Substitute.For<IDeploymentConsentStore>(), rows: rows)
             .WorkloadUpdates.InitiateWorkloadUpdateAsync(actorId, repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
                 new JudgedWorkloadUpdate(
                     new WorkloadWritePrecondition
@@ -351,7 +298,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
                         AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>(),
                     },
                     new Dictionary<string, WorkloadPrivilegeRequirements>()),
-                null, null, isAutoUpdate: false, [clickedInstanceId], CancellationToken.None);
+                null, null, [clickedInstanceId], CancellationToken.None);
 
         var refusal = await act.Should().ThrowAsync<PluginInstallFailedException>();
         refusal.Which.Reason.Should().Be(PluginRepositoryService.InstallInProgressReason);
@@ -395,7 +342,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             (IReadOnlyList<string>?)null);
 
         var act = () => Service(db, initiator, consent, rows: rows).WorkloadUpdates.InitiateWorkloadUpdateCohortAsync(
-            actorId, Repository(), Release(), repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
+            actorId, repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
             [member, sibling], new Dictionary<string, string?> { ["port"] = "5541" }, null,
             new PluginGrant(repositoryId, PluginTypeId, [DeploymentGrantPrecedence.DeployCode], [], [], At),
             new Dictionary<string, WorkloadPrivilegeRequirements>(), new Dictionary<string, IReadOnlyList<string>>(),
@@ -426,10 +373,9 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
     }
 
     private PluginRepositoryService Service(ReeveDbContext db, IWorkloadUpdateInitiator initiator,
-        IDeploymentConsentStore consent, IHostBuildConsensus? hostBuilds = null,
+        IDeploymentConsentStore consent,
         IWorkloadInstanceRepository? rows = null, IWorkloadRequirementsService? requirements = null,
         Reeve.Application.Repositories.IOciArtifactClient? ociClient = null,
-        IClusterMutexProvider? locks = null,
         Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator? attachmentEvaluator = null,
         Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService? attachmentEnumeration = null,
         bool approver = false)
@@ -443,20 +389,13 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(approver
                 ? [PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove]
                 : [PermissionCodes.IntegrationsManage]));
-        var lockProvider = locks;
-        if (lockProvider is null)
-        {
-            lockProvider = Substitute.For<IClusterMutexProvider>();
-            lockProvider.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-                .Returns(Task.FromResult<IClusterMutex?>(Substitute.For<IClusterMutex>()));
-        }
         return new PluginRepositoryService(
             db, new DbTrustedKeysSource(db), new TrustedKeysFeature(), consent, authz, Substitute.For<IAuditWriter>(),
             Substitute.For<IPluginInstanceManager>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            lockProvider, pluginOptions, Substitute.For<ISystemClock>(),
+            Substitute.For<IClusterMutexProvider>(), pluginOptions, Substitute.For<ISystemClock>(),
             new GitHubPluginProvider(httpFactory, pluginOptions, NullLogger<GitHubPluginProvider>.Instance),
             new GitLabPluginProvider(httpFactory, hostPolicy, pluginOptions, NullLogger<GitLabPluginProvider>.Instance),
             ociClient ?? Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>(),
@@ -470,13 +409,15 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             attachmentEnumeration ?? Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(), new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            hostBuilds ?? Substitute.For<IHostBuildConsensus>(),
+            Substitute.For<IHostBuildConsensus>(),
             Substitute.For<IActivePluginUpdates>(), new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(), null, requirements, null, null,
             NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),

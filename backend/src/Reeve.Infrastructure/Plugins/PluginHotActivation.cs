@@ -57,13 +57,12 @@ internal static partial class PluginHotActivation
         }
     }
 
-    internal static (bool RequiresRestart, string? HostUpgradeReason, string? ArtifactRejectedReason) ResponseFields(
+    internal static (string? HostUpgradeReason, string? ArtifactRejectedReason) ResponseFields(
         NativeHotLoadResult hotLoad) => hotLoad.Remedy switch
         {
-            Runtime.ActivationRemedy.Restart => (true, null, null),
-            Runtime.ActivationRemedy.UpgradeHost => (false, hotLoad.Reason, null),
-            Runtime.ActivationRemedy.ReplaceArtifact => (false, null, hotLoad.Reason),
-            _ => (false, null, null),
+            Runtime.ActivationRemedy.UpgradeHost => (hotLoad.Reason, null),
+            Runtime.ActivationRemedy.ReplaceArtifact => (null, hotLoad.Reason),
+            _ => (null, null),
         };
 
     internal static async Task<NativeHotLoadResult> HotLoadNativeInstanceAsync(

@@ -599,15 +599,9 @@ class Run:
             return False, f"{runs} run(s) and {len(keys)} fire key(s) for one event"
         return True, f"one run, one fire key (switch reported through {host})"
 
-    def check5(self, mixed: bool, leg: str, replica_pair: tuple[str, str]) -> tuple[bool, str]:
+    def check5(self, leg: str, replica: str) -> tuple[bool, str]:
         repo = UPDATED_REPOSITORIES[leg]
-        if mixed:
-            for replica in replica_pair:
-                status, body = self.install(replica, repo, "2.0.0", repo, deploy=True)
-                if status != 409 or (body or {}).get("errorCode") != "host_builds_mixed" or (body or {}).get("reason") != "host_builds_mixed":
-                    return False, f"update via {replica} answered {status} {str(body)[:140]}"
-            return True, "409 host_builds_mixed from both builds"
-        status, body = self.install(replica_pair[0], repo, "2.0.0", repo, deploy=True)
+        status, body = self.install(replica, repo, "2.0.0", repo, deploy=True)
         if status not in (200, 201):
             return False, f"uniform update answered {status} {str(body)[:140]}"
         intent = (body or {}).get("workloadUpdateIntentId")
@@ -659,8 +653,10 @@ class Run:
         self.guarded(step, 4, self.check4)
         if baseline:
             self.record(step, 5, ("na", "the baseline installs are the fixture"))
+        elif mixed:
+            self.record(step, 5, ("na", "asked at each leg's last step"))
         else:
-            self.guarded(step, 5, lambda: self.check5(mixed, leg, pair))
+            self.guarded(step, 5, lambda: self.check5(leg, pair[0]))
         self.guarded(step, 6, self.check6)
 
     def execute(self, candidate_image: str, old_image: str) -> None:

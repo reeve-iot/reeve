@@ -532,12 +532,12 @@ manual sync never skips: it polls for the mutex until the holder finishes, runs 
 completes, bounded by the request's ten-minute timeout, so the releases read that follows is current. A replica that is
 draining or fenced refuses it at once (`503 replica_not_serving`), and a sync walk whose mutex is lost before it saves answers `409 install_in_progress`; a loss during the auto-update walk after the save
 leaves the rest to the next tick and the sync answers success.
-Every plugin operation lock (sync, install, update start, retention, the broadcaster's apply) is a cluster mutex, which a
+The locks of a sync and of the broadcaster's apply are cluster mutexes, which a
 replica that is not serving, draining or fenced does not hold: a pass checks the mutex's `Lost` token between its steps and
 stops at the next one, and drops the changes it had tracked but not saved. A walk that stops before its single save leaves
-nothing and is redone by the next trigger; an install that stops before its record commits answers `409 install_in_progress`
-and is retried. An install never stops after its record committed, neither on a lost lock nor on a client that disconnects
-or a proxy that cuts the request: the tail (parameters, consent re-judge, hot load, audit,
+nothing and is redone by the next trigger. An install takes no cluster lock: its open
+[operation](plugin-installs.md#one-operation-per-install) refuses a second one of the type with `409 install_in_progress`.
+It does not stop for a client that disconnects or a proxy that cuts the request. After its record committed, the tail (parameters, consent re-judge, hot load, audit,
 install count, the auto-update bookkeeping) runs to the end, also while the backend stops, where only the host's shutdown
 budget (`Hosting:ShutdownTimeoutSeconds`) and the orchestrator's kill deadline bound it, because nothing would redo it. A rolling deploy abandons the
 passes of the draining replica this way.
@@ -621,7 +621,7 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `install_pool_differs` | The request named a pool other than the one the native type already runs in. |
 | `install_pool_unknown` | The pool the request named does not exist. |
 
-The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `host_builds_mixed`, `instance_deleted`, `no_plugin_pool`, `install_pool_required` and `install_pool_differs` answer 409. `instance_not_named` answers 400. `host_membership_unconfirmed` and `artifact_store_migrating` answer 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
+The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `operation_ended`, `instance_deleted`, `no_plugin_pool`, `install_pool_required` and `install_pool_differs` answer 409. `instance_not_named` answers 400. `install_pool_not_answering`, `install_timed_out` and `artifact_store_migrating` answer 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
 
 ## What an operator will meet
 

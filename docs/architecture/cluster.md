@@ -282,16 +282,14 @@ after 30 s ([constraint](constraints.md#a-per-key-mutex-is-a-held-slot-that-its-
 
 ### Plugin operations hold mutexes; the boot steps keep a session lock
 
-The plugin install, update-start, sync, retention and broadcaster-apply locks are `ClusterMutex` keys. These operations
-check the mutex's `Lost` token between steps and stop at the next one, so a draining or fenced replica stops installing
-while a peer takes over.
+The plugin sync, artifact-repair and broadcaster-apply locks are `ClusterMutex` keys. These operations check the mutex's
+`Lost` token between steps and stop at the next one, so a draining or fenced replica stops while a peer takes over.
 
 - A sync walk saves once, so an abandoned one leaves nothing and the next trigger redoes it.
-- An install that stops before its record commits answers `409 install_in_progress`. After the record commits, it runs
-  its tail.
 - A sync that fails after losing its lock records no error, because a peer may hold the key.
-- Instance create, instance delete and type uninstall take no mutex. Create and delete are refused with `409` while an
-  operation of the type or an update cohort is open; an uninstall is an operation itself, and a type has at most one.
+- Instance create, instance delete and the install, update and uninstall of a type take no mutex. Create and delete are
+  refused with `409` while an operation of the type or an update cohort is open; an install, update or uninstall is an
+  operation itself, and a type has at most one open.
 
 The database initialiser and the demo seed run before the replica serves, when every cluster primitive refuses an acquire.
 They take `BootLock`, a PostgreSQL session lock on its own connection, bounded at 60 attempts 2 s apart with an unguarded
@@ -840,8 +838,8 @@ version at its next boot, and a restart neither clears a halt nor works around i
 new version. Manual safe mode stays outside the walk. Deleting the instance under update, or the repository its module
 loads from, is refused. The operator side is in [upgrading](../operations/upgrading.md).
 
-**Safety gates.** A plugin update does not start while live replicas run different host builds. The gate reports versions
-and replica counts. With one replica a turn may fence the only replica serving.
+**Safety gates.** An unattended plugin update does not start, and a roll turn waits, while live replicas run
+different host builds. The gate reports versions and replica counts. With one replica a turn may fence the only replica serving.
 
 **The fleet is the active silos, no autoscaling.** The roll counts the active silos of the backend cluster on every
 call and waits until as many replicas are live. When the silos cannot be counted, the walk waits and says so; it never
@@ -867,8 +865,7 @@ adjacent releases of the cluster library ([constraint](constraints.md#releases-a
 **Build identity.** The build string is the full informational version, so two builds with different metadata are two
 builds. `IHostBuildConsensus` compares this replica's build string with the `Version` of every member that holds a valid
 lease and reads `joining` or `active`, at every replica count. A read fault, or this replica missing from the read, is a
-split. The install gate, the auto-update wait, the workload update, the roll stage and the status version box hold their
-work while the fleet runs more than one build. `ReeveRollFrom` is read from the `Reeve.Api` assembly and only the host
+split. The auto-update wait, the roll stage and the status version box hold their work while the fleet runs more than one build. `ReeveRollFrom` is read from the `Reeve.Api` assembly and only the host
 checks it.
 
 **The start-up window check.** Before it migrates anything, a replica reads `reeve_cluster.member` itself, counts every

@@ -2,16 +2,15 @@ using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Plugins.Testing;
 using Xunit;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
@@ -33,15 +32,6 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
         public required Guid RepositoryId { get; init; }
         public TestPluginArtifactStore Store { get; } = new();
         public IActivePluginUpdates Updates { get; } = Substitute.For<IActivePluginUpdates>();
-        public bool GrantLock { get; set; } = true;
-        public bool LockLost { get; set; }
-        public List<string> LockKeys { get; } = [];
-        public Func<Task>? OnAcquire { get; set; }
-        public HashSet<string> Denied { get; } = [];
-        public Dictionary<string, int> DeniedTimes { get; } = [];
-        public int WaitSeconds { get; set; }
-        public List<int> LockCountsAtScan { get; } = [];
-        public List<(LogLevel Level, string Message)> Log { get; } = [];
 
         public PluginArtifactRetention Retention()
         {
@@ -49,42 +39,11 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
             services.AddDbContext<ReeveDbContext>(o => o
                 .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(DatabaseName))
                 .UseTimescaleDb());
-            services.AddScoped<IPluginArtifactStore>(_ => new ScanSpy(this));
+            services.AddScoped<IPluginArtifactStore>(_ => Store);
             services.AddScoped(_ => Updates);
             return new PluginArtifactRetention(
                 services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-                new Locks(this),
-                Options.Create(new PluginsOptions { RetentionLockWaitSeconds = WaitSeconds }), new Recorder(this));
-        }
-
-        private sealed class Recorder(Harness harness) : ILogger<PluginArtifactRetention>
-        {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-                harness.Log.Add((logLevel, formatter(state, exception)));
-        }
-
-        private sealed class ScanSpy(Harness harness) : IPluginArtifactStore
-        {
-            public long MaxArtifactBytes => harness.Store.MaxArtifactBytes;
-
-            public Task PutAsync(string digest, byte[] content, CancellationToken cancellationToken = default) =>
-                harness.Store.PutAsync(digest, content, cancellationToken);
-
-            public Task<byte[]?> GetAsync(string digest, CancellationToken cancellationToken = default) =>
-                harness.Store.GetAsync(digest, cancellationToken);
-
-            public Task<DateTimeOffset?> GetLastWrittenUtcAsync(string digest, CancellationToken cancellationToken = default)
-            {
-                harness.LockCountsAtScan.Add(harness.LockKeys.Count);
-                return harness.Store.GetLastWrittenUtcAsync(digest, cancellationToken);
-            }
-
-            public Task<bool> DeleteAsync(string digest, CancellationToken cancellationToken = default) =>
-                harness.Store.DeleteAsync(digest, cancellationToken);
+                NullLogger<PluginArtifactRetention>.Instance);
         }
 
         public async Task<bool> Stored(string digest) => await Store.GetAsync(digest, default) is not null;
@@ -104,41 +63,6 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
             record.SetArtifactSnapshot(digest, "{}");
             Db.PluginInstallations.Add(record);
             await Db.SaveChangesAsync();
-        }
-
-        private sealed class Locks(Harness harness) : IClusterMutexProvider
-        {
-            public async Task<IClusterMutex?> TryAcquireAsync(string lockKey, CancellationToken cancellationToken = default)
-            {
-                harness.LockKeys.Add(lockKey);
-                if (harness.GrantLock && harness.OnAcquire is { } onAcquire)
-                {
-                    await onAcquire();
-                }
-
-                if (harness.DeniedTimes.TryGetValue(lockKey, out var left) && left > 0)
-                {
-                    harness.DeniedTimes[lockKey] = left - 1;
-                    return null;
-                }
-
-                return harness.GrantLock && !harness.Denied.Contains(lockKey) ? new Handle(harness.LockLost) : null;
-            }
-
-            private sealed class Handle(bool lost) : IClusterMutex
-            {
-                public string Key => "stub";
-
-                public string Token => "stub";
-
-                public CancellationToken Lost => lost ? new CancellationToken(true) : CancellationToken.None;
-
-                public TimeSpan RemainingValidity { get; set; } = lost ? TimeSpan.Zero : TimeSpan.FromSeconds(27);
-
-                public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
-
-                public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-            }
         }
     }
 
@@ -175,68 +99,6 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
         (await h.Stored(Digest('b'))).Should().BeTrue();
         (await h.Stored(Digest('c'))).Should().BeTrue();
         (await h.Stored(Digest('d'))).Should().BeTrue();
-        h.LockKeys.Should().Equal(
-            PluginInstallLocks.InstallLockKey(h.RepositoryId, TypeId), PluginInstallLocks.UpdateStartLockKey(TypeId));
-    }
-
-    [Fact]
-    public async Task The_scan_of_the_store_runs_before_any_lock_is_asked_for()
-    {
-        var h = await OwnersExampleAsync(nameof(The_scan_of_the_store_runs_before_any_lock_is_asked_for));
-
-        await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
-
-        h.LockCountsAtScan.Should().NotBeEmpty().And.OnlyContain(count => count == 0, "the locks are held for the decision and the deletes only");
-    }
-
-    [Fact]
-    public async Task A_lock_that_is_taken_for_a_while_is_waited_for_so_the_reclaim_still_runs()
-    {
-        var h = await OwnersExampleAsync(nameof(A_lock_that_is_taken_for_a_while_is_waited_for_so_the_reclaim_still_runs));
-        h.WaitSeconds = 10;
-        h.DeniedTimes[PluginInstallLocks.InstallLockKey(h.RepositoryId, TypeId)] = 2;
-        h.DeniedTimes[PluginInstallLocks.UpdateStartLockKey(TypeId)] = 1;
-
-        await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
-
-        (await h.Stored(Digest('a'))).Should().BeFalse("a pass that loses a race to another pass is delayed, not dropped");
-        (await h.Stored(Digest('b'))).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task A_lock_lost_before_the_deletes_stops_the_pass_with_every_object_still_stored()
-    {
-        var h = await OwnersExampleAsync(nameof(A_lock_lost_before_the_deletes_stops_the_pass_with_every_object_still_stored));
-        h.LockLost = true;
-
-        await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
-
-        (await h.Stored(Digest('a'))).Should().BeTrue("the next update's pass decides again over what is still stored");
-        h.Log.Should().NotContain(entry => entry.Level == LogLevel.Warning, "a drain is not a failure");
-    }
-
-    [Fact]
-    public async Task A_lock_still_taken_when_the_wait_ends_is_a_warning_and_deletes_nothing()
-    {
-        var h = await OwnersExampleAsync(nameof(A_lock_still_taken_when_the_wait_ends_is_a_warning_and_deletes_nothing));
-        h.Denied.Add(PluginInstallLocks.UpdateStartLockKey(TypeId));
-
-        await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
-
-        (await h.Stored(Digest('a'))).Should().BeTrue();
-        h.Log.Should().Contain(entry => entry.Level == LogLevel.Warning);
-    }
-
-    [Fact]
-    public async Task This_types_own_record_moved_while_the_pass_waited_for_the_lock_deletes_nothing()
-    {
-        var h = await OwnersExampleAsync(nameof(This_types_own_record_moved_while_the_pass_waited_for_the_lock_deletes_nothing));
-        h.OnAcquire = async () => await h.Db.PluginInstallations.ExecuteUpdateAsync(
-            s => s.SetProperty(i => i.InstalledVersion, "1.4.0"));
-
-        await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
-
-        (await h.Stored(Digest('a'))).Should().BeTrue("the record is read only once the locks are held");
     }
 
     [Fact]
@@ -307,28 +169,6 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
     }
 
     [Fact]
-    public async Task An_install_holding_the_lock_leaves_every_object_in_place()
-    {
-        var h = await OwnersExampleAsync(nameof(An_install_holding_the_lock_leaves_every_object_in_place));
-        h.GrantLock = false;
-
-        await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
-
-        (await h.Stored(Digest('a'))).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task An_update_start_holding_its_lock_leaves_every_object_in_place()
-    {
-        var h = await OwnersExampleAsync(nameof(An_update_start_holding_its_lock_leaves_every_object_in_place));
-        h.Denied.Add(PluginInstallLocks.UpdateStartLockKey(TypeId));
-
-        await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
-
-        (await h.Stored(Digest('a'))).Should().BeTrue();
-    }
-
-    [Fact]
     public async Task A_record_that_does_not_name_the_target_deletes_nothing()
     {
         var h = await StartAsync(nameof(A_record_that_does_not_name_the_target_deletes_nothing));
@@ -353,6 +193,21 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
         await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
 
         (await h.Stored(Digest('a'))).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("1.4.0", true)]
+    [InlineData("1.3.0", false)]
+    public async Task Only_an_open_operation_to_another_version_keeps_every_object(string toVersion, bool kept)
+    {
+        var h = await OwnersExampleAsync(nameof(Only_an_open_operation_to_another_version_keeps_every_object));
+        h.Db.PluginOperations.Add(new PluginOperation(
+            PluginOperationKind.Update, TypeId, h.RepositoryId, "1.2.0", toVersion, Guid.NewGuid(), "replica-1", Now));
+        await h.Db.SaveChangesAsync();
+
+        await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
+
+        (await h.Stored(Digest('a'))).Should().Be(kept);
     }
 
     [Fact]
@@ -396,15 +251,6 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
     }
 
     [Fact]
-    public async Task A_record_written_while_the_pass_waited_for_the_lock_is_honoured()
-    {
-        var h = await OwnersExampleAsync(nameof(A_record_written_while_the_pass_waited_for_the_lock_is_honoured));
-        h.OnAcquire = () => h.Record("9.0.0", Digest('a'), typeId: "acme.other", repository: Guid.NewGuid());
-        await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
-        (await h.Stored(Digest('a'))).Should().BeTrue();
-    }
-
-    [Fact]
     public async Task An_object_another_repositorys_release_names_is_kept()
     {
         var h = await OwnersExampleAsync(nameof(An_object_another_repositorys_release_names_is_kept));
@@ -419,17 +265,4 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
         (await h.Stored(Digest('a'))).Should().BeTrue("an install of that release may have put these bytes and not yet recorded them");
     }
 
-    [Fact]
-    public async Task An_update_staged_while_the_pass_waited_for_the_lock_keeps_its_target_object()
-    {
-        var h = await OwnersExampleAsync(nameof(An_update_staged_while_the_pass_waited_for_the_lock_keeps_its_target_object));
-        h.OnAcquire = () =>
-        {
-            h.Updates.ForTypeAsync(TypeId, Arg.Any<CancellationToken>())
-                .Returns(new ActivePluginUpdate(Guid.NewGuid(), "1.0.0", Now));
-            return Task.CompletedTask;
-        };
-        await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
-        (await h.Stored(Digest('a'))).Should().BeTrue("a downgrade to 1.0.0 was staged before the delete");
-    }
 }

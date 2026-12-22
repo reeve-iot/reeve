@@ -337,8 +337,8 @@ An update, once it has taken effect, keeps its target, the version it replaced a
 the replaced one, on the volume and in the object store, and deletes the rest: three versions leave a rollback
 and a roll back from it. Each replica prunes only its own install root at the end of its own turn, waiting for
 the in-process install gate within a budget and taking no cluster lock. The shared object store is pruned once,
-when the roll reports every live replica at the target (an in-place install prunes after its record commits),
-under the cluster install lock and the update-start lock in the order an install takes them. A digest that any
+when the roll reports every live replica at the target (an in-place install prunes as the last step of its operation),
+and not while another operation of the type is open. A digest that any
 record, kept version or other release names is never deleted, because a replica that restarts downloads the
 version its record names. A pass still blocked when its budget ends logs a warning and deletes nothing.
 
@@ -376,11 +376,11 @@ row that matches is the answer.
 | The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version or that waits for a pool, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`), a native assembly that is missing, a start or reload refused for a missing egress proxy address (`egress_proxy_not_configured`), a start or reload that met no pool, or whose pool's client lost its connection during the call, or whose describe overran its budget (the pool comes back without a restart of the backend, and the replica retries the start) | No outcome | None; the badge is cleared | The instance's health and the replica's log; for a reload refused for the address, whose running copy keeps its status and is not marked faulted, the instance's occurrence at the target version and the replica's Information line |
 | It succeeded, and a part answered after restart (alert subscribers) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
 | It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
-| Anything else: a call failed for another reason (a refusal that does not repeat on boot, such as `manifest_missing`), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." | The replica's log; the response carries only `requiresRestart` |
+| Anything else: a call failed for another reason (a refusal that does not repeat on boot, such as `manifest_missing`), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." | The badge and the replica's log |
 
 The table is the road without a workload. An update of a type with a workload is answered 201 with an intent and no
-outcome, and the pool judges the release when the roll's first turn asks it for the new build; a refusal of the build there
-shows as the faults of the halted roll (`plugin.roll_incomplete`, the roll's `faults`) and as the instance's health
+outcome. The pool judges the release before the update is staged and again when the roll's first turn asks it for the new
+build; a refusal of the build in the roll shows as the faults of the halted roll (`plugin.roll_incomplete`, the roll's `faults`) and as the instance's health
 after a restart, not as *Rejected* on a response, and the instance's badge is not written, because only the serving
 install writes the markers. See
 [a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses).
@@ -408,14 +408,12 @@ The pool describes the workflow blocks, workflow triggers and alert subscribers 
 registers them from the declaration, so of the parts only the alert subscribers' replacement can answer after restart.
 
 The table is the serving replica's. A type is classified once per instance: each instance's badge is its own
-row, and the install response reads the most severe of them (*Backend too old*, then *Rejected*, then *Requires
-restart*). A plugin
-without instances has no badge: the response and each replica's log carry the outcome. A replica applying the install
+row, and the install response reads the most severe of them (*Backend too old*, then *Rejected*). A plugin
+without instances has no badge: each replica's log carries the outcome, and the response carries *Backend too old* and *Rejected*. A replica applying the install
 from a peer builds its own activation, which can carry a host failure too. Rolling the
 deployment converges the replicas.
 
-At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install response, and at most one of the last two
-on the instance badge, so no surface reconciles a restart promise with a deterministic refusal. The markers live in
+At most one of `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install response and on the instance badge, so no surface reconciles a restart promise with a deterministic refusal. The markers live in
 memory on each replica, and a successful start of the instance clears them. Only the install path of the replica that
 served the install writes *Requires restart* and *Rejected*. A peer's activation writes neither: a surface reads the
 serving replica's markers and a peer's would flap. A start or reload on any replica, at an install's activation, at boot

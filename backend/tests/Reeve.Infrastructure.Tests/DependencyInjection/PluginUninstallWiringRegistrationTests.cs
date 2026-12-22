@@ -44,6 +44,7 @@ public sealed class PluginUninstallWiringRegistrationTests
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        services.AddSingleton<Reeve.Infrastructure.BackendCluster.IBackendReplicas>(new FakeBackendReplicas("test-replica"));
         return services;
     }
 

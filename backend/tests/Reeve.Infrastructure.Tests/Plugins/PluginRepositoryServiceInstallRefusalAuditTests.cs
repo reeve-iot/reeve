@@ -95,7 +95,7 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
 
     private void AuditTrailEndsWithFailure(string expectedMetadataJson)
     {
-        audits.Select(a => a.Action).Should().Equal("plugin.install.started", "plugin.install.failed");
+        audits[^1].Action.Should().Be("plugin.install.failed");
         var failure = audits[^1];
         failure.ActorUserId.Should().Be(actorId);
         failure.EntityType.Should().Be("PluginRepositoryRelease");
@@ -242,6 +242,8 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
             runtimeRecords: TestPluginRuntimeRecords.Create(),
             safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
             pluginInstallGate: new PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysRevalidation: Substitute.For<ITrustedKeysRevalidationSignal>(),
             indexesConfig: Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),

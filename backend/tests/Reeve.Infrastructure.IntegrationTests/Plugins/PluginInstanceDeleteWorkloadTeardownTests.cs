@@ -380,7 +380,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         dbContext.PluginInstances.Add(new PluginInstance(keptId, PluginTypeId, "Newer", true, systemClock.UtcNow.AddHours(1)));
         await dbContext.SaveAllAsync();
 
-        var oldest = await PluginInstallLocks.OldestInstanceAsync(dbContext, PluginTypeId, CancellationToken.None);
+        var oldest = await PluginInstanceQueries.OldestInstanceAsync(dbContext, PluginTypeId, CancellationToken.None);
 
         oldest!.Id.Should().Be(keptId);
     }

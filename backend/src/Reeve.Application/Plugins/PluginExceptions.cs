@@ -49,8 +49,6 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 {
     public const string InstallInProgressReason = "install_in_progress";
 
-    public const string HostBuildsMixedReason = "host_builds_mixed";
-
     public const string NoPluginPoolReason = "no_plugin_pool";
 
     public const string InstallPoolRequiredReason = "install_pool_required";
@@ -59,7 +57,9 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 
     public const string InstallPoolUnknownReason = "install_pool_unknown";
 
-    public const string HostMembershipUnconfirmedReason = "host_membership_unconfirmed";
+    public const string InstallPoolNotAnsweringReason = "install_pool_not_answering";
+
+    public const string InstallTimedOutReason = "install_timed_out";
 
     public const string InstanceDeletedReason = "instance_deleted";
 

@@ -206,6 +206,8 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: new HostRuntimeVersion(Environment.Version.Major, host, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn),
             trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
@@ -275,7 +277,6 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         var response = await CreateService(CompatibilityEnforcementMode.Warn)
             .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        response.RequiresRestart.Should().BeFalse("a restart re-runs the same comparison and refuses again");
         response.HostUpgradeReason.Should().NotBeNull()
             .And.Subject.As<string>().Should().Contain(FloorAboveHost).And.Contain(HostSdk);
     }

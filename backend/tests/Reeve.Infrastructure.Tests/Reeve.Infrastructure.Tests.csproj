@@ -72,6 +72,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />
     <Compile Include="..\Shared\InMemoryPluginOperations.cs" Link="Shared\InMemoryPluginOperations.cs" />
+    <Compile Include="..\Shared\StoredPluginOperations.cs" Link="Shared\StoredPluginOperations.cs" />
     <Compile Include="..\Shared\FakeReplicaRequests.cs" Link="Shared\FakeReplicaRequests.cs" />
     <Compile Include="..\Shared\Pools\FixedPluginPoolWorkloads.cs" Link="Shared\Pools\FixedPluginPoolWorkloads.cs" />
     <Compile Include="..\Shared\Pools\DuplexStreams.cs" Link="Shared\Pools\DuplexStreams.cs" />
@@ -84,6 +85,7 @@
     <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
     <Compile Include="..\Shared\Pools\TestPoolTokenHashes.cs" Link="Shared\Pools\TestPoolTokenHashes.cs" />
     <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
+    <Compile Include="..\Shared\Pools\TestPoolChecks.cs" Link="Shared\Pools\TestPoolChecks.cs" />
     <Compile Include="..\Shared\Pools\InertFileLists.cs" Link="Shared\Pools\InertFileLists.cs" />
     <Compile Include="..\Shared\Pools\TestPluginBuilds.cs" Link="Shared\Pools\TestPluginBuilds.cs" />
     <Compile Include="..\Shared\Pools\InMemoryObjectStorage.cs" Link="Shared\Pools\InMemoryObjectStorage.cs" />

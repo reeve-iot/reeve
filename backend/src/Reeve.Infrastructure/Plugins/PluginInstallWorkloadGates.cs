@@ -21,7 +21,6 @@ internal sealed class PluginInstallWorkloadGates(
     Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator networkAttachmentEvaluator,
     Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService networkAttachmentEnumeration,
     Reeve.Workloads.Abstractions.Providers.IWorkloadProviderRegistry providerRegistry,
-    IHostBuildConsensus hostBuilds,
     Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsService? workloadOrchestratorSettings)
 {
     internal async Task EnforceDeploymentFeasibilityGateAsync(
@@ -74,48 +73,6 @@ internal sealed class PluginInstallWorkloadGates(
             manifest.PluginTypeId, installedVersion, release.Version, refusal);
 
         throw new PluginInstallFailedException(PluginRepositoryService.DeploymentInfeasibleReason, refusal);
-    }
-
-    internal async Task EnforceUniformHostBuildGateAsync(
-        Guid actorUserId,
-        PluginRepository repo,
-        PluginRepositoryRelease release,
-        ManifestDocument manifest,
-        CancellationToken cancellationToken)
-    {
-        if (manifest.Deployment is null)
-        {
-            return;
-        }
-
-        var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken),
-            manifest.PluginTypeId);
-        if (installation is null
-            || string.Equals(installation.InstalledVersion, release.Version, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        if (await hostBuilds.FindSplitAsync(cancellationToken) is not { } split)
-        {
-            return;
-        }
-
-        var refusalReason = split.IsMissingSelf
-            ? PluginInstallFailedException.HostMembershipUnconfirmedReason
-            : PluginInstallFailedException.HostBuildsMixedReason;
-        await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, PluginRepositoryService.InstallFailedAction, PluginRepositoryService.RepositoryReleaseEntityType, release.Id,
-                new { repo.Slug, release.Version, manifest.PluginTypeId, reason = refusalReason }),
-            cancellationToken);
-
-        var nextStep = split.IsMissingSelf
-            ? "Retry after this replica appears in live membership."
-            : "An update is not started until the host rollout finishes; try again then.";
-        throw new PluginInstallFailedException(
-            refusalReason,
-            $"{split.Description} {nextStep} Nothing was changed.");
     }
 
     internal async Task<Reeve.Workloads.Abstractions.Contracts.WorkloadProviderId> ResolveConsentProviderAsync(

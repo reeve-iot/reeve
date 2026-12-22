@@ -72,11 +72,11 @@ public sealed class PluginArtifactRefusalStatusTests
     }
 
     [Fact]
-    public async Task Unconfirmed_host_membership_is_retryable_for_repository_and_auto_update_endpoints()
+    public async Task A_silent_plugin_pool_is_retryable_for_repository_and_auto_update_endpoints()
     {
         var refusal = new PluginInstallFailedException(
-            PluginInstallFailedException.HostMembershipUnconfirmedReason,
-            "Live membership does not include this replica.");
+            PluginInstallFailedException.InstallPoolNotAnsweringReason,
+            "The plugin pool does not answer.");
         var expected = new Refusal(
             StatusCodes.Status503ServiceUnavailable,
             StatusCodes.Status503ServiceUnavailable,

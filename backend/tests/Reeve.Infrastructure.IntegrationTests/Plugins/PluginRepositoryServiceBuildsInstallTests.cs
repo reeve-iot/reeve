@@ -603,6 +603,8 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
             pluginInstallGate: new PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(_db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),

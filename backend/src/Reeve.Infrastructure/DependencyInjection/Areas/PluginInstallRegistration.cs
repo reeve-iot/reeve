@@ -50,6 +50,10 @@ public static partial class ServiceCollectionExtensions
     private static void RegisterPluginInstall(IServiceCollection services)
     {
         services.AddPluginOperations();
+        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.PluginPoolCheck(
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(),
+            sp.GetRequiredService<Reeve.Application.Versioning.IHostRuntimeVersion>(),
+            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.PluginPoolCheck>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.InstalledPluginManifestCache>();
         services.AddSingleton<Reeve.Infrastructure.Workloads.WorkloadManifestParseMemo>();
 

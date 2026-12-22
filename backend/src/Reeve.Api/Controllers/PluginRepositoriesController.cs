@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Operations;
 
 namespace Reeve.Api.Controllers;
 
@@ -193,11 +194,12 @@ public sealed class PluginRepositoriesController(
             {
                 "release_not_found" or "repository_not_found" => StatusCodes.Status404NotFound,
                 PluginInstallFailedException.InstallInProgressReason => StatusCodes.Status409Conflict,
-                PluginInstallFailedException.HostBuildsMixedReason => StatusCodes.Status409Conflict,
+                PluginOperationEndedException.OperationEndedReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.NoPluginPoolReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolRequiredReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolDiffersReason => StatusCodes.Status409Conflict,
-                PluginInstallFailedException.HostMembershipUnconfirmedReason => StatusCodes.Status503ServiceUnavailable,
+                PluginInstallFailedException.InstallPoolNotAnsweringReason => StatusCodes.Status503ServiceUnavailable,
+                PluginInstallFailedException.InstallTimedOutReason => StatusCodes.Status503ServiceUnavailable,
                 PluginInstallFailedException.InstanceDeletedReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstanceNotNamedReason => StatusCodes.Status400BadRequest,
                 PluginArtifactStoreMigratingException.ArtifactStoreMigratingReason => StatusCodes.Status503ServiceUnavailable,

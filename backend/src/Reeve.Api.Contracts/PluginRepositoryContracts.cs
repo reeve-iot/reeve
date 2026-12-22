@@ -102,7 +102,6 @@ public sealed record InstallPluginFromRepositoryResponse(
     string PluginTypeId,
     string Version,
     string AssemblyPath,
-    bool RequiresRestart = false,
     Guid? WorkloadUpdateIntentId = null,
     string? HostUpgradeReason = null,
     string? ArtifactRejectedReason = null);
