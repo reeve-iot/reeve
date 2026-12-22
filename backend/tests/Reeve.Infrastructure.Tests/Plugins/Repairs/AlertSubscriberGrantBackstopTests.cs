@@ -12,7 +12,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
@@ -521,7 +520,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         identity.ReplicaId.Returns("replica-A");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), new SafeModeState(isActive: false, reason: null),
+            registry, new NativeBootLedger(),
             identity, membership, Substitute.For<ISystemClock>(),
             Substitute.For<IHostApplicationLifetime>());
         records.MarkBootFinished();

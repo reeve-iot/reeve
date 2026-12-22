@@ -1,24 +1,16 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Widgets;
 
 public sealed partial class WidgetRepositorySyncRunner(
     IServiceScopeFactory scopeFactory,
-    ISafeModeState safeModeState,
     ILogger<WidgetRepositorySyncRunner> logger)
 {
     public async Task RunCycleAsync(CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            logger.LogInformation("Safe mode is active. Widget sync is idle.");
-            return;
-        }
-
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var syncService = scope.ServiceProvider.GetRequiredService<WidgetRepositoryService>();

@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -52,7 +51,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership,
+            _registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 

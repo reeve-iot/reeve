@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 
@@ -11,7 +10,6 @@ public interface IPluginPoolAssignmentConvergence
 }
 
 internal sealed partial class PluginPoolAssignmentConvergence(
-    AutomationTriggerReloader triggerReloader,
     IPoolTypeReleases releases,
     IPooledPartsPlacement parts,
     PluginRuntimeRecords runtimeRecords,
@@ -24,7 +22,6 @@ internal sealed partial class PluginPoolAssignmentConvergence(
 
         try
         {
-            triggerReloader.RequestSyncHere();
             await releases.ReleaseOutsideAssignedPoolAsync(parts.Types().Select(type => type.PluginTypeId), superseded).ConfigureAwait(false);
             return true;
         }

@@ -293,6 +293,9 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("OpenTelemetry:EnableRedisInstrumentation", "false");
         builder.UseSetting("DetailedErrors", "true");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-replica-{Guid.NewGuid():N}");
+        builder.UseSetting(
+            Reeve.Infrastructure.BackendCluster.BackendClusterOptions.SiloPortSetting,
+            HostedDefaultSilo.FreePortPair().Silo.ToString(System.Globalization.CultureInfo.InvariantCulture));
         foreach (var (key, value) in Settings)
         {
             builder.UseSetting(key, value);

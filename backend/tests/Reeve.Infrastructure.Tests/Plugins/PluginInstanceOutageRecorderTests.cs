@@ -4,7 +4,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -291,7 +290,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
 
         var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
         _records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), new SafeModeState(isActive: false, reason: null),
+            registry, new NativeBootLedger(),
             identity, membership, Substitute.For<ISystemClock>(), lifetime);
 
         var services = new ServiceCollection();

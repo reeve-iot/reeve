@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -82,7 +81,6 @@ public sealed class PluginInstanceRecoveryIntervalTests : PluginInstanceManagerE
         var manager = NewManager();
         var service = new PluginInstanceRecoveryHostedService(
             manager,
-            new SafeModeState(isActive: false, reason: null),
             Options.Create(new PluginsOptions { InstanceSweepInterval = Interval }),
             clock, NullLogger<PluginInstanceRecoveryHostedService>.Instance);
 
