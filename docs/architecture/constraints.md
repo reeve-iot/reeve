@@ -919,6 +919,8 @@ A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a 
 
 The workflow run grain is the one exception: it reads the flag before each leaf, and a leaf that is running when the replica is fenced finishes. Every commit of a run is conditioned on the run's row, so a fenced replica cannot overwrite what another one wrote. The activation then moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)).
 
+The workflow grain and the two boot sweeps do not read the flag. Every decision of theirs is a transaction under the lock on the workflow's budget row and conditioned on the run's row, so a fenced replica decides nothing another one cannot see, and what they start is a run grain, which reads the flag.
+
 A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path.
 
 ### A request that stays open ends when the host stops

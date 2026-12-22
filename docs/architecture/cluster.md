@@ -115,6 +115,10 @@ the boot registration of the pooled parts has finished, since it runs before the
 off the start path: the silo's start is no part of the host's start, the startup watchdog does not count it and
 readiness does not depend on it.
 
+When the only replica is killed and comes back with another address, its silo waits until the membership row of its dead
+predecessor is evicted, which can take a few minutes. Until then the health check `backend-silo` is degraded and whatever
+needs the silo waits. Serving and readiness are unaffected.
+
 A silo that fails to start, or ends later because the cluster declared it dead, is disposed, and the supervisor starts a
 new one after a backoff (`ReconnectBackoff` of the adapter protocol package: 500 ms doubling to 30 s with full jitter, started afresh after a silo
 that ran). Orleans' fatal-error handler is replaced: where it would end the whole process, this one logs a Warning and
@@ -186,7 +190,9 @@ serializable type carries an `[Alias]`.
   never awaits a run grain. Every reconcile tells every running run to run again, so a lost message is sent again.
 - The backstop is a reminder of one minute, armed before the first reconcile of an activation. A tick reconciles, and
   disarms the reminder when no run needs it and no `Open` came since the tick before. It covers a front door that died
-  between admission and `Admit`.
+  between admission and `Admit`, unless the grain's silo is lost as well between `Open` and the stored row. A new
+  activation does not know of that `Open`, so a tick that comes before the row disarms the reminder, and the run is
+  decided at the next start of the workflow or the next start of a silo.
 - Fire de-duplication keys and refusals (kept five minutes, so that a second `Admit` answers the same) live in memory.
   A new activation has neither: a fire repeated across a deactivation or the loss of the silo is admitted again.
 - After the kernel's commit, started, refused, queued and restart-pending runs are counted in the supersession metric. A refusal
@@ -243,15 +249,16 @@ container that refuses its entry.
 `WorkflowStartUnansweredException` carries the workflow's and the run's id and has two meanings, told apart by its
 message:
 
-- `Admit` failed. The run is stored and the workflow grain's `backstop` decides it, so do not start the workflow again.
-  Look the run up in the history of the workflow. A queued run appears there once it gets a place; one that never does
-  was refused by the budget or cancelled while it waited.
+- `Admit` failed. The run is stored and the workflow grain's `backstop` decides it
+  ([except when the grain's silo was lost too](#the-workflow-grain)), so do not start the workflow again. Look the run up
+  in the history of the workflow. A queued run appears there once it gets a place; one that never does was refused by the
+  budget or cancelled while it waited.
 - The grain no longer holds the run. It was refused or removed and did not start, and it may be started again.
 
 Two other faults reach the caller as they are. When `Open` fails with an Orleans error, the fire may be claimed already,
 so a repeat inside the window may answer `fire_dedup`. When the database fails while the run is stored, it is unknown
-whether the run was stored. The `backstop` decides a stored run within about a minute, and it appears in the history once
-it gets a place, so wait for that before starting the workflow again.
+whether the run was stored. The `backstop` decides a stored run within about a minute (with the same exception), and it
+appears in the history once it gets a place, so wait for that before starting the workflow again.
 
 ### The workflow run grain
 
