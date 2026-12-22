@@ -29,6 +29,9 @@ conditions.
 Every reader runs on the product's own reader loop (`ObservationReaderService.StartAsync`), except reader 0 of the row
 with a polling lag, because `--lag-ms` needs a manual loop.
 
+The writer and the readers are processes without a backend silo, so the append hints travel over the bench's own Redis
+publish/subscribe and not over the product's hint bus.
+
 `streamload.py` runs `FLUSHALL` against `$PORT` before every scenario. When you drive it by hand, give it a Redis you
 started for it. It refuses a Redis that holds keys it does not own, and port 6379 outright. `OBS_BENCH_FLUSH_OK=1`
 overrides both refusals, and nothing gives the data back.

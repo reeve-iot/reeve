@@ -157,7 +157,6 @@ public sealed class WorkloadHostSeamRegistrationTests
             .Should().BeOfType<WorkloadCredentialPort>();
     }
 
-
     [Fact]
     public void The_singleton_manual_provider_can_still_be_built_from_the_root()
     {
@@ -173,9 +172,6 @@ public sealed class WorkloadHostSeamRegistrationTests
         provider.GetServices<Reeve.Workloads.Abstractions.Providers.IWorkloadProvider>()
             .Should().NotBeEmpty();
     }
-
-
-
 
     [Fact]
     public void The_session_seams_resolve_to_Reeve_s_own_presence_seams()

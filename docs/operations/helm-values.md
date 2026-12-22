@@ -151,7 +151,7 @@ CREATE DATABASE reeve_cluster_store OWNER reeve_cluster_store TEMPLATE template0
 ```
 
 The backend installs the store when it starts. Everything in the schema is
-disposable, so it needs no backup. When the Microsoft.Orleans package or the Reeve store revision changes, the release is
+disposable, so it needs no backup. When Microsoft.Orleans' PostgreSQL scripts or the Reeve store revision change, the release is
 a full stop: the backend refuses to change the store while other replicas are running, and the first start after the
 stop drops the schema `cluster` and installs it again; whatever was made to depend on the schema (views, foreign keys) goes with it, and nothing else in the database is touched. After a restore of the
 application database the schema has to be dropped ([backup and restore](backup-and-restore.md#restoring)).
