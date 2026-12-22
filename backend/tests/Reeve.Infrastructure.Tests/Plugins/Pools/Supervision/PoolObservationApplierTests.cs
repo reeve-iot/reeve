@@ -31,7 +31,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     private readonly PluginRuntimeRecords records;
     private readonly List<Guid> stopCompleted = [];
     private readonly List<InstanceStatus> statuses = [];
-    private readonly Dictionary<Guid, PluginInstanceRowState> rows = [];
+    private readonly FakePluginConfigView config = new();
     private readonly PluginInstanceManager manager;
     private readonly ResyncRequests resyncs;
     private readonly RealWorkloadIngestion ingestion;
@@ -48,15 +48,8 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
             .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
         records.InstanceStopCompleted += stopCompleted.Add;
         records.InstanceStatusChanged += record => statuses.Add(record.Status);
-        rows[instance] = new PluginInstanceRowState(Type, true, 1);
-        var generations = Substitute.For<IClusterGenerations>();
-        generations.Current.Returns(_ =>
-        {
-            var generation = Substitute.For<IGeneration>();
-            generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(rows.ToFrozenDictionary()));
-            return generation;
-        });
-        applier = new PoolObservationApplier(() => manager, generations, NullLogger<PoolObservationApplier>.Instance);
+        config.Publish(instances: PluginInstanceState.Build([(instance, Type, true, 1L)], null));
+        applier = new PoolObservationApplier(() => manager, config, NullLogger<PoolObservationApplier>.Instance);
     }
 
     [Fact]
@@ -168,7 +161,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     public void An_instance_whose_row_is_gone_loses_its_record_when_it_leaves_the_observation()
     {
         applier.Apply(Pool, Observed(Running(1)));
-        rows.Clear();
+        config.Publish(instances: PluginInstanceState.Build([], null));
 
         applier.Apply(Pool, Observed());
 

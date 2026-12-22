@@ -180,8 +180,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
         {
             var clock = Substitute.For<ISystemClock>();
             clock.UtcNow.Returns(Moment);
-            var view = Substitute.For<IConfigView<PluginTypeState>>();
-            view.TryGet().Returns((PluginTypeState?)null);
+            var view = new FakePluginConfigView();
+            view.Unload();
             return new PluginPoolService(
                 db, Substitute.For<IAuthorizationService>(), clock, registry, view, DeploymentCapabilities.All,
                 Substitute.For<IPoolPlacements>(), new PoolFailures(), new FixedPartsPlacement(),

@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -113,8 +114,8 @@ public sealed class PluginTypeRequiresConsentTests
         await using var db = new ReeveDbContext(
             new DbContextOptionsBuilder<ReeveDbContext>()
                 .UseInMemoryDatabase($"requires-consent-{Guid.NewGuid():N}").Options);
-        var view = Substitute.For<IConfigView<PluginTypeState>>();
-        view.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
+        var view = new FakePluginConfigView();
+        view.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
         {
             ["other.type"] = new PluginTypeEntry("other.type", null, "1.0.0", null, null),
         }.ToFrozenDictionary(StringComparer.Ordinal)));
@@ -135,7 +136,7 @@ public sealed class PluginTypeRequiresConsentTests
         }
         """;
 
-    private static PluginManagementService CreateService(ReeveDbContext db, IConfigView<PluginTypeState>? stateView = null, IPluginFactory? factory = null)
+    private static PluginManagementService CreateService(ReeveDbContext db, IConfigView<PluginConfig>? stateView = null, IPluginFactory? factory = null)
     {
         if (factory is null)
         {
@@ -177,7 +178,7 @@ public sealed class PluginTypeRequiresConsentTests
             consentEnforcer: null,
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            pluginTypeStateView: stateView,
+            pluginConfig: stateView,
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),

@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -26,9 +27,9 @@ public sealed class PoolOperationsTests
     private readonly Guid instance = Guid.NewGuid();
     private readonly FakeTimeProvider clock = new();
     private readonly Scripted supervisors = new();
-    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
+    private readonly FakePluginConfigView generations = new();
     private readonly List<string> connected = [PoolId];
-    private readonly PooledProxies proxies = new(new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), () => throw new InvalidOperationException(), Substitute.For<IClusterGenerations>(), TimeProvider.System);
+    private readonly PooledProxies proxies = new(new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), () => throw new InvalidOperationException(), new FakePluginConfigView(), TimeProvider.System);
     private readonly IPoolObservationSink sink = Substitute.For<IPoolObservationSink>();
     private readonly PoolEnsureSignal signal = new();
     private readonly IPoolSiloLiveness silos = Substitute.For<IPoolSiloLiveness>();
@@ -51,13 +52,12 @@ public sealed class PoolOperationsTests
 
     private void Head(long head, bool assigned = true, bool enabled = false)
     {
-        var generation = Substitute.For<IGeneration>();
-        generation.Head.Returns(head);
-        generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, enabled, 1) }.ToFrozenDictionary()));
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState((assigned ? new Dictionary<string, string> { [Type] = PoolId } : []).ToFrozenDictionary()));
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty));
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
-        generations.Current.Returns(generation);
+        generations.Publish(
+            instances: new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, enabled, 1) }.ToFrozenDictionary()),
+            assignments: new PluginPoolAssignmentState((assigned ? new Dictionary<string, string> { [Type] = PoolId } : []).ToFrozenDictionary()),
+            types: new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty),
+            grants: new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),
+            number: head);
     }
 
     [Fact]
@@ -90,15 +90,14 @@ public sealed class PoolOperationsTests
     }
 
     [Fact]
-    public async Task A_stale_start_is_sent_again_once_with_the_head_this_replica_reads_now_never_with_the_held_generation()
+    public async Task A_stale_start_is_sent_again_once_with_the_number_the_pool_holds()
     {
-        supervisors.Answer = generation => generation < 20 ? new OperatorAnswer.Stale(50) : new OperatorAnswer.Accepted();
-        supervisors.WhenOperated = () => Head(21);
+        supervisors.Answer = generation => generation < 50 ? new OperatorAnswer.Stale(50) : new OperatorAnswer.Accepted();
 
         var answer = await Operations().OperateAsync(instance, PoolOperationKind.Start, CancellationToken.None);
 
         answer.Should().BeOfType<PoolOperation.Accepted>();
-        supervisors.Operated.Select(operation => operation.Generation).Should().Equal(10L, 21L);
+        supervisors.Operated.Select(operation => operation.Generation).Should().Equal(10L, 50L);
     }
 
     [Fact]
@@ -122,43 +121,10 @@ public sealed class PoolOperationsTests
         supervisors.Operated.Should().BeEmpty();
 
         Head(11, enabled: false);
-        await CommitInstanceChangeAsync();
         var answer = await operation.WaitAsync(Guard);
 
         answer.Should().BeOfType<PoolOperation.Accepted>();
         supervisors.Operated.Should().Equal((instance, nameof(InstanceOperation.Stop), 11L));
-    }
-
-    [Fact]
-    public async Task A_committed_assignment_change_wakes_a_waiting_stop_as_well()
-    {
-        Head(10, enabled: true);
-        supervisors.Observed = new PoolObserved(11, "b", [], ObservationStamps.Fixed);
-        var operation = Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
-
-        Head(11, enabled: false);
-        var assignments = new PluginPoolAssignmentStateReconciler(null!, Committed()).ResultOf(new PluginPoolAssignmentState(new Dictionary<string, string> { [Type] = PoolId }.ToFrozenDictionary()));
-        await assignments.Deferred!(generations.Current!, CancellationToken.None);
-        var answer = await operation.WaitAsync(Guard);
-
-        answer.Should().BeOfType<PoolOperation.Accepted>();
-    }
-
-    private Task CommitInstanceChangeAsync()
-    {
-        var state = new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, false, 1) }.ToFrozenDictionary());
-        return new PluginInstanceStateReconciler(null!, Committed()).ResultOf(state, 1).Deferred!(generations.Current!, CancellationToken.None);
-    }
-
-    private IServiceProvider Committed()
-    {
-        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
-        var pooled = new PooledInstances(generations, registry, proxies, signal, new PoolBackoffResets(), Substitute.For<IPoolOperations>(), () => Reeve.Tests.Shared.NoPoolClients.Instance, clock);
-        return new ServiceCollection()
-            .AddSingleton<IPooledInstances>(pooled)
-            .AddSingleton(Substitute.For<IPluginInstanceConvergence>())
-            .AddSingleton(Substitute.For<IPluginPoolAssignmentConvergence>())
-            .BuildServiceProvider();
     }
 
     [Fact]
@@ -226,13 +192,12 @@ public sealed class PoolOperationsTests
     public async Task An_instance_the_row_of_which_is_gone_is_stopped_in_the_pool_a_proxy_knows_it_in()
     {
         proxies.Apply(PoolId, new PoolObserved(1, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
-        var generation = Substitute.For<IGeneration>();
-        generation.Head.Returns(12);
-        generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(FrozenDictionary<Guid, PluginInstanceRowState>.Empty));
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState(FrozenDictionary<string, string>.Empty));
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty));
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
-        generations.Current.Returns(generation);
+        generations.Publish(
+            instances: new PluginInstanceState(FrozenDictionary<Guid, PluginInstanceRowState>.Empty),
+            assignments: new PluginPoolAssignmentState(FrozenDictionary<string, string>.Empty),
+            types: new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty),
+            grants: new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),
+            number: 12);
         supervisors.Observed = new PoolObserved(12, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.Fixed);
 
         var answer = await Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
@@ -332,7 +297,7 @@ public sealed class PoolOperationsTests
     public async Task A_reload_or_start_on_a_replica_that_has_read_no_generation_is_unreachable_and_throws_nothing(PoolOperationKind kind)
     {
         proxies.Apply(PoolId, new PoolObserved(1, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
-        generations.Current.Returns((IGeneration?)null);
+        generations.Unload();
 
         var answer = await Operations().OperateAsync(instance, kind, CancellationToken.None);
 
@@ -378,8 +343,6 @@ public sealed class PoolOperationsTests
 
         public PoolObserved Observed { get; set; } = new(10, "b", [], ObservationStamps.Fixed);
 
-        public Action? WhenOperated { get; set; }
-
         public bool Hang { get; set; }
 
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -392,7 +355,6 @@ public sealed class PoolOperationsTests
         {
             Operated.Add((instanceId, operation.GetType().Name, generation));
             Started.TrySetResult();
-            WhenOperated?.Invoke();
             if (Hang)
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);

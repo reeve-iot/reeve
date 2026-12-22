@@ -256,8 +256,8 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
     {
         var fixedClock = Substitute.For<ISystemClock>();
         fixedClock.UtcNow.Returns(Moment);
-        var view = Substitute.For<IConfigView<PluginTypeState>>();
-        view.TryGet().Returns((PluginTypeState?)null);
+        var view = new FakePluginConfigView();
+        view.Unload();
         var factory = new PooledPluginFactories(
                 InertTypeVerification.Instance,
                 TestPluginBuilds.Over(InertFileLists.Instance),

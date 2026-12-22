@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using Reeve.Application.Plugins;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Grains.Supervision;
@@ -324,7 +325,7 @@ public sealed partial class PluginInstanceManager
     }
 
     internal bool TryPublish(Guid id, InstanceLane lane, LaneOperation operation, RunningEntry entry,
-        IReadOnlyCollection<string> granted, PluginGrantSnapshot? snapshot, RunningInstanceRevision revision, Reeve.Cluster.IGeneration? builtOn) =>
+        IReadOnlyCollection<string> granted, PluginGrantSnapshot? snapshot, RunningInstanceRevision revision, PluginConfig? builtOn) =>
         generationGuard.TryRegister(id, builtOn, () =>
         {
             lock (lane.Gate)

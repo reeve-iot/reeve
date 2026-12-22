@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -39,7 +40,7 @@ public sealed class PoolInstanceReconcilerTests
     private readonly PoolBackoffResets resets = new();
     private readonly PoolEnsureSignal signal = new();
     private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
-    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
+    private readonly FakePluginConfigView generations = new();
     private readonly FakeBuilds builds = new();
     private readonly PluginRegistry registry = new(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
     private readonly PooledProxies proxies;
@@ -362,14 +363,13 @@ public sealed class PoolInstanceReconcilerTests
 
     private void Generation(long head, string? installed, bool assigned = true, string? pool = null, long configurationVersion = 2)
     {
-        var generation = Substitute.For<IGeneration>();
-        generation.Head.Returns(head);
-        generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, configurationVersion) }.ToFrozenDictionary()));
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState((assigned ? new Dictionary<string, string> { [Type] = pool ?? PoolId } : []).ToFrozenDictionary()));
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(
-            (installed is null ? [] : new Dictionary<string, PluginTypeEntry> { [Type] = new(Type, null, installed, null, null) }).ToFrozenDictionary()));
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
-        generations.Current.Returns(generation);
+        generations.Publish(
+            instances: new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, configurationVersion) }.ToFrozenDictionary()),
+            assignments: new PluginPoolAssignmentState((assigned ? new Dictionary<string, string> { [Type] = pool ?? PoolId } : []).ToFrozenDictionary()),
+            types: new PluginTypeState(
+            (installed is null ? [] : new Dictionary<string, PluginTypeEntry> { [Type] = new(Type, null, installed, null, null) }).ToFrozenDictionary()),
+            grants: new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),
+            number: head);
     }
 
     [Fact]
@@ -426,7 +426,7 @@ public sealed class PoolInstanceReconcilerTests
     [Fact]
     public async Task A_replica_before_its_first_generation_sends_nothing()
     {
-        generations.Current.Returns((IGeneration?)null);
+        generations.Unload();
 
         await Reconciler().PassAsync(CancellationToken.None);
 
@@ -592,7 +592,7 @@ public sealed class PoolInstanceReconcilerTests
     {
         var convergence = Substitute.For<IPluginInstanceConvergence>();
         var gate = new TaskCompletionSource();
-        convergence.RunAsync(Arg.Any<IGeneration>(), Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
+        convergence.RunAsync(Arg.Any<PluginConfig>(), Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
         var services = new ServiceCollection()
             .AddSingleton(convergence)
             .AddSingleton<IPooledInstances>(new PooledInstances(generations, registry, proxies, signal, resets, Substitute.For<IPoolOperations>(), () => Reeve.Tests.Shared.NoPoolClients.Instance, clock))
@@ -605,7 +605,7 @@ public sealed class PoolInstanceReconcilerTests
         {
             await supervisors.WaitForAsync(1).WaitAsync(Guard);
 
-            var deferred = result.Deferred!(generations.Current!, CancellationToken.None);
+            var deferred = result.Deferred!(Substitute.For<IGeneration>(), CancellationToken.None);
             await supervisors.WaitForAsync(2).WaitAsync(Guard);
             gate.SetException(new InvalidOperationException("The convergence failed."));
             await Assert.ThrowsAsync<InvalidOperationException>(() => deferred);
@@ -632,17 +632,16 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task A_stale_answer_to_the_restart_is_retried_once_with_the_head_this_replica_reads_now_and_never_the_held_generation()
+    public async Task A_stale_answer_to_the_restart_is_retried_once_with_the_number_the_pool_holds()
     {
         var failed = Guid.NewGuid();
         supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())))], ObservationStamps.Fixed);
         supervisors.StaleAt = 50;
-        supervisors.WhenStale = () => Generation(55, installed: "1.0.0");
         resets.Request();
 
         await Reconciler().PassAsync(CancellationToken.None);
 
-        supervisors.Operated.Should().Equal((failed, "Start", 41L), (failed, "Start", 55L));
+        supervisors.Operated.Should().Equal((failed, "Start", 41L), (failed, "Start", 50L));
     }
 
     [Fact]
@@ -756,8 +755,6 @@ public sealed class PoolInstanceReconcilerTests
 
         public long? StaleAt { get; set; }
 
-        public Action? WhenStale { get; set; }
-
         public bool FailEnsure { get; set; }
 
         public HashSet<string> FailingPools { get; } = [];
@@ -855,7 +852,6 @@ public sealed class PoolInstanceReconcilerTests
 
             if (StaleAt is { } held && generation < held)
             {
-                WhenStale?.Invoke();
                 return new OperatorAnswer.Stale(held);
             }
 

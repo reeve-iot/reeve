@@ -259,8 +259,8 @@ as soon as the first Reeve assembly reached a new major, so it is not done.
 
 Each replica owns its install root ([constraints](constraints.md#each-replica-owns-its-plugin-install-root)),
 and the cluster shares the installation records in PostgreSQL and one copy of each artifact in object
-storage. A type's registry writes happen inside the `plugin_type` generation's swap
-([constraints](constraints.md#plugin-type-registry-writes-happen-inside-the-swap-under-the-types-gate)).
+storage. A type's registry writes happen only while the loaded configuration still holds the entry they were prepared
+for ([constraints](constraints.md#plugin-type-registry-writes-happen-on-the-current-entry-under-the-types-gate)).
 
 ### The artifact is stored in the cluster before the installation is recorded
 
@@ -532,17 +532,16 @@ id against the manifest, belong to `reeve-plugindev validate`.
 
 Instance and grant rows reach every replica as the `plugin_instance` and `plugin_grant` generations; the cluster bus
 carries no enable, configuration or grant message. A component (an instance start or reload, an
-alert-subscriber build) takes its row and the grant state of its type from the generation it began against, never from
+alert-subscriber build) takes its row and the grant state of its type from the `PluginConfig` it began against, never from
 the table, and the replica that writes a change does not start, restart, reload or re-arm inline in the request
-([constraints](constraints.md#a-component-is-built-from-the-generation-it-begins-against)). A start registers only
-inside an activation of `plugin_instance` and is refused when the instance's current state is no longer the object the
-build read, or the type's grant state is no longer the one the generation held. Every accessor that hands a running
-plugin to a request or to background work pins the current generation and answers "not running" when the row is absent,
+([constraints](constraints.md#a-component-is-built-from-the-configuration-it-begins-against)). A start is refused
+when the instance's row or the type's grant state is no longer the one the build read. Every accessor that hands a running
+plugin to a request or to background work reads the loaded configuration and answers "not running" when the row is absent,
 disabled, or on a newer revision than the running copy
 ([constraints](constraints.md#a-running-plugin-is-dispatched-to-through-the-checked-accessors)).
 
 An acknowledged disable, edit or grant change therefore holds on every replica before that replica has
-converged, at the cost of one pinned read. A request that reaches an instance the row no longer admits is
+converged. A request that reaches an instance the row no longer admits is
 answered as though the instance were not running, and the caller does not wait. A refused start is
 cancelled, not retried: the newer generation's convergence or the 60-second recovery sweep starts it. Each
 deferred walk covers every key of its type, because a newer generation cancels the running walk whichever key

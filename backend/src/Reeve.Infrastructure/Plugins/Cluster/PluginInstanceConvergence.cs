@@ -2,14 +2,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Cluster;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginInstanceConvergence
 {
-    Task RunAsync(IGeneration generation, long readSeq, CancellationToken superseded);
+    Task RunAsync(PluginConfig config, long readSeq, CancellationToken superseded);
 }
 
 internal interface IPluginInstanceStarter
@@ -20,7 +20,7 @@ internal interface IPluginInstanceStarter
 }
 
 internal sealed class PluginInstanceConvergence(
-    IClusterGenerations generations,
+    IConfigView<PluginConfig> view,
     IPluginInstanceRowReconciler rowReconciler,
     IPluginInstanceStarter starter,
     PluginRuntimeRecords runtimeRecords,
@@ -31,7 +31,7 @@ internal sealed class PluginInstanceConvergence(
 {
     public const string AggregateType = "plugin_instance";
 
-    public async Task RunAsync(IGeneration generation, long readSeq, CancellationToken superseded)
+    public async Task RunAsync(PluginConfig config, long readSeq, CancellationToken superseded)
     {
         try
         {
@@ -39,7 +39,7 @@ internal sealed class PluginInstanceConvergence(
             if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
                 return;
 
-            var state = generation.Get<PluginInstanceState>(AggregateType);
+            var state = config.Instances;
             await DeferredWorkRetry.RunAsync(_ => WalkAsync(state, readSeq, interrupted.Token), options.Value, timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }
@@ -52,8 +52,8 @@ internal sealed class PluginInstanceConvergence(
     {
         var retry = false;
         bool StillCurrent(Guid id) =>
-            generations.Current is { } current
-            && ReferenceEquals(current.Get<PluginInstanceState>(AggregateType).KeyState(id), state.KeyState(id));
+            view.TryGet() is { } current
+            && ReferenceEquals(current.Instances.KeyState(id), state.KeyState(id));
 
         var outcome = await rowReconciler.ReconcileFromStateAsync(state, readSeq, StillCurrent, interrupted).ConfigureAwait(false);
         retry |= outcome.Failed > 0;

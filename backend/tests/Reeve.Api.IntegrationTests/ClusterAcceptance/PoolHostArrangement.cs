@@ -162,7 +162,7 @@ internal sealed class PoolHostArrangement
 
     private static bool OffersInstalledRelease(IServiceProvider replica, string typeId)
     {
-        var entry = replica.GetRequiredService<IConfigView<PluginTypeState>>().TryGet()?.Types.GetValueOrDefault(PluginTypeState.Fold(typeId));
+        var entry = replica.GetRequiredService<IConfigView<PluginConfig>>().TryGet()?.Types.Types.GetValueOrDefault(PluginTypeState.Fold(typeId));
         if (entry?.InstalledVersion != ReleaseVersion)
         {
             return false;

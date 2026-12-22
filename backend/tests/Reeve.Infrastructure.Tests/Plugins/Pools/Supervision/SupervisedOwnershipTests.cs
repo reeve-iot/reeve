@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Builds;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
@@ -27,7 +28,7 @@ public sealed class SupervisedOwnershipTests
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         var rows = Substitute.For<IPluginInstanceRowStore>();
-        rows.LoadForStartAsync(Arg.Any<Guid>(), Arg.Any<Reeve.Cluster.IGeneration?>(), Arg.Any<CancellationToken>())
+        rows.LoadForStartAsync(Arg.Any<Guid>(), Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<PluginInstanceRow?>(new PluginInstanceRow(Type, true, 1)));
         var pooled = Substitute.For<IPooledInstances>();
         pooled.Owns(Arg.Any<Guid>()).Returns(false);

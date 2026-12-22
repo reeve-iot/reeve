@@ -13,7 +13,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Tests.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
@@ -24,12 +23,12 @@ namespace Reeve.Infrastructure.Tests.Plugins.Lifecycle;
 public sealed class LaneRunsOutsideTheCallersContextTests : PluginInstanceManagerExitTestBase
 {
     private readonly string _database = "lane_context_" + Guid.NewGuid().ToString("N");
-    private readonly FakeGenerationStore _store = new();
+    private readonly FakePluginConfigView _store = new();
     private readonly AmbientClusterScopes _scopes = new();
     private readonly PluginGenerationGuard _guard;
 
     public LaneRunsOutsideTheCallersContextTests() =>
-        _guard = new PluginGenerationGuard(new PinningGenerations(_store, _scopes), _scopes);
+        _guard = new PluginGenerationGuard(_store);
 
     protected override IPluginInstanceRowStore CreateInstanceRowStore(IServiceScopeFactory scopeFactory) =>
         new GenerationPluginInstanceRowStore(_guard);
@@ -49,37 +48,26 @@ public sealed class LaneRunsOutsideTheCallersContextTests : PluginInstanceManage
 
     private void Publish(params Guid[] enabled) =>
         _store.Publish(
-            (PluginInstanceConvergence.AggregateType, PluginInstanceState.Build(enabled.Select(id => (id, TypeId, true, 1L)), null)),
-            (PluginGrantConvergence.AggregateType, PluginGrantState.Build(
-                [new PluginGrant(PluginGrant.BundledRepositoryId, TypeId, [], [], [], DateTimeOffset.UtcNow)], null)));
-
-    private bool Admits(Guid id)
-    {
-        using var view = _guard.OpenDispatch();
-        return view.Admits(id, TypeId, 1);
-    }
+            instances: PluginInstanceState.Build(enabled.Select(id => (id, TypeId, true, 1L)), null),
+            grants: PluginGrantState.Build(
+                [new PluginGrant(PluginGrant.BundledRepositoryId, TypeId, [], [], [], DateTimeOffset.UtcNow)], null));
 
     [Fact]
-    public async Task A_start_requested_inside_a_scope_whose_pin_predates_the_instance_does_not_read_through_that_pin()
+    public async Task A_start_requested_inside_a_scope_runs_outside_that_scope()
     {
         var id = Guid.NewGuid();
-        Publish(Guid.NewGuid());
-        bool? admittedInStart = null;
+        Publish(id);
         IClusterScope? scopeInStart = null;
         var manager = NewManager(new StubFactory
         {
-            Plugin = new StubPlugin { OnStart = _ => { scopeInStart = _scopes.Current; admittedInStart = Admits(id); } },
+            Plugin = new StubPlugin { OnStart = _ => scopeInStart = _scopes.Current },
         });
 
         using var caller = _scopes.BeginBackground();
-        Admits(id).Should().BeFalse("the caller's scope pins the generation before the instance's row");
-        Publish(id);
         var result = await manager.StartInstanceWithResultAsync(id, default);
 
         result.Should().BeOfType<CallResult.Ok>(result.ToString());
         scopeInStart.Should().NotBeSameAs(caller.Scope, "the start is the lane's, not the caller's unit of work");
-        admittedInStart.Should().BeTrue("a dispatch check inside the start pins a generation of its own, which holds the row");
-        Admits(id).Should().BeFalse("the caller keeps the pin it took");
     }
 
 

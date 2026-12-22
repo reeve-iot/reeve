@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Text.Json;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -43,16 +44,15 @@ public sealed class PoolReconnectTests
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
-        proxies = new PooledProxies(registry, () => callers, Substitute.For<IClusterGenerations>(), TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
         supervisors = new Supervisors(Running());
-        var generation = Substitute.For<IGeneration>();
-        generation.Head.Returns(5);
-        generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 1) }.ToFrozenDictionary()));
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState(new Dictionary<string, string> { [Type] = PoolId }.ToFrozenDictionary()));
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty));
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
-        var generations = Substitute.For<IClusterGenerations>();
-        generations.Current.Returns(generation);
+        var generations = new FakePluginConfigView();
+        generations.Publish(
+            instances: new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 1) }.ToFrozenDictionary()),
+            assignments: new PluginPoolAssignmentState(new Dictionary<string, string> { [Type] = PoolId }.ToFrozenDictionary()),
+            types: new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty),
+            grants: new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),
+            number: 5);
         var phase = Substitute.For<IReplicaPhase>();
         phase.Current.Returns(ReplicaPhase.Serving);
         var builds = Substitute.For<IPooledTypeBuilds>();
