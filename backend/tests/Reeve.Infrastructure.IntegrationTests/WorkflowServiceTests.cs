@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json.Nodes;
@@ -18,6 +19,8 @@ using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.EntityFrameworkCore;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests;
@@ -798,6 +801,37 @@ public sealed class WorkflowServiceTests
         await service.DeleteWorkflowAsync(userId, workflow.Id);
 
         db.WorkflowStore().Workflows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DeleteWorkflowAsync_refuses_a_workflow_with_an_unfinished_machine_run_and_deletes_it_once_the_run_ended()
+    {
+        var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_refuses_a_workflow_with_an_unfinished_machine_run_and_deletes_it_once_the_run_ended));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Busy", null, "{}", null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var versionId = await db.WorkflowStore().WorkflowVersions
+            .Where(version => version.WorkflowId == workflow.Id).Select(version => version.Id).SingleAsync();
+        var scopes = new ServiceCollection().AddScoped(_ => WorkflowContextForTests.SharingStoreWith(db))
+            .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var runs = new EfMachineRunStore(scopes);
+        var executionId = Guid.NewGuid();
+        await runs.AdmitAsync(new MachineRunAdmission(
+            executionId, workflow.Id, "{}"u8.ToArray(), "{}", userId, null, WorkflowStartKind.Manual,
+            WorkflowTraceMode.Full, true, _now, [new MachineRunPin(workflow.Id, versionId)]));
+        var service = CreateService(db);
+
+        Func<Task> refused = () => service.DeleteWorkflowAsync(userId, workflow.Id);
+
+        await refused.Should().ThrowAsync<WorkflowHasActiveExecutionsException>();
+        db.WorkflowStore().Workflows.AsNoTracking().Should().ContainSingle(w => w.Id == workflow.Id);
+
+        await runs.CancelPendingAsync(executionId, _now);
+        db.ChangeTracker.Clear();
+        await service.DeleteWorkflowAsync(userId, workflow.Id);
+
+        db.WorkflowStore().Workflows.AsNoTracking().Should().BeEmpty();
     }
 
     [Fact]
