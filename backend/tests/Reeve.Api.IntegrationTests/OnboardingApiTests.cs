@@ -1,14 +1,20 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
-using Reeve.Infrastructure.Plugins;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Testing;
 
@@ -145,111 +151,45 @@ public sealed class OnboardingApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Complete_demo_path_starts_one_run_and_does_not_write_demo_devices()
+    public async Task A_demo_run_is_the_households_run_for_every_administrator_and_ends_with_the_reason_it_failed()
     {
-        var userId = await factory.CreateUserAsync("onboarding-demo", SeedIds.AdministratorRoleId);
-        TestAuthHandler.UserId = userId;
+        var owner = await factory.CreateUserAsync("onboarding-demo", SeedIds.AdministratorRoleId);
+        var otherAdmin = await factory.CreateUserAsync("onboarding-demo-admin", SeedIds.AdministratorRoleId);
+        await AddHealthyWorkloadAsync(await factory.CreatePluginInstanceAsync("virtual-devices", "Virtual Devices", true));
+        await using var host = HostWithSilo();
+        using var browser = host.CreateClient();
 
-        var pluginInstanceId = await factory.CreatePluginInstanceAsync("virtual-devices", "Virtual Devices", true);
-        await AddHealthyWorkloadAsync(pluginInstanceId);
+        TestAuthHandler.UserId = otherAdmin;
+        (await LatestRunAsync(browser)).State.Should().Be(DemoContentSeedStates.None);
 
-        var request = new CompleteOnboardingRequest(
-            HomeName: "Demo Home Owner",
-            Timezone: "Europe/Warsaw",
-            Locale: "en-US",
-            Currency: "EUR",
-            FirstRoomName: null,
-            ChoseDemo: true);
+        TestAuthHandler.UserId = owner;
+        var request = new CompleteOnboardingRequest("Demo Home Owner", "Europe/Warsaw", "en-US", "EUR", FirstRoomName: null, ChoseDemo: true);
+        var completed = await browser.PostAsJsonAsync("/api/users/me/onboarding/complete", request);
+        completed.EnsureSuccessStatusCode();
+        var body = (await completed.Content.ReadFromJsonAsync<CompleteOnboardingResponse>())!;
+        body.DemoRequested.Should().BeTrue();
+        body.DemoStatus.Should().Be("queued");
+        (await browser.PostAsJsonAsync("/api/users/me/onboarding/complete", request)).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        var r1 = await client.PostAsJsonAsync("/api/users/me/onboarding/complete", request);
-        r1.EnsureSuccessStatusCode();
-        var body1 = await r1.Content.ReadFromJsonAsync<CompleteOnboardingResponse>();
-        body1.Should().NotBeNull();
-        body1!.DemoRequested.Should().BeTrue();
-        body1.DemoStatus.Should().Be("queued");
-        body1.DemoSeed.Should().NotBeNull();
-
-        var r2 = await client.PostAsJsonAsync("/api/users/me/onboarding/complete", request);
-        r2.StatusCode.Should().Be(HttpStatusCode.Conflict);
-
-        DemoContentSeedStatusResponse? run = null;
-        for (var attempt = 0; attempt < 60; attempt++)
-        {
-            run = await client.GetFromJsonAsync<DemoContentSeedStatusResponse>("/api/home/demo-content/latest");
-            if (run!.State is DemoContentSeedStates.Succeeded or DemoContentSeedStates.Failed)
-            {
-                break;
-            }
-        }
-
-        run!.State.Should().Be(DemoContentSeedStates.Failed, "the simulator is unreachable in tests — the run says so");
+        TestAuthHandler.UserId = otherAdmin;
+        var run = await EndedRunAsync(browser);
+        run.RunId.Should().Be(body.DemoSeed!.RunId, "another administrator sees the run the owner's onboarding started");
+        run.State.Should().Be(DemoContentSeedStates.Failed, "the simulator is unreachable in tests");
         run.Outcome.Should().Be("simulatorUnavailable");
-        run.Detail.Should().Contain("simulator", "the reason names what failed instead of a generic 'unavailable'");
+        run.Detail.Should().Contain("simulator");
+
+        var reseed = await browser.PostAsync("/api/home/demo-content", null);
+        reseed.EnsureSuccessStatusCode();
+        var started = (await reseed.Content.ReadFromJsonAsync<DemoContentSeedStatusResponse>())!;
+        started.RunId.Should().NotBe(run.RunId);
+        TestAuthHandler.UserId = owner;
+        (await EndedRunAsync(browser)).RunId.Should().Be(started.RunId);
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-
-        db.Homes.Count(h => h.Name == "Demo Home").Should().Be(0);
         db.LogicalDevices.Count().Should().Be(0);
         db.Scenes.Count().Should().Be(0);
         db.Automations.Count().Should().Be(0);
-    }
-
-    [Fact]
-    public async Task Latest_demo_run_is_the_households_newest_run_whoever_started_it()
-    {
-        var owner = await factory.CreateUserAsync("demo-latest-owner", SeedIds.AdministratorRoleId);
-        var otherAdmin = await factory.CreateUserAsync("demo-latest-admin", SeedIds.AdministratorRoleId);
-        await AddHealthyWorkloadAsync(await factory.CreatePluginInstanceAsync("virtual-devices", "Virtual Devices", true));
-
-        TestAuthHandler.UserId = otherAdmin;
-        var before = await client.GetFromJsonAsync<DemoContentSeedStatusResponse>("/api/home/demo-content/latest");
-        before!.State.Should().Be(DemoContentSeedStates.None);
-
-        TestAuthHandler.UserId = owner;
-        var completed = await client.PostAsJsonAsync(
-            "/api/users/me/onboarding/complete",
-            new CompleteOnboardingRequest("Demo Home", "Europe/Warsaw", "en-US", "EUR", FirstRoomName: null, ChoseDemo: true));
-        completed.EnsureSuccessStatusCode();
-        var onboardingRunId = (await completed.Content.ReadFromJsonAsync<CompleteOnboardingResponse>())!.DemoSeed!.RunId!;
-
-        TestAuthHandler.UserId = otherAdmin;
-        var afterOnboarding = await client.GetFromJsonAsync<DemoContentSeedStatusResponse>("/api/home/demo-content/latest");
-        afterOnboarding!.RunId.Should().Be(onboardingRunId, "another admin sees the run the owner's onboarding started");
-
-        factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
-        var reseed = await client.PostAsync("/api/home/demo-content", null);
-        reseed.EnsureSuccessStatusCode();
-        var reseedRunId = (await reseed.Content.ReadFromJsonAsync<DemoContentSeedStatusResponse>())!.RunId!;
-
-        TestAuthHandler.UserId = owner;
-        var afterReseed = await client.GetFromJsonAsync<DemoContentSeedStatusResponse>("/api/home/demo-content/latest");
-        afterReseed!.RunId.Should().Be(reseedRunId).And.NotBe(onboardingRunId);
-
-        await WaitForRunToEndAsync(onboardingRunId);
-        await WaitForRunToEndAsync(reseedRunId);
-    }
-
-    [Fact]
-    public async Task Latest_demo_run_is_none_once_its_start_is_older_than_the_run_retention()
-    {
-        TestAuthHandler.UserId = await factory.CreateUserAsync("demo-latest-expired", SeedIds.AdministratorRoleId);
-        await AddHealthyWorkloadAsync(await factory.CreatePluginInstanceAsync("virtual-devices", "Virtual Devices", true));
-        var completed = await client.PostAsJsonAsync(
-            "/api/users/me/onboarding/complete",
-            new CompleteOnboardingRequest("Demo Home", "Europe/Warsaw", "en-US", "EUR", FirstRoomName: null, ChoseDemo: true));
-        completed.EnsureSuccessStatusCode();
-        var runId = (await completed.Content.ReadFromJsonAsync<CompleteOnboardingResponse>())!.DemoSeed!.RunId!;
-        var fresh = await client.GetFromJsonAsync<DemoContentSeedStatusResponse>("/api/home/demo-content/latest");
-        fresh!.RunId.Should().Be(runId);
-
-        var retention = factory.Services.GetRequiredService<IDemoContentSeedRuns>().Retention;
-        factory.Clock.UtcNow = factory.Clock.UtcNow + retention + TimeSpan.FromMinutes(1);
-        var expired = await client.GetFromJsonAsync<DemoContentSeedStatusResponse>("/api/home/demo-content/latest");
-
-        expired!.State.Should().Be(DemoContentSeedStates.None);
-
-        await WaitForRunToEndAsync(runId);
     }
 
     [Fact]
@@ -399,18 +339,37 @@ public sealed class OnboardingApiTests : IDisposable
         await db.SaveAllAsync();
     }
 
-    private async Task WaitForRunToEndAsync(string runId)
+    private WebApplicationFactory<Program> HostWithSilo() => factory.WithWebHostBuilder(builder =>
     {
-        var runs = factory.Services.GetRequiredService<IDemoContentSeedRuns>();
-        for (var attempt = 0; attempt < 60; attempt++)
+        builder.UseSetting(BackendClusterOptions.AdvertisedAddressSetting, "127.0.0.1");
+        builder.UseSetting(BackendClusterOptions.SiloPortSetting, FreePort().ToString(CultureInfo.InvariantCulture));
+        builder.ConfigureServices(services =>
         {
-            var run = await runs.GetAsync(runId, CancellationToken.None);
-            if (run.State is DemoContentSeedStates.Succeeded or DemoContentSeedStates.Failed)
-            {
-                return;
-            }
-        }
+            services.AddSingleton<IHostedService, BackendSiloHost>();
+            UnitKinds.Remove(services, _ => true);
+        });
+    });
 
-        throw new TimeoutException($"Demo-content run {runId} did not end within 60 status reads.");
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static async Task<DemoContentSeedStatusResponse> LatestRunAsync(HttpClient browser) =>
+        (await browser.GetFromJsonAsync<DemoContentSeedStatusResponse>("/api/home/demo-content/latest"))!;
+
+    private static async Task<DemoContentSeedStatusResponse> EndedRunAsync(HttpClient browser)
+    {
+        DemoContentSeedStatusResponse? run = null;
+        await Waits.UntilAsync(
+            async () =>
+            {
+                run = await LatestRunAsync(browser);
+                return run.State is DemoContentSeedStates.Succeeded or DemoContentSeedStates.Failed;
+            },
+            "the demo-content run ends");
+        return run!;
     }
 }

@@ -69,7 +69,6 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
         {
             (TriggerHostOwnedUnit.Key, typeof(TriggerHostOwnedUnit)),
             (BabyMonitorEvaluatorOwnedUnit.Key, typeof(BabyMonitorEvaluatorOwnedUnit)),
-            (OAuthTokenRefreshOwnedUnit.Key, typeof(OAuthTokenRefreshOwnedUnit)),
         })
         {
             services.Should().ContainSingle(descriptor =>

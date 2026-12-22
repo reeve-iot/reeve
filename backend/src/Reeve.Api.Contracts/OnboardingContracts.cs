@@ -27,7 +27,7 @@ public sealed record CompleteOnboardingResponse(bool DemoRequested, string DemoS
 /// <summary>The wire values of <see cref="DemoContentSeedStatusResponse.State"/>.</summary>
 public static class DemoContentSeedStates
 {
-    /// <summary>No run is known under this id: never started, or older than the run records are kept.</summary>
+    /// <summary>No run was started in the last 24 hours.</summary>
     public const string None = "none";
     public const string Queued = "queued";
     public const string Running = "running";

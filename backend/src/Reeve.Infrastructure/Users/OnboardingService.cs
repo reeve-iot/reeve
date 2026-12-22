@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -158,7 +157,7 @@ public sealed partial class OnboardingService(
                 OwnerUserId: userId,
                 WorkflowOwnerUserId: userId,
                 ManageFavorites: true);
-            demoSeed = await demoContentRuns.StartAsync(OnboardingRunId(userId), target, cancellationToken);
+            demoSeed = await demoContentRuns.StartAsync(target, cancellationToken);
             demoStatus = "queued";
         }
 
@@ -286,7 +285,7 @@ public sealed partial class OnboardingService(
             OwnerUserId: userId,
             WorkflowOwnerUserId: userId,
             ManageFavorites: true);
-        var status = await demoContentRuns.StartAsync($"reseed-{Guid.NewGuid():N}", target, cancellationToken);
+        var status = await demoContentRuns.StartAsync(target, cancellationToken);
 
         await auditWriter.WriteAsync(new AppAuditEntry(
             ActorUserId: userId,
@@ -298,50 +297,11 @@ public sealed partial class OnboardingService(
         return status;
     }
 
-    public async Task<DemoContentSeedStatusResponse> GetLatestDemoContentRunAsync(CancellationToken cancellationToken = default)
-    {
-        var since = systemClock.UtcNow - demoContentRuns.Retention;
-        var metadata = await dbContext.AuditEntries.AsNoTracking()
-            .Where(entry => entry.CreatedAtUtc >= since)
-            .Where(entry => entry.EventType == DemoContentRequestedEvent
-                || (entry.EventType == OnboardingCompletedEvent
-                    && EF.Functions.JsonContains(entry.MetadataJson!, ChoseDemoMetadata)))
-            .OrderByDescending(entry => entry.CreatedAtUtc)
-            .ThenByDescending(entry => entry.Id)
-            .Select(entry => entry.MetadataJson)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var runId = ReadStartedRunId(metadata);
-        return runId is null
-            ? new DemoContentSeedStatusResponse(null, DemoContentSeedStates.None)
-            : await demoContentRuns.GetAsync(runId, cancellationToken);
-    }
+    public Task<DemoContentSeedStatusResponse> GetLatestDemoContentRunAsync(CancellationToken cancellationToken = default) =>
+        demoContentRuns.GetLatestAsync(cancellationToken);
 
     public Task<DemoContentPreflightResponse> GetDemoContentPreflightAsync(CancellationToken cancellationToken = default) =>
         demoContentPreflight.CheckAsync(cancellationToken);
-
-    private static readonly string ChoseDemoMetadata = JsonSerializer.Serialize(new { choseDemo = true });
-
-    private static string? ReadStartedRunId(string? metadataJson)
-    {
-        if (metadataJson is null)
-        {
-            return null;
-        }
-
-        using var document = JsonDocument.Parse(metadataJson);
-        foreach (var name in new[] { "runId", "demoRunId" })
-        {
-            if (document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
-            {
-                return value.GetString();
-            }
-        }
-
-        return null;
-    }
-
-    private static string OnboardingRunId(Guid userId) => $"onboarding-{userId:N}";
 
     private static (string Locale, string Currency, string Timezone) ResolveSuggestions(
         string? acceptLanguage,

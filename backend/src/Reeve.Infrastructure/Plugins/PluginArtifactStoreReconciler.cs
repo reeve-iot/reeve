@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -10,17 +9,10 @@ public readonly record struct PluginArtifactStoreReconcileResult(int ObjectsStor
 public sealed partial class PluginArtifactStoreReconciler(
     IServiceScopeFactory scopeFactory,
     IPluginStoredArtifactPopulator populator,
-    ISafeModeState safeModeState,
     ILogger<PluginArtifactStoreReconciler> logger)
 {
     public async Task<PluginArtifactStoreReconcileResult> RunCycleAsync(CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            logger.LogInformation("Safe mode is active. Skipping the plugin artifact store reconcile.");
-            return default;
-        }
-
         List<PluginArtifactCoordinate> coordinates;
         using (var scope = scopeFactory.CreateScope())
         {

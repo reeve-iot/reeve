@@ -48,7 +48,7 @@
     <ProjectReference Include="..\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithDuplicateId\PluginWithDuplicateId.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithThrowingFactory\PluginWithThrowingFactory.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithTrigger\PluginWithTrigger.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithBlocksOnly\PluginWithBlocksOnly.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithLazyDependency\PluginWithLazyDependency.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad\PluginWithPartialTypeLoad.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
@@ -74,6 +74,7 @@
     <Compile Include="..\Shared\ReeveMachineProbeBlocks.cs" Link="Shared\ReeveMachineProbeBlocks.cs" />
     <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Spin.cs" Link="Shared\Spin.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\DemoContent\ScriptedSeeder.cs" Link="Shared\ScriptedSeeder.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestWakeSource.cs" Link="Shared\TestWakeSource.cs" />
     <Compile Include="..\Shared\TestTriggerRunDispatcher.cs" Link="Shared\TestTriggerRunDispatcher.cs" />

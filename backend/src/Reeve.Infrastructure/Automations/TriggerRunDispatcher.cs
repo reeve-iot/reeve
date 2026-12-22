@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Automations;
 
@@ -26,15 +25,12 @@ public sealed partial class TriggerRunDispatcher : IHostedService, IDisposable
 
     private readonly TimeSpan _admissionOrderWait;
 
-    [SingleNodeState("Runs queued or executing on this replica only. Clustered fire de-duplication happens before waiter notification; the run lock and run budget are decided by the workflow engine at admission.")]
     private readonly Channel<WorkItem> _runs;
 
-    [SingleNodeState("Waiter notifications queued on this replica only. Each one only asks the shared store which waits the fire satisfies, and the resume itself is claimed by a compare-and-swap in Postgres.")]
     private readonly Channel<WorkItem> _notifications;
 
     private readonly CancellationTokenSource _stopping;
 
-    [SingleNodeState("One replica's fires of one automation, in queue order. The ordering ticket is minted at enqueue; the clustered claim happens later.")]
     private readonly Dictionary<Guid, AdmissionTicket> _chains = [];
 
     private readonly Lock _chainLock = new();

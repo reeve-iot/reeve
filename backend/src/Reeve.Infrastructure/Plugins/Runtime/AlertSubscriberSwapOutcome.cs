@@ -32,7 +32,7 @@ internal static class ActivationShortfall
         {
             CallResult.Ok ok when string.Equals(ok.Version, version, StringComparison.Ordinal) => null,
             CallResult.Ok ok => $"{what} left it at {ok.Version ?? "no version"}, not {version}",
-            CallResult.SkippedSafeMode or CallResult.NotStarted or CallResult.Gone or CallResult.NotApplicable => null,
+            CallResult.NotStarted or CallResult.Gone or CallResult.NotApplicable => null,
             _ => $"{what} did not succeed",
         };
     }

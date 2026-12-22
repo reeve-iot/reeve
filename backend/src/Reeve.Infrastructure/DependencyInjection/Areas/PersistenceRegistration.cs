@@ -144,10 +144,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Plugins.IDemoWorkloadPreflight, Reeve.Infrastructure.Plugins.DemoWorkloadPreflight>();
         services.AddScoped<Reeve.Infrastructure.Plugins.IDemoContentPreflight, Reeve.Infrastructure.Plugins.DemoContentPreflight>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IDemoContentSeedRuns, Reeve.Infrastructure.Plugins.DemoContentSeedRuns>();
-        services.AddReeveUnit<Reeve.Infrastructure.Plugins.DemoContentSeedOwnedUnit>(
-            Reeve.Infrastructure.Plugins.DemoContentSeedRuns.Kind, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-        services.AddClusterCommandHandler<Reeve.Infrastructure.Plugins.DemoContentSeedCommandHandler>(
-            Reeve.Infrastructure.Plugins.DemoContentSeedRuns.Kind, Reeve.Cluster.InDoubtPolicy.ReRun);
+        services.AddScoped<Reeve.Infrastructure.Plugins.DemoContent.DemoContentRunner>();
         services.AddHostedService<Reeve.Infrastructure.Plugins.DemoModeContentHostedService>();
         services.AddSingleton<IBootLockProvider, BootLock>();
     }

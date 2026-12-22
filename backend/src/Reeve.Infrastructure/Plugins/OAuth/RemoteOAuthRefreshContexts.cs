@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Plugins.OAuth;
 internal sealed partial class RemoteOAuthRefreshContexts(Lazy<IPluginInstanceManager> plugins, ILogger<RemoteOAuthRefreshContexts> logger)
     : IRemoteOAuthRefreshContexts
 {
-    public bool RunsInPool(Guid pluginInstanceId) => plugins.Value.GetPlugin(pluginInstanceId) is IPooledInstance;
+    private static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(5);
 
     public async Task<OAuthRefreshContext?> ReadAsync(Guid pluginInstanceId, CancellationToken cancellationToken)
     {
@@ -25,7 +25,7 @@ internal sealed partial class RemoteOAuthRefreshContexts(Lazy<IPluginInstanceMan
                 new InstanceRef(pluginInstanceId),
                 PoolPluginJson.Default.InstanceRef,
                 PoolPluginJson.Default.OAuthRefreshContextAnswer,
-                PoolDeadlines.Call,
+                ReadLimit,
                 cancellationToken).ConfigureAwait(false);
             return answer.Context;
         }

@@ -25,6 +25,9 @@ internal sealed class FixedObservers(IPoolHostObserver? observer) : IHostObserve
         return answer;
     }
 
+    public Task<LiveReplicas> LiveAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new LiveReplicas(true, []));
+
     public IReadOnlyList<string?> Homes
     {
         get

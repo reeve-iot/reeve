@@ -158,7 +158,7 @@ endpoint outside them is refused with `oauth_token_endpoint_not_granted` when th
 the callback refuses it again before dialling. The connect follows the address rule above, the POST is not
 redirected, and a refusal is recorded in the blocked-egress log against the plugin type, with no instance, because the
 pending instance is no plugin instance. The token refresh that follows runs on the core guard (`core:oauth-refresh`),
-which closes every private address. It runs on the replica that owns the refresh, which reads the plugin's refresh
+which closes every private address. It runs on the replica that holds the instance's sign-in grain, which reads the plugin's refresh
 context from the plugin's instance in its pool; the client secret crosses the
 cluster's relay only inside its sealed envelope.
 
