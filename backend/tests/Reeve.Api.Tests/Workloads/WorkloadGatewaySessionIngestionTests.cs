@@ -268,7 +268,8 @@ public sealed class WorkloadGatewaySessionIngestionTests
 
     private static DevicePipelineWorkloadSessionSink NewSink(IDeviceEventSink pipeline)
         => new(new StubResolver(Instance, pipeline), new NoCandidateSink(),
-            NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System);
+            NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System,
+            new InProcessWorkloadCommandAwaiter());
 
     private sealed class RecordingLogger : ILogger
     {

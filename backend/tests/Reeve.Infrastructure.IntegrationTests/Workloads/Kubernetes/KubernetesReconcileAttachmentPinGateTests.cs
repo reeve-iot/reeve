@@ -9,6 +9,7 @@ using k8s;
 using k8s.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
