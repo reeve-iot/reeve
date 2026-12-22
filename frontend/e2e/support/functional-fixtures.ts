@@ -45,7 +45,15 @@ export async function seedDevice(api: APIRequestContext, deviceType: string, fri
   }
 }
 
-export async function seedComplexWorkflow(api: APIRequestContext, lightId: string, motionId: string) {
+const CONDITION_MARGIN_SECONDS = 3600
+
+function timeCondition(holdsNow: boolean) {
+  const from = Math.floor(Date.now() / 1000) + (holdsNow ? -CONDITION_MARGIN_SECONDS : CONDITION_MARGIN_SECONDS)
+  const to = from + 2 * CONDITION_MARGIN_SECONDS
+  return 'expr:${now.epoch} >= ' + from + ' && ${now.epoch} < ' + to
+}
+
+export async function seedComplexWorkflow(api: APIRequestContext, lightId: string, motionId: string, conditionHoldsNow: boolean) {
   await ensureNotificationsPlugin(api)
 
   const workflow = await createdWorkflow(
@@ -59,7 +67,7 @@ export async function seedComplexWorkflow(api: APIRequestContext, lightId: strin
               id: 'if-late',
               blockTypeId: 'IfElse',
               position: { x: 300, y: 100 },
-              configuration: { Condition: 'expr:${now.hour} >= 22 || ${now.hour} < 6' },
+              configuration: { Condition: timeCondition(conditionHoldsNow) },
               subCanvases: {
                 Then: {
                   nodes: [

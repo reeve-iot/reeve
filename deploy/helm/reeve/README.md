@@ -192,6 +192,7 @@ values most installs set:
 | `persistence.plugins.mode` | Where installed plugins are stored |
 | `backend.silo.port` | The port of the backend cluster's silo, which the replicas reach on each other (default 11111) |
 | `backend.poolEgressProxy.port` | The port of the proxy the plugin pools reach the network through |
+| `backend.environment` | The ASP.NET Core environment of the backend pods, `Production` by default |
 
 ## Plugin pools
 

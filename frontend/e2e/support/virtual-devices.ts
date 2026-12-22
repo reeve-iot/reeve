@@ -1,6 +1,9 @@
 import { expect, type APIRequestContext } from '@playwright/test'
-import { VIRTUAL_DEVICES_BASE_URL } from './env'
-import { json, saveWorkloadProviderEntry, saveWorkloadSelection, waitFor } from './api'
+import { KUBERNETES_STACK, VIRTUAL_DEVICES_BASE_URL } from './env'
+import { installRelease, json, saveWorkloadProviderEntry, saveWorkloadSelection, waitFor } from './api'
+import { refuseHeld } from './held-workload'
+import { exposeSimulator } from './kubernetes'
+import { ensureKubernetesSubstrate } from './pools'
 
 export async function resetVirtualDevices(virtualApi: APIRequestContext) {
   await waitFor(`reset the simulator on ${VIRTUAL_DEVICES_BASE_URL}`, async () => {
@@ -52,6 +55,9 @@ export async function ensureVirtualDevicesPlugin(
   api: APIRequestContext,
   options: { portWaitMs?: number; awaitFreshSession?: boolean } = {},
 ) {
+  if (KUBERNETES_STACK) {
+    await ensureKubernetesSubstrate(api)
+  }
   await ensureDeviceSourceInstalled(api)
 
   const types = await json<Array<{ pluginTypeId: string }>>(await api.get('/api/plugins/types'), 'get plugin types')
@@ -144,7 +150,9 @@ async function ensureDeviceSourceInstalled(api: APIRequestContext) {
     return
   }
 
-  await configureDockerProvider(api)
+  if (!KUBERNETES_STACK) {
+    await configureDockerProvider(api)
+  }
   await purgeOrphanedSimulators(api)
 
   const reference = process.env.E2E_PLUGIN_OCI_REFERENCE
@@ -189,26 +197,7 @@ async function ensureDeviceSourceInstalled(api: APIRequestContext) {
     ...(existing ? { instanceId: existing.id } : {}),
   }
 
-  const first = await api.post(`/api/plugins/repositories/${repository.id}/install`, { data: installBody })
-  if (first.ok()) {
-    return
-  }
-
-  const problem = (await first.json().catch(() => null)) as
-    | { reason?: string; anomalies?: Array<{ code: string }> }
-    | null
-  const anomalies = problem?.anomalies?.map((anomaly) => anomaly.code) ?? []
-  expect(
-    problem?.reason === 'requires_confirmation' && anomalies.length > 0,
-    `install the virtual-devices plugin: ${await first.text().catch(() => first.status())}`,
-  ).toBe(true)
-
-  await expect(
-    await api.post(`/api/plugins/repositories/${repository.id}/install`, {
-      data: { ...installBody, acknowledgedAnomalies: anomalies },
-    }),
-    `install the virtual-devices plugin (acknowledging ${anomalies.join(', ')})`,
-  ).toBeOK()
+  await installRelease(api, repository.id, installBody, 'the virtual-devices plugin')
 }
 
 export async function configureDockerProvider(api: APIRequestContext) {
@@ -256,28 +245,38 @@ async function publishSimulatorPort(api: APIRequestContext, portWaitMs = 120_000
     const response = await api.get('/api/workloads')
     if (!response.ok()) return null
     const body = (await response.json()) as {
-      instances: Array<{ id: string; workloadId: string; state?: string; stateMessage?: string; resolvedParameters?: Record<string, string> }>
+      instances: Array<{ id: string; pluginTypeId: string; workloadId: string; state: string; stateReason: string; stateMessage?: string; resolvedParameters?: Record<string, string> }>
     }
     return body.instances.find((instance) => instance.workloadId === 'simulator') ?? null
   }
 
-  try {
-    await waitFor(`simulator host port ${SIMULATOR_HOST_PORT}`, async () => {
-      const current = await readSimulator()
-      if (!current) return false
-      if (current.resolvedParameters?.['port.http.hostPort'] === String(SIMULATOR_HOST_PORT)) return true
+  if (!KUBERNETES_STACK) {
+    try {
+      await waitFor(`simulator host port ${SIMULATOR_HOST_PORT}`, async () => {
+        const current = await readSimulator()
+        if (!current) return false
+        if (current.resolvedParameters?.['port.http.hostPort'] === String(SIMULATOR_HOST_PORT)) return true
 
-      const response = await api.put(`/api/workloads/${current.id}/parameters`, {
-        data: { parameters: { 'port.http.hostPort': String(SIMULATOR_HOST_PORT) } },
-      })
-      lastPutStatus = String(response.status())
-      return false
-    }, portWaitMs)
-  } catch (error) {
-    throw new Error(`Failed to publish simulator port ${SIMULATOR_HOST_PORT}; last PUT status: ${lastPutStatus}.`, { cause: error })
+        const response = await api.put(`/api/workloads/${current.id}/parameters`, {
+          data: { parameters: { 'port.http.hostPort': String(SIMULATOR_HOST_PORT) } },
+        })
+        lastPutStatus = String(response.status())
+        return false
+      }, portWaitMs)
+    } catch (error) {
+      throw new Error(`Failed to publish simulator port ${SIMULATOR_HOST_PORT}; last PUT status: ${lastPutStatus}.`, { cause: error })
+    }
   }
 
-  const simulator = await waitFor('the simulator workload row', readSimulator, portWaitMs)
+  const simulator = await waitFor('the simulator workload row', async () => {
+    const current = await readSimulator()
+    if (!current || !KUBERNETES_STACK) return current
+    refuseHeld(current)
+    return current.state === 'PendingConfiguration' ? null : current
+  }, portWaitMs)
+  if (KUBERNETES_STACK) {
+    await exposeSimulator(simulator.id)
+  }
 
   const answers = async () => {
     try {

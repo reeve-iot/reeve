@@ -2300,6 +2300,13 @@ else
 fi
 fi
 
+echo "== (env) backend.environment sets ASPNETCORE_ENVIRONMENT, Production by default =="
+env_default="$(doc "$(helm template rel "$CHART" "${SETS[@]}" 2>&1)" Deployment "$K_RE_REL_BACKEND")"
+env_set="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set backend.environment=E2E 2>&1)" Deployment "$K_RE_REL_BACKEND")"
+poenv ASPNETCORE_ENVIRONMENT "$env_default" Production && ok "(env) the default environment is Production" || bad "(env) the default environment must be Production"
+poenv ASPNETCORE_ENVIRONMENT "$env_set" E2E && [[ "$(grep -c 'name: ASPNETCORE_ENVIRONMENT$' <<<"$env_set")" -eq 1 ]] \
+  && ok "(env) backend.environment replaces the variable once" || bad "(env) backend.environment must render one ASPNETCORE_ENVIRONMENT"
+
 echo "== (consistency) every full render references only Secrets it creates or the operator names =="
 if [[ ! -s "$CONSISTENCY_LOG" ]]; then
   ok "(consistency) no render references a Secret that nothing creates"

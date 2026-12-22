@@ -115,6 +115,12 @@ proves that the released builds of both plugins the stack installs load and run 
 commands and notifications. The job has one leg with its own compose project, network and report artifact
 (`e2e-reports-full`).
 
+`.github/workflows/e2e-kubernetes.yml` is a second job, started by hand, that runs the specs tagged `@replicas` on a `kind` cluster:
+`kubernetes-up.sh cluster` creates it, `kubernetes-up.sh deploy` installs the chart with `kubernetes/values.yaml`, and
+`push-pool-image.sh` (which `up.sh` also calls) pushes the pool image to the mirror and prints its digest, and
+`push-probe-plugin.sh` pushes the built probe fixture there
+([the Kubernetes job](../../docs/development/e2e-testing.md#the-kubernetes-job)).
+
 `up.sh` and the log and teardown steps take the compose files from `COMPOSE_FILE`, which defaults to
 `deploy/docker-compose.e2e.yml`; `up.sh` refuses a `COMPOSE_FILE` whose first entry is not a path ending in
 `deploy/docker-compose.e2e.yml`, so an exported `COMPOSE_FILE` never brings up another stack.

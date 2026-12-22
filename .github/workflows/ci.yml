@@ -440,6 +440,11 @@ jobs:
     if: needs.changes.outputs.e2e == 'true'
     uses: ./.github/workflows/e2e.yml
 
+  e2e-kubernetes:
+    name: E2E Kubernetes
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/e2e-kubernetes.yml
+
   contracts-codegen:
     name: Contracts codegen
     needs: changes

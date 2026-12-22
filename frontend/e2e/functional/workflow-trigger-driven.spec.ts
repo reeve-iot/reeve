@@ -31,7 +31,7 @@ test.describe('Workflow trigger-driven execution · StateChange', () => {
     await loginAsAdmin(page)
   })
 
-  test('a StateChange trigger on device A fires the bound workflow which switches device B', async ({
+  test('a StateChange trigger on device A fires the bound workflow which switches device B @replicas', async ({
     page,
     request: baseRequest,
   }, testInfo) => {

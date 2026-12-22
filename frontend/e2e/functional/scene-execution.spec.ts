@@ -13,7 +13,7 @@ test.describe('Suite 4: Scene Execution', () => {
     await api.dispose()
   })
 
-  test('Execute scene "Movie Night" and verify all devices reach target state', async ({ page, request: baseRequest }, testInfo) => {
+  test('Execute scene "Movie Night" and verify all devices reach target state @replicas', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-scene`
@@ -72,7 +72,7 @@ test.describe('Suite 4: Scene Execution', () => {
     await api.dispose()
   })
 
-  test('Build a canonical scene through the UI editor, activate it, and verify canonical target state', async ({ page, request: baseRequest }, testInfo) => {
+  test('Build a canonical scene through the UI editor, activate it, and verify canonical target state @replicas', async ({ page, request: baseRequest }, testInfo) => {
     testInfo.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the UI scene-editor round-trip.')
 
     const api = await newApiContext(baseRequest)

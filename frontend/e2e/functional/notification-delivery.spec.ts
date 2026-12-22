@@ -22,7 +22,7 @@ test.describe('Notification Delivery', () => {
     await api.dispose()
   })
 
-  test('should deliver email notification via Mailhog', async ({ request }) => {
+  test('should deliver email notification via Mailhog @replicas', async ({ request }) => {
     const api = await newApiContext(request)
 
     await clearMailhogMessages(api)

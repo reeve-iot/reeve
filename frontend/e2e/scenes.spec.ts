@@ -124,7 +124,7 @@ test.describe('Scenes', () => {
     await api.dispose()
   })
 
-  test('Activate scene from UI and verify device state updates', async ({ page, request: baseRequest }, testInfo) => {
+  test('Activate scene from UI and verify device state updates @replicas', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-scenes`

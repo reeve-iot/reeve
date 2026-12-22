@@ -7,6 +7,11 @@ checked against.
 
 ## [Unreleased]
 
+Added:
+
+- **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
+  ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
+
 Upgrading:
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool

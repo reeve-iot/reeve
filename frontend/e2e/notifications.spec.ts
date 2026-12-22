@@ -35,7 +35,7 @@ test.describe('Notifications', () => {
     }
   })
 
-  test('Configure email notifications and send through Mailhog', async ({ page, request: baseRequest }, testInfo) => {
+  test('Configure email notifications and send through Mailhog @replicas', async ({ page, request: baseRequest }, testInfo) => {
     const api = await resetAndLogin(page, baseRequest)
     await clearMailhogMessages(api)
 
@@ -101,7 +101,7 @@ test.describe('Notifications', () => {
     }
   })
 
-  test('Notification block is available in workflow automations', async ({ page, request: baseRequest }, testInfo) => {
+  test('Notification block is available in workflow automations @replicas', async ({ page, request: baseRequest }, testInfo) => {
     const api = await resetAndLogin(page, baseRequest)
 
     try {
