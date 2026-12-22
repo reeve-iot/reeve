@@ -18,6 +18,10 @@ Fixed:
   answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
   or a 403. A Helm install needs `persistence.plugins.enabled: true` and a mode to install plugins
   ([plugin storage](docs/operations/helm-values.md#plugin-storage-across-replicas)).
+- **A plugin that crashes its pool during its start is held back.** The pool counts the start attempt that ended its
+  process, so the delay between attempts grows up to 15 minutes, where a pool of one replica started the plugin again
+  without a delay of its own after every crash
+  ([known limitations](docs/architecture/security/known-limitations.md#pool-replicas)).
 
 Upgrading:
 

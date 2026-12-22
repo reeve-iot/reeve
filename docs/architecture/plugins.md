@@ -945,10 +945,9 @@ sources of handlers are never disposed, so a cancel that is still running cannot
   until it ends on its own or the pool's container is replaced.
 - One plugin that crashes its pool process ends every instance on that replica. They start again on the surviving
   replicas, the one that caused the crash included, so it can end those one after another. The start's back-off holds a
-  crash during the start back only while the supervisor lives on another replica: a start in flight is stored without
-  its attempts, so a supervisor that died with the process begins at none. That is always so in a pool with one replica.
-  For that case, and for a crash after a successful start, the only brake is the workload provider's restart of the
-  process ([pool replicas](security/known-limitations.md#pool-replicas)).
+  crash during the start back, also when the supervisor dies with the process, because a start in flight is stored with
+  its attempts and counts as a failed one when the supervisor resumes. A crash after a successful start has no brake but
+  the workload provider's restart of the process ([pool replicas](security/known-limitations.md#pool-replicas)).
 - A plugin whose `StartAsync`, `StopAsync` or constructor never returns keeps its instance id refused
   (`previous_copy_running`, `instance_exists`) until the pool process is replaced. The backend treats those refusals
   like any failed start and tries again with its backoff, so the instance stays faulted until the pool restarts.
@@ -4046,7 +4045,12 @@ can write its audit entries from the answer.
 
 **What the supervisor stores.** Its state is `SupervisorState` in grain storage: the generation and, per instance, its want, build and back-off numbers (attempts, retry time, the version the failure ran on, the fault code). It holds no configuration, no spec and no
 fault message. A new activation resumes from it: wanted instances are started (an instance that still runs answers
-`Running` at once), a stored back-off waits for its time, and an instance that was held or dismissed is stopped again. A change is
+`Running` at once), a stored back-off waits for its time, and an instance that was held or dismissed is stopped again.
+A start that was in flight is stored as `Starting` with the attempts that failed before it. Its outcome is not known to
+the new activation, so it counts as one more failed attempt, whose back-off runs from the resume: the first one is
+started again at once, which a running instance only confirms, and a later one is stopped first and waits. A plugin that
+ends the process in its start is therefore held back even when it takes the supervisor with it. The instances that were
+starting beside it are counted too, until a start of theirs succeeds. A change is
 stored before it is adopted and before any effect runs: the supervisor computes the new state, writes it, then adopts it and starts the effects. A store that fails makes that `Ensure` or `Operate` fail with the old state kept and nothing started; the next one tries again. The result of a lifecycle step is adopted first and stored after.
 
 **The instance grain.** `Start(build)` pulls its spec from the backend with the host call `host.instance.spec` and never
