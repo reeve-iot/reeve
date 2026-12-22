@@ -647,7 +647,7 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:MaxReleasesPerRepo` | `50` | Releases kept per repository from one sync |
 | `Plugins:MaxAssetSizeBytes` | `52428800` | Artifact size cap, enforced while streaming |
 | `Plugins:PluginsDirectory` | `plugins` | The bundled plugin directory inside the image, relative to the application |
-| `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and the chart | Persistent install root. Installs go here when it is set, otherwise to the bundled directory; types load from the bundled directory first, then this one. Per-repository directories are made private to the backend user where the file system supports it. A type whose directories sit here with no installation record is refused at boot and its directories deleted; this does not apply when the install root is the image's own directory |
+| `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and in the chart | Install root. Installs go here when it is set, otherwise to the bundled directory; types load from the bundled directory first, then this one. Per-repository directories are made private to the backend user where the file system supports it. A type whose directories sit here with no installation record is refused at boot and its directories deleted; this does not apply when the install root is the image's own directory |
 | `Plugins:GitHubToken` | unset | Token for the GitHub API, lifting the anonymous limit of 60 requests an hour. A GitHub plugin repository's own credential is used in its place for that repository. Any [secret source](#secret-settings-and-their-sources); never logged or stored |
 | `Plugins:TypeCatchUpTimeout` | `00:00:20` | How long a request for an installed type this replica has not loaded yet waits for it to load before answering a retryable 503. It covers fetching the artifact, and must stay under the ingress read timeout. A config-flow submit may spend it on top of the step's own timeout. A replica that keeps answering 503 for a type needs a restart; a replica in safe mode loads no plugin types |
 | `Plugins:TypeCatchUpRetryDelay`, `Plugins:TypeCatchUpRetryMaxDelay` | `00:00:15`, `00:05:00` | Backoff of a plugin-type or instance generation whose work failed: the wait doubles from the first value up to the second, until a pass finds nothing left to fix |
@@ -1289,7 +1289,8 @@ never serves them.
 The backend image runs `dotnet Reeve.Api.dll` as the unprivileged `app` user and exposes port 8080. `/app/plugins` is
 owned by that user, so installing into the bundled directory does not fail with Permission denied. The build takes
 `VERSION`, `FILE_VERSION` and `REEVE_ROLL_FROM` arguments and compiles ReadyToRun for the target platform. Mount persistent storage at
-`Plugins:CustomPluginsDirectory` (`/var/lib/reeve/plugins` in Compose and the chart). Every value of the Helm chart is
+`Plugins:CustomPluginsDirectory` (`/var/lib/reeve/plugins` in Compose; the chart
+mounts an empty directory there). Every value of the Helm chart is
 in [Helm chart values](#helm-chart-values).
 
 ## Helm chart values
@@ -1744,8 +1745,8 @@ helm template reeve deploy/helm/reeve \
 
 ### Example and override files
 
-- `deploy/helm/reeve/values.example.yaml` is a three-replica example: the default CloudNativePG cluster
-  `reeve-db`, the built-in Redis with a 2 GiB volume and a 1 GiB observation-replication Redis budget, an ingress
+- `deploy/helm/reeve/values.example.yaml` is a three-replica example: `ephemeral` plugin storage, the default
+  CloudNativePG cluster `reeve-db`, the built-in Redis with a 2 GiB volume and a 1 GiB observation-replication Redis budget, an ingress
   for `reeve.example.com` with `/`, `/api`, `/hubs` and `/ws/workloads` and no `rewrite-target` annotation,
   `callbackBaseUrl: "https://reeve.example.com"`, and the JWT key, the bootstrap password and the OIDC state signing
   key taken from the `reeve-secrets` Secret. It sets no image tags.

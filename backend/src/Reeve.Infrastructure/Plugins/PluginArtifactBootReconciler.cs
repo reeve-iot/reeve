@@ -70,6 +70,10 @@ public sealed partial class PluginArtifactBootReconciler(
             {
                 LogSelfHealSkippedChangedDigest(logger, coordinate.PluginTypeId, coordinate.RepositoryId, coordinate.Version);
             }
+            catch (PluginInstallFailedException ex) when (ex.Reason == PluginInstallFailedException.PluginDirectoryNotWritableReason)
+            {
+                LogSelfHealRefusedDirectoryNotWritable(logger, coordinate.PluginTypeId, coordinate.RepositoryId, coordinate.Version, ex.Reason, ex.Message);
+            }
             catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
             {
                 logger.LogWarning(
@@ -89,6 +93,9 @@ public sealed partial class PluginArtifactBootReconciler(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin self-heal: plugin '{PluginTypeId}' (repository {RepositoryId}, version {Version}) is refused ({Reason}): it was signed before the SDK split with an algorithm Reeve no longer accepts, so it is not restored and does not load on any replica. Update the plugin to a release signed with ML-DSA-65; continuing boot.")]
     private static partial void LogSelfHealRefusedSignatureRetired(ILogger logger, string pluginTypeId, Guid repositoryId, string version, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin self-heal: plugin '{PluginTypeId}' (repository {RepositoryId}, version {Version}) is not restored on this replica ({Reason}) and stays unavailable here until the plugin folder can be written; continuing boot. {Refusal}")]
+    private static partial void LogSelfHealRefusedDirectoryNotWritable(ILogger logger, string pluginTypeId, Guid repositoryId, string version, string reason, string refusal);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin self-heal: plugin '{PluginTypeId}' (repository {RepositoryId}, version {Version}) is not pulled on this replica because its repository serves other bytes than the installation record names; the replica keeps only the files it already holds, if any; continuing boot.")]
     private static partial void LogSelfHealSkippedChangedDigest(ILogger logger, string pluginTypeId, Guid repositoryId, string version);
