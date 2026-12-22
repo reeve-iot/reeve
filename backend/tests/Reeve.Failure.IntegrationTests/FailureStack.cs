@@ -83,7 +83,15 @@ public sealed class FailureStack : IAsyncLifetime
         switchIsOn = !switchIsOn;
         var change = live!.SwitchChange(Household.SwitchId, switchIsOn);
         await Household.SwitchAsync(switchIsOn, cancellationToken);
-        await change.WaitAsync(OneChange, cancellationToken);
+        try
+        {
+            await change.WaitAsync(OneChange, cancellationToken);
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+        {
+            throw new TimeoutException("the command was accepted, but the live connection showed no change", exception);
+        }
+
         return true;
     }
 

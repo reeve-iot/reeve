@@ -4,6 +4,7 @@ namespace Reeve.Failure.IntegrationTests;
 
 internal sealed class Scenario(Action<string> write)
 {
+    private const string NotYet = "not yet";
     private static readonly TimeSpan BetweenProbes = TimeSpan.FromMilliseconds(500);
 
     public void Report(string line) => write($"{DateTimeOffset.UtcNow:HH:mm:ss} {line}");
@@ -19,7 +20,7 @@ internal sealed class Scenario(Action<string> write)
         var elapsed = since ?? Stopwatch.StartNew();
         var left = limit - elapsed.Elapsed;
         using var deadline = new CancellationTokenSource(left > TimeSpan.Zero ? left : TimeSpan.Zero);
-        var lastAnswer = "not yet";
+        var lastAnswer = NotYet;
         while (!deadline.IsCancellationRequested)
         {
             try
@@ -29,11 +30,16 @@ internal sealed class Scenario(Action<string> write)
                     Report($"{what}: {elapsed.Elapsed.TotalSeconds:F1} s (limit {limit.TotalSeconds:F0} s)");
                     return value;
                 }
+
+                lastAnswer = NotYet;
             }
-            catch (Exception exception) when (exception is HttpRequestException or TimeoutException or OperationCanceledException)
+            catch (Exception exception) when (exception is HttpRequestException or TimeoutException)
             {
-                if (!deadline.IsCancellationRequested)
-                    lastAnswer = exception.Message;
+                lastAnswer = exception.Message;
+            }
+            catch (OperationCanceledException)
+            {
+                lastAnswer = "the last request got no answer";
             }
 
             await Task.WhenAny(Task.Delay(BetweenProbes, deadline.Token));
