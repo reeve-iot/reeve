@@ -52,7 +52,6 @@ internal static class HealthRegistration
             .AddCheck<ResilientRedisHealthCheck>("redis", tags: [DegradedTag])
             .AddCheck<DiscoveryHealthCheck>("discovery", tags: [DegradedTag])
             .AddCheck<ObservationReplicationHealthCheck>("observation-replication", tags: [DegradedTag])
-            .AddCheck<Reeve.Infrastructure.BackendCluster.BackendSiloHealthCheck>("backend-silo", tags: [DegradedTag])
             .AddSafeModeReadiness()
             .AddReeveClusterReadiness(ReadinessResponse.ClusterCheck, ["ready"]);
     }

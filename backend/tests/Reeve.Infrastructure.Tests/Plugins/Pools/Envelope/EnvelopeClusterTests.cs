@@ -16,6 +16,7 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
@@ -355,37 +356,71 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_signal_to_a_viewer_replica_that_hangs_does_not_hold_up_the_ordered_host_calls_of_the_instance_to_its_own_home()
+    public async Task A_signal_to_a_viewer_replica_that_hangs_does_not_hold_up_the_ordered_host_calls_of_the_instance()
     {
+        const string Signal = "host.camera.signal";
         var instance = Guid.NewGuid();
-        var instanceBinding = Guid.NewGuid();
         var viewerBinding = Guid.NewGuid();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var viewer = new ScriptedObserver(async (_, _) =>
+        var viewer = new ScriptedObserver(async (call, _) =>
         {
-            entered.TrySetResult();
-            await release.Task;
+            if (call.Target == Signal)
+            {
+                entered.TrySetResult();
+                await release.Task;
+            }
+
             return new CallResult.Ok(Encoding.UTF8.GetBytes("{}"));
         });
-        var home = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(Encoding.UTF8.GetBytes("{}"))));
         var client = await cluster.ClientAsync();
-        var registry = client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId);
-        await registry.Register(new BackendRegistration("replica-viewer", null, client.CreateObjectReference<IPoolHostObserver>(viewer))).WaitAsync(Guard);
-        await registry.Register(new BackendRegistration("replica-home", null, client.CreateObjectReference<IPoolHostObserver>(home))).WaitAsync(Guard);
-        cluster.Runtime.Homes.Remember(instanceBinding, "replica-home");
-        var calls = new HostCalls(new HostCallIdentity(instance, instanceBinding, "owner", true), cluster.Host);
+        await client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId).Register(new BackendRegistration("replica-viewer", null, client.CreateObjectReference<IPoolHostObserver>(viewer))).WaitAsync(Guard);
+        var calls = new HostCalls(new HostCallIdentity(instance, Guid.NewGuid(), "owner", true), cluster.Host);
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var ask = PoolPluginJson.Default.InstanceRef;
 
-        var parked = calls.OrderedAsync("host.camera.signal", new InstanceRef(instance), ask, empty, new PoolRoute.Binding(viewerBinding, "replica-viewer"), CancellationToken.None);
+        var parked = calls.OrderedAsync(Signal, new InstanceRef(instance), ask, empty, new PoolRoute.Binding(viewerBinding, "replica-viewer"), CancellationToken.None);
         await entered.Task.WaitAsync(Guard);
         await calls.OrderedAsync("host.device-event", new InstanceRef(instance), ask, empty, CancellationToken.None).WaitAsync(Guard);
 
         parked.IsCompleted.Should().BeFalse();
-        home.Calls.Should().ContainSingle().Which.Home.Should().Be("replica-home");
+        viewer.Calls.Select(call => (call.Target, call.Binding)).Should().Equal((Signal, viewerBinding), ("host.device-event", null));
         release.SetResult();
         await parked.WaitAsync(Guard);
+    }
+
+    [Fact]
+    public async Task Calls_of_an_instance_stay_at_one_replica_and_the_next_one_succeeds_at_the_other_when_that_replica_is_gone()
+    {
+        var instance = Guid.NewGuid();
+        var answered = new List<string>();
+        var clients = new Dictionary<string, IClusterClient>();
+        var observers = new List<ScriptedObserver>();
+        foreach (var id in new[] { "replica-one", "replica-two" })
+        {
+            var observer = new ScriptedObserver((_, _) =>
+            {
+                answered.Add(id);
+                return Task.FromResult<CallResult>(new CallResult.Ok(Encoding.UTF8.GetBytes("{}")));
+            });
+            observers.Add(observer);
+            var client = await cluster.ClientAsync();
+            clients[id] = client;
+            await client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId).Register(new BackendRegistration(id, null, client.CreateObjectReference<IPoolHostObserver>(observer))).WaitAsync(Guard);
+        }
+
+        var calls = new HostCalls(new HostCallIdentity(instance, Guid.NewGuid(), "owner", true), cluster.Host);
+        Task Report() => calls.OrderedAsync("host.device-event", new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, CancellationToken.None).WaitAsync(Guard);
+
+        await Report();
+        await Report();
+        var home = answered[0];
+        await cluster.StopClientAsync(clients[home]);
+        await Report();
+
+        answered.Take(2).Should().Equal(home, home);
+        answered.Skip(2).Should().ContainSingle().Which.Should().NotBe(home);
+        GC.KeepAlive(observers);
     }
 
     [Fact]
@@ -454,18 +489,19 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_registry_that_was_just_activated_reports_no_live_replicas_as_unknown_and_an_unregistered_replica_is_gone_at_once_read_through_the_silo()
+    public async Task A_registry_that_was_just_activated_says_that_its_list_is_not_complete_and_an_unregistered_replica_is_gone_at_once_read_through_the_silo()
     {
         await BackendAsync("replica-b");
         var second = await BackendAsync("replica-a");
         var observers = new RegistryHostObservers(second.Client, EnvelopeCluster.PoolId);
 
-        (await observers.IncarnationsAsync(CancellationToken.None).WaitAsync(Guard)).Should().BeNull();
-        (await observers.FindAsync("replica-b", CancellationToken.None).WaitAsync(Guard)).Should().NotBeNull();
+        var before = await observers.LiveAsync(CancellationToken.None).WaitAsync(Guard);
         await second.Client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId).Unregister("replica-b").WaitAsync(Guard);
+        var after = await observers.LiveAsync(CancellationToken.None).WaitAsync(Guard);
 
-        (await observers.FindAsync("replica-b", CancellationToken.None).WaitAsync(Guard)).Should().BeNull();
-        (await observers.FindAsync("replica-a", CancellationToken.None).WaitAsync(Guard)).Should().NotBeNull();
+        before.Complete.Should().BeFalse();
+        before.Replicas.Select(replica => replica.ReplicaId).Should().Equal("replica-a", "replica-b");
+        after.Replicas.Select(replica => replica.ReplicaId).Should().Equal("replica-a");
     }
 
     [Fact]
@@ -490,6 +526,19 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         GC.KeepAlive(answering);
     }
 
+    [Fact]
+    public async Task A_host_call_to_a_backend_whose_client_was_cut_off_ends_as_undelivered_before_its_deadline()
+    {
+        var replica = await BackendAsync("replica-a");
+        var registry = replica.Client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId);
+        (await registry.Home("replica-a").WaitAsync(Guard)).Should().NotBeNull();
+        await cluster.KillClientAsync(replica.Client);
+
+        var call = () => cluster.Host.CallAsync("host.probe", new InstanceRef(Guid.NewGuid()), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(PoolDeadlines.Call, Route: new PoolRoute.Replica("replica-a")), CancellationToken.None).WaitAsync(Guard);
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding, Guid instance, string target = "test.instance.probe") =>
         replica.Caller().CallAsync(target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolPingJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
 
@@ -506,7 +555,7 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     {
         var client = await cluster.ClientAsync(clock);
         var bindings = new PooledBindings();
-        var endpoints = new ProbeEndpoints(new HostEndpoints(bindings, NullLogger<HostEndpoints>.Instance), replicaId, hostCalls, numbered);
+        var endpoints = new ProbeEndpoints(NamedBindings.Only(bindings), replicaId, hostCalls, numbered);
         var observer = new PoolHostObserver(PoolReplicaId.New(), [endpoints], TimeProvider.System, NullLogger.Instance);
         var replica = new BackendReplica(client, replicaId, bindings, observer);
         replicas.Add(replica);

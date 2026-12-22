@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Automations;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Plugins;
 using Reeve.Application.Telemetry;
 using Reeve.Domain.Entities;
@@ -52,7 +51,7 @@ public sealed class NativeSensitiveConfigActivationPassTests
                     NullLogger<PluginArtifactBootReconciler>.Instance),
                 new PluginOrphanArtifactBootReporter(new EfPluginInstallationRecords(scopes), options,
                     NullLogger<PluginOrphanArtifactBootReporter>.Instance),
-                scopes, new TablePluginInstanceRowStore(scopes), new SafeModeState(false, null), startup, new ServingReplicaPhase(), TimeProvider.System, logger);
+                scopes, new TablePluginInstanceRowStore(scopes), startup, new ServingReplicaPhase(), TimeProvider.System, logger);
 
             await service.StartAsync(CancellationToken.None);
             await startup.WaitSettledAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));

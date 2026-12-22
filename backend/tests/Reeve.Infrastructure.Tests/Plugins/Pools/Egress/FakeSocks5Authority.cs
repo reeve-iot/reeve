@@ -11,10 +11,11 @@ internal sealed class FakeSocks5Authority : ISocks5Authority
 
     public FakeSocks5Session Session { get; } = new();
 
-    public ISocks5Session? Authenticate(ReadOnlySpan<byte> username, ReadOnlySpan<byte> password) =>
-        username.SequenceEqual(Encoding.UTF8.GetBytes(Username)) && password.SequenceEqual(Encoding.UTF8.GetBytes(Password))
-            ? Session
-            : null;
+    public Task<ISocks5Session?> AuthenticateAsync(byte[] username, byte[] password, CancellationToken cancellationToken) =>
+        Task.FromResult<ISocks5Session?>(
+            username.SequenceEqual(Encoding.UTF8.GetBytes(Username)) && password.SequenceEqual(Encoding.UTF8.GetBytes(Password))
+                ? Session
+                : null);
 }
 
 internal sealed class FakeSocks5Session : ISocks5Session

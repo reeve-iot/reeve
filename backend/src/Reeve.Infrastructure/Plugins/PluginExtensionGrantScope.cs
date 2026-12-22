@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -14,7 +15,7 @@ internal static class PluginExtensionGrantScope
         string ownerPluginTypeId,
         PluginManifestPermissions requestedFallback,
         ILogger logger,
-        Reeve.Cluster.IGeneration? builtOn,
+        PluginConfig? builtOn,
         CancellationToken cancellationToken)
     {
         var db = services.GetRequiredService<ReeveDbContext>();
@@ -32,7 +33,7 @@ internal static class PluginExtensionGrantScope
         Guid repositoryId,
         PluginManifestPermissions requested,
         ILogger logger,
-        Reeve.Cluster.IGeneration? builtOn,
+        PluginConfig? builtOn,
         CancellationToken cancellationToken)
     {
         var hostServicesFactory = services.GetRequiredService<IPluginHostServicesFactory>();

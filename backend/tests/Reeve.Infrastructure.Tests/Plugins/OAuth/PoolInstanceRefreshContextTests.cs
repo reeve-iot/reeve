@@ -110,7 +110,7 @@ public sealed class PoolInstanceRefreshContextTests
     {
         var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-oauth-scope-test");
         var slot = new PoolInstanceSlot(plugin.InstanceId, _ => { });
-        var instance = new PoolInstance(plugin.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(plugin.InstanceId), slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(plugin.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(plugin.InstanceId), slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null)));
         slot.Publish(instance);
         return (instance, slot);
     }
@@ -132,7 +132,7 @@ public sealed class PoolInstanceRefreshContextTests
             new HostCallIdentity(instanceId, Guid.NewGuid(), PoolOwners.Instance(instanceId), true),
             new ScopeGrant("stub", "stub.dll", "sha", "replica", [], true, [], 0, [], null, 10_000, null),
             Substitute.For<IPoolCaller>(),
-            new HostReplicas(new FixedObservers(null), TimeProvider.System, NullLogger.Instance),
+            new HostReplicas(new FixedObservers(null), new BindingHomes(), TimeProvider.System, NullLogger.Instance),
             TimeProvider.System,
             NullLoggerFactory.Instance);
 

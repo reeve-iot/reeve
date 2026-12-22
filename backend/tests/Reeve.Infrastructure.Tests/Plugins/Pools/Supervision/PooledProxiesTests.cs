@@ -264,7 +264,7 @@ public sealed class PooledProxiesTests
         new(
             [],
             new InstanceBuild(type, "sha", "digest", 1),
-            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
+            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(status, message, checkedAt ?? DateTimeOffset.UnixEpoch),
             incarnation);
 }

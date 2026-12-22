@@ -9,7 +9,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
 internal sealed class PoolEgressAccess(
-    PoolEgressGrants grants, PoolEgressProxy proxy, IOptions<SsrfGuardOptions> guardOptions, IPluginGrantStore grantStore,
+    PoolEgressGrants grants, PoolInstanceCredentials instances, PoolEgressProxy proxy, IOptions<SsrfGuardOptions> guardOptions, IPluginGrantStore grantStore,
     IServiceScopeFactory scopeFactory)
 {
     public Task<bool> WouldRefuseStartAsync(IPluginFactory factory, string poolId, CancellationToken cancellationToken) =>
@@ -42,15 +42,16 @@ internal sealed class PoolEgressAccess(
 
         var (host, port) = proxy.AdvertisedEndPoint
             ?? throw PooledCallFailures.ProxyAddressMissing(binding.PluginTypeId, poolId);
-        var credentials = grants.Open(binding);
+        var ofInstance = binding.Kind == PooledBindingKind.Instance;
+        var credentials = ofInstance ? instances.Issue(binding.SubjectId, poolId) : grants.Open(binding);
         if (credentials is null)
         {
             return null;
         }
 
         return new PoolEgressSettings(
-            host,
-            port,
+            ofInstance ? string.Empty : host,
+            ofInstance ? 0 : port,
             credentials.Username,
             credentials.Password,
             ConnectTimeoutMs(guardOptions.Value.ConnectTimeout),

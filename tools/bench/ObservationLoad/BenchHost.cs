@@ -1,13 +1,16 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
+using Reeve.Contracts.Serialization;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -46,8 +49,7 @@ internal sealed class BenchHost : IAsyncDisposable
         Metrics = new ObservationMetrics(services.GetRequiredService<IMeterFactory>());
         Loggers = services.GetRequiredService<ILoggerFactory>();
         Store = new RedisObservationStore(multiplexer, Metrics, Loggers.CreateLogger<RedisObservationStore>());
-        Bus = new RedisClusterBus(multiplexer, new BenchIdentity(),
-            new DomainMetrics(services.GetRequiredService<IMeterFactory>()), Loggers.CreateLogger<RedisClusterBus>());
+        Bus = new BenchBus(multiplexer.GetSubscriber());
     }
 
     public IConnectionMultiplexer Multiplexer { get; }
@@ -58,7 +60,7 @@ internal sealed class BenchHost : IAsyncDisposable
 
     public RedisObservationStore Store { get; }
 
-    public RedisClusterBus Bus { get; }
+    public IClusterBus Bus { get; }
 
     public static async Task<BenchHost> ConnectAsync(string redis)
     {
@@ -76,16 +78,34 @@ internal sealed class BenchHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        Bus.Dispose();
         Metrics.Dispose();
         await Multiplexer.DisposeAsync();
         await _services.DisposeAsync();
     }
 }
 
-internal sealed class BenchIdentity : IReplicaIdentity
+internal sealed class BenchBus(ISubscriber redis) : IClusterBus
 {
-    public string ReplicaId { get; } = $"bench-{Guid.NewGuid():N}";
+    public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
+        PublishCountedAsync(channel, payload, cancellationToken);
+
+    public Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
+        redis.PublishAsync(RedisChannel.Literal(channel), JsonSerializer.Serialize(payload, JsonSerializerOptionsDefaults.CanonicalWire));
+
+    public IDisposable Subscribe<T>(
+        string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null)
+    {
+        var messages = redis.Subscribe(RedisChannel.Literal(channel));
+        messages.OnMessage(message => handler(
+            JsonSerializer.Deserialize<T>((string)message.Message!, JsonSerializerOptionsDefaults.CanonicalWire)!, CancellationToken.None));
+        _ = onReconcile?.Invoke(CancellationToken.None);
+        return new Subscription(messages);
+    }
+
+    private sealed class Subscription(ChannelMessageQueue messages) : IDisposable
+    {
+        public void Dispose() => messages.Unsubscribe();
+    }
 }
 
 internal sealed class RestoreLedger
@@ -340,6 +360,13 @@ internal sealed class BenchRepository(IReadOnlyList<WorkloadInstance> rows) : IW
 
 internal sealed class BenchSessionRegistry : IWorkloadSessionRegistry
 {
+    public event Action<WorkloadSessionInfo>? LocalSessionOpened { add { } remove { } }
+
+    public event Action<WorkloadSessionInfo>? LocalSessionClosed { add { } remove { } }
+
+    public ValueTask<AdapterSessionLocation> LocateAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<AdapterSessionLocation>(new AdapterSessionLocation.Nowhere());
+
     public ValueTask<bool> IsOnlineAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult(false);
 

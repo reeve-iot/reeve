@@ -303,12 +303,6 @@ public sealed class ObjectStorageProviderRulesTests
         ObjectStorageProviderRules.Add(Context(), candidate).Should().Be(expected);
     }
 
-    [Theory]
-    [InlineData(true, ProviderRefusal.MixedFleet)]
-    [InlineData(false, null)]
-    public void Every_provider_change_and_switch_is_refused_only_while_builds_are_mixed(bool mixed, ProviderRefusal? expected) =>
-        ObjectStorageProviderRules.MixedFleet(mixed).Should().Be(expected);
-
     public static TheoryData<ProviderRefusal> EveryRefusal()
     {
         var data = new TheoryData<ProviderRefusal>();

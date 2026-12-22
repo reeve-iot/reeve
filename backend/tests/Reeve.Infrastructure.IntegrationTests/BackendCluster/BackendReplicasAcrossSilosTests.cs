@@ -13,7 +13,7 @@ public sealed class BackendReplicasAcrossSilosTests : IAsyncLifetime
     private BackendTestCluster cluster = null!;
 
     public async ValueTask InitializeAsync() =>
-        cluster = await BackendTestCluster.StartAsync(1, new SiloSetup((_, _) => { }, BackendSilo.GrainAssemblies));
+        cluster = await BackendTestCluster.StartAsync(1, new SiloSetup { GrainAssemblies = BackendSilo.GrainAssemblies });
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
@@ -34,7 +34,7 @@ public sealed class BackendReplicasAcrossSilosTests : IAsyncLifetime
         first.AddressOf(second.Replicas.Self.ReplicaId).Should().Be(second.Address);
 
         var stopped = second.Replicas.Self.ReplicaId;
-        await cluster.StopGracefullyAsync(second);
+        await cluster.StopAsync(second);
         await Spin.UntilAsync(() => Volatile.Read(ref changes) == 2, Generous, "the stopping silo was not seen");
 
         first.Active.Should().Equal(first.Self);
@@ -46,7 +46,7 @@ public sealed class BackendReplicasAcrossSilosTests : IAsyncLifetime
     {
         var before = cluster.Silos[0];
         await before.Grains.GetGrain<IBackendProbeGrain>("kept").Write("still here");
-        await cluster.StopGracefullyAsync(before);
+        await cluster.StopAsync(before);
 
         var after = await cluster.AddSiloAsync();
 

@@ -592,7 +592,7 @@ public sealed class InstanceLifecycleTests
         }
 
         public Task<InstanceCapabilities> CreateAsync(CreateInstanceRequest spec, CancellationToken cancellationToken) =>
-            StepAsync("create", () => new InstanceCapabilities(["input", "drain"], new InstanceFacts(null, null, null, null, null, "1.0.0")), cancellationToken);
+            StepAsync("create", () => new InstanceCapabilities(["input", "drain"], new InstanceFacts(null, null, null, "1.0.0")), cancellationToken);
 
         public Task<PluginHealthReport> StartAsync(Guid instanceId, CancellationToken cancellationToken) =>
             StepAsync("start", () => new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), cancellationToken);

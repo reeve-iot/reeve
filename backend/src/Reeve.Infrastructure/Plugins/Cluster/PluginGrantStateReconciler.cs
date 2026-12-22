@@ -26,7 +26,7 @@ public sealed class PluginGrantStateReconciler(ReconcileDbContextFactory dbFacto
         {
             var matter = services.GetRequiredService<MatterBridgeStateSignal>();
             PooledEnsureTrigger.Ask(services);
-            var run = services.GetRequiredService<IPluginGrantConvergence>().RunAsync(generation, superseded);
+            var run = services.GetRequiredService<IPluginGrantConvergence>().RunAsync(PluginConfigView.Of(generation), superseded);
             List<Exception> failures = [];
             try { matter.Raise(); }
             catch (Exception exception) { failures.Add(exception); }

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -12,11 +13,11 @@ internal sealed class PermissivePluginGenerationGuard : IPluginGenerationGuard
 {
     public static readonly PermissivePluginGenerationGuard Instance = new();
 
-    public Reeve.Cluster.IGeneration? BeginBuild() => null;
+    public PluginConfig? BeginBuild() => null;
 
-    public bool TryRegister(Guid instanceId, Reeve.Cluster.IGeneration? builtOn, Func<bool> publish) => publish();
+    public bool TryRegister(Guid instanceId, PluginConfig? builtOn, Func<bool> publish) => publish();
 
-    public bool TryArm(string pluginTypeId, Reeve.Cluster.IGeneration? builtOn, Func<bool> publish) => publish();
+    public bool TryArm(string pluginTypeId, PluginConfig? builtOn, Func<bool> publish) => publish();
 
     public IPluginDispatchView OpenDispatch() => AdmitAll.Instance;
 
@@ -29,10 +30,6 @@ internal sealed class PermissivePluginGenerationGuard : IPluginGenerationGuard
         public bool GrantIsCurrent<TState>(
             Guid repositoryId, string pluginTypeId, TState held,
             Func<TState, (IReadOnlyCollection<string> Codes, IReadOnlyCollection<string> DeviceTypes, IReadOnlyCollection<string> Hosts)?, bool> matches) => true;
-
-        public void Dispose()
-        {
-        }
     }
 }
 
@@ -43,16 +40,19 @@ internal static class PermissivePluginGenerationGuardServices
         services.RemoveAll<IPluginGenerationGuard>();
         services.RemoveAll<IPoolAssignments>();
         services.AddSingleton<IPoolAssignments>(FixedPoolAssignments.Placing(placedInDefault));
-        services.TryAddSingleton<Reeve.Cluster.IClusterGenerations>(new NoClusterGenerations());
+        if (services.All(service => service.ServiceType != typeof(Reeve.Cluster.IClusterGenerations)))
+        {
+            services.RemoveAll<IConfigView<PluginConfig>>();
+        }
+
+        services.TryAddSingleton<IConfigView<PluginConfig>>(new NoPluginConfig());
         return services.AddSingleton<IPluginGenerationGuard>(PermissivePluginGenerationGuard.Instance);
     }
 }
 
-internal sealed class NoClusterGenerations : Reeve.Cluster.IClusterGenerations
+internal sealed class NoPluginConfig : IConfigView<PluginConfig>
 {
-    public Reeve.Cluster.IGeneration? Current => null;
-
-    public Reeve.Cluster.IGeneration? TryPin() => null;
+    public PluginConfig? TryGet() => null;
 }
 
 internal sealed class TablePluginInstanceRowStore(IServiceScopeFactory scopeFactory) : IPluginInstanceRowStore
@@ -66,7 +66,7 @@ internal sealed class TablePluginInstanceRowStore(IServiceScopeFactory scopeFact
         return rows.Select(row => (row.Id, row.PluginTypeId)).ToList();
     }
 
-    public async Task<PluginInstanceRow?> LoadForStartAsync(Guid id, Reeve.Cluster.IGeneration? generation, CancellationToken ct)
+    public async Task<PluginInstanceRow?> LoadForStartAsync(Guid id, PluginConfig? generation, CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();

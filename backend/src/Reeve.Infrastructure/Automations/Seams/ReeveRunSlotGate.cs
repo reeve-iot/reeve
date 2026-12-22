@@ -2,17 +2,14 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
-using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Infrastructure.Automations.Seams;
 
 public sealed class ReeveRunSlotGate(ClusterMutexProvider mutexes, IReplicaPhase phase, ILogger<ReeveRunSlotGate> logger) : IWorkflowRunSlotGate, IAsyncDisposable
 {
-    [SingleNodeState("The slots this process holds and renews. A restarted process forgets them, and they end at their time to live.")]
     private readonly ConcurrentDictionary<string, IClusterMutex> held = new();
 
-    [SingleNodeState("Releases this process has started and not finished; an acquire waits for them, and a peer's acquire cannot.")]
     private readonly ConcurrentDictionary<Task, byte> releasing = new();
 
     public static string KeyOf(Guid workflowId) => $"workflow-run-slot:{workflowId:N}";

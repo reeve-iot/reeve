@@ -684,7 +684,7 @@ public sealed class PoolEgressProxyTests
     {
         await using var rig = await EgressProxyRig.StartAsync();
         var proxy = new PoolEgressProxy(
-            rig.Grants, rig.Guard, Options.Create(new SsrfGuardOptions()), Options.Create(new PluginPoolsOptions { EgressProxy = PooledEgressParts.AdvertisedSection() }),
+            rig.Grants, InstanceCredentials.WithoutHosts(rig.Grants), rig.Guard, Options.Create(new SsrfGuardOptions()), Options.Create(new PluginPoolsOptions { EgressProxy = PooledEgressParts.AdvertisedSection() }),
             rig.Time, NullLogger<PoolEgressProxy>.Instance);
 
         var endPoint = () => proxy.EndPoint;
@@ -862,8 +862,9 @@ public sealed class PoolEgressProxyTests
     {
         var options = Options.Create(new SsrfGuardOptions());
         var guard = new SsrfGuard(options, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
+        var grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
         return new PoolEgressProxy(
-            new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance), guard, options,
+            grants, InstanceCredentials.WithoutHosts(grants), guard, options,
             Options.Create(new PluginPoolsOptions { EgressProxy = section }),
             TimeProvider.System, logger ?? NullLogger<PoolEgressProxy>.Instance);
     }

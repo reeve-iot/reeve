@@ -937,7 +937,7 @@ public sealed class PluginMeterForwarderTests
             using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
             var time = new ObservedTimeProvider();
             var logs = new RecordingLoggerFactory();
-            var forwarder = new PluginMeterForwarder(caller, new ScriptedObservers(("backend-a", "1")), time, logs.CreateLogger("test"));
+            var forwarder = new PluginMeterForwarder(caller, new ScriptedReplicas(("backend-a", "1")), time, logs.CreateLogger("test"));
             try
             {
                 forwarder.Start();
@@ -1027,7 +1027,7 @@ public sealed class PluginMeterForwarderTests
         counter.Add(1);
         await rig.TickAsync();
 
-        rig.Observers.Register(("backend-0", "1"), ("backend-a", "1"), ("backend-b", "1"));
+        rig.Replicas.Register(("backend-0", "1"), ("backend-a", "1"), ("backend-b", "1"));
         counter.Add(1);
         var second = await rig.TickAsync(2);
 
@@ -1048,7 +1048,7 @@ public sealed class PluginMeterForwarderTests
         gauge.Record(2);
         var first = await rig.TickAsync();
 
-        rig.Observers.Register(("backend-b", "1"));
+        rig.Replicas.Register(("backend-b", "1"));
         counter.Add(5);
         var second = await rig.TickAsync(2);
 
@@ -1070,7 +1070,7 @@ public sealed class PluginMeterForwarderTests
         counter.Add(1);
         await rig.TickAsync();
 
-        rig.Observers.Register(("backend-a", "2"));
+        rig.Replicas.Register(("backend-a", "2"));
         counter.Add(1);
         var second = await rig.TickAsync(2);
 
@@ -1079,25 +1079,25 @@ public sealed class PluginMeterForwarderTests
     }
 
     [Fact]
-    public async Task Without_a_readable_home_nothing_is_sent_and_the_measurements_wait()
+    public async Task Without_a_live_replica_or_with_a_list_that_is_not_complete_nothing_is_sent_and_the_measurements_wait()
     {
         await using var rig = new Rig();
         var meter = rig.Meter();
         meter.CreateCounter<int>("c").Add(3);
-        rig.Observers.Register();
+        rig.Replicas.Register();
         await rig.AdvanceAsync();
-        await rig.Observers.ReadAsync(1);
-        rig.Observers.Unreadable = true;
+        await rig.Replicas.LookedAtAsync(1);
+        rig.Replicas.Complete = false;
         await rig.AdvanceAsync();
-        await rig.Observers.ReadAsync(2);
+        await rig.Replicas.LookedAtAsync(2);
 
-        rig.Observers.Unreadable = false;
-        rig.Observers.Register(("backend-a", "1"));
+        rig.Replicas.Complete = true;
+        rig.Replicas.Register(("backend-a", "1"));
         var report = await rig.TickAsync();
 
         rig.Caller.CallsTo(MetricsTargets.Report).Should().ContainSingle();
         report.Of(meter).Points.Single().Value.Should().Be(3);
-        rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).Should().ContainSingle();
+        rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).Should().BeEmpty();
     }
 
     [Fact]
@@ -1182,20 +1182,20 @@ public sealed class PluginMeterForwarderTests
     {
         private readonly List<Meter> meters = [];
 
-        public Rig(MeterReportBuilder? builder = null, bool answer = true, ScriptedObservers? observers = null)
+        public Rig(MeterReportBuilder? builder = null, bool answer = true, ScriptedReplicas? replicas = null)
         {
-            Observers = observers ?? new ScriptedObservers(("backend-a", "1"));
+            Replicas = replicas ?? new ScriptedReplicas(("backend-a", "1"));
             Caller = new ScriptedPoolCaller();
             if (answer)
             {
                 Caller.Script(MetricsTargets.Report, _ => new PoolEmpty());
             }
 
-            Forwarder = new PluginMeterForwarder(Caller, Observers, Time, Logs.CreateLogger("metrics"), builder);
+            Forwarder = new PluginMeterForwarder(Caller, Replicas, Time, Logs.CreateLogger("metrics"), builder);
             Forwarder.Start();
         }
 
-        public ScriptedObservers Observers { get; }
+        public ScriptedReplicas Replicas { get; }
 
         public ObservedTimeProvider Time { get; } = new();
 

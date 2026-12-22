@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
 using Reeve.Cluster;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -20,12 +21,12 @@ public sealed class PoolObserverRegistrarTests
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
 
     private readonly CountingClock clock = new();
-    private readonly Reeve.Infrastructure.Automations.AutomationTriggerReloader reloader = new();
     private readonly List<ConnectedPool> connected = [];
     private readonly EndedCapture capture = new();
     private readonly RecordedRemovals removals = new();
     private readonly List<string> known = [];
     private readonly PoolHostObservers observers;
+    private readonly ScriptedReplicas replicas = new();
     private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
     private readonly Dictionary<string, DateTimeOffset> connectedSince = [];
     private TaskCompletionSource connection = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -60,25 +61,6 @@ public sealed class PoolObserverRegistrarTests
         await Registrar(() => ("fd00::1", 1080)).RoundAsync(CancellationToken.None);
 
         Registrations(registry).Select(registration => registration.EgressProxyAddress).Should().Equal(null, "[fd00::1]:1080");
-    }
-
-    [Fact]
-    public async Task A_registration_that_succeeded_asks_the_trigger_host_for_a_sync_and_one_that_failed_does_not()
-    {
-        var pool = Pool("garage");
-        var registry = RegistryOf(pool.Client, "garage");
-        var registrar = Registrar(() => null);
-        using var syncs = reloader.SubscribeSyncRequests();
-        registry.Register(Arg.Any<BackendRegistration>()).Returns(Task.FromException(new InvalidOperationException("gateway gone")));
-
-        await registrar.RoundAsync(CancellationToken.None);
-
-        syncs.TryTake().Should().BeFalse("the pool does not know this replica yet, so an arm now would fire into nothing");
-
-        registry.Register(Arg.Any<BackendRegistration>()).Returns(Task.CompletedTask);
-        await registrar.RoundAsync(CancellationToken.None);
-
-        syncs.TryTake().Should().BeTrue();
     }
 
     [Fact]
@@ -373,6 +355,44 @@ public sealed class PoolObserverRegistrarTests
         pool.Client.Received(1).CreateObjectReference<IPoolHostObserver>(Arg.Any<IGrainObserver>());
     }
 
+    [Fact]
+    public async Task A_replica_that_left_is_unregistered_from_every_connected_pool_once()
+    {
+        var garage = RegistryOf(Pool("garage").Client, "garage");
+        var orchard = RegistryOf(Pool("orchard").Client, "orchard");
+        using var registrar = Registrar(() => null);
+        replicas.Become("replica-2", "replica-3");
+        await registrar.StartAsync(CancellationToken.None);
+
+        replicas.Become("replica-3");
+        replicas.Become("replica-3");
+        replicas.Become();
+        await Until(() => Unregistrations(orchard).Count == 2 && Unregistrations(garage).Count == 2);
+        await registrar.StopAsync(CancellationToken.None);
+
+        Unregistrations(garage).Should().Equal("replica-2", "replica-3");
+        Unregistrations(orchard).Should().Equal("replica-2", "replica-3");
+    }
+
+    [Fact]
+    public async Task A_replica_this_process_never_saw_active_is_left_alone()
+    {
+        var registry = RegistryOf(Pool("garage").Client, "garage");
+        await registry.Register(new BackendRegistration("replica-new", null, Substitute.For<IPoolHostObserver>()));
+        using var registrar = Registrar(() => null);
+        replicas.Become("replica-2");
+        await registrar.StartAsync(CancellationToken.None);
+
+        replicas.Become();
+        await Until(() => Unregistrations(registry).Count > 0);
+        await registrar.StopAsync(CancellationToken.None);
+
+        Unregistrations(registry).Should().Equal("replica-2");
+    }
+
+    private static List<string> Unregistrations(IHostRegistryGrain registry) =>
+        [.. registry.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IHostRegistryGrain.Unregister)).Select(call => (string)call.GetArguments()[0]!)];
+
     private static List<BackendRegistration> Registrations(IHostRegistryGrain registry) =>
         [.. registry.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IHostRegistryGrain.Register)).Select(call => (BackendRegistration)call.GetArguments()[0]!)];
 
@@ -402,7 +422,24 @@ public sealed class PoolObserverRegistrarTests
         roster.NextConnectionAsync(Arg.Any<CancellationToken>()).Returns(call => connection.Task.WaitAsync(call.Arg<CancellationToken>()));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-1");
-        return new PoolObserverRegistrar(roster, removals, observers, identity, new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(identity), reloader, egress, phase, clock, NullLogger<PoolObserverRegistrar>.Instance);
+        return new PoolObserverRegistrar(roster, removals, observers, identity, new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(identity), egress, phase, replicas, clock, NullLogger<PoolObserverRegistrar>.Instance);
+    }
+
+    private sealed class ScriptedReplicas : IBackendReplicas
+    {
+        public event Action? Changed;
+
+        public ReplicaInfo Self { get; } = Replica("replica-1");
+
+        public IReadOnlyList<ReplicaInfo> Active { get; private set; } = [Replica("replica-1")];
+
+        public void Become(params string[] others)
+        {
+            Active = [Self, .. others.Select(Replica)];
+            Changed?.Invoke();
+        }
+
+        private static ReplicaInfo Replica(string id) => new(id, "1.0.0", "127.0.0.1", DateTimeOffset.UnixEpoch);
     }
 
     private sealed class EndedCapture : IPoolHostEndpoints

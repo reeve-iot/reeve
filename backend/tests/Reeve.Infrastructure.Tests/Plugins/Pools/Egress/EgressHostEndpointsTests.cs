@@ -434,7 +434,7 @@ public sealed class EgressHostEndpointsTests
         {
             RealSink = sink;
             new EgressHostEndpoints(
-                new HostEndpoints(instances, new CountingLogger<HostEndpoints>(Logger)),
+                NamedBindings.Only(instances, new CountingLogger<HostEndpoints>(Logger)),
                 sink ?? Sink,
                 Options.Create(new TlsOptions { TrustedCaCertificates = listedRoots })).Register(pair.A, replicaId);
         }

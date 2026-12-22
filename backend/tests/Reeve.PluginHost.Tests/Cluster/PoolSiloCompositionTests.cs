@@ -49,6 +49,19 @@ public sealed class PoolSiloCompositionTests : IDisposable
     }
 
     [Fact]
+    public void A_silo_that_died_is_read_from_the_table_within_seconds_and_a_gone_client_is_dropped_before_the_deadline_of_a_call()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+
+        var membership = host.Services.GetRequiredService<IOptions<ClusterMembershipOptions>>().Value;
+        var messaging = host.Services.GetRequiredService<IOptions<SiloMessagingOptions>>().Value;
+
+        membership.IAmAliveTablePublishTimeout.Should().BeLessThan(PoolDeadlines.Call);
+        membership.TableRefreshTimeout.Should().BeLessThan(PoolDeadlines.Call);
+        messaging.ClientDropTimeout.Should().BeLessThan(PoolDeadlines.Call / 2);
+    }
+
+    [Fact]
     public void Membership_and_the_default_grain_storage_go_through_the_backend()
     {
         using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));

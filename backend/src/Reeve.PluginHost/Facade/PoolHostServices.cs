@@ -16,6 +16,7 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 
     private readonly PoolMemoryCache cache;
     private readonly HostCalls calls;
+    private readonly PendingDeviceReports reports;
     private readonly TimeProvider timeProvider;
 
     public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, IHostReplicas replicas, TimeProvider timeProvider, ILoggerFactory loggerFactory, IOutputPluginLocator? outputPlugins = null)
@@ -31,8 +32,9 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         calls = new HostCalls(identity, host);
         Logger = new MinimumLevelLogger(loggerFactory.CreateLogger($"Plugin.{grant.PluginTypeId}.{identity.SubjectId:N}"), (LogLevel)grant.MinimumLogLevel);
         Facades = new PoolFacades(identity, grant, calls, replicas, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), pluginLogger: Logger, outputPlugins: outputPlugins);
+        reports = new PendingDeviceReports(calls, timeProvider, Logger);
         AuditSink = new PoolAuditSink(identity.SubjectId, calls);
-        DeviceEvents = new PoolDeviceEventSink(identity.SubjectId, calls);
+        DeviceEvents = new PoolDeviceEventSink(identity.SubjectId, reports);
         IssueRegistry = new PoolIssueRegistry(identity.SubjectId, calls);
         DataProtector = new PoolDataProtector(identity.SubjectId, calls);
         ReplicaId = grant.ReplicaId;
@@ -73,14 +75,6 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         CancellationToken cancellationToken) =>
         calls.CallAsync(target, request, requestInfo, responseInfo, cancellationToken);
 
-    internal Task<TResponse> OrderedHostAsync<TRequest, TResponse>(
-        string target,
-        TRequest request,
-        JsonTypeInfo<TRequest> requestInfo,
-        JsonTypeInfo<TResponse> responseInfo,
-        CancellationToken cancellationToken) =>
-        calls.OrderedAsync(target, request, requestInfo, responseInfo, cancellationToken);
-
     internal Task<TResponse> UnboundedHostAsync<TRequest, TResponse>(
         string target,
         TRequest request,
@@ -94,6 +88,7 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 
     public async ValueTask DisposeAsync(TeardownClock clock)
     {
+        await reports.StopAsync(clock).ConfigureAwait(false);
         await Facades.DisposeAsync(clock).ConfigureAwait(false);
         cache.Dispose();
         calls.Close();

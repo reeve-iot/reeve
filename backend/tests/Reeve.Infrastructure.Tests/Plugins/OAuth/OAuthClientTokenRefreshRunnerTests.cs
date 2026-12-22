@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Auditing;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -155,7 +154,6 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
                 MaxTransientRefreshFailures = 3,
                 MinSecondsBetweenRefreshAttempts = minSecondsBetweenAttempts,
             }),
-            new SafeModeState(false, null),
             ReauthAlert(),
             remoteContexts ?? new FakeRemoteOAuthContexts(),
             logger);

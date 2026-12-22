@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Automations;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Workflows;
 using Reeve.Domain.Entities;
@@ -483,7 +482,6 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
                 capturing is null ? [new StateChangeTriggerPluginFactory(_feed)] : [new StateChangeTriggerPluginFactory(_feed), capturing], []),
             engine,
             TestTriggerSync.Reloader(),
-            new SafeModeState(false, null),
             _runnerLog,
             dispatcher,
             _wakeSource,

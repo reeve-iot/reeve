@@ -294,7 +294,7 @@ public sealed class PoolInstanceReconcilerTests
     {
         var convergence = Substitute.For<IPluginInstanceConvergence>();
         var gate = new TaskCompletionSource();
-        convergence.RunAsync(Arg.Any<IGeneration>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
+        convergence.RunAsync(Arg.Any<PluginConfig>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
         var services = new ServiceCollection()
             .AddSingleton(convergence)
             .AddSingleton<IPooledInstances>(new PooledInstances(config, registry, proxies, signal, applies, Substitute.For<IPoolOperations>(), () => Reeve.Tests.Shared.NoPoolClients.Instance, clock, NullLogger<PooledInstances>.Instance))

@@ -16,6 +16,8 @@ public sealed class OidcOptions
     public bool AllowInsecureMetadata { get; set; } = false;
 
     public bool AllowPrivateMetadata { get; set; } = false;
+
+    public bool AdministratorPasswordSignIn { get; set; } = false;
 }
 
 [OptionsValidator]

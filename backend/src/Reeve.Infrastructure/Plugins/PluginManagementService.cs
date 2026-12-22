@@ -72,7 +72,7 @@ public sealed partial class PluginManagementService(
     Reeve.Workloads.Abstractions.IWorkloadDeploymentContextSource? workloadDeploymentContextSource = null,
     IInstalledPluginTypeResolver? typeResolver = null,
     Microsoft.Extensions.Options.IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions = null,
-    IConfigView<PluginTypeState>? pluginTypeStateView = null,
+    IConfigView<PluginConfig>? pluginConfig = null,
     Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
     NativeBlockRetirements? blockRetirements = null,
     PluginInstanceCacheJanitor? cacheJanitor = null,
@@ -102,7 +102,7 @@ public sealed partial class PluginManagementService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
-        var pluginTypeState = pluginTypeStateView?.TryGet();
+        var pluginTypeState = pluginConfig?.TryGet()?.Types;
         var factories = PluginTypeState.OfferedFactories(pluginRegistry, pluginTypeState).ToArray();
 
         var instanceSummaries = await dbContext.PluginInstances

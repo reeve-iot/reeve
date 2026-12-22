@@ -200,9 +200,12 @@ public sealed class PoolGrainCluster : IAsyncLifetime
     {
         database = await TestDbContextFactory.CreateAsync();
         Database = database.Database.GetConnectionString()!;
-        silos = await BackendTestCluster.StartAsync(2, new SiloSetup(
-            (services, name) =>
+        silos = await BackendTestCluster.StartAsync(2, new SiloSetup
+        {
+            GrainAssemblies = BackendSilo.GrainAssemblies,
+            Services = services =>
             {
+                var name = $"silo-{replicas.Count}";
                 var replica = new PoolReplica(name, Database);
                 replicas.Add(replica);
                 services.AddSingleton(replica.Roster);
@@ -217,7 +220,7 @@ public sealed class PoolGrainCluster : IAsyncLifetime
                 services.AddBackendSiloService<IPoolLossAlerts>();
                 services.AddBackendSiloService<PooledProxies>();
             },
-            BackendSilo.GrainAssemblies));
+        });
         foreach (var (replica, silo) in replicas.Zip(silos.Silos))
         {
             replica.Applies = new PoolApplies(silo.Main.GetRequiredService<IBackendCluster>(), silo.Replicas, replica.Proxies, () => replica.Sink, TimeProvider.System);
