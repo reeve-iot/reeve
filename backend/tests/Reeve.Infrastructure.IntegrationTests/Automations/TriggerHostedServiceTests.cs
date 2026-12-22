@@ -71,7 +71,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             .Returns(plugin);
         var registry = new TriggerPluginRegistry([factory], []);
         var provider = new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
-        var scopedProtector = new TriggerConfigProtector(provider, registry, NullLogger<TriggerConfigProtector>.Instance, new Reeve.Infrastructure.Observability.KnownSecretRegistry());
+        var scopedProtector = new TriggerConfigProtector(provider, NullLogger<TriggerConfigProtector>.Instance, new Reeve.Infrastructure.Observability.KnownSecretRegistry());
         db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, "Webhook",
             scopedProtector.ProtectNew("Webhook", """{"webhookId":"leader-hook","secret":"leader-secret"}"""), true, now));
         await db.SaveChangesAsync();

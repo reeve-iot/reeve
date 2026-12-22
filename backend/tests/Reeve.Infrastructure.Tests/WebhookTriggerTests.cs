@@ -453,7 +453,6 @@ public sealed class WebhookTriggerTests : IDisposable
     {
         var protector = new TriggerConfigProtector(
             new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(),
-            new TriggerPluginRegistry([new WebhookTriggerPluginFactory(Substitute.For<IWebhookTriggerService>())], []),
             NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
         _serviceProvider.GetService(typeof(TriggerConfigProtector)).Returns(protector);
         var webhookId = "encrypted-webhook-" + Guid.NewGuid();
@@ -473,12 +472,11 @@ public sealed class WebhookTriggerTests : IDisposable
     [Fact]
     public async Task TriggerWebhookAsync_DoesNotAuthenticateWithCiphertextFromALostKey()
     {
-        var registry = new TriggerPluginRegistry([new WebhookTriggerPluginFactory(Substitute.For<IWebhookTriggerService>())], []);
         var oldProtector = new TriggerConfigProtector(
-            new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), registry,
+            new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(),
             NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
         var currentProtector = new TriggerConfigProtector(
-            new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), registry,
+            new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(),
             NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
         _serviceProvider.GetService(typeof(TriggerConfigProtector)).Returns(currentProtector);
         var webhookId = "lost-key-webhook-" + Guid.NewGuid();

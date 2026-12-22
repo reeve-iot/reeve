@@ -1,8 +1,4 @@
 using AwesomeAssertions;
-using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -47,16 +43,5 @@ public sealed class PooledTriggerFactoryTests
         factory.ConfigurationSchema.Single(field => field.Name == "Mode").Options.Should().Equal(descriptor.ConfigurationSchema[2].Options!);
         factory.FirePayloadSchema.Select(field => (field.Name, field.Type, field.Description))
             .Should().Equal(descriptor.FirePayloadSchema.Select(field => (field.Name, field.Type, field.Description)));
-    }
-
-    [Fact]
-    public void The_sensitive_field_names_the_config_protector_reads_come_from_the_description()
-    {
-        var registry = new TriggerPluginRegistry([], []);
-        registry.TryRegisterOwned(Owner.PluginTypeId, new PooledTriggerFactory(Owner, Descriptor(), InertTriggerServices.Create()), out _);
-        var protector = new TriggerConfigProtector(
-            new EphemeralDataProtectionProvider(), registry, NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
-
-        protector.SensitiveFieldNames("pool-fixture.described-trigger").Should().Equal("Token");
     }
 }

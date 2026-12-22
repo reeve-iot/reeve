@@ -38,7 +38,6 @@ public sealed class WorkflowService(
     IWorkflowCatalog catalog,
     ISystemClock clock,
     WorkflowBlockRegistry blockRegistry,
-    TriggerPluginRegistry triggerRegistry,
     IAuditWriter auditWriter,
     IDeviceModelRevalidator modelRevalidator,
     IDeviceModelAlerts alerts,
@@ -257,8 +256,8 @@ public sealed class WorkflowService(
 
     public Task<IReadOnlyCollection<TriggerTypeResponse>> GetTriggerTypesAsync(CancellationToken cancellationToken = default)
     {
-        var types = triggerRegistry.GetAll().Select(f => new TriggerTypeResponse(
-            f.TriggerTypeId, f.DisplayName, f.Description,
+        var types = BuiltInTriggerTypeCatalogue.All.Select(f => new TriggerTypeResponse(
+            f.Id, f.DisplayName, f.Description,
             f.ConfigurationSchema.Select(c => c.ToResponse()).ToArray()
         )).ToArray();
 
@@ -289,11 +288,11 @@ public sealed class WorkflowService(
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var typeId in triggerTypeIds.OrderBy(id => id, StringComparer.Ordinal))
         {
-            var factory = triggerRegistry.Find(typeId);
-            if (factory is null)
+            var type = BuiltInTriggerTypeCatalogue.Find(typeId);
+            if (type is null)
                 continue;
 
-            foreach (var field in factory.FirePayloadSchema)
+            foreach (var field in type.FirePayloadSchema)
             {
                 if (TriggerPayloadField.ReservedNames.Contains(field.Name) || !seen.Add(field.Name))
                     continue;

@@ -571,7 +571,6 @@ public sealed partial class DemoContentBuilderTests
                 WorkflowContextForTests.CatalogOver(db, registry),
                 new TestClock(DateTimeOffset.UtcNow),
                 registry,
-                new Reeve.Infrastructure.Automations.TriggerPluginRegistry([], []),
                 Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
                 Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All));
         return engine;

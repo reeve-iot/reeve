@@ -172,10 +172,8 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
         var db = TestDbContextFactory.Create(dbName, ensureFresh: false, ensureCreated: false);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
-        var registry = new TriggerPluginRegistry(new RecordingFactory("Pulse", "DeviceEvent").PerType, []);
         var service = new AutomationService(
-            db, WorkflowContextForTests.SharingStoreWith(db), clock,
-            registry, TestTriggerConfigProtector.For(registry),
+            db, WorkflowContextForTests.SharingStoreWith(db), clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
         var edge = new EdgeReplica(service, async () =>
         {

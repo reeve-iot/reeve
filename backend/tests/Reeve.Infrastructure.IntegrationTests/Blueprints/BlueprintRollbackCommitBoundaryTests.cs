@@ -149,7 +149,7 @@ public sealed class BlueprintRollbackCommitBoundaryTests
     {
         var clock = new TestClock(Now);
         var blocks = registry ?? new WorkflowBlockRegistry([], [], true);
-        var workflowService = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, codec: codec), WorkflowContextForTests.CatalogOver(db, blocks, codec), clock, blocks, new TriggerPluginRegistry([], []), Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, codec), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+        var workflowService = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, codec: codec), WorkflowContextForTests.CatalogOver(db, blocks, codec), clock, blocks, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, codec), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
 
         if (audit is null)
         {
