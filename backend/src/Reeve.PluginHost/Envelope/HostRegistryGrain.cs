@@ -17,7 +17,7 @@ internal sealed class HostRegistryGrain(TimeProvider clock, LocalMigrants migran
 
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        migrants.Add(this.GetGrainId());
+        migrants.Add(((IGrainBase)this).GrainContext);
         return Task.CompletedTask;
     }
 
