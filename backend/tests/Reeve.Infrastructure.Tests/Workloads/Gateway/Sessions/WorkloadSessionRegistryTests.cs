@@ -7,11 +7,10 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
-using Reeve.Application.Abstractions;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Link;
-using Reeve.Infrastructure.Tests.Cluster;
+using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Tests.Shared;
@@ -28,6 +27,8 @@ public sealed class WorkloadSessionRegistryTests
     private static readonly AdapterSessionLocation Here = new AdapterSessionLocation.Here();
     private static readonly AdapterSessionLocation Nowhere = new AdapterSessionLocation.Nowhere();
     private static readonly AdapterSessionLocation NotKnownYet = new AdapterSessionLocation.NotKnownYet();
+
+    private static readonly TimeSpan Generous = TimeSpan.FromMinutes(1);
 
     private readonly Replicas cluster = new();
 
@@ -51,7 +52,7 @@ public sealed class WorkloadSessionRegistryTests
     }
 
     [Fact]
-    public async Task A_replica_that_starts_learns_the_sessions_the_others_already_hold()
+    public async Task A_replica_that_starts_finds_the_sessions_the_others_already_hold()
     {
         var a = cluster.Join("a");
         var session = await a.ConnectAsync(Workload);
@@ -61,99 +62,56 @@ public sealed class WorkloadSessionRegistryTests
         (await b.Registry.GetSessionAsync(Workload)).Should().Be(session.Info);
     }
 
-    [Theory]
-    [InlineData(Reach.Gone)]
-    [InlineData(Reach.NoAnswer)]
-    [InlineData(Reach.Fails)]
-    public async Task A_replica_that_did_not_say_what_it_holds_leaves_the_session_not_known_until_its_next_list(Reach reach)
-    {
-        var a = cluster.Join("a");
-        await a.ConnectAsync(Workload);
-        cluster.Reach = reach;
-        var b = cluster.Join("b");
-        var other = Guid.NewGuid();
-
-        (await b.Registry.LocateAsync(Workload)).Should().Be(NotKnownYet);
-        (await b.Registry.LocateAsync(other)).Should().Be(NotKnownYet);
-        (await b.Registry.SendCommandAsync(Workload, Command)).Should().Be(WorkloadCommandDispatch.NoSession);
-        cluster.CommandsAsked.Should().Be(0);
-
-        cluster.Time.Advance(AdapterSessionExchange.PublishInterval);
-
-        (await b.Registry.LocateAsync(Workload)).Should().Be(At("a"));
-        (await b.Registry.LocateAsync(other)).Should().Be(Nowhere);
-    }
-
     [Fact]
-    public async Task A_read_waits_two_seconds_for_an_open_question_and_then_says_that_it_does_not_know()
-    {
-        cluster.Join("a");
-        cluster.Reach = Reach.Silent;
-        var b = cluster.Join("b");
-
-        var read = b.Registry.LocateAsync(Workload).AsTask();
-        cluster.Time.Advance(TimeSpan.FromSeconds(1.9));
-        read.IsCompleted.Should().BeFalse();
-        cluster.Time.Advance(TimeSpan.FromSeconds(0.1));
-
-        (await read).Should().Be(NotKnownYet);
-    }
-
-    [Fact]
-    public async Task A_read_that_waits_for_an_open_question_goes_on_with_the_answer()
-    {
-        var a = cluster.Join("a");
-        cluster.Reach = Reach.Silent;
-        var b = cluster.Join("b");
-        var read = b.Registry.LocateAsync(Workload).AsTask();
-        read.IsCompleted.Should().BeFalse();
-
-        await a.ConnectAsync(Workload);
-
-        (await read).Should().Be(At("a"));
-    }
-
-    [Fact]
-    public async Task The_sessions_of_a_replica_that_is_gone_disappear_and_its_late_list_changes_nothing()
+    public async Task While_the_grain_does_not_answer_a_session_is_not_known_except_on_the_replica_that_holds_it()
     {
         var (a, b) = (cluster.Join("a"), cluster.Join("b"));
-        await b.ConnectAsync(Workload);
-        var late = b.Registry.ListLocal();
+        await a.ConnectAsync(Workload);
+        cluster.Unreachable = new TimeoutException("The grain does not answer.");
 
-        cluster.Leave(b);
-
-        (await a.Registry.LocateAsync(Workload)).Should().Be(Nowhere);
-        await a.Bus.Local.DeliverAsync(ClusterChannels.GatewaySessionLists, late);
-        (await a.Registry.LocateAsync(Workload)).Should().Be(Nowhere);
-        (await a.Registry.GetAllAsync()).Should().BeEmpty();
+        (await a.Registry.LocateAsync(Workload)).Should().Be(Here);
+        (await b.Registry.LocateAsync(Workload)).Should().Be(NotKnownYet);
+        (await b.Registry.GetSessionAsync(Workload)).Should().BeNull();
+        (await b.Registry.SendCommandAsync(Workload, Command)).Should().Be(WorkloadCommandDispatch.NoSession);
+        cluster.CommandsAsked.Should().Be(0);
     }
 
     [Fact]
-    public async Task A_replica_that_came_back_under_its_name_does_not_inherit_the_sessions_of_the_process_before()
+    public async Task A_session_opened_or_closed_while_the_grain_does_not_answer_is_told_again_every_five_seconds()
+    {
+        var (a, b) = (cluster.Join("a"), cluster.Join("b"));
+        cluster.Unreachable = new TimeoutException("The grain does not answer.");
+        var session = await a.ConnectAsync(Workload);
+        cluster.Time.Advance(WorkloadSessionRegistry.RetryDelay);
+        cluster.Unreachable = null;
+        (await b.Registry.LocateAsync(Workload)).Should().Be(Nowhere);
+
+        cluster.Time.Advance(WorkloadSessionRegistry.RetryDelay);
+        await Spin.UntilAsync(async () => await b.Registry.LocateAsync(Workload) == At("a"), Generous, "the grain was not told of the session");
+
+        cluster.Unreachable = new TimeoutException("The grain does not answer.");
+        await a.Registry.RemoveAsync(Workload, session.SessionId);
+        cluster.Unreachable = null;
+        (await a.Registry.LocateAsync(Workload)).Should().Be(Nowhere);
+        (await b.Registry.LocateAsync(Workload)).Should().Be(At("a"));
+
+        cluster.Time.Advance(WorkloadSessionRegistry.RetryDelay);
+        await Spin.UntilAsync(async () => await b.Registry.LocateAsync(Workload) == Nowhere, Generous, "the grain was not told of the end");
+    }
+
+    [Fact]
+    public async Task The_sessions_of_a_replica_that_is_gone_are_nowhere_also_when_it_comes_back_under_its_name()
     {
         var (a, before) = (cluster.Join("a"), cluster.Join("b"));
         await before.ConnectAsync(Workload);
-        var late = before.Registry.ListLocal();
+
         cluster.Leave(before);
+
+        (await a.Registry.LocateAsync(Workload)).Should().Be(Nowhere);
+        (await a.Registry.GetAllAsync()).Should().BeEmpty();
         cluster.Time.Advance(TimeSpan.FromSeconds(1));
-        cluster.Reach = Reach.NoAnswer;
-
         cluster.Join("b");
-        await a.Bus.Local.DeliverAsync(ClusterChannels.GatewaySessionLists, late);
-
-        (await a.Registry.LocateAsync(Workload)).Should().Be(NotKnownYet);
-    }
-
-    [Fact]
-    public async Task A_list_that_was_overtaken_by_a_newer_one_is_ignored()
-    {
-        var (a, b) = (cluster.Join("a"), cluster.Join("b"));
-        var overtaken = b.Registry.ListLocal();
-        await b.ConnectAsync(Workload);
-
-        await a.Bus.Local.DeliverAsync(ClusterChannels.GatewaySessionLists, overtaken);
-
-        (await a.Registry.LocateAsync(Workload)).Should().Be(At("b"));
+        (await a.Registry.LocateAsync(Workload)).Should().Be(Nowhere);
     }
 
     [Fact]
@@ -172,57 +130,39 @@ public sealed class WorkloadSessionRegistryTests
     }
 
     [Fact]
-    public async Task An_older_session_announced_late_does_not_close_the_newer_one()
+    public async Task A_session_told_after_a_newer_one_is_closed_on_its_own_replica()
     {
         var (a, b) = (cluster.Join("a"), cluster.Join("b"));
-        cluster.BusLosesMessages = true;
+        cluster.Unreachable = new TimeoutException("The grain does not answer.");
         var older = await b.ConnectAsync(Workload);
-        var late = b.Registry.ListLocal(older.SessionId);
-        cluster.BusLosesMessages = false;
-        cluster.Time.Advance(TimeSpan.FromSeconds(5));
+        cluster.Unreachable = null;
+        cluster.Time.Advance(TimeSpan.FromSeconds(1));
         var newer = await a.ConnectAsync(Workload);
 
-        await a.Bus.Local.DeliverAsync(ClusterChannels.GatewaySessionLists, late);
+        cluster.Time.Advance(WorkloadSessionRegistry.RetryDelay);
 
+        await Spin.UntilAsync(() => older.Closed, Generous, "the older session was not closed");
+        older.CloseCause.Should().Be(WorkloadSessionDisconnectCause.Superseded);
         newer.Closed.Should().BeFalse();
-        (await a.Registry.LocateAsync(Workload)).Should().Be(Here);
+        (await b.Registry.LocateAsync(Workload)).Should().Be(At("a"));
     }
 
     [Fact]
-    public async Task A_lost_message_is_repaired_by_the_periodic_list_which_closes_nothing()
+    public async Task Every_replica_reads_the_live_state_of_a_session_from_the_one_that_holds_it()
     {
         var (a, b) = (cluster.Join("a"), cluster.Join("b"));
-        var older = await a.ConnectAsync(Workload);
-        cluster.Time.Advance(TimeSpan.FromSeconds(5));
-        cluster.BusLosesMessages = true;
-        var newer = await b.ConnectAsync(Workload);
-        (await a.Registry.LocateAsync(Workload)).Should().Be(Here);
-        cluster.BusLosesMessages = false;
-
-        cluster.Time.Advance(AdapterSessionExchange.PublishInterval);
-
-        (await a.Registry.LocateAsync(Workload)).Should().Be(At("b"));
-        (await b.Registry.LocateAsync(Workload)).Should().Be(Here);
-        (await a.Registry.GetAllAsync()).Should().Equal(newer.Info);
-        older.Closed.Should().BeFalse();
-        newer.Closed.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task The_last_activity_is_live_on_the_holding_replica_and_from_the_last_list_on_the_others()
-    {
-        var (a, b) = (cluster.Join("a"), cluster.Join("b"));
+        var own = await a.ConnectAsync(Guid.NewGuid());
         var session = await b.ConnectAsync(Workload);
-        var connectedAt = cluster.Time.GetUtcNow();
         cluster.Time.Advance(TimeSpan.FromSeconds(10));
         session.HeardAt(cluster.Time.GetUtcNow());
 
-        (await b.Registry.GetSessionAsync(Workload))!.LastActivityUtc.Should().Be(connectedAt.AddSeconds(10));
-        (await a.Registry.GetSessionAsync(Workload))!.LastActivityUtc.Should().Be(connectedAt);
+        (await a.Registry.GetSessionAsync(Workload)).Should().Be(session.Info);
+        (await a.Registry.GetAllAsync()).Should().BeEquivalentTo([own.Info, session.Info]);
 
-        cluster.Time.Advance(AdapterSessionExchange.PublishInterval);
-
-        (await a.Registry.GetSessionAsync(Workload))!.LastActivityUtc.Should().Be(connectedAt.AddSeconds(10));
+        cluster.Reach = Reach.NoAnswer;
+        (await a.Registry.GetSessionAsync(Workload)).Should().BeNull();
+        (await a.Registry.LocateAsync(Workload)).Should().Be(At("b"));
+        (await a.Registry.GetAllAsync()).Should().Equal(own.Info);
     }
 
     [Fact]
@@ -278,8 +218,9 @@ public sealed class WorkloadSessionRegistryTests
     {
         var (a, b) = (cluster.Join("a"), cluster.Join("b"));
         var session = await b.ConnectAsync(Workload);
-        cluster.BusLosesMessages = true;
+        cluster.Unreachable = new TimeoutException("The grain does not answer.");
         await b.Registry.RemoveAsync(Workload, session.SessionId);
+        cluster.Unreachable = null;
 
         (await a.Registry.SendCommandAsync(Workload, Command)).Should().Be(WorkloadCommandDispatch.NoSession);
     }
@@ -347,19 +288,6 @@ public sealed class WorkloadSessionRegistryTests
     }
 
     [Fact]
-    public async Task Terminating_reaches_a_session_whose_list_was_lost()
-    {
-        var (a, b) = (cluster.Join("a"), cluster.Join("b"));
-        cluster.BusLosesMessages = true;
-        var remote = await b.ConnectAsync(Workload);
-        cluster.BusLosesMessages = false;
-
-        await a.Registry.TerminateAsync(Workload, "token revoked");
-
-        remote.Closed.Should().BeTrue();
-    }
-
-    [Fact]
     public async Task Listeners_hear_of_each_local_session_once_when_it_opens_is_replaced_and_closes()
     {
         var a = cluster.Join("a");
@@ -381,16 +309,13 @@ public sealed class WorkloadSessionRegistryTests
     }
 
     [Fact]
-    public async Task A_session_registers_although_the_bus_never_answers_and_the_reconcile_request_fails()
+    public async Task A_session_registers_although_the_reconcile_request_fails()
     {
         var a = cluster.Join("a");
-        cluster.Join("b");
-        cluster.BusHangs = true;
         a.Reconcile.NudgeInstanceAsync(default, default!, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("bus"));
 
-        var registering = a.ConnectAsync(Workload);
+        await a.ConnectAsync(Workload);
 
-        registering.IsCompletedSuccessfully.Should().BeTrue();
         (await a.Registry.LocateAsync(Workload)).Should().Be(Here);
     }
 
@@ -421,38 +346,46 @@ public sealed class WorkloadSessionRegistryTests
     private sealed class Replicas
     {
         private readonly List<Replica> joined = [];
+        private readonly FakeBackendReplicas grainHome = new("grain-home");
+
+        public Replicas() => Grains = new FakeAdapterSessionGrains(grainHome);
 
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 7, 5, 12, 0, 0, TimeSpan.Zero));
 
         public Reach Reach { get; set; }
 
-        public bool BusLosesMessages { get; set; }
+        public FakeAdapterSessionGrains Grains { get; }
 
-        public bool BusHangs { get; set; }
+        public Exception? Unreachable
+        {
+            set => Grains.Unreachable = value;
+        }
 
         public int CommandsAsked { get; set; }
 
         public Replica this[string replicaId] => joined.Single(replica => replica.Id == replicaId);
-
-        public IEnumerable<Replica> OthersThan(string replicaId) => joined.Where(replica => replica.Id != replicaId).ToArray();
 
         public Replica Join(string replicaId)
         {
             var replica = new Replica(this, replicaId);
             joined.Add(replica);
             ShowMembers();
-            replica.Exchange.StartAsync(CancellationToken.None);
+            replica.Changes.StartAsync(CancellationToken.None);
             return replica;
         }
 
         public void Leave(Replica replica)
         {
             joined.Remove(replica);
-            replica.Exchange.StopAsync(CancellationToken.None);
+            replica.Changes.StopAsync(CancellationToken.None);
             ShowMembers();
         }
 
-        private void ShowMembers() => joined.ForEach(replica => replica.View.Active = [.. joined.Select(member => member.View.Self)]);
+        private void ShowMembers()
+        {
+            grainHome.Active = [.. joined.Select(member => member.View.Self)];
+            joined.ForEach(replica => replica.View.Active = grainHome.Active);
+        }
     }
 
     private sealed class Replica
@@ -463,19 +396,21 @@ public sealed class WorkloadSessionRegistryTests
         {
             this.cluster = cluster;
             View = new FakeBackendReplicas(replicaId, cluster.Time.GetUtcNow());
-            Bus = new PeerBus(cluster, replicaId);
-            var requests = new PeerRequests(cluster);
             Registry = new WorkloadSessionRegistry(
-                View, requests, Bus, Awaiter, Options.Create(new WorkloadGatewayOptions()), cluster.Time, NullLogger<WorkloadSessionRegistry>.Instance);
-            Exchange = new AdapterSessionExchange(
-                Registry, View, requests, Bus, Reconcile, cluster.Time, NullLogger<AdapterSessionExchange>.Instance);
+                cluster.Grains,
+                View,
+                new PeerRequests(cluster),
+                Awaiter,
+                Options.Create(new WorkloadGatewayOptions()),
+                cluster.Time,
+                NullLogger<WorkloadSessionRegistry>.Instance);
+            Requests = new AdapterSessionRequestHandler(Registry);
+            Changes = new AdapterSessionReconcile(Registry, Reconcile, NullLogger<AdapterSessionReconcile>.Instance);
         }
 
         public string Id => View.Self.ReplicaId;
 
         public FakeBackendReplicas View { get; }
-
-        public PeerBus Bus { get; }
 
         public InProcessWorkloadCommandAwaiter Awaiter { get; } = new();
 
@@ -483,7 +418,9 @@ public sealed class WorkloadSessionRegistryTests
 
         public WorkloadSessionRegistry Registry { get; }
 
-        public AdapterSessionExchange Exchange { get; }
+        public AdapterSessionRequestHandler Requests { get; }
+
+        public AdapterSessionReconcile Changes { get; }
 
         public async Task<Session> ConnectAsync(Guid workloadId)
         {
@@ -491,37 +428,6 @@ public sealed class WorkloadSessionRegistryTests
             await Registry.RegisterAsync(session);
             return session;
         }
-    }
-
-    private sealed class PeerBus(Replicas cluster, string replicaId) : IClusterBus
-    {
-        public FakeClusterBus Local { get; } = new();
-
-        public async Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default)
-        {
-            if (cluster.BusHangs)
-            {
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-            }
-
-            if (cluster.BusLosesMessages)
-            {
-                return;
-            }
-
-            var message = JsonSerializer.SerializeToUtf8Bytes(payload, ClusterBus.JsonOptions);
-            foreach (var other in cluster.OthersThan(replicaId))
-            {
-                await other.Bus.Local.DeliverAsync(channel, JsonSerializer.Deserialize<T>(message, ClusterBus.JsonOptions));
-            }
-        }
-
-        public Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public IDisposable Subscribe<T>(
-            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null) =>
-            Local.Subscribe(channel, handler, onReconcile);
     }
 
     private sealed class PeerRequests(Replicas cluster) : IReplicaRequests
@@ -547,7 +453,7 @@ public sealed class WorkloadSessionRegistryTests
                     break;
             }
 
-            var handler = (IReplicaRequestHandler<TRequest, TAnswer>)(object)cluster[replicaId].Exchange;
+            var handler = (IReplicaRequestHandler<TRequest, TAnswer>)(object)cluster[replicaId].Requests;
             return new ReplicaAnswer<TAnswer>.Answered(Copy(await handler.HandleAsync(Copy(request), ct)));
         }
 

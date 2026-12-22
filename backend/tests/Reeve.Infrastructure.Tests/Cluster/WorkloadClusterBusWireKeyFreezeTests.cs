@@ -6,7 +6,6 @@ using AwesomeAssertions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.BackendCluster.Link;
-using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
 using Xunit;
 
@@ -14,21 +13,10 @@ namespace Reeve.Infrastructure.Tests.Cluster;
 
 public sealed class WorkloadClusterBusWireKeyFreezeTests
 {
-    private static readonly DateTimeOffset At = new(2026, 7, 6, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid Instance = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
     public static TheoryData<string, object, string[]> WorkloadPayloads() => new()
     {
-        {
-            ClusterChannels.GatewaySessionLists,
-            new AdapterSessionList("replica-A", At, 7, [], Guid.Empty),
-            ["replicaId", "startedAt", "version", "sessions", "openedSessionId"]
-        },
-        {
-            ClusterChannels.GatewaySessionTerminate,
-            new WorkloadSessionTerminateNudge(Instance, "token-revoked"),
-            ["instanceId", "reason"]
-        },
         {
             ClusterChannels.WorkloadReconcileRequest,
             new WorkloadReconcileRequestMessage(Instance, "parameter-edit"),

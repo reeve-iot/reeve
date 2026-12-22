@@ -9,7 +9,7 @@ using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
-using Reeve.Infrastructure.Tests.Cluster;
+using Reeve.Infrastructure.Tests.Workloads.Gateway.Sessions;
 using Reeve.MatterBridge.Protocol;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -109,7 +109,7 @@ public sealed class MatterBridgeSessionPlaneTests
     }
 
     private static WorkloadSessionRegistry NewRegistry() =>
-        new(new FakeBackendReplicas(), new FakeReplicaRequests(), new FakeClusterBus(), new InProcessWorkloadCommandAwaiter(),
+        new(new FakeAdapterSessionGrains(new FakeBackendReplicas()), new FakeBackendReplicas(), new FakeReplicaRequests(), new InProcessWorkloadCommandAwaiter(),
             Options.Create(new WorkloadGatewayOptions()), TimeProvider.System, NullLogger<WorkloadSessionRegistry>.Instance);
 
     [Fact]

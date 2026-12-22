@@ -17,10 +17,6 @@ public static class ClusterChannels
 
     public const string MatterBridgeLiveState = "matter_bridge_live_state";
 
-    public const string GatewaySessionLists = "workload_session_lists";
-
-    public const string GatewaySessionTerminate = "workload_session_terminate";
-
     public const string WorkloadReconcileRequest = "workload_reconcile_request";
 
 
@@ -42,8 +38,6 @@ public static class ClusterChannels
         WorkflowDebugCommandAcks,
         ObjectStorageStateChanged,
         MatterBridgeLiveState,
-        GatewaySessionLists,
-        GatewaySessionTerminate,
         WorkloadReconcileRequest,
         HubCredentialRevoked,
         HubRelay,

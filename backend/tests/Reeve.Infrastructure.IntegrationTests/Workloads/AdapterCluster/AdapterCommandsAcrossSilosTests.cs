@@ -74,7 +74,7 @@ public sealed class AdapterCommandsAcrossSilosTests : IAsyncLifetime
         adapter.LoseConnection();
 
         await cluster.EverySiloFindsAsync(workloadId, second);
-        await Spin.UntilAsync(() => first.Sessions().ListLocal().Sessions.Count == 0, Generous, "the old silo still counts the adapter");
+        await Spin.UntilAsync(() => first.Sessions().ReadHere(workloadId).Length == 0, Generous, "the old silo still counts the adapter");
         var command = Command("turn on");
         (await SendAsync(first, command)).Should().Be(WorkloadCommandAwaitOutcome.Completed(TestAdapter.Echo(command)));
         adapter.ReceivedInThisSession.Should().Equal(command);

@@ -266,9 +266,9 @@ public sealed class PresenceSessionSeamsTests
         var registry = provider.GetRequiredService<IWorkloadSessionRegistry>();
         provider.GetRequiredService<IWorkloadSessionTerminator>().Should().BeSameAs(registry);
         var session = await registry.RegisterAsync(new CompositionHandle(Instance, Guid.NewGuid()));
-        var asked = await provider.GetRequiredService<IReplicaRequests>().AskAsync<AskAdapterSessions, AdapterSessionList>(
-            provider.GetRequiredService<IBackendReplicas>().Self.ReplicaId, new AskAdapterSessions(), TimeSpan.FromSeconds(30), CancellationToken.None);
-        asked.Should().BeOfType<ReplicaAnswer<AdapterSessionList>.Answered>().Which.Value.Sessions.Should().Equal(session);
+        var asked = await provider.GetRequiredService<IReplicaRequests>().AskAsync<ReadAdapterSessions, WorkloadSessionInfo[]>(
+            provider.GetRequiredService<IBackendReplicas>().Self.ReplicaId, new ReadAdapterSessions(Instance), TimeSpan.FromSeconds(30), CancellationToken.None);
+        asked.Should().BeOfType<ReplicaAnswer<WorkloadSessionInfo[]>.Answered>().Which.Value.Should().Equal(session);
 
         var liveness = provider.GetRequiredService<IWorkloadExternalLiveness>();
         (await liveness.IsLiveAsync(Instance)).Should().BeTrue();
