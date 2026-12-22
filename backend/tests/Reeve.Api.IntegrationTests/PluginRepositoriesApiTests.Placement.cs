@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -112,6 +113,7 @@ public sealed partial class PluginRepositoriesApiTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [UnsupportedOSPlatform("windows")]
     public async Task An_install_or_an_update_into_a_plugin_folder_that_cannot_be_written_is_refused_naming_the_folder_and_the_setting(bool update)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "a read-only directory is how this test makes the folder unwritable, and it is POSIX modes");

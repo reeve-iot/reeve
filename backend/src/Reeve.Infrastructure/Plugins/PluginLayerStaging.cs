@@ -47,8 +47,8 @@ internal sealed class PluginLayerStaging : IDisposable
             throw new PluginInstallFailedException(
                 PluginInstallFailedException.PluginDirectoryNotWritableReason,
                 $"The plugin folder '{Path.GetDirectoryName(stagingRoot)}' cannot be written on this replica: {ex.Message} "
-                + "With the Helm chart, set persistence.plugins.enabled to true and persistence.plugins.mode to ephemeral or perReplica. "
-                + "With Docker Compose, mount a volume the application user can write and name its folder in Plugins__CustomPluginsDirectory.",
+                + "The folder needs a writable volume with free space. If none is mounted there: with the Helm chart, set persistence.plugins.enabled to true and persistence.plugins.mode to ephemeral or perReplica; "
+                + "with Docker Compose, mount a volume the application user can write and name its folder in Plugins__CustomPluginsDirectory.",
                 ex);
         }
     }
