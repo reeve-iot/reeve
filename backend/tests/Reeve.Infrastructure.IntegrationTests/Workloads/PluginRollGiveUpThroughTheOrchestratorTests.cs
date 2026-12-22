@@ -8,7 +8,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Reeve.Application.Generations;
 using Reeve.Application.Workloads;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.Infrastructure.Workloads.PluginRoll;
@@ -108,6 +110,9 @@ public sealed class PluginRollGiveUpThroughTheOrchestratorTests
     {
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IWorkloadsSchemaMigrator>().MigrateAsync();
+        await scope.ServiceProvider.GetServices<IConfigSnapshot>()
+            .Single(snapshot => snapshot.Group == ConfigGroup.Workloads)
+            .ReloadAsync(CancellationToken.None);
         var now = DateTimeOffset.UtcNow;
         var added = await scope.ServiceProvider.GetRequiredService<IWorkloadGroupRepository>()
             .TryAddAsync(WorkloadGroup.Record(GroupId, Guid.NewGuid().ToString(), FromVersion, now));

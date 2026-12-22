@@ -91,10 +91,10 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         await convergence.RunAsync(Publish((instance, true)), CancellationToken.None).WaitAsync(Bound);
         signals.Should().Be(1);
 
-        await convergence.RunAsync(Publish((instance, true)), CancellationToken.None).WaitAsync(Bound);
-        signals.Should().Be(1, "the same instances are enabled");
-
         await convergence.RunAsync(Publish((instance, false)), CancellationToken.None).WaitAsync(Bound);
+        signals.Should().Be(1, "a disabled instance is still a member");
+
+        await convergence.RunAsync(Publish(), CancellationToken.None).WaitAsync(Bound);
         signals.Should().Be(2);
     }
 
