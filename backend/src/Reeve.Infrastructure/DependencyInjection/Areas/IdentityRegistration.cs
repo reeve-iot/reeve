@@ -208,6 +208,7 @@ public static partial class ServiceCollectionExtensions
             .Bind(configuration.GetSection(OidcOptions.SectionName))
             .ValidateAnnotations<OidcOptions, OidcOptionsAnnotationsValidator>(OidcOptions.SectionName)
             .ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<OidcOptions>, AdministratorPasswordSignInWarning>());
         return services;
     }
 

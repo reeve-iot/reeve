@@ -18,7 +18,7 @@ public sealed class NativeRegistrarCommitTests : IDisposable
 {
     private const string Version = "2.0.0";
     private const string FactoryTypeId = "lazy-dependency";
-    private const string TriggerTypeId = "trigger-only";
+    private const string BlocksOnlyTypeId = "blocks-only";
 
     private readonly List<string> _dirs = [];
     private readonly PluginRegistry _registry = new(
@@ -63,12 +63,12 @@ public sealed class NativeRegistrarCommitTests : IDisposable
     [Fact]
     public async Task A_refused_commit_does_not_mark_an_instanceless_type()
     {
-        var dir = Stage("PluginWithTrigger", "PluginWithTrigger.dll", TriggerTypeId);
+        var dir = Stage("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", BlocksOnlyTypeId);
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, _ => false, CancellationToken.None);
 
         outcome.Result.Should().BeOfType<CallResult.Cancelled>();
-        _registry.IsInstanceless(TriggerTypeId).Should().BeFalse();
+        _registry.IsInstanceless(BlocksOnlyTypeId).Should().BeFalse();
     }
 
     [Fact]
@@ -92,11 +92,11 @@ public sealed class NativeRegistrarCommitTests : IDisposable
     [Fact]
     public async Task A_commit_that_runs_marks_an_instanceless_type()
     {
-        var dir = Stage("PluginWithTrigger", "PluginWithTrigger.dll", TriggerTypeId);
+        var dir = Stage("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", BlocksOnlyTypeId);
 
         await Registrar().RegisterFromDirectoryAsync(dir, Version, write => { write(); return true; }, CancellationToken.None);
 
-        _registry.IsInstanceless(TriggerTypeId, Version).Should().BeTrue();
+        _registry.IsInstanceless(BlocksOnlyTypeId, Version).Should().BeTrue();
     }
 
     private NativeRegistrar Registrar() =>

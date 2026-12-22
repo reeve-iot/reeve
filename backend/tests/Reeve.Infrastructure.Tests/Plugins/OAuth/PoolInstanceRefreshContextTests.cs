@@ -110,7 +110,7 @@ public sealed class PoolInstanceRefreshContextTests
     {
         var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-oauth-scope-test");
         var slot = new PoolInstanceSlot(plugin.InstanceId, _ => { });
-        var instance = new PoolInstance(plugin.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(plugin.InstanceId), slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(plugin.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(plugin.InstanceId), slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null)));
         slot.Publish(instance);
         return (instance, slot);
     }
