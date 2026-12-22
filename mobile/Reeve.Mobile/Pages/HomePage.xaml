@@ -53,6 +53,13 @@
                                         AsOfTime="{Binding AsOfTime}"
                                         TryAgainCommand="{Binding TryAgainCommand}" />
 
+                <Label Margin="0,12,0,0"
+                       IsVisible="{Binding ConnectionLine, Converter={StaticResource NotEmpty}}"
+                       Text="{Binding ConnectionLine}"
+                       AutomationId="HomeConnectionLine"
+                       FontSize="14"
+                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
                 <Border Margin="0,16,0,0"
                         Padding="0"
                         IsVisible="{Binding HasSummary}"

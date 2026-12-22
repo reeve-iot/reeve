@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -49,8 +50,8 @@ public sealed class InstalledPluginTypeResolverTests
     public async Task A_type_uninstalled_in_the_pinned_state_is_not_resolved_from_a_stale_registry()
     {
         registry.Register(Factory(), "1.0.0");
-        var view = Substitute.For<IConfigView<PluginTypeState>>();
-        view.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
+        var view = new FakePluginConfigView();
+        view.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
         {
             [PluginTypeState.Fold(TypeId)] = new PluginTypeEntry(TypeId, null, null, null, DateTimeOffset.UtcNow),
         }.ToFrozenDictionary(StringComparer.Ordinal)));
@@ -61,7 +62,7 @@ public sealed class InstalledPluginTypeResolverTests
         var options = Substitute.For<IOptionsMonitor<PluginsOptions>>();
         options.CurrentValue.Returns(new PluginsOptions { TypeCatchUpTimeout = LongTimeout });
         using var resolver = new InstalledPluginTypeResolver(registry, applier, records, identity, options,
-            NullLogger<InstalledPluginTypeResolver>.Instance, typeStateView: view, updateProbe: updates, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            NullLogger<InstalledPluginTypeResolver>.Instance, pluginConfig: view, updateProbe: updates, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
 
         await resolver.Invoking(value => value.ResolveAsync(TypeId, CancellationToken.None))
             .Should().ThrowAsync<PluginTypeNotFoundException>();
@@ -231,28 +232,6 @@ public sealed class InstalledPluginTypeResolverTests
     }
 
     [Fact]
-    public async Task A_type_not_loaded_in_safe_mode_is_refused_at_once_and_nothing_is_applied()
-    {
-        using var resolver = Build(installed: true, LongTimeout, safeMode: true);
-
-        var act = () => resolver.ResolveAsync(TypeId, CancellationToken.None).WaitAsync(PromptAnswer);
-
-        (await act.Should().ThrowAsync<PluginTypeNotLoadedException>()).Which.Message.Should().Contain("safe mode");
-        await applier.DidNotReceiveWithAnyArgs().ApplyInstallAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task A_type_already_loaded_still_resolves_in_safe_mode()
-    {
-        registry.Register(Factory(), null);
-        using var resolver = Build(installed: true, LongTimeout, safeMode: true);
-
-        var factory = await resolver.ResolveAsync(TypeId, CancellationToken.None).WaitAsync(PromptAnswer);
-
-        factory.PluginTypeId.Should().Be(TypeId);
-    }
-
-    [Fact]
     public async Task A_type_that_never_loads_answers_not_loaded_after_the_timeout()
     {
         applier.ApplyInstallAsync(Arg.Any<PluginInstallEvent>(), Arg.Any<CancellationToken>())
@@ -313,14 +292,14 @@ public sealed class InstalledPluginTypeResolverTests
     public async Task A_loaded_type_with_no_record_at_all_is_returned_under_a_pinned_state()
     {
         registry.Register(Factory(), null);
-        var view = Substitute.For<IConfigView<PluginTypeState>>();
-        view.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal).ToFrozenDictionary(StringComparer.Ordinal)));
+        var view = new FakePluginConfigView();
+        view.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal).ToFrozenDictionary(StringComparer.Ordinal)));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("this-replica");
         var options = Substitute.For<IOptionsMonitor<PluginsOptions>>();
         options.CurrentValue.Returns(new PluginsOptions { TypeCatchUpTimeout = LongTimeout });
         using var resolver = new InstalledPluginTypeResolver(registry, applier, new FakePluginInstallationRecords(), identity, options,
-            NullLogger<InstalledPluginTypeResolver>.Instance, typeStateView: view, updateProbe: updates, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            NullLogger<InstalledPluginTypeResolver>.Instance, pluginConfig: view, updateProbe: updates, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
 
         var factory = await resolver.ResolveAsync(TypeId, CancellationToken.None).WaitAsync(PromptAnswer);
 
@@ -330,8 +309,8 @@ public sealed class InstalledPluginTypeResolverTests
 
     private InstalledPluginTypeResolver PinnedAt(string pinnedVersion)
     {
-        var view = Substitute.For<IConfigView<PluginTypeState>>();
-        view.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
+        var view = new FakePluginConfigView();
+        view.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
         {
             [PluginTypeState.Fold(TypeId)] = new PluginTypeEntry(TypeId, null, pinnedVersion, null, null),
         }.ToFrozenDictionary(StringComparer.Ordinal)));
@@ -342,7 +321,7 @@ public sealed class InstalledPluginTypeResolverTests
         var options = Substitute.For<IOptionsMonitor<PluginsOptions>>();
         options.CurrentValue.Returns(new PluginsOptions { TypeCatchUpTimeout = LongTimeout });
         return new InstalledPluginTypeResolver(registry, applier, records, identity, options,
-            NullLogger<InstalledPluginTypeResolver>.Instance, typeStateView: view, updateProbe: updates,
+            NullLogger<InstalledPluginTypeResolver>.Instance, pluginConfig: view, updateProbe: updates,
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
     }
 
@@ -385,13 +364,13 @@ public sealed class InstalledPluginTypeResolverTests
             Arg.Is<PluginInstallEvent>(e => e.Version == "2.0.0"), Arg.Any<CancellationToken>());
     }
 
-    private InstalledPluginTypeResolver Build(bool installed, TimeSpan timeout, bool safeMode = false, TimeProvider? clock = null)
+    private InstalledPluginTypeResolver Build(bool installed, TimeSpan timeout, TimeProvider? clock = null)
     {
         var records = new FakePluginInstallationRecords();
         if (installed)
             records.Add(TypeId);
 
-        return Build(records, timeout, safeMode, clock);
+        return Build(records, timeout, clock);
     }
 
     private async Task<T> DriveAsync<T>(Task<T> request)
@@ -410,7 +389,7 @@ public sealed class InstalledPluginTypeResolverTests
     }
 
     private InstalledPluginTypeResolver Build(
-        FakePluginInstallationRecords records, TimeSpan timeout, bool safeMode = false, TimeProvider? clock = null)
+        FakePluginInstallationRecords records, TimeSpan timeout, TimeProvider? clock = null)
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("this-replica");
@@ -419,7 +398,7 @@ public sealed class InstalledPluginTypeResolverTests
 
         return new InstalledPluginTypeResolver(
             registry, applier, records, identity, options, NullLogger<InstalledPluginTypeResolver>.Instance,
-            updateProbe: updates, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(safeMode: safeMode), timeProvider: clock);
+            updateProbe: updates, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), timeProvider: clock);
     }
 
     private static IPluginFactory Factory()

@@ -7,6 +7,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Tests.Shared;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -93,7 +94,7 @@ public sealed class PluginInstanceManagerTests
         var load = new TaskCompletionSource<PluginInstanceRow?>();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var rows = Substitute.For<IPluginInstanceRowStore>();
-        rows.LoadForStartAsync(id, Arg.Any<Reeve.Cluster.IGeneration?>(), Arg.Any<CancellationToken>()).Returns(_ => { entered.TrySetResult(); return load.Task; });
+        rows.LoadForStartAsync(id, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>()).Returns(_ => { entered.TrySetResult(); return load.Task; });
         typeof(PluginInstanceManager).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
             .Single(field => field.FieldType == typeof(IPluginInstanceRowStore)).SetValue(manager, rows);
 
@@ -117,7 +118,7 @@ public sealed class PluginInstanceManagerTests
         var load = new TaskCompletionSource<PluginInstanceRow?>();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var rows = Substitute.For<IPluginInstanceRowStore>();
-        rows.LoadForStartAsync(id, Arg.Any<Reeve.Cluster.IGeneration?>(), Arg.Any<CancellationToken>()).Returns(_ => { entered.TrySetResult(); return load.Task; });
+        rows.LoadForStartAsync(id, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>()).Returns(_ => { entered.TrySetResult(); return load.Task; });
         typeof(PluginInstanceManager).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
             .Single(field => field.FieldType == typeof(IPluginInstanceRowStore)).SetValue(manager, rows);
 

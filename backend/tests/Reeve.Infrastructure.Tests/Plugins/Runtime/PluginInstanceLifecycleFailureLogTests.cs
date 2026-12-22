@@ -8,6 +8,7 @@ using NSubstitute;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Lifecycle;
@@ -29,7 +30,7 @@ public sealed class PluginInstanceLifecycleFailureLogTests : PluginInstanceManag
 
     public PluginInstanceLifecycleFailureLogTests()
     {
-        _rows.LoadForStartAsync(_instanceId, Arg.Any<Reeve.Cluster.IGeneration?>(), Arg.Any<CancellationToken>())
+        _rows.LoadForStartAsync(_instanceId, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>())
             .Returns(new PluginInstanceRow(TypeId, true, 1));
         AssemblyPathsOverride = _paths;
         ManagerTimeProvider = _clock;

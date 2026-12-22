@@ -16,8 +16,6 @@ public sealed record RollFacts
 
     public required string SelfId { get; init; }
 
-    public required Guid SelfIncarnation { get; init; }
-
     public required bool Stopping { get; init; }
 
     public string? RowFault { get; init; }
@@ -27,8 +25,6 @@ public sealed record RollFacts
     public string? OwnedByAnother { get; init; }
 
     public string? PinCommitError { get; init; }
-
-    public HostBuildSplit? Split { get; init; }
 
     public IReadOnlyList<RollCensusMember>? Census { get; init; }
 
@@ -91,7 +87,6 @@ public enum RollFixHint
     Waiting,
     WaitingNotStarted,
     WaitingDidNotRun,
-    WaitingHostRollout,
     WaitingFleet,
     WaitingBackendCluster,
     Halted,
@@ -143,13 +138,6 @@ public static class RollTable
             return Wait("the halt changed; deciding again");
         }
 
-        if (facts.Split is { } split)
-        {
-            return Wait(
-                $"the live replicas run different host builds; waiting for the host rollout ({split.Description})",
-                hint: RollFixHint.WaitingHostRollout);
-        }
-
         if (row.Halted)
         {
             return Halted(facts, row);
@@ -185,11 +173,11 @@ public static class RollTable
     {
         var laggards = Peers(facts)
             .Where(peer => ReportOf(facts, peer) is { } report
-                ? RollStates.Of(report.State, report.Version, report.SafeMode, facts.TargetVersion).IsLaggard
+                ? RollStates.Of(report.State, report.Version, facts.TargetVersion).IsLaggard
                 : RollStates.NoReport.IsLaggard)
             .Select(peer => peer.ReplicaId)
             .ToList();
-        if (facts.Own is not { } own || RollStates.Of(own.State, own.Version, own.SafeMode, facts.TargetVersion).IsLaggard)
+        if (facts.Own is not { } own || RollStates.Of(own.State, own.Version, facts.TargetVersion).IsLaggard)
         {
             laggards.Add(facts.SelfId);
         }
@@ -220,11 +208,6 @@ public static class RollTable
         if (facts.PinCommitError is { } pin)
         {
             return $"the pin could not be committed: {pin}";
-        }
-
-        if (facts.Split is { IsReadFault: true } unread)
-        {
-            return $"the host builds could not be read: {unread.Description}";
         }
 
         if (facts.CensusFault is not null || facts.Census is null)
@@ -286,7 +269,7 @@ public static class RollTable
         RollFacts facts, PluginRollRow row, RollMemory.Entry memory, DateTimeOffset now, PluginRollOptions options)
     {
         var unrecorded = RollFaults.Unacknowledged(
-            facts.TargetVersion, PeerReports(facts), facts.Own!, facts.SelfId, facts.SelfIncarnation, row.Acknowledged);
+            facts.TargetVersion, PeerReports(facts), facts.Own!, row.Acknowledged);
         if (unrecorded.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Value).FirstOrDefault() is { } fault)
         {
             return Wait(
@@ -361,25 +344,22 @@ public static class RollTable
     private static string Reporting(RollFacts facts)
     {
         var target = facts.TargetVersion;
-        if (facts.Split is not null || !StatesRead(facts))
+        if (!StatesRead(facts))
         {
             return $"which replicas run {target} could not be read";
         }
 
         var atTarget = Peers(facts)
-            .Where(peer => ReportOf(facts, peer) is { } r && RunsTarget(r.State, r.Version, r.SafeMode, target))
+            .Where(peer => ReportOf(facts, peer) is { } r && !RollStates.Of(r.State, r.Version, target).IsLaggard)
             .Select(peer => peer.ReplicaId)
             .ToList();
-        if (facts.Own is { } own && RunsTarget(own.State, own.Version, own.SafeMode, target))
+        if (facts.Own is { } own && !RollStates.Of(own.State, own.Version, target).IsLaggard)
         {
             atTarget.Add(facts.SelfId);
         }
 
         return atTarget.Count == 0 ? $"no replica reports {target}" : $"replicas {string.Join(", ", atTarget)} report {target}";
     }
-
-    private static bool RunsTarget(ReplicaTypeState state, string? version, SafeModeCause safeMode, string target) =>
-        safeMode == SafeModeCause.Off && !RollStates.Of(state, version, safeMode, target).IsLaggard;
 
     private static RollStep.Working Wait(string detail, string? replica = null, RollFixHint hint = RollFixHint.Waiting) =>
         new(detail, Waiting(replica, hint));

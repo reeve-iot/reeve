@@ -787,7 +787,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (runningPlugins.TryGetValue(instanceId, out entry))
         {
-            using var view = generationGuard.OpenDispatch();
+            var view = generationGuard.OpenDispatch();
             if (Admitted(view, instanceId, entry.PluginTypeId))
                 return true;
         }
@@ -845,7 +845,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (!eligibility.IsEligible)
             return [];
-        using var view = generationGuard.OpenDispatch();
+        var view = generationGuard.OpenDispatch();
         return runningPlugins
             .Where(e => (pluginTypeId is null || string.Equals(e.Value.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
                 && Admitted(view, e.Key, e.Value.PluginTypeId))
@@ -869,7 +869,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (!eligibility.IsEligible)
             return [];
-        using var view = generationGuard.OpenDispatch();
+        var view = generationGuard.OpenDispatch();
         return runningPlugins
             .Select(e => (InstanceId: e.Key, e.Value.PluginTypeId, Handler: PluginCapabilities.Of<IPeerCallHandler>(e.Value.Plugin)))
             .Where(e => e.Handler is { ExposesPeerCalls: true } && Admitted(view, e.InstanceId, e.PluginTypeId))
@@ -881,7 +881,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (!eligibility.IsEligible)
             return [];
-        using var view = generationGuard.OpenDispatch();
+        var view = generationGuard.OpenDispatch();
         return runningPlugins
             .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
             .Select(e => PluginCapabilities.Of<IDiscoveryProvider>(e.Value.Plugin))
@@ -891,7 +891,7 @@ public sealed partial class PluginInstanceManager(
 
     public IReadOnlyCollection<IDeviceOnboardingProvider> GetOnboardingProviders()
     {
-        using var view = generationGuard.OpenDispatch();
+        var view = generationGuard.OpenDispatch();
         var local = runningPlugins
             .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
             .Select(e => (InstanceId: e.Key, Plugin: PluginCapabilities.Of<IDeviceOnboardingProvider>(e.Value.Plugin)))
@@ -1125,7 +1125,7 @@ public sealed partial class PluginInstanceManager(
 
     private IHttpEndpointPlugin? LocalEndpointPlugin(string pluginTypeId)
     {
-        using var view = generationGuard.OpenDispatch();
+        var view = generationGuard.OpenDispatch();
         foreach (var (instanceId, entry) in runningPlugins)
         {
             if (!string.Equals(entry.PluginTypeId, pluginTypeId, StringComparison.Ordinal))
@@ -1274,7 +1274,7 @@ public sealed partial class PluginInstanceManager(
     [LoggerMessage(Level = LogLevel.Information, Message = "Start of plugin instance {InstanceId} ({PluginTypeId}) was cancelled.")]
     internal static partial void LogStartPluginInstanceCancelled(ILogger logger, Guid instanceId, string pluginTypeId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block or trigger provider) and has no runnable instance; skipping start.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block provider) and has no runnable instance; skipping start.")]
     internal static partial void LogSkippedRegistrationOnlyType(ILogger logger, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) was not started: its row is {Row}.")]
@@ -1304,7 +1304,6 @@ public sealed partial class PluginInstanceManager(
 
 public sealed partial class PluginInstanceRecoveryHostedService(
     PluginInstanceManager pluginInstanceManager,
-    Reeve.Application.Bootstrap.ISafeModeState safeModeState,
     IOptions<PluginsOptions> options,
     TimeProvider time,
     ILogger<PluginInstanceRecoveryHostedService> logger) : BackgroundService
@@ -1317,11 +1316,6 @@ public sealed partial class PluginInstanceRecoveryHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (safeModeState.IsActive)
-        {
-            return;
-        }
-
         var interval = options.Value.InstanceSweepInterval;
 
         try
@@ -1331,11 +1325,6 @@ public sealed partial class PluginInstanceRecoveryHostedService(
             using var timer = new PeriodicTimer(interval, time);
             do
             {
-                if (safeModeState.IsActive)
-                {
-                    continue;
-                }
-
                 try
                 {
                     var recovered = await pluginInstanceManager.RecoverEnabledInstancesAsync(stoppingToken).ConfigureAwait(false);

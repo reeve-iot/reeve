@@ -373,7 +373,7 @@ public sealed class SystemStatusController(
     internal SystemReplicaLogsResponse ReadLocalLogs(string replicaId, int count)
     {
         var lines = logBuffer.GetRecent(count, out var truncated)
-            .Select(entry => new RecoveryLogEntry(entry.TimestampUtc, entry.Level, entry.Message, entry.Exception))
+            .Select(entry => new SystemLogLine(entry.TimestampUtc, entry.Level, entry.Message, entry.Exception))
             .ToArray();
         return new SystemReplicaLogsResponse(replicaId, lines, truncated);
     }

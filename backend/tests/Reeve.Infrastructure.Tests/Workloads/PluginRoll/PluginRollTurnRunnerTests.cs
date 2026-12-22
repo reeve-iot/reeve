@@ -7,7 +7,6 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -179,15 +178,13 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off)]
-    [InlineData(ReplicaTypeState.LoadedAtNeedsRestart, Target, SafeModeCause.Off)]
-    [InlineData(ReplicaTypeState.RegisteredAtNothingRunning, Target, SafeModeCause.Off)]
-    [InlineData(ReplicaTypeState.NotRegistered, null, SafeModeCause.Manual)]
-    [InlineData(ReplicaTypeState.NotRegistered, null, SafeModeCause.AutoAfterBootFailures)]
+    [InlineData(ReplicaTypeState.LoadedAt, Target)]
+    [InlineData(ReplicaTypeState.LoadedAtNeedsRestart, Target)]
+    [InlineData(ReplicaTypeState.RegisteredAtNothingRunning, Target)]
     public async Task A_replica_already_in_a_skipped_state_republishes_and_returns_without_claiming_or_reloading(
-        ReplicaTypeState state, string? version, SafeModeCause safeMode)
+        ReplicaTypeState state, string? version)
     {
-        _current = new TypeRuntimeState(Type, state, version, safeMode, []);
+        _current = new TypeRuntimeState(Type, state, version, []);
 
         await _broadcaster.ProcessMessageAsync(TurnFor(Me), default);
 
@@ -316,7 +313,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
     [Fact]
     public async Task A_replica_that_ran_nothing_before_the_turn_replaces_nothing_and_prunes_nothing()
     {
-        _current = new TypeRuntimeState(Type, ReplicaTypeState.NotRegistered, null, SafeModeCause.Off, []);
+        _current = new TypeRuntimeState(Type, ReplicaTypeState.NotRegistered, null, []);
 
         await _broadcaster.ProcessMessageAsync(TurnFor(Me), default);
 
@@ -566,7 +563,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
     }
 
     private static TypeRuntimeState State(ReplicaTypeState state, string? version) =>
-        new(Type, state, version, SafeModeCause.Off, []);
+        new(Type, state, version, []);
 
     private static ActivationOutcome Succeeded() =>
         new(Target, ActivationVerdict.Succeeded, null, [], "activated");
@@ -619,7 +616,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
         _registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
         return new PluginRuntimeRecords(
             _registry,
-            new NativeBootLedger(), new SafeModeState(false, null), identity, membership, clock, _lifetime);
+            new NativeBootLedger(), identity, membership, clock, _lifetime);
     }
 
     private PluginInstallBroadcaster Build(

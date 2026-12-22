@@ -87,19 +87,14 @@ internal sealed partial class PoolInstance(
         Add(plugin is ICameraPlaneIngestSource, InstanceContracts.CameraPlaneIngest);
         Add(plugin is IAdapterTelemetryIngestor, InstanceContracts.AdapterTelemetry);
         Add(plugin is IAdapterDataFrameIngestor, InstanceContracts.AdapterDataFrames);
-        Add(plugin is IAdapterObservationConsumer, InstanceContracts.Observation);
-        Add(plugin is IAdapterObservationCheckpointSource, InstanceContracts.ObservationCheckpoints);
         Add(plugin is IPluginDrainable, InstanceContracts.Drain);
         var onboarding = plugin as IDeviceOnboardingProvider;
-        var observation = plugin as IAdapterObservationConsumer;
         return new InstanceCapabilities(
             contracts,
             new InstanceFacts(
                 (plugin as IDiscoveryProvider)?.ProviderType,
                 onboarding?.OnboardingKind,
                 onboarding?.DisplayName,
-                observation?.ObservedDataKinds.ToList(),
-                (int?)observation?.ObservedTelemetry,
                 PluginAssemblyVersion.Of(plugin.GetType().Assembly)));
     }
 
