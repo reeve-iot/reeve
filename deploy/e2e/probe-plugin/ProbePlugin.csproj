@@ -4,8 +4,8 @@
     <TargetFramework>$(ReeveSdkTargetFramework)</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>Roll.Switch</AssemblyName>
-    <RootNamespace>Reeve.Roll.Switch</RootNamespace>
+    <AssemblyName>E2e.Probe</AssemblyName>
+    <RootNamespace>Reeve.E2e.Probe</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 

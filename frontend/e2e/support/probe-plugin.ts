@@ -4,7 +4,7 @@ import { KUBE_MIRROR_REGISTRY } from './env'
 import { readPlacement, type PoolPlacement } from './placement'
 import { ensureReplicatedPool, REPLICAS_POOL_ID } from './pools'
 
-export const PROBE_TYPE_ID = 'roll.probe'
+export const PROBE_TYPE_ID = 'e2e.probe'
 
 const HELD_DEADLINE_MS = 20_000
 
@@ -24,7 +24,7 @@ async function probeInstanceIds(api: APIRequestContext) {
 export async function ensureProbeInstalled(api: APIRequestContext) {
   const types = await json<Array<{ pluginTypeId: string }>>(await api.get('/api/plugins/types'), 'get plugin types')
   if (!types.some((type) => type.pluginTypeId === PROBE_TYPE_ID)) {
-    const slug = `${KUBE_MIRROR_REGISTRY}/roll/probe`
+    const slug = `${KUBE_MIRROR_REGISTRY}/e2e/probe`
     const repositories = await json<Array<{ id: string; slug: string }>>(
       await api.get('/api/plugins/repositories'),
       'list plugin repositories',
