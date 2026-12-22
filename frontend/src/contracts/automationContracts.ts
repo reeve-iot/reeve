@@ -11,6 +11,7 @@ import {
   sceneExportSchema as sceneExportWireSchema,
   updateWorkflowResponseSchema as updateWorkflowResponseWireSchema,
   workflowExecutionDetailResponseSchema as workflowExecutionDetailResponseWireSchema,
+  workflowExecutionLogEntryResponseSchema as workflowExecutionLogEntryResponseWireSchema,
   workflowExecutionResponseSchema as workflowExecutionResponseWireSchema,
   workflowExecutionStateDetailResponseSchema as workflowExecutionStateDetailResponseWireSchema,
   workflowExecutionStepResponseSchema as workflowExecutionStepResponseWireSchema,
@@ -89,13 +90,22 @@ export type PagedWorkflowExecutionsResponse = z.infer<typeof pagedWorkflowExecut
 
 export const workflowExecutionStepResponseSchema = workflowExecutionStepResponseWireSchema.extend({
   status: workflowExecutionStepStatusSchema,
+  attemptNumber: z.number().int().optional(),
+  callStackJson: z.string().nullable().optional(),
 })
 export type WorkflowExecutionStepResponse = z.infer<typeof workflowExecutionStepResponseSchema>
 
+export const workflowExecutionLogEntryResponseSchema = workflowExecutionLogEntryResponseWireSchema.extend({
+  attemptNumber: z.number().int().optional(),
+})
+export type WorkflowExecutionLogEntryResponse = z.infer<typeof workflowExecutionLogEntryResponseSchema>
+
 export const workflowExecutionDetailResponseSchema = workflowExecutionDetailResponseWireSchema.extend({
   status: workflowExecutionStatusSchema,
+  entries: z.array(workflowExecutionLogEntryResponseSchema),
   steps: z.array(workflowExecutionStepResponseSchema).default([]),
   failureReason: executionFailureReasonSchema.nullable(),
+  grantedAtUtc: z.iso.datetime({ offset: true }).nullable().optional(),
 })
 export type WorkflowExecutionDetailResponse = z.infer<typeof workflowExecutionDetailResponseSchema>
 

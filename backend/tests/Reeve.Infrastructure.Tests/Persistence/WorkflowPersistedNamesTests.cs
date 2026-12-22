@@ -130,6 +130,7 @@ public sealed class WorkflowPersistedNamesTests
             check CK_workflow_executions_state_status = status IN ('Pending','Running','Sleeping','Waiting','Completed','Failed','Cancelled','Suspended')
         automation.execution_node_log <- WorkflowExecutionStep
             column AttemptNumber
+            column CallStackJson
             column DurationMs
             column EndedAt
             column ErrorJson
