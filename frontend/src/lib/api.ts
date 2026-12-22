@@ -313,17 +313,15 @@ import {
 import {
   type CompleteOnboardingRequest,
   type RepairFlowSubmitRequest,
+  type SystemReplicaRestartRequest,
   completeOnboardingResponseSchema,
   demoContentPreflightResponseSchema,
   demoContentSeedStatusResponseSchema,
   onboardingStatusResponseSchema,
-  recoveryPluginRowSchema,
-  recoveryPluginToggleResponseSchema,
-  recoveryRestartResponseSchema,
-  recoveryStatusResponseSchema,
   repairFlowStartResponseSchema,
   repairFlowSubmitResponseSchema,
   systemReplicaLogsResponseSchema,
+  systemReplicaRestartResponseSchema,
 } from '../contracts/generated/ops'
 import { systemStatusResponseSchema } from '../contracts/systemStatusContracts'
 import { deviceModelEventListSchema } from '../contracts/deviceModelEventContracts'
@@ -480,8 +478,15 @@ export const apiClient = {
   },
   system: {
     getStatus: (signal?: AbortSignal) => apiRequest({ method: 'GET', url: '/api/system/status' }, systemStatusResponseSchema, signal),
-    removeReplica: (replicaId: string) =>
-      apiRequest({ method: 'DELETE', url: `/api/system/replicas/${encodeURIComponent(replicaId)}` }, z.undefined()),
+    restartReplica: (replicaId: string) =>
+      apiRequest(
+        {
+          method: 'POST',
+          url: `/api/system/replicas/${encodeURIComponent(replicaId)}/restart`,
+          data: { confirm: true } satisfies SystemReplicaRestartRequest,
+        },
+        systemReplicaRestartResponseSchema,
+      ),
     getReplicaLogs: (replicaId: string, count: number, signal?: AbortSignal) =>
       apiRequest(
         { method: 'GET', url: `/api/system/replicas/${encodeURIComponent(replicaId)}/logs?count=${count}` },
@@ -4129,43 +4134,6 @@ export const apiClient = {
           url: '/api/discovery/scan',
         },
         discoveryScanResponseSchema,
-      ),
-  },
-  recovery: {
-    getStatus: (signal?: AbortSignal) =>
-      apiRequest(
-        {
-          method: 'GET',
-          url: '/api/admin/recovery/status',
-        },
-        recoveryStatusResponseSchema,
-        signal,
-      ),
-    getPlugins: (signal?: AbortSignal) =>
-      apiRequest(
-        {
-          method: 'GET',
-          url: '/api/admin/recovery/plugins',
-        },
-        z.array(recoveryPluginRowSchema),
-        signal,
-      ),
-    togglePlugin: (id: string) =>
-      apiRequest(
-        {
-          method: 'POST',
-          url: `/api/admin/recovery/plugins/${id}/toggle`,
-        },
-        recoveryPluginToggleResponseSchema,
-      ),
-    requestRestart: (replicaId: string) =>
-      apiRequest(
-        {
-          method: 'POST',
-          url: '/api/admin/recovery/restart',
-          data: { confirm: true, replicaId },
-        },
-        recoveryRestartResponseSchema,
       ),
   },
   repairs: {

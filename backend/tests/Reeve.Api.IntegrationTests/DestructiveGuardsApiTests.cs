@@ -3,10 +3,10 @@ using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Application.Bootstrap;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -166,11 +166,11 @@ public sealed class DestructiveGuardsApiTests : IDisposable
         var adminId = await factory.CreateUserAsync("destructive-restart-no-confirm", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         TestAuthHandler.UserId = adminId;
 
-        var response = await client.PostAsync("/api/admin/recovery/restart",
+        var response = await client.PostAsync("/api/system/replicas/any/restart",
             new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync()).Should().Contain(Reeve.Contracts.RecoveryErrorCodes.RestartConfirmRequired);
+        (await response.Content.ReadAsStringAsync()).Should().Contain(Reeve.Contracts.SystemReplicaErrorCodes.RestartConfirmRequired);
     }
 
     [Fact(DisplayName = "DestructiveGuards: restart with confirm false returns 400")]
@@ -179,10 +179,10 @@ public sealed class DestructiveGuardsApiTests : IDisposable
         var adminId = await factory.CreateUserAsync("destructive-restart-false", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         TestAuthHandler.UserId = adminId;
 
-        var response = await client.PostAsJsonAsync("/api/admin/recovery/restart", new { confirm = false });
+        var response = await client.PostAsJsonAsync("/api/system/replicas/any/restart", new { confirm = false });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync()).Should().Contain(Reeve.Contracts.RecoveryErrorCodes.RestartConfirmRequired);
+        (await response.Content.ReadAsStringAsync()).Should().Contain(Reeve.Contracts.SystemReplicaErrorCodes.RestartConfirmRequired);
     }
 
     [Fact(DisplayName = "DestructiveGuards: restart with confirm true returns 202")]
@@ -194,8 +194,8 @@ public sealed class DestructiveGuardsApiTests : IDisposable
         using var isolatedFactory = factory.WithWebHostBuilder(_ => { });
         var isolatedClient = isolatedFactory.CreateClient();
 
-        var selfId = isolatedFactory.Services.GetRequiredService<IRecoveryReplicaIdentity>().ReplicaId;
-        var response = await isolatedClient.PostAsJsonAsync("/api/admin/recovery/restart", new { confirm = true, replicaId = selfId });
+        var selfId = isolatedFactory.Services.GetRequiredService<IBackendReplicas>().Self.ReplicaId;
+        var response = await isolatedClient.PostAsJsonAsync($"/api/system/replicas/{Uri.EscapeDataString(selfId)}/restart", new { confirm = true });
 
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
     }

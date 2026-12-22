@@ -61,7 +61,6 @@ public sealed class MatterBridgeLinkRegistrationTests
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        services.AddSingleton(Substitute.For<Reeve.Application.Bootstrap.ISafeModeState>());
         return services;
     }
 

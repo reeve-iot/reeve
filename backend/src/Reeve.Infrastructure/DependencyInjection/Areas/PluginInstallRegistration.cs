@@ -62,6 +62,6 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterPluginRepositorySync(IServiceCollection services)
     {
-        services.AddReeveJob<PluginRepositorySyncJob>(PluginRepositorySyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        services.AddReeveJob<PluginRepositorySyncJob>(PluginRepositorySyncJob.Key);
     }
 }

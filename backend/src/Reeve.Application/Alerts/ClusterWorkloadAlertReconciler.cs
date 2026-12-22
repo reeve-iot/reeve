@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -11,22 +10,19 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 namespace Reeve.Application.Alerts;
 
 public sealed class ClusterWorkloadAlertReconciler(
-    IReplicaBootStateStore bootStates,
     IRetainedVolumeService retainedVolumes,
     IAlertRegistry alerts,
     IOpenAlertReader openAlerts,
     ISystemClock clock,
     ILogger<ClusterWorkloadAlertReconciler> logger)
 {
-    private static readonly string[] Kinds = ["cluster.boot_failing", "workload.volumes_awaiting_decision", "plugin.roll_incomplete"];
+    private static readonly string[] Kinds = ["workload.volumes_awaiting_decision", "plugin.roll_incomplete"];
 
     public async Task ReconcileAsync(CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<ReplicaBootStateRow> replicas;
         IReadOnlyList<RetainedVolume> volumes;
         try
         {
-            replicas = await bootStates.ReadAllAsync(cancellationToken).ConfigureAwait(false);
             volumes = await retainedVolumes.ListActiveAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -43,7 +39,7 @@ public sealed class ClusterWorkloadAlertReconciler(
             return;
         }
 
-        var desired = DesiredAlerts(replicas, volumes);
+        var desired = DesiredAlerts(volumes);
 
         var now = clock.UtcNow;
         foreach (var item in desired.Values)
@@ -54,23 +50,9 @@ public sealed class ClusterWorkloadAlertReconciler(
     }
 
     private static Dictionary<string, (AlertFingerprint Fingerprint, IssueSeverity Severity, string Message, string? Metadata)> DesiredAlerts(
-        IReadOnlyList<ReplicaBootStateRow> replicas, IReadOnlyList<RetainedVolume> volumes)
+        IReadOnlyList<RetainedVolume> volumes)
     {
         var desired = new Dictionary<string, (AlertFingerprint Fingerprint, IssueSeverity Severity, string Message, string? Metadata)>();
-        var bootKind = AlertKindCatalog.All["cluster.boot_failing"];
-        foreach (var replica in replicas.Where(row => row.ConsecutiveFailures > 0 && !BootRefusal.IsRefusal(row.LastFailureReason)))
-        {
-            var fingerprint = AlertFingerprint.Create(bootKind, new Dictionary<string, string?> { ["replica"] = replica.ReplicaId });
-            var reason = string.IsNullOrWhiteSpace(replica.LastFailureReason) ? "no reason recorded" : replica.LastFailureReason;
-            var message = AlertMessages.Fill(bootKind.MessageTemplate, new Dictionary<string, string>
-            {
-                ["replica"] = replica.ReplicaId,
-                ["n"] = replica.ConsecutiveFailures.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["reason"] = reason,
-            });
-            desired[fingerprint.Hash] = (fingerprint, IssueSeverity.Error, message, null);
-        }
-
         var volumeKind = AlertKindCatalog.All["workload.volumes_awaiting_decision"];
         foreach (var volume in volumes.Where(volume => volume.ClaimedByWorkloadInstanceId is null))
         {

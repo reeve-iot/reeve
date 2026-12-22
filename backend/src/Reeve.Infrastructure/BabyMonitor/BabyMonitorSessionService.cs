@@ -4,21 +4,18 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.BabyMonitor;
-using Reeve.Cluster;
-using Reeve.Cluster.Redis;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.BabyMonitor;
 
 public sealed class BabyMonitorSessionService(ReeveDbContext db, IAuthorizationService authorization,
     DeviceAccessContextProvider accessContexts, ISystemClock clock, IBabyMonitorUseAccess useAccess,
-    IBabyMonitorSessionStore sessions, BabyMonitorStateReader stateReader, IBabyMonitorStream stream,
-    IBabyMonitorStateStore states, IRedisClaims claims, IOptions<BabyMonitorOptions> options,
+    IBackendCluster cluster, IOptions<BabyMonitorOptions> options,
     ILogger<BabyMonitorSessionService> logger) : IBabyMonitorSessionService
 {
     private static readonly TimeSpan HeartbeatAccessCheckBudget = TimeSpan.FromSeconds(2);
@@ -44,33 +41,86 @@ public sealed class BabyMonitorSessionService(ReeveDbContext db, IAuthorizationS
 
     public async Task<BabyMonitorSessionResponse> StartAsync(Guid userId, Guid profileId, BabyMonitorStartSessionRequest request, CancellationToken cancellationToken = default)
     {
-        EnsureEnabled();
-        if ((await useAccess.CheckAsync(userId, profileId, cancellationToken)).Verdict != BabyMonitorUseVerdict.Allowed) throw new BabyMonitorProfileNotFoundException(profileId);
-        var id = await RedisAsync(() => sessions.CreateAsync(profileId, userId, request.InstallationId, cancellationToken));
-        var state = await RedisAsync(() => stateReader.ReadAsync(profileId, cancellationToken));
-        try
+        await EnsureUsableAsync(userId, profileId, cancellationToken);
+        var start = await AskAsync(profileId, room => room.StartSessionAsync(userId, request.InstallationId), cancellationToken);
+        return start switch
         {
-            await RedisAsync(() => stream.AppendSessionStartedAsync(profileId, id, userId, cancellationToken));
-        }
-        catch (BabyMonitorUnavailableException exception)
-        {
-            logger.LogWarning(exception, "Baby monitor could not record the start of session {SessionId} on profile {ProfileId}.", id, profileId);
-        }
-        return new(id, options.Value.HeartbeatIntervalSeconds, options.Value.SessionTtlSeconds, state);
+            { Outcome: BabyMonitorSessionStartOutcome.LimitReached } => throw new BabyMonitorSessionLimitException(),
+            { State: { } state } => new BabyMonitorSessionResponse(
+                start.SessionId, options.Value.HeartbeatIntervalSeconds, options.Value.SessionTtlSeconds, ToResponse(profileId, state)),
+            _ => throw new BabyMonitorProfileNotFoundException(profileId),
+        };
     }
 
     public async Task<BabyMonitorStateResponse> HeartbeatAsync(Guid userId, Guid profileId, Guid sessionId, CancellationToken cancellationToken = default)
     {
         EnsureEnabled();
-        var record = await RedisAsync(() => sessions.GetAsync(profileId, sessionId, cancellationToken));
-        if (record is null || record.UserId != userId) throw new BabyMonitorSessionUnknownException();
         if (await TryCheckUseAsync(userId, profileId, sessionId, cancellationToken) is { } verdict && verdict != BabyMonitorUseVerdict.Allowed)
         {
-            await RedisAsync(() => sessions.DeleteAsync(profileId, sessionId, cancellationToken));
-            throw new BabyMonitorAccessRevokedException();
+            throw await RefuseAsync(userId, profileId, sessionId, cancellationToken);
         }
-        if (!await RedisAsync(() => sessions.TryRenewAsync(profileId, sessionId, cancellationToken))) throw new BabyMonitorSessionUnknownException();
-        return await RedisAsync(() => stateReader.ReadAsync(profileId, cancellationToken));
+
+        var state = await AskAsync(profileId, room => room.HeartbeatAsync(sessionId, userId), cancellationToken)
+            ?? throw new BabyMonitorSessionUnknownException();
+        return ToResponse(profileId, state);
+    }
+
+    public async Task EndAsync(Guid userId, Guid profileId, Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        EnsureEnabled();
+        if (await AskAsync(profileId, room => room.EndSessionAsync(sessionId, userId), cancellationToken) == BabyMonitorSessionEnd.NotYours)
+        {
+            throw new BabyMonitorSessionUnknownException();
+        }
+    }
+
+    public async Task<BabyMonitorStateResponse> GetStateAsync(Guid userId, Guid profileId, CancellationToken cancellationToken = default)
+    {
+        await EnsureUsableAsync(userId, profileId, cancellationToken);
+        return ToResponse(profileId, await AskAsync(profileId, room => room.GetStateAsync(), cancellationToken));
+    }
+
+    public async Task AcknowledgeAsync(Guid userId, Guid profileId, Guid episodeId, CancellationToken cancellationToken = default)
+    {
+        await EnsureUsableAsync(userId, profileId, cancellationToken);
+        if (!await AskAsync(profileId, room => room.AcknowledgeAsync(episodeId, userId), cancellationToken))
+        {
+            throw new BabyMonitorEpisodeNotCurrentException(episodeId);
+        }
+    }
+
+    public async Task RequestTestAlertAsync(Guid userId, Guid profileId, Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        EnsureEnabled();
+        if ((await useAccess.CheckAsync(userId, profileId, cancellationToken)).Verdict != BabyMonitorUseVerdict.Allowed)
+        {
+            throw await RefuseAsync(userId, profileId, sessionId, cancellationToken);
+        }
+
+        switch (await AskAsync(profileId, room => room.TestAlertAsync(sessionId, userId), cancellationToken))
+        {
+            case BabyMonitorTestAlert.SessionUnknown: throw new BabyMonitorSessionUnknownException();
+            case BabyMonitorTestAlert.TooSoon: throw new BabyMonitorTestAlertRateLimitedException();
+        }
+    }
+
+    internal static BabyMonitorStateResponse ToResponse(Guid profileId, BabyMonitorRoomView view)
+    {
+        string? NameOf(Guid? userId) => userId is { } id ? view.MemberNames.GetValueOrDefault(id) : null;
+
+        var episode = view.Episode is { } open
+            ? new BabyMonitorEpisodeResponse(
+                open.Id, open.StartedAt, open.FromSound ? BabyMonitorTriggers.Sound : BabyMonitorTriggers.Motion, open.SoundClass,
+                open.LastActivityAt, open.RingCount, open.AcknowledgedAt is not null, open.AcknowledgedBy, NameOf(open.AcknowledgedBy))
+            : null;
+        var events = view.Recent
+            .Select(item => new BabyMonitorRecentEventResponse(
+                item.At, item.Kind, item.Trigger, item.SoundClass, item.UserId, NameOf(item.UserId), item.Reason))
+            .ToArray();
+        return new BabyMonitorStateResponse(profileId, view.At, view.EvaluatedAt, episode, view.Health, events)
+        {
+            EvaluatorLastCommittedAtUtc = view.EvaluatedAt,
+        };
     }
 
     private async Task<BabyMonitorUseVerdict?> TryCheckUseAsync(Guid userId, Guid profileId, Guid sessionId, CancellationToken cancellationToken)
@@ -88,70 +138,17 @@ public sealed class BabyMonitorSessionService(ReeveDbContext db, IAuthorizationS
         }
     }
 
-    public async Task EndAsync(Guid userId, Guid profileId, Guid sessionId, CancellationToken cancellationToken = default)
-    {
-        EnsureEnabled();
-        var record = await RedisAsync(() => sessions.GetAsync(profileId, sessionId, cancellationToken));
-        if (record is null) return;
-        if (record.UserId != userId) throw new BabyMonitorSessionUnknownException();
-        await RedisAsync(() => sessions.DeleteAsync(profileId, sessionId, cancellationToken));
-    }
+    private async Task<Exception> RefuseAsync(Guid userId, Guid profileId, Guid sessionId, CancellationToken cancellationToken) =>
+        await AskAsync(profileId, room => room.EndSessionAsync(sessionId, userId), cancellationToken) == BabyMonitorSessionEnd.Ended
+            ? new BabyMonitorAccessRevokedException()
+            : new BabyMonitorSessionUnknownException();
 
-    public async Task<BabyMonitorStateResponse> GetStateAsync(Guid userId, Guid profileId, CancellationToken cancellationToken = default)
+    private async Task EnsureUsableAsync(Guid userId, Guid profileId, CancellationToken cancellationToken)
     {
         EnsureEnabled();
-        if ((await useAccess.CheckAsync(userId, profileId, cancellationToken)).Verdict != BabyMonitorUseVerdict.Allowed) throw new BabyMonitorProfileNotFoundException(profileId);
-        return await RedisAsync(() => stateReader.ReadAsync(profileId, cancellationToken));
-    }
-
-    public async Task AcknowledgeAsync(Guid userId, Guid profileId, Guid episodeId, CancellationToken cancellationToken = default)
-    {
-        EnsureEnabled();
-        if ((await useAccess.CheckAsync(userId, profileId, cancellationToken)).Verdict != BabyMonitorUseVerdict.Allowed) throw new BabyMonitorProfileNotFoundException(profileId);
-        var stateRead = await RedisAsync(() => states.ReadAsync(profileId, cancellationToken));
-        var currentEpisodeId = stateRead.State?.Machine.Episode?.Id;
-        if (currentEpisodeId is null || currentEpisodeId != episodeId) throw new BabyMonitorEpisodeNotCurrentException(episodeId);
-        if (stateRead.State?.Machine.Episode?.AcknowledgedAt is not null) return;
-        await RedisAsync(() => stream.AppendAcknowledgeAsync(profileId, episodeId, userId, cancellationToken));
-    }
-
-    public async Task RequestTestAlertAsync(Guid userId, Guid profileId, Guid sessionId, CancellationToken cancellationToken = default)
-    {
-        EnsureEnabled();
-        var record = await RedisAsync(() => sessions.GetAsync(profileId, sessionId, cancellationToken));
-        if (record is null || record.UserId != userId) throw new BabyMonitorSessionUnknownException();
         if ((await useAccess.CheckAsync(userId, profileId, cancellationToken)).Verdict != BabyMonitorUseVerdict.Allowed)
         {
-            await RedisAsync(() => sessions.DeleteAsync(profileId, sessionId, cancellationToken));
-            throw new BabyMonitorAccessRevokedException();
-        }
-        var cooldown = TimeSpan.FromSeconds(options.Value.TestAlertCooldownSeconds);
-        var key = TestAlertClaimKey(profileId, sessionId);
-        var claim = await RedisAsync(() => claims.ClaimAsync(key, cooldown, CancellationToken.None));
-        if (claim is ClaimResult.Lost) throw new BabyMonitorTestAlertRateLimitedException();
-        if (claim is not ClaimResult.Won won) throw new BabyMonitorUnavailableException(new InvalidOperationException($"The test alert cooldown was not decided: {claim.GetType().Name}."));
-        try
-        {
-            await RedisAsync(() => stream.AppendTestAsync(profileId, sessionId, userId, cancellationToken));
-        }
-        catch (BabyMonitorUnavailableException)
-        {
-            await ReleaseCooldownAsync(key, won.Token);
-            throw;
-        }
-    }
-
-    private static readonly TimeSpan ReleaseTimeout = TimeSpan.FromSeconds(1);
-
-    private static string TestAlertClaimKey(Guid profileId, Guid sessionId) => $"babymonitor-test:{profileId:N}:{sessionId:N}";
-
-    private async Task ReleaseCooldownAsync(string key, Guid token)
-    {
-        using var timeout = new CancellationTokenSource(ReleaseTimeout);
-        try { await claims.ReleaseAsync(key, token, timeout.Token); }
-        catch (Exception exception) when (exception is RedisException or CommitOutcomeUnknownException or OperationCanceledException)
-        {
-            logger.LogWarning(exception, "Baby monitor could not release the test alert cooldown {Key}; it expires on its own.", key);
+            throw new BabyMonitorProfileNotFoundException(profileId);
         }
     }
 
@@ -160,15 +157,15 @@ public sealed class BabyMonitorSessionService(ReeveDbContext db, IAuthorizationS
         if (!options.Value.Enabled) throw new BabyMonitorDisabledException();
     }
 
-    private static async Task<T> RedisAsync<T>(Func<Task<T>> operation)
+    private async Task<T> AskAsync<T>(Guid profileId, Func<IBabyMonitorProfileGrain, Task<T>> ask, CancellationToken cancellationToken)
     {
-        try { return await operation(); }
-        catch (Exception exception) when (exception is RedisException or RedisTimeoutException) { throw new BabyMonitorUnavailableException(exception); }
-    }
-
-    private static async Task RedisAsync(Func<Task> operation)
-    {
-        try { await operation(); }
-        catch (Exception exception) when (exception is RedisException or RedisTimeoutException) { throw new BabyMonitorUnavailableException(exception); }
+        try
+        {
+            return await ask(cluster.Grains.GetGrain<IBabyMonitorProfileGrain>(profileId)).WaitAsync(cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new BabyMonitorUnavailableException(exception);
+        }
     }
 }

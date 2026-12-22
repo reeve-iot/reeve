@@ -562,10 +562,6 @@ The pools' supervisors start the instances when a serving replica sends them the
 installed version reads *Faulted* with the failure's reason, and the supervisor tries it again with back-off. The start
 pass of a replica only records why an enabled instance cannot run in a pool.
 
-A replica in safe mode, engaged after repeated failed starts or by a start-up flag, runs no plugin instances, no
-repository sync and no workflows. An operator disables the plugin that breaks the start and restarts the replica
-([troubleshooting](../operations/troubleshooting.md)).
-
 What reaches the other replicas after an install, an uninstall or a change of an instance is under [cross-replica
 convergence](plugins.md#cross-replica-convergence). A create or a flow that names a type the replica does not know reads
 the installation records once and then answers: 404 when there is no record. A type whose record this replica refuses

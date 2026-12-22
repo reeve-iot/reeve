@@ -70,14 +70,6 @@ const SECURITY = ['secrets.bind', 'integrations.manage', 'egress.view', 'home.ma
 const PLUGINS = ['integrations.manage', 'workloads.approve']
 const NATIVE_LINES = [
   {
-    name: 'a replica in safe mode', path: 'cluster', permissions: ['home.manage'], box: 'cluster', kind: 'cluster.safe_mode', parameters: { replica: 'reeve-1' },
-    detail: (present: boolean) => ({ replicas: [wireReplica({ replicaId: 'reeve-1', safeMode: present, safeModeReason: present ? 'plugin load failed twice' : null })] }),
-  },
-  {
-    name: 'a replica failing to boot', path: 'cluster', permissions: ['home.manage'], box: 'cluster', kind: 'cluster.boot_failing', parameters: { replica: 'reeve-1' },
-    detail: (present: boolean) => ({ replicas: [wireReplica({ replicaId: 'reeve-1', consecutiveFailures: present ? 3 : 0, lastFailureReason: present ? 'plugin load failed' : null, lastFailureUtc: present ? '2026-05-22T10:00:00Z' : null })] }),
-  },
-  {
     name: 'an unhealthy secret provider', path: 'security', permissions: SECURITY, box: 'secrets', kind: 'secrets.provider_unhealthy', parameters: { providerId: 'vault' },
     detail: (present: boolean) => ({
       providers: [{ replicaId: 'reeve-1', providerId: 'vault', status: present ? 'Unhealthy' : 'Healthy', reason: present ? 'token expired' : null, checkedAtUtc: '2026-05-22T10:00:00Z' }],

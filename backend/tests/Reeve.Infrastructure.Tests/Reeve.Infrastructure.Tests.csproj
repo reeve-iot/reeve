@@ -69,6 +69,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\FixedFleetReports.cs" Link="Shared\FixedFleetReports.cs" />
     <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />
     <Compile Include="..\Shared\InMemoryPluginOperations.cs" Link="Shared\InMemoryPluginOperations.cs" />
     <Compile Include="..\Shared\StoredPluginOperations.cs" Link="Shared\StoredPluginOperations.cs" />

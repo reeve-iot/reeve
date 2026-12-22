@@ -27,7 +27,7 @@ rules a change must not break see [architecture constraints](../architecture/con
 
 | Page | Covers |
 |---|---|
-| [baby-monitor.md](baby-monitor.md) | The baby monitor: household switch, profiles, sessions, the evaluator and the phone |
+| [baby-monitor.md](baby-monitor.md) | The baby monitor: household switch, profiles, sessions, alarms and the phone |
 | [mobile.md](mobile.md) | The Android companion app: screens, sessions, surfaces and failure modes |
 
 ## Automation and content

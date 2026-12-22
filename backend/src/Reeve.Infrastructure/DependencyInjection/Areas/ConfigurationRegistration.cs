@@ -18,7 +18,7 @@ public static partial class ServiceCollectionExtensions
         services.AddReeveJob<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotExecutor>(
             Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotExecutor.Key, Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotExecutor.Eligibility);
         services.AddReeveJob<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotRetentionJob>(
-            Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotRetentionJob.Key, Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotRetentionJob.Eligibility);
+            Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotRetentionJob.Key);
         services.AddScoped<Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader, Reeve.Infrastructure.Configuration.Snapshots.EfAppliedSnapshotStatusReader>();
         services.AddWorkloadManagedState();
     }

@@ -272,30 +272,6 @@ export function createDefaultHandlers() {
     ),
     http.get('/api/users/me/onboarding/demo-preflight', () => HttpResponse.json({ ready: true })),
 
-    http.get('/api/admin/recovery/status', () =>
-      HttpResponse.json({
-        safeMode: false,
-        reason: null,
-        consecutiveFailures: 0,
-        lastSuccessfulBootUtc: null,
-        lastFailureUtc: null,
-        lastFailureReason: null,
-        replicaId: 'test-replica-0',
-        autoEngageThreshold: 2,
-        replicas: [
-          {
-            replicaId: 'test-replica-0',
-            isCurrent: true,
-            consecutiveFailures: 0,
-            atAutoEngageThreshold: false,
-            lastSuccessfulBootUtc: null,
-            lastFailureUtc: null,
-            lastFailureReason: null,
-            safeMode: false,
-          },
-        ],
-      }),
-    ),
     http.get('/api/alerts', () => HttpResponse.json({ items: [], total: 0, attentionCount: 0, criticalCount: 0 })),
     http.get('/api/alerts/delivery', () => HttpResponse.json({ settings: { minSeverity: 'Error', sinkInstanceIds: [] }, availableSinks: [], lastFailureAtUtc: null })),
     http.get('/api/alerts/bubble', () => HttpResponse.json({ items: [], total: 0, attentionCount: 0, criticalCount: 0 })),

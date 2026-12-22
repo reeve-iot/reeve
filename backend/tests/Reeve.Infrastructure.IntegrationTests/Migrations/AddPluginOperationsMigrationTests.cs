@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 [Collection("InfrastructureIntegration")]
 public sealed class AddPluginOperationsMigrationTests
 {
-    private const string BeforeMigration = "20261220233140_AddPluginPoolReplicas";
+    private const string BeforeMigration = "20261222112235_DropBootStateAndRetireSafeMode";
 
     [Fact]
     public async Task A_database_with_roll_turns_tombstones_and_a_deletion_holder_loses_them_and_keeps_its_instances()

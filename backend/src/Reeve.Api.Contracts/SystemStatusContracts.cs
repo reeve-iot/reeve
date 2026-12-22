@@ -108,7 +108,6 @@ public sealed record SystemStatusBox(string Id, string State, string Fact, objec
     public IReadOnlyList<AlertDto>? Alerts { get; init; }
 }
 
-public sealed record SystemClusterDetail(IReadOnlyList<SystemStatusReplica> Replicas);
 public sealed record SystemPluginFault(string ReplicaId, Guid InstanceId, string PluginTypeId, string Message)
 {
     /// <summary>The pool supervisor's state of a pooled instance: Starting, Running, Stopping, BackingOff, Refused or Unknown. Left out
@@ -154,23 +153,6 @@ public sealed record SystemGatewayDetail(
 public sealed record SystemWorkloadVolumeDetail(Guid WorkloadInstanceId, bool ProviderAvailable, IReadOnlyList<Reeve.Workloads.Abstractions.Contracts.WorkloadVolumeStatus> Volumes, string? Message);
 public sealed record SystemWorkloadsDetail(IReadOnlyList<SystemWorkloadState> Workloads, IReadOnlyList<SystemWorkloadVolumeDetail> Volumes, int VolumesAwaitingDecision);
 public sealed record SystemCertificatesDetail(IReadOnlyList<SystemCertificateDto> Certificates);
-
-/// <summary>One replica's reported and boot-state view. <c>ExpectedToReport</c> is false for a history-only row; <c>LastSeenLiveUtc</c> is its last sign of life.
-/// <c>RefusalReason</c> is set while its latest boot-state record is a start-up window refusal, at <c>LastFailureUtc</c>.</summary>
-public sealed record SystemStatusReplica(
-    string ReplicaId,
-    string BootState,
-    int ConsecutiveFailures,
-    DateTimeOffset? LastFailureUtc,
-    string? LastFailureReason,
-    string? BuildVersion,
-    bool? SafeMode,
-    string? SafeModeReason,
-    DateTimeOffset? ReportedAtUtc,
-    bool ExpectedToReport = true,
-    DateTimeOffset? LastSeenLiveUtc = null,
-    IReadOnlyList<string>? HeldUnitKinds = null,
-    string? RefusalReason = null);
 
 /// <summary>Detail of the cluster box: every running replica, by id.</summary>
 public sealed record SystemReplicasDetail(IReadOnlyList<SystemReplica> Replicas);

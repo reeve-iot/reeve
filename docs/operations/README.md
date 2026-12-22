@@ -55,4 +55,4 @@ tooling you already run.
 - **Install a native plugin only from a publisher you would trust to run any program on the host.** Nothing
   sandboxes a native plugin; network policy and an egress firewall are the only containment. See
   [Plugin trust](../architecture/security/plugin-trust.md).
-- **Alert on `/health/details`, not on readiness.** Readiness covers PostgreSQL, safe mode and the replica's cluster state; Redis and the read replica never fail it.
+- **Alert on `/health/details`, not on readiness.** Readiness says that the replica has started and serves; PostgreSQL, Redis and the read replica never fail it.

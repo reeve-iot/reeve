@@ -327,8 +327,6 @@ public sealed class WorkflowEngineWiringTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
-        services.AddSingleton<Reeve.Application.Bootstrap.ISafeModeState>(
-            new Reeve.Application.Bootstrap.SafeModeState(false, null));
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterCapture(configuration);

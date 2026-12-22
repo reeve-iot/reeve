@@ -183,9 +183,6 @@ outcome](plugins.md#an-install-reports-why-its-version-is-not-offered).
 process **adopts** the flow — becomes its owner — once that one no longer runs (its replica stopped, crashed and its
 lease expired, or now runs another process), or when none is recorded.
 
-**Safe mode** — a degraded boot that skips plugin loading, repository sync and workflow execution,
-engaged automatically after repeated boot failures.
-
 **Instance action flow** — a flow a running plugin instance offers on its action menu ("Pair device",
 "Manage admins"). The plugin decides at run time which flows exist; the host draws their steps with no
 plugin knowledge.
@@ -270,21 +267,9 @@ egress: back to the backend.
 
 **Runtime provider** — what materialises a workload: Kubernetes, Docker or manual rendering.
 
-**Roll window** — the builds one host build may run beside, checked once at start-up before any migration. By default it
-is the **exact window**: only members with an identical informational version (`1.0.0` and `1.0.0+4211` are different builds).
-A build that sets **`RollFrom`** (the MSBuild property `ReeveRollFrom`, stamped into the host assembly) accepts every build whose
-version is at least that, by SemVer precedence with build metadata ignored. A replica outside the window of a member that holds
-a lease refuses to start (exit code 76); a refusal is not a boot failure and never counts toward safe mode. What a build in the window may change is [the overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window).
+**Full stop** — an upgrade in which every replica of the old build stops before the first replica of the new one starts. A release with a migration needs it, and the start check refuses to migrate while another replica is alive ([the full stop](../operations/upgrading.md#the-full-stop)). A release without a migration may replace the replicas one at a time.
 
-**Contract step** — a removal or tightening in a migration (a dropped column, a unique index, a column made required) that a build older than it cannot survive. It carries `// CONTRACT (expand X.Y.Z)`, and ships in a release whose `RollFrom` is above that core ([constraints](constraints.md#a-contract-step-waits-two-releases-and-carries-a-marker)).
-
-**Expand** — the earlier step of a contract step: the release, by its core, in which builds stopped reading or writing the object the contract step later removes.
-
-**Full-stop release** — a release whose `RollFrom` is its own core, because its change cannot overlap an older build (a hot-table index build, a frozen name renamed, a library jump that does not roll): every build in the old fleet stops before the first new replica starts.
-
-**Hot table** — a table every replica writes continuously (the telemetry hypertables, the workflow journal, the change log); building an index on one or rewriting it locks every replica's writes, so it is a full-stop release.
-
-**Frozen name** — a name two builds share by spelling (a change-log type, a unit kind, an Ask kind, a bus channel, a claim or slot key formula, a hub method); renaming it is a full-stop release.
+**Frozen name** — a name two builds share by spelling (a change-log type, a unit kind, an Ask kind, a bus channel, a claim or slot key formula, a hub method); it is renamed only by a release with a migration ([constraints](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)).
 
 **Session plane** (workload gateway) — the backend-terminated WebSocket over which a sidecar talks to
 the backend. The authority on whether a workload is present.
@@ -334,18 +319,14 @@ that its reconciler cannot apply.
 **Process id** — the id `ReplicaProcessIdentity` draws once per process. It names one run of a replica for
 requests between replicas, and unlike the library's epoch it survives a fence and rejoin.
 
-**Host-build check** — Reeve's comparison of this replica's full build string with every leased `joining` or `active`
-member's version; any difference, a read fault or this replica's absence is a split, and work that needs one build waits.
-
 **Member ask** — the cluster library's request to one replica by its id, answered by that replica's one member handler;
-Reeve's flow steps and ends, redescribe, replica logs and the recovery restart travel on it. **Keyed ask** — the library's
+Reeve's flow steps and ends and redescribe travel on it. **Keyed ask** — the library's
 request to whichever replica owns a unit kind's key, answered by the handler registered for that kind; the Matter
 bridge's commissioning verbs, its resync and its holder question travel on it to `matter-bridge-link`. **Keyed
 resource** — a unit kind whose keys the application creates and ends instead of the placer.
 
 **Unit kind** — a named piece of exclusive background work that the cluster library places on one serving replica
-and moves when that replica drains, fences or dies. **Held kinds** — the Reeve unit kinds a replica holds right now, published
-in its status report and listed on the Cluster tab; advisory, so a kind may briefly appear on two replicas.
+and moves when that replica drains, fences or dies. Its row in `reeve_cluster.owned` names the holder.
 **Unit host** — Reeve's adapter between its own work and a unit kind: `ReeveUnit` starts a Reeve unit when the replica
 takes the kind and stops it when the kind is lost, and `JobUnit` runs a periodic job's loop only while the kind is
 owned. Both retry a start that throws, with a growing backoff, until the kind is lost.
@@ -398,11 +379,12 @@ own permission.
 **Bubble** — the bell at the top right that lists the alerts that started needing attention since the user's previous
 sign-in. "Dismiss for now" hides one from this user's bubble only; "dismiss forever" silences it for everyone.
 
-**Replica status report** — what each replica reports about itself every 3 seconds as the `reeve` section of the cluster status registry (no report once 45 seconds old): its
-safe mode, faulted plugin instances, secret health, held kinds, process id and faulted pool clients; its build is its member row's version. The owner of the `replica-status-alert` kind turns the reports into alerts and
+**Replica status report** — what a replica says about itself when it is asked: its faulted plugin instances and plugin health,
+secret health, refused managed configuration, declared snapshots and faulted pool clients, with its build and start time. `IFleetReports` asks
+every active replica of the backend cluster and waits at most 4 seconds; nothing is stored. The [health pass](../reference/alerts.md#the-health-pass) turns the reports into alerts and
 clears them only on positive evidence that a condition is gone. **Status registry** — the cluster library's per-member status
-sections on PostgreSQL, read through `IClusterStatus` and at `/api/admin/cluster/status`. **Silent replica** — one the status
-page expects that has no fresh report; its boxes read incomplete.
+sections on PostgreSQL, read through `IClusterStatus` and at `/api/admin/cluster/status`. **Silent replica** — an active
+replica that did not answer in time; the Cluster tab says "Did not answer", and no alert clears meanwhile.
 
 ## Interface
 
@@ -455,7 +437,7 @@ allowed to use it. Created and edited under `babymonitor.manage`, where the depl
 period passes without activity; acknowledging it stops the ringing but does not end it.
 
 **Baby monitor problem notification** — the one quiet notification a phone shows while it cannot vouch for the
-monitor (server lost, evaluator stale, camera fault, the dead-man switch firing). It follows silent mode and Do Not
+monitor (server lost, evaluation stale, camera fault, the dead-man switch firing). It follows silent mode and Do Not
 Disturb. A problem that lasts five minutes also rings once. A problem that comes back to the same room within ten
 minutes of clearing is posted silently.
 

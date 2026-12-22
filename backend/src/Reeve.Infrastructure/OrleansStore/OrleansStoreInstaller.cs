@@ -39,22 +39,6 @@ public sealed partial class OrleansStoreInstaller(
         return action;
     }
 
-    public Task VerifyAsync(CancellationToken cancellationToken = default) =>
-        VerifyAsync(StoreVersion.Current, cancellationToken);
-
-    public async Task VerifyAsync(StoreVersion expected, CancellationToken cancellationToken = default)
-    {
-        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
-        var found = await ReadVersionAsync(connection, null, cancellationToken).ConfigureAwait(false);
-        if (OrleansStoreDecision.Decide(found, expected, otherMembersLive: false) is not OrleansStoreAction.Keep)
-        {
-            throw new InvalidOperationException(
-                $"The cluster store is at version '{found?.Value ?? "none"}' but this build needs '{expected.Value}'. "
-                + "Run the migration job (--migrate-only) or start one replica with Database:Startup:RunMigrationsOnStartup "
-                + "enabled so that it installs the store.");
-        }
-    }
-
     private async Task<NpgsqlConnection> OpenAsync(CancellationToken cancellationToken)
     {
         var connection = new NpgsqlConnection(options.Value.ConnectionString);
