@@ -202,8 +202,11 @@ describe('NodeConfigPanel — WaitTemplate config fields', () => {
     expect(screen.getByTestId('wait-block-hints-template')).toBeInTheDocument()
   })
 
-  it('hints reference the helper-vs-poll rule', () => {
+  it('hints say the expression is checked on an interval and point at Wait For Trigger', () => {
     render(<NodeConfigPanel />)
-    expect(screen.getByText(/Helper-vs-poll rule/i)).toBeInTheDocument()
+    const hints = screen.getByTestId('wait-block-hints-template')
+    expect(hints).toHaveTextContent(/checked every Workflow:WaitPollIntervalSeconds \(default 5 s\)/)
+    expect(hints).toHaveTextContent(/Nothing resumes the run sooner/)
+    expect(hints).toHaveTextContent(/Wait For Trigger costs nothing while idle/)
   })
 })

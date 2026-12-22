@@ -34,29 +34,18 @@ export const WaitBlockHints: React.FC<{ blockTypeId: string }> = ({ blockTypeId 
   if (blockTypeId === 'WaitTemplate') {
     return (
       <Box data-testid="wait-block-hints-template" sx={{ mt: 1 }}>
-        <Alert severity="warning" variant="outlined">
-          <AlertTitle>Helper-vs-poll rule</AlertTitle>
+        <Alert severity="info" variant="outlined">
+          <AlertTitle>Checked on an interval</AlertTitle>
           <Typography variant="body2" sx={{ mb: 1 }}>
-            <strong>If every reference in the expression is a helper</strong>,
-            the engine subscribes to the helper-change channel and resumes
-            within milliseconds — zero poll load.
+            The expression is checked every <code>Workflow:WaitPollIntervalSeconds</code> (default 5 s), whatever it
+            reads, helpers included. Nothing resumes the run sooner, and{' '}
+            <code>PollIntervalSecondsOverride</code> is not read.
           </Typography>
           <Typography variant="body2" sx={{ mb: 1 }}>
-            <strong>If any reference is a raw device or non-helper</strong>,
-            the engine falls back to polling at{' '}
-            <code>PollIntervalSecondsOverride</code> (or the workflow-level{' '}
-            <code>WaitPollIntervalSeconds</code>, default 5 s).
+            The raw <code>expr:</code> string is stored and evaluated at each check.
           </Typography>
           <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
-            To eliminate polling: wrap raw references in a helper.
-          </Typography>
-        </Alert>
-        <Alert severity="info" variant="outlined" sx={{ mt: 1 }}>
-          <Typography variant="caption">
-            The <code>Expression</code> field is the only block input the
-            engine does <strong>not</strong> pre-evaluate. The raw{' '}
-            <code>expr:</code> string is stored on the suspension row so the
-            evaluator can re-run it on every helper-change or poll tick.
+            Wait For Trigger costs nothing while idle: prefer it when a trigger fits.
           </Typography>
         </Alert>
       </Box>
