@@ -46,7 +46,6 @@ function captureInstall() {
       return HttpResponse.json({
         pluginTypeId: 'midea-ac',
         version: '1.0.1',
-        assemblyPath: 'x',
       })
     }),
   )

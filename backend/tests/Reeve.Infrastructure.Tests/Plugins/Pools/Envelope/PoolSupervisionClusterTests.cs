@@ -6,6 +6,7 @@ using NSubstitute;
 using Orleans;
 using Orleans.Runtime;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -514,7 +515,7 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     {
         var bindings = new PooledBindings();
         var factory = PooledFactories.FactoriesOver(bindings, TimeProvider.System)
-            .Create("fixture.plugin", "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
+            .Create("fixture.plugin", "1.0.0", new PluginBuildRef.InDirectory("/plugins/Plugin.dll"), PooledFactories.MinimalDeclaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { ["fixture.plugin"] = factory },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),

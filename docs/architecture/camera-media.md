@@ -90,14 +90,11 @@ after a slot frees.
 
 ### A long stream holds a viewer slot; a snapshot takes none
 
-A stream holds and renews a viewer slot for as long as the viewer watches, and releases it on the disconnect
-path; the release runs in a `finally` and must never fault. A clean close frame, a deadline or host stop all
-return the slot promptly. A renewal after expiry reclaims within the budget or refuses. Refusal ends an HTTP
-stream by ending its body, since no status can be sent after streaming starts; the media WebSocket sends close
-status 1008 with reason `viewer limit` under a two-second deadline, then cancels the stream; WebRTC queues an
-`end` with reason `viewer limit` and the relay cancels the session if it cannot be sent within two seconds. A
-snapshot never takes a slot, or a poll would lock a camera out of its own preview: a poll gets a deadline, a
-stream does not.
+A stream holds a viewer slot for as long as its response is open. The slot is registered for disposal with the
+response, so every way a response can end gives it back: a disconnect, a clean close frame, a deadline, a host
+stop or an exception. The limit is decided once, before the camera is dialled, and a viewer who was admitted is
+never evicted. A snapshot never takes a slot, or a poll would lock a camera out of its own preview: a poll gets
+a deadline, a stream does not.
 
 ### A closed privacy shutter withholds the still
 
@@ -182,21 +179,19 @@ A failed still frame is not a transport failure and never spends the transport's
 
 ## Viewer slots and admission
 
-### Viewer budgets are held slots on PostgreSQL, and the gate degrades open
+### Viewer budgets are counted in the memory of each replica
 
-Viewer budgets are the cluster library's held slots on PostgreSQL, judged on the database clock: three viewers
-per camera by default (`Cameras:Media:MaxViewersPerCamera`). A slot is the viewer's socket on one replica; it
-lives 30 seconds, a live viewer renews it every 10, and a crashed replica's slots free within the slot
-lifetime. The gate admits on an unknown commit or a database error, while a replica that is not serving refuses.
-A caller told it holds a slot must renew and release it; no caller releases a slot it was never told it holds.
-The general rule is
-[Postgres arbitrates ownership, liveness and held slots](constraints.md#postgres-arbitrates-ownership).
+A replica admits three viewers per camera by default (`Cameras:Media:MaxViewersPerCamera`) and counts them in
+memory. A slot is an open response of that process, so it needs no renewal and no expiry: a crashed replica's
+viewers are gone with it, and the count starts at zero after a restart. Replicas do not know each other's viewers, so
+three replicas together admit three times the limit. The limit protects a camera and the household network from an
+accidental pile-up of open pages; it is not an exact quota, and that is not worth a database write per viewer.
 
-### Event media has a budget of its own, and the two never share a key
+### Event media has a budget of its own
 
 The event routes take no viewer slot: a link opened from a notification must not be able to evict a live
 viewer or lock the household out of its live view. They draw on a separate per-camera budget, four by default
-(`Cameras:Media:MaxEventMediaPerCamera`), under its own key. The API-wide concurrency limiter does not count
+(`Cameras:Media:MaxEventMediaPerCamera`), counted apart. The API-wide concurrency limiter does not count
 camera media: it holds a permit until the response ends, so a live socket or stream, or a sixty-second clip, would
 hold one for its whole duration and an ordinary household's viewers would answer 429 to every other request on the
 API. The viewer and event-media budgets are what bound camera media.
@@ -204,8 +199,8 @@ A non-positive setting of either budget falls back to its default rather than lo
 
 ### A negotiation is a viewer like any other
 
-A WebRTC negotiation takes a slot from the same per-camera budget as a stream, renewed and released on the same
-terms. A camera that only negotiates is still served, and the plugin alone decides its transport. The camera's
+A WebRTC negotiation takes a slot from the same per-camera budget as a stream and holds it as long as its socket is
+open. A camera that only negotiates is still served, and the plugin alone decides its transport. The camera's
 own encoder budget is invisible to this gate and is the plugin's to enforce.
 
 ### A camera with no transport is explained only by a deployment fact
@@ -578,8 +573,7 @@ reads as a fault.
 
 ## Measured constraints
 
-- Concurrent viewers per camera default to three; event media to four, under its own key. Slots expire 30 seconds
-  after the last renewal and a live viewer renews every 10.
+- Concurrent viewers per camera and replica default to three; event media to four, counted apart.
 - An event clip has an end-to-end deadline of sixty seconds; an event snapshot shares the live snapshot's five. The
   proxy's connect timeout is five seconds.
 - A camera socket lags by roughly 0.8 seconds at the live edge; it speeds up by 8% above 0.8 seconds behind and seeks

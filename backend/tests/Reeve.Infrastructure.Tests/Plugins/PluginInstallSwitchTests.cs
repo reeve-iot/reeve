@@ -141,6 +141,7 @@ public sealed class PluginInstallSwitchTests
                 new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
+            Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>(),
             Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
                 db,
@@ -157,11 +158,10 @@ public sealed class PluginInstallSwitchTests
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: null,
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
-            capabilities: capabilities, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            capabilities: capabilities, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
     }
 

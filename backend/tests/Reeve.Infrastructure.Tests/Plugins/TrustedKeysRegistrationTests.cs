@@ -70,7 +70,7 @@ public sealed class TrustedKeysRegistrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Either_way_the_revalidation_job_gets_its_ledger_and_its_wake_signal_as_singletons(bool managed)
+    public void Either_way_the_signature_check_gets_its_ledger_as_a_singleton(bool managed)
     {
         var settings = new Dictionary<string, string?>();
         if (managed) settings["Managed:TrustedKeys:Trusted:0:Key"] = Declared;
@@ -78,7 +78,7 @@ public sealed class TrustedKeysRegistrationTests
 
         services.AddTrustedKeys(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
 
-        foreach (var service in new[] { typeof(ITrustedKeysRevalidationLedger), typeof(ITrustedKeysRevalidationSignal) })
-            services.Should().ContainSingle(d => d.ServiceType == service).Which.Lifetime.Should().Be(ServiceLifetime.Singleton);
+        services.Should().ContainSingle(d => d.ServiceType == typeof(ITrustedKeysRevalidationLedger))
+            .Which.Lifetime.Should().Be(ServiceLifetime.Singleton);
     }
 }

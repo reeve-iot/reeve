@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -237,7 +236,6 @@ public sealed class PluginEgressGateTests
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         var wiring = new DefaultSubFacadeWiring(
             scopeFactory,
-            Substitute.For<IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new FakeDeviceView().Index,

@@ -29,8 +29,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class SinkOwnerAfterMergeTests
 {
-    public SinkOwnerAfterMergeTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 10, 9, 9, 0, 0, TimeSpan.Zero);
 
     private static DiscoveredLightDevice Plug(string sourceId) =>
@@ -245,7 +243,7 @@ public sealed class SinkOwnerAfterMergeTests
             services.AddSingleton(Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
-            TelemetryRedisTestSupport.RegisterStore(services, clock);
+            services.AddSingleton<TelemetryLastValues>();
             return services.BuildServiceProvider();
         }
 

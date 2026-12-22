@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -34,15 +35,13 @@ internal static class PooledFactories
         IPooledTypeVerification? verification = null,
         IPluginFileLists? lists = null)
     {
-        Files.TypePaths.For(bindings).Add(descriptor.PluginTypeId, assemblyPath);
         return new(
             descriptor.PluginTypeId,
             version,
-            assemblyPath,
+            new PluginBuildRef.InDirectory(assemblyPath),
             PluginDeclarations.Of(descriptor),
             verification ?? InertTypeVerification.Instance,
-            Hashes,
-            lists ?? InertFileLists.Instance,
+            TestPluginBuilds.Over(lists ?? InertFileLists.Instance, Hashes),
             assignments ?? FixedPoolAssignments.Placing(descriptor.PluginTypeId),
             new PoolFailures(),
             bindings,
@@ -62,8 +61,7 @@ internal static class PooledFactories
         PoolEgressAccess? egress = null) =>
         new(
             verification ?? InertTypeVerification.Instance,
-            Hashes,
-            lists ?? InertFileLists.Instance,
+            TestPluginBuilds.Over(lists ?? InertFileLists.Instance, Hashes),
             assignments ?? FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds),
             new PoolFailures(),
             bindings,
@@ -75,21 +73,6 @@ internal static class PooledFactories
             new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
 
-    public static PooledPluginTypes TypesOver(
-        PooledBindings bindings,
-        TimeProvider timeProvider,
-        PluginRegistry? registry = null,
-        PluginsOptions? options = null,
-        Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? installRecords = null,
-        IPoolAssignments? assignments = null,
-        IPooledTypeVerification? verification = null,
-        IPluginFileLists? lists = null,
-        PoolEgressAccess? egress = null) =>
-        new(
-            registry ?? EmptyRegistry(timeProvider),
-            NativeCatalogues.Over(options ?? new PluginsOptions(), installRecords ?? Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes()),
-            FactoriesOver(bindings, timeProvider, options, assignments, verification, lists, egress));
-
     public static PluginDeclaration MinimalDeclaration { get; } = new(
         PluginDeclarationSchema.Current,
         new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], true),
@@ -97,7 +80,7 @@ internal static class PooledFactories
 
     public static PooledScopeRequest ScopeRequest(
         string pluginTypeId, string assemblyPath, Guid subjectId, IPluginHostServices host, string? version = null, PluginDeclaration? declaration = null) =>
-        new(pluginTypeId, assemblyPath, subjectId, host, declaration ?? MinimalDeclaration, version);
+        new(pluginTypeId, new PluginBuildRef.InDirectory(assemblyPath), subjectId, host, declaration ?? MinimalDeclaration, version);
 
     public static PluginRegistry EmptyRegistry(TimeProvider timeProvider) =>
         new(

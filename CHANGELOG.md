@@ -11,9 +11,12 @@ Added:
 
 - **One replica can be restarted by itself.** `POST /api/system/replicas/{id}/restart` with `{"confirm": true}`.
 - **Administrators can keep password sign-in while single sign-on is in use.**
-  `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start.
+  `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start. Under Compose set
+  `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
 - **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
+- **The plugin pages show a running install, update or uninstall**, with its step, and why the last one failed
+  ([one operation per install](docs/reference/plugin-installs.md#one-operation-per-install)).
 - **A plugin instance keeps running when a backend replica stops or dies.** It is no longer tied to the replica that
   started it: every replica reaches it, and its own calls go to a replica that is up. The connections and uploads the
   lost replica was serving end with it.
@@ -43,8 +46,12 @@ Fixed:
 - **The first state change after a restart starts its automation**, and a state-change trigger on one channel of a device
   sees every reported change.
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
-  answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
+  answers 409 `plugin_directory_not_writable`, naming the temporary directory it needs, where it answered a bare 500
   or a 403.
+- **A replica that is gone delays a request by 2 s at most.** The Compose balancer, the frontend and the chart's Ingress
+  skip a backend that does not accept a connection in that time. The Compose balancer sends a GET once more when its
+  replica left while the request waited.
+- **`docker compose up --wait` waits for the backend.** The Compose backend has a health check.
 - **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
   stayed a member for minutes, and plugins that were reached through it did not answer.
 
@@ -76,6 +83,25 @@ Upgrading:
 - **A failed start exits with code 75** and gives its reason in the last `[start]` line of the log. Code 76 is gone; 78
   stays for a refused managed configuration. `/health/ready` stays 200 while PostgreSQL or Redis is down, and
   `Hosting:ShutdownTimeoutSeconds` defaults to 45.
+- **A backend has 45 s to stop instead of about 200 s.** Compose then kills it at 55 s, Kubernetes at 60 s.
+  A longer request, such as a very large upload, is cut off. Raise `backend.shutdown.timeoutSeconds` and
+  `gracePeriodSeconds` together when your plugins need longer; the chart checks only that the pod outlives the stop.
+- **The chart runs the backend as one Deployment that migrates the database itself.** An upgrade stops every backend pod
+  before the new ones start; `backend.strategy: RollingUpdate` replaces them one by one, for a release without a
+  migration. The chart refuses `persistence.plugins`, `databaseMigration`, `cluster.fullStopUpgrade` and
+  `cluster.rollingUpdate`. An installation with one plugin volume per replica scales its StatefulSet to 0 first and
+  deletes the volume claims afterwards
+  ([steps](docs/operations/upgrading.md#the-chart-runs-the-backend-as-one-deployment)).
+- **The cache of plugins moves from Redis to PostgreSQL.** Plugins start with an empty cache once. The values are stored
+  unencrypted and are part of a database backup. A key longer than about 2,500 bytes is refused.
+- **The cache of plugins is empty after a database crash, a power cut or a failover.** Redis kept it on disk. A plugin
+  fetches or computes its values again, and an action guarded by a marker in the cache, such as "already sent", may
+  happen twice.
+- **The viewer limit of a camera counts per replica.** Three replicas admit three times as many viewers.
+- **Each replica remembers the last telemetry value itself.** After a restart the first reading of every series is stored
+  even when it repeats the last one, so a utility meter that sums deltas can count one twice. The settings
+  `TelemetryIngest:CopyDedupWindow` and `TelemetryIngest:CopyClaimCommitWindow`, the metric
+  `reeve_telemetry_dedup_store_failures_total` and the alert `ClusterTelemetryDedupStoreFailing` are gone.
 - **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
   stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
 - **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that
@@ -85,11 +111,35 @@ Upgrading:
   offline in the baby monitor.
 - **The jobs `alert-delivery`, `alert-maintenance`, `cluster-workload-alert` and `replica-status-alert` are gone** from
   the Cluster tab, and `BabyMonitor:EvaluatorTickMilliseconds` and `BabyMonitor:ProfileRefreshSeconds` are no longer read.
+- **Finish every open plugin update before this upgrade.** Look for open ones with `GET /api/workloads/updates` and
+  retry or give up a halted one on the old release: this one has no Retry or Give up. The migration drops the tables
+  behind them.
+- **Installed plugins live only in the database and object storage.** Every replica offers what the installation
+  records name, and a plugin update no longer moves from replica to replica. A plugin that shows "Install the plugin
+  again" has an old record without its artifact and needs one install. The plugin volume holds nothing that is needed
+  and can be deleted. The backend needs a writable temporary directory, which the chart mounts.
+- **No plugin install needs a restart any more.** An install that meets another one of the same type answers 409
+  `install_in_progress` at once. An update that its plugin pool does not answer changes nothing and answers 503
+  `install_pool_not_answering`; one the pool refuses answers 422 with the pool's own code
+  ([why an install is refused](docs/reference/plugin-installs.md#why-an-install-is-refused)).
+- **Gone with the old plugin update:**
+  - the settings `Plugins:CustomPluginsDirectory`, `Plugins:InstallLockWaitSeconds`,
+    `Plugins:RetentionLockWaitSeconds`, `Plugins:TypeCatchUpTimeout`, `Plugins:TypeCatchUpRetryDelay`,
+    `Plugins:TypeCatchUpRetryMaxDelay` and the section `Workloads:PluginRoll`; `Plugins:PluginsDirectory` is empty
+    by default and only for development builds;
+  - the calls to read, retry and give up a plugin roll, and `GET /api/plugins/types/{id}/replica-outcomes`;
+  - the response fields `pendingAssemblySha256`, `updateAvailable`, `requiresRestart`, `restartReason`, `buildKnown` and
+    `pendingSha`, and `assemblyPath` of an install;
+  - the alert `plugin.roll_incomplete`, and the jobs `plugin-grant-restore`, `trusted-keys-revalidation`,
+    `plugin-artifact-store` and `plugin-pool-follower`.
+- **An application deploy that is cut off leaves an application without workloads.** Remove it and deploy again. The
+  automatic update of the plugin pools waits until all replicas run one build.
 - **A command to an adapter is sent once and stored nowhere.** It fails at once when the replica that holds the adapter's
   session stops, and the adapter may still have carried it out. A migration drops `integration.workload_commands`, and
-  the settings `CommandPollIntervalMilliseconds`, `PresenceSweepSeconds`, `CompletedCommandRetentionHours` and
-  `InstallEvacuationTimeoutSeconds` under `Workloads:Gateway` are no longer read.
+  the settings `CommandPollIntervalMilliseconds`, `PresenceSweepSeconds`, `CompletedCommandRetentionHours`,
+  `InstallEvacuationTimeoutSeconds` and `InstallFenceMaxHoldSeconds` under `Workloads:Gateway` are no longer read.
 - **Adapter frames are no longer replicated between replicas.** Gone are the settings `Workloads:ObservationReplication:*`,
+  the chart values `workloads.observationReplication.*`,
   the health check `observation-replication`, the metrics `reeve_workload_observation*` and the Replication badge on the
   device page. A plugin that implements `IAdapterObservationConsumer` or `IAdapterObservationCheckpointSource` still
   loads, and the host never calls those members.
@@ -152,7 +202,7 @@ Upgrading:
   ([the full stop](docs/operations/upgrading.md#the-full-stop),
   [plugin pools on Orleans](docs/operations/upgrading.md#plugin-pools-are-orleans-clusters)).
   - **The pools' cluster store is the schema `cluster`.** The backend creates the schema in the application database
-    and installs the store into it when it starts (the migration job does it too), so a default install sets nothing and
+    and installs the store into it when it starts, so a default install sets nothing and
     needs no second database; the application's role needs `CREATE` on the database, which its owner
     has. `ConnectionStrings:ClusterStore` is an optional setting that names another database for the store (the schema is
     still `cluster`), with a password of its own that `ClusterStore:Password` takes from a secret source. The store needs no
@@ -160,8 +210,8 @@ Upgrading:
     dump or another database brings an old one back. A later release that changes the Microsoft.Orleans package or the
     store revision drops the schema, with whatever was made to depend on it (views, foreign keys), and installs it again, and is a full stop: a
     build that meets the old store while other replicas run refuses to start. The Compose stacks and the chart need no
-    setting for the default. The table `plugin_roll_turns` moves from the schema `cluster` to `integration` by a migration, so the
-    application keeps nothing in `cluster`; `postgresql.clusterStore.database` selects a database of its own on Helm
+    setting for the default. The
+    application keeps no table of its own in `cluster`; `postgresql.clusterStore.database` selects a database of its own on Helm
     ([the cluster store](docs/operations/deployment.md#the-cluster-store)).
   - **Every backend replica is a silo of the backend cluster.** The replicas form one Orleans cluster of their own
     (`backend`), which stores its membership and reminders in the schema `cluster`, so the store revision is 2 and a
@@ -233,16 +283,13 @@ Upgrading:
   captures neither), and a `MediaPlayer` an `isOn` power switch.
 - **Reeve SDK 1.10.0.** SDK 1.10.0 added the `AirPurifier` device type.
 - **The app always runs as a cluster, and `Coordination:Clustered` and `Workloads:PluginRoll:FleetSize` are removed.**
-  A single replica runs the Matter live-state relay, the plugin roll's census, observation replication (on unless
+  A single replica runs the Matter live-state relay, observation replication (on unless
   `Workloads:ObservationReplication:Enabled` is `false`) and the replica-id conflict check, as every replica of a fleet
-  does. A single replica now also drops a repeated identical Matter button press inside the 10 s dedup window. A plugin
-  roll waits for as many live replicas as the backend cluster has active silos, counted on every call, so it does not
-  wait for a replica that stopped gracefully, and waits with "the backend cluster is not readable" when it cannot count
-  them; the `fleet_size_unset` refusal, the `plugin-roll-fleet` and `coordination` health checks and the Docker refusal
+  does. A single replica now also drops a repeated identical Matter button press inside the 10 s dedup window. The
+  `fleet_size_unset` refusal, the `plugin-roll-fleet` and `coordination` health checks and the Docker refusal
   at boot (exit code 75) are gone, and a plugin pool may not run more than one replica on a provider without the
   workloads library's replicas feature, such as Docker. The chart drops `coordination.clustered` and
-  `workloads.pluginRoll.fleetSize`, and the backend Deployment renders `RollingUpdate` (`maxSurge: 0`,
-  `maxUnavailable: 1`) at every replica count unless `cluster.fullStopUpgrade` is set. The Compose files drop
+  `workloads.pluginRoll.fleetSize`. The Compose files drop
   `COORDINATION_CLUSTERED` and `WORKLOADS_PLUGINROLL_FLEETSIZE`. A leftover `Coordination:Clustered` or
   `Workloads:PluginRoll:FleetSize` in your configuration is no longer read and does no harm; remove it when convenient
   ([running multiple replicas](docs/operations/running-multiple-replicas.md),
@@ -1545,7 +1592,7 @@ Upgrading from 1.2.0:
   can read *Requires restart*. A reload the judgement refuses before the stop leaves the old copy running; when the
   judgement could not reach a pool, the old copy is stopped and the new copy's start verifies the build again, so a
   refusal then leaves no copy running. See [an install reports one blocked
-  outcome](docs/architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+  outcome](docs/architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
 - A native plugin's calls through its vended HTTP client export no trace span and have no entry in the plugin call log:
   each call is a line of the binding's log that ends with "(reported by the plugin process)". The runtime metrics the
   backend exports describe the backend process, not plugin code, and the pool's memory is visible only as the

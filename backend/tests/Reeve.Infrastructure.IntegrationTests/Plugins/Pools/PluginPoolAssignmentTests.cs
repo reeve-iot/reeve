@@ -56,7 +56,7 @@ public sealed class PluginPoolAssignmentTests(PluginPoolWorld world) : IClassFix
     }
 
     [Fact]
-    public async Task An_assignment_to_a_connected_pool_that_verifies_writes_the_row_and_the_audit_in_one_save_and_one_change_log_entry()
+    public async Task An_assignment_to_a_connected_pool_that_verifies_writes_the_row_and_the_audit_and_announces_one_change()
     {
         var pluginTypeId = NewTypeId();
         var pool = await NewPoolAsync();
@@ -159,8 +159,7 @@ public sealed class PluginPoolAssignmentTests(PluginPoolWorld world) : IClassFix
             this.owner = owner;
             var factory = new PooledPluginFactories(
                     InertTypeVerification.Instance,
-                    new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
-                    InertFileLists.Instance,
+                    TestPluginBuilds.Over(InertFileLists.Instance),
                     new FixedPoolAssignments(),
                     new PoolFailures(),
                     new PooledBindings(),
@@ -171,7 +170,7 @@ public sealed class PluginPoolAssignmentTests(PluginPoolWorld world) : IClassFix
                     new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions())),
                     new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
                     new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true))
-                .Create(pluginTypeId, "1.0.0", owner.assemblyPath, Declaration);
+                .Create(pluginTypeId, "1.0.0", new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory(owner.assemblyPath), Declaration);
             registry = new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [pluginTypeId] = factory },
                 new DiscoveryMatcherIndex([]));

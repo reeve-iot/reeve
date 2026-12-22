@@ -15,7 +15,7 @@ using WorkloadUpdateParkedResponse = Reeve.Contracts.Workloads.WorkloadUpdatePar
 namespace Reeve.Api.Controllers;
 
 /// <summary>Operator-facing workload-update endpoints. All require <see cref="PermissionCodes.IntegrationsManage"/>;
-/// abandon and the plugin roll's actions additionally require <see cref="PermissionCodes.WorkloadsApprove"/>, since ASP.NET Core requires BOTH when a method-level <c>[Authorize]</c> sits under a controller-level one.</summary>
+/// abandon additionally requires <see cref="PermissionCodes.WorkloadsApprove"/>, since ASP.NET Core requires BOTH when a method-level <c>[Authorize]</c> sits under a controller-level one.</summary>
 [ApiController]
 [Route("api/workloads/updates")]
 [Authorize(Policy = PermissionCodes.IntegrationsManage)]
@@ -25,7 +25,6 @@ public sealed class WorkloadUpdatesController(
     IWorkloadUpdateAbandonService abandonService,
     Reeve.Infrastructure.Workloads.Update.IWorkloadUpdateReviewService reviewService,
     Reeve.Infrastructure.Workloads.Update.IWorkloadAutoUpdateParkStore parkStore,
-    IPluginRollActions rollActions,
     Reeve.Application.Plugins.IPluginMarketplaceService marketplaceService,
     IDeploymentCapabilities deploymentCapabilities,
     IWorkloadInstanceRepository workloadInstances,
@@ -220,86 +219,5 @@ public sealed class WorkloadUpdatesController(
         if (intent is null) return false;
         var rows = await workloadInstances.ListByPluginInstanceAsync(intent.GroupInstanceId, cancellationToken);
         return rows.Count > 0 && Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(rows[0].GroupId);
-    }
-
-    /// <summary>The update's plugin roll as the walk reads it, with the <c>haltId</c> a Retry must name. 404 when the
-    /// update is unknown or its plugin type's roll belongs to another update.</summary>
-    [HttpGet("{intentId:guid}/roll")]
-    [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
-    [ProducesResponseType<PluginRollResponse>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<PluginRollResponse>> Roll(Guid intentId, CancellationToken cancellationToken)
-    {
-        var result = await rollActions.ReadAsync(intentId, cancellationToken);
-        return result.Status == PluginRollActionStatus.Ok
-            ? Ok(result.Roll)
-            : NotFound(CreateProblem(StatusCodes.Status404NotFound, result.Message));
-    }
-
-    /// <summary>Ends a halt once its cause is fixed. The body names the halt the operator was shown; a halt that
-    /// changed since answers 409 with <c>currentHaltId</c>, and an unfinished turn's fence with <c>notBeforeUtc</c>.</summary>
-    [HttpPost("{intentId:guid}/roll/retry")]
-    [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
-    [ProducesResponseType<PluginRollActionResponse>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<PluginRollActionResponse>> RetryRoll(
-        Guid intentId,
-        [FromBody] PluginRollRetryRequest request,
-        CancellationToken cancellationToken)
-    {
-        deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, CapabilityCaller.Actor, "Retrying a plugin update is refused.");
-        if (request is null || request.HaltId == Guid.Empty)
-        {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "A haltId is required to retry a halt."));
-        }
-
-        if (!TryGetCurrentUserId(out var actorUserId))
-        {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Retry is recorded against a user."));
-        }
-
-        return Answer(intentId, await rollActions.RetryAsync(intentId, request.HaltId, actorUserId, cancellationToken));
-    }
-
-    /// <summary>Ends the update where it stands: the plugin roll fails on its next call and the update ends
-    /// rollback-failed with nothing undone. An update that completes first is not given up.</summary>
-    [HttpPost("{intentId:guid}/roll/give-up")]
-    [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
-    [ProducesResponseType<PluginRollActionResponse>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<PluginRollActionResponse>> GiveUpRoll(Guid intentId, CancellationToken cancellationToken)
-    {
-        deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, CapabilityCaller.Actor, "Giving up a plugin update is refused.");
-        if (!TryGetCurrentUserId(out var actorUserId))
-        {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Give up is recorded against a user."));
-        }
-
-        return Answer(intentId, await rollActions.GiveUpAsync(intentId, actorUserId, cancellationToken));
-    }
-
-    private ActionResult<PluginRollActionResponse> Answer(Guid intentId, PluginRollActionResult result)
-    {
-        switch (result.Status)
-        {
-            case PluginRollActionStatus.Ok:
-                return Ok(new PluginRollActionResponse { IntentId = intentId, Message = result.Message, Roll = result.Roll });
-            case PluginRollActionStatus.NotFound:
-                return NotFound(CreateProblem(StatusCodes.Status404NotFound, result.Message));
-            default:
-                var problem = CreateProblem(StatusCodes.Status409Conflict, result.Message);
-                problem.Extensions["currentHaltId"] = result.CurrentHaltId;
-                problem.Extensions["notBeforeUtc"] = result.NotBeforeUtc;
-                return Conflict(problem);
-        }
     }
 }

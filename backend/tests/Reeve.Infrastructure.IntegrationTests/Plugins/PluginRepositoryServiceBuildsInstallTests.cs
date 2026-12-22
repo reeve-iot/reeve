@@ -18,6 +18,7 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Plugins;
 using Reeve.Application.Repositories;
+using Reeve.Application.Versioning;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -25,6 +26,8 @@ using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
 using Xunit;
@@ -46,13 +49,9 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     private readonly Reeve.Plugins.Testing.TestPluginArtifactStore _store = new();
     private readonly Guid _actor = Guid.NewGuid();
     private readonly Guid _repoId = Guid.NewGuid();
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "reeve-builds-install-" + Guid.NewGuid().ToString("N"));
     private readonly MLDsa _key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
     private string PublicKeyBase64 => Convert.ToBase64String(_key.ExportMLDsaPublicKey());
     private readonly int _major = Reeve.Application.Versioning.HostRuntimeVersion.Current.Major;
-    private string PluginsRoot => Path.Combine(_root, "plugins");
-    private string StagingRoot => Path.Combine(PluginsRoot, PluginLayerStaging.DirectoryName);
-    private string VersionDir => Path.Combine(PluginsRoot, _repoId.ToString("D"), Version);
 
     public PluginRepositoryServiceBuildsInstallTests()
     {
@@ -71,7 +70,6 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         _db.Dispose();
         _key.Dispose();
-        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
     }
 
     private static byte[] Assembly(string name, int major)
@@ -172,12 +170,6 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             .Returns(Task.FromResult(layer));
     }
 
-    private static Dictionary<string, string> Snapshot(string dir) =>
-        Directory.Exists(dir)
-            ? Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
-                .ToDictionary(f => Path.GetRelativePath(dir, f), f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f))))
-            : [];
-
     private static InstallPluginFromRepositoryRequest Request() =>
         new(Version, "Fixture", AcknowledgedAnomalies: ["unsigned_install"]);
 
@@ -187,132 +179,56 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         return (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
     }
 
-    private async Task ManifestOnDiskIsTheStoredOneAsync(string seeded)
+    private async Task NothingIsRecordedAsync(byte[] layer)
     {
-        var onDisk = File.ReadAllText(Path.Combine(VersionDir, "reeve-plugin.json"));
-        onDisk.Should().Be((await _db.PluginRepositoryReleases.AsNoTracking().SingleAsync()).ManifestJson);
-        System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(onDisk), System.Text.Json.Nodes.JsonNode.Parse(seeded))
-            .Should().BeTrue("the file is the document that was released");
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+        (await _store.GetAsync(Hex(layer))).Should().BeNull("a refused layer is not kept for the replicas and pools");
     }
 
-    private void StagingRootIsEmpty() =>
-        (Directory.Exists(StagingRoot) ? Directory.EnumerateFileSystemEntries(StagingRoot) : []).Should().BeEmpty(
-            "every refusal deletes its staging directory");
+    private async Task TheRecordHoldsAsync(byte[] layer, string manifest)
+    {
+        var record = await _db.PluginInstallations.AsNoTracking().SingleAsync();
+        record.ArtifactSha256.Should().Be(Hex(layer), "the stored artefact of a list is the layer");
+        System.Text.Json.Nodes.JsonNode.DeepEquals(
+                System.Text.Json.Nodes.JsonNode.Parse(record.ArtifactManifestJson!), System.Text.Json.Nodes.JsonNode.Parse(manifest))
+            .Should().BeTrue("the record holds the document that was released");
+        (await _store.GetAsync(Hex(layer))).Should().Equal(layer);
+    }
 
     [Fact]
-    public async Task A_two_build_layer_installs_with_both_builds_verified_and_nothing_left_in_staging()
+    public async Task A_two_build_layer_installs_with_both_builds_verified_and_its_layer_stored()
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
 
-        var response = await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
+        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
 
-        Snapshot(VersionDir).Keys.Should().BeEquivalentTo(
-            Path.Combine($"net{_major - 1}.0", Entry), Path.Combine($"net{_major}.0", Entry), "reeve-plugin.json", ".artifact-sha256");
-        File.ReadAllText(Path.Combine(VersionDir, ".artifact-sha256")).Should().Be(Hex(layer));
-        await ManifestOnDiskIsTheStoredOneAsync(manifest);
-        response.AssemblyPath.Should().Be(VersionDir, "a list has no single assembly; the version directory is where it lives");
+        await TheRecordHoldsAsync(layer, manifest);
         var record = await _db.PluginInstallations.SingleAsync();
         record.SignatureStatus.Should().Be(SignatureStatus.Verified);
         record.VerifyingPublicKeyMlDsa65.Should().Be(PublicKeyBase64);
-        record.ArtifactSha256.Should().Be(Hex(layer), "the stored artefact of a list is the layer");
-        (await _store.GetAsync(Hex(layer))).Should().Equal(layer);
-        StagingRootIsEmpty();
     }
 
-    private static Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories InertFactories()
-    {
-        var ssrf = Options.Create(new Reeve.Infrastructure.Security.SsrfGuardOptions());
-        var grants = new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressGrants(NullLogger<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressGrants>.Instance);
-        var guard = new Reeve.Infrastructure.Security.SsrfGuard(
-            ssrf, NullLogger<Reeve.Infrastructure.Security.SsrfGuard>.Instance, Reeve.Infrastructure.Security.HostTlsTrust.None,
-            Reeve.Infrastructure.Security.CertificateRejectionAlertReporter.None);
-        var instances = new Reeve.Infrastructure.Plugins.Pools.Egress.PoolInstanceCredentials(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), static () => throw new NotSupportedException(), grants);
-        var proxy = new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy(
-            grants, instances, guard, ssrf, Options.Create(new Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions()),
-            TimeProvider.System,
-            NullLogger<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy>.Instance);
-        return new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories(
-            Reeve.Tests.Shared.InertTypeVerification.Instance,
-            new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
-            Reeve.Tests.Shared.InertFileLists.Instance,
-            new Reeve.Tests.Shared.FixedPoolAssignments(),
-            new Reeve.Infrastructure.Plugins.Pools.PoolFailures(),
-            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings(),
-            TimeProvider.System,
-            new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess(grants, instances, proxy, ssrf, NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginGrantStore>(), NSubstitute.Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()),
-            NullLoggerFactory.Instance,
-            Options.Create(new PluginsOptions()),
-            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets(
-                Options.Create(new Reeve.Infrastructure.Onboarding.DeviceOnboardingServiceOptions())),
-            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(TimeProvider.System, NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance),
-            new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
-    }
-
-    private PluginsOptions BootOptions(bool requireSignature) =>
-        new() { PluginsDirectory = PluginsRoot, RequireSignature = requireSignature };
-
-    private InstalledPluginFiles BootLoader(bool requireSignature)
-    {
-        var provider = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
-            .AddDbContext<ReeveDbContext>(o => o
-                .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(_dbName))
-                .UseTimescaleDb())
-            .AddSingleton(_audit).BuildServiceProvider();
-        return new InstalledPluginFiles(
-            NullLogger<InstalledPluginFiles>.Instance,
-            provider.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-            Options.Create(BootOptions(requireSignature)),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(provider.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()));
-    }
-
-    private string[] Boot(bool requireSignature) => BootAndReport(requireSignature).Reasons;
-
-    private (string[] Reasons, bool Loaded) BootAndReport(bool requireSignature)
-    {
-        var ledger = new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger();
-        var options = BootOptions(requireSignature);
-        var loader = BootLoader(requireSignature);
-        Reeve.Infrastructure.Plugins.NativePluginBootReader.Read(
-            options,
-            loader,
-            new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(
-                loader, NullLogger<InstalledPluginFiles>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, options),
-            InertFactories(),
-            ledger,
-            NullLogger<InstalledPluginFiles>.Instance);
-        return ([.. ledger.Occurrences.Select(occurrence => occurrence.Reason)], ledger.FactoryVersions.ContainsKey(TypeId));
-    }
-
-    private void BootsLoaded(string because)
-    {
-        var (reasons, loaded) = BootAndReport(requireSignature: true);
-        reasons.Should().NotContain(reason => reason.StartsWith("signature_rejected", StringComparison.Ordinal), because)
-            .And.NotContain(reason => reason.StartsWith("not_a_managed_assembly", StringComparison.Ordinal), because);
-        loaded.Should().BeTrue(because);
-    }
+    private async Task<NativeEntryReading> JudgeInstalledAsync() =>
+        new NativePluginCatalogue(HostRuntimeVersion.Current, Options.Create(new PluginsOptions { RequireSignature = true }))
+            .Judge(await _db.PluginInstallations.AsNoTracking().SingleAsync());
 
     [Fact]
-    public async Task A_two_build_install_boots_on_the_build_the_runtime_selects_and_keeps_its_verified_status_across_reboots()
+    public async Task A_two_build_install_is_offered_on_the_build_the_runtime_selects_under_RequireSignature()
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
         await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
 
-        BootsLoaded("the first boot verifies the selected build");
-        BootsLoaded("a second boot judges the same build the same way");
+        var entry = (await JudgeInstalledAsync()).Should().BeOfType<NativeEntryReading.Found>().Subject.Entry;
 
-        File.WriteAllBytes(Path.Combine(VersionDir, $"net{_major - 1}.0", Entry), Assembly("Replaced", _major - 1));
-        BootsLoaded("the other build is not judged");
-        File.WriteAllBytes(Path.Combine(VersionDir, $"net{_major}.0", Entry), Assembly("Replaced", _major));
-        var refused = BootAndReport(requireSignature: true);
-        refused.Reasons.Should().Contain(reason => reason.StartsWith("signature_rejected", StringComparison.Ordinal))
-            .And.NotContain(reason => reason.StartsWith("not_a_managed_assembly", StringComparison.Ordinal));
-        refused.Loaded.Should().BeFalse("a rejected build never reaches the factory scan");
+        var build = entry.Build.Should().BeOfType<PluginBuildRef.Artifact>().Subject;
+        build.ArtifactSha256.Should().Be(Hex(layer));
+        build.EntryRelativePath.Should().Be($"net{_major}.0/{Entry}");
     }
 
     [Fact]
-    public async Task A_two_build_install_whose_repository_was_removed_still_boots_under_RequireSignature()
+    public async Task A_two_build_install_whose_repository_was_removed_is_still_offered_under_RequireSignature()
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
@@ -321,14 +237,11 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         await _db.SaveChangesAsync();
         (await _db.PluginRepositoryReleases.CountAsync()).Should().Be(0, "the release rows go with their repository");
 
-        BootsLoaded("the record's own signature and key verify the build");
-
-        File.WriteAllBytes(Path.Combine(VersionDir, $"net{_major}.0", Entry), Assembly("Replaced", _major));
-        Boot(requireSignature: true).Should().Contain(reason => reason.StartsWith("signature_rejected", StringComparison.Ordinal), "the stored key still judges the build");
+        (await JudgeInstalledAsync()).Should().BeOfType<NativeEntryReading.Found>();
     }
 
     [Fact]
-    public async Task A_refused_two_build_install_leaves_nothing_a_boot_can_load()
+    public async Task A_two_build_layer_with_one_wrong_hash_is_refused_and_recorded_nowhere()
     {
         var (layer, manifest) = Layer(_key, [
             new Built($"net{_major - 1}.0", Assembly("Fixture", _major - 1)),
@@ -337,14 +250,11 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
 
         (await InstallRefused()).Reason.Should().Be("invalid_build");
 
-        InstalledPluginManifest.ScanInstallRoot(PluginsRoot).Should().BeEmpty();
-        InstalledPluginManifest.FindConventionAssemblies(PluginsRoot, [], null).Should().BeEmpty();
-        Boot(requireSignature: true).Should().BeEmpty();
-        StagingRootIsEmpty();
+        await NothingIsRecordedAsync(layer);
     }
 
     [Fact]
-    public async Task A_build_whose_hash_differs_from_its_claim_refuses_the_install_and_leaves_no_file_anywhere()
+    public async Task A_build_whose_hash_differs_from_its_claim_refuses_the_install_and_audits_it()
     {
         var (layer, manifest) = Layer(_key, [new Built($"net{_major}.0", Assembly("Fixture", _major), Hash: new string('0', 64))]);
         Seed(layer, manifest);
@@ -352,27 +262,23 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         var refusal = await InstallRefused();
 
         refusal.Reason.Should().Be("invalid_build");
-        Directory.Exists(VersionDir).Should().BeFalse("nothing reaches the version directory before every check passed");
-        StagingRootIsEmpty();
-        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+        await NothingIsRecordedAsync(layer);
         await _audit.Received().WriteAsync(Arg.Is<Reeve.Application.Auditing.AuditEntry>(e => e.Action == "plugin.install.failed"), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task A_reinstall_of_the_same_version_that_is_refused_leaves_the_live_version_directory_byte_identical()
+    public async Task A_reinstall_of_the_same_version_that_is_refused_leaves_the_installed_layer_in_place()
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
         await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
-        var live = Snapshot(VersionDir);
 
         var (bad, badManifest) = Layer(_key, [new Built($"net{_major}.0", Assembly("Other", _major), Hash: new string('1', 64))]);
         Seed(bad, badManifest);
         var refusal = await InstallRefused();
 
         refusal.Reason.Should().Be("invalid_build");
-        Snapshot(VersionDir).Should().BeEquivalentTo(live);
-        StagingRootIsEmpty();
+        await TheRecordHoldsAsync(layer, manifest);
     }
 
     [Fact]
@@ -385,8 +291,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         var refusal = await InstallRefused();
 
         refusal.Reason.Should().Be("entrypoint_missing");
-        Directory.Exists(VersionDir).Should().BeFalse();
-        StagingRootIsEmpty();
+        await NothingIsRecordedAsync(partial);
     }
 
     [Fact]
@@ -400,8 +305,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
 
         refusal.Reason.Should().Be("invalid_build");
         refusal.Message.Should().Contain("reeve-plugin.json");
-        Directory.Exists(VersionDir).Should().BeFalse();
-        StagingRootIsEmpty();
+        await NothingIsRecordedAsync(layer);
     }
 
     [Fact]
@@ -414,8 +318,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
 
         refusal.Reason.Should().Be("target_framework_unsupported");
         refusal.Message.Should().Contain($".NET {_major + 1}");
-        Directory.Exists(VersionDir).Should().BeFalse();
-        StagingRootIsEmpty();
+        await NothingIsRecordedAsync(layer);
     }
 
     [Fact]
@@ -427,50 +330,8 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         var refusal = await InstallRefused();
 
         refusal.Reason.Should().Be("invalid_build");
-        Directory.Exists(VersionDir).Should().BeFalse();
+        await NothingIsRecordedAsync(layer);
         await _oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
-    }
-
-    [Fact]
-    public async Task A_restore_from_the_cluster_artifact_store_reproduces_the_installed_directory()
-    {
-        var (layer, manifest) = GoodLayer();
-        Seed(layer, manifest);
-        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
-        var installed = Snapshot(VersionDir);
-        Directory.Delete(VersionDir, recursive: true);
-        _oci.ClearReceivedCalls();
-
-        var dir = await CreateService().EnsureArtifactPresentAsync(_repoId, Version, CancellationToken.None);
-
-        dir.Should().Be(VersionDir);
-        Snapshot(VersionDir).Should().BeEquivalentTo(installed);
-        await _oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
-        StagingRootIsEmpty();
-    }
-
-    [Fact]
-    public async Task A_re_pull_from_the_repository_reproduces_the_installed_directory_and_an_entry_that_fails_its_file_hash_leaves_nothing()
-    {
-        var (layer, manifest) = GoodLayer();
-        Seed(layer, manifest);
-        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
-        var installed = Snapshot(VersionDir);
-        Directory.Delete(VersionDir, recursive: true);
-        await _store.DeleteAsync(Hex(layer));
-
-        await CreateService().EnsureArtifactPresentAsync(_repoId, Version, CancellationToken.None);
-        Snapshot(VersionDir).Should().BeEquivalentTo(installed);
-
-        Directory.Delete(VersionDir, recursive: true);
-        await _store.DeleteAsync(Hex(layer));
-        var altered = Replacing(layer, $"net{_major}.0/{Entry}", Assembly("Altered", _major));
-        _oci.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(altered));
-        var act = () => CreateService().EnsureArtifactPresentAsync(_repoId, Version, CancellationToken.None);
-        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be("invalid_build");
-        Directory.Exists(VersionDir).Should().BeFalse("a restore that fails a check promotes nothing");
-        StagingRootIsEmpty();
     }
 
     private void SeedFlatLayerWithWrongEntryHash()
@@ -486,18 +347,6 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     }
 
     [Fact]
-    public async Task A_flat_layer_whose_entry_hash_differs_from_the_manifest_is_refused_on_a_re_pull()
-    {
-        SeedFlatLayerWithWrongEntryHash();
-
-        var act = () => CreateService().EnsureArtifactPresentAsync(_repoId, Version, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be("invalid_build");
-        Directory.Exists(VersionDir).Should().BeFalse();
-        StagingRootIsEmpty();
-    }
-
-    [Fact]
     public async Task A_flat_layer_whose_entry_hash_differs_from_the_manifest_is_refused_on_install()
     {
         SeedFlatLayerWithWrongEntryHash();
@@ -505,20 +354,18 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         var refusal = await InstallRefused();
 
         refusal.Reason.Should().Be("invalid_build");
-        Directory.Exists(VersionDir).Should().BeFalse();
-        StagingRootIsEmpty();
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
     }
 
     private static InstallPluginFromRepositoryRequest AcknowledgingCodeChange() =>
         new(Version, "Fixture", AcknowledgedAnomalies: ["unsigned_install", "code_changed_same_version"]);
 
     [Fact]
-    public async Task A_same_version_reinstall_with_different_code_asks_for_confirmation_and_keeps_the_live_files()
+    public async Task A_same_version_reinstall_with_different_code_asks_for_confirmation_and_keeps_the_installed_layer()
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
         await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
-        var live = Snapshot(VersionDir);
         var (changed, changedManifest) = Layer(_key, [new Built($"net{_major}.0", Assembly("Changed", _major))]);
         Seed(changed, changedManifest);
 
@@ -526,12 +373,11 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
 
         var thrown = (await act.Should().ThrowAsync<PluginInstallRequiresConfirmationException>()).Which;
         thrown.Anomalies.Select(a => a.Code).Should().Contain("code_changed_same_version");
-        Snapshot(VersionDir).Should().BeEquivalentTo(live, "nothing reaches the live version directory before the operator confirms");
-        StagingRootIsEmpty();
+        await TheRecordHoldsAsync(layer, manifest);
     }
 
     [Fact]
-    public async Task A_confirmed_same_version_reinstall_leaves_exactly_the_new_layer_and_none_of_the_old()
+    public async Task A_confirmed_same_version_reinstall_records_the_new_layer()
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
@@ -541,27 +387,17 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
 
         await CreateService().InstallAsync(_actor, _repoId, AcknowledgingCodeChange(), cancellationToken: CancellationToken.None);
 
-        Snapshot(VersionDir).Keys.Should().BeEquivalentTo(Path.Combine($"net{_major}.0", Entry), "reeve-plugin.json", ".artifact-sha256");
-        File.ReadAllText(Path.Combine(VersionDir, ".artifact-sha256")).Should().Be(Hex(changed));
-        await ManifestOnDiskIsTheStoredOneAsync(changedManifest);
-        (await _db.PluginInstallations.SingleAsync()).ArtifactSha256.Should().Be(Hex(changed));
-        StagingRootIsEmpty();
+        await TheRecordHoldsAsync(changed, changedManifest);
     }
 
     private PluginRepositoryService CreateService()
     {
-        var pluginsOptions = Options.Create(new PluginsOptions
-        {
-            CustomPluginsDirectory = PluginsRoot,
-        });
+        var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = [OciHost, "github.com"] }));
         var httpFactory = Substitute.For<IHttpClientFactory>();
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             _db, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(),
             NullLogger<IntegrationSettingsStore>.Instance);
-        var nativeRegistrar = Substitute.For<INativePluginTypeRegistrar>();
-        nativeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new NativeRegisterOutcome(true, TypeId, null));
 
         return new PluginRepositoryService(
             _db, new DbTrustedKeysSource(_db), new TrustedKeysFeature(),
@@ -580,8 +416,8 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             _oci,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            nativeRegistrar,
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -594,17 +430,15 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             _store,
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
-            typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: Substitute.For<IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            pluginInstallGate: new PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(_db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());

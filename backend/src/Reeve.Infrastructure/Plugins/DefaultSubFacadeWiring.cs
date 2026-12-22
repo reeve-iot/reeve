@@ -24,14 +24,12 @@ using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
-using StackExchange.Redis;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Plugins;
 
 internal sealed class DefaultSubFacadeWiring(
     IServiceScopeFactory scopeFactory,
-    IConnectionMultiplexer redis,
     IDeviceStateFeed deviceStateFeed,
     ITypedDeviceStateFeed typedDeviceStateFeed,
     IPluginDeviceOwnershipIndex ownershipIndex,
@@ -45,6 +43,8 @@ internal sealed class DefaultSubFacadeWiring(
     OpenEgressAlerts openEgressAlerts,
     IOptions<PluginEgressOptions> egressOptions) : ISubFacadeWiring
 {
+    private readonly PluginCacheExpiry _cacheExpiry = new(TimeProvider.System);
+
     private readonly Lazy<IOutputPluginsByType?> _outputPlugins = new(() =>
     {
         using var scope = scopeFactory.CreateScope();
@@ -108,7 +108,7 @@ internal sealed class DefaultSubFacadeWiring(
                     break;
                 }
                 case PluginPermissions.Cache:
-                    bag[typeof(IPluginDistributedCache)] = new PluginDistributedCache(redis, context.InstanceId);
+                    bag[typeof(IPluginDistributedCache)] = new PluginDistributedCache(scopeFactory, _cacheExpiry, context.InstanceId);
                     break;
                 case PluginPermissions.Storage:
                     bag[typeof(IObjectStorageAccess)] = new ScopedObjectStorageAccess(scopeFactory, context.PluginTypeId);

@@ -13,18 +13,10 @@ internal sealed class PluginInstanceConvergence(
     PluginRuntimeRecords runtimeRecords,
     ILogger<PluginInstanceConvergence> logger) : IPluginInstanceConvergence
 {
-    private PluginInstanceState? announced;
-
     public async Task<bool> RunAsync(PluginConfig config, CancellationToken superseded)
     {
         if (!await runtimeRecords.WaitForBootAsync(superseded).ConfigureAwait(false))
             return true;
-
-        if (config.Instances.MembershipDiffers(announced))
-        {
-            runtimeRecords.NoteTargetableMayHaveChanged();
-            announced = config.Instances;
-        }
 
         try
         {

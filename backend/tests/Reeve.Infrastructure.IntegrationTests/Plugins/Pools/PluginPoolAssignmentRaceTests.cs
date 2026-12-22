@@ -260,8 +260,7 @@ public sealed class PluginPoolAssignmentRaceTests(PluginPoolWorld world) : IClas
         view.Unload();
         var factory = new PooledPluginFactories(
                 InertTypeVerification.Instance,
-                new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
-                InertFileLists.Instance,
+                TestPluginBuilds.Over(InertFileLists.Instance),
                 new FixedPoolAssignments(),
                 new PoolFailures(),
                 new PooledBindings(),
@@ -272,7 +271,7 @@ public sealed class PluginPoolAssignmentRaceTests(PluginPoolWorld world) : IClas
                 new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions())),
                 new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
                 new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true))
-            .Create(typeId, "1.0.0", assemblyPath, Declaration);
+            .Create(typeId, "1.0.0", new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory(assemblyPath), Declaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [typeId] = factory },
             new DiscoveryMatcherIndex([]));

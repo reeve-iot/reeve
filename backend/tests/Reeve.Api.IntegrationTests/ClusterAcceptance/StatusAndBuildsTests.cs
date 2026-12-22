@@ -13,17 +13,10 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Cluster;
 using Reeve.Contracts;
-using Reeve.Domain.Entities;
-using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Workloads.ModuleSwap;
-using Reeve.Infrastructure.Workloads.PluginRoll;
-using Reeve.Pipeline;
-using Reeve.Workloads.Abstractions.Update;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -119,69 +112,6 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
         finally
         {
             await StopAllAsync(failure, fenced);
-        }
-    }
-
-    [Fact]
-    public async Task a_replica_restarted_mid_roll_appears_in_the_census_with_its_new_process_id_and_the_roll_proceeds()
-    {
-        await PrepareAsync("status-roll");
-        await factory.PeersAsync();
-        FencedReplica? restarted = null;
-        Exception? failure = null;
-        try
-        {
-            const int fleet = ClusterAcceptanceFactory.ReplicaCount;
-            var id = $"aaa-roll-{Guid.NewGuid():N}";
-            var first = new RecordingActivator();
-            restarted = await factory.StartReplicaAsync("st-roll", first.Install, replicaId: id);
-            var before = ProcessOf(restarted);
-            var census = factory.Services.GetRequiredService<IPluginRollCensus>();
-            await UntilReportingAsync(
-                async note => await CensusOrNullAsync(census, note) is { Count: fleet } members && members.Contains(new RollCensusMember(id, before)),
-                "the census counts the whole fleet and lists the head's process");
-            await using var scope = factory.Services.CreateAsyncScope();
-            var stage = scope.ServiceProvider.GetServices<IStage<WorkloadUpdateStageContext>>().Single(item => item.Id == PluginRollStage.StageId);
-            var groupId = $"acc-roll-{Guid.NewGuid():N}";
-            var context = new WorkloadUpdateStageContext
-            {
-                IntentId = Guid.NewGuid(),
-                GroupInstanceId = Guid.NewGuid(),
-                GroupId = groupId,
-                SourceKey = await SeedRollReleaseAsync(groupId, "2.0.0"),
-                ToVersion = "2.0.0",
-                Workloads = [],
-            };
-            await RollUntilAsync(stage, context, () => first.Turns > 0, "the roll sends its head a turn");
-
-            await factory.StopReplicaAsync(restarted);
-            restarted = null;
-            await UntilReportingAsync(
-                async note => await CensusOrNullAsync(census, note) is { } members && members.Count == fleet - 1 && !members.Any(member => member.ReplicaId == id),
-                "a stopped replica leaves the census");
-            await Waits.UntilAsync(
-                async () => (await stage.UpAsync(context, CancellationToken.None)).Detail is { } detail
-                    && detail.Contains("'s turn", StringComparison.Ordinal)
-                    && !detail.Contains(id, StringComparison.Ordinal),
-                "the roll moves on to the turn of a replica that is still running, without waiting for the stopped one");
-
-            var second = new RecordingActivator();
-            restarted = await factory.StartReplicaAsync("st-roll", second.Install, replicaId: id);
-            var after = ProcessOf(restarted);
-            after.Should().NotBe(before, "a restart is a new process");
-            await UntilReportingAsync(
-                async note => (await CensusOrNullAsync(census, note))?.Contains(new RollCensusMember(id, after)) == true,
-                "the census lists the restarted replica under its new process id");
-            await RollUntilAsync(stage, context, () => second.Turns > 0, "the roll sends the restarted replica its turn");
-        }
-        catch (Exception exception)
-        {
-            failure = exception;
-            throw;
-        }
-        finally
-        {
-            await StopAllAsync(failure, restarted);
         }
     }
 
@@ -353,85 +283,4 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
     }
 
 
-    private static Guid ProcessOf(FencedReplica replica) => replica.Services.GetRequiredService<ReplicaProcessIdentity>().Local.ProcessId;
-
-    private static async Task<IReadOnlyList<RollCensusMember>?> CensusOrNullAsync(IPluginRollCensus census, Action<string> note)
-    {
-        try
-        {
-            return await census.ReadAsync();
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or TimeoutException)
-        {
-            note($"{exception.GetType().Name}: {exception.Message}");
-            return null;
-        }
-    }
-
-    private static async Task UntilReportingAsync(Func<Action<string>, Task<bool>> condition, string because)
-    {
-        var last = "none seen";
-        try
-        {
-            await Waits.UntilAsync(() => condition(reason => last = reason), because);
-        }
-        catch (TimeoutException timeout)
-        {
-            throw new TimeoutException($"{timeout.Message} Last degraded state: {last}", timeout);
-        }
-    }
-
-    private async Task<string> SeedRollReleaseAsync(string pluginTypeId, string version)
-    {
-        var repositoryId = Guid.NewGuid();
-        var digest = new string('a', 64);
-        var manifest = JsonSerializer.Serialize(new
-        {
-            pluginTypeId,
-            version,
-            displayName = "Roll Plugin",
-            dllAssetName = "RollPlugin.dll",
-            minSdkVersion = DeclaredManifests.MinSdkVersion,
-            sha256 = digest,
-        });
-        var now = DateTimeOffset.UtcNow;
-        await using var scope = factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.PluginRepositories.Add(new PluginRepository(
-            repositoryId, $"acc-roll-{repositoryId:N}", "Roll Plugin", null, true, PluginRepositoryProvider.GitHub,
-            defaultUserId, now));
-        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repositoryId, version, now, manifest,
-            $"https://example.invalid/releases/{version}/RollPlugin.dll", digest, isYanked: false, now));
-        await db.SaveChangesAsync();
-        return repositoryId.ToString();
-    }
-
-    private static Task RollUntilAsync(IStage<WorkloadUpdateStageContext> stage, WorkloadUpdateStageContext context, Func<bool> reached, string because) =>
-        Waits.UntilAsync(
-            async () =>
-            {
-                await stage.UpAsync(context, CancellationToken.None);
-                return reached();
-            },
-            because);
-
-    private sealed class RecordingActivator : IPluginInstallActivator
-    {
-        private int turns;
-
-        public int Turns => Volatile.Read(ref turns);
-
-        public void Install(IServiceCollection services) => services.AddSingleton<IPluginInstallActivator>(this);
-
-        public Task<ActivationOutcome> EnsureLocalAndActivateAsync(PluginInstallEvent installEvent, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref turns);
-            return Task.FromResult(ActivationOutcome.NotRun(installEvent.Version, DidNotRunReason.Busy, "recorded by the acceptance history"));
-        }
-
-        public Task<ActivationOutcome> EnsureLocalAndActivateAsync(
-            PluginInstallEvent installEvent, RegistryCommit commit, CancellationToken cancellationToken) =>
-            EnsureLocalAndActivateAsync(installEvent, cancellationToken);
-    }
 }

@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.PluginAbstractions;
@@ -13,7 +14,7 @@ namespace Reeve.Tests.Shared;
 
 internal sealed class InProcessAlertSubscribers(IServiceProvider root) : IPooledAlertSubscribers
 {
-    private static readonly PooledPartsOwner NoOwner = new("in-process", "in-process.dll", "1.0.0", PluginManifestPermissions.Empty, new PluginDeclaration(Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], [], [])));
+    private static readonly PooledPartsOwner NoOwner = new("in-process", new PluginBuildRef.InDirectory("in-process.dll"), "1.0.0", PluginManifestPermissions.Empty, new PluginDeclaration(Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], [], [])));
 
     public ISystemAlertSubscriber Create(PluginAlertSubscriberType entry, IPluginHostServices hostServices) =>
         (ISystemAlertSubscriber)ActivatorUtilities.CreateInstance(new HostOnly(hostServices, root), entry.Type);
@@ -22,8 +23,8 @@ internal sealed class InProcessAlertSubscribers(IServiceProvider root) : IPooled
     {
         foreach (var owner in entries.GroupBy(entry => entry.OwnerPluginTypeId))
         {
-            var seeded = await bus.ReplaceOwnedAsync(owner.Key, [.. owner], RegistryCommits.Immediate, CancellationToken.None);
-            seeded.Result.Should().Be(AlertSubscriberReplacementResult.Replaced, seeded.Reason);
+            var seeded = await bus.ReplaceOwnedAsync(owner.Key, [.. owner], CancellationToken.None);
+            seeded.Failure.Should().BeNull();
         }
     }
 

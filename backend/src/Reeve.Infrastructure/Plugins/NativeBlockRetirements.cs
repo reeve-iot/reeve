@@ -33,9 +33,8 @@ public sealed partial class NativeBlockRetirements
     private readonly Dictionary<string, Retirement> _active = new(StringComparer.OrdinalIgnoreCase);
     private volatile Dictionary<string, string> _retiringOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private readonly WorkflowBlockRegistry _registry;
-    private readonly NativeBootLedger _ledger;
     private readonly PluginRuntimeRecords _records;
-    private readonly PluginTypeActivationGate _gate;
+    private readonly PluginTypeApplyGate _gate;
     private readonly ILiveRunsUsingBlocks _liveRuns;
     private readonly TimeProvider _time;
     private readonly CancellationToken _stopping;
@@ -43,9 +42,8 @@ public sealed partial class NativeBlockRetirements
 
     public NativeBlockRetirements(
         WorkflowBlockRegistry registry,
-        NativeBootLedger ledger,
         PluginRuntimeRecords records,
-        PluginTypeActivationGate gate,
+        PluginTypeApplyGate gate,
         ILiveRunsUsingBlocks liveRuns,
         TimeProvider time,
         IHostApplicationLifetime lifetime,
@@ -53,7 +51,6 @@ public sealed partial class NativeBlockRetirements
         TimeSpan? actionTimeBudget = null)
     {
         _registry = registry;
-        _ledger = ledger;
         _records = records;
         _gate = gate;
         _liveRuns = liveRuns;
@@ -160,11 +157,10 @@ public sealed partial class NativeBlockRetirements
 
     private async Task<BlockRetirementOutcome> RemoveAsync(Retirement retirement, CancellationToken token)
     {
-        using (await _gate.EnterAsync(retirement.PluginTypeId, token).ConfigureAwait(false))
+        using (await _gate.EnterAsync(token).ConfigureAwait(false))
         {
             token.ThrowIfCancellationRequested();
             var removed = _registry.RemoveOwnedBlocks(retirement.PluginTypeId, retirement.BlockTypeIds);
-            _ledger.RecordPartsUnloaded(retirement.PluginTypeId, PluginPartKinds.WorkflowBlocks);
             lock (_lock)
             {
                 _active.Remove(retirement.PluginTypeId);

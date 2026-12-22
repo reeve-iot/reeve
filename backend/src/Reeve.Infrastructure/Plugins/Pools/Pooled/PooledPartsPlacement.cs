@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 
@@ -6,7 +7,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed class PooledPartsPlacement(
     PooledPartsRegistrar registrar,
     IPooledTypeVerification verification,
-    PluginAssemblyHashes hashes,
+    IPluginBuilds builds,
     PoolEgressAccess egress) : IPooledPartsPlacement
 {
     public IReadOnlyList<PooledPartsType> Types() =>
@@ -16,9 +17,9 @@ internal sealed class PooledPartsPlacement(
     {
         var owner = registrar.CurrentOf(pluginTypeId)
             ?? throw new InvalidOperationException($"The plugin type '{pluginTypeId}' declares no parts in this process.");
-        var assemblySha256 = await hashes.OfAsync(owner.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        var assemblySha256 = await builds.AssemblySha256Async(owner.Build, cancellationToken).ConfigureAwait(false);
         await verification.EnsureAsync(
-            poolId, new PooledTypeSource(owner.PluginTypeId, owner.Version, owner.AssemblyPath, assemblySha256, owner.Declared), cancellationToken)
+            poolId, new PooledTypeSource(owner.PluginTypeId, owner.Version, owner.Build, assemblySha256, owner.Declared), cancellationToken)
             .ConfigureAwait(false);
     }
 

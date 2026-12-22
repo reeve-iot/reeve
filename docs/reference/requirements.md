@@ -225,7 +225,7 @@ A release with a migration needs every replica stopped. A release without one ma
 before the new ones start unless `backend.strategy` is `RollingUpdate`.
 
 The maintenance pass also raises `workload.volumes_awaiting_decision` (retained volumes no
-workload claims). A plugin roll alert is a warning while waiting and an error when halted, and clears when the roll ends.
+workload claims).
 
 ## Automation
 
@@ -600,8 +600,8 @@ holds the subscription with the host as the reason. A native plugin instance loa
 is faulted as `sdk_too_old`. The host does not fall back to an earlier version.
 
 A native plugin whose entry assembly targets a newer .NET major than the host runs is refused. The install answers
-422 `target_framework_unsupported` and is audited as `plugin.install.failed`. Boot, reload and hot registration
-write a `plugin.load.rejected` audit, and a reload leaves the running copy running. `reeve-plugindev validate`
+422 `target_framework_unsupported` and is audited as `plugin.install.failed`. An installed version this backend
+refuses is not offered, and a reload leaves the running copy running. `reeve-plugindev validate`
 reports the same refusal. A release can list several `builds`, one per target framework. The host loads the
 highest framework it can run among the builds whose SDK floor it meets. Under `Plugins:RequireSignature` the
 selected build of an installed type that has no signing information is refused.
@@ -620,31 +620,27 @@ selected build of an installed type that has no signing information is refused.
   rollout the operator abandons is a declined version and is not retried. A deployment-bearing update that rolls
   back, is abandoned or never starts gives the old release back its grant.
 - Every install path moves the subscription baseline to the running version.
-- An install that the serving replica cannot activate reports one outcome: *Requires restart* (a restart of this
-  replica could complete the install), *Backend too old* (this backend is outside the host range the version declares,
-  or does not support the build) or *Rejected* (the replica refused the artifact in a way that repeats on boot). An
-  install can also read none of these, and the instance's health shows the failure. [The table of an install's
-  outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)
+- An install whose version the serving replica does not offer reports one outcome: *Backend too old* (this backend does
+  not provide the SDK or the .NET version the build needs) or *Rejected* (any other refusal of the installed version).
+  Neither is cured by a restart. An instance that cannot start at the new version shows it in its health. [The table of an
+  install's outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered)
   holds the conditions.
-- Workflow blocks and alert subscribers of a native plugin change without a restart on each replica once the new
-  version's instances have reloaded. A block that is running finishes on the old code. A changed block shape or a
-  dropped block takes effect with the swap; a subscriber that cannot be built waits for the replica's restart, and
-  the restart reason names it.
+- Workflow blocks and alert subscribers of a native plugin change without a restart when a replica registers the new
+  version. A block that is running finishes on the old code. A subscriber that cannot be built is tried again within
+  60 seconds.
 - An uninstall stops new starts of workflows that use the plugin's blocks at once. The blocks are removed without
   a restart if no live run uses them within 30 s. Otherwise they stay until the restart, the starts stay refused
   and the answer lists the runs still going. The admin executions list filters by status and plugin and can cancel
-  a live run. A plugin's admin page links to its live runs and shows, per replica, what the last update and the
-  uninstall did to its blocks.
-- Each replica keeps three versions of the type on disk and in the shared object store: the installed one, the one
-  it replaced and the highest older one. The rest are removed only after the update has taken effect. A downgrade
+  a live run. A plugin's admin page links to its live runs.
+- The shared object store keeps three versions of the type: the installed one, the one it replaced and the highest
+  older one. The rest are removed only after the update has committed. A downgrade
   never removes its target or the version it replaced.
-- An install or uninstall on one replica reaches all replicas within moments, or
-  within `Plugins:TypeCatchUpTimeout` (20 s by default) for an artifact still being pulled. A failed or retryable
-  apply is retried after 1, 5 and 15 seconds and then every 60 seconds. An invalid artifact, a directory newer than the uninstall and a missing or
-  bundled install root are refused with a warning and wait for an operator.
-- When installs are kept apart from the image, a plugin type with no installation record is not loaded and its
-  files are removed at boot. Bundled plugins are exempt. A boot that cannot read the installation records fails
-  instead of loading the highest version on disk.
+- Every replica offers the plugin types of the installation records and needs no file of a plugin for that. An install or
+  uninstall on one replica reaches the others with their next refresh, right after the change is applied there and within
+  60 seconds when the change message is lost. A request for a type a replica does not know reads the records first.
+- One installation record that cannot be used does not affect the other plugin types, and its reason is shown.
+- Files on a replica's disk never make a plugin type available, except a development build. A boot that cannot read the
+  installation records fails.
 
 ### Setup flows
 
@@ -811,17 +807,16 @@ sequential cohort. The selected instance goes first with the submitted parameter
 parameters. The type version commits only after every member passes. A new instance of the type cannot be created
 while the cohort is open.
 
-An update goes through staging, apply, health gate, version commit, plugin roll and completion. It rolls back
-through the stages it entered, unless it has passed one that cannot be undone. The plugin roll is such a stage, and
+An update goes through staging, apply, health gate, version commit and completion. It rolls back
+through the stages it entered, unless it has passed one that cannot be undone. The commit of the plugin version is such a stage, and
 the update's detail names it. Abandoning a cohort before the version commit rolls back every instance in it, and
 the confirmation says so.
 
-The plugin roll reloads one replica at a time. A reload that fails, does not finish or leaves a fault halts the
-roll. The replicas not yet reached keep serving the old version. A halt stands until an operator chooses
-**Retry** or **Give up**, which ends the update where it stands and undoes nothing. Deleting an instance that is
-being updated, or the repository its update loads from, is refused until the update ends.
+The update waits for no replica. Every replica loads the committed version by itself after the update has ended, and a
+replica that cannot load it raises the plugin's own fault. Deleting an instance that is being updated, or the repository
+its update loads from, is refused until the update ends.
 
-A roll's fleet is the active silos of the backend cluster, counted on every call. The health gate requires provider
+The health gate requires provider
 readiness and a gateway session established after the apply whose handshake echoes the applied spec hash.
 Parameters and the consented profile commit only on success.
 
@@ -998,15 +993,9 @@ counting. The `camera.motion` state remains what the camera's own plugin reports
 
 ### Viewer limit
 
-Each camera has a concurrent-viewer budget. It is enforced by a distributed slot limiter that admits viewers when
-the database is unavailable. A live stream renews its slot. If it lapses, it can reclaim a free slot, otherwise it
-ends. Snapshots take no slot.
-
-| Transport | When the budget is exceeded |
-| --- | --- |
-| HTTP stream | The response body ends. A `HEAD` probe reports the current budget |
-| Media WebSocket | Closes with status 1008, reason `viewer limit` |
-| WebRTC | Sends an `end` signal with reason `viewer limit`. If it cannot be delivered within 2 s, the session is cancelled |
+Each camera has a concurrent-viewer budget, counted per replica. A viewer over the budget is answered with status 429
+before a stream or a socket opens, on every transport, and a `HEAD` probe reports the current budget. A viewer who was
+admitted keeps the place until the stream ends. Snapshots take no slot.
 
 The Matter bridge exposes a snapshot camera endpoint by default. It exposes the full camera type only when a media
 port and signaller are present. It pulls media through the same access check and viewer budget as a browser.
@@ -1199,7 +1188,7 @@ The Overview tab has a status line, the ten worst open alerts and one box per ar
 | Tab | Shows |
 |---|---|
 | Alerts | alerts by state and area with the acknowledge, snooze, silence and repair actions. Filters live in the address, so a link opens already narrowed. See [alerts](alerts.md) |
-| Plugins & workloads | plugin health, workloads with the engine's reason and each volume's capacity, detached volumes, the gateway's live sessions and its handshake failures of the last 24 hours, the plugin roll with Retry and Give up (`workloads.approve`) |
+| Plugins & workloads | plugin health, workloads with the engine's reason and each volume's capacity, detached volumes, the gateway's live sessions and its handshake failures of the last 24 hours |
 | Automations & devices | automations disabled automatically, devices that objects still refer to through features they no longer have, and automations, scenes and shared dashboards that refer to removed devices or helpers |
 | Security | secret provider health and unresolved references, the key ring, configured certificates with expiry highlighted, open egress denials |
 | Cluster (`home.manage`) | every active replica with its build and start time, or that it did not answer; Restart, and each replica's log tail |

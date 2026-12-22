@@ -1,4 +1,3 @@
-using System.Reflection;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -36,44 +35,14 @@ public sealed class PluginUninstallWiringRegistrationTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddClusterServices(configuration);
-        services.WithoutNativeBootLoad();
 
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        services.AddSingleton<Reeve.Infrastructure.BackendCluster.IBackendReplicas>(new FakeBackendReplicas("test-replica"));
         return services;
-    }
-
-    [Fact]
-    public async Task The_artifact_deleter_uninstall_deletes_through_is_registered_and_is_the_repository_service()
-    {
-        Registered().Should().ContainSingle(d =>
-            d.ServiceType == typeof(IPluginInstalledArtifactDeleter) && d.Lifetime == ServiceLifetime.Scoped);
-
-        await using var provider = Registered().BuildServiceProvider();
-        using var scope = provider.CreateScope();
-
-        var deleter = scope.ServiceProvider.GetRequiredService<IPluginInstalledArtifactDeleter>();
-        deleter.Should().BeSameAs(scope.ServiceProvider.GetRequiredService<PluginRepositoryService>(),
-            "the deleter resolves this replica's own plugins root, so a second instance would answer for another one");
-    }
-
-    [Fact]
-    public async Task The_peer_receiver_is_handed_the_registry_it_evicts_native_types_from()
-    {
-        await using var provider = Registered().BuildServiceProvider();
-
-        var broadcaster = provider.GetRequiredService<PluginInstallBroadcaster>();
-
-        var field = typeof(PluginInstallBroadcaster)
-            .GetField("_pluginRegistry", BindingFlags.Instance | BindingFlags.NonPublic);
-        field.Should().NotBeNull("the receiver reads the native eviction lane from this field");
-
-        field!.GetValue(broadcaster).Should().BeSameAs(provider.GetRequiredService<PluginRegistry>(),
-            "an omitted argument leaves the peer's native unregister a silent no-op with the suite still green");
     }
 
     [Fact]

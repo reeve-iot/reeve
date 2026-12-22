@@ -7,7 +7,6 @@ namespace Reeve.Application.Abstractions;
 
 public static class ClusterChannels
 {
-    public const string PluginInstall = "plugin_install_events";
     public const string SecretRefreshRequested = "secret_refresh_requested";
     public const string SecretRefreshCandidates = "secret_refresh_candidates";
     public const string WorkflowRestartCancel = "workflow_restart_cancel";
@@ -27,7 +26,6 @@ public static class ClusterChannels
 
     public const string WorkloadReconcileRequest = "workload_reconcile_request";
 
-    public const string ModuleSwapAck = "workload_module_swap_ack";
 
     public const string HubCredentialRevoked = "hub_credential_revoked";
 
@@ -37,13 +35,10 @@ public static class ClusterChannels
 
     public const string MatterBridgeButtonPress = "matter_bridge_button_press";
 
-    public const string TrustedKeysRevalidationRequested = "trusted_keys_revalidation_requested";
-
     public const string ConfigurationChanged = "configuration_changed";
 
     public static readonly IReadOnlyList<string> All = new[]
     {
-        PluginInstall,
         SecretRefreshRequested,
         SecretRefreshCandidates,
         WorkflowRestartCancel,
@@ -56,12 +51,10 @@ public static class ClusterChannels
         GatewaySessionLists,
         GatewaySessionTerminate,
         WorkloadReconcileRequest,
-        ModuleSwapAck,
         HubCredentialRevoked,
         DeviceIngestViewChanged,
         DeviceHistorySweepRequested,
         MatterBridgeButtonPress,
-        TrustedKeysRevalidationRequested,
         ConfigurationChanged,
     };
 }

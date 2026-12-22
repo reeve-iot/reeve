@@ -12,7 +12,7 @@ import type {
 } from '../contracts/generated/identity'
 import type { DeviceHistoryResponse, LogicalDevice, MergeSuggestion } from '../contracts/generated/devices'
 import type { Category, GeofenceResponse, Room } from '../contracts/generated/home'
-import type { IntegrationsResponse, PluginInstanceResponse } from '../contracts/generated/plugins'
+import { pluginInstanceResponseSchema, type IntegrationsResponse, type PluginInstanceResponse } from '../contracts/generated/plugins'
 import type { AutomationSummaryResponse, WorkflowSummaryResponse } from '../contracts/automationContracts'
 import type { BlueprintInstallation, BlueprintRepository, BlueprintSummary } from '../contracts/blueprintContracts'
 import type {
@@ -76,7 +76,7 @@ export const testIds = {
 }
 
 export function buildPluginInstance(overrides: Partial<PluginInstanceResponse> = {}): PluginInstanceResponse {
-  return {
+  return pluginInstanceResponseSchema.parse({
     id: testIds.pluginZ2mInstance,
     pluginTypeId: 'test-plugin',
     pluginDisplayName: 'Test Plugin',
@@ -89,10 +89,6 @@ export function buildPluginInstance(overrides: Partial<PluginInstanceResponse> =
     config: {},
     signatureStatus: 0,
     loadedAssemblySha256: null,
-    pendingAssemblySha256: null,
-    updateAvailable: false,
-    requiresRestart: false,
-    restartReason: null,
     hostUpgradeReason: null,
     artifactRejectedReason: null,
     instanceActions: [],
@@ -109,7 +105,7 @@ export function buildPluginInstance(overrides: Partial<PluginInstanceResponse> =
     waitingForSecret: false,
     secretWaitReason: null,
     ...overrides,
-  }
+  })
 }
 
 export const permissionCatalog: Permission[] = [

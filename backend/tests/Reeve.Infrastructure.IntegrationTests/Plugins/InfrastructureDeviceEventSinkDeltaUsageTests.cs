@@ -7,30 +7,23 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Utility;
 using Reeve.Infrastructure.Utility.Reconciling;
-using StackExchange.Redis;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using static Reeve.Infrastructure.IntegrationTests.Plugins.TelemetryIngestHarness;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
 [Collection("InfrastructureIntegration")]
-public sealed class InfrastructureDeviceEventSinkDeltaUsageTests : IDisposable
+public sealed class InfrastructureDeviceEventSinkDeltaUsageTests
 {
     private static readonly DateTimeOffset At = new(2026, 9, 17, 8, 0, 0, TimeSpan.Zero);
     private const string Energy = "sensor.energy";
-    private readonly IConnectionMultiplexer redis;
-
-    public InfrastructureDeviceEventSinkDeltaUsageTests(RedisContainerFixture fixture) =>
-        redis = ConnectionMultiplexer.Connect(fixture.ConnectionString);
-
-    public void Dispose() => redis.Dispose();
 
     [Fact]
     public async Task Identical_raw_re_sends_are_one_row_and_billed_once()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
-        await using var services = CreateProvider(db, clock, redis);
+        await using var services = CreateProvider(db, clock);
         var (instanceId, deviceId) = SeedSensor(db, "raw-resend", At);
         db.UtilityMeters.Add(DeltaMeter(deviceId, "delta"));
         await db.SaveChangesAsync();
@@ -55,7 +48,7 @@ public sealed class InfrastructureDeviceEventSinkDeltaUsageTests : IDisposable
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
-        await using var services = CreateProvider(db, clock, redis);
+        await using var services = CreateProvider(db, clock);
         var (instanceId, deviceId) = SeedSensor(db, "canonical-resend", At);
         db.UtilityMeters.Add(DeltaMeter(deviceId, Energy));
         await db.SaveChangesAsync();
@@ -79,7 +72,7 @@ public sealed class InfrastructureDeviceEventSinkDeltaUsageTests : IDisposable
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
-        await using var services = CreateProvider(db, clock, redis);
+        await using var services = CreateProvider(db, clock);
         var (instanceId, deviceId) = SeedSensor(db, "reported", At);
         db.UtilityMeters.Add(DeltaMeter(deviceId, Energy));
         await db.SaveChangesAsync();
@@ -104,7 +97,7 @@ public sealed class InfrastructureDeviceEventSinkDeltaUsageTests : IDisposable
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
-        await using var services = CreateProvider(db, clock, redis);
+        await using var services = CreateProvider(db, clock);
         var (instanceId, deviceId) = SeedSensor(db, "merged", At);
         db.UtilityMeters.Add(DeltaMeter(deviceId, Energy));
         await db.SaveChangesAsync();
@@ -131,7 +124,7 @@ public sealed class InfrastructureDeviceEventSinkDeltaUsageTests : IDisposable
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
-        await using var services = CreateProvider(db, clock, redis);
+        await using var services = CreateProvider(db, clock);
         var (instanceId, deviceId) = SeedSensor(db, "meter-late", At);
         var reported = Sensor("meter-late", energy: 5, power: 120) with { ReportedKeys = Keys(Energy) };
         var meters = services.GetRequiredService<SettableConfigView<UtilityMeterState>>();

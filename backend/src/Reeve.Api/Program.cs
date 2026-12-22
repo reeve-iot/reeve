@@ -97,9 +97,7 @@ await StartupOptionsValidation.ValidateThenAsync(app.Services, () => DatabaseBoo
 
 app.UseReevePipeline(allowedOrigins);
 
-_ = app.Services.GetRequiredService<PluginRegistry>();
-await app.Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPartsBoot>()
-    .RegisterBootAsync(CancellationToken.None);
+await app.Services.GetRequiredService<IPluginTypeView>().RefreshAsync(CancellationToken.None);
 
 app.MapReeveEndpoints(prometheusEnabled);
 

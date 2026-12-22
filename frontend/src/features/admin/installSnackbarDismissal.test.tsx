@@ -49,7 +49,7 @@ afterEach(() => {
 function stubInstall(extra: Record<string, unknown> = {}): void {
   server.use(
     http.post(`/api/plugins/repositories/${REPO_ID}/install`, () =>
-      HttpResponse.json({ pluginTypeId: 'midea-ac', version: '1.0.1', assemblyPath: 'x', ...extra }),
+      HttpResponse.json({ pluginTypeId: 'midea-ac', version: '1.0.1', ...extra }),
     ),
   )
 }
@@ -170,13 +170,12 @@ describe.each(surfaces)('$name — a warning survives a stray click', (surface) 
     expect(screen.getByTestId('install-host-upgrade-snackbar')).toBeInTheDocument()
   })
 
-  it('shows the rejection instead of the restart snackbar', async () => {
-    await surface.install({ artifactRejectedReason: 'echo_mismatch', requiresRestart: true }, 'created')
+  it('shows why the artifact was rejected', async () => {
+    await surface.install({ artifactRejectedReason: 'echo_mismatch' }, 'created')
 
     const rejected = await screen.findByTestId('install-artifact-rejected-snackbar')
     expect(rejected).toHaveTextContent('echo_mismatch')
     expect(rejected).toHaveTextContent(/install a different version, or remove the conflict it names/i)
-    expect(screen.queryByTestId('install-requires-restart-snackbar')).not.toBeInTheDocument()
   })
 
   it('keeps the instance-not-created warning up', async () => {

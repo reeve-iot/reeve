@@ -103,6 +103,6 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterCameraViewerSlots(IServiceCollection services)
     {
-        services.AddSingleton<Reeve.Infrastructure.Cameras.ICameraViewerSlotGate, Reeve.Infrastructure.Cameras.ClusterCameraViewerSlotGate>();
+        services.AddSingleton<Reeve.Infrastructure.Cameras.ICameraViewerSlotGate, Reeve.Infrastructure.Cameras.CameraViewerSlotGate>();
     }
 }

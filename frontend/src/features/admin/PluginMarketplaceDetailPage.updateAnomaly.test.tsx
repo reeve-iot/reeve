@@ -66,8 +66,6 @@ describe('PluginMarketplaceDetailPage update — anomaly confirmation', () => {
       .mockResolvedValueOnce({
         pluginTypeId: 'acme.spotify',
         version: '2.0.1',
-        assemblyPath: '/var/lib/reeve/plugins/acme.spotify/plugin.dll',
-        requiresRestart: false,
         artifactRejectedReason: null,
       })
 

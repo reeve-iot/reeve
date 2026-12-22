@@ -39,7 +39,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         Reeve.Infrastructure.DependencyInjection.ServiceCollectionExtensions.AddDeviceModelGate(services);
         services.AddGateAnnouncementFakes();
         services.AddSingleton<ISystemClock>(clock);
-        services.AddSingleton(Substitute.For<ITelemetryLastValueStore>());
+        services.AddSingleton<TelemetryLastValues>();
         services.AddSingleton(runtime);
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
         services.AddDbContext<ReeveDbContext>(options =>
@@ -732,7 +732,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         services.AddGateAnnouncementFakes();
         if (modelGate is not null) services.AddSingleton(modelGate);
         services.AddSingleton<ISystemClock>(clock);
-        services.AddSingleton(Substitute.For<ITelemetryLastValueStore>());
+        services.AddSingleton<TelemetryLastValues>();
         services.AddSingleton(runtime);
         services.AddSingleton(notifier);
         var databaseName = Guid.NewGuid().ToString();

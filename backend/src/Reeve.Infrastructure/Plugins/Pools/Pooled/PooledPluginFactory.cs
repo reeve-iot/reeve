@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
-using Reeve.Infrastructure.Plugins.Pools.Files;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Grains;
@@ -16,11 +16,10 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed class PooledPluginFactory(
     string pluginTypeId,
     string? version,
-    string assemblyPath,
+    PluginBuildRef build,
     PluginDeclaration declared,
     IPooledTypeVerification verification,
-    PluginAssemblyHashes hashes,
-    IPluginFileLists lists,
+    IPluginBuilds builds,
     IPoolAssignments assignments,
     PoolFailures failures,
     PooledBindings bindings,
@@ -38,7 +37,7 @@ internal sealed class PooledPluginFactory(
 
     public string PluginTypeId => pluginTypeId;
 
-    public string AssemblyPath => assemblyPath;
+    public PluginBuildRef Build => build;
 
     public string? Version => version;
 
@@ -70,7 +69,7 @@ internal sealed class PooledPluginFactory(
         egress.WouldRefuseStartAsync(this, poolId, cancellationToken);
 
     internal PooledScopeRequest ScopeRequest(Guid subjectId, IPluginHostServices hostServices) =>
-        new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
+        new(pluginTypeId, build, subjectId, hostServices, declared, version);
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
         throw new InvalidOperationException($"The plugin type '{pluginTypeId}' runs in a pool: its instances start through the supervisor of the pool, not in this process.");
@@ -78,14 +77,14 @@ internal sealed class PooledPluginFactory(
     internal async Task<AssembledSpec> AssembleSpecAsync(
         Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host, string poolId, PoolReplicaId replicaId, string assemblySha256, CancellationToken cancellationToken)
     {
-        var list = await lists.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
+        var list = (await builds.OpenAsync(build, cancellationToken).ConfigureAwait(false)).Files;
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, instanceId, replicaId, host);
         var settings = PooledSpecs.Bind(egress, bindings, bound, poolId, static () => { });
         return new AssembledSpec(bound, PooledSpecs.Request(instanceId, bound, config, pluginTypeId, list, assemblySha256, host, settings, cacheMaxEntries));
     }
 
     internal async Task<PooledTypeSource> SourceAsync(CancellationToken cancellationToken) =>
-        new(pluginTypeId, version, assemblyPath, await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false), declared);
+        new(pluginTypeId, version, build, await builds.AssemblySha256Async(build, cancellationToken).ConfigureAwait(false), declared);
 
     internal GrainPooledInstance CreateProxy(
         string poolId, Guid instanceId, InstanceState.Running running, GrainPoolCaller caller, TimeSpan menuInterval)
@@ -100,12 +99,8 @@ internal sealed class PooledPluginFactory(
     internal Task VerifyAsync(CancellationToken cancellationToken) =>
         VerifyInAsync(assignments.PoolOf(pluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(pluginTypeId), cancellationToken);
 
-    internal async Task VerifyInAsync(string poolId, CancellationToken cancellationToken)
-    {
-        var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
-        await verification.EnsureAsync(
-            poolId, new PooledTypeSource(pluginTypeId, version, assemblyPath, assemblySha256, declared), cancellationToken).ConfigureAwait(false);
-    }
+    internal async Task VerifyInAsync(string poolId, CancellationToken cancellationToken) =>
+        await verification.EnsureAsync(poolId, await SourceAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
 
     public T? TryGetCapability<T>()
         where T : class => null;

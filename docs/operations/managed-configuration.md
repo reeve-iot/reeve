@@ -482,12 +482,12 @@ as its `Key`. Check the fingerprint shown there against the Trusted keys page be
 ### How a change applies
 
 - Every replica reads the lists from its own copy of the directory on every verification. A key added to `Revoked` or removed from `Trusted` takes effect within the poll interval, with no restart.
-- A change also revalidates the signature of every installed plugin. The replica that holds the `trusted-keys-revalidation` job compares a hash of the effective lists with the one it last revalidated against, at start and every 30 seconds.
+- A change also revalidates the signature of every installed plugin. The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) compares a hash of the effective lists with the one of its last check every 15 seconds.
 - A declared change leaves no audit entry. Each replica logs it and raises `configuration.invalid` for a rejected one.
 - An invalid change is refused as a whole, a revocation included. Every replica keeps trusting what it trusted before until the file is valid.
 - After a key compromise, fix the file, then check that the `trusted-keys` alert has cleared on every replica. A revocation in a file that is still invalid is not in force.
-- A key written in the panel, while the lists are still the panel's, wakes the job on every replica. The Verified badge follows within seconds, or within 30 seconds when the wake is lost. A revoke is in force for verification and the plugin loader at once.
-- When a pass fails, the job tries again after 30 seconds, then after twice as long each time up to 15 minutes. It runs a changed list at once.
+- After a key is written in the panel, while the lists are still the panel's, the Verified badge follows within 15 seconds. A revoke is in force for verification and the plugin loader at once.
+- A check that fails runs again after 15 seconds. An installed plugin whose files cannot be opened keeps its badge and is checked again after 15 minutes, or at once when the lists change.
 
 Removing the section and restarting returns the feature to the panel's keys, which were left as they were. The first pass
 after that revalidates against them. A key that is active there and was revoked only in the file verifies again, and a

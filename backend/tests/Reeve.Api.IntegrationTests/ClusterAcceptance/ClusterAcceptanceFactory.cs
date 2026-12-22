@@ -25,14 +25,12 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
     private static readonly TimeSpan FleetServing = TimeSpan.FromMinutes(3);
 
     private readonly SemaphoreSlim peersLock = new(1, 1);
-    private readonly string pluginRoots = Path.Combine(Path.GetTempPath(), $"reeve-cluster-plugins-{Guid.NewGuid():N}");
     private readonly List<FencedReplica> live = [];
     private readonly Dictionary<FencedReplica, DatabaseLink> links = [];
     private readonly Dictionary<FencedReplica, RedisLink> redisLinks = [];
     private readonly List<Func<Task>> restores = [];
     private (FencedReplica B, FencedReplica C)? peers;
     private DatabaseLink? linkOfA;
-    private string? pluginDirectoryOfA;
     private RedisLink? redisLink;
 
     protected override bool WaitsUntilServingOnStart => false;
@@ -46,17 +44,12 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         builder.UseSetting("Cluster:RejoinBackoff", "00:00:30");
         builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"acc-a-{Guid.NewGuid():N}");
-        builder.UseSetting("Workloads:PluginRoll:NudgeRetrySeconds", "1");
-        builder.UseSetting("Plugins:CustomPluginsDirectory", pluginDirectoryOfA ??= NewPluginDirectory("a"));
         linkOfA ??= new DatabaseLink(PostgresConnectionString);
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", linkOfA.ConnectionString);
         builder.UseSetting("Redis:ConnectionString", FleetRedisLink.ConnectionString);
         builder.ConfigureServices(services =>
         {
-            services.AddSingleton<IBackendSilos>(
-                provider => new ClusterStatusSilos(provider.GetRequiredService<IClusterStatus>()));
             Mutexes.Install(services);
-            ViewerSlots.Install(services);
             FenceSteps.Install(services);
             services.AddSingleton(Journal);
             services.AddReeveTenureUnit<AcceptanceProbeUnit>(UnitJournal.Kind);
@@ -66,8 +59,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
     internal UnitJournal Journal { get; } = new();
 
     internal MutexJournal Mutexes { get; } = new();
-
-    internal ViewerSlotJournal ViewerSlots { get; } = new();
 
     internal IReadOnlyList<IServiceProvider> Hosts
     {
@@ -92,7 +83,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         {
             ["Cluster:RejoinBackoff"] = "00:00:30",
             ["ConnectionStrings:PrimaryDatabase"] = link.ConnectionString,
-            ["Plugins:CustomPluginsDirectory"] = NewPluginDirectory(name),
         };
         if (redisLink is not null)
         {
@@ -415,29 +405,16 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         linkOfA?.Restore();
         redisLink?.Restore();
         await base.DisposeAsync();
-        try
+        if (linkOfA is not null)
         {
-            if (linkOfA is not null)
-            {
-                await linkOfA.DisposeAsync();
-            }
-
-            if (redisLink is not null)
-            {
-                await redisLink.DisposeAsync();
-            }
+            await linkOfA.DisposeAsync();
         }
-        finally
+
+        if (redisLink is not null)
         {
-            if (Directory.Exists(pluginRoots))
-            {
-                Directory.Delete(pluginRoots, recursive: true);
-            }
+            await redisLink.DisposeAsync();
         }
     }
-
-    private string NewPluginDirectory(string name) =>
-        Directory.CreateDirectory(Path.Combine(pluginRoots, $"{name}-{Guid.NewGuid():N}")).FullName;
 
     private static void RecordHelperEvaluations(IServiceCollection services) =>
         services.AddSingleton<IHelperEvaluationQueue>(new HelpersAcrossReplicasTests.RecordingHelperQueue());

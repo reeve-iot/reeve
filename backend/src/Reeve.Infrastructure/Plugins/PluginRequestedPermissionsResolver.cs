@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Plugins;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Builds;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads;
 using Reeve.PluginAbstractions;
 
@@ -15,6 +18,12 @@ internal static class PluginRequestedPermissionsResolver
             Array.Empty<string>(),
             factory.RequestedDeviceTypes?.ToArray() ?? Array.Empty<string>(),
             factory.RequestedHosts?.ToArray() ?? Array.Empty<string>());
+
+    public static PluginManifestPermissions WithoutInstallation(IPluginFactory factory) =>
+        factory is PooledPluginFactory pooled ? WithoutInstallation(pooled.Build, FromFactory(factory)) : FromFactory(factory);
+
+    public static PluginManifestPermissions WithoutInstallation(PluginBuildRef build, PluginManifestPermissions declared) =>
+        build is PluginBuildRef.Artifact ? PluginManifestPermissions.Empty : declared;
 
     internal static (Guid RepositoryId, PluginManifestPermissions Requested) OfInstallation(
         PluginInstallation installation, string? releaseManifestJson, PluginManifestPermissions declared)
@@ -64,14 +73,11 @@ internal static class PluginRequestedPermissionsResolver
         if (installed is { } recorded)
             return recorded;
 
-        if (loadedDeclaration is { } declared && !await UninstalledAsync(db, pluginTypeId, cancellationToken).ConfigureAwait(false))
+        if (loadedDeclaration is { } declared)
             return (PluginGrant.BundledRepositoryId, declared);
 
         return await FromCatalogueAsync(db, pluginTypeId, cancellationToken).ConfigureAwait(false);
     }
-
-    private static Task<bool> UninstalledAsync(ReeveDbContext db, string pluginTypeId, CancellationToken cancellationToken) =>
-        db.PluginUninstallTombstones.AsNoTracking().AnyAsync(tombstone => tombstone.TypeId == pluginTypeId, cancellationToken);
 
     private static async Task<(Guid RepositoryId, PluginManifestPermissions Requested)> FromCatalogueAsync(
         ReeveDbContext db, string pluginTypeId, CancellationToken cancellationToken)

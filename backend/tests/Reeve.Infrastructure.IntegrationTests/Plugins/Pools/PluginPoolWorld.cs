@@ -83,7 +83,6 @@ public sealed class PluginPoolWorld : IAsyncLifetime
         services.AddSingleton<IHostEnvironment>(environment);
         services.AddInfrastructure(configuration, environment);
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddSingleton(Substitute.For<IClusterBus>());
         services.AddSingleton(Substitute.For<IHelperDeviceRenameHandler>());
         services.AddClusterServices(configuration);

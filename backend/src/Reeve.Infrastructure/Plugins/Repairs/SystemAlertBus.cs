@@ -226,8 +226,7 @@ internal sealed class SystemAlertBus(
         _slots.Any(slot => IsOwnedBy(slot.Entry, pluginTypeId));
 
     public async Task<AlertSubscriberReplacement> ReplaceOwnedAsync(
-        string pluginTypeId, IReadOnlyList<PluginAlertSubscriberType> types, RegistryCommit commit,
-        CancellationToken cancellationToken)
+        string pluginTypeId, IReadOnlyList<PluginAlertSubscriberType> types, CancellationToken cancellationToken)
     {
         await _buildGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -246,22 +245,16 @@ internal sealed class SystemAlertBus(
                 if (failure is not null)
                     return failure;
 
-                if (!commit(static () => { }))
-                {
-                    await DisposeAllAsync(built, plan).ConfigureAwait(false);
-                    return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Superseded);
-                }
-
                 var retiring = new List<(SubscriberSlot Slot, BuiltSubscriber? Previous)>();
                 bool Apply() => ApplyReplacement(slots, plan, built, withdrawn, retiring);
 
                 if (guard is null ? Apply() : guard.TryArm(pluginTypeId, builtOn, Apply))
-                    return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Replaced) { Retired = RetireAllAsync(retiring) };
+                    return new AlertSubscriberReplacement { Retired = RetireAllAsync(retiring) };
 
                 await DisposeAllAsync(built, plan).ConfigureAwait(false);
             }
 
-            return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Failed,
+            return new AlertSubscriberReplacement(
                 "the permission grant moved each time they were built");
         }
         finally
@@ -331,7 +324,7 @@ internal sealed class SystemAlertBus(
                 logger.LogWarning(ex,
                     "Plugin ISystemAlertSubscriber '{Type}' of '{Owner}' could not be built for the new version; the plugin's slots keep their subscribers.",
                     type.Name, pluginTypeId);
-                return (built, new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Failed,
+                return (built, new AlertSubscriberReplacement(
                     $"`{type.Name}` could not be built: {ReasonOf(ex)}"));
             }
         }

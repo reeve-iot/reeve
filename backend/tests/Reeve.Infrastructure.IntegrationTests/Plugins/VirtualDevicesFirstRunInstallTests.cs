@@ -47,7 +47,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
             .Returns(call =>
             {
                 capturedRequest = call.Arg<InstallPluginFromRepositoryRequest>();
-                return Task.FromResult(new InstallPluginFromRepositoryResponse("virtual-devices", "0.1.0", "/app/plugins/virtual-devices.dll"));
+                return Task.FromResult(new InstallPluginFromRepositoryResponse("virtual-devices", "0.1.0"));
             });
 
         var pluginManagement = Substitute.For<IPluginManagementService>();
@@ -112,7 +112,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
             .Returns(call =>
             {
                 switchedOff.Ensure(Reeve.Application.Configuration.CapabilitySwitches.PluginInstall, call.Arg<Reeve.Application.Configuration.CapabilityCaller>(), "Installing is refused.");
-                return Task.FromResult(new InstallPluginFromRepositoryResponse("virtual-devices", "0.1.0", "/app/plugins/virtual-devices.dll"));
+                return Task.FromResult(new InstallPluginFromRepositoryResponse("virtual-devices", "0.1.0"));
             });
 
         var pluginManagement = Substitute.For<IPluginManagementService>();
@@ -159,7 +159,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
             dbContext,
             Substitute.For<IResourceIndexService>(),
             InstallReturning(new InstallPluginFromRepositoryResponse(
-                "virtual-devices", "0.1.0", "/app/plugins/virtual-devices.dll")),
+                "virtual-devices", "0.1.0")),
             pluginManagement: pluginManagement);
 
         var result = await seeder.SeedAsync(DemoTarget(), CancellationToken.None);
@@ -181,7 +181,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
             dbContext,
             Substitute.For<IResourceIndexService>(),
             InstallReturning(new InstallPluginFromRepositoryResponse(
-                "virtual-devices", "0.1.0", "/app/plugins/virtual-devices.dll",
+                "virtual-devices", "0.1.0",
                 ArtifactRejectedReason: "echo_mismatch")),
             pluginManagement: pluginManagement);
 
@@ -189,30 +189,6 @@ public sealed class VirtualDevicesFirstRunInstallTests
 
         result.Outcome.Should().Be(DemoSeedOutcome.PluginInstallFailed);
         result.Detail.Should().Contain("echo_mismatch");
-        await pluginManagement.DidNotReceive().CreateInstanceAsync(
-            Arg.Any<Guid>(), Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),
-            Arg.Any<IReadOnlyCollection<string>?>(), Reeve.Application.Configuration.CapabilityCaller.System);
-    }
-
-    [Fact]
-    public async Task SeedAsync_reports_an_install_that_needs_a_restart_as_an_install_failure()
-    {
-        using var dbContext = TestDbContextFactory.Create(nameof(SeedAsync_reports_an_install_that_needs_a_restart_as_an_install_failure), ensureCreated: false);
-        TestDbContextFactory.MigrateEveryChain(dbContext);
-        SeedAdminAndIndexWithVirtualDevicesRepo(dbContext, out _, out _);
-
-        var pluginManagement = Substitute.For<IPluginManagementService>();
-        var seeder = CreateSeeder(
-            dbContext,
-            Substitute.For<IResourceIndexService>(),
-            InstallReturning(new InstallPluginFromRepositoryResponse(
-                "virtual-devices", "0.1.0", "/app/plugins/virtual-devices.dll", RequiresRestart: true)),
-            pluginManagement: pluginManagement);
-
-        var result = await seeder.SeedAsync(DemoTarget(), CancellationToken.None);
-
-        result.Outcome.Should().Be(DemoSeedOutcome.PluginInstallFailed);
-        result.Detail.Should().Contain("restart");
         await pluginManagement.DidNotReceive().CreateInstanceAsync(
             Arg.Any<Guid>(), Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),
             Arg.Any<IReadOnlyCollection<string>?>(), Reeve.Application.Configuration.CapabilityCaller.System);
@@ -660,7 +636,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
     {
         var state = Substitute.For<IPluginRuntimeState>();
         state.Read(Arg.Any<string>()).Returns(call => new TypeRuntimeState(
-            call.Arg<string>(), ReplicaTypeState.NotRegistered, null, occurrences));
+            call.Arg<string>(), occurrences));
         return state;
     }
 

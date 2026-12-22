@@ -43,7 +43,7 @@ public sealed class UtilityMeterFindingScanTests
         clock.UtcNow.Returns(Now);
         var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new UtilityMeterReferenceSource(db)], clock, Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
         var meters = new UtilityMeterService(db, clock, TestAccessContexts.Create(db), revalidator,
-            new PluginDeletionMeterSourceGuard(db, new Lazy<Reeve.Cluster.IClusterSlots>(() => Substitute.For<Reeve.Cluster.IClusterSlots>())));
+            new PluginDeletionMeterSourceGuard(db));
         return new Stage(db, revalidator, meters, device.Id, source.Id);
     }
 

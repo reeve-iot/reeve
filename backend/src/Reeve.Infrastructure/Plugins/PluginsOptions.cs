@@ -18,21 +18,13 @@ public sealed class PluginsOptions
 
     public long MaxAssetSizeBytes { get; set; } = 50L * 1024L * 1024L;
 
-    public string PluginsDirectory { get; set; } = "plugins";
-
-    public string? CustomPluginsDirectory { get; set; }
-
-    public TimeSpan TypeCatchUpTimeout { get; set; } = TimeSpan.FromSeconds(20);
+    public string PluginsDirectory { get; set; } = string.Empty;
 
     public TimeSpan RuntimePublishWindow { get; set; } = TimeSpan.FromMilliseconds(250);
 
     public bool RequireSignature { get; set; } = false;
 
     public string[] VerifiedPublicKeys { get; set; } = Array.Empty<string>();
-
-    public int InstallLockWaitSeconds { get; set; } = 120;
-
-    public int RetentionLockWaitSeconds { get; set; } = 120;
 
     public int AutoUpdateMaxAttempts { get; set; } = 3;
 }

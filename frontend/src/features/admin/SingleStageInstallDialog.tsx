@@ -237,7 +237,6 @@ export function SingleStageInstallDialog({
   const [displayName, setDisplayName] = useState('')
   const [isEnabled, setIsEnabled] = useState(false)
   const [pendingAnomalies, setPendingAnomalies] = useState<PluginUpdateAnomaly[] | null>(null)
-  const [restartSnackbarOpen, setRestartSnackbarOpen] = useState(false)
   const [hostUpgradeReason, setHostUpgradeReason] = useState<string | null>(null)
   const [artifactRejectedReason, setArtifactRejectedReason] = useState<string | null>(null)
   const [setupNotice, setSetupNotice] = useState<SetupNotice | null>(null)
@@ -346,7 +345,7 @@ export function SingleStageInstallDialog({
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
       onInstalled?.(data)
-      reportInstallOutcome(data, { setHostUpgradeReason, setArtifactRejectedReason, setRestartSnackbarOpen })
+      reportInstallOutcome(data, { setHostUpgradeReason, setArtifactRejectedReason })
       if (!isUpdate && !(createsFirstInstance && canSetUpInstanceHere)) {
         setSetupNotice({ version: data.version, seenInstalled: installedVersion === data.version })
       }
@@ -366,6 +365,9 @@ export function SingleStageInstallDialog({
     onError: (error: unknown) => {
       const anomalies = confirmationAnomaliesOf(error)
       if (anomalies !== null) setPendingAnomalies(anomalies)
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginOperations })
     },
   })
 
@@ -531,21 +533,6 @@ export function SingleStageInstallDialog({
       </Snackbar>
 
       <Snackbar
-        open={restartSnackbarOpen}
-        autoHideDuration={10000}
-        onClose={() => setRestartSnackbarOpen(false)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      >
-        <Alert
-          severity="warning"
-          onClose={() => setRestartSnackbarOpen(false)}
-          data-testid="install-requires-restart-snackbar"
-        >
-          Installed, but this plugin could not load yet — restart the service to activate it.
-        </Alert>
-      </Snackbar>
-
-      <Snackbar
         open={hostUpgradeReason !== null}
         onClose={(_event, reason) => {
           if (reason !== 'clickaway') setHostUpgradeReason(null)
@@ -557,8 +544,7 @@ export function SingleStageInstallDialog({
           onClose={() => setHostUpgradeReason(null)}
           data-testid="install-host-upgrade-snackbar"
         >
-          Installed, but this backend is too old to run it — {hostUpgradeReason} Upgrade the backend;
-          restarting the service will not help.
+          Installed, but this backend is too old to run it — {hostUpgradeReason} Upgrade the backend.
         </Alert>
       </Snackbar>
 

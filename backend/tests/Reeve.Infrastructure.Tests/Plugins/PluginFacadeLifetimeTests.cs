@@ -14,7 +14,6 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -272,7 +271,6 @@ public sealed class PluginFacadeLifetimeTests
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         return new DefaultSubFacadeWiring(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            Substitute.For<IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new FakeDeviceView().Index,

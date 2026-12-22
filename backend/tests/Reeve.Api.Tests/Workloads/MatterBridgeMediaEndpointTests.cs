@@ -128,7 +128,7 @@ public sealed class MatterBridgeMediaEndpointTests
     {
         public required ICameraMediaAccess Access { get; init; }
         public required ICameraMediaOriginResolver Origins { get; init; }
-        public required ICameraViewerSlotGate Slots { get; init; }
+        public required IDisposable Slot { get; init; }
         public required IMatterBridgeMediaTicketService Tickets { get; init; }
         public required IWorkloadTokenService Tokens { get; init; }
         public required IWorkloadHandshakeRateLimiter RateLimiter { get; init; }
@@ -161,8 +161,8 @@ public sealed class MatterBridgeMediaEndpointTests
         origins.ResolveAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(origin);
 
         var slots = Substitute.For<ICameraViewerSlotGate>();
-        slots.RenewInterval.Returns(TimeSpan.FromMinutes(5));
-        slots.TryAcquireAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(slotGranted);
+        var slot = Substitute.For<IDisposable>();
+        slots.TryAcquire(CameraDevice, Arg.Any<int>(), CameraSlotBudget.LiveViewer).Returns(slotGranted ? slot : null);
 
         var tokens = Substitute.For<IWorkloadTokenService>();
         tokens.ResolveAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(
@@ -200,7 +200,7 @@ public sealed class MatterBridgeMediaEndpointTests
         {
             Access = access,
             Origins = origins,
-            Slots = slots,
+            Slot = slot,
             Tickets = tickets,
             Tokens = tokens,
             RateLimiter = rateLimiter,
@@ -470,7 +470,7 @@ public sealed class MatterBridgeMediaEndpointTests
         context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
         ReadBody(context).Should().Be("moof-and-mdat");
         harness.Upstream.LastUri.Should().Be(new Uri("http://192.0.2.10:1984/api/stream.mp4"));
-        await harness.Slots.Received(1).ReleaseAsync(CameraDevice, Arg.Any<string>());
+        harness.Slot.Received(1).Dispose();
     }
 
     [Fact]
@@ -483,7 +483,7 @@ public sealed class MatterBridgeMediaEndpointTests
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status502BadGateway);
         ReadBody(context).Should().NotContain("Unauthorized");
-        await harness.Slots.Received(1).ReleaseAsync(CameraDevice, Arg.Any<string>());
+        harness.Slot.Received(1).Dispose();
     }
 
     [Fact]
@@ -502,7 +502,7 @@ public sealed class MatterBridgeMediaEndpointTests
 
         await serving;
 
-        await harness.Slots.Received(1).ReleaseAsync(CameraDevice, Arg.Any<string>());
+        harness.Slot.Received(1).Dispose();
     }
 
     [Fact]
@@ -519,7 +519,7 @@ public sealed class MatterBridgeMediaEndpointTests
         host.StopApplication();
 
         await serving.WaitAsync(TimeSpan.FromSeconds(15));
-        await harness.Slots.Received(1).ReleaseAsync(CameraDevice, Arg.Any<string>());
+        harness.Slot.Received(1).Dispose();
     }
 
     private static string ReadBody(HttpContext context)

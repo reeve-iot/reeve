@@ -398,8 +398,6 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         { new PostgresException("read-only", "ERROR", "ERROR", "25006"), true },
         { new DbUpdateException("save failed", Outage()), true },
         { new AggregateException(Outage()), true },
-        { new StackExchange.Redis.RedisTimeoutException(StackExchange.Redis.CommandFlags.None, "timeout", StackExchange.Redis.CommandStatus.Unknown), true },
-        { new StackExchange.Redis.RedisConnectionException(StackExchange.Redis.ConnectionFailureType.SocketFailure, StackExchange.Redis.CommandFlags.None, "down", null, StackExchange.Redis.CommandStatus.Unknown), true },
         { Poison(), false },
         { new PostgresException("fk", "ERROR", "ERROR", PostgresErrorCodes.ForeignKeyViolation), false },
         { new DbUpdateException("save failed", Poison()), false },
@@ -805,7 +803,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
     {
         var clock = Substitute.For<ISystemClock>();
         services.AddSingleton<ISystemClock>(clock);
-        services.AddSingleton(Substitute.For<ITelemetryLastValueStore>());
+        services.AddSingleton<TelemetryLastValues>();
         services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(
             "Host=localhost;Database=unused;Username=unused;Password=unused"));
         var runtime = Substitute.For<IPluginDeviceRuntimeService>();

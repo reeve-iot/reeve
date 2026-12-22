@@ -113,7 +113,7 @@ with a `home.manage` credential. Degraded checks never pull a pod out of rotatio
 
 The `reeve_cluster_*` series exist on every installation, a single replica included; rules about peers, fencing a replica beside others or the replica bus have nothing to report on one node. The timings are
 the cluster defaults: `LeaseTtl` 30 s, `ReleaseGrace` 12 s, and a
-library drain of up to 131 s, which starts after the member-request drain (up to 5/16 of the shutdown timeout). A
+stop of up to 45 s, the shutdown timeout. A
 rolling deploy drains and fences one pod at a time and moves every owned kind once, so each rule either excludes a
 draining pod, waits out the drain with `for:`, or is silenced for an hour by a replica that started or restarted (a new
 `instance` label or a counter reset). Replicas are told apart by `instance`.
@@ -131,7 +131,6 @@ draining pod, waits out the drain with `for:`, or is silenced for an hour by a r
 | `ClusterBusReceiveShortfall` | A replica receives under half of what the others publish, for 15 minutes, outside the hour after a restart | Warning |
 | `ClusterWorkflowWakesLost` | Suspension wakes ending `lost`, `dropped` or `failed` | Warning |
 | `ClusterTriggerRunsDropped` | `reeve_trigger_runs_dropped_total`, `shutting_down` excepted (every deploy produces it) | Warning |
-| `ClusterTelemetryDedupStoreFailing` | `reeve_telemetry_dedup_store_failures_total` rises for 5 minutes | Warning |
 
 A replica that is gone stops reporting rather than reporting a bad phase, so pair `ClusterReplicaNotServing` with an `up`
 alert on the backend target.
@@ -141,9 +140,6 @@ alert on the backend target.
 - Any increase in `reeve_trigger_runs_dropped_total`: a trigger fired and its run never ran. With
   `reason="queue_full"`, 1,000 fires waited in one queue of a replica: look for automations that fire without pause, for
   many runs that sleep without parking and hold the replica's 32 places, and for a slow PostgreSQL.
-- Any increase in `reeve_telemetry_dedup_store_failures_total`: Redis operations failed or were skipped during the
-  five-second backoff, so change-only de-duplication and cross-replica copy suppression are briefly unavailable and a
-  reading may be stored more than once ([telemetry de-duplication](running-multiple-replicas.md#telemetry-de-duplication)).
 - Any increase in `reeve_device_ingest_queue_dropped_total`: device ingest items were dropped before they were stored.
 - A gap between `reeve_cluster_bus_published_total` and `reeve_cluster_bus_received_total` for one channel: missed
   broadcasts.
@@ -352,7 +348,6 @@ data, use `tools/sql-plan-compare`.
 | `reeve_device_commands_total` | counter | `plugin`, `result` |
 | `reeve_device_ingest_queue_dropped_total` | counter | `sink_kind`, `reason`: device ingest items dropped |
 | `reeve_device_ingest_batch_size` | histogram | `plugin_type`: state updates per device ingest batch; buckets end at 50, the most one batch takes. Mostly `le="1"` means updates arrive further apart than `DeviceIngest:BatchWindow`, so the per-batch device view is loaded once per update |
-| `reeve_telemetry_dedup_store_failures_total` | counter | `operation` (`read \| claim \| release \| settle \| advance \| forget`): Redis failures and calls skipped during the five-second backoff. A failed `settle` leaves claims at the 30 s commit window, so copies are de-duplicated for longer rather than stored twice |
 | `reeve_plugin_errors_total` | counter | `plugin`, `error_type` |
 | `reeve_auth_logins_total` | counter | `result` (`success \| failure \| locked`) |
 | `reeve_signalr_messages_sent_total` | counter | `filtered` (`true \| false`; `true` marks a send that reached fewer users than were eligible) |

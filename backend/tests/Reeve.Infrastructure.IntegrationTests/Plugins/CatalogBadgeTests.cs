@@ -26,6 +26,7 @@ public sealed class CatalogBadgeTests
 
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pim = Substitute.For<IPluginInstanceManager>();
+    private readonly Reeve.Infrastructure.Plugins.Operations.IPluginOperations operations = Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>();
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
     private readonly Guid actor = Guid.NewGuid();
@@ -229,18 +230,17 @@ public sealed class CatalogBadgeTests
             db,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(), registry,
-            new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]), pim, audit, settings, authz, clock, monitor, Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
+            new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]), pim, operations, audit, settings, authz, clock, monitor, Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             Reeve.Workloads.Testing.HostModuleStore.InstanceRepository(db),
             Reeve.Workloads.Testing.HostModuleStore.Context(db),
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(pim),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(pim));
         return (svc, db);
     }

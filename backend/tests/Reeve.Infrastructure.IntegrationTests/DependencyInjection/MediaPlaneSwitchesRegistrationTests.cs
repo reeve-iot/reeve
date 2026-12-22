@@ -35,7 +35,6 @@ public sealed class MediaPlaneSwitchesRegistrationTests
         services.AddSingleton<IHostEnvironment>(environment);
         services.AddInfrastructure(configuration, environment);
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddClusterServices(configuration);
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 

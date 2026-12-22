@@ -59,7 +59,7 @@ public sealed class RepairFlowHostServicesFactory(
         var factory = registry.Find(pluginTypeId);
         var loadedDeclaration = factory is null
             ? null
-            : PluginRequestedPermissionsResolver.FromFactory(factory);
+            : PluginRequestedPermissionsResolver.WithoutInstallation(factory);
         try
         {
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();

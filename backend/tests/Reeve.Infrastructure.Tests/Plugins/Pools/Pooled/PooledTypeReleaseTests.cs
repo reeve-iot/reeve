@@ -23,15 +23,13 @@ internal sealed class RecordingReleases : IPoolTypeReleases
     public Task ReleaseOutsideAssignedPoolAsync(IEnumerable<string> pluginTypeIds, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
-public sealed class PooledTypeReleaseTests : IDisposable
+public sealed class PooledTypeReleaseTests
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly PooledPartsRig rig = new();
     private readonly RecordingReleases scopes = new();
     private readonly RecordingLog<PooledTypeRelease> log = new();
-
-    public void Dispose() => rig.Dispose();
 
     [Fact]
     public async Task A_native_type_is_released_in_the_pool()

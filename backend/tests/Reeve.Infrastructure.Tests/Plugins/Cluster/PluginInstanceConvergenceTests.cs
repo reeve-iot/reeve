@@ -45,7 +45,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), identity, membership,
+            _registry, identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 
@@ -79,23 +79,6 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         await run;
 
         _refusals.Settled.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task Only_a_change_of_membership_tells_the_targetable_cache()
-    {
-        var instance = Guid.NewGuid();
-        var signals = 0;
-        _records.TargetableMayHaveChanged += () => signals++;
-        var convergence = Convergence();
-        await convergence.RunAsync(Publish((instance, true)), CancellationToken.None).WaitAsync(Bound);
-        signals.Should().Be(1);
-
-        await convergence.RunAsync(Publish((instance, false)), CancellationToken.None).WaitAsync(Bound);
-        signals.Should().Be(1, "a disabled instance is still a member");
-
-        await convergence.RunAsync(Publish(), CancellationToken.None).WaitAsync(Bound);
-        signals.Should().Be(2);
     }
 
     [Fact]

@@ -31,7 +31,6 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
         .AddPluginConfigGroup()
         .AddSingleton<IConfigView<PluginConfig>>(view)
         .AddSingleton<TimeProvider>(time)
-        .AddSingleton<IPluginTypeCatchUp>(convergences)
         .AddSingleton<IPluginInstanceConvergence>(convergences)
         .AddSingleton<IPluginGrantConvergence>(convergences)
         .AddSingleton<IPluginPoolAssignmentConvergence>(convergences)
@@ -52,15 +51,12 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Everything_runs_once_at_start_with_the_types_before_the_instances()
+    public async Task Everything_runs_once_at_start()
     {
         var config = view.Publish();
 
         await StartAsync();
 
-        (await convergences.Types.NextAsync()).Should().BeSameAs(config);
-        convergences.Instances.Reader.TryPeek(out _).Should().BeFalse("the types are not settled yet");
-        convergences.TypesSettled.SetResult(true);
         (await convergences.Instances.NextAsync()).Should().BeSameAs(config);
         (await convergences.Grants.NextAsync()).Should().BeSameAs(config);
         await convergences.Assignments.NextAsync();
@@ -70,7 +66,6 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
     [Fact]
     public async Task A_changed_grant_leads_to_one_grant_convergence_with_the_new_state_and_another_change_to_none()
     {
-        convergences.TypesSettled.SetResult(true);
         view.Publish();
         await StartAsync();
         await convergences.Grants.NextAsync();
@@ -108,18 +103,18 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_convergence_that_is_not_finished_is_repeated_and_the_instances_do_not_wait_for_it()
+    public async Task A_convergence_that_is_not_finished_is_repeated_and_the_others_do_not_wait_for_it()
     {
-        convergences.TypesSettled.SetResult(false);
+        convergences.InstancesSettle = false;
         var config = view.Publish();
         await StartAsync();
-        await convergences.Types.NextAsync();
         await convergences.Instances.NextAsync();
+        await convergences.Grants.NextAsync();
         await time.TimerStartedAsync(TimeSpan.FromSeconds(1));
 
         time.Advance(TimeSpan.FromSeconds(1));
 
-        (await convergences.Types.NextAsync()).Should().BeSameAs(config);
+        (await convergences.Instances.NextAsync()).Should().BeSameAs(config);
     }
 
     [Fact]
@@ -157,39 +152,32 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
     }
 
     private static PluginRows Rows(long number, IReadOnlyList<PluginInstanceRead> instances, IReadOnlyList<PluginGrant> grants) =>
-        new(number, instances, [], [], [], grants, []);
+        new(number, instances, [], [], grants, []);
 
     private static PluginGrant Grant(params string[] codes) => new(Repository, "acme", codes, [], [], DateTimeOffset.UnixEpoch);
 
     private sealed class Convergences
-        : IPluginTypeCatchUp, IPluginInstanceConvergence, IPluginGrantConvergence, IPluginPoolAssignmentConvergence
+        : IPluginInstanceConvergence, IPluginGrantConvergence, IPluginPoolAssignmentConvergence
     {
-        public Channel<PluginConfig> Types { get; } = Channel.CreateUnbounded<PluginConfig>();
-
         public Channel<PluginConfig> Instances { get; } = Channel.CreateUnbounded<PluginConfig>();
 
         public Channel<PluginConfig> Grants { get; } = Channel.CreateUnbounded<PluginConfig>();
 
         public Channel<bool> Assignments { get; } = Channel.CreateUnbounded<bool>();
 
-        public TaskCompletionSource<bool> TypesSettled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool InstancesSettle { get; set; } = true;
 
-        Task<bool> IPluginTypeCatchUp.RunAsync(PluginConfig config, CancellationToken superseded)
-        {
-            Types.Writer.TryWrite(config);
-            return TypesSettled.Task.WaitAsync(superseded);
-        }
-
-        Task<bool> IPluginInstanceConvergence.RunAsync(PluginConfig config, CancellationToken superseded) => Settled(Instances, config);
+        Task<bool> IPluginInstanceConvergence.RunAsync(PluginConfig config, CancellationToken superseded) =>
+            Settled(Instances, config, InstancesSettle);
 
         Task<bool> IPluginGrantConvergence.RunAsync(PluginConfig config, CancellationToken superseded) => Settled(Grants, config);
 
         Task<bool> IPluginPoolAssignmentConvergence.RunAsync(CancellationToken superseded) => Settled(Assignments, true);
 
-        private static Task<bool> Settled<T>(Channel<T> runs, T run)
+        private static Task<bool> Settled<T>(Channel<T> runs, T run, bool settled = true)
         {
             runs.Writer.TryWrite(run);
-            return Task.FromResult(true);
+            return Task.FromResult(settled);
         }
     }
 }

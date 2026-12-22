@@ -96,19 +96,6 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
             return true;
         }, cancellationToken);
 
-    public Task<bool> ClearRollAsync(string fingerprint, Guid intentId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
-        LockedAsync(fingerprint, async () =>
-        {
-            var row = await db.AlertRows.SingleOrDefaultAsync(x => x.Fingerprint == fingerprint, cancellationToken);
-            if (row is null || !string.Equals(row.Kind, "plugin.roll_incomplete", StringComparison.Ordinal)) return false;
-            var before = row.ToRecord();
-            if (!RollAlertMetadata.Matches(before.Payload.MetadataJson, intentId)) return false;
-            var after = AlertTransition.Clear(before, now);
-            Stage(row, after);
-            if (AlertRules.VisiblyChanged(before, after)) changes.Add(new AlertChange(after.Id, after.Kind));
-            return true;
-        }, cancellationToken);
-
     public Task<bool> AcknowledgeAsync(string fingerprint, Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
         LockedAsync(fingerprint, async () =>
         {

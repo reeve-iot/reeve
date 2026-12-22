@@ -38,7 +38,6 @@ public sealed class WorkflowBlockSeamRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddEmptyDatabaseConfigViews();
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         return services.BuildServiceProvider();
     }
 

@@ -23,38 +23,25 @@ public sealed class PluginConfigStateTests(ReeveApiFactory factory)
         var state = (await LoadAsync()).Types;
 
         state.Types[typeId].InstalledVersion.Should().Be("1.2.0");
-        state.Types[typeId].IsInstalled.Should().BeTrue();
     }
 
     [Fact]
-    public async Task An_uninstalled_type_is_in_the_state_as_uninstalled()
+    public async Task An_uninstalled_type_leaves_the_state()
     {
         await factory.ResetDatabaseAsync();
         var typeId = $"state.gone.{Guid.NewGuid():N}";
-        await SeedTombstoneAsync(typeId);
+        await SeedInstallationAsync(typeId, "1.0.0");
+        var loaded = await LoadAsync();
 
-        var state = (await LoadAsync()).Types;
+        await RemoveInstallationAsync(typeId);
+        var state = (await LoadAsync(loaded)).Types;
 
-        state.Types[typeId].IsInstalled.Should().BeFalse();
-        state.Types[typeId].UninstalledUtc.Should().NotBeNull();
+        loaded.Types.Types.Should().ContainKey(typeId);
+        state.Types.Should().NotContainKey(typeId);
     }
 
     [Fact]
-    public async Task A_reinstalled_type_is_installed_whatever_its_old_tombstone_says()
-    {
-        await factory.ResetDatabaseAsync();
-        var typeId = $"state.back.{Guid.NewGuid():N}";
-        await SeedTombstoneAsync(typeId);
-        await SeedInstallationAsync(typeId, "2.0.0");
-
-        var state = (await LoadAsync()).Types;
-
-        state.Types[typeId].InstalledVersion.Should().Be("2.0.0");
-        state.Types[typeId].UninstalledUtc.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task An_unchanged_type_keeps_the_object_of_the_previous_state()
+    public async Task A_new_version_of_one_type_is_another_state_with_the_other_type_unchanged()
     {
         await factory.ResetDatabaseAsync();
         var kept = $"state.kept.{Guid.NewGuid():N}";
@@ -67,9 +54,7 @@ public sealed class PluginConfigStateTests(ReeveApiFactory factory)
         await UpdateVersionAsync(moved, "1.1.0");
         var second = (await LoadAsync(loaded)).Types;
 
-        ReferenceEquals(second.Types[kept], first.Types[kept]).Should().BeTrue(
-            "the convergence compares the state of a key by reference");
-        ReferenceEquals(second.Types[moved], first.Types[moved]).Should().BeFalse();
+        second.Types[kept].Should().Be(first.Types[kept]);
         second.Types[moved].InstalledVersion.Should().Be("1.1.0");
     }
 
@@ -221,11 +206,11 @@ public sealed class PluginConfigStateTests(ReeveApiFactory factory)
         await db.SaveChangesAsync();
     }
 
-    private async Task SeedTombstoneAsync(string typeId)
+    private async Task RemoveInstallationAsync(string typeId)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.PluginUninstallTombstones.Add(new PluginUninstallTombstone(typeId));
+        db.PluginInstallations.Remove(await db.PluginInstallations.SingleAsync(i => i.PluginTypeId == typeId));
         await db.SaveChangesAsync();
     }
 

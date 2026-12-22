@@ -63,8 +63,8 @@ public enum PluginInstanceActionKind
     Flow = 2,
 }
 
-/// <summary>Operator-facing view of a configured plugin instance. The SHA fields (<c>LoadedAssemblySha256</c>,
-/// <c>PendingAssemblySha256</c>, <c>UpdateAvailable</c>) are in-memory enrichments computed at render time — never persisted.</summary>
+/// <summary>Operator-facing view of a configured plugin instance. <c>LoadedAssemblySha256</c> is read from the running
+/// instance when the response is built — never persisted.</summary>
 public sealed record PluginInstanceResponse(
     Guid Id,
     string PluginTypeId,
@@ -78,11 +78,7 @@ public sealed record PluginInstanceResponse(
     IReadOnlyDictionary<string, string> Config,
     PluginSignatureStatusDto SignatureStatus = PluginSignatureStatusDto.Unknown,
     string? LoadedAssemblySha256 = null,
-    string? PendingAssemblySha256 = null,
-    bool UpdateAvailable = false,
     IReadOnlyCollection<PluginInstanceActionDescriptor>? InstanceActions = null,
-    bool RequiresRestart = false,
-    string? RestartReason = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyCollection<PluginViewDescriptorDto>? Views = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -151,14 +147,10 @@ public sealed record PluginNavEntryResponse(
     string ViewId,
     string? Icon);
 
-/// <summary>Preview data for the reload confirmation modal: loaded/pending SHA values, optional version
-/// strings (may be null), and the logical devices transiently affected by the reload. <c>BuildKnown</c> is false when
-/// the instance runs at another replica and that replica could not be asked now, so the two SHA values are unknown and
-/// not absent.</summary>
+/// <summary>Preview data for the reload confirmation modal: the loaded SHA value, optional version strings
+/// (may be null), and the logical devices transiently affected by the reload.</summary>
 public sealed record PluginReloadPreviewResponse(
-    bool BuildKnown,
     string? LoadedSha,
-    string? PendingSha,
     string? FromVersion,
     string? ToVersion,
     IReadOnlyCollection<AffectedDeviceDto> AffectedDevices);
@@ -211,31 +203,3 @@ public sealed record PluginUninstallResponse(string Blocks, IReadOnlyList<Plugin
 
 /// <summary>A live run that still used an uninstalled plugin's blocks when the uninstall answered.</summary>
 public sealed record PluginUninstallLiveRunResponse(Guid ExecutionId, Guid WorkflowId, string? WorkflowName, string Status);
-
-/// <summary>What each counted replica did with a plugin type's workflow blocks, for <c>GET
-/// /api/plugins/types/{pluginTypeId}/replica-outcomes</c>. The serving replica reads its own records; a peer's row comes
-/// from the last runtime report it published, and <c>Reported</c> is false when none arrived (or the peer recorded nothing for
-/// the type). <c>CensusFault</c> is set when the members could not be read: only the serving
-/// replica is listed then.</summary>
-public sealed record PluginReplicaOutcomesResponse(string PluginTypeId, IReadOnlyList<PluginReplicaOutcomeResponse> Replicas)
-{
-    public string? CensusFault { get; init; }
-}
-
-/// <summary>One replica's block outcomes for a plugin type: the last update's (<c>Update</c>) and the uninstall's
-/// (<c>Uninstall</c>), each absent when the replica recorded none.</summary>
-public sealed record PluginReplicaOutcomeResponse(string ReplicaId, bool IsServing, bool Reported)
-{
-    public PluginReplicaBlockUpdateResponse? Update { get; init; }
-
-    public PluginReplicaBlockUninstallResponse? Uninstall { get; init; }
-}
-
-/// <summary>The block swap of the last update on one replica. <c>Result</c> is <c>swapped</c>, <c>afterRestart</c>
-/// (a block changed shape) or <c>notSwapped</c> (the activation fell short); <c>Refused</c> names the ids another owner
-/// holds.</summary>
-public sealed record PluginReplicaBlockUpdateResponse(string? Version, string Result, string? Reason, IReadOnlyList<string> Refused);
-
-/// <summary>The block retirement of an uninstall on one replica. <c>Result</c> is <c>waiting</c>, <c>removed</c>,
-/// <c>kept</c> (<c>RunCount</c> live runs still used the blocks; they stay until the restart) or <c>ended</c>.</summary>
-public sealed record PluginReplicaBlockUninstallResponse(string Result, int RunCount, string? Reason);

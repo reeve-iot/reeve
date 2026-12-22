@@ -42,7 +42,6 @@ public sealed class WorkloadOrphanSweepRegistrationTests
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddClusterServices(configuration);
         return services;
     }

@@ -544,7 +544,7 @@ public sealed class PluginMarketplaceService(
         var parsedCandidate = candidateRelease is null ? null : TryParseManifest(candidateRelease.ManifestJson);
         var isDeploymentBearing = candidateRelease is null || parsedCandidate is null || parsedCandidate.HasDeployment;
 
-        var instance = await PluginInstallLocks.OldestInstanceAsync(db, sub.PluginTypeId, cancellationToken);
+        var instance = await PluginInstanceQueries.OldestInstanceAsync(db, sub.PluginTypeId, cancellationToken);
         Reeve.Infrastructure.Workloads.Update.WorkloadUpdateReview? typeReview = null;
         if (isDeploymentBearing && workloadUpdateReview is not null)
         {

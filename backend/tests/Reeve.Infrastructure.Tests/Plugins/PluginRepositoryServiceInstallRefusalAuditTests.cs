@@ -95,7 +95,7 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
 
     private void AuditTrailEndsWithFailure(string expectedMetadataJson)
     {
-        audits.Select(a => a.Action).Should().Equal("plugin.install.started", "plugin.install.failed");
+        audits[^1].Action.Should().Be("plugin.install.failed");
         var failure = audits[^1];
         failure.ActorUserId.Should().Be(actorId);
         failure.EntityType.Should().Be("PluginRepositoryRelease");
@@ -217,8 +217,8 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
             Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>(),
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -231,17 +231,15 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
-            typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
-            runtimeRecords: TestPluginRuntimeRecords.Create(),
-            pluginInstallGate: new PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: Substitute.For<ITrustedKeysRevalidationSignal>(),
             indexesConfig: Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: Substitute.For<Reeve.Cluster.IReplicaPhase>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,

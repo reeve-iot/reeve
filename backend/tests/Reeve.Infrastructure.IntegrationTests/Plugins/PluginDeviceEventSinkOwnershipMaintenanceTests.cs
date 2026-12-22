@@ -20,8 +20,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class PluginDeviceEventSinkOwnershipMaintenanceTests
 {
-    public PluginDeviceEventSinkOwnershipMaintenanceTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     [Fact]
     public async Task A_discovered_source_is_known_when_the_discovery_returns_and_gone_when_its_removal_returns()
     {
@@ -204,7 +202,7 @@ public sealed class PluginDeviceEventSinkOwnershipMaintenanceTests
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
 
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         TestDbContextFactory.MigrateEveryChain(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());

@@ -55,13 +55,14 @@ rule holds all the same.
 
 A native plugin's `reeve-plugin.json` carries the `declared` section that the backend builds the plugin's type, its
 workflow blocks and alert subscribers from, and the manifest is not covered by the artifact's signature: a
-signature covers the build's files, and the manifest is written by the host or the packer beside them. Whoever can
-write the plugin directory can change the section. Verification before the first use limits what that buys: the pool
+signature covers the build's files, and the manifest is written by the host or the packer beside them. The backend reads the
+section from the installation record, so whoever can write the database can change it. Verification before the first use limits what that buys: the pool
 describes the assembly at the first use of a type on each pool process and the backend refuses the type when the
 description differs from the section, so a section cannot make an assembly do or declare something it does not
 contain. The section grants nothing by itself: every permission, host and device type a plugin holds is an operator's
 grant, clamped to what the manifest requests, and consent is recorded per grant, so a changed section can widen only
-what a plugin requests and never what it holds. Mitigation: keep the plugin volume writable only by the backend.
+what a plugin requests and never what it holds. Mitigation: keep the
+database writable only by the backend.
 
 ### A native plugin's own HTTP client bypasses the egress guard
 
@@ -520,8 +521,9 @@ time.
 
 These are not security boundaries, but an operator reading the figures they affect should know them.
 
-- **Telemetry duplicates on a Redis outage.** The last-value store fails open, so a Redis failure produces
-  duplicate telemetry rows, never lost readings.
+- **One extra telemetry row after a restart or hand-over.** The last stored values live in the memory of the replica
+  that receives the reports, so the first reading of each series after a restart is stored even when it repeats the
+  last row. A meter that sums deltas counts it.
 - **Discovery on several replicas is partial.** A scan reports success when it completes on the replica that
   ran it; "scan completed" does not mean every device everywhere was looked for.
 - **Inbound Matter bridge frames have no database backstop.** A frame lost in the Redis relay between replicas

@@ -204,8 +204,6 @@ public sealed class ClusterHostRegistrationTests
             provider.GetRequiredService<Reeve.Application.Plugins.ITrustedKeysSource>().Should().BeOfType(trustedKeysManaged
                 ? typeof(Reeve.Infrastructure.Plugins.ManagedTrustedKeysSource)
                 : typeof(Reeve.Infrastructure.Plugins.DatabaseTrustedKeysSource), "the source and the feature config are one switch");
-            provider.GetRequiredService<IEnumerable<ReeveUnitKind>>().Select(kind => kind.Kind)
-                .Should().Contain(Reeve.Infrastructure.Plugins.TrustedKeysRevalidationJob.Key);
             provider.GetRequiredService<IDeviceViewerSnapshotProvider>();
             return provider.GetServices<IConfigSnapshot>().Select(snapshot => snapshot.Group).ToArray();
         });

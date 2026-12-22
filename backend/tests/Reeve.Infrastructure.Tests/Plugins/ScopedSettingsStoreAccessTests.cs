@@ -245,7 +245,6 @@ public sealed class ScopedSettingsStoreAccessTests
         var logs = Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance;
         return new DefaultSubFacadeWiring(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            NSubstitute.Substitute.For<StackExchange.Redis.IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(Microsoft.Extensions.Logging.Abstractions.NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(Microsoft.Extensions.Logging.Abstractions.NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new FakeDeviceView().Index,

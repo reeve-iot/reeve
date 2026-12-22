@@ -166,8 +166,8 @@ public static partial class MatterBridgeMediaEndpoint
             return;
         }
 
-        var slotToken = Guid.NewGuid().ToString("N");
-        if (!await slots.TryAcquireAsync(ticket.DeviceId, slotToken, options.MaxViewers, context.RequestAborted).ConfigureAwait(false))
+        using var slot = slots.TryAcquire(ticket.DeviceId, options.MaxViewers);
+        if (slot is null)
         {
             await WriteAsync(context, StatusCodes.Status429TooManyRequests, "viewer-limit");
             return;
@@ -177,23 +177,14 @@ public static partial class MatterBridgeMediaEndpoint
         {
             var upstream = await proxy.OpenAsync(upstreamUri, origin.Headers, context.RequestAborted).ConfigureAwait(false);
 
-            var result = new RevocableCameraStreamResult(new CameraStreamResult(upstream, CameraMediaKind.Video, new CameraViewerSlot(
-                () => slots.RenewAsync(ticket.DeviceId, slotToken, options.MaxViewers),
-                () => slots.ReleaseAsync(ticket.DeviceId, slotToken),
-                slots.RenewInterval, clock), endsOnShutdown: true),
+            var result = new RevocableCameraStreamResult(new CameraStreamResult(upstream, CameraMediaKind.Video, endsOnShutdown: true),
                 services.GetRequiredService<Reeve.Api.Hubs.CredentialConnectionRegistry>(), ticket.BridgeUserId, route.ViewEndsAtUtc, clock);
             await result.ExecuteResultAsync(new ActionContext(context, new RouteData(), new ActionDescriptor()))
                 .ConfigureAwait(false);
         }
         catch (CameraUpstreamUnavailableException)
         {
-            await slots.ReleaseAsync(ticket.DeviceId, slotToken).ConfigureAwait(false);
             await WriteAsync(context, StatusCodes.Status503ServiceUnavailable, CameraUnavailableKey);
-        }
-        catch
-        {
-            await slots.ReleaseAsync(ticket.DeviceId, slotToken).ConfigureAwait(false);
-            throw;
         }
     }
 

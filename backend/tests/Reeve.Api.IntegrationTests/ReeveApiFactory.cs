@@ -16,6 +16,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using NSubstitute;
 using Reeve.Api;
@@ -24,6 +25,7 @@ using Reeve.Application.Authentication;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.Devices;
 using Reeve.Application.Generations;
+using Reeve.Application.Versioning;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
@@ -35,6 +37,7 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Workloads;
@@ -47,6 +50,7 @@ using Reeve.Plugins.ESPHome;
 using Reeve.Plugins.HaMqttDiscovery;
 using Reeve.Plugins.Notifications;
 using Reeve.Plugins.Zigbee2Mqtt;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests;
 
@@ -98,6 +102,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? WidgetHttpResponder { get; set; }
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? VirtualDevicesHttpResponder { get; set; }
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? GitHubHttpResponder { get; set; }
+    public bool PoolsAcceptEveryBuild { get; set; }
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? DiscordWebhookHttpResponder { get; set; }
     public static string MqttHost => "127.0.0.1";
     public static int MqttPort => 1883;
@@ -232,6 +237,12 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton(Notifier);
             services.AddSingleton<Reeve.Application.Abstractions.ISystemClock>(Clock);
 
+            services.RemoveAll<PluginPoolCheck>();
+            services.AddTransient(sp => new PluginPoolCheck(
+                PoolsAcceptEveryBuild ? InertTypeVerification.Instance : sp.GetRequiredService<IPooledTypeVerification>(),
+                sp.GetRequiredService<IHostRuntimeVersion>(),
+                sp.GetRequiredService<ILogger<PluginPoolCheck>>()));
+
             services.AddSingleton(InstallFaultInjector);
             services.AddSingleton<IInterceptor>(sp => sp.GetRequiredService<BlueprintInstallFaultInjector>());
 
@@ -319,13 +330,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
                 return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
             });
-
-            services.AddSingleton<NativePluginBoot>(_ => new NativePluginBoot(
-                new Dictionary<string, IPluginFactory>(),
-                new DiscoveryMatcherIndex([]),
-                new HashSet<string>(),
-                [],
-                []));
 
             services.AddHttpClient("blueprints")
                 .ConfigurePrimaryHttpMessageHandler(() => new BlueprintTestHttpMessageHandler(this));
@@ -708,6 +712,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         WidgetHttpResponder = null;
         VirtualDevicesHttpResponder = null;
         GitHubHttpResponder = null;
+        PoolsAcceptEveryBuild = false;
         DiscordWebhookHttpResponder = null;
         InstallFaultInjector.Disarm();
         WorkflowInsertFaultInjector.Disarm();
@@ -1547,8 +1552,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     internal static readonly IReadOnlySet<string> UnitsThisSuiteMustNotRun = new HashSet<string>(StringComparer.Ordinal)
     {
         Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key,
-        Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit.Key,
-        Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key,
     };
 
     private sealed class NeverWinningLeaderElection : Reeve.Workloads.Abstractions.IWorkloadLeaderElection

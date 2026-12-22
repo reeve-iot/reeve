@@ -204,7 +204,7 @@ Realtime pushes (state, health, capabilities, discovery) never delay ingest. The
 
 ### Telemetry
 
-A sample that repeats the series' last stored value at the same or a later instant is skipped. A strictly older sample still appends, which is how backfill works. A row is recorded under the source's own observation time when that is within `TelemetryIngest:SourceTimeWindow` (2 minutes) of capture and not behind the series' last reading. Otherwise it is recorded under capture time. The row id is derived from source, metric, instant and value, so a reading delivered to several replicas, or replayed by a reconnect snapshot, is one row. See [Running multiple replicas](../operations/running-multiple-replicas.md).
+A sample that repeats the series' last stored value at the same or a later instant is skipped. The replica that receives the reports remembers that value, so the first sample after a restart is always stored. A strictly older sample still appends, which is how backfill works. A row is recorded under the source's own observation time when that is within `TelemetryIngest:SourceTimeWindow` (2 minutes) of capture and not behind the series' last reading. Otherwise it is recorded under capture time. The row id is derived from source, metric, instant and value, so a timed reading that is delivered twice, or replayed by a reconnect snapshot, is one row. See [Running multiple replicas](../operations/running-multiple-replicas.md).
 
 A delta-usage series (a utility meter's consumption) stores an equal reading only when the arriving message reported that key. A driver that does not set reported keys therefore merges equal consecutive deltas.
 

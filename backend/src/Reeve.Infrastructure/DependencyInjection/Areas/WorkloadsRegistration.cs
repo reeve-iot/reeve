@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Singletons;
 using Reeve.Infrastructure.Cluster.Units;
+using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.Engine;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Infrastructure.Workloads.Managed;
@@ -33,8 +34,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Applications.IApplicationConsentEnforcer, Reeve.Infrastructure.Applications.ApplicationConsentEnforcer>();
         services.AddScoped<Reeve.Infrastructure.Applications.IWorkloadApplicationService, Reeve.Infrastructure.Applications.WorkloadApplicationService>();
         services.AddSingleton<Reeve.Infrastructure.Applications.PluginPoolFollower>();
-        services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key);
         services.AddScoped<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>();
     }
 
@@ -75,8 +74,6 @@ public static partial class ServiceCollectionExtensions
                 .Use<Reeve.Workloads.Abstractions.IWorkloadDeviceGroupSource,
                     Reeve.Infrastructure.Workloads.NodeHardwareInventoryDeviceGroupSource>(ServiceLifetime.Scoped)
                 .UseExisting<Reeve.Workloads.Abstractions.IWorkloadDiagnosticsSinkFactory,
-                    Reeve.Infrastructure.Workloads.WorkloadDiagnosticsSinkFactory>(ServiceLifetime.Singleton)
-                .UseExisting<Reeve.Application.Alerts.IPluginRollAlertClearer,
                     Reeve.Infrastructure.Workloads.WorkloadDiagnosticsSinkFactory>(ServiceLifetime.Singleton)
                 .Use<Reeve.Workloads.Abstractions.IWorkloadDiagnosticsAnnouncer,
                     Reeve.Infrastructure.Workloads.WorkloadDiagnosticsAnnouncer>(ServiceLifetime.Singleton)
@@ -130,14 +127,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Workloads.HostBootstrap.IGatewayUpgradeProbe,
             Reeve.Infrastructure.Workloads.HostBootstrap.ClientWebSocketGatewayUpgradeProbe>();
         services.AddSingleton<Reeve.Infrastructure.Workloads.HostBootstrap.ManualGatewayProbe>();
-        Reeve.Infrastructure.Workloads.PluginRoll.PluginRollOptionsRegistration.AddPluginRollOptions(services);
-        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollTurns,
-            Reeve.Infrastructure.Workloads.PluginRoll.PostgresPluginRollTurns>();
-        services.AddScoped<Reeve.Application.Workloads.IPluginRollActions,
-            Reeve.Infrastructure.Workloads.PluginRoll.PluginRollActions>();
-        services.AddSingleton(new Reeve.Infrastructure.Workloads.PluginRoll.PluginRollMonotonicClock(TimeProvider.System));
-        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollFenceCheck,
-            Reeve.Infrastructure.Workloads.PluginRoll.PluginRollFenceCheck>();
     }
 
     private static void RegisterWorkloadConsent(IServiceCollection services)
@@ -162,7 +151,6 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Workloads.Update.WorkloadUpdateReviewService>();
         services.AddScoped<Reeve.Infrastructure.Workloads.Update.IWorkloadAutoUpdateParkStore,
             Reeve.Infrastructure.Workloads.Update.WorkloadAutoUpdateParkStore>();
-        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollCensus, Reeve.Infrastructure.Workloads.PluginRoll.PluginRollCensus>();
         services.AddScoped<Reeve.Application.Workloads.IWorkloadSessionResyncRequester, Reeve.Infrastructure.Workloads.Gateway.WorkloadSessionResyncRequester>();
 
         services.AddScoped<Reeve.Application.Workloads.IWorkloadSelfConfigService, Reeve.Infrastructure.Workloads.WorkloadSelfConfigService>();
@@ -186,27 +174,9 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key);
     }
 
-    private static void RegisterModuleSwap(IServiceCollection services)
+    private static void RegisterWorkloadUpdates(IServiceCollection services)
     {
-        services.AddSingleton<Reeve.Infrastructure.Workloads.ModuleSwap.IModuleSwapCoordinator>(sp =>
-            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Workloads.ModuleSwap.ModuleSwapCoordinator>(
-                sp, TimeProvider.System));
-        services.AddSingleton<Reeve.Pipeline.IStage<Reeve.Workloads.Abstractions.Update.WorkloadUpdateStageContext>>(sp =>
-            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Workloads.ModuleSwap.PluginRollStage>(
-                sp,
-                new Lazy<Reeve.Infrastructure.Workloads.ModuleSwap.IModuleSwapCoordinator>(
-                    sp.GetRequiredService<Reeve.Infrastructure.Workloads.ModuleSwap.IModuleSwapCoordinator>)));
-        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Workloads.ModuleSwap.ModuleSwapReporter>(
-            sp, TimeProvider.System));
-        services.AddSingleton<Reeve.Infrastructure.Workloads.ModuleSwap.IModuleSwapReporter>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Workloads.ModuleSwap.ModuleSwapReporter>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Runtime.IPluginRuntimeState>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Workloads.ModuleSwap.ModuleSwapReporter>());
-        services.AddHostedService<Reeve.Infrastructure.Workloads.ModuleSwap.ModuleSwapBootAnnouncer>();
-        services.AddSingleton<Reeve.Infrastructure.Workloads.ModuleSwap.PluginReplicaOutcomes>();
-        services.AddSingleton<Reeve.Application.Workflows.IPluginBlockTypeIds>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Workloads.ModuleSwap.PluginReplicaOutcomes>());
-
+        services.AddPluginVersionCommit();
         services.AddScoped<Reeve.Workloads.Abstractions.Preview.IWorkloadReleaseManifestSource, Reeve.Infrastructure.Workloads.Preview.DbWorkloadReleaseManifestSource>();
         services.AddScoped<Reeve.Infrastructure.Workloads.Preview.IWorkloadInstallPreviewService, Reeve.Infrastructure.Workloads.Preview.WorkloadInstallPreviewService>();
     }

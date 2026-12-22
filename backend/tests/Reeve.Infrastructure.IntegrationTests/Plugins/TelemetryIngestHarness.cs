@@ -8,7 +8,6 @@ using Reeve.Application.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
-using StackExchange.Redis;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Utility;
 using Reeve.Infrastructure.Utility.Reconciling;
@@ -28,7 +27,7 @@ internal static class TelemetryIngestHarness
         return (instanceId, deviceId);
     }
 
-    public static ServiceProvider CreateProvider(ReeveDbContext db, TestClock clock, IConnectionMultiplexer redis, Action<IServiceCollection>? configure = null)
+    public static ServiceProvider CreateProvider(ReeveDbContext db, TestClock clock, Action<IServiceCollection>? configure = null)
     {
         var connectionString = db.Database.GetConnectionString();
         var services = new ServiceCollection();
@@ -42,14 +41,7 @@ internal static class TelemetryIngestHarness
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
-        services.AddSingleton(redis);
-        services.AddSingleton<RedisTelemetryLastValueStore>(sp => new RedisTelemetryLastValueStore(
-            new Lazy<IConnectionMultiplexer>(() => redis), clock,
-            sp.GetRequiredService<ILogger<RedisTelemetryLastValueStore>>())
-        {
-            OperationTimeout = TelemetryRedisTestSupport.OperationTimeout,
-        });
-        services.AddSingleton<ITelemetryLastValueStore>(sp => sp.GetRequiredService<RedisTelemetryLastValueStore>());
+        services.AddSingleton<TelemetryLastValues>();
         configure?.Invoke(services);
         return services.BuildServiceProvider();
     }
@@ -77,29 +69,4 @@ internal static class TelemetryIngestHarness
         await ((ISourceTimedDeviceStateSink)sink).DeviceStateChangedAsync(externalId, json, observedAtUtc, CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
     }
-}
-
-internal static class TelemetryRedisTestSupport
-{
-    internal static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(10);
-
-    private static string? connectionString;
-    private static IConnectionMultiplexer? redis;
-
-    public static void UseFixture(RedisContainerFixture fixture) => connectionString = fixture.ConnectionString;
-
-    public static void RegisterStore(IServiceCollection services, TestClock clock)
-    {
-        var multiplexer = LazyRedis();
-        services.AddSingleton<RedisTelemetryLastValueStore>(sp => new RedisTelemetryLastValueStore(
-            new Lazy<IConnectionMultiplexer>(() => multiplexer), clock,
-            sp.GetRequiredService<ILogger<RedisTelemetryLastValueStore>>())
-        {
-            OperationTimeout = TelemetryRedisTestSupport.OperationTimeout,
-        });
-        services.AddSingleton<ITelemetryLastValueStore>(sp => sp.GetRequiredService<RedisTelemetryLastValueStore>());
-    }
-
-    public static IConnectionMultiplexer LazyRedis() =>
-        redis ??= ConnectionMultiplexer.Connect(connectionString ?? throw new InvalidOperationException("Redis test fixture is not configured."));
 }

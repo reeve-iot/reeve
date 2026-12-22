@@ -7,7 +7,6 @@ using Reeve.Application.Workloads;
 using Reeve.Domain.Alerts;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
-using Reeve.Workloads.Abstractions.Update;
 using Xunit;
 
 namespace Reeve.Application.Tests.Alerts;
@@ -24,8 +23,7 @@ public sealed class ClusterWorkloadAlertReconcilerTimeoutTests
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        return new ClusterWorkloadAlertReconciler(volumes, alerts, openAlerts, Substitute.For<IWorkloadUpdateReadService>(),
-            Substitute.For<IPluginRollAlertClearer>(), clock, NullLogger<ClusterWorkloadAlertReconciler>.Instance);
+        return new ClusterWorkloadAlertReconciler(volumes, alerts, openAlerts, clock, NullLogger<ClusterWorkloadAlertReconciler>.Instance);
     }
 
     [Fact]

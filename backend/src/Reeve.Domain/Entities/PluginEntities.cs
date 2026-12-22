@@ -91,8 +91,6 @@ public sealed class PluginInstance
 
     public string? SensitiveFieldNamesJson { get; private set; }
 
-    public string? DeletionHolder { get; private set; }
-
     public DateTimeOffset? DeletingSinceUtc { get; private set; }
 
     public string? DeletionCause { get; private set; }

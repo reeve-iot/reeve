@@ -5,6 +5,7 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Infrastructure.Workloads.Consent;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -22,6 +23,9 @@ internal sealed class PluginInstallGrantCommit(
     public async Task<CommittedPluginGrant> CommitAsync(
         PluginInstallAttempt attempt, SignatureVerificationResult signature, CancellationToken cancellationToken)
     {
+        var operation = await db.PluginOperations.SingleOrDefaultAsync(
+            row => row.Id == attempt.OperationId && row.FinishedUtc == null, cancellationToken) ?? throw new PluginOperationEndedException();
+        operation.EnterPool(clock.UtcNow);
         var committed = await StageGrantAsync(attempt, cancellationToken);
         await RecordInstallationAsync(attempt, signature, cancellationToken);
         await RecordConsentedProfileAsync(attempt, committed.Grant, cancellationToken);
@@ -33,6 +37,10 @@ internal sealed class PluginInstallGrantCommit(
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => entry.Entity is PluginOperation))
+        {
+            throw new PluginOperationEndedException(ex);
         }
         catch (DbUpdateException ex) when (IsGrantIdentityConflict(ex))
         {

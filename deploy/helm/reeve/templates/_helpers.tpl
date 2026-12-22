@@ -140,30 +140,15 @@ present at all, whatever it holds.
 {{- end }}
 
 {{- define "reeve.backend.validateShutdownBudget" -}}
-{{- /* Through wholeNumber, so a number either side refuses fails the render instead of the pod, and so a
-       non-numeric one cannot read as 0 and slip past the gap below. */ -}}
 {{- $timeout := include "reeve.backend.shutdownTimeoutSeconds" . | int -}}
-{{- /* The kubelet counts the grace period from the stop, the preStop sleep included, and the host's window only
-       starts when the sleep ends: every check below is against what is left after it. */ -}}
 {{- $sleep := include "reeve.backend.preStopSleepSeconds" . | int -}}
-{{- $grace := sub (include "reeve.backend.shutdownGracePeriodSeconds" . | int) $sleep -}}
-{{- if lt (sub $grace $timeout) 10 -}}
-{{- fail (printf "backend.shutdown.gracePeriodSeconds less backend.shutdown.preStopSleepSeconds (%d) must exceed backend.shutdown.timeoutSeconds (%d) by at least 10s: the host gives its hosted services the timeout to stop once the preStop sleep ends and the kubelet kills the pod at the grace period, so a durable-sleep walk that begins saving at the timeout needs room to land. Raise gracePeriodSeconds or lower timeoutSeconds." $grace $timeout) -}}
+{{- $grace := include "reeve.backend.shutdownGracePeriodSeconds" . | int -}}
+{{- if le $grace (add $timeout $sleep | int) -}}
+{{- fail (printf "backend.shutdown.gracePeriodSeconds (%d) must be greater than backend.shutdown.timeoutSeconds (%d) plus backend.shutdown.preStopSleepSeconds (%d): the kubelet would kill the pod while the backend still stops. Raise gracePeriodSeconds or lower timeoutSeconds." $grace $timeout $sleep) -}}
 {{- end -}}
 {{- /* The frontend image's nginx reads for 120 s, so a larger declared value would overstate the real hop. */ -}}
 {{- if gt (include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int) 120 -}}
 {{- fail "cluster.proxyReadTimeoutSeconds must not exceed 120: the frontend nginx and the Compose balancer read for 120 s, so a larger value would let the library size its budgets past the real hop. Lower it, or rebuild the frontend image with a longer proxy_read_timeout first." -}}
-{{- end -}}
-{{- /* The library's rule: a draining replica waits out a request already in flight at a proxy's read timeout. */ -}}
-{{- $library := add (include "reeve.cluster.seconds" (dict "root" . "key" "stopBudgetSeconds") | int) (include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int) (mul 2 (include "reeve.cluster.seconds" (dict "root" . "key" "renewTimeoutSeconds") | int)) -}}
-{{- /* The host's member-request dispatcher drains first, for 5/16 of the timeout (a quarter, then a sixteenth to cancel), rounded up. */ -}}
-{{- $dispatcher := div (add (mul 5 (int $timeout)) 15) 16 -}}
-{{- $drain := add $library $dispatcher -}}
-{{- if le $grace $drain -}}
-{{- fail (printf "backend.shutdown.gracePeriodSeconds less backend.shutdown.preStopSleepSeconds (%d) must exceed cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of backend.shutdown.timeoutSeconds (%d), %d in all: a replica that is stopping first finishes the requests it took from peers and then answers the requests it holds, and the kubelet would kill it first. Raise gracePeriodSeconds." $grace $library $dispatcher $drain) -}}
-{{- end -}}
-{{- if lt (int $timeout) (int $drain) -}}
-{{- fail (printf "backend.shutdown.timeoutSeconds (%d) must be at least cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of itself (%d), %d in all: the host would stop before the drain does. Raise timeoutSeconds." $timeout $library $dispatcher $drain) -}}
 {{- end -}}
 {{- end }}
 
@@ -602,13 +587,6 @@ template:
           - name: Tls__TrustedCaCertificates
             value: {{ $ca | quote }}
           {{- end }}
-          {{- /* Installed (custom) plugins are written to and loaded from this directory. Built-ins stay at
-                 /app/plugins from the image: this is an additional load root. */}}
-          - name: Plugins__CustomPluginsDirectory
-            value: /var/lib/reeve/plugins
-          {{- /* Before extraEnv on purpose: the last duplicate name wins, so extraEnv can still set any
-                 WorkloadObservationReplicationOptions key the chart does not surface. */}}
-          {{- include "reeve.observationReplication.env" . | nindent 10 }}
           {{- with .Values.backend.extraEnv }}
           {{- toYaml . | nindent 10 }}
           {{- end }}
@@ -648,8 +626,6 @@ template:
             readOnly: true
           {{- end }}
           {{- with .Values.backend.extraVolumeMounts }}{{ toYaml . | nindent 10 }}{{- end }}
-          - name: plugins
-            mountPath: /var/lib/reeve/plugins
     volumes:
       - name: tmp
         emptyDir: {}
@@ -692,9 +668,6 @@ template:
               path: bearer-token
       {{- end }}
       {{- with .Values.backend.extraVolumes }}{{ toYaml . | nindent 6 }}{{- end }}
-      {{- /* Empty at every start: the backend restores the installed plugins into it. */}}
-      - name: plugins
-        emptyDir: {}
     {{- with .Values.nodeSelector }}
     nodeSelector:
       {{- toYaml . | nindent 6 }}
@@ -1519,32 +1492,9 @@ hands over as a float) as a whole number of bytes, so Redis never reads 2.684354
 {{- end }}
 
 {{/*
-The built-in Redis's maxmemory in bytes, read from what reeve.redis.builtinMaxmemory gives redis.conf, the way Redis
-reads it: k/m/g are powers of 1000, kb/mb/gb powers of 1024, a bare number is bytes, case does not matter. Refused
-above 1 TiB, the most the backend's RedisMaxmemoryBytes accepts.
-*/}}
-{{- define "reeve.redis.builtinMaxmemoryBytes" -}}
-{{- $raw := include "reeve.redis.builtinMaxmemory" . -}}
-{{- $s := $raw | lower -}}
-{{- if not (regexMatch "^[0-9]+(b|k|kb|m|mb|g|gb)?$" $s) -}}
-{{- fail (printf "redis.builtin.maxmemory %q is not a size Redis accepts: a whole number optionally followed by b, k, kb, m, mb, g or gb (k/m/g are powers of 1000, kb/mb/gb powers of 1024)." $raw) -}}
-{{- end -}}
-{{- $digits := regexFind "^[0-9]+" $s -}}
-{{- $unit := trimPrefix $digits $s -}}
-{{- $multipliers := dict "" 1 "b" 1 "k" 1000 "kb" 1024 "m" 1000000 "mb" 1048576 "g" 1000000000 "gb" 1073741824 -}}
-{{- $multiplier := get $multipliers $unit -}}
-{{- /* Compared before multiplying, and on the digits as written, so a size too large for 64 bits cannot wrap under it. */ -}}
-{{- $canonical := regexReplaceAll "^0+" $digits "" | default "0" -}}
-{{- if or (ne (toString ($digits | int64)) $canonical) (gt ($digits | int64) (div 1099511627776 $multiplier)) -}}
-{{- fail (printf "redis.builtin.maxmemory %q is above the 1099511627776 bytes (1 TiB) the backend accepts as RedisMaxmemoryBytes; set workloads.observationReplication.redisMaxmemoryBytes explicitly." $raw) -}}
-{{- end -}}
-{{- mul ($digits | int64) $multiplier -}}
-{{- end }}
-
-{{/*
 A whole number from values, printed without the float formatting YAML numbers get (8388608 would otherwise print
-as 8.388608e+06). Input: dict "key" <values path> "value" <value>, and optionally "min" and "max", which the
-observation knobs take from the backend options' [Range] so a value it would refuse at start-up fails the render.
+as 8.388608e+06). Input: dict "key" <values path> "value" <value>, and optionally "min" and "max", which
+mirror the backend options' [Range] so a value it would refuse at start-up fails the render.
 Also optional: "authority", who the bounds belong to, for the rare value the backend never sees.
 */}}
 {{- define "reeve.wholeNumber" -}}
@@ -1573,66 +1523,6 @@ Also optional: "authority", who the bounds belong to, for the rare value the bac
 {{- fail (printf "%s must be at most %d, the most %s; got %d" .key (int64 .max) $whose (int64 $n)) -}}
 {{- end -}}
 {{- $n -}}
-{{- end }}
-
-{{/*
-Backend env for WorkloadObservationReplicationOptions (section Workloads:ObservationReplication). A value
-left null is not rendered, so the options class default applies rather than an empty string.
-RedisMaxmemoryBytes: an explicit value wins; otherwise the built-in Redis's maxmemory; otherwise
-(external Redis) nothing, because the chart cannot know a Redis it did not configure.
-*/}}
-{{- define "reeve.observationReplication.env" -}}
-{{- $o := .Values.workloads.observationReplication | default dict -}}
-{{- if not (or (kindIs "invalid" $o.enabled) (eq (toString $o.enabled) "")) }}
-- name: Workloads__ObservationReplication__Enabled
-  value: {{ ternary "true" "false" (eq (toString $o.enabled) "true") | quote }}
-{{- end }}
-{{- /* key, option, and the [Range] min and max of WorkloadObservationReplicationOptions, which must stay in step */ -}}
-{{- $keys := list
-  (list "perStreamBudgetBytes" "PerStreamBudgetBytes" 1024 17179869184)
-  (list "totalBudgetBytes" "TotalBudgetBytes" 1024 17179869184)
-  (list "totalBudgetPercentOfMaxmemory" "TotalBudgetPercentOfMaxmemory" 1 100)
-  (list "handoverGraceMilliseconds" "HandoverGraceMilliseconds" 1 300000)
-  (list "pollIntervalMilliseconds" "PollIntervalMilliseconds" 50 10000)
-  (list "idlePollIntervalMilliseconds" "IdlePollIntervalMilliseconds" 250 30000)
-  (list "checkpointIntervalSeconds" "CheckpointIntervalSeconds" 5 3600)
-  (list "dormantAfterHours" "DormantAfterHours" 1 8760) }}
-{{- /* Parsed once here (trimmed, digits-only, range-checked) and reused below, so the cross-check compares
-       the same numbers rendered rather than re-parsing the raw value a second, looser way. */ -}}
-{{- $parsed := dict }}
-{{- range $keys }}
-{{- $v := index $o (index . 0) }}
-{{- if not (or (kindIs "invalid" $v) (eq (toString $v) "")) }}
-{{- $n := include "reeve.wholeNumber" (dict "key" (printf "workloads.observationReplication.%s" (index . 0)) "value" $v "min" (index . 2) "max" (index . 3)) }}
-{{- $_ := set $parsed (index . 1) $n }}
-- name: Workloads__ObservationReplication__{{ index . 1 }}
-  value: {{ $n | quote }}
-{{- end }}
-{{- end }}
-{{- $mode := $o.readerMode }}
-{{- if not (or (kindIs "invalid" $mode) (eq (toString $mode) "")) }}
-{{- if not (has (toString $mode) (list "Polling" "Interrupt" "Adaptive")) }}
-{{- fail (printf "workloads.observationReplication.readerMode=%q is invalid. Must be one of: Polling, Interrupt, Adaptive." (toString $mode)) -}}
-{{- end }}
-{{- /* Only an explicit non-Polling mode rejects idle<poll; an unset mode resolves to Polling there. */ -}}
-{{- if ne (toString $mode) "Polling" }}
-{{- $idle := get $parsed "IdlePollIntervalMilliseconds" | default "5000" | int64 }}
-{{- $poll := get $parsed "PollIntervalMilliseconds" | default "250" | int64 }}
-{{- if lt $idle $poll }}
-{{- fail (printf "workloads.observationReplication.idlePollIntervalMilliseconds=%d must not be less than pollIntervalMilliseconds=%d when readerMode=%q." $idle $poll (toString $mode)) -}}
-{{- end }}
-{{- end }}
-- name: Workloads__ObservationReplication__ReaderMode
-  value: {{ toString $mode | quote }}
-{{- end }}
-{{- $maxmemory := $o.redisMaxmemoryBytes }}
-{{- if not (or (kindIs "invalid" $maxmemory) (eq (toString $maxmemory) "")) }}
-- name: Workloads__ObservationReplication__RedisMaxmemoryBytes
-  value: {{ include "reeve.wholeNumber" (dict "key" "workloads.observationReplication.redisMaxmemoryBytes" "value" $maxmemory "min" 0 "max" 1099511627776) | quote }}
-{{- else if .Values.redis.builtin.enabled }}
-- name: Workloads__ObservationReplication__RedisMaxmemoryBytes
-  value: {{ include "reeve.redis.builtinMaxmemoryBytes" . | quote }}
-{{- end }}
 {{- end }}
 
 {{/*

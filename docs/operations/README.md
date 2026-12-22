@@ -10,7 +10,7 @@ in [Architecture](../architecture/README.md).
 | Deciding what to set; what an option, env var or Helm value means; what its default does | [Configuration](configuration.md) |
 | Installing and tuning the Helm chart: database, Redis, secrets, ingress, shutdown timings | [Helm chart settings](helm-values.md) |
 | Declaring settings in files instead of the admin panel, and switching operations off | [Managed configuration](managed-configuration.md) |
-| Workload gateway, orchestrator and plugin roll settings | [Workloads configuration](workloads-configuration.md) |
+| Workload gateway and orchestrator settings | [Workloads configuration](workloads-configuration.md) |
 | Moving stored credentials to Vault or OpenBao | [Secrets](secrets.md) |
 | Running more than one backend replica | [Running multiple replicas](running-multiple-replicas.md) |
 | Exposing devices to Apple, Google, Alexa or Home Assistant | [Matter bridge](matter-bridge.md) |

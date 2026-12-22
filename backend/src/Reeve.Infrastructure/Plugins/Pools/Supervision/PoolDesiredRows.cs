@@ -13,15 +13,11 @@ internal static class PoolDesiredRows
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var assignments = await db.PluginPoolAssignments.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
         var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
-        var uninstalled = await db.PluginUninstallTombstones.AsNoTracking()
-            .Where(tombstone => !db.PluginInstallations.Any(installation => installation.PluginTypeId == tombstone.TypeId))
-            .Select(tombstone => new { tombstone.TypeId, tombstone.UninstalledUtc })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
         var grants = await db.PluginGrants.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
         return new DesiredInputs(
             PluginInstanceState.Build(instances.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision)), null),
             PluginPoolAssignmentState.Build(assignments, null),
-            PluginTypeState.Build(installations, [.. uninstalled.Select(row => (row.TypeId, row.UninstalledUtc))], null),
+            PluginTypeState.Build(installations),
             PluginGrantState.Build(grants, null));
     }
 }
