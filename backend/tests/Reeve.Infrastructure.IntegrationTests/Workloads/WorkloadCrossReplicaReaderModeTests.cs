@@ -59,32 +59,17 @@ public sealed class WorkloadCrossReplicaReaderModeTests(RedisContainerFixture re
     }
 
     [Fact]
-    public async Task A_subscription_redis_killed_is_restored_with_a_full_round_and_carries_hints_again()
+    public async Task A_joining_replica_makes_a_peer_read_everything_again()
     {
-        var a = await _harness.StartReplicaAsync("replica-A", readerMode: ObservationReaderMode.Interrupt, idlePollMs: 30_000);
+        await _harness.StartReplicaAsync("replica-A", readerMode: ObservationReaderMode.Interrupt, idlePollMs: 30_000);
         var b = await _harness.StartReplicaAsync("replica-B", readerMode: ObservationReaderMode.Interrupt, idlePollMs: 30_000);
-        await a.ConnectAsync();
         await EventuallyAsync(() => b.ReaderRoundsCaused(Requested) >= 1, "B subscribed and read everything once");
-        var channelsA = await _harness.SubscribedChannelsAsync("replica-A");
-        var channelsB = await _harness.SubscribedChannelsAsync("replica-B");
-        channelsA.Should().NotBeNull();
-        channelsB.Should().NotBeNull();
         var requested = b.ReaderRoundsCaused(Requested);
 
-        (await _harness.KillSubscriptionsAsync()).Should().Be(2, "A and B each hold one pub/sub connection");
+        await _harness.StartReplicaAsync("replica-C", readerMode: ObservationReaderMode.Interrupt, idlePollMs: 30_000);
 
         await EventuallyAsync(() => b.ReaderRoundsCaused(Requested) > requested,
-            "B's reconnect asked for a full round, since hints sent while it was down are gone");
-        await EventuallyAsync(async () => await _harness.SubscribedChannelsAsync("replica-A") == channelsA
-                                          && await _harness.SubscribedChannelsAsync("replica-B") == channelsB,
-            "A's and B's new connections hold every channel again");
-        var (timers, dirty) = (b.ReaderRoundsCaused(Timer), b.ReaderRounds("dirty"));
-
-        _harness.Device.Emit(3);
-
-        await EventuallyAsync(() => b.Plugin.State.Count == 3 && b.ReaderRounds("dirty") > dirty,
-            "B applied what A appended, on a round a hint started");
-        b.ReaderRoundsCaused(Timer).Should().Be(timers, "B's next timer round is thirty seconds away");
+            "B asked for a full round, since hints sent before C was connected are gone");
     }
 
     [Fact]

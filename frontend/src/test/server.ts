@@ -232,6 +232,8 @@ export function createDefaultHandlers() {
 
     http.get('/api/auth/me', () => HttpResponse.json(buildUser())),
 
+    http.get('/api/notifications', () => HttpResponse.json({ items: [], latestId: 0 })),
+
     http.get('/api/users/me/preferences', () => HttpResponse.json(state.userPreferences)),
     http.put('/api/users/me/preferences', async ({ request }) => {
       const body = (await request.json()) as { favoriteDeviceIds?: string[]; customProperties?: Record<string, unknown> }

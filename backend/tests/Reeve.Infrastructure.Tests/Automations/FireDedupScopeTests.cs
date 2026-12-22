@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Automations;
-using Reeve.Application.Bootstrap;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
@@ -267,7 +266,6 @@ public sealed class FireDedupScopeTests : IAsyncDisposable
             new TriggerPluginRegistry([new DeviceEventTriggerPluginFactory(feed)], []),
             engine,
             TestTriggerSync.Reloader(),
-            new SafeModeState(false, null),
             NullLogger<TriggerSyncRunner>.Instance,
             dispatcher,
             TestWakeSource.Over(), TestTriggerSync.Gate(scopes),

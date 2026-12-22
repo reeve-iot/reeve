@@ -128,6 +128,14 @@ function reloadCurrentUserOnManagedRefusal(error: ApiError): void {
     })
 }
 
+const DATABASE_UNAVAILABLE_CODE = 'database_unavailable'
+const DATABASE_UNAVAILABLE_MESSAGE = 'The database is not answering. Try again in a moment.'
+
+function describeUnavailable(errorCode: string | undefined, message: string): string {
+  if (isAdmissionCode(errorCode)) return ADMISSION_REFUSED_MESSAGE
+  return errorCode === DATABASE_UNAVAILABLE_CODE ? DATABASE_UNAVAILABLE_MESSAGE : message
+}
+
 function toApiError(error: unknown) {
   if (error instanceof ApiError) {
     return error
@@ -156,7 +164,7 @@ function toApiError(error: unknown) {
     return refused
   }
   const apiError = new ApiError(
-    status === 503 && isAdmissionCode(errorCode) ? ADMISSION_REFUSED_MESSAGE : message,
+    status === 503 ? describeUnavailable(errorCode, message) : message,
     status,
     errorCode,
     data,
@@ -177,7 +185,9 @@ export function isAdmissionRefusal(error: unknown): boolean {
   return error instanceof ApiError && error.status === 503 && isAdmissionCode(error.errorCode)
 }
 
-export const PROVIDER_UNAVAILABLE_RETRY_DELAY_MS = 5_000
+export function isUnauthenticated(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401
+}
 
 const UNAUTHENTICATED_DETAIL = 'Unauthenticated'
 

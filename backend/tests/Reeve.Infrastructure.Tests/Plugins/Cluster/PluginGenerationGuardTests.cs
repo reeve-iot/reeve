@@ -1,9 +1,7 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
-using NSubstitute;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Cluster;
@@ -13,22 +11,19 @@ public sealed class PluginGenerationGuardTests
     private const string Type = "acme.driver";
     private static readonly Guid Instance = Guid.NewGuid();
 
-    private readonly FakeGenerationStore _store = new();
-    private readonly IClusterScopeAccessor _scopes = Substitute.For<IClusterScopeAccessor>();
+    private readonly FakePluginConfigView _store = new();
     private int _published;
 
-    public PluginGenerationGuardTests() => _scopes.Current.Returns((IClusterScope?)null);
+    private PluginGenerationGuard Guard() => new(_store);
 
-    private PluginGenerationGuard Guard() => new(_store, _scopes);
-
-    private bool Register(IGeneration? builtOn, bool publishResult = true) =>
+    private bool Register(PluginConfig? builtOn, bool publishResult = true) =>
         Guard().TryRegister(Instance, builtOn, () => { _published++; return publishResult; });
 
     private static PluginInstanceState Rows(params (Guid Id, string Type, bool Enabled, long Revision)[] rows) =>
         PluginInstanceState.Build(rows, null);
 
-    private FakeGeneration PublishRow(string type, bool enabled, long revision) =>
-        _store.Publish(("plugin_instance", Rows((Instance, type, enabled, revision))), ("plugin_grant", PluginGrantState.Build([], null)));
+    private PluginConfig PublishRow(string type, bool enabled, long revision) =>
+        _store.Publish(instances: Rows((Instance, type, enabled, revision)), grants: PluginGrantState.Build([], null));
 
     [Fact]
     public void A_start_with_no_generation_publishes_without_a_check()
@@ -72,7 +67,7 @@ public sealed class PluginGenerationGuardTests
             case "revision": PublishRow(Type, enabled: true, revision: 4); break;
             case "type": PublishRow("acme.other", enabled: true, revision: 3); break;
             case "disabled": PublishRow(Type, enabled: false, revision: 3); break;
-            default: _store.Publish(("plugin_instance", Rows()), ("plugin_grant", PluginGrantState.Build([], null))); break;
+            default: _store.Publish(instances: Rows(), grants: PluginGrantState.Build([], null)); break;
         }
 
         Register(builtOn).Should().BeFalse();
@@ -89,31 +84,16 @@ public sealed class PluginGenerationGuardTests
     }
 
     [Fact]
-    public void A_start_refused_only_because_another_instances_row_changed_commits_on_the_newer_generation()
+    public void A_start_built_before_another_instances_row_changed_registers()
     {
         PublishRow(Type, enabled: true, revision: 1);
         var builtOn = Guard().BeginBuild();
         var other = Guid.NewGuid();
-        _store.OnNextCurrentReadOutsideActivation = () =>
-            _store.Publish(("plugin_instance", Rows((Instance, Type, true, 1), (other, Type, true, 7))));
+        _store.Publish(instances: Rows((Instance, Type, true, 1), (other, Type, true, 7)));
 
         Register(builtOn).Should().BeTrue();
 
-        _published.Should().Be(1, "the supersession was for a key this start does not touch, so it commits once on Current");
-        _store.Activations.Should().Be(1);
-    }
-
-    [Fact]
-    public void A_start_overtaken_by_a_newer_edit_of_its_own_instance_never_registers()
-    {
-        PublishRow(Type, enabled: true, revision: 1);
-        var builtOn = Guard().BeginBuild();
-        _store.OnNextCurrentReadOutsideActivation = () =>
-            _store.Publish(("plugin_instance", Rows((Instance, Type, true, 2))));
-
-        Register(builtOn).Should().BeFalse();
-
-        _published.Should().Be(0, "the superseding generation names another row, so the retry on it refuses");
+        _published.Should().Be(1);
     }
 
     private static PluginGrant Granting(string type, params string[] codes) =>
@@ -122,11 +102,11 @@ public sealed class PluginGenerationGuardTests
     private PluginGrantState PublishGrants(PluginGrantState? previous, params PluginGrant[] grants)
     {
         var state = PluginGrantState.Build(grants, previous);
-        _store.Publish(("plugin_grant", state));
+        _store.Publish(grants: state);
         return state;
     }
 
-    private bool Arm(IGeneration? builtOn, string type = Type) =>
+    private bool Arm(PluginConfig? builtOn, string type = Type) =>
         Guard().TryArm(type, builtOn, () => { _published++; return true; });
 
     [Fact]
@@ -160,7 +140,7 @@ public sealed class PluginGenerationGuardTests
     {
         PublishRow(Type, enabled: true, revision: 1);
         var builtOn = Guard().BeginBuild();
-        PublishGrants(_store.Current!.Get<PluginGrantState>("plugin_grant"), Granting("acme.other", "http.outbound"));
+        PublishGrants(_store.TryGet()!.Grants, Granting("acme.other", "http.outbound"));
 
         Guard().TryRegister(Instance, builtOn, () => { _published++; return true; }).Should().BeTrue();
     }
@@ -170,7 +150,7 @@ public sealed class PluginGenerationGuardTests
     {
         PublishRow(Type, enabled: true, revision: 1);
         var builtOn = Guard().BeginBuild();
-        PublishGrants(_store.Current!.Get<PluginGrantState>("plugin_grant"), Granting(Type, "devices.read"));
+        PublishGrants(_store.TryGet()!.Grants, Granting(Type, "devices.read"));
 
         Guard().TryRegister(Instance, builtOn, () => { _published++; return true; }).Should().BeFalse();
     }
@@ -219,9 +199,9 @@ public sealed class PluginGenerationGuardTests
     }
 
     [Fact]
-    public void A_dispatch_with_no_pin_is_refused()
+    public void A_dispatch_before_the_first_configuration_is_refused()
     {
-        using var view = Guard().OpenDispatch();
+        var view = Guard().OpenDispatch();
 
         view.Admits(Instance, Type, runningConfigRevision: 1).Should().BeFalse("a replica that is not serving answers not running");
     }
@@ -230,16 +210,16 @@ public sealed class PluginGenerationGuardTests
     public void A_running_instance_on_the_rows_revision_is_admitted()
     {
         PublishRow(Type, enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
+        var view = Guard().OpenDispatch();
 
         view.Admits(Instance, Type, runningConfigRevision: 2).Should().BeTrue();
     }
 
     [Fact]
-    public void An_instance_ahead_of_the_pinned_row_is_admitted_because_the_pin_is_older_than_its_start()
+    public void An_instance_ahead_of_the_loaded_row_is_admitted_because_the_configuration_is_older_than_its_start()
     {
         PublishRow(Type, enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
+        var view = Guard().OpenDispatch();
 
         view.Admits(Instance, Type, runningConfigRevision: 3).Should().BeTrue();
     }
@@ -248,7 +228,7 @@ public sealed class PluginGenerationGuardTests
     public void An_instance_behind_the_rows_revision_is_refused()
     {
         PublishRow(Type, enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
+        var view = Guard().OpenDispatch();
 
         view.Admits(Instance, Type, runningConfigRevision: 1).Should().BeFalse();
     }
@@ -257,7 +237,7 @@ public sealed class PluginGenerationGuardTests
     public void An_instance_with_no_recorded_revision_is_refused()
     {
         PublishRow(Type, enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
+        var view = Guard().OpenDispatch();
 
         view.Admits(Instance, Type, runningConfigRevision: null).Should().BeFalse();
     }
@@ -266,7 +246,7 @@ public sealed class PluginGenerationGuardTests
     public void A_disabled_row_refuses_the_dispatch_before_the_stop_completes()
     {
         PublishRow(Type, enabled: false, revision: 2);
-        using var view = Guard().OpenDispatch();
+        var view = Guard().OpenDispatch();
 
         view.Admits(Instance, Type, runningConfigRevision: 2).Should().BeFalse();
     }
@@ -274,8 +254,8 @@ public sealed class PluginGenerationGuardTests
     [Fact]
     public void An_absent_row_refuses_the_dispatch()
     {
-        _store.Publish(("plugin_instance", Rows()), ("plugin_grant", PluginGrantState.Build([], null)));
-        using var view = Guard().OpenDispatch();
+        _store.Publish(instances: Rows(), grants: PluginGrantState.Build([], null));
+        var view = Guard().OpenDispatch();
 
         view.Admits(Instance, Type, runningConfigRevision: 2).Should().BeFalse();
     }
@@ -284,16 +264,16 @@ public sealed class PluginGenerationGuardTests
     public void A_row_of_another_plugin_type_refuses_the_dispatch()
     {
         PublishRow("acme.other", enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
+        var view = Guard().OpenDispatch();
 
         view.Admits(Instance, Type, runningConfigRevision: 2).Should().BeFalse();
     }
 
     [Fact]
-    public void A_dispatch_judges_the_generation_it_pinned_not_the_one_published_after()
+    public void A_dispatch_judges_the_configuration_it_opened_on_not_the_one_published_after()
     {
         PublishRow(Type, enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
+        var view = Guard().OpenDispatch();
 
         PublishRow(Type, enabled: false, revision: 2);
 
@@ -305,9 +285,9 @@ public sealed class PluginGenerationGuardTests
     {
         var repository = Guid.NewGuid();
         _store.Publish(
-            ("plugin_instance", Rows()),
-            ("plugin_grant", PluginGrantState.Build([new PluginGrant(repository, Type, ["devices.read"], [], [], DateTimeOffset.UtcNow)], null)));
-        using var view = Guard().OpenDispatch();
+            instances: Rows(),
+            grants: PluginGrantState.Build([new PluginGrant(repository, Type, ["devices.read"], [], [], DateTimeOffset.UtcNow)], null));
+        var view = Guard().OpenDispatch();
 
         string[]? seen = null;
         var agreed = view.GrantIsCurrent(repository, Type, "held", (held, stored) =>
@@ -324,8 +304,8 @@ public sealed class PluginGenerationGuardTests
     [Fact]
     public void A_grant_with_no_row_in_the_pinned_state_is_judged_against_no_row()
     {
-        _store.Publish(("plugin_instance", Rows()), ("plugin_grant", PluginGrantState.Build([], null)));
-        using var view = Guard().OpenDispatch();
+        _store.Publish(instances: Rows(), grants: PluginGrantState.Build([], null));
+        var view = Guard().OpenDispatch();
 
         var judged = false;
         view.GrantIsCurrent(Guid.NewGuid(), Type, 0, (_, stored) =>
@@ -335,31 +315,5 @@ public sealed class PluginGenerationGuardTests
         });
 
         judged.Should().BeTrue();
-    }
-
-    [Fact]
-    public void A_dispatch_outside_any_scope_begins_a_background_scope_and_ends_it_with_the_view()
-    {
-        var handle = Substitute.For<IClusterScopeHandle>();
-        _scopes.BeginBackground().Returns(handle);
-        PublishRow(Type, enabled: true, revision: 1);
-
-        var view = Guard().OpenDispatch();
-        handle.DidNotReceive().Dispose();
-        view.Dispose();
-
-        _scopes.Received(1).BeginBackground();
-        handle.Received(1).Dispose();
-    }
-
-    [Fact]
-    public void A_dispatch_inside_a_scope_begins_no_scope_of_its_own()
-    {
-        _scopes.Current.Returns(Substitute.For<IClusterScope>());
-        PublishRow(Type, enabled: true, revision: 1);
-
-        using var view = Guard().OpenDispatch();
-
-        _scopes.DidNotReceive().BeginBackground();
     }
 }

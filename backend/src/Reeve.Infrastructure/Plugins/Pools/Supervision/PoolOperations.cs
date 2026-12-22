@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Reeve.Application.Generations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -39,7 +40,7 @@ internal interface IPoolOperations
 }
 
 internal sealed class PoolOperations(
-    IClusterGenerations generations,
+    IConfigView<PluginConfig> view,
     Func<IPoolClientRoster> roster,
     Func<IPoolSupervisors> supervisors,
     PooledProxies proxies,
@@ -71,7 +72,7 @@ internal sealed class PoolOperations(
                 : new PoolOperation.Unreachable($"The pool {poolId} is not connected to this replica, so nothing was sent.");
         }
 
-        if (kind != PoolOperationKind.Stop && generations.Current is null)
+        if (kind != PoolOperationKind.Stop && view.TryGet() is null)
         {
             return new PoolOperation.Unreachable("This replica has not read the configuration yet, so nothing was sent.");
         }
@@ -80,7 +81,7 @@ internal sealed class PoolOperations(
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            var head = kind == PoolOperationKind.Stop ? await HeadOfRowChangeAsync(instanceId, bound.Token).ConfigureAwait(false) : generations.Current!.Head;
+            var head = kind == PoolOperationKind.Stop ? await HeadOfRowChangeAsync(instanceId, bound.Token).ConfigureAwait(false) : view.Current.Number;
             var answered = await SendAsync(connected, instanceId, kind, head, bound.Token).ConfigureAwait(false);
             return (kind, answered) switch
             {
@@ -101,40 +102,48 @@ internal sealed class PoolOperations(
 
     private string? PoolOf(Guid instanceId)
     {
-        if (generations.Current is not { } generation)
+        if (view.TryGet() is not { } config)
         {
             return proxies.PoolOf(instanceId);
         }
 
-        var inputs = DesiredInputs.Of(generation);
-        return inputs.Instances.Rows.TryGetValue(instanceId, out var row) && inputs.Assignments.TryPoolOf(row.PluginTypeId) is { } poolId
+        return config.Instances.Rows.TryGetValue(instanceId, out var row) && config.Assignments.TryPoolOf(row.PluginTypeId) is { } poolId
             ? poolId
             : proxies.PoolOf(instanceId);
     }
 
     private async Task<long> HeadOfRowChangeAsync(Guid instanceId, CancellationToken cancellationToken)
     {
-        while (true)
+        var disabled = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        view.Changed += Look;
+        try
         {
-            var next = signal.NextChangeAsync(cancellationToken);
-            if (generations.Current is { } generation && !IsEnabled(generation, instanceId))
-            {
-                return generation.Head;
-            }
+            Look();
+            return await disabled.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            view.Changed -= Look;
+        }
 
-            await next.ConfigureAwait(false);
+        void Look()
+        {
+            if (view.TryGet() is { } config && !IsEnabled(config, instanceId))
+            {
+                disabled.TrySetResult(config.Number);
+            }
         }
     }
 
-    private static bool IsEnabled(IGeneration generation, Guid instanceId) =>
-        DesiredInputs.Of(generation).Instances.Rows.TryGetValue(instanceId, out var row) && row.IsEnabled;
+    private static bool IsEnabled(PluginConfig config, Guid instanceId) =>
+        config.Instances.Rows.TryGetValue(instanceId, out var row) && row.IsEnabled;
 
     private async Task<PoolOperation> SendAsync(ConnectedPool pool, Guid instanceId, PoolOperationKind kind, long head, CancellationToken cancellationToken)
     {
         var answer = await supervisors().OperateAsync(pool, instanceId, OperationOf(kind), head, cancellationToken).ConfigureAwait(false);
-        if (answer is OperatorAnswer.Stale && kind != PoolOperationKind.Stop && generations.Current is { } current)
+        if (answer is OperatorAnswer.Stale stale && kind != PoolOperationKind.Stop)
         {
-            answer = await supervisors().OperateAsync(pool, instanceId, OperationOf(kind), current.Head, cancellationToken).ConfigureAwait(false);
+            answer = await supervisors().OperateAsync(pool, instanceId, OperationOf(kind), stale.HeldGeneration, cancellationToken).ConfigureAwait(false);
         }
 
         return (answer, kind) switch

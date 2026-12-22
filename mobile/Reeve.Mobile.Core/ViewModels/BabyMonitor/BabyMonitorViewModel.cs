@@ -131,7 +131,7 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
     public const string TurnedOffMessage = "Turned off by the operator";
     public const string TooManyMessage = "Up to four rooms at once";
     public const string StartLabel = "Start last rooms";
-    public const string StripNote = "Only a detected cry or movement rings. Problems are quiet notifications.";
+    public const string StripNote = "A detected cry or movement rings. Problems are quiet notifications; one that lasts 5 minutes also chimes once, unless you turn that off.";
 
     private readonly IBabyMonitorApiClient api;
     private readonly IBabyMonitorSessions sessions;
@@ -701,9 +701,9 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
         var signIn = live.Any(view => view.Loss == LossKind.SignInRequired);
         var noServer = live.Any(view => view.Loss == LossKind.NoServer);
         ServerLight = signIn || noServer ? ReadinessLight.Red : ReadinessLight.Green;
-        ServerText = signIn ? "Server: sign in again (quiet notification)" : noServer ? "Server: lost (quiet notification)" : "Server: connected";
+        ServerText = signIn ? "Server: sign in again" : noServer ? "Server: lost" : "Server: connected";
         var stale = live.Any(view => view.Loss == LossKind.EvaluatorStale);
         EvaluatorLight = stale ? ReadinessLight.Red : ReadinessLight.Green;
-        EvaluatorText = stale ? "Watching: not running (quiet notification)" : "Watching: ok";
+        EvaluatorText = stale ? "Watching: not running" : "Watching: ok";
     }
 }

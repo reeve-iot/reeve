@@ -1,4 +1,3 @@
-using Reeve.Application.Bootstrap;
 using System.Diagnostics;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -135,7 +134,7 @@ public sealed class DrainedMutexHolderTests(ClusterAcceptanceFactory factory) : 
     }
 
     private static IWorkloadLeaderElection ElectionOf(IServiceProvider host) =>
-        new WorkloadLeaderElection(host.GetRequiredService<IClusterMutexProvider>(), host.GetRequiredService<ISafeModeState>());
+        new WorkloadLeaderElection(host.GetRequiredService<IClusterMutexProvider>());
 
     private static async Task<IWorkloadLeadership> ContendAsync(IServiceProvider host, CancellationToken stop)
     {

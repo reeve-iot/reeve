@@ -1,12 +1,11 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Reeve.Cluster;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
@@ -21,20 +20,16 @@ internal interface IPoolObservationSink
     void Retain(IReadOnlySet<string> known);
 }
 
-internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager> managerOf, IClusterGenerations generations, ILogger<PoolObservationApplier> logger) : IPoolObservationSink
+internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager> managerOf, IConfigView<PluginConfig> config, ILogger<PoolObservationApplier> logger) : IPoolObservationSink
 {
-    [SingleNodeState("What this process last recorded of each pooled instance it saw observed or refused. A peer replica records what it observed itself, and a restarted process records again from the first observation.")]
     private readonly ConcurrentDictionary<Guid, Recorded> recorded = new();
 
-    [SingleNodeState("The instances each pool's latest observation lists as starting or running, so that this replica does not mark as faulted what a peer's set keeps running. A peer replica keeps its own, and a restarted process learns it from its first observation.")]
     private readonly ConcurrentDictionary<string, IReadOnlySet<Guid>> live = new(StringComparer.Ordinal);
 
-    [SingleNodeState("The stamp of the latest observation of each pool this process applied, so that an older answer that arrives later changes nothing. A peer replica orders its own, and a restarted process starts from its first observation.")]
     private readonly PoolObservationOrder order = new();
 
     private readonly Lock gate = new();
 
-    [SingleNodeState("The pools whose not-connected alert was open at the latest pass. A peer replica reads the alert itself, and a restarted process reads it again on its first pass.")]
     private IReadOnlySet<string> lost = new HashSet<string>(StringComparer.Ordinal);
 
     public void Apply(string poolId, PoolObserved observed)
@@ -263,7 +258,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
     }
 
     private string? TypeOf(Guid instanceId) =>
-        generations.Current?.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Rows.GetValueOrDefault(instanceId)?.PluginTypeId;
+        config.TryGet()?.Instances.Rows.GetValueOrDefault(instanceId)?.PluginTypeId;
 
     private enum Phase
     {

@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Authentication;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Domain.Applications;
@@ -464,7 +463,7 @@ public sealed class AuthServiceTests
         {
             StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
             CallbackBaseUrl = "http://localhost:5000"
-        }), new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()), Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance), oidcBackchannelClient, TestDomainMetrics.Create(), Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new SafeModeState(false, null), new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock), new InMemoryOidcHandoffStore(clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
+        }), new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()), Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance), oidcBackchannelClient, TestDomainMetrics.Create(), Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock), new InMemoryOidcHandoffStore(clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
         var challenge = await authService.CreateOidcChallengeAsync(new OidcChallengeRequest(providerId));
 
         var response = await authService.HandleOidcCallbackAsync(new OidcCallbackQuery(challenge.State, "code-456", null, null), challenge.SignedPkcePayload);
@@ -791,29 +790,29 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task LoginAsync_in_safe_mode_refuses_a_member_password_while_local_login_is_disabled()
+    public async Task LoginAsync_with_administrator_password_sign_in_refuses_a_member_password_while_local_login_is_disabled()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_refuses_a_member_password_while_local_login_is_disabled));
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_refuses_a_member_password_while_local_login_is_disabled));
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         await SeedUserAsync(dbContext, "some-admin", "Secret!123", mustChangePassword: false, SeedIds.AdministratorRoleId, isBuiltInAdministrator: false);
         var context = await SeedUserAsync(dbContext, "member", "Secret!123", mustChangePassword: false, SeedIds.HouseholdMemberRoleId);
-        var service = context.CreateAuthService(safeMode: true);
+        var service = context.CreateAuthService(administratorPasswordSignIn: true);
 
         var action = () => service.LoginAsync(new LoginRequest("member", "Secret!123"), Home);
 
         await action.Should().ThrowAsync<LocalLoginDisabledException>();
-        dbContext.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.safe_mode_refused" && entry.UserId == context.User.Id);
+        dbContext.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.administrator_password_refused" && entry.UserId == context.User.Id);
         dbContext.AuditEntries.Should().NotContain(entry => entry.EventType == "auth.login.succeeded");
     }
 
     [Fact]
-    public async Task LoginAsync_in_safe_mode_refusing_members_counts_nothing_against_their_address()
+    public async Task LoginAsync_with_administrator_password_sign_in_refusing_members_counts_nothing_against_their_address()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_refusing_members_counts_nothing_against_their_address));
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_refusing_members_counts_nothing_against_their_address));
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         await SeedUserAsync(dbContext, "member", "Secret!123", mustChangePassword: false, SeedIds.HouseholdMemberRoleId);
         var admin = await SeedUserAsync(dbContext, "some-admin", "Admin!123", mustChangePassword: false, SeedIds.AdministratorRoleId, isBuiltInAdministrator: false);
-        var service = admin.CreateAuthService(safeMode: true);
+        var service = admin.CreateAuthService(administratorPasswordSignIn: true);
 
         for (var attempt = 0; attempt <= MaxAttempts; attempt++)
         {
@@ -825,14 +824,14 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task LoginAsync_in_safe_mode_refuses_a_member_without_touching_the_counter_store()
+    public async Task LoginAsync_with_administrator_password_sign_in_refuses_a_member_without_touching_the_counter_store()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_refuses_a_member_without_touching_the_counter_store));
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_refuses_a_member_without_touching_the_counter_store));
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         var member = await SeedUserAsync(dbContext, "member", "Secret!123", mustChangePassword: false, SeedIds.HouseholdMemberRoleId);
         var counters = Substitute.For<IRateLimitStorage>();
         counters.TryAcquireAsync(default!, default, default, default).ReturnsForAnyArgs(Task.FromException<RateLimitAcquisitionResult>(new InvalidOperationException("store down")));
-        var service = member.CreateAuthService(safeMode: true, counters: counters);
+        var service = member.CreateAuthService(administratorPasswordSignIn: true, counters: counters);
 
         var action = () => service.LoginAsync(new LoginRequest("member", "Secret!123"), Home);
 
@@ -842,13 +841,13 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task LoginAsync_in_safe_mode_wrong_passwords_block_the_address_and_never_the_administrator()
+    public async Task LoginAsync_with_administrator_password_sign_in_wrong_passwords_block_the_address_and_never_the_administrator()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_wrong_passwords_block_the_address_and_never_the_administrator));
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_wrong_passwords_block_the_address_and_never_the_administrator));
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         var admin = await SeedUserAsync(dbContext, "admin", "Admin!123", mustChangePassword: false, SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         await SeedUserAsync(dbContext, "member", "Secret!123", mustChangePassword: false, SeedIds.HouseholdMemberRoleId);
-        var service = admin.CreateAuthService(safeMode: true);
+        var service = admin.CreateAuthService(administratorPasswordSignIn: true);
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
             var guess = () => service.LoginAsync(new LoginRequest("admin", "Guess!123"), Away);
@@ -864,9 +863,9 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task LoginAsync_in_safe_mode_refuses_a_role_carrying_every_administrator_permission_but_not_the_role()
+    public async Task LoginAsync_with_administrator_password_sign_in_refuses_a_role_carrying_every_administrator_permission_but_not_the_role()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_refuses_a_role_carrying_every_administrator_permission_but_not_the_role));
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_refuses_a_role_carrying_every_administrator_permission_but_not_the_role));
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         var lookalikeRoleId = Guid.NewGuid();
         dbContext.Roles.Add(new Role(lookalikeRoleId, "Operators", "Every Administrator permission, another role.", isSystem: false));
@@ -876,21 +875,21 @@ public sealed class AuthServiceTests
         dbContext.RolePermissions.AddRange(administratorPermissionIds.Select(permissionId => new RolePermission(lookalikeRoleId, permissionId)));
         await dbContext.SaveChangesAsync();
         var context = await SeedUserAsync(dbContext, "operator", "Secret!123", mustChangePassword: false, lookalikeRoleId);
-        var service = context.CreateAuthService(safeMode: true);
+        var service = context.CreateAuthService(administratorPasswordSignIn: true);
 
         var action = () => service.LoginAsync(new LoginRequest("operator", "Secret!123"), Home);
 
         await action.Should().ThrowAsync<LocalLoginDisabledException>();
-        dbContext.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.safe_mode_refused" && entry.UserId == context.User.Id);
+        dbContext.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.administrator_password_refused" && entry.UserId == context.User.Id);
     }
 
     [Fact]
-    public async Task LoginAsync_in_safe_mode_refuses_an_unknown_name_the_same_way_as_a_member()
+    public async Task LoginAsync_with_administrator_password_sign_in_refuses_an_unknown_name_the_same_way_as_a_member()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_refuses_an_unknown_name_the_same_way_as_a_member));
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_refuses_an_unknown_name_the_same_way_as_a_member));
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         var context = await SeedUserAsync(dbContext, "admin", "Secret!123", mustChangePassword: false, SeedIds.AdministratorRoleId);
-        var service = context.CreateAuthService(safeMode: true);
+        var service = context.CreateAuthService(administratorPasswordSignIn: true);
 
         var action = () => service.LoginAsync(new LoginRequest("nobody", "Secret!123"), Home);
 
@@ -898,12 +897,12 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task LoginAsync_in_safe_mode_response_time_is_similar_for_a_member_and_an_unknown_name()
+    public async Task LoginAsync_with_administrator_password_sign_in_response_time_is_similar_for_a_member_and_an_unknown_name()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_response_time_is_similar_for_a_member_and_an_unknown_name));
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_response_time_is_similar_for_a_member_and_an_unknown_name));
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         var context = await SeedUserAsync(dbContext, "member", "Secret!123", mustChangePassword: false, SeedIds.HouseholdMemberRoleId);
-        var service = context.CreateAuthService(safeMode: true);
+        var service = context.CreateAuthService(administratorPasswordSignIn: true);
 
         async Task<double> MeasureMemberAsync()
         {
@@ -958,85 +957,118 @@ public sealed class AuthServiceTests
             }
         }
 
-        closestGap.Should().BeLessThan(MaxRelativeGap, "a safe-mode refusal should cost a member's name and an unknown name the same lookup, but a member took {0:F1} ms against {1:F1} ms for an unknown name", memberTime, unknownNameTime);
+        closestGap.Should().BeLessThan(MaxRelativeGap, "a refusal should cost a member's name and an unknown name the same lookup, but a member took {0:F1} ms against {1:F1} ms for an unknown name", memberTime, unknownNameTime);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task LoginAsync_in_safe_mode_lets_an_administrator_in_and_audits_the_bypass(bool isBuiltInAdministrator)
+    public async Task LoginAsync_with_administrator_password_sign_in_lets_an_administrator_in_and_audits_the_use(bool isBuiltInAdministrator)
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_lets_an_administrator_in_and_audits_the_bypass) + isBuiltInAdministrator);
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_lets_an_administrator_in_and_audits_the_use) + isBuiltInAdministrator);
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         var context = await SeedUserAsync(dbContext, "some-admin", "Secret!123", mustChangePassword: false, SeedIds.AdministratorRoleId, isBuiltInAdministrator: isBuiltInAdministrator);
-        var service = context.CreateAuthService(safeMode: true);
+        var service = context.CreateAuthService(administratorPasswordSignIn: true);
 
         var response = await service.LoginAsync(new LoginRequest("some-admin", "Secret!123"), Home);
 
         response.Session.Should().NotBeNull();
         response.Session!.User.UserName.Should().Be("some-admin");
-        dbContext.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.safe_mode_bypass" && entry.UserId == context.User.Id);
-        dbContext.AuditEntries.Should().NotContain(entry => entry.EventType == "auth.login.safe_mode_refused");
+        dbContext.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.administrator_password_used" && entry.UserId == context.User.Id);
+        dbContext.AuditEntries.Should().NotContain(entry => entry.EventType == "auth.login.administrator_password_refused");
     }
 
     [Fact]
-    public async Task LoginAsync_in_safe_mode_admits_an_administrator_who_also_holds_another_role()
+    public async Task LoginAsync_with_administrator_password_sign_in_admits_an_administrator_who_also_holds_another_role()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_admits_an_administrator_who_also_holds_another_role));
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_admits_an_administrator_who_also_holds_another_role));
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         var context = await SeedUserAsync(dbContext, "dual-role-admin", "Secret!123", mustChangePassword: false, SeedIds.AdministratorRoleId, isBuiltInAdministrator: false);
         dbContext.UserRoles.Add(new UserRole(context.User.Id, SeedIds.HouseholdMemberRoleId, context.Clock.UtcNow));
         await dbContext.SaveChangesAsync();
-        var service = context.CreateAuthService(safeMode: true);
+        var service = context.CreateAuthService(administratorPasswordSignIn: true);
 
         var response = await service.LoginAsync(new LoginRequest("dual-role-admin", "Secret!123"), Home);
 
         response.Session.Should().NotBeNull();
-        dbContext.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.safe_mode_bypass" && entry.UserId == context.User.Id);
+        dbContext.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.administrator_password_used" && entry.UserId == context.User.Id);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task LoginAsync_in_safe_mode_still_checks_an_administrators_password(bool isBuiltInAdministrator)
+    public async Task LoginAsync_with_administrator_password_sign_in_still_checks_an_administrators_password(bool isBuiltInAdministrator)
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_still_checks_an_administrators_password) + isBuiltInAdministrator);
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_still_checks_an_administrators_password) + isBuiltInAdministrator);
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         var context = await SeedUserAsync(dbContext, "some-admin", "Secret!123", mustChangePassword: false, SeedIds.AdministratorRoleId, isBuiltInAdministrator: isBuiltInAdministrator);
-        var service = context.CreateAuthService(safeMode: true);
+        var service = context.CreateAuthService(administratorPasswordSignIn: true);
 
         var action = () => service.LoginAsync(new LoginRequest("some-admin", "Wrong!123"), Home);
 
         await action.Should().ThrowAsync<InvalidCredentialsException>();
-        dbContext.AuditEntries.Should().NotContain(entry => entry.EventType == "auth.login.safe_mode_bypass");
+        dbContext.AuditEntries.Should().NotContain(entry => entry.EventType == "auth.login.administrator_password_used");
     }
 
     [Fact]
-    public async Task LoginAsync_in_safe_mode_refuses_a_disabled_administrator_with_the_right_password()
+    public async Task LoginAsync_with_administrator_password_sign_in_refuses_a_disabled_administrator_with_the_right_password()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_refuses_a_disabled_administrator_with_the_right_password));
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_refuses_a_disabled_administrator_with_the_right_password));
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
         var context = await SeedUserAsync(dbContext, "disabled-admin", "Secret!123", mustChangePassword: false, SeedIds.AdministratorRoleId, UserStatus.Disabled, isBuiltInAdministrator: false);
-        var service = context.CreateAuthService(safeMode: true);
+        var service = context.CreateAuthService(administratorPasswordSignIn: true);
 
         var action = () => service.LoginAsync(new LoginRequest("disabled-admin", "Secret!123"), Home);
 
         await action.Should().ThrowAsync<InvalidCredentialsException>();
-        dbContext.AuditEntries.Should().NotContain(entry => entry.EventType == "auth.login.safe_mode_bypass" || entry.EventType == "auth.login.succeeded");
+        dbContext.AuditEntries.Should().NotContain(entry => entry.EventType == "auth.login.administrator_password_used" || entry.EventType == "auth.login.succeeded");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task GetLoginOptionsAsync_offers_the_password_form_beside_the_providers_only_with_administrator_password_sign_in(bool administratorPasswordSignIn, bool offered)
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(GetLoginOptionsAsync_offers_the_password_form_beside_the_providers_only_with_administrator_password_sign_in) + offered);
+        var providerId = Guid.NewGuid();
+        await ConfigureOidcAsync(dbContext, providerId, autoProvisionUsers: false, disableLocalLogin: true);
+        var context = await SeedUserAsync(dbContext, "admin", "Secret!123", mustChangePassword: false, SeedIds.AdministratorRoleId);
+
+        var options = await context.CreateAuthService(administratorPasswordSignIn: administratorPasswordSignIn).GetLoginOptionsAsync();
+
+        options.LocalLoginEnabled.Should().Be(offered);
+        options.OidcProviders.Should().ContainSingle(provider => provider.Id == providerId);
     }
 
     [Fact]
-    public async Task LoginAsync_in_safe_mode_lets_a_member_in_when_local_login_is_enabled()
+    public async Task LoginAsync_with_administrator_password_sign_in_still_asks_for_the_second_factor()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_in_safe_mode_lets_a_member_in_when_local_login_is_enabled));
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_still_asks_for_the_second_factor));
+        await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: true);
+        var context = await SeedUserAsync(dbContext, "admin", "Secret!123", mustChangePassword: false, SeedIds.AdministratorRoleId);
+        var totpService = Substitute.For<ITotpService>();
+        totpService.HasConfirmedEnrollmentAsync(context.User.Id, Arg.Any<CancellationToken>()).Returns(true);
+        totpService.CreateChallengeAsync(default, default!, default!, default).ReturnsForAnyArgs("challenge");
+        var service = context.CreateAuthService(administratorPasswordSignIn: true, totpService: totpService);
+
+        var response = await service.LoginAsync(new LoginRequest("admin", "Secret!123") { BindingVerifier = "verifier" }, Home);
+
+        response.Session.Should().BeNull();
+        response.TotpChallengeToken.Should().Be("challenge");
+    }
+
+    [Fact]
+    public async Task LoginAsync_with_administrator_password_sign_in_lets_a_member_in_when_local_login_is_enabled()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_with_administrator_password_sign_in_lets_a_member_in_when_local_login_is_enabled));
         await ConfigureOidcAsync(dbContext, Guid.NewGuid(), autoProvisionUsers: false, disableLocalLogin: false);
         var context = await SeedUserAsync(dbContext, "member", "Secret!123", mustChangePassword: false, SeedIds.HouseholdMemberRoleId);
-        var service = context.CreateAuthService(safeMode: true);
+        var service = context.CreateAuthService(administratorPasswordSignIn: true);
 
         var response = await service.LoginAsync(new LoginRequest("member", "Secret!123"), Home);
 
         response.Session.Should().NotBeNull();
-        dbContext.AuditEntries.Should().NotContain(entry => entry.EventType == "auth.login.safe_mode_bypass");
+        dbContext.AuditEntries.Should().NotContain(entry => entry.EventType == "auth.login.administrator_password_used");
     }
 
     [Fact]
@@ -1504,7 +1536,7 @@ public sealed class AuthServiceTests
     {
         public InMemoryRateLimitStorage LoginCounters { get; } = new(Clock);
 
-        public AuthService CreateAuthService(bool safeMode = false, LoginLockoutOptions? lockout = null, IRateLimitStorage? counters = null, Reeve.Application.Configuration.IOidcSettingsReader? oidcReader = null, ITotpService? totpService = null)
+        public AuthService CreateAuthService(bool administratorPasswordSignIn = false, LoginLockoutOptions? lockout = null, IRateLimitStorage? counters = null, Reeve.Application.Configuration.IOidcSettingsReader? oidcReader = null, ITotpService? totpService = null)
         {
             return new AuthService(DbContext, PasswordHasher, new PasswordPolicyValidator(), TokenService, Clock, oidcReader ?? new Reeve.Tests.Shared.OidcConfigFromStore(StoreOf(DbContext)), Options.Create(new JwtOptions
             {
@@ -1517,8 +1549,9 @@ public sealed class AuthServiceTests
             }), Options.Create(new OidcOptions
             {
                 StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
-                CallbackBaseUrl = "http://localhost:5000"
-            }), new LoginAttemptGate(counters ?? LoginCounters, Options.Create(new RateLimitingStorageOptions()), Options.Create(lockout ?? new LoginLockoutOptions { MaxAttempts = MaxAttempts }), NullLogger<LoginAttemptGate>.Instance), OidcBackchannelClient, TestDomainMetrics.Create(), totpService ?? Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new SafeModeState(safeMode, safeMode ? "Test safe mode." : null), new AuthorizationService(DbContext, AccessViews.Over(DbContext), HomeConfigs.Over(DbContext), Clock), new InMemoryOidcHandoffStore(Clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
+                CallbackBaseUrl = "http://localhost:5000",
+                AdministratorPasswordSignIn = administratorPasswordSignIn
+            }), new LoginAttemptGate(counters ?? LoginCounters, Options.Create(new RateLimitingStorageOptions()), Options.Create(lockout ?? new LoginLockoutOptions { MaxAttempts = MaxAttempts }), NullLogger<LoginAttemptGate>.Instance), OidcBackchannelClient, TestDomainMetrics.Create(), totpService ?? Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new AuthorizationService(DbContext, AccessViews.Over(DbContext), HomeConfigs.Over(DbContext), Clock), new InMemoryOidcHandoffStore(Clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
         }
     }
 
