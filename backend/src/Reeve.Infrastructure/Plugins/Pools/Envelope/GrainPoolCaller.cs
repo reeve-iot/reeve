@@ -33,7 +33,7 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
         try
         {
             var result = await EnvelopeSend.RunAsync(token => grainsOf(connected.Client).CallAsync(resolved.Route, call, token), options.Deadline, clock, bound.Token, connected.Lost).ConfigureAwait(false);
-            return Read(result, responseInfo, connected.Lost.IsCancellationRequested);
+            return Read(result, responseInfo, sessionLost: resolved.Route is PoolCallRoute.Scope && connected.Lost.IsCancellationRequested);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && resolved.Binding is { } binding && binding.Ended.IsCancellationRequested)
         {
@@ -133,16 +133,16 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
             : bytes;
     }
 
-    private TResponse Read<TResponse>(CallResult result, JsonTypeInfo<TResponse> responseInfo, bool connectionLost) =>
-        Deserialize(Settle(result, connectionLost), responseInfo);
+    private TResponse Read<TResponse>(CallResult result, JsonTypeInfo<TResponse> responseInfo, bool sessionLost) =>
+        Deserialize(Settle(result, sessionLost), responseInfo);
 
-    private ReadOnlyMemory<byte> Settle(CallResult result, bool connectionLost) => result switch
+    private ReadOnlyMemory<byte> Settle(CallResult result, bool sessionLost) => result switch
     {
         CallResult.Ok ok => ok.Payload,
         CallResult.Failed failed => throw PoolCallException.Cut(failed.Fault.Code, failed.Fault.Message, failed.Fault.Data),
         CallResult.NotRunning => throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance or scope the call names is not running in the pool {poolId}."),
         CallResult.Unreachable => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The pool {poolId} could not be reached; the call was not sent."),
-        CallResult.Unconfirmed when connectionLost => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The connection to the pool {poolId} was lost while the call was in flight; whether it took effect is not known."),
+        CallResult.Unconfirmed when sessionLost => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The connection to the pool {poolId} was lost while the call was in flight; whether it took effect is not known."),
         CallResult.Unconfirmed => throw new PoolCallException(PoolCallCodes.DeadlineExceeded, $"The call was sent to the pool {poolId} and was not answered in time; whether it took effect is not known."),
         _ => throw new InvalidOperationException($"The call result {result.GetType().Name} is not a known case."),
     };

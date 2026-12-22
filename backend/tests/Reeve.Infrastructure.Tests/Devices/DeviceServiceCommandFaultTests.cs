@@ -133,7 +133,7 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
 
         var log = await _db.DeviceCommandLogs.AsNoTracking().SingleAsync(l => l.LogicalDeviceId == _deviceId);
         log.Status.Should().Be(CommandExecutionStatus.TimedOut);
-        log.FailureReason.Should().Contain("did not respond in time");
+        log.FailureReason.Should().Contain("did not respond in time").And.Contain("may still have been carried out");
     }
 
     [Fact]
