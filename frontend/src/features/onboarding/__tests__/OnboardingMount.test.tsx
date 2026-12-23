@@ -1,4 +1,5 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import Drawer from '@mui/material/Drawer'
 import { setupUser } from '../../../test/userEvent'
 import { http, HttpResponse } from 'msw'
@@ -35,6 +36,17 @@ function serveLatest(...answers: DemoContentSeedStatusResponse[]) {
     }),
   )
   return reads
+}
+
+function ClosableDrawer() {
+  const [open, setOpen] = useState(true)
+  return (
+    <Drawer open={open} anchor="right">
+      <button type="button" onClick={() => setOpen(false)}>
+        Close drawer
+      </button>
+    </Drawer>
+  )
 }
 
 beforeEach(() => {
@@ -155,6 +167,34 @@ describe('OnboardingMount demo run', () => {
       queryClient.clear()
       render(<OnboardingMount />)
       expect(await screen.findByTestId('demo-content-result')).toHaveTextContent(/Demo content ready/i)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('hides a finished run once the drawer that covered it has closed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      serveLatest({ runId: RESEED_RUN, state: 'succeeded', outcome: 'seeded', detail: 'Ready.', deviceCount: 4 })
+      render(
+        <>
+          <OnboardingMount />
+          <ClosableDrawer />
+        </>,
+      )
+      await screen.findByTestId('demo-content-result')
+      act(() => {
+        vi.advanceTimersByTime(10_000)
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close drawer' }))
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Close drawer' })).not.toBeInTheDocument())
+      expect(screen.getByTestId('demo-content-result')).toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(10_000)
+      })
+
+      await waitFor(() => expect(screen.queryByTestId('demo-content-result')).not.toBeInTheDocument())
     } finally {
       vi.useRealTimers()
     }
