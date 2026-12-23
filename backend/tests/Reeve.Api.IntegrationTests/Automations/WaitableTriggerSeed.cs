@@ -15,7 +15,7 @@ internal static class WaitableTriggerSeed
     public static async Task<string> CreateAsync(HttpClient client)
     {
         var hostWorkflow = await client.PostAsJsonAsync("api/workflows",
-            new CreateWorkflowRequest("Trigger host", null, SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest("Trigger host", null, SeededWorkflow.OneBlock, null, null));
         hostWorkflow.StatusCode.Should().Be(HttpStatusCode.Created);
         var workflow = await hostWorkflow.Content.ReadCreatedWorkflowAsync();
 

@@ -370,25 +370,13 @@ public sealed class WorkflowHostSeamRegistrationTests
     }
 
     [Fact]
-    public void Each_kind_of_parked_row_has_exactly_one_waker()
+    public void The_engine_that_starts_no_run_neither_wakes_nor_recovers_one()
     {
-        using var provider = Collection().BuildServiceProvider();
-        var waker = provider.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>().Waker;
+        using var provider = Container();
+        var engine = provider.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>();
 
-        waker.Enabled.Should().BeTrue("nothing else wakes a parked sleep, with or without the park threshold");
-        waker.Kinds.Should().BeEquivalentTo(
-            Enum.GetValues<ReeveWorkflow.Core.Model.WorkflowSuspensionKind>(),
-            "the list is this host's statement of which kinds it hands over, and one the library has added "
-            + "since is a kind nothing on this host wakes at all");
-    }
-
-    [Fact]
-    public void The_waker_looks_at_the_cadence_this_estate_set_and_not_the_packages()
-    {
-        using var provider = Collection(settings: [("Workflow:WaitPollIntervalSeconds", "23")]).BuildServiceProvider();
-
-        provider.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>().Waker.PollInterval
-            .Should().Be(TimeSpan.FromSeconds(23));
+        engine.Waker.Enabled.Should().BeFalse("a run parked by this host is woken by the machine");
+        engine.Recovery.Enabled.Should().BeFalse("and a run whose replica went away is driven on by its grain");
     }
 
     [Fact]
@@ -413,50 +401,6 @@ public sealed class WorkflowHostSeamRegistrationTests
     }
 
     [Fact]
-    public void A_stopping_replica_leaves_its_run_for_the_sweep_that_claims_it()
-    {
-        using var provider = Collection().BuildServiceProvider();
-        var engine = provider.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>();
-
-        engine.HandOverRunsOnStop.Should().BeTrue(
-            "a drained replica's run is left Running with no owner for the sweep to replay; ended Cancelled it "
-            + "would be replayed by nothing and lost for the length of the deploy");
-        engine.Recovery.Enabled.Should().BeTrue(
-            "and with the handover on and no sweep at all a released row would sit Running for ever");
-    }
-
-    [Fact]
-    public void The_sweep_reads_the_four_numbers_the_runner_it_replaced_read()
-    {
-        using var provider = Collection(
-            settings:
-            [
-                ("Workflow:Engine:RefusedReplayGiveUpAfterSeconds", "900"),
-                ("Workflow:Engine:ResumeMaxBatch", "17"),
-                ("Workflow:Engine:ResumeIntervalSeconds", "11"),
-            ]).BuildServiceProvider();
-        var reeve = provider
-            .GetRequiredService<Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Configuration.WorkflowOptions>>()
-            .Value.Engine;
-        var recovery = provider
-            .GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>().Recovery;
-
-        reeve.RefusedReplayGiveUpAfterSeconds.Should().Be(900, "the override reached WorkflowOptions at all");
-        recovery.GiveUpOnRefusalAfter.Should().Be(TimeSpan.FromSeconds(900),
-            "past it a run whose replay admission keeps refusing is ended not_admitted, which is what the "
-            + "option has meant since before the sweep existed");
-        recovery.BatchSize.Should().Be(17,
-            "and a failover moves at the pace this estate chose, not at the library's twenty");
-        recovery.SweepInterval.Should().Be(TimeSpan.FromSeconds(11),
-            "under the option the runner's owned unit ticked on");
-        recovery.AbandonedAfter.Should().Be(
-            Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore.AbandonedAfter,
-            "and how old a row must be before it is anybody's is one number for this table: Reeve's own claim "
-            + "still makes it for the rows a trigger waits on, and two notions of abandonment over one table "
-            + "is one sweep taking rows the other calls live");
-    }
-
-    [Fact]
     public void The_row_carries_a_checkpoint_before_every_root_block_and_a_beat_between_the_writes()
     {
         using var provider = Collection().BuildServiceProvider();
@@ -471,26 +415,17 @@ public sealed class WorkflowHostSeamRegistrationTests
             "the beat is what tells a slow replica from a dead one between two writes, and it is also how "
             + "often a running Restart run looks for a newer trigger waiting for it");
         engine.RunHeartbeatInterval.Should().NotBeNull("null turns the beat off, and nothing else fences the gap");
-
-        engine.Recovery.Enabled.Should().BeTrue();
     }
 
     [Fact]
-    public void Exactly_one_service_sweeps_the_table_a_crashed_replica_s_run_waits_in()
+    public void No_sweep_over_the_suspension_or_run_state_tables_is_hosted()
     {
-        var collection = Collection();
-        var hosted = collection
+        var hosted = Collection()
             .Where(d => d.ServiceType == typeof(IHostedService))
-            .Select(d => d.ImplementationFactory?.Method.ReturnType ?? d.ImplementationType)
+            .Select(d => (d.ImplementationFactory?.Method.ReturnType ?? d.ImplementationType)?.Name)
             .ToArray();
 
-        hosted.Should().Contain(typeof(ReeveWorkflow.EntityFrameworkCore.WorkflowRunRecoveryService),
-            "something still has to replay a run whose replica went away, and the option alone does not: "
-            + "Recovery.Enabled without the hosted service is a sweep nothing ever calls");
-        collection.Should().NotContain(
-            d => d.ServiceType.Name == "WorkflowExecutionResumeRunner",
-            "and the runner it replaced may not be registered beside it — the claim is not leader-elected, so "
-            + "a second sweep is not a second chance but a second dispatch of the same row");
+        hosted.Should().NotContain(["WorkflowRunRecoveryService", "WorkflowSuspensionWakeService"]);
     }
 
     [Fact]
@@ -506,7 +441,7 @@ public sealed class WorkflowHostSeamRegistrationTests
                 ?.StartsWith("ReeveWorkflow", StringComparison.Ordinal) == true)
             .ToArray();
 
-        libraryServices.Should().NotBeEmpty("the library's sweep and waker are hosted services, and this reads them");
+        libraryServices.Should().NotBeEmpty("the library still hosts services of its own, and this reads them");
 
         foreach (var descriptor in libraryServices)
         {

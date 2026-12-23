@@ -27,7 +27,7 @@ internal static class DeviceAutomationProbe
     public static async Task<Guid> CreateWorkflowAsync(HttpClient client, string name)
     {
         var response = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest(
-            name, null, SeededWorkflow.StartOnly, null, null,
+            name, null, SeededWorkflow.OneBlock, null, null,
             Mode: "Parallel", MaxConcurrentRuns: 5, MaxQueuedRuns: 0, OverflowBehavior: "Drop"));
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadCreatedWorkflowAsync()).Id;
@@ -52,22 +52,11 @@ internal static class DeviceAutomationProbe
     public static async Task<int> SettledRunsAsync(IReadOnlyCollection<IServiceProvider> hosts, Guid trigger, int atLeast, string because)
     {
         await Waits.UntilAsync(async () => await RunsAsync(hosts.First(), trigger) >= atLeast, because);
-        foreach (var host in hosts)
-        {
-            await RunsEndedAsync(host);
-        }
-
         return await RunsAsync(hosts.First(), trigger);
     }
 
-    public static async Task StopFiringAsync(IServiceProvider host)
-    {
-        await ((IHostedService)host.GetRequiredService<IAutomationFires>()).StopAsync(CancellationToken.None).WaitAsync(Waits.Deferred);
-        await RunsEndedAsync(host);
-    }
-
-    private static Task RunsEndedAsync(IServiceProvider host) =>
-        ((IHostedService)host.GetRequiredService<IAutomationRunStarts>()).StopAsync(CancellationToken.None).WaitAsync(Waits.Deferred);
+    public static Task StopFiringAsync(IServiceProvider host) =>
+        ((IHostedService)host.GetRequiredService<IAutomationFires>()).StopAsync(CancellationToken.None).WaitAsync(Waits.Deferred);
 
     private static Task PublishAsync(IServiceProvider host, DeviceEventSnapshot snapshot) =>
         host.GetRequiredService<InfrastructureDeviceEventFeed>().PublishAsync(snapshot, CancellationToken.None);

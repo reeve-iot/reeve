@@ -18,9 +18,6 @@ namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 
 public sealed class WorkflowEngineWiringTests
 {
-    private static ReeveWorkflow.Core.Model.WorkflowSuspensionKind[] KindsThisHostParks { get; } =
-        Enum.GetValues<ReeveWorkflow.Core.Model.WorkflowSuspensionKind>();
-
     [Fact]
     public void A_deployment_that_asked_for_no_container_ceiling_gets_none()
     {
@@ -129,42 +126,16 @@ public sealed class WorkflowEngineWiringTests
         passes.Should().BeGreaterThanOrEqualTo(4, "a one-second interval sweeps again every second");
     }
 
-    [Fact]
-    public void A_deployment_that_did_not_configure_a_park_threshold_gets_the_default_and_wakes_every_kind()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("300")]
+    public void A_park_threshold_still_starts_the_host_and_the_engine_neither_parks_nor_wakes(string? configured)
     {
-        var options = ParkOptions(configured: null);
-
-        options.DurableSleep.ParkWhenAtLeast.Should().Be(TimeSpan.FromSeconds(30));
-        options.Waker.Enabled.Should().BeTrue(
-            "the shipped threshold must be wired together with its waker");
-        options.Waker.Kinds.Should().BeEquivalentTo(
-            KindsThisHostParks,
-            "a park threshold decides what parks, never what is woken, and every kind this host parks is "
-            + "this waker's since the host's own resumption service went");
-    }
-
-    [Fact]
-    public void An_empty_park_threshold_disables_parking_but_still_wakes_every_kind()
-    {
-        var options = ParkOptions(configured: "");
+        var options = ParkOptions(configured);
 
         options.DurableSleep.ParkWhenAtLeast.Should().BeNull();
-        options.Waker.Enabled.Should().BeTrue(
-            "a sleep parked before parking was disabled still needs to wake");
-        options.Waker.Kinds.Should().BeEquivalentTo(
-            KindsThisHostParks);
-    }
-
-    [Fact]
-    public void A_deployment_that_set_a_park_threshold_parks_at_it_and_still_wakes_every_kind()
-    {
-        var options = ParkOptions(configured: "300");
-
-        options.DurableSleep.ParkWhenAtLeast.Should().Be(TimeSpan.FromMinutes(5));
-        options.Waker.Enabled.Should().BeTrue("nothing else would ever re-enter a parked sleep");
-        options.Waker.Kinds.Should().BeEquivalentTo(
-            KindsThisHostParks,
-            "setting the threshold adds a kind of row, and takes no kind away from this waker");
+        options.Waker.Enabled.Should().BeFalse();
     }
 
     [Fact]

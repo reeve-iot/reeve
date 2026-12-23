@@ -36,6 +36,7 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
             provider.GetRequiredService<TimeProvider>(),
             TimeSpan.FromSeconds(
                 provider.GetRequiredService<IOptions<WorkflowOptions>>().Value.Engine.RefusedReplayGiveUpAfterSeconds)));
+        services.AddSingleton<InterruptedRunHold>();
         services.AddSingleton<WorkflowRunKernels>();
         services.AddSingleton<IWorkflowRunKernels>(provider => provider.GetRequiredService<WorkflowRunKernels>());
         services.AddBackendSiloService<IWorkflowRunKernels>();

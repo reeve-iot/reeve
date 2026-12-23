@@ -1,7 +1,10 @@
 #pragma warning disable RWMACHINE001
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Automations;
 using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
@@ -31,14 +34,16 @@ internal sealed partial class WorkflowRunObserver(
             LogImageLarge(logger, committed.Row.WorkflowId, committed.Row.ExecutionId, committed.ImageSizeBytes, warningBytes, WarningSetting);
         }
 
-        Count(committed.Row);
+        Count(committed);
+        CountNodeErrors(committed);
         liveView.Append(committed);
         Debugger?.Committed(committed);
         return ValueTask.CompletedTask;
     }
 
-    private void Count(MachineRunRow row)
+    private void Count(MachineRunCommitted committed)
     {
+        var row = committed.Row;
         switch (row.State)
         {
             case MachineRunState.Running:
@@ -50,11 +55,29 @@ internal sealed partial class WorkflowRunObserver(
             case MachineRunState.Finished:
                 execution.NotExecuting();
                 metrics.RunFinished(StatusOf(row), (row.FinishedAt!.Value - row.GrantedAt!.Value).TotalSeconds);
+                WorkflowRunEndLog.Write(logger, committed);
                 break;
             default:
                 throw new InvalidOperationException($"A commit moved run {row.ExecutionId} to {row.State}, which the observer does not know.");
         }
     }
+
+    private void CountNodeErrors(MachineRunCommitted committed)
+    {
+        foreach (var finished in committed.Events.OfType<NodeFinished>())
+        {
+            if (finished.Error is not { } error)
+                continue;
+            var note = JsonSerializer.Deserialize<NodeErrorNote>(error.ErrorJson)
+                ?? throw new InvalidOperationException($"Run {committed.Row.ExecutionId} recorded an empty error note for a node.");
+            metrics.NodeFailed(finished.BlockTypeId, note.Policy, note.CaughtBy is not null, note.ExceptionType);
+        }
+    }
+
+    private sealed record NodeErrorNote(
+        [property: JsonPropertyName("type")] string ExceptionType,
+        [property: JsonPropertyName("policy")] string Policy,
+        [property: JsonPropertyName("caughtBy")] string? CaughtBy);
 
     private static string StatusOf(MachineRunRow row) => row.Outcome switch
     {

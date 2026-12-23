@@ -1,16 +1,17 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
-namespace Reeve.Infrastructure.Automations.Seams;
+namespace Reeve.Infrastructure.Workflows.Waking;
 
-public sealed class ReeveWorkflowPredicateWakeFeed(
+internal sealed class WorkflowRunPropertyWakeFeed(
     InfrastructureTypedDeviceStateFeed feed,
-    ReeveWorkflowWakeSource wakeSource,
+    IWorkflowRunWaker waker,
     IWorkflowOwnerDeviceView ownerDeviceView,
-    ILogger<ReeveWorkflowPredicateWakeFeed> logger) : IHostedService
+    ILogger<WorkflowRunPropertyWakeFeed> logger) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -32,8 +33,8 @@ public sealed class ReeveWorkflowPredicateWakeFeed(
     {
         try
         {
-            await wakeSource
-                .WakeRunsWaitingOnPropertiesAsync(snapshot.LogicalDeviceId, canonicalState, ownerDeviceView, cancellationToken)
+            await waker
+                .ReportAsync(snapshot.LogicalDeviceId, canonicalState, ownerDeviceView, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

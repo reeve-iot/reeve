@@ -1,5 +1,6 @@
 #pragma warning disable RWMACHINE001
 using AwesomeAssertions;
+using Microsoft.Extensions.Hosting;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -22,6 +23,7 @@ public sealed class WorkflowRunEligibilityTests
 
     private readonly ReplicaEligibility replica = new();
     private readonly IWorkflowBlockPools pools = Substitute.For<IWorkflowBlockPools>();
+    private readonly IHostApplicationLifetime lifetime = Substitute.For<IHostApplicationLifetime>();
 
     [Fact]
     public async Task A_registered_host_block_is_eligible() =>
@@ -37,6 +39,16 @@ public sealed class WorkflowRunEligibilityTests
         replica.Fence();
 
         (await CheckAsync("unknown")).Should().BeOfType<MachineEligibility.HostIneligible>();
+    }
+
+    [Fact]
+    public async Task A_stopping_replica_is_ineligible_whatever_the_block()
+    {
+        using var stopping = new CancellationTokenSource();
+        lifetime.ApplicationStopping.Returns(stopping.Token);
+        await stopping.CancelAsync();
+
+        (await CheckAsync("host-block")).Should().BeOfType<MachineEligibility.HostIneligible>();
     }
 
     [Theory]
@@ -57,6 +69,6 @@ public sealed class WorkflowRunEligibilityTests
         var pooled = new PooledWorkflowBlockFactory(owner, new BlockTypeDescriptor(
             "pooled-block", "Pooled", "", "test", [], [], [], false, false, null, false, false, false, [], [], false, false, false, null));
         var registry = new WorkflowBlockRegistry([host, pooled], [], scriptingOn: true);
-        return await new WorkflowRunEligibility(replica, registry, pools).CheckAsync(blockTypeId, CancellationToken.None);
+        return await new WorkflowRunEligibility(replica, registry, pools, lifetime).CheckAsync(blockTypeId, CancellationToken.None);
     }
 }

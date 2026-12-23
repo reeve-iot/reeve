@@ -88,7 +88,7 @@ public sealed class WorkflowConcurrencyHttpStatusTests : IDisposable
             durationMs: 500);
 
         var run1Task = client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { });
-        await Task.Delay(50);
+        await Automations.MachineRunProbe.ParkedAsync(factory.Services, workflowId);
 
         var response2 = await client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { });
         response2.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -117,7 +117,7 @@ public sealed class WorkflowConcurrencyHttpStatusTests : IDisposable
         messageProp.ValueKind.Should().Be(JsonValueKind.String);
         messageProp.GetString().Should().NotBeNullOrWhiteSpace();
 
-        var response1 = await run1Task;
+        var response1 = await factory.Clock.RunUntilAsync(run1Task);
         response1.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 

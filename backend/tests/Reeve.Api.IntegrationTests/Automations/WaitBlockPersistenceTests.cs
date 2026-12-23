@@ -2,16 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Reeve.Application.Automations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Persistence;
-using ReeveWorkflow.Core.Model;
-
-using ReeveWorkflow.Abstractions;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Model;
+using Xunit;
+
 namespace Reeve.Api.IntegrationTests.Automations;
 
 [Collection("IntegrationTests")]
@@ -37,29 +33,28 @@ public sealed class WaitBlockPersistenceTests : IDisposable
     }
 
     [Fact]
-    public async Task Suspension_row_persists_and_can_be_reloaded_after_restart_simulation()
+    public async Task A_parked_run_is_stored_and_completes_when_its_trigger_fires()
     {
         await _factory.SeedHouseholdMemberAsync();
         var triggerId = await WaitableTriggerSeed.CreateAsync(_client);
+        var workflowId = await ParkAsync("WaitForTrigger", new { TriggerIds = triggerId, TimeoutSeconds = 60 });
+        var parked = await MachineRunProbe.ParkedAsync(_factory.Services, workflowId);
 
+        await WaitableTriggerSeed.FireAsync(_factory.Services, triggerId);
+
+        (await MachineRunProbe.FinishedAsync(_factory.Services, workflowId)).Outcome.Should().Be("Completed");
+        (await MachineRunProbe.HistoryAsync(_factory.Services, parked.ExecutionId)).Status
+            .Should().Be(WorkflowExecutionStatus.Succeeded);
+    }
+
+    private async Task<Guid> ParkAsync(string blockTypeId, object configuration)
+    {
         var definition = JsonSerializer.Serialize(new
         {
             nodes = new object[]
             {
-                new
-                {
-                    id = "in1",
-                    blockTypeId = "WorkflowInput",
-                    configuration = new { },
-                    position = new { x = 0, y = 100 }
-                },
-                new
-                {
-                    id = "wait1",
-                    blockTypeId = "WaitForTrigger",
-                    configuration = new { TriggerIds = triggerId, TimeoutSeconds = 60 },
-                    position = new { x = 100, y = 100 }
-                }
+                new { id = "in1", blockTypeId = "WorkflowInput", configuration = new { } },
+                new { id = "wait1", blockTypeId, configuration }
             },
             edges = new object[]
             {
@@ -74,63 +69,6 @@ public sealed class WaitBlockPersistenceTests : IDisposable
 
         var execResp = await _client.PostAsJsonAsync($"api/workflows/{wf!.Id}/execute", new { });
         execResp.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        await WaitForSuspensionAsync(maxWaitMs: 3000);
-
-        using var scope1 = _factory.Services.CreateScope();
-        var db1 = scope1.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var persistedSuspension = await db1.WorkflowStore().WorkflowSuspensions
-            .AsNoTracking()
-            .OrderByDescending(s => s.SuspendedAtUtc)
-            .FirstOrDefaultAsync();
-
-        persistedSuspension.Should().NotBeNull("suspension row must be persisted to DB");
-        persistedSuspension!.Status.Should().Be(WorkflowSuspensionStatus.Suspended);
-        persistedSuspension.Kind.Should().Be(WorkflowSuspensionKind.WaitForTrigger);
-        persistedSuspension.StatePayloadJson.Should().NotBeNullOrEmpty("state payload must be serialised");
-
-        var reloaded = persistedSuspension;
-
-        await WaitableTriggerSeed.FireAsync(_factory.Services, triggerId);
-
-        await WaitForExecutionToCompleteAsync(reloaded.ExecutionLogId, maxWaitMs: 5000);
-
-        using var scope2 = _factory.Services.CreateScope();
-        var db2 = scope2.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var execLog = await db2.WorkflowStore().WorkflowExecutionLogs.AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == reloaded.ExecutionLogId);
-
-        execLog!.Status.Should().Be(WorkflowExecutionStatus.Succeeded,
-            "after restart simulation, triggering the event must complete the workflow");
-    }
-
-    private async Task WaitForSuspensionAsync(int maxWaitMs)
-    {
-        var deadline = DateTimeOffset.UtcNow.AddMilliseconds(maxWaitMs);
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            using var scope = _factory.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var s = await db.WorkflowStore().WorkflowSuspensions.AsNoTracking()
-                .OrderByDescending(x => x.SuspendedAtUtc)
-                .FirstOrDefaultAsync();
-            if (s != null) return;
-            await Task.Delay(100);
-        }
-    }
-
-    private async Task WaitForExecutionToCompleteAsync(Guid executionLogId, int maxWaitMs)
-    {
-        var deadline = DateTimeOffset.UtcNow.AddMilliseconds(maxWaitMs);
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            using var scope = _factory.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var log = await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking()
-                .FirstOrDefaultAsync(e => e.Id == executionLogId);
-            if (log?.Status is WorkflowExecutionStatus.Succeeded or WorkflowExecutionStatus.Failed)
-                return;
-            await Task.Delay(100);
-        }
+        return wf.Id;
     }
 }

@@ -8,19 +8,6 @@ using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Automations;
 
-internal sealed record WorkflowStart(Guid WorkflowId)
-{
-    public WorkflowFire? Fire { get; init; }
-
-    public IReadOnlyDictionary<string, object?>? Inputs { get; init; }
-
-    public Guid? ParentExecutionId { get; init; }
-
-    public WorkflowRunObservation Observation { get; init; } = new();
-
-    public WorkflowSubRunOutcome Outcome { get; init; } = new();
-}
-
 internal abstract record WorkflowStartAnswer
 {
     private WorkflowStartAnswer()
@@ -78,42 +65,6 @@ internal sealed record WorkflowStartRefusal(Guid WorkflowId, WorkflowStartRefusa
 internal sealed class WorkflowStartRefusalLog
 {
     private readonly ConcurrentDictionary<Guid, string> _said = new();
-
-    public async Task<WorkflowStartAnswer> StartAsync(
-        IWorkflowEngine engine, ILogger logger, WorkflowStart start, CancellationToken cancellationToken)
-    {
-        var door = start.Observation.OnAdmissionDecided;
-        var admitted = false;
-        using var observationScope = WorkflowRunObservationScope.Push(start.Observation with
-        {
-            OnAdmissionDecided = decision =>
-            {
-                if (decision.Kind == WorkflowAdmissionDecisionKind.Admitted)
-                {
-                    admitted = true;
-                    Admitted(start.WorkflowId);
-                }
-
-                door?.Invoke(decision);
-            },
-        });
-        using var outcomeScope = WorkflowSubRunOutcomeScope.Push(start.Outcome);
-        try
-        {
-            var outputs = await engine.ExecuteAsync(
-                start.WorkflowId, start.Fire, start.Inputs, start.ParentExecutionId,
-                cancellationToken: cancellationToken);
-            return start.Outcome.RefusedBecause is { } notAdmitted
-                ? new WorkflowStartAnswer.Refused(WorkflowStartRefusal.NotAdmitted(start.WorkflowId, notAdmitted))
-                : new WorkflowStartAnswer.Returned(outputs);
-        }
-        catch (Exception thrown) when (!admitted && WorkflowStartRefusal.Of(start.WorkflowId, thrown) is not null)
-        {
-            var refusal = WorkflowStartRefusal.Of(start.WorkflowId, thrown)!;
-            Say(logger, refusal, start.Fire?.TriggerId);
-            return new WorkflowStartAnswer.Refused(refusal);
-        }
-    }
 
     public void Admitted(Guid workflowId) => _said.TryRemove(workflowId, out _);
 

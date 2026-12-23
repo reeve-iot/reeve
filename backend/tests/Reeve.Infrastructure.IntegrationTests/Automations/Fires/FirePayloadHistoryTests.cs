@@ -13,11 +13,11 @@ public sealed class FirePayloadHistoryTests
     [Fact]
     public async Task Only_the_run_that_went_without_a_payload_key_has_a_note_and_it_names_the_key_and_no_value()
     {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var workflow = await FireSeed.WorkflowAsync(db, Guid.NewGuid());
-        var whole = await FireSeed.TriggerAsync(db, workflow, BuiltInTriggerTypes.DeviceEvent, "{}");
-        var cut = await FireSeed.TriggerAsync(db, workflow, BuiltInTriggerTypes.DeviceEvent, "{}");
-        await using var replica = await AutomationReplica.StartAsync(db);
+        await using var machine = await MachineFireRig.StartAsync();
+        var db = machine.Database;
+        var whole = await machine.TriggerAsync(machine.World.WorkflowId, BuiltInTriggerTypes.DeviceEvent, "{}");
+        var cut = await machine.TriggerAsync(machine.World.WorkflowId, BuiltInTriggerTypes.DeviceEvent, "{}");
+        await using var replica = await AutomationReplica.StartAsync(machine);
         var cycle = new SelfReferencing();
         cycle.Self = cycle;
 
@@ -25,7 +25,7 @@ public sealed class FirePayloadHistoryTests
         (await FireAsync(cut, new() { ["zone"] = "driveway", ["cycle"] = cycle })).Should().Be(AutomationFireResult.Started);
         await replica.StopAsync();
 
-        var runs = await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().ToListAsync();
+        var runs = await machine.FinishedRunsAsync(machine.World.WorkflowId);
         runs.Should().HaveCount(2).And.OnlyContain(run => run.Status == WorkflowExecutionStatus.Succeeded);
         var note = (await db.WorkflowStore().WorkflowExecutionLogEntries.AsNoTracking()
                 .Where(entry => entry.Level == LogEntryLevel.Warning).ToListAsync())

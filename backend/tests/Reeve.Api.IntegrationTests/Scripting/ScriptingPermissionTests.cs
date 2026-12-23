@@ -413,8 +413,9 @@ public sealed class ScriptingPermissionTests : IDisposable
         var executeResponse = await client.PostAsJsonAsync($"/api/workflows/{workflow!.Id}/execute", new { });
 
         executeResponse.StatusCode.Should().Be(HttpStatusCode.OK, await executeResponse.Content.ReadAsStringAsync());
-        (await ExecutedNodesAsync(workflow.Id)).Should().Contain("script",
-            "an owner holding workflows.scripting is admitted and the run reaches the plugin's script node");
+        (await RunErrorsAsync(workflow.Id)).Should().ContainSingle().Which.Should().Contain("runs in a pool",
+            "an owner holding workflows.scripting is admitted and the run reaches the plugin's script node, "
+            + "whose stand-in no pool serves");
     }
 
     [Fact]
@@ -448,9 +449,9 @@ public sealed class ScriptingPermissionTests : IDisposable
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var executionIds = await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking()
             .Where(log => log.WorkflowId == workflowId).Select(log => log.Id).ToListAsync();
-        return await db.WorkflowStore().WorkflowExecutionLogEntries.AsNoTracking()
-            .Where(entry => executionIds.Contains(entry.ExecutionLogId) && entry.NodeId != null)
-            .Select(entry => entry.NodeId!).Distinct().ToListAsync();
+        return await db.WorkflowStore().WorkflowExecutionSteps.AsNoTracking()
+            .Where(step => executionIds.Contains(step.ExecutionLogId))
+            .Select(step => step.NodeId).Distinct().ToListAsync();
     }
 
     [Fact]
@@ -500,5 +501,13 @@ public sealed class ScriptingPermissionTests : IDisposable
 
         var result = registry.ContainsPrivilegedBlock(nestedDefinition);
         result.Should().BeTrue("privileged blocks inside SubCanvases must be detected");
+    }
+
+    private async Task<IReadOnlyList<string?>> RunErrorsAsync(Guid workflowId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking()
+            .Where(log => log.WorkflowId == workflowId).Select(log => log.ErrorMessage).ToListAsync();
     }
 }

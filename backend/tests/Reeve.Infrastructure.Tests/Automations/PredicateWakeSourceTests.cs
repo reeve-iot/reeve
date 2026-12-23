@@ -1,9 +1,11 @@
 using AwesomeAssertions;
+using NSubstitute;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.PluginAbstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
@@ -181,12 +183,11 @@ public sealed class PredicateWakeSourceTests
     }
 
     [Fact]
-    public async Task A_canonical_report_published_on_the_typed_feed_reaches_the_wake_until_the_feed_stops()
+    public async Task A_canonical_report_published_on_the_typed_feed_reaches_the_waker_until_the_feed_stops()
     {
-        var store = new KeyedStore(pageRows: 10, ParkedOn(Device, Key));
-        var (source, wakes) = Listening(store);
+        var waker = Substitute.For<IWorkflowRunWaker>();
         var feed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
-        var hosted = new ReeveWorkflowPredicateWakeFeed(feed, source, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance);
+        var hosted = new WorkflowRunPropertyWakeFeed(feed, waker, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<WorkflowRunPropertyWakeFeed>.Instance);
         var report = Report(Key, new(CapabilityKind.Number, Number: 23));
 
         await hosted.StartAsync(CancellationToken.None);
@@ -194,19 +195,19 @@ public sealed class PredicateWakeSourceTests
         await hosted.StopAsync(CancellationToken.None);
         await feed.PublishAsync(Snapshot(Device), report, new(Guid.NewGuid(), 2), CancellationToken.None);
 
-        wakes.Should().ContainSingle("the report while subscribed woke the row, and the one after the stop reached nothing");
-        store.Calls.Should().ContainSingle();
+        await waker.Received(1).ReportAsync(
+            Device, report, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task A_wake_that_fails_is_logged_and_never_thrown_into_the_feed()
     {
-        var store = new KeyedStore(pageRows: 10) { Fails = true };
-        var (source, _) = Listening(store);
+        var waker = Substitute.For<IWorkflowRunWaker>();
+        waker.ReportAsync(default, default!, default!, default).ReturnsForAnyArgs(Task.FromException<int>(new InvalidOperationException("the parked runs could not be read")));
         var warnings = new List<string>();
-        var hosted = new ReeveWorkflowPredicateWakeFeed(
+        var hosted = new WorkflowRunPropertyWakeFeed(
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            source, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, new WarningLogger(warnings));
+            waker, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, new WarningLogger(warnings));
 
         var handling = () => hosted.OnStateAsync(
             Snapshot(Device), Report(Key, new(CapabilityKind.Number, Number: 23)), new(Guid.NewGuid(), 1), CancellationToken.None);
@@ -265,7 +266,7 @@ public sealed class PredicateWakeSourceTests
             throw new NotSupportedException();
     }
 
-    private sealed class WarningLogger(List<string> sink) : ILogger<ReeveWorkflowPredicateWakeFeed>
+    private sealed class WarningLogger(List<string> sink) : ILogger<WorkflowRunPropertyWakeFeed>
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 

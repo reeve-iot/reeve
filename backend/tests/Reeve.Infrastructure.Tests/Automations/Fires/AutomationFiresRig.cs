@@ -8,15 +8,16 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Marks;
-using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
@@ -36,10 +37,9 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
     private readonly DomainMetrics _metrics;
     private readonly MeterListener _listener = new();
     private readonly ConcurrentDictionary<string, long> _drops = new();
-    private readonly IDisposable _subscription;
 
     public ConcurrentQueue<string> Steps { get; } = new();
-    public ConcurrentQueue<WorkflowSuspensionWake> Wakes { get; } = new();
+    public FakeWaker Waker { get; }
     public FakeMarks Marks { get; }
     public FakeRunStarts Starts { get; }
     public RecordingOwnerView Owners { get; }
@@ -49,7 +49,7 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
     public AutomationFires Fires { get; }
     public bool DatabaseAway { get; set; }
 
-    public AutomationFiresRig(ReeveWorkflowWakeSource? wakeSource = null, WorkflowOptions? options = null)
+    public AutomationFiresRig(WorkflowOptions? options = null)
     {
         var store = Guid.NewGuid().ToString();
         _services = new ServiceCollection()
@@ -83,16 +83,7 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
             return false;
         });
 
-        wakeSource ??= TestWakeSource.Over(new WorkflowParkedWait(
-            Guid.NewGuid(), WaitingRun, WorkflowSuspensionKind.WaitForTrigger,
-            new HashSet<string>(StringComparer.Ordinal) { WorkflowDependencyKeys.TriggerIdPrefix + WaitedForTrigger },
-            Occurred));
-        _subscription = wakeSource.Subscribe((wake, _) =>
-        {
-            Steps.Enqueue("wake");
-            Wakes.Enqueue(wake);
-            return Task.CompletedTask;
-        });
+        Waker = new FakeWaker(Steps, WaitedForTrigger, WaitingRun);
 
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_applicationStopping.Token);
@@ -103,7 +94,7 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
             Marks,
             new AutomationTriggerMatchGate(
                 scopes, new TriggerStateConditionRegistry([]), removedDevices, Owners, NullLogger<AutomationTriggerMatchGate>.Instance),
-            wakeSource,
+            Waker,
             Starts,
             new DroppedPayloadKeyNotes(scopes, clock, NullLogger<DroppedPayloadKeyNotes>.Instance),
             _metrics,
@@ -149,7 +140,6 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Fires.Dispose();
-        _subscription.Dispose();
         _listener.Dispose();
         _metrics.Dispose();
         _meters.Dispose();
@@ -176,7 +166,7 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
 
     internal sealed class FakeRunStarts(ConcurrentQueue<string> steps) : IAutomationRunStarts
     {
-        public WorkflowAdmissionDecisionKind Answer { get; set; } = WorkflowAdmissionDecisionKind.Admitted;
+        public AutomationFireResult Answer { get; set; } = AutomationFireResult.Started;
 
         public Exception? Failure { get; set; }
 
@@ -184,14 +174,44 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
 
         public ConcurrentDictionary<Guid, TaskCompletionSource> Held { get; } = new();
 
-        public async Task<WorkflowAdmissionDecision> StartAsync(AutomationRunStart start, CancellationToken cancellationToken)
+        public async Task<AutomationFireResult> StartAsync(AutomationRunStart start, CancellationToken cancellationToken)
         {
             steps.Enqueue("start");
             Asked.Enqueue(start);
             if (Held.TryGetValue(start.AutomationId, out var held))
                 await held.Task.WaitAsync(cancellationToken);
-            return Failure is { } failure ? throw failure : new WorkflowAdmissionDecision(start.WorkflowId, Answer);
+            return Failure is { } failure ? throw failure : Answer;
         }
+    }
+
+    internal sealed class FakeWaker(ConcurrentQueue<string> steps, Guid waitedForTrigger, Guid waitingRun) : IWorkflowRunWaker
+    {
+        public Exception? Failure { get; set; }
+
+        public ConcurrentQueue<(Guid RunId, IReadOnlyDictionary<string, object?>? Payload)> Wakes { get; } = new();
+
+        public async Task<IReadOnlyList<Guid>> FireAsync(
+            Guid triggerId,
+            Func<IReadOnlyDictionary<string, object?>?> payload,
+            Func<CancellationToken, Task<bool>> shouldWake,
+            CancellationToken cancellationToken)
+        {
+            if (Failure is { } failure)
+                throw failure;
+            if (triggerId != waitedForTrigger || !await shouldWake(cancellationToken))
+                return [];
+
+            steps.Enqueue("wake");
+            Wakes.Enqueue((waitingRun, payload()));
+            return [waitingRun];
+        }
+
+        public Task<int> ReportAsync(
+            Guid deviceId,
+            IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state,
+            IWorkflowOwnerDeviceView ownerDeviceView,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     internal sealed class RecordingOwnerView(ConcurrentQueue<string> steps) : IWorkflowOwnerDeviceView
