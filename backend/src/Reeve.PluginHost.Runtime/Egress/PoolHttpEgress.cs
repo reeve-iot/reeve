@@ -49,6 +49,13 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
         this.timeProvider = timeProvider;
     }
 
+    internal PoolTlsReports Reports => reports;
+
+    internal PoolEgressSettings ReachableProxy() =>
+        new PoolEgressProxyAddress(settings, instanceId, replicas).Current() is { } address
+            ? settings with { ProxyHost = address.DnsSafeHost, ProxyPort = address.Port }
+            : throw PoolEgressProxyHandler.Unreachable();
+
     internal static HttpMessageHandler SocketsTransport(SocketsHttpHandler sockets) => sockets;
 
     public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null)

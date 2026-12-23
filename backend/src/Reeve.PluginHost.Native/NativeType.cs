@@ -16,9 +16,10 @@ internal sealed class NativeType : IPluginBuilds, IPluginBuild, IPluginCode
     private readonly IReadOnlyList<OperationGroup> groups;
     private readonly HashSet<string> answered;
 
-    private NativeType(PluginTable table, NativePluginFile file, IReadOnlyList<OperationGroup> groups)
+    private NativeType(PluginTable table, NativePluginFile file, IReadOnlyList<OperationGroup> groups, IPoolCaller pool)
     {
         Table = table;
+        Pool = pool;
         this.file = file;
         this.groups = groups;
         answered = table.Operations.ToHashSet(StringComparer.Ordinal);
@@ -29,13 +30,15 @@ internal sealed class NativeType : IPluginBuilds, IPluginBuild, IPluginCode
 
     public OperationRegistry Operations { get; }
 
+    public IPoolCaller Pool { get; }
+
     public string PluginTypeId => file.PluginTypeId;
 
     public PluginDeclaration Declared => file.Declared;
 
-    public static NativeType Open(PluginTable table, NativePluginFile file, IReadOnlyList<OperationGroup> groups)
+    public static NativeType Open(PluginTable table, NativePluginFile file, IReadOnlyList<OperationGroup> groups, IPoolCaller pool)
     {
-        var type = new NativeType(table, file, groups);
+        var type = new NativeType(table, file, groups, pool);
         type.Check();
         return type;
     }
