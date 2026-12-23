@@ -50,19 +50,6 @@ internal static class OperationsToCome
         "diagnostics.collect",
         "diagnostics.view",
 
-        "camera.plane_ingest",
-        "camera.can_negotiate",
-        "camera.session_open",
-        "camera.session_signal",
-        "camera.session_close",
-        "camera.signal",
-
-        "peer.call",
-        "drain.capture",
-        "drain.restore",
-        "peers.list",
-        "peers.invoke",
-
         "input.redescribe",
         "input.describe_removal",
         "input.sources_removed",

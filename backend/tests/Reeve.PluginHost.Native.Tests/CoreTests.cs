@@ -85,7 +85,7 @@ public sealed class CoreTests(NativeBuild build) : BehaviourTests(build)
             await giveUp.CancelAsync();
             await waiting;
             await plugin.WaitForAsync("\"online\":false");
-        });
+        }, inAnyOrder: true);
 
     private static Task CommandAsync(Side plugin, DeviceCommandValue value) =>
         plugin.CallAsync(

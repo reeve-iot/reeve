@@ -130,7 +130,7 @@ internal sealed partial class NativeHost
         {
             return Read(operation, await reply.Answer.WaitAsync(cancellationToken).ConfigureAwait(false), failed);
         }
-        catch (OperationCanceledException) when (!reply.Answer.IsCompleted && late is not null)
+        catch (OperationCanceledException) when (late is not null)
         {
             _ = PluginCalls.Observed(TakeLateAsync(operation, reply.Answer, late), exception => LogLateFailed(Logger, exception, operation.Name));
             throw;

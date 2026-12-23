@@ -96,7 +96,12 @@ fn answer(reply: *mut reeve_reply, work: impl FnOnce() -> Answer) {
 }
 
 fn main() {
-    let operations: Vec<_> = groups::operations().into_iter().map(text).collect();
+    let omitted = std::env::var("SUITE_OMITTED_OPERATIONS").unwrap_or_default();
+    let operations: Vec<_> = groups::operations()
+        .into_iter()
+        .filter(|name| !omitted.split(',').any(|other| other == *name))
+        .map(text)
+        .collect();
     let mut names: Vec<_> = operations.iter().map(|name| name.as_ptr()).collect();
     names.push(ptr::null());
     let type_id = text("suite");
