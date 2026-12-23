@@ -64,13 +64,16 @@ internal sealed partial class PluginUpdateSnapshots(
 
         return new PluginSnapshot(
             manifest.PluginTypeId,
-            manifest.DllAssetName ?? string.Empty,
+            manifest.EntryAssetName ?? string.Empty,
             manifest.SignedBy,
             predictedStatus,
             predictedKey,
             manifest.Capabilities,
             manifest.Version,
-            PluginReleaseManifest.AnomalyDigest(manifest, release.Sha256));
+            PluginReleaseManifest.AnomalyDigest(manifest, release.Sha256))
+        {
+            IsExecutable = manifest.IsExecutable,
+        };
     }
 
     internal async Task<PluginSnapshot?> BuildPreviousSnapshotAsync(string pluginTypeId, CancellationToken cancellationToken)
@@ -119,7 +122,7 @@ internal sealed partial class PluginUpdateSnapshots(
 
         return new PluginSnapshot(
             manifest.PluginTypeId,
-            manifest.DllAssetName ?? string.Empty,
+            manifest.EntryAssetName ?? string.Empty,
             manifest.SignedBy,
             record.SignatureStatus,
             record.VerifyingPublicKeyMlDsa65,
@@ -129,6 +132,7 @@ internal sealed partial class PluginUpdateSnapshots(
                 ? manifest.Sha256
                 : PluginReleaseManifest.AnomalyDigest(manifest, record.ArtifactSha256 ?? string.Empty))
         {
+            IsExecutable = manifest.IsExecutable,
             SignedUnderRetiredAlgorithm = signedUnderRetiredAlgorithm,
         };
     }

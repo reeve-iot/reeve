@@ -187,4 +187,23 @@ public sealed class AutoUpdateHostGateTests
         dto.PendingApprovalIsRefusalHold.Should().BeTrue();
         dto.PendingApprovalHoldCuredByUpgrade.Should().BeFalse();
     }
+
+    [Fact]
+    public void A_release_of_an_executable_without_a_build_for_the_host_gives_way_to_one_that_has_it()
+    {
+        var own = HostRuntimeVersion.Current.RuntimeIdentifier!;
+        var other = own == NativePackage.X64 ? NativePackage.Arm64 : NativePackage.X64;
+        var both = new NativePackage { Version = "7.16.2" }.Built().Manifest();
+        var otherOnly = new NativePackage { Version = "7.17.0", RuntimeIdentifiers = [other] }.Built().Manifest();
+
+        var pick = AutoUpdateHostGate.Pick(
+            PluginAutoUpdateMode.FollowLatestMinor, Baseline, [Release("7.16.2", both), Release("7.17.0", otherOnly)],
+            NativePackage.TypeId, HostRuntimeVersion.Current);
+
+        pick.Candidate.Should().Be("7.16.2");
+        pick.HeldVersion.Should().Be("7.17.0");
+        pick.HeldBy!.Value.Reason.Should().Be("runtime_identifier_unsupported");
+        pick.HeldBy.Value.Detail.Should().Contain(other).And.Contain(own);
+        pick.HeldBy.Value.UpgradeHostCures.Should().BeFalse();
+    }
 }
