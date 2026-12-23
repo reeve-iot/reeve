@@ -54,6 +54,8 @@ replicas holds for a native plugin too, with the operations in the place of the 
   a growing delay. Nothing else in the pool is affected.
 - **Files.** The program reads its own build and the system's files, and writes only below `HOME` and `TMPDIR`, one
   directory that is deleted when the process ends. Keep what must last in the host's settings or storage.
+- **Programs you start** end with the plugin. They stay in its process group: `setsid` and `setpgid` fail with `EPERM`, so
+  start a helper without a session of its own.
 - **512 MiB of memory** unless the operator changed it. An allocation beyond that fails.
 - **Requests to the outside.** You bring your own HTTP client and send its requests through the egress proxy, whose
   address and credentials the host gives you, where the granted hosts apply ([requests to the

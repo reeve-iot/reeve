@@ -111,6 +111,20 @@ public sealed class LauncherTests : IDisposable
     }
 
     [Fact]
+    public async Task No_program_of_the_plugin_can_leave_its_process_group()
+    {
+        var run = await LaunchAsync(0, [], Shell, "-c", """
+            /usr/bin/setsid --fork --wait /usr/bin/echo a session of its own 2>/dev/null || echo no session
+            set -m
+            sleep infinity 2>/dev/null &
+            kill -0 -- -$! 2>/dev/null || echo no group
+            kill -9 $!
+            """);
+
+        run.Lines.Should().Equal("no session", "no group");
+    }
+
+    [Fact]
     public async Task The_plugin_reads_its_build_and_writes_only_to_its_private_directory()
     {
         RequireLandlock(1);

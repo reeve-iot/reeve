@@ -2,8 +2,12 @@
 #include <elf.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,8 +43,10 @@
 
 #if defined(__x86_64__)
 #define OWN_MACHINE EM_X86_64
+#define OWN_CALLS AUDIT_ARCH_X86_64
 #elif defined(__aarch64__)
 #define OWN_MACHINE EM_AARCH64
+#define OWN_CALLS AUDIT_ARCH_AARCH64
 #else
 #error "reeve-launch supports x86-64 and arm64"
 #endif
@@ -131,6 +137,22 @@ static void lower_priority(void) {
 static int landlock_version(void) {
   long version = syscall(LANDLOCK_CREATE_RULESET, NULL, 0, LANDLOCK_QUERY_VERSION);
   return version > 0 ? (int)version : 0;
+}
+
+static void keep_in_the_group(void) {
+  struct sock_filter rules[] = {
+      BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
+      BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, OWN_CALLS, 0, 4),
+      BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+      BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_setsid, 1, 0),
+      BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_setpgid, 0, 1),
+      BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+      BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+  };
+  struct sock_fprog filter = {sizeof rules / sizeof *rules, rules};
+  if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter) != 0 && errno != EINVAL) {
+    fail("the plugin cannot be kept in its process group");
+  }
 }
 
 static void allow(int rules, const char *path, uint64_t allowed, int required) {
@@ -263,6 +285,7 @@ int main(int count, char **values) {
   if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
     fail("new privileges cannot be refused");
   }
+  keep_in_the_group();
   restrict_access(private_directory, build, library);
   check_program(program[0]);
   set_environment(private_directory, build, library, variables, separator);
