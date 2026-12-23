@@ -42,7 +42,7 @@ internal sealed class ScriptOperations : OperationGroup
     private static async Task<WorkflowTriggerResponse> TriggerAsync(IScriptHostServices script, WorkflowTriggerRequest request)
     {
         var inputs = request.Inputs?.ToDictionary(input => input.Key, input => (object?)input.Value);
-        var outputs = await script.TriggerWorkflowAsync(request.WorkflowId, inputs).ConfigureAwait(false);
+        var outputs = await script.TriggerWorkflowAsync(request.WorkflowId, inputs, CancellationToken.None).ConfigureAwait(false);
         return new WorkflowTriggerResponse(outputs.ToDictionary(
             output => output.Key,
             output => JsonSerializer.SerializeToElement(output.Value, BlockValueJson.Default.Object)));

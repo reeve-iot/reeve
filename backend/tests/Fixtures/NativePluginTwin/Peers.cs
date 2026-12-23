@@ -21,7 +21,7 @@ public sealed partial class TwinPlugin : IPeerCallHandler, IPluginDrainable
             case "onward":
                 return await Peers().InvokeAsync("next", "from a call", null, ct);
             case "own time":
-                return await OnItsOwnAsync(() => Peers().InvokeAsync("next", "from the instance"));
+                return await OnItsOwnAsync(() => Peers().InvokeAsync("next", "from the instance", null, CancellationToken.None));
             case "one of them":
                 return await Peers().InvokeAsync("next", "for one", Peer, ct);
             case "list":

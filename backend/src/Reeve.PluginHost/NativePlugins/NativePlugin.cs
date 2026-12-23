@@ -35,7 +35,7 @@ internal sealed partial class NativePlugin
     {
         this.surroundings = surroundings;
         this.build = build;
-        Ended = InstanceLoops.Unflowed(() => Task.Run(RunAsync));
+        Ended = InstanceLoops.Unflowed(() => Task.Run(RunAsync, CancellationToken.None));
     }
 
     public Task<NativeSession> Ready => ready.Task;

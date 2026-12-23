@@ -8,7 +8,7 @@ public sealed partial class TwinPlugin : ICameraMediaSource, ICameraPlaneIngestS
 
     public ValueTask<CameraMediaOrigin?> GetMediaOriginAsync(string deviceSourceId, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult(deviceSourceId == "door"
-            ? new CameraMediaOrigin(new Uri("http://camera.example:8080/"), "/snapshot.jpg", null, new Dictionary<string, string> { ["x-key"] = "1" })
+            ? new CameraMediaOrigin(new Uri("https://camera.example:8080/"), "/snapshot.jpg", null, new Dictionary<string, string> { ["x-key"] = "1" })
             {
                 EventClipPathTemplate = "/clips/{eventId}.mp4",
             }

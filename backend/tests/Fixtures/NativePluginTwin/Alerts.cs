@@ -84,7 +84,7 @@ public sealed class TwinAlertSubscriber : ISystemAlertSubscriber, IAsyncDisposab
     {
         foreach (var action in actions.Split(' '))
         {
-            await host.AuditSink.WriteAsync(action, "alert");
+            await host.AuditSink.WriteAsync(action, "alert", cancellationToken: CancellationToken.None);
         }
 
         host.Logger.LogInformation("later is over");
@@ -93,7 +93,7 @@ public sealed class TwinAlertSubscriber : ISystemAlertSubscriber, IAsyncDisposab
     private async Task WatchAsync()
     {
         await Task.Delay(Timeout.Infinite, stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        await host.AuditSink.WriteAsync("last", "alert");
+        await host.AuditSink.WriteAsync("last", "alert", cancellationToken: CancellationToken.None);
         host.Logger.LogInformation("stopped watching");
     }
 }

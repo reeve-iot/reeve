@@ -22,4 +22,5 @@ RUN platform="linux-$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')" \
     done
 
 FROM scratch
+USER 65534:65534
 COPY --from=build /out /

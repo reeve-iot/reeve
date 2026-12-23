@@ -42,30 +42,30 @@ public sealed partial class TwinPlugin
     private static Task<string>? ScriptValuesAsync(IScriptHostServices script, string operation, string request) =>
         operation switch
         {
-            "script.devices.get" => AnswerAsync(script.GetDeviceAsync(Read<DeviceIdRequest>(request).DeviceId)),
-            "script.devices.list" => ListedAsync(script.ListDevicesAsync(), devices => new DeviceListResponse([.. devices])),
-            "script.devices.many" => ListedAsync(script.GetDevicesAsync(Read<DeviceIdsRequest>(request).DeviceIds), devices => new DeviceDetailsResponse([.. devices])),
-            "script.devices.history" => AnswerAsync(script.GetDeviceHistoryAsync(Read<DeviceHistoryRequest>(request).DeviceId, Read<DeviceHistoryRequest>(request).Filter ?? new())),
-            "script.scenes.list" => ListedAsync(script.GetScenesAsync(), scenes => new SceneListResponse([.. scenes])),
-            "script.scenes.get" => AnswerAsync(script.GetSceneAsync(Read<SceneIdRequest>(request).SceneId)),
-            "script.workflows.list" => ListedAsync(script.ListWorkflowsAsync(), workflows => new WorkflowListResponse([.. workflows])),
-            "script.workflows.get" => AnswerAsync(script.GetWorkflowAsync(Read<WorkflowIdRequest>(request).WorkflowId)),
-            "script.helpers.get" => ListedAsync(script.GetHelperValueAsync(Read<HelperIdRequest>(request).HelperId), helper => new HelperGetResponse(helper)),
-            "script.helpers.list" => ListedAsync(script.ListHelpersAsync(Read<HelperListRequest>(request).AttachedToLogicalDeviceId), helpers => new HelperListResponse(helpers)),
-            "script.rooms" => ListedAsync(script.ListRoomsAsync(), rooms => new RoomListResponse([.. rooms])),
-            "script.home" => AnswerAsync(script.GetHomeInfoAsync()),
+            "script.devices.get" => AnswerAsync(script.GetDeviceAsync(Read<DeviceIdRequest>(request).DeviceId, CancellationToken.None)),
+            "script.devices.list" => ListedAsync(script.ListDevicesAsync(CancellationToken.None), devices => new DeviceListResponse([.. devices])),
+            "script.devices.many" => ListedAsync(script.GetDevicesAsync(Read<DeviceIdsRequest>(request).DeviceIds, CancellationToken.None), devices => new DeviceDetailsResponse([.. devices])),
+            "script.devices.history" => AnswerAsync(script.GetDeviceHistoryAsync(Read<DeviceHistoryRequest>(request).DeviceId, Read<DeviceHistoryRequest>(request).Filter ?? new(), CancellationToken.None)),
+            "script.scenes.list" => ListedAsync(script.GetScenesAsync(CancellationToken.None), scenes => new SceneListResponse([.. scenes])),
+            "script.scenes.get" => AnswerAsync(script.GetSceneAsync(Read<SceneIdRequest>(request).SceneId, CancellationToken.None)),
+            "script.workflows.list" => ListedAsync(script.ListWorkflowsAsync(CancellationToken.None), workflows => new WorkflowListResponse([.. workflows])),
+            "script.workflows.get" => AnswerAsync(script.GetWorkflowAsync(Read<WorkflowIdRequest>(request).WorkflowId, CancellationToken.None)),
+            "script.helpers.get" => ListedAsync(script.GetHelperValueAsync(Read<HelperIdRequest>(request).HelperId, CancellationToken.None), helper => new HelperGetResponse(helper)),
+            "script.helpers.list" => ListedAsync(script.ListHelpersAsync(Read<HelperListRequest>(request).AttachedToLogicalDeviceId, CancellationToken.None), helpers => new HelperListResponse(helpers)),
+            "script.rooms" => ListedAsync(script.ListRoomsAsync(CancellationToken.None), rooms => new RoomListResponse([.. rooms])),
+            "script.home" => AnswerAsync(script.GetHomeInfoAsync(CancellationToken.None)),
             _ => null,
         };
 
     private static Task<string> ScriptActionAsync(IScriptHostServices script, string operation, string request) =>
         operation switch
         {
-            "script.devices.control" => AnswerAsync(script.ControlDeviceAsync(Read<DeviceCommandRequest>(request).DeviceId, Read<DeviceCommandRequest>(request).Command)),
-            "script.devices.raw_properties" => AnswerAsync(script.SetRawPropertiesAsync(Read<DeviceRawPropertiesRequest>(request).DeviceId, Read<DeviceRawPropertiesRequest>(request).Properties)),
-            "script.scenes.activate" => AnswerAsync(script.ActivateSceneAsync(Read<SceneIdRequest>(request).SceneId)),
+            "script.devices.control" => AnswerAsync(script.ControlDeviceAsync(Read<DeviceCommandRequest>(request).DeviceId, Read<DeviceCommandRequest>(request).Command, CancellationToken.None)),
+            "script.devices.raw_properties" => AnswerAsync(script.SetRawPropertiesAsync(Read<DeviceRawPropertiesRequest>(request).DeviceId, Read<DeviceRawPropertiesRequest>(request).Properties, CancellationToken.None)),
+            "script.scenes.activate" => AnswerAsync(script.ActivateSceneAsync(Read<SceneIdRequest>(request).SceneId, CancellationToken.None)),
             "script.workflows.trigger" => AnswerAsync(TriggerAsync(script, Read<WorkflowTriggerRequest>(request))),
-            "script.helpers.set" => AnswerAsync(script.SetHelperValueAsync(Read<HelperSetRequest>(request).HelperId, Read<HelperSetRequest>(request).ValueJson)),
-            "script.helpers.increment" => AnswerAsync(script.IncrementHelperAsync(Read<HelperIncrementRequest>(request).HelperId, Read<HelperIncrementRequest>(request).Delta)),
+            "script.helpers.set" => AnswerAsync(script.SetHelperValueAsync(Read<HelperSetRequest>(request).HelperId, Read<HelperSetRequest>(request).ValueJson, CancellationToken.None)),
+            "script.helpers.increment" => AnswerAsync(script.IncrementHelperAsync(Read<HelperIncrementRequest>(request).HelperId, Read<HelperIncrementRequest>(request).Delta, CancellationToken.None)),
             "script.notify" => NotifyAsync(script, Read<NotificationRequest>(request)),
             "script.http_check" => AnswerAsync(CheckAsync(script, Read<HttpCheckRequest>(request).Url)),
             _ => throw new NotImplementedException(operation),
@@ -75,12 +75,12 @@ public sealed partial class TwinPlugin
         await AnswerAsync(Task.FromResult(response(await work)));
 
     private static Task<string> NotifyAsync(IScriptHostServices script, NotificationRequest request) =>
-        AnswerAsync(script.SendNotificationAsync(request.Title, request.Message, request.Level, request.UserId));
+        AnswerAsync(script.SendNotificationAsync(request.Title, request.Message, request.Level, request.UserId, CancellationToken.None));
 
     private static async Task<WorkflowTriggerResponse> TriggerAsync(IScriptHostServices script, WorkflowTriggerRequest request)
     {
         var inputs = request.Inputs?.ToDictionary(input => input.Key, input => (object?)input.Value);
-        var outputs = await script.TriggerWorkflowAsync(request.WorkflowId, inputs);
+        var outputs = await script.TriggerWorkflowAsync(request.WorkflowId, inputs, CancellationToken.None);
         return new WorkflowTriggerResponse(outputs.ToDictionary(output => output.Key, output => JsonSerializer.SerializeToElement(output.Value, JsonSerializerOptions.Web)));
     }
 
@@ -88,7 +88,7 @@ public sealed partial class TwinPlugin
     {
         try
         {
-            using var response = await script.CreateHttpClient().GetAsync(url);
+            using var response = await script.CreateHttpClient().GetAsync(url, CancellationToken.None);
             return new HttpCheckResponse(true);
         }
         catch (HttpRequestException exception) when (exception.InnerException is SocketException)

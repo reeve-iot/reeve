@@ -44,7 +44,7 @@ fn media_origin(source: &str) -> Answer {
         return Ok(json!({}));
     }
     Ok(json!({ "origin": {
-        "baseUri": "http://camera.example:8080/",
+        "baseUri": "https://camera.example:8080/",
         "snapshotPath": "/snapshot.jpg",
         "headers": { "x-key": "1" },
         "eventClipPathTemplate": "/clips/{eventId}.mp4",
