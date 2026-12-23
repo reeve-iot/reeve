@@ -530,7 +530,7 @@ These are not security boundaries, but an operator reading the figures they affe
   is lost for good, and the only trace is a log line.
 - **A debugged run can lose its debugger.** A run whose replica stops or is lost goes on without it, past its
   breakpoints.
-- **Some workflow metrics have no measurements.** Node errors and suspension outcomes and durations are not counted.
+- **Some workflow metrics have no measurements.** Suspension outcomes and durations are not counted.
 - **A replica restart's outcome can be ambiguous.** `503 REPLICA_NO_ANSWER` is also the answer when the replica took the
   request and went down before its reply arrived.
 - **A camera confidence floor the host cannot use is dropped.** The object-detection trigger then admits every
