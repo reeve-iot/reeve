@@ -102,14 +102,16 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
         var drain = new HeldDrain();
         using var host = ProductionHost(services => services.AddSingleton(new BackendSiloExtension(
             silo => silo.Services.AddSingleton<ISiloDrain>(drain))));
+        var siloHost = host.Services.GetServices<IHostedService>().OfType<BackendSiloHost>().Single();
         await host.StartAsync();
 
-        var first = host.StopAsync();
-        var second = host.StopAsync();
+        var first = siloHost.StoppingAsync(CancellationToken.None);
+        var second = siloHost.StoppingAsync(CancellationToken.None);
         await drain.Reached;
         var endedEarly = first.IsCompleted || second.IsCompleted;
         drain.Release();
         await Task.WhenAll(first, second);
+        await host.StopAsync();
 
         endedEarly.Should().BeFalse();
         drain.Calls.Should().Be(1);
