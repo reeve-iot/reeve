@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Link;
 using Reeve.PluginHost.Protocol.Session;
@@ -18,7 +19,8 @@ internal sealed class NativePluginHost : IAsyncDisposable
     public NativePluginHost(NativePluginSettings settings, PoolPluginFiles files, LinkedServices services, TimeProvider clock)
     {
         this.files = files;
-        surroundings = new NativeSurroundings(settings, new NativeStarter(), services, clock);
+        var starter = new NativeStarter();
+        surroundings = new NativeSurroundings(settings, starter, new LandlockCheck(settings, starter, services.Loggers.CreateLogger<LandlockCheck>()), services, clock);
     }
 
     public async Task<NativeUse?> UseAsync(string pluginTypeId, string? digest, string? home, CancellationToken cancellationToken)
