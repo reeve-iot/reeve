@@ -21,7 +21,7 @@ internal sealed class OutputOperations : OperationGroup
     }
 
     private static IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> Outputs(NativeHost host) =>
-        host.Services.TryGet<IOutputPluginLocator>()!.GetOutputPlugins();
+        host.Service<IOutputPluginLocator>("notify").GetOutputPlugins();
 
     private static NotifyOutput Described((Guid InstanceId, IOutputPlugin Plugin) output)
     {

@@ -110,6 +110,20 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
         plugin.Lines[^1].Should().Be("answer plugin.config.ended {}");
     }
 
+    [Theory]
+    [InlineData("notify.outputs")]
+    [InlineData("notify.send")]
+    [InlineData("notify.test")]
+    public async Task The_end_of_a_flow_has_no_outputs_to_notify(string operation)
+    {
+        await using var plugin = await StartNativeAsync();
+        await plugin.OpenScopeAsync(Side.InstanceId);
+
+        await ConfigEndedAsync(plugin, operation, FlowEndReason.Aborted);
+
+        plugin.Lines[^1].Should().StartWith("failure plugin.config.ended").And.Contain("SERVICE_UNAVAILABLE").And.Contain("'notify'");
+    }
+
     [Fact]
     public async Task A_plugin_without_flows_says_so_like_any_other()
     {

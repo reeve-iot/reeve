@@ -55,6 +55,10 @@ fn refresh_context(call: &Call) -> Answer {
 
 fn ended(call: &Call) -> Answer {
     let flow = call.text("flowId");
+    if flow.starts_with("notify.") {
+        let request = json!({ "instanceId": "11111111-1111-1111-1111-111111111111", "title": "Title", "message": "Text", "level": "Info" });
+        return call.host.call(flow, request);
+    }
     let text = format!("Ended {flow}: {}", call.text("reason"));
     if flow == "fail" {
         return fail("INVALID_OPERATION", text);
