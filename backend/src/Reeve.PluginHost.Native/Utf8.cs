@@ -13,7 +13,7 @@ internal readonly unsafe ref struct Utf8(string text)
 
     public static void Free(byte* text) => Marshal.FreeCoTaskMem((nint)text);
 
-    public static string Read(byte* text, string name)
+    public static string Read(byte* text, string name, int maxBytes = int.MaxValue)
     {
         if (text == null)
         {
@@ -22,7 +22,7 @@ internal readonly unsafe ref struct Utf8(string text)
 
         try
         {
-            return Strict.GetString(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(text));
+            return Strict.GetString(Start(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(text), maxBytes));
         }
         catch (DecoderFallbackException)
         {
@@ -41,6 +41,22 @@ internal readonly unsafe ref struct Utf8(string text)
         }
 
         return list;
+    }
+
+    private static ReadOnlySpan<byte> Start(ReadOnlySpan<byte> text, int maxBytes)
+    {
+        if (text.Length <= maxBytes)
+        {
+            return text;
+        }
+
+        var length = maxBytes;
+        while (length > 0 && (text[length] & 0xC0) == 0x80)
+        {
+            length--;
+        }
+
+        return text[..length];
     }
 
     public void Dispose() => Free(Pointer);

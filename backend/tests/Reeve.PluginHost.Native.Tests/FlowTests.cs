@@ -344,7 +344,6 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     [Theory]
     [InlineData(null, "\"context\":null")]
     [InlineData("client", "\"clientId\":\"client\"")]
-    [InlineData("fail", "The client is unknown.")]
     public async Task What_refreshes_the_tokens_is_known_while_the_instance_runs(string? client, string expected)
     {
         var lines = await SameAsync(async plugin =>
@@ -359,6 +358,17 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
 
         lines.Should().Contain(line => line.Contains(expected));
         lines.Count(line => line.StartsWith("answer") && line.Contains("client")).Should().Be(client == "client" ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task An_instance_whose_refresh_context_fails_is_stopped_again()
+    {
+        await using var plugin = await StartNativeAsync();
+
+        await plugin.StartAsync(("oauth", "fail"));
+
+        plugin.Lines[^2].Should().Match("host *\"online\":false*");
+        plugin.Lines[^1].Should().StartWith("failure plugin.start").And.Contain("The client is unknown.");
     }
 
     private static bool IsReport(string line) => line.StartsWith("host ") && line.Contains("\"online\":false");

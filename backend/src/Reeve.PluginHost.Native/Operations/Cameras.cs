@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Reeve.PluginAbstractions.Cameras;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginNative;
 using InstanceContracts = Reeve.PluginHost.Protocol.Plugins.InstanceContracts;
 
@@ -98,7 +99,7 @@ internal sealed partial class NativePlugin : ICameraMediaSource, ICameraPlaneIng
             plugin.viewers.TryRemove(id, out _);
             try
             {
-                await plugin.AskAsync(NativeOperations.CameraSessionClose, new CameraSessionCloseRequest(id), CancellationToken.None).ConfigureAwait(false);
+                await plugin.AskWithinAsync(NativeOperations.CameraSessionClose, new CameraSessionCloseRequest(id), PoolDeadlines.Call).ConfigureAwait(false);
             }
             catch (ObjectDisposedException)
             {

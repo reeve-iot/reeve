@@ -24,7 +24,7 @@ internal sealed record LinkedServices(
 
 internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
 {
-    public const int LogTextLength = 2000;
+    public const int LogLinesPerWindow = 1000;
     public const int MaxCategories = 256;
     public const int MaxLoans = 4096;
 
@@ -45,7 +45,7 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
     {
         this.services = services;
         this.pluginTypeId = pluginTypeId;
-        logWindow = new LogWindow(clock);
+        logWindow = new LogWindow(clock, LogLinesPerWindow);
         logger = services.Loggers.CreateLogger<PoolLinkReceiver>();
         categories = [LinkTargets.LibraryCategory, typeof(PoolInstanceHost).FullName!, typeof(PoolTypeHost).FullName!, typeof(PoolFacades).FullName!];
         this.build = build ?? PoolBuild.Current;
@@ -167,14 +167,14 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
         }
 
         var target = services.Loggers.CreateLogger(CategoryOf(line.Category));
-        var message = PoolCallLimits.CutTo(line.Message, LogTextLength);
+        var message = PoolCallLimits.CutTo(line.Message, LogWindow.TextLength);
         if (line.Exception is null)
         {
             LogLine(target, line.Level, message);
         }
         else
         {
-            LogLineWithException(target, line.Level, message, PoolCallLimits.CutTo(line.Exception, LogTextLength));
+            LogLineWithException(target, line.Level, message, PoolCallLimits.CutTo(line.Exception, LogWindow.TextLength));
         }
     }
 

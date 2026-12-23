@@ -41,6 +41,15 @@ pub fn check(rule: &str, call: &Call) -> Value {
                 ptr::null_mut(),
             )
         }),
+        "large-request" => failed(
+            call.host.0,
+            "device.removed",
+            &json!({ "sourceId": "x".repeat(2 << 20) }).to_string(),
+        ),
+        "large-log" => {
+            call.host.log(2, &"xü".repeat(20 << 20));
+            Value::Null
+        }
         "async" => both(call.host, "device.removed", json!({ "sourceId": "x" })),
         "async-failure" => both(call.host, "device.removed", json!({})),
         other => json!(format!("no rule {other}")),

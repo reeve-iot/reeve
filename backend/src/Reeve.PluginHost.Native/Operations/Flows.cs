@@ -6,6 +6,7 @@ using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginNative;
@@ -39,7 +40,10 @@ internal sealed partial class NativeFactory : IConfigFlowFactory, IRepairFlowFac
         get
         {
             RequireConfigFlow();
-            return type.AskAsync(NativeOperations.ConfigFlowStart, Empty.Value, FlowWithoutHost.Services, CancellationToken.None).GetAwaiter().GetResult();
+            return type.WithinAsync(
+                NativeOperations.ConfigFlowStart,
+                PoolDeadlines.Call,
+                token => type.AskAsync(NativeOperations.ConfigFlowStart, Empty.Value, FlowWithoutHost.Services, token)).GetAwaiter().GetResult();
         }
     }
 
@@ -78,7 +82,10 @@ internal sealed partial class NativeFactory : IConfigFlowFactory, IRepairFlowFac
         public string RepairFlowId => id;
 
         public ConfigFlowStep StartStep =>
-            AskAsync(NativeOperations.RepairFlowStart, new RepairFlowStartRequest(id), plugin?.Host.Services ?? FlowWithoutHost.Services, CancellationToken.None).GetAwaiter().GetResult();
+            type.WithinAsync(
+                NativeOperations.RepairFlowStart,
+                PoolDeadlines.Call,
+                token => AskAsync(NativeOperations.RepairFlowStart, new RepairFlowStartRequest(id), plugin?.Host.Services ?? FlowWithoutHost.Services, token)).GetAwaiter().GetResult();
 
         public async Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, RepairFlowContext context, CancellationToken cancellationToken)
         {
@@ -125,7 +132,7 @@ internal sealed partial class NativePlugin : IInstanceActionFlowProvider
         public string? RequiredClientCapability => action.RequiredClientCapability;
 
         public ConfigFlowStep StartStep =>
-            plugin.AskAsync(NativeOperations.ActionFlowStart, new ActionFlowStartRequest(ActionId), CancellationToken.None).GetAwaiter().GetResult();
+            plugin.Ask(NativeOperations.ActionFlowStart, new ActionFlowStartRequest(ActionId), PoolDeadlines.Call);
 
         public async Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken cancellationToken)
         {

@@ -5,6 +5,7 @@ using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Navigation;
 using Reeve.PluginAbstractions.Onboarding;
 using Reeve.PluginAbstractions.Views;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginNative;
 using InstanceContracts = Reeve.PluginHost.Protocol.Plugins.InstanceContracts;
 
@@ -87,7 +88,7 @@ internal sealed partial class NativePlugin :
 
     public string? DescribeSourceRemoval(string sourceId) =>
         type.Answers(NativeOperations.InputDescribeRemoval)
-            ? AskAsync(NativeOperations.InputDescribeRemoval, new InputDescribeRemovalRequest(sourceId), CancellationToken.None).GetAwaiter().GetResult().Text
+            ? Ask(NativeOperations.InputDescribeRemoval, new InputDescribeRemovalRequest(sourceId), PoolDeadlines.Call).Text
             : null;
 
     public Task OnSourcesRemovedAsync(DeviceSourcesRemovedNotice notice, CancellationToken cancellationToken) =>
@@ -107,5 +108,5 @@ internal sealed partial class NativePlugin :
         };
     }
 
-    private MenuGetResponse Menu() => AskAsync(NativeOperations.MenuGet, Empty.Value, CancellationToken.None).GetAwaiter().GetResult();
+    private MenuGetResponse Menu() => Ask(NativeOperations.MenuGet, Empty.Value, PoolDeadlines.Call);
 }

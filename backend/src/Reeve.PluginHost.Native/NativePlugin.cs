@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginNative;
 
 namespace Reeve.PluginHost.Native;
@@ -6,7 +9,12 @@ namespace Reeve.PluginHost.Native;
 internal sealed partial class NativePlugin : IReevePlugin
 {
     private readonly NativeType type;
+    private static readonly TimeSpan LateStopPatience = PoolDeadlines.ShutdownTeardown;
+
     private readonly CallbackGate callbacks = new();
+    private readonly ConcurrentDictionary<NativeHost, bool> open = new();
+    private Task<NativeAnswer>? start;
+    private bool stopped;
     private PluginHealthReport? reported;
     private volatile bool started;
 
@@ -40,22 +48,48 @@ internal sealed partial class NativePlugin : IReevePlugin
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await using var givingUp = cancellationToken.UnsafeRegister(static host => ((NativeHost)host!).GiveUp(), Host);
-        await RunAsync(type.Table.Start).ConfigureAwait(false);
-        await RegisterRefreshContextAsync(cancellationToken).ConfigureAwait(false);
+        var reply = new NativeReply();
+        start = reply.Answer;
+        await RunAsync(callbacks, type.Table.Start, reply, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await RegisterRefreshContextAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await StopStartedAsync(callbacks).ConfigureAwait(false);
+            throw;
+        }
+
         started = true;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
+        stopped = true;
         Host.GiveUp();
-        return RunAsync(type.Table.Stop);
+        return RunAsync(callbacks, type.Table.Stop, new NativeReply(), cancellationToken);
     }
 
     public async ValueTask DisposeAsync()
     {
         Host.GiveUp();
-        await callbacks.CloseAsync().ConfigureAwait(false);
+        var returned = callbacks.CloseAsync();
+        foreach (var call in open.Keys)
+        {
+            call.GiveUp();
+        }
+
+        await returned.ConfigureAwait(false);
+        var last = new CallbackGate();
+        await StopStartedAsync(last).ConfigureAwait(false);
+        await last.CloseAsync().ConfigureAwait(false);
         await PluginThread.Run(() => type.Table.Destroy(Instance)).ConfigureAwait(false);
+        foreach (var call in open.Keys)
+        {
+            call.End();
+        }
+
         Host.End();
     }
 
@@ -63,7 +97,7 @@ internal sealed partial class NativePlugin : IReevePlugin
     {
         if (type.Answers(NativeOperations.HealthGet))
         {
-            return Stamped(AskAsync(NativeOperations.HealthGet, Empty.Value, CancellationToken.None).GetAwaiter().GetResult());
+            return Stamped(Ask(NativeOperations.HealthGet, Empty.Value, PoolDeadlines.Health));
         }
 
         return Volatile.Read(ref reported)
@@ -71,6 +105,10 @@ internal sealed partial class NativePlugin : IReevePlugin
     }
 
     public void Report(HealthReport health) => Volatile.Write(ref reported, Stamped(health));
+
+    public void Opened(NativeHost call) => open[call] = true;
+
+    public void Ended(NativeHost call) => open.TryRemove(call, out _);
 
     public void RunCallback(Action callback) => callbacks.Run(callback);
 
@@ -85,16 +123,48 @@ internal sealed partial class NativePlugin : IReevePlugin
         where TResponse : class =>
         NativeHost.ForCall(type, this, services, cancellationToken).AskAsync(operation, request, failed, late, cancellationToken);
 
+    public TResponse Ask<TRequest, TResponse>(NativeOperation<TRequest, TResponse> operation, TRequest request, TimeSpan patience)
+        where TRequest : class
+        where TResponse : class =>
+        AskWithinAsync(operation, request, patience).GetAwaiter().GetResult();
+
+    public Task<TResponse> AskWithinAsync<TRequest, TResponse>(NativeOperation<TRequest, TResponse> operation, TRequest request, TimeSpan patience)
+        where TRequest : class
+        where TResponse : class =>
+        type.WithinAsync(operation, patience, token => AskAsync(operation, request, token));
+
     private static PluginHealthReport Stamped(HealthReport health) =>
         new(health.Status, health.Message, health.CheckedAtUtc ?? DateTimeOffset.UtcNow);
 
-    private async Task RunAsync(Action<nint, NativeReply> callback)
+    private async Task StopStartedAsync(CallbackGate gate)
     {
-        var reply = new NativeReply();
-        callbacks.Run(() => callback(Instance, reply));
-        if ((await reply.Answer.ConfigureAwait(false)).Error is { } error)
+        if (stopped || start is not { IsCompletedSuccessfully: true, Result.Error: null })
+        {
+            return;
+        }
+
+        stopped = true;
+        Host.GiveUp();
+        using var patience = new CancellationTokenSource(LateStopPatience, type.Clock);
+        try
+        {
+            await RunAsync(gate, type.Table.Stop, new NativeReply(), patience.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogLateStopFailed(Host.Logger, exception, InstanceId);
+        }
+    }
+
+    private async Task RunAsync(CallbackGate gate, Action<nint, NativeReply> callback, NativeReply reply, CancellationToken cancellationToken)
+    {
+        gate.Run(() => callback(Instance, reply));
+        if ((await reply.Answer.WaitAsync(cancellationToken).ConfigureAwait(false)).Error is { } error)
         {
             throw NativeFailures.ToException(error);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stopping the instance {InstanceId}, whose start failed after the plugin had started it, failed.")]
+    private static partial void LogLateStopFailed(ILogger logger, Exception exception, Guid instanceId);
 }

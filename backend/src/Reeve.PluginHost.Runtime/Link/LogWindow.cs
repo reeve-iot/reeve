@@ -1,8 +1,8 @@
 namespace Reeve.PluginHost.Link;
 
-internal sealed class LogWindow(TimeProvider clock)
+internal sealed class LogWindow(TimeProvider clock, int lines)
 {
-    public const int Lines = 20;
+    public const int TextLength = 2000;
 
     public static readonly TimeSpan Length = TimeSpan.FromSeconds(10);
 
@@ -23,7 +23,7 @@ internal sealed class LogWindow(TimeProvider clock)
                 logged = 0;
             }
 
-            if (logged == Lines)
+            if (logged == lines)
             {
                 leftOut++;
                 return false;

@@ -1,6 +1,7 @@
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginNative;
 
 namespace Reeve.PluginHost.Native;
@@ -40,7 +41,10 @@ internal sealed class NativeAlertSubscriber : ISystemAlertSubscriber, IAsyncDisp
         var subscriber = new NativeAlertSubscriber(type, name, services);
         try
         {
-            subscriber.host.AskAsync(NativeOperations.AlertSubscribe, new AlertSubscribeRequest(subscriber.id, name), null, null, CancellationToken.None).GetAwaiter().GetResult();
+            type.WithinAsync(
+                NativeOperations.AlertSubscribe,
+                PoolDeadlines.Call,
+                token => subscriber.host.AskAsync(NativeOperations.AlertSubscribe, new AlertSubscribeRequest(subscriber.id, name), null, null, token)).GetAwaiter().GetResult();
         }
         catch
         {
@@ -59,7 +63,10 @@ internal sealed class NativeAlertSubscriber : ISystemAlertSubscriber, IAsyncDisp
         host.GiveUp();
         try
         {
-            await type.AskAsync(NativeOperations.AlertUnsubscribe, new AlertUnsubscribeRequest(id, name), services, CancellationToken.None).ConfigureAwait(false);
+            await type.WithinAsync(
+                NativeOperations.AlertUnsubscribe,
+                PoolDeadlines.Call,
+                token => type.AskAsync(NativeOperations.AlertUnsubscribe, new AlertUnsubscribeRequest(id, name), services, token)).ConfigureAwait(false);
         }
         finally
         {

@@ -3,12 +3,15 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Link;
 using Reeve.PluginNative;
 
 namespace Reeve.PluginHost.Native;
 
 internal static unsafe partial class Exports
 {
+    private const int LogBytes = 4 * LogWindow.TextLength;
+
     private static readonly byte* SdkVersion = Utf8.Copy(
         typeof(NativeOperations).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0]);
 
@@ -134,7 +137,7 @@ internal static unsafe partial class Exports
                 throw LibraryException.Argument($"{level} is not a level of the log.");
             }
 
-            LogPluginMessage(NativeHost.Of(host).Logger, (LogLevel)level, Utf8.Read(message, "message"));
+            LogPluginMessage(NativeHost.Of(host).Logger, (LogLevel)level, Utf8.Read(message, "message", LogBytes));
         }
         catch (LibraryException exception)
         {

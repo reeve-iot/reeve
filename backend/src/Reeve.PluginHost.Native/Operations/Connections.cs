@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginNative;
 
 namespace Reeve.PluginHost.Native;
@@ -78,7 +79,7 @@ internal sealed partial class NativePlugin
         if (!Host.IsGivenUp && type.Answers(NativeOperations.ConnectionLost))
         {
             _ = PluginCalls.Observed(
-                AskAsync(NativeOperations.ConnectionLost, new ConnectionResourceRequest(resourceId), CancellationToken.None),
+                AskWithinAsync(NativeOperations.ConnectionLost, new ConnectionResourceRequest(resourceId), PoolDeadlines.Call),
                 exception => LogConnectionLostFailed(Host.Logger, exception, resourceId));
         }
     }

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Link;
@@ -11,6 +12,8 @@ namespace Reeve.PluginHost.Link;
 internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, TimeProvider clock, ILogger logger, LinkLimits? limits = null) : IPoolCaller, IDisposable
 {
     public static readonly TimeSpan AnswerMargin = TimeSpan.FromSeconds(2);
+
+    private const int BusyBytes = 8 << 20;
 
     private static readonly IReadOnlyDictionary<string, string> NoMeta = new Dictionary<string, string>();
 
@@ -56,6 +59,14 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
     public void Post(string target, ReadOnlyMemory<byte> payload, IReadOnlyDictionary<string, string>? meta = null) =>
         Send(new LinkHeader(LinkFrameKind.Post, Target: target, Meta: meta), payload);
 
+    public void PostUnlessBusy(string target, ReadOnlyMemory<byte> payload)
+    {
+        if (Interlocked.Read(ref pendingBytes) < BusyBytes)
+        {
+            Post(target, payload);
+        }
+    }
+
     public async Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
         TRequest request,
@@ -73,6 +84,11 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
     public async Task<EnvelopeOutcome> SendAsync(string target, ReadOnlyMemory<byte> payload, PoolCallOptions options, IReadOnlyDictionary<string, string>? meta, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (payload.Length > PoolPayloadLimits.MaxEnvelopeBytes)
+        {
+            return EnvelopeOutcome.Failed.Of(PoolCallCodes.RequestTooLarge, $"The request does not fit into one call of {PoolPayloadLimits.MaxEnvelopeBytes} bytes.");
+        }
+
         var id = Interlocked.Increment(ref lastId);
         var answer = new TaskCompletionSource<EnvelopeOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         waiting[id] = answer;
@@ -141,8 +157,8 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
         var frame = new LinkFrame(header, payload).ToBytes();
         if (Interlocked.Add(ref pendingBytes, frame.Length) > LinkFrame.MaxBytes)
         {
-            LogNotReading(logger, LinkFrame.MaxBytes);
             Dispose();
+            LogNotReading(logger, LinkFrame.MaxBytes);
             return false;
         }
 

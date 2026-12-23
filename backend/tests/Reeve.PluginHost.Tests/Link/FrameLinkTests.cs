@@ -2,7 +2,9 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Text;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Link;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -297,6 +299,49 @@ public sealed class FrameLinkTests
 
         await pair.PoolRun.WaitAsync(HangGuard);
         pair.PoolLogs.Entries.Should().ContainSingle(entry => entry.Exception is InvalidDataException);
+    }
+
+    [Fact]
+    public async Task A_request_above_the_size_of_a_call_is_refused_and_the_link_goes_on()
+    {
+        await using var pair = await LinkPair.StartAsync(new ScriptedReceiver(), new ScriptedReceiver());
+
+        var refused = await SendBytesAsync(pair.Plugin, PoolPayloadLimits.MaxEnvelopeBytes + 1).WaitAsync(HangGuard);
+
+        refused.Should().BeOfType<EnvelopeOutcome.Failed>().Which.Code.Should().Be(PoolCallCodes.RequestTooLarge);
+        (await SendBytesAsync(pair.Plugin, PoolPayloadLimits.MaxEnvelopeBytes).WaitAsync(HangGuard)).Should().BeOfType<EnvelopeOutcome.Ok>();
+    }
+
+    [Fact]
+    public async Task A_loop_that_logs_does_not_end_a_link_that_is_not_read()
+    {
+        await using var pair = await LinkPair.StartAsync(new ScriptedReceiver(), new ScriptedReceiver(), runPlugin: false);
+        using var logs = new LinkedLoggerFactory();
+        logs.Use(pair.Pool, LogLevel.Information);
+        var logger = logs.CreateLogger("Reeve.Native");
+        var text = new string('x', 100_000);
+
+        for (var line = 0; line <= LinkFrame.MaxBytes / LogWindow.TextLength; line++)
+        {
+            logger.LogInformation("{Text}", text);
+        }
+
+        pair.Pool.HasEnded.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_link_that_ends_while_it_carries_its_own_log_ends_once()
+    {
+        using var logs = new LinkedLoggerFactory();
+        using var link = new FrameLink(Stream.Null, new ScriptedReceiver(), TimeProvider.System, logs.CreateLogger("Reeve.Native"));
+        logs.Use(link, LogLevel.Information);
+
+        for (var sent = 0; sent <= LinkFrame.MaxBytes; sent += 8 << 20)
+        {
+            link.Post("pool.other", new byte[8 << 20]);
+        }
+
+        link.HasEnded.Should().BeTrue();
     }
 
     private static Task<EnvelopeOutcome> SendBytesAsync(FrameLink link, int bytes) =>

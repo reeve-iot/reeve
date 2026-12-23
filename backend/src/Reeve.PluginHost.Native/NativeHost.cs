@@ -36,6 +36,11 @@ internal sealed partial class NativeHost
         forCall = call is not null;
         failedCalls = forCall ? new() : null;
         Handle = Open.Add(this);
+        if (forCall)
+        {
+            plugin?.Opened(this);
+        }
+
         givingUp = (call ?? CancellationToken.None).UnsafeRegister(static host => ((NativeHost)host!).GiveUp(), this);
     }
 
@@ -114,6 +119,7 @@ internal sealed partial class NativeHost
             return;
         }
 
+        Plugin?.Ended(this);
         givingUp.Unregister();
         ended.Cancel();
         if (ownsState)

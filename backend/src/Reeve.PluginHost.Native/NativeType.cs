@@ -15,9 +15,11 @@ internal sealed class NativeType : IPluginBuilds, IPluginBuild, IPluginCode
     private readonly NativePluginFile file;
     private readonly IReadOnlyList<OperationGroup> groups;
     private readonly HashSet<string> answered;
+    private IReadOnlyList<string> contracts = [];
 
-    private NativeType(PluginTable table, NativePluginFile file, IReadOnlyList<OperationGroup> groups, IPoolCaller pool)
+    private NativeType(PluginTable table, NativePluginFile file, IReadOnlyList<OperationGroup> groups, IPoolCaller pool, TimeProvider clock)
     {
+        Clock = clock;
         Table = table;
         Pool = pool;
         this.file = file;
@@ -32,13 +34,15 @@ internal sealed class NativeType : IPluginBuilds, IPluginBuild, IPluginCode
 
     public IPoolCaller Pool { get; }
 
+    public TimeProvider Clock { get; }
+
     public string PluginTypeId => file.PluginTypeId;
 
     public PluginDeclaration Declared => file.Declared;
 
-    public static NativeType Open(PluginTable table, NativePluginFile file, IReadOnlyList<OperationGroup> groups, IPoolCaller pool)
+    public static NativeType Open(PluginTable table, NativePluginFile file, IReadOnlyList<OperationGroup> groups, IPoolCaller pool, TimeProvider? clock = null)
     {
-        var type = new NativeType(table, file, groups, pool);
+        var type = new NativeType(table, file, groups, pool, clock ?? TimeProvider.System);
         type.Check();
         return type;
     }
@@ -66,6 +70,19 @@ internal sealed class NativeType : IPluginBuilds, IPluginBuild, IPluginCode
         where TResponse : class =>
         NativeHost.ForRun(this, run, cancellationToken).AskAsync(operation, request, failed, null, cancellationToken);
 
+    public async Task<TResponse> WithinAsync<TResponse>(NativeOperation operation, TimeSpan patience, Func<CancellationToken, Task<TResponse>> ask)
+    {
+        using var limit = new CancellationTokenSource(patience, Clock);
+        try
+        {
+            return await ask(limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The plugin did not answer {operation.Name} within {patience.TotalSeconds:0} s.");
+        }
+    }
+
     public Task<IPluginBuild> EnsureAsync(string pluginTypeId, string? filesDigest, CancellationToken cancellationToken, string? home = null) =>
         Task.FromResult<IPluginBuild>(this);
 
@@ -88,7 +105,6 @@ internal sealed class NativeType : IPluginBuilds, IPluginBuild, IPluginCode
 
     public InstanceCapabilities CapabilitiesOf(IReevePlugin plugin)
     {
-        var contracts = Operations.ContractsOf(Table.Operations, Table.Facts);
         var onboards = contracts.Contains(InstanceContracts.Onboarding);
         return new InstanceCapabilities(
             contracts,
@@ -115,6 +131,7 @@ internal sealed class NativeType : IPluginBuilds, IPluginBuild, IPluginCode
             throw new InvalidOperationException($"The plugin answers the operation '{unknown}', which this version of Reeve does not know.");
         }
 
+        contracts = Operations.ContractsOf(Table.Operations, Table.Facts);
         Require(file.Declared.Parts.Blocks.Count > 0, "workflow blocks", NativeOperations.BlockExecute);
         Require(file.Declared.Parts.AlertSubscribers.Count > 0, "alert subscribers", NativeOperations.AlertSubscribe, NativeOperations.AlertDeliver, NativeOperations.AlertUnsubscribe);
         Require(file.Declared.Factory is { SupportsConfigFlow: true }, "a config flow", NativeOperations.ConfigFlowStart, NativeOperations.ConfigFlowSubmit);

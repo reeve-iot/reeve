@@ -6,7 +6,7 @@ namespace Reeve.PluginHost.NativePlugins;
 
 internal sealed partial class NativeOutput(string plugin, TimeProvider clock, ILogger logger)
 {
-    public const int LinesPerWindow = LogWindow.Lines;
+    public const int LinesPerWindow = 20;
     public const int LineLength = 500;
 
     public static readonly TimeSpan Window = LogWindow.Length;
@@ -15,7 +15,7 @@ internal sealed partial class NativeOutput(string plugin, TimeProvider clock, IL
 
     private readonly Lock gate = new();
     private readonly Queue<string> lastErrors = [];
-    private readonly LogWindow window = new(clock);
+    private readonly LogWindow window = new(clock, LinesPerWindow);
 
     public IReadOnlyList<string> LastErrors
     {

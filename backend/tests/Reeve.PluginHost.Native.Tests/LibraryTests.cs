@@ -14,6 +14,7 @@ public sealed class LibraryTests(NativeBuild build) : BehaviourTests(build)
     [InlineData("missing-member", NativeStatus.InvalidJson, NativeErrorCodes.InvalidJson)]
     [InlineData("not-utf8", NativeStatus.InvalidArgument, NativeErrorCodes.InvalidArgument)]
     [InlineData("null-operation", NativeStatus.InvalidArgument, NativeErrorCodes.InvalidArgument)]
+    [InlineData("large-request", NativeStatus.Failed, NativeErrorCodes.InvalidArgument)]
     [InlineData("null-host", NativeStatus.InvalidArgument, NativeErrorCodes.InvalidArgument)]
     public async Task A_wrong_call_returns_its_status_and_leaves_the_reason(string rule, int status, string code)
     {
@@ -47,6 +48,17 @@ public sealed class LibraryTests(NativeBuild build) : BehaviourTests(build)
 
         await plugin.EndAsync();
         plugin.Host.LibraryLog.Lines.Where(line => line.Contains("a second time")).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_log_line_of_any_length_does_not_end_the_plugin()
+    {
+        await using var plugin = await StartedAsync();
+
+        await RuleAsync(plugin, "large-log");
+
+        plugin.Lines.Should().Contain(line => line.StartsWith("log Information xüxü"));
+        (await RuleAsync(plugin, "sdk-version")).GetString().Should().NotBeEmpty();
     }
 
     [Fact]
@@ -143,6 +155,17 @@ public sealed class LibraryTests(NativeBuild build) : BehaviourTests(build)
         var refused = () => StartNativeAsync(leftOut: "repairFlowIds");
 
         await refused.Should().ThrowAsync<Exception>().WithMessage("*repair_flow.start*repairFlowIds*");
+    }
+
+    [Theory]
+    [InlineData("discoveryProviderType", "discovery.scan")]
+    [InlineData("onboardingKind", "onboarding.context")]
+    [InlineData("onboardingDisplayName", "onboarding.context")]
+    public async Task An_operation_without_its_facts_is_refused(string fact, string operation)
+    {
+        var refused = () => StartNativeAsync(leftOut: fact);
+
+        await refused.Should().ThrowAsync<Exception>().WithMessage($"*{operation}*{fact}*");
     }
 
     [Fact]

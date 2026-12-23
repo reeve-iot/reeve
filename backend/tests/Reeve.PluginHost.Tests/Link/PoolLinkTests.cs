@@ -175,7 +175,7 @@ public sealed class PoolLinkTests
         var clock = new FakeTimeProvider();
         await using var pair = await LinkPair.StartAsync(Receiver(clock), new ScriptedReceiver());
 
-        for (var number = 0; number < LogWindow.Lines + 6; number++)
+        for (var number = 0; number < PoolLinkReceiver.LogLinesPerWindow + 6; number++)
         {
             Log(pair, "Reeve.Native", $"line {number}");
         }
@@ -185,7 +185,7 @@ public sealed class PoolLinkTests
         Log(pair, "Reeve.Native", "later");
         await HelloAsync(pair, PoolBuild.Current);
 
-        logs.Entries.Where(entry => entry.Message.StartsWith("line ")).Should().HaveCount(LogWindow.Lines);
+        logs.Entries.Where(entry => entry.Message.StartsWith("line ")).Should().HaveCount(PoolLinkReceiver.LogLinesPerWindow);
         logs.Entries.Select(entry => entry.Message).TakeLast(2).Should().Equal("sonoff: 6 lines were left out.", "later");
     }
 
@@ -198,7 +198,7 @@ public sealed class PoolLinkTests
         pair.Plugin.Post(LinkTargets.Log, JsonSerializer.SerializeToUtf8Bytes(new LinkLogLine("Reeve.Native", LogLevel.Error, text, text), LinkJson.Default.LinkLogLine));
         await HelloAsync(pair, PoolBuild.Current);
 
-        logs.Entries.Should().ContainSingle(entry => entry.Category == "Reeve.Native").Which.Message.Length.Should().BeLessThan(3 * PoolLinkReceiver.LogTextLength);
+        logs.Entries.Should().ContainSingle(entry => entry.Category == "Reeve.Native").Which.Message.Length.Should().BeLessThan(3 * LogWindow.TextLength);
     }
 
     [Theory]
