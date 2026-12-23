@@ -30,7 +30,6 @@ public sealed class WorkflowRetentionRegistrationTests
             ["REPLICA_ID"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = LaneRedis.CompositionConnectionString,
         }.Concat(settings).ToDictionary(p => p.Key, p => p.Value)).Build();
     }
 

@@ -48,7 +48,6 @@ internal static class TelemetryRegistration
     {
         var otlpMetricsEndpoint = TelemetryConfig.NormalizeOtlpEndpoint(configuration["OpenTelemetry:MetricsEndpoint"]);
         var otlpTracesEndpoint = TelemetryConfig.NormalizeOtlpEndpoint(configuration["OpenTelemetry:TracesEndpoint"]);
-        var enableRedisTracing = configuration.GetValue<bool?>("OpenTelemetry:EnableRedisInstrumentation") ?? false;
         var prometheusEnabled = TelemetryConfig.PrometheusEnabled(configuration);
         var metricCardinalityLimit = configuration.GetValue<int?>("OpenTelemetry:MetricCardinalityLimit");
 
@@ -71,7 +70,7 @@ internal static class TelemetryRegistration
                 }
             });
 
-        services.AddReeveTracing(otlpTracesEndpoint, enableRedisTracing, knownSecrets);
+        services.AddReeveTracing(otlpTracesEndpoint, knownSecrets);
 
         return prometheusEnabled;
     }

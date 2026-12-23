@@ -93,11 +93,11 @@ no mandatory SaaS.
 **What it means.** Reeve has the access control and observability posture of a real
 production system: a role-based access model over a closed catalogue of permission codes, with per-device and time-windowed overrides,
 OIDC federation, an audit log, and OpenTelemetry instrumentation. It runs multi-replica
-with a Redis SignalR backplane and advisory-lock leader election.
+as an Orleans cluster, with PostgreSQL as the only service it needs.
 
 - **We DO say:** "RBAC with per-device, time-windowed overrides." "OIDC
-  federation: Keycloak, Authentik, Auth0, Entra." "Multi-replica with advisory-lock leader
-  election and OpenTelemetry."
+  federation: Keycloak, Authentik, Auth0, Entra." "Multi-replica on Orleans, with
+  OpenTelemetry."
 - **We DON'T say:** "Enterprise-grade" as a hollow adjective. "Bank-level security." Vague
   trust claims with no mechanism behind them. Name the mechanism or don't make the claim.
 
@@ -168,7 +168,7 @@ on its own merits, not as a replacement for any one product.
 > time-windowed overrides, OIDC federation against Keycloak, Authentik, Auth0 or Entra,
 > local PBKDF2 auth, scoped personal access tokens, and TOTP. You extend it with native
 > .NET plugins (trusted code), and you deploy it Kubernetes-native: a Helm
-> chart, multiple replicas behind a Redis SignalR backplane, advisory-lock leader election,
+> chart, multiple replicas as one Orleans cluster on PostgreSQL alone,
 > OpenTelemetry throughout.
 >
 > Reeve goes deep, not wide: we invest in architecture, access control, and operations
@@ -183,7 +183,7 @@ on its own merits, not as a replacement for any one product.
 | --- | --- |
 | **Self-hoster / homelab** | Self-hosted home automation that runs like production — RBAC, audit log, Helm chart, your data stays on your hardware. |
 | **.NET developer** | Extend your home automation in C#: native .NET plugins, typed workflows, Clean Architecture, .NET 11. |
-| **Kubernetes operator** | Kubernetes-native home automation: multi-replica, Redis SignalR backplane, advisory-lock leader election, OpenTelemetry. |
+| **Kubernetes operator** | Kubernetes-native home automation: multi-replica on Orleans, PostgreSQL as the only dependency, OpenTelemetry. |
 
 ### Social bios
 
@@ -369,8 +369,8 @@ senior operator — direct, technical, respectful of the reader's time.
 
 State cause and fix. No hedging, no padding.
 
-- ✅ **Good:** "The replica lost the advisory lock during a network partition. Restart it; it
-  rejoins as a follower."
+- ✅ **Good:** "The replica lost the other replicas during a network partition. Restart it; it
+  joins them again."
 - ❌ **Bad:** "Oops! Something went a little sideways with your setup — but don't worry, this
   happens sometimes!"
 
@@ -386,16 +386,16 @@ Name what Reeve does *not* do, and point to the right tool when it isn't us.
 
 Use real terminology. Trust the reader to know it or look it up.
 
-- ✅ **Good:** "Telemetry lands in TimescaleDB hypertables; multi-replica coordination uses a
-  Postgres advisory lock for leader election."
+- ✅ **Good:** "Telemetry lands in TimescaleDB hypertables; the replicas form one
+  Orleans cluster."
 - ❌ **Bad:** "Your data is stored super efficiently and the system magically picks a leader."
 
 ### 4. Respectful of time
 
 TL;DR on top, drill-down below. Lead with the answer.
 
-- ✅ **Good:** "**TL;DR:** set `REEVE__SIGNALR__BACKPLANE=redis`. Details on why below."
-- ❌ **Bad:** A 600-word preamble about the history of real-time messaging before the one
+- ✅ **Good:** "**TL;DR:** set `backend.replicas=3`. Details on why below."
+- ❌ **Bad:** A 600-word preamble about the history of clustering before the one
   setting the reader came for.
 
 ### 5. Quietly confident

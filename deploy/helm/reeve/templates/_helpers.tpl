@@ -98,7 +98,8 @@ present at all, whatever it holds.
   (list "databaseMigration" "was removed in 1.6.0: there is no migration Job, the first backend pod that starts migrates the database and the others wait for it. Remove the databaseMigration block from your values.")
   (list "cluster.fullStopUpgrade" "was removed in 1.6.0: an upgrade stops every backend pod before the new ones start. Remove it from your values; backend.strategy=RollingUpdate replaces the pods one by one for a release without a migration.")
   (list "cluster.rollingUpdate" "was removed in 1.6.0: the backend is always a Deployment, which has no partition. Remove it from your values.")
-  (list "cluster.ask" "was removed in 1.6.0: the replicas send each other no requests over Redis, so there is no key to share. Remove the cluster.ask block from your values, and delete the Secret it named if you created one.")
+  (list "cluster.ask" "was removed in 1.6.0: the replicas share no key. Remove the cluster.ask block from your values, and delete the Secret it named if you created one.")
+  (list "redis" "was removed in 1.6.0: Reeve needs only PostgreSQL. Remove the redis block from your values. After the upgrade you may delete the volume claim of the built-in Redis (data-redis-0) and a password Secret you created for it.")
 -}}
 {{- range $removed -}}
 {{- $node := $.Values -}}
@@ -128,15 +129,6 @@ present at all, whatever it holds.
 {{- define "reeve.networkPolicy.validate" -}}
 {{- if hasKey .Values "networkPolicy" -}}
 {{- fail "networkPolicy.* values are not accepted: the chart ships no network policies. Remove them from your values and write policies of your own; docs/operations/deployment.md#network-policy lists who dials whom." -}}
-{{- end -}}
-{{- end }}
-
-{{- define "reeve.redis.validateMode" -}}
-{{- if and .Values.redis.builtin.enabled .Values.redis.external.enabled -}}
-{{- fail "Redis mode is ambiguous: enable only one of redis.builtin.enabled or redis.external.enabled." -}}
-{{- end -}}
-{{- if not (or .Values.redis.builtin.enabled .Values.redis.external.enabled) -}}
-{{- fail "Redis is required: configure redis.builtin.enabled=true or redis.external.enabled=true." -}}
 {{- end -}}
 {{- end }}
 
@@ -294,7 +286,6 @@ template:
            the projected volume below. */}}
     automountServiceAccountToken: false
     terminationGracePeriodSeconds: {{ include "reeve.backend.shutdownGracePeriodSeconds" . }}
-    {{- $waitForRedis := or .Values.redis.builtin.enabled .Values.redis.external.enabled }}
     initContainers:
       - name: wait-for-postgres
         image: {{ .Values.postgresql.waitImage | quote }}
@@ -305,9 +296,6 @@ template:
         {{- else }}
         command: ['sh', '-c', 'until nc -z {{ .Values.postgresql.external.host }} {{ include "reeve.postgresql.port" . }}; do echo waiting for postgres; sleep 2; done']
         {{- end }}
-      {{- if $waitForRedis }}
-      {{- include "reeve.redis.waitInitContainer" . | nindent 6 }}
-      {{- end }}
     containers:
       - name: backend
         {{- with .Values.securityContext }}
@@ -368,10 +356,6 @@ template:
           {{- include "reeve.postgresql.cnpgEnv" . | nindent 10 }}
           {{- end }}
           {{- include "reeve.backend.hostSecretEnv" . | trim | nindent 10 }}
-          {{- if include "reeve.redis.passwordEnabled" . }}
-          - name: Redis__Password_FILE
-            value: {{ include "reeve.redis.passwordFile" . | quote }}
-          {{- end }}
           - name: ConnectionStrings__PrimaryDatabase
             value: "{{ include "reeve.postgresql.connectionString" . | trim }}"
           {{- include "reeve.postgresql.clusterStoreEnv" . | nindent 10 }}
@@ -381,10 +365,6 @@ template:
           {{- end }}
           - name: ConnectionStrings__ReplicaDatabase
             value: "{{ include "reeve.postgresql.replicaConnectionString" . | trim }}"
-          {{- end }}
-          {{- if or .Values.redis.external.enabled .Values.redis.builtin.enabled }}
-          - name: Redis__ConnectionString
-            value: "{{ include "reeve.redis.connectionString" . }}"
           {{- end }}
           - name: BootstrapAdmin__UserName
             valueFrom:
@@ -615,11 +595,6 @@ template:
             mountPath: /run/reeve-secrets/metrics
             readOnly: true
           {{- end }}
-          {{- if include "reeve.redis.passwordMountNeeded" . }}
-          - name: redis-password
-            mountPath: /run/reeve-secrets/redis
-            readOnly: true
-          {{- end }}
           {{- include "reeve.backend.hostSecretMounts" . | trim | nindent 10 }}
           {{- if include "reeve.managed.mountNeeded" . }}
           - name: managed-config
@@ -651,14 +626,6 @@ template:
       - name: managed-config
         configMap:
           name: {{ include "reeve.managed.configMapName" . }}
-      {{- end }}
-      {{- if include "reeve.redis.passwordMountNeeded" . }}
-      - name: redis-password
-        secret:
-          secretName: {{ include "reeve.redis.passwordSecretName" . }}
-          items:
-            - key: {{ include "reeve.redis.passwordSecretKey" . }}
-              path: password
       {{- end }}
       {{- if and (eq (include "reeve.prometheusScrapeEnabled" .) "true") (include "reeve.metrics.bearerTokenMountNeeded" .) }}
       - name: metrics-token
@@ -722,10 +689,8 @@ template:
 {{- if and $secretRefConfigured (not .Values.startupProbe.enabled) -}}{{- fail "startupProbe.enabled must remain true when startup secret refs are configured; the secret wait would outlast the liveness probe." -}}{{- end -}}
 {{- if and $secretRefConfigured .Values.startupProbe.enabled (or (lt $secretTimeout 1) (gt (add $secretTimeout $postgresWait 60) $startupBudget)) -}}{{- fail "backend.secretReferenceTimeoutSeconds plus backend.postgresStartupWaitSeconds must be positive and leave at least 60 seconds inside the enabled startup probe budget." -}}{{- end -}}
 {{- if and .Values.startupProbe.enabled (gt (add $postgresWait 20) $startupBudget) -}}{{- fail "backend.postgresStartupWaitSeconds plus 20 seconds (one connect timeout and retry) must fit inside the enabled startup probe budget." -}}{{- end -}}
-{{- $redisPasswordSource := include "reeve.redis.passwordSource" . | fromYaml -}}
 {{- $metricsTokenSource := include "reeve.metrics.bearerTokenSource" . | fromYaml -}}
-{{- $redisPasswordName := ternary "redis.builtin.passwordSource" "redis.external.password" (and .Values.redis.builtin.enabled true) -}}
-{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password "postgresql.clusterStore.password" .Values.postgresql.clusterStore.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource -}}
+{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password "postgresql.clusterStore.password" .Values.postgresql.clusterStore.password "metrics.bearerToken" $metricsTokenSource -}}
 {{- range $name, $source := $sources }}
 {{- if and $source.ref (not (has $name (list "database.password" "postgresql.clusterStore.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
 {{- $count := 0 -}}
@@ -735,12 +700,7 @@ template:
 {{- if and $value (ne (toString $value) "") (ne (toString $value) "<nil>") -}}{{- $count = add1 $count -}}{{- $set = append $set (printf "%s.%s" $name $key) -}}{{- end -}}
 {{- end -}}
 {{- if and (eq $name "database.password") (or (and $.Values.postgresql.external.existingSecret (not $.Values.postgresql.external.useCnpgSecret))) }}{{- $count = add1 $count -}}{{- $set = append $set "postgresql.* password source" -}}{{- end -}}
-{{- $choices := ternary "value, existingSecret or externalSecret" "value, existingSecret, externalSecret, file, or ref" (eq $name "redis.builtin.passwordSource") -}}
-{{- if gt $count 1 -}}{{- fail (printf "%s has multiple secret sources set: %s. Choose exactly one of %s." $name (join ", " $set) $choices) -}}{{- end -}}
-{{- if eq $name "redis.external.password" -}}
-{{- $canonical := $.Values.redis.external.passwordSource | default dict -}}
-{{- if and (or $canonical.value $canonical.existingSecret $canonical.externalSecret $canonical.file) (or $.Values.redis.external.password $.Values.redis.external.existingSecret) -}}{{- fail "redis.external.passwordSource cannot be combined with redis.external.password or redis.external.existingSecret." -}}{{- end -}}
-{{- end -}}
+{{- if gt $count 1 -}}{{- fail (printf "%s has multiple secret sources set: %s. Choose exactly one of value, existingSecret, externalSecret, file, or ref." $name (join ", " $set)) -}}{{- end -}}
 {{- if eq $name "metrics.bearerToken" -}}
 {{- $canonical := $.Values.metrics.bearerTokenSource | default dict -}}
 {{- if and (or $canonical.value $canonical.existingSecret $canonical.externalSecret $canonical.file) $.Values.metrics.bearerToken -}}{{- fail "metrics.bearerTokenSource cannot be combined with metrics.bearerToken." -}}{{- end -}}
@@ -771,7 +731,6 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else if eq .id "dataprotection-kek-previous" }}{{ $s = $r.Values.dataProtection.kekPrevious }}
 {{- else if eq .id "database-password" }}{{ $s = $r.Values.database.password }}
 {{- else if eq .id "cluster-store-password" }}{{ if include "reeve.postgresql.clusterStore.enabled" $r }}{{ $s = $r.Values.postgresql.clusterStore.password }}{{ end }}
-{{- else if eq .id "redis-password" }}{{ $s = include "reeve.redis.passwordSource" $r | fromYaml }}
 {{- else if eq .id "metrics-token" }}{{ $s = include "reeve.metrics.bearerTokenSource" $r | fromYaml }}
 {{- else }}{{ fail (printf "reeve.secret.mode: unknown secret id %q" .id) }}
 {{- end -}}
@@ -1212,147 +1171,9 @@ in reeve.postgresql.replicaConnectionString.
   value: {{ .Values.postgresql.external.readReplica.host | quote }}
 {{- end }}
 
-{{/*
-The Redis endpoint the backend uses: the built-in Service, or the configured external server.
-*/}}
-{{- define "reeve.redis.host" -}}
-{{- if .Values.redis.builtin.enabled }}redis{{ else }}{{ .Values.redis.external.host }}{{ end -}}
-{{- end }}
-
 {{- define "reeve.postgresql.port" -}}
 {{ .Values.postgresql.external.port -}}
 {{- end }}
-
-{{- define "reeve.redis.port" -}}
-{{- if .Values.redis.builtin.enabled }}6379{{ else }}{{ .Values.redis.external.port }}{{ end -}}
-{{- end }}
-
-{{/*
-The backend's Redis connection string. The password is added by the backend from Redis__Password_FILE.
-abortConnect=false lets the client keep retrying a Redis that is still starting instead of failing the boot.
-*/}}
-{{- define "reeve.redis.connectionString" -}}
-{{ include "reeve.redis.host" . }}:{{ include "reeve.redis.port" . }},abortConnect=false
-{{- end }}
-
-{{/*
-Holds the backend pod until Redis answers PING, so a Redis still starting is not a failed boot (two engage safe
-mode). It authenticates with the backend's own password file, through REDISCLI_AUTH rather than the command line.
-*/}}
-{{- define "reeve.redis.waitInitContainer" -}}
-{{- $auth := include "reeve.redis.passwordEnabled" . -}}
-{{- $secretMount := and $auth (include "reeve.redis.passwordMountNeeded" .) -}}
-- name: wait-for-redis
-  image: {{ required "redis.waitImage is required" .Values.redis.waitImage | quote }}
-  {{- with .Values.securityContext }}
-  securityContext:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  command:
-    - sh
-    - -c
-    - |
-      redis_ping() {
-        if [ -n "${REDIS_AUTH_FILE:-}" ]; then
-          REDISCLI_AUTH="$(cat "$REDIS_AUTH_FILE")" || return 1
-          export REDISCLI_AUTH
-        fi
-        redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" -t 5 PING 2>&1
-      }
-      until reply="$(redis_ping)" && [ "$reply" = PONG ]; do
-        echo "waiting for redis at $REDIS_HOST:$REDIS_PORT: $reply"
-        sleep 2
-      done
-  env:
-    - name: REDIS_HOST
-      value: {{ include "reeve.redis.host" . | quote }}
-    - name: REDIS_PORT
-      value: {{ include "reeve.redis.port" . | quote }}
-    {{- if $auth }}
-    - name: REDIS_AUTH_FILE
-      value: {{ include "reeve.redis.passwordFile" . | quote }}
-    {{- end }}
-  {{- if $secretMount }}
-  volumeMounts:
-    - name: redis-password
-      mountPath: /run/reeve-secrets/redis
-      readOnly: true
-  {{- else if and $auth .Values.backend.extraVolumeMounts }}
-  volumeMounts:
-    {{- toYaml .Values.backend.extraVolumeMounts | nindent 4 }}
-  {{- end }}
-{{- end }}
-
-{{- define "reeve.redis.passwordSource" -}}
-{{- $source := .Values.redis.external.passwordSource | default dict -}}
-{{- if .Values.redis.builtin.enabled -}}
-{{- $builtin := .Values.redis.builtin.passwordSource | default dict -}}
-{{- if or $builtin.file $builtin.ref -}}{{- fail "redis.builtin.passwordSource takes value, existingSecret or externalSecret: the built-in Redis server mounts the same Secret as the backend, so file and ref are refused." -}}{{- end -}}
-{{- if or $builtin.value $builtin.existingSecret $builtin.externalSecret -}}
-{{ toYaml $builtin }}
-{{- else if .Values.redis.builtin.allowNoPassword -}}
-{}
-{{- else -}}
-{{ toYaml (dict "value" (include "reeve.redis.generatedPassword" .)) }}
-{{- end -}}
-{{- else if or $source.value $source.existingSecret $source.externalSecret $source.file -}}
-{{ toYaml $source }}
-{{- else if .Values.redis.external.existingSecret -}}
-{{ toYaml (dict "existingSecret" (dict "name" .Values.redis.external.existingSecret "key" (.Values.redis.external.existingSecretPasswordKey | default "password"))) }}
-{{- else if .Values.redis.external.password -}}
-{{ toYaml (dict "value" .Values.redis.external.password) }}
-{{- else -}}
-{}
-{{- end -}}
-{{- end -}}
-
-{{- /*
-The built-in Redis holds the session store, so it is never left open: with no passwordSource the chart generates a
-password once, keeps it in the <fullname>-redis Secret and reads it back on upgrade. The value is memoised on .Values
-so every template in one render sees the same password. Under ArgoCD (and any `helm template` renderer) lookup returns
-nothing and a new password would be minted on every sync, so the chart refuses and asks for a passwordSource instead.
-*/ -}}
-{{- define "reeve.redis.generatedPassword" -}}
-{{- if not (hasKey .Values.redis.builtin "generatedPassword") -}}
-{{- if .Values.argocd.enabled -}}
-{{- fail (printf "redis.builtin is enabled with argocd.enabled=true and no redis.builtin.passwordSource.\nThe built-in Redis holds the session store and is not run without a password. Under ArgoCD `lookup` returns nothing, so the chart cannot keep a generated password across syncs.\nCreate it out of band (never commit it):\n  kubectl -n %s create secret generic %s-redis-auth --from-literal=password=\"$(openssl rand -hex 32)\"\nthen set:\n  redis:\n    builtin:\n      passwordSource:\n        existingSecret: { name: %s-redis-auth, key: password }\nor set redis.builtin.allowNoPassword=true to run it open (not recommended)." .Release.Namespace (include "reeve.fullname" .) (include "reeve.fullname" .)) -}}
-{{- end -}}
-{{- $existing := lookup "v1" "Secret" .Release.Namespace (printf "%s-redis" (include "reeve.fullname" .)) -}}
-{{- $password := "" -}}
-{{- if and $existing $existing.data (index $existing.data "password") -}}
-{{- $password = index $existing.data "password" | b64dec -}}
-{{- else -}}
-{{- $password = randAlphaNum 48 -}}
-{{- end -}}
-{{- $_ := set .Values.redis.builtin "generatedPassword" $password -}}
-{{- end -}}
-{{- .Values.redis.builtin.generatedPassword -}}
-{{- end -}}
-
-{{- define "reeve.redis.passwordSecretName" -}}
-{{- $source := include "reeve.redis.passwordSource" . | fromYaml -}}
-{{ include "reeve.secret.name" (dict "root" . "source" $source "fallback" (printf "%s-redis" (include "reeve.fullname" .)) "existingName" "") }}
-{{- end -}}
-
-{{- define "reeve.redis.passwordSecretKey" -}}
-{{- $source := include "reeve.redis.passwordSource" . | fromYaml -}}
-{{ include "reeve.secret.key" (dict "source" $source "fallback" "password") }}
-{{- end -}}
-
-{{- define "reeve.redis.passwordFile" -}}
-{{- $source := include "reeve.redis.passwordSource" . | fromYaml -}}
-{{- if $source.file }}{{ $source.file }}{{ else }}/run/reeve-secrets/redis/password{{ end -}}
-{{- end -}}
-
-{{- define "reeve.redis.passwordEnabled" -}}
-{{- $source := include "reeve.redis.passwordSource" . | fromYaml -}}
-{{- if or $source.value $source.existingSecret $source.externalSecret $source.file }}true{{ end -}}
-{{- end -}}
-
-{{- define "reeve.redis.passwordMountNeeded" -}}
-{{- $source := include "reeve.redis.passwordSource" . | fromYaml -}}
-{{- if and (include "reeve.redis.passwordEnabled" .) (not $source.file) }}true{{ end -}}
-{{- end -}}
 
 {{- define "reeve.metrics.bearerTokenSource" -}}
 {{- $source := .Values.metrics.bearerTokenSource | default dict -}}
@@ -1389,19 +1210,6 @@ nothing and a new password would be minted on every sync, so the chart refuses a
 {{- $source := include "reeve.metrics.bearerTokenSource" . | fromYaml -}}
 {{- if $source.file }}{{ $source.file }}{{ else }}/run/reeve-secrets/metrics/bearer-token{{ end -}}
 {{- end -}}
-
-{{/*
-The built-in Redis's maxmemory as redis.conf is given it: a size string as written, a number (which a values file
-hands over as a float) as a whole number of bytes, so Redis never reads 2.68435456e+08. Defaults to "256mb".
-*/}}
-{{- define "reeve.redis.builtinMaxmemory" -}}
-{{- $raw := .Values.redis.builtin.maxmemory | default "256mb" -}}
-{{- if or (kindIs "float64" $raw) (kindIs "int64" $raw) (kindIs "int" $raw) -}}
-{{- include "reeve.wholeNumber" (dict "key" "redis.builtin.maxmemory" "value" $raw) -}}
-{{- else -}}
-{{- $raw | toString | trim -}}
-{{- end -}}
-{{- end }}
 
 {{/*
 A whole number from values, printed without the float formatting YAML numbers get (8388608 would otherwise print
@@ -1506,13 +1314,6 @@ Kubernetes Secret / external secret store without inline values.
 {{- if or (eq $bootstrapPasswordNormalized "changeme") (eq $bootstrapPasswordNormalized "admin") (eq $bootstrapPasswordNormalized "admin123") (eq $bootstrapPasswordNormalized "admin123!") (eq $bootstrapPasswordNormalized "password") (eq $bootstrapPasswordNormalized "devpassword") (eq $bootstrapPasswordNormalized "devpassword123") (eq $bootstrapPasswordNormalized "your-secret-here") (eq $bootstrapPasswordNormalized "your-secure-password") (eq $bootstrapPasswordNormalized "placeholder") (eq $bootstrapPasswordNormalized "replace-me") (eq $bootstrapPasswordNormalized "todo") (eq $bootstrapPasswordNormalized "<changeme>") (eq $bootstrapPasswordNormalized "<placeholder>") }}
 {{- fail "SECURITY: secrets.bootstrapAdminPassword.value uses a known default/placeholder. Set a strong unique password." }}
 {{- end }}
-{{- end }}
-
-{{- if and .Values.redis.external.existingSecret .Values.redis.external.password }}
-{{- fail "redis.external.existingSecret and redis.external.password cannot both be set; choose one Redis password source." }}
-{{- end }}
-{{- if and (not .Values.redis.external.existingSecret) (ne .Values.redis.external.existingSecretPasswordKey "password") }}
-{{- fail "redis.external.existingSecretPasswordKey requires redis.external.existingSecret." }}
 {{- end }}
 
 {{- if and (not .Values.postgresql.external.existingSecret) (not .Values.database.password.existingSecret) (not .Values.database.password.externalSecret) (not .Values.database.password.file) (not .Values.database.password.ref) }}

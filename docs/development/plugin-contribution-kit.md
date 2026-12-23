@@ -18,14 +18,14 @@ can install through the marketplace UI. The kit has three parts:
 ## Prerequisites
 
 - The .NET 11 SDK. The SDK packages and the dev tool restore from nuget.org, so no feed configuration is needed.
-- For step 3, a checkout of the [Reeve repository](https://github.com/reeve-iot/reeve) and the database and Redis the
-  backend needs, because the reload loop runs the backend from source. Start only those two from `deploy/`:
+- For step 3, a checkout of the [Reeve repository](https://github.com/reeve-iot/reeve) and the database the
+  backend needs, because the reload loop runs the backend from source. Start only the database from `deploy/`:
 
   ```bash
   cd deploy
   cp .env.example .env
   ./scripts/bootstrap-secrets.sh
-  docker compose up -d timescaledb redis
+  docker compose up -d timescaledb
   ```
 
   The backend run from source reads `Password=reeve` from its `appsettings.json`, while the script writes a random

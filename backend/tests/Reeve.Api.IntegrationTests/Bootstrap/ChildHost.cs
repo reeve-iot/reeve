@@ -10,8 +10,6 @@ namespace Reeve.Api.IntegrationTests.Bootstrap;
 internal interface IClusterTestServices
 {
     string PostgresConnectionString { get; }
-
-    string RedisConnectionString { get; }
 }
 
 internal static class ChildHostEnvironment
@@ -41,7 +39,6 @@ internal static class ChildHostEnvironment
         environment["BackendCluster__SiloPort"] = SiloPorts.NextSetting();
         environment["Cluster__LeaseTtl"] = leaseTtl;
         environment["Cluster__ProxyReadTimeout"] = "00:10:00";
-        environment["Redis__ConnectionString"] = services.RedisConnectionString;
         environment["Authentication__Jwt__SigningKey"] = "ClusterStartupJwtSigningKeyMustBeAtLeast32CharsLong0123";
         environment["Authentication__Oidc__StateSigningKey"] = "ClusterStartupOidcStateSigningKeyMustBeAtLeast32CharsLong";
         return environment;

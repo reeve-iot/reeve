@@ -1,7 +1,6 @@
 # Reeve Helm chart
 
-Deploys Reeve to Kubernetes: the backend, the web frontend and, optionally, a built-in
-Redis. The chart runs against a PostgreSQL you provide. The Matter bridge and the camera media plane are not part of
+Deploys Reeve to Kubernetes: the backend and the web frontend. The chart runs against a PostgreSQL you provide. The Matter bridge and the camera media plane are not part of
 the chart: Reeve deploys each as an application, the bridge as described in
 [the Matter bridge guide](../../../docs/operations/matter-bridge.md#deploying-it) and the media plane from
 Integrations > Media Plane. Reeve ships no MQTT broker; MQTT integrations connect to one you run (see
@@ -108,10 +107,6 @@ kubectl -n reeve create secret generic reeve-app-secrets \
 ### 3. Create a values file
 
 ```yaml
-redis:
-  builtin:
-    enabled: true
-
 secrets:
   jwtSigningKey:
     existingSecret: { name: reeve-app-secrets, key: jwt-signing-key }
@@ -186,7 +181,6 @@ values most installs set:
 |---|---|
 | `ingress.hosts`, `ingress.tls` | The public host name and its certificate |
 | `postgresql.external.*` | A PostgreSQL other than the default CloudNativePG cluster |
-| `redis.builtin.enabled`, `redis.external.*` | The built-in Redis or your own |
 | `secrets.*`, `database.password.*` | Where the signing keys and the passwords come from |
 | `replicaCount` | More than one backend replica |
 | `backend.strategy` | How an update replaces the backend pods: `Recreate` (default) or `RollingUpdate` |
@@ -229,7 +223,7 @@ pods. Restart the backend yourself: `kubectl rollout restart deployment/reeve-ba
 helm uninstall reeve --namespace reeve
 ```
 
-The database and the persistent volume claim of the built-in Redis are not removed with the release.
+The database is not part of the release and stays.
 
 ## Troubleshooting
 
@@ -257,7 +251,7 @@ helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.1.0 \
   --set replicaCount=3
 ```
 
-An external PostgreSQL and Redis:
+An external PostgreSQL:
 
 ```bash
 helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.1.0 \
@@ -267,10 +261,7 @@ helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.1.0 \
   --set postgresql.external.host=postgres.example.com \
   --set postgresql.external.existingSecret= \
   --set database.password.existingSecret.name=reeve-db-password \
-  --set database.password.existingSecret.key=password \
-  --set redis.builtin.enabled=false \
-  --set redis.external.enabled=true \
-  --set redis.external.host=redis.example.com
+  --set database.password.existingSecret.key=password
 ```
 
 The cluster store lives in the schema `cluster` of the application database unless `postgresql.clusterStore.database` names

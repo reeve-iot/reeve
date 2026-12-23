@@ -17,8 +17,7 @@ A blank endpoint means that channel is off. Each metrics channel is its own read
 stream, so enable only the ones something consumes.
 
 `Metrics:BearerToken`, when non-empty, requires `Authorization: Bearer <token>` on `/metrics`; without it the
-endpoint answers 401. `OpenTelemetry:EnableRedisInstrumentation` adds Redis client spans when tracing is enabled and
-defaults to false.
+endpoint answers 401.
 
 ## Health endpoints
 
@@ -28,7 +27,7 @@ defaults to false.
 | `GET /health/ready` | `200` when every `ready` check passes, else `503` | Readiness: the replica has started and is not stopping |
 | `GET /health/details` | `200` `application/json`. Anonymous: `{ status, checks[{ name, status }] }`. With `home.manage`: `{ status, duration, unresolvedSecretReferenceCount, unresolvedSecretReferencesAsOf, checks[{ name, status, description, duration }] }` | Report for monitors and dashboards, including checks that do not affect readiness. A caller who is unauthenticated or lacks `home.manage` gets the anonymous form, never a 401 or 403. The secret count is per replica; `null` means that replica's scan failed or has not completed |
 
-A replica that is starting or stopping fails readiness; a fenced one does not. PostgreSQL, Redis,
+A replica that is starting or stopping fails readiness; a fenced one does not. PostgreSQL,
 the read replica and secret providers only degrade `/health/details`. The
 checks and their tags are listed in [operations: health checks](../operations/observability.md#health-checks).
 

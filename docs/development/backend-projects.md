@@ -110,7 +110,7 @@ registration. A new options type gets a row there.
 | Project | Tier | Needs |
 | --- | --- | --- |
 | `Reeve.Domain.Tests`, `Reeve.Application.Tests`, `Reeve.Api.Tests`, `Reeve.Api.E2E.Tests`, `Reeve.Infrastructure.Tests`, `ContractsCodegen.Tests`, `Reeve.MatterBridge.Protocol.Tests`, `Reeve.PluginHost.Protocol.Tests`, `Reeve.PluginHost.Tests` | unit | nothing external; parts run on the in-memory persistence provider |
-| `Reeve.Api.IntegrationTests` | integration | containerised PostgreSQL/TimescaleDB and Redis (Docker). The `ClusterAcceptance` collection runs three replicas against one database to exercise failover, rolling restarts and cross-replica requests |
+| `Reeve.Api.IntegrationTests` | integration | containerised PostgreSQL/TimescaleDB (Docker). The `ClusterAcceptance` collection runs three replicas against one database to exercise failover, rolling restarts and cross-replica requests |
 | `Reeve.Infrastructure.IntegrationTests` | integration | a throwaway database per test with the real migration applied (Docker) |
 | `Reeve.Failure.IntegrationTests` | failure | a Compose stack of its own that it starts, breaks and removes (Docker, `oras`), see [the failure suite](e2e-testing.md#failure-suite) |
 
@@ -184,7 +184,7 @@ below them for the fault site. Native frames carry a module and an offset: resol
 the runtime build in the report's `configuration.version`, and those of another library against the runner image or package
 that library comes from.
 
-CI runs `Reeve.Api.IntegrationTests` as five parallel jobs, each with its own database and Redis, split by
+CI runs `Reeve.Api.IntegrationTests` as five parallel jobs, each with its own database, split by
 `--filter` on the start of the test's full name: two jobs share the `ClusterAcceptance` classes, two take the
 other classes whose names after `Reeve.Api.IntegrationTests.` start with A, M or P, and with B, H or W, and the last
 runs every test the others do not name. A new class therefore always runs somewhere. No job should run much over 20
@@ -278,8 +278,3 @@ The idempotent-script test checks both.
 A release with a migration needs every replica stopped, so a migration may drop, rename or tighten what the previous
 build reads. A change of a message between replicas stays additive, or its release ships an empty migration, which
 keeps builds from running side by side.
-
-## Workflow context tooling
-
-`dotnet ef --context WorkflowDbContext` with the Api startup project needs a reachable Redis, and the error of a
-non-migrating boot can name Redis before the database.

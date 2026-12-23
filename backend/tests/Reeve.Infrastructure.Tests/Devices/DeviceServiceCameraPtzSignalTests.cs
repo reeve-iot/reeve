@@ -238,7 +238,7 @@ public sealed class DeviceServiceCameraPtzSignalTests
         public Task SignalAsync(Guid cameraId, CancellationToken cancellationToken)
         {
             journal.Add($"window:{cameraId}");
-            return fails ? Task.FromException(new InvalidOperationException("redis is down")) : Task.CompletedTask;
+            return fails ? Task.FromException(new InvalidOperationException("the bus is down")) : Task.CompletedTask;
         }
 
         public Task SignalAsync(Guid cameraId, DateTimeOffset signalAt, CancellationToken cancellationToken) =>

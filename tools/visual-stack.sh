@@ -14,12 +14,11 @@ block="$(($(printf '%s' "$repo" | cksum | cut -d' ' -f1) % 300))"
 export E2E_STACK_PREFIX="${E2E_STACK_PREFIX:-reeve-visual-${slug}}"
 base="${VISUAL_PORT_BASE:-$((20000 + block * 12))}"
 export COMPOSE_PROJECT_NAME="$E2E_STACK_PREFIX"
-export BACKEND_PORT="$base" POSTGRES_PORT="$((base + 1))" MQTT_PORT="$((base + 2))" REDIS_PORT="$((base + 3))"
+export BACKEND_PORT="$base" POSTGRES_PORT="$((base + 1))" MQTT_PORT="$((base + 2))"
 export MAILHOG_UI_PORT="$((base + 4))" MAILHOG_SMTP_PORT="$((base + 5))" JAEGER_UI_PORT="$((base + 6))" JAEGER_OTLP_PORT="$((base + 7))"
 export MIRROR_PORT="$((base + 8))" SIMULATOR_PORT="$((base + 9))" VISUAL_PORT="$((base + 10))"
 export MIRROR_CONTAINER="${E2E_STACK_PREFIX}-mirror"
 BACKEND_IMAGE_REPO=reeve-visual-backend
-export E2E_RATE_LIMIT_KEY_PREFIX="${E2E_RATE_LIMIT_KEY_PREFIX:-visual-${slug}}"
 export DOCKER_GID="${DOCKER_GID:-$(stat -c '%g' /var/run/docker.sock)}"
 
 backend_tag() {
@@ -58,9 +57,9 @@ if docker compose version >/dev/null 2>&1; then
   compose=(docker compose)
 else
   compose=(docker run --rm --network host -v /var/run/docker.sock:/var/run/docker.sock -v "$repo:$repo" -w "$repo"
-    -e E2E_STACK_PREFIX -e COMPOSE_PROJECT_NAME -e BACKEND_PORT -e POSTGRES_PORT -e MQTT_PORT -e REDIS_PORT
+    -e E2E_STACK_PREFIX -e COMPOSE_PROJECT_NAME -e BACKEND_PORT -e POSTGRES_PORT -e MQTT_PORT
     -e MAILHOG_UI_PORT -e MAILHOG_SMTP_PORT -e JAEGER_UI_PORT -e JAEGER_OTLP_PORT -e MIRROR_PORT
-    -e E2E_BACKEND_IMAGE -e E2E_RATE_LIMIT_KEY_PREFIX -e DOCKER_GID docker:cli docker compose)
+    -e E2E_BACKEND_IMAGE -e DOCKER_GID docker:cli docker compose)
 fi
 compose+=(-f "$repo/deploy/docker-compose.e2e.yml")
 
@@ -149,7 +148,7 @@ case "${1:-}" in
     if [[ -z "${E2E_BACKEND_IMAGE:-}" ]]; then tag="$(backend_tag)"; E2E_BACKEND_IMAGE="${BACKEND_IMAGE_REPO}:${tag}"; fi
     export E2E_BACKEND_IMAGE
     if [[ -z "$("${compose[@]}" ps -q 2>/dev/null)" ]]; then
-      for port in "$BACKEND_PORT" "$POSTGRES_PORT" "$MQTT_PORT" "$REDIS_PORT" "$MAILHOG_UI_PORT" "$MAILHOG_SMTP_PORT" "$JAEGER_UI_PORT" "$JAEGER_OTLP_PORT" "$MIRROR_PORT" "$SIMULATOR_PORT" "$VISUAL_PORT"; do
+      for port in "$BACKEND_PORT" "$POSTGRES_PORT" "$MQTT_PORT" "$MAILHOG_UI_PORT" "$MAILHOG_SMTP_PORT" "$JAEGER_UI_PORT" "$JAEGER_OTLP_PORT" "$MIRROR_PORT" "$SIMULATOR_PORT" "$VISUAL_PORT"; do
         [[ "$port" == "$MIRROR_PORT" ]] && docker ps --format '{{.Names}}' | grep -qx "$MIRROR_CONTAINER" && continue
         ! port_in_use "$port" || { echo "port $port is taken; set VISUAL_PORT_BASE to another block of 12" >&2; exit 1; }
       done
@@ -164,7 +163,7 @@ case "${1:-}" in
     docker build -q -t "${E2E_STACK_PREFIX}-mosquitto:latest" deploy/test-broker >/dev/null
     start_mirror
     mirror_artifacts
-    "${compose[@]}" up -d --no-build timescaledb mosquitto redis jaeger backend
+    "${compose[@]}" up -d --no-build timescaledb mosquitto jaeger backend
     deadline=$((SECONDS + 300))
     until curl -sf -o /dev/null -m 5 "http://127.0.0.1:${BACKEND_PORT}/api/auth/login-options"; do
       [[ -n "$("${compose[@]}" ps -q --status running backend)" ]] || { "${compose[@]}" logs --tail 60 backend >&2; exit 1; }

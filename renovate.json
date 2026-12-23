@@ -184,7 +184,7 @@
         "/^deploy\\/e2e\\/kubernetes\\/.+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "(?<depName>timescale\\/timescaledb|redis|postgres|tinygo\\/tinygo|busybox):(?<currentValue>\\d+(?:\\.\\d+|-[a-z][\\w.-]*)+)",
+        "(?<depName>timescale\\/timescaledb|postgres|tinygo\\/tinygo|busybox):(?<currentValue>\\d+(?:\\.\\d+|-[a-z][\\w.-]*)+)",
         "(?<depName>eclipse-mosquitto):(?<currentValue>\\d+)"
       ],
       "datasourceTemplate": "docker"

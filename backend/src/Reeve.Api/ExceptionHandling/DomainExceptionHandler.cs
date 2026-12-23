@@ -42,7 +42,6 @@ using WorkflowHostStartingException = Reeve.Application.Workflows.WorkflowHostSt
 using Reeve.Application.Workflows;
 using ReeveWorkflow.Machine.Kernel;
 using Reeve.Infrastructure.Persistence;
-using StackExchange.Redis;
 
 namespace Reeve.Api.ExceptionHandling;
 
@@ -61,8 +60,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
     private const string GenericForbiddenDetail = "You do not have permission to perform this action.";
 
     private const string CompilationRetryAfterSeconds = "5";
-
-    private const string RedisRetryAfterSeconds = "5";
 
     private const string DatabaseUnavailableCode = "database_unavailable";
 
@@ -93,8 +90,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
         var isClientDataDbUpdate = exception is DbUpdateException clientDataUpdate && IsClientDataException(clientDataUpdate);
 
-        var isRedisOutage = IsRedisOutage(exception);
-
         if (isDatabaseOutage)
         {
             logger.LogWarning(exception, "The database does not answer; {Method} {Path} answered 503.",
@@ -102,7 +97,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         }
         else
         {
-            LogHandled(httpContext, exception, statusCode, isRedisOutage, isBclUnauthorized);
+            LogHandled(httpContext, exception, statusCode, isBclUnauthorized);
         }
 
         var problem = new ProblemDetails
@@ -146,19 +141,9 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         }
     }
 
-    private void LogHandled(HttpContext httpContext, Exception exception, int statusCode, bool isRedisOutage, bool isBclUnauthorized)
+    private void LogHandled(HttpContext httpContext, Exception exception, int statusCode, bool isBclUnauthorized)
     {
-        if (isRedisOutage)
-        {
-            if (exception is RedisTimeoutException)
-                logger.LogWarning(exception, "A Redis command timed out; {Method} {Path} answered 503.",
-                    LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.ToString()));
-            else
-                logger.LogWarning("Redis is unreachable; {Method} {Path} answered 503: {Reason}",
-                    LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.ToString()), exception.Message);
-            httpContext.Response.Headers.RetryAfter = RedisRetryAfterSeconds;
-        }
-        else if (statusCode == StatusCodes.Status500InternalServerError)
+        if (statusCode == StatusCodes.Status500InternalServerError)
         {
             logger.LogError(exception, "Unhandled exception on {Method} {Path}",
                 LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.ToString()));
@@ -480,7 +465,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             WorkflowStartRefusedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             CompilationFaultException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             WorkflowSaveNotPublishedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
-            RedisConnectionException or RedisTimeoutException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
 
             DbUpdateException dbUpdate when IsClientDataException(dbUpdate)
                 => (StatusCodes.Status400BadRequest, BadRequestTitle),
@@ -490,8 +474,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
             _ => (StatusCodes.Status500InternalServerError, "An error occurred processing your request")
         };
-
-    private static bool IsRedisOutage(Exception exception) => exception is RedisConnectionException or RedisTimeoutException;
 
     private static readonly string[] FirstPartyRootNamespaces = ["Reeve", "ReeveWorkflow"];
 

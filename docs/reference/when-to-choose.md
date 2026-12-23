@@ -26,7 +26,7 @@ If breadth of device support is your most important need, Reeve may not be the r
 
 5. **You need an audit trail.** Every state change, automation, and admin action is logged with retention and CSV export.
 
-6. **You deploy like production.** Kubernetes-native: a Helm chart, multi-replica backend, advisory-lock leader election, OpenTelemetry metrics and traces, pre-built Grafana dashboards, GitOps-friendly.
+6. **You deploy like production.** Kubernetes-native: a Helm chart, multi-replica backend on Orleans, OpenTelemetry metrics and traces, pre-built Grafana dashboards, GitOps-friendly.
 
 7. **You want integrated energy/utility tracking.** Real-time consumption with advanced tariff modelling (formulas, scheduled coefficients, fixed vs variable cost split) for electricity, gas, water, sewage, and heat.
 
@@ -45,7 +45,7 @@ If breadth of device support is your most important need, Reeve may not be the r
 ## What Reeve is
 
 A full-stack, self-hosted IoT platform: a **.NET 11** backend on Clean Architecture, a **React 19** SPA, and a **.NET
-MAUI** Android companion app. **TimescaleDB** (PostgreSQL + time-series) and **Redis**; MQTT integrations use a broker
+MAUI** Android companion app. **TimescaleDB** (PostgreSQL + time-series) is the only store; MQTT integrations use a broker
 the operator runs. Integrations are native .NET plugins (trusted code that runs in a pool process). MIT-licensed.
 
 ---

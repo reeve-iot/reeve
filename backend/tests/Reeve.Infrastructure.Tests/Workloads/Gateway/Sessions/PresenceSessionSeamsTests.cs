@@ -248,15 +248,12 @@ public sealed class PresenceSessionSeamsTests
             ["REPLICA_ID"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.RemoveAll<StackExchange.Redis.IConnectionMultiplexer>();
-        services.AddSingleton(Substitute.For<StackExchange.Redis.IConnectionMultiplexer>());
         services.RemoveAll<Reeve.Workloads.Abstractions.IWorkloadClock>();
         var clock = Substitute.For<Reeve.Workloads.Abstractions.IWorkloadClock>();
         clock.UtcNow.Returns(Applied);

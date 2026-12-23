@@ -8,7 +8,7 @@ repository root:
 ```bash
 cd deploy && cp .env.example .env
 ./scripts/bootstrap-secrets.sh       # signing keys, database and initial admin passwords under deploy/secrets/
-docker compose up -d                 # TimescaleDB, Redis, backend, frontend
+docker compose up -d                 # TimescaleDB, backend, frontend
 ```
 
 The stack starts no plugin pool; native plugins need one that Reeve deploys through a workload provider
@@ -89,7 +89,7 @@ dotnet test Reeve.slnx --filter "FullyQualifiedName~YourTestName"
 ```
 
 An unfiltered `dotnet test Reeve.slnx` also runs the integration projects. They run against real containerised
-TimescaleDB and Redis through `WebApplicationFactory`, so Docker must be running. Never use an
+TimescaleDB through `WebApplicationFactory`, so Docker must be running. Never use an
 in-memory or SQLite substitute, because the schema, the time-series behaviour and the concurrency semantics are what
 is under test.
 

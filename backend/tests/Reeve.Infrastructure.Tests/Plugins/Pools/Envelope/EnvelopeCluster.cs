@@ -33,12 +33,14 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
     private readonly int siloPort;
     private readonly Func<PoolLifecycle?, TimeProvider?, Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)>> build;
     private readonly List<IHost> clientHosts = [];
+    private readonly GatewayConnections connections;
     private readonly int gatewayPort;
 
-    private EnvelopeCluster(IHost silo, PoolHandlerRegistry handlers, PoolEnvelopeRuntime runtime, ObserverHostCaller host, HostReplicas replicas, int gatewayPort, RecordingGrainStorage storage, int siloPort, Func<PoolLifecycle?, TimeProvider?, Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)>> build)
+    private EnvelopeCluster(IHost silo, PoolHandlerRegistry handlers, PoolEnvelopeRuntime runtime, ObserverHostCaller host, HostReplicas replicas, int gatewayPort, RecordingGrainStorage storage, int siloPort, GatewayConnections connections, Func<PoolLifecycle?, TimeProvider?, Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)>> build)
     {
         this.silo = silo;
         this.siloPort = siloPort;
+        this.connections = connections;
         this.build = build;
         Storage = storage;
         Handlers = handlers;
@@ -77,6 +79,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         scopeHandlers.Seal();
         var lifecycleHandlers = new PoolHandlerRegistry();
         lifecycleHandlers.Seal();
+        var connections = new GatewayConnections();
         RecordingGrainStorage? storage = null;
         async Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)> Build(PoolLifecycle? withLifecycle, TimeProvider? withClock)
         {
@@ -89,6 +92,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
             {
                 orleans.UseLocalhostClustering(siloPort, gatewayPort, null, Cluster, Cluster);
                 orleans.Configure<SiloMessagingOptions>(options => options.ClientDropTimeout = TimeSpan.FromSeconds(1));
+                orleans.Configure<SiloConnectionOptions>(options => options.ConfigureGatewayInboundConnection(connections.Observe));
                 orleans.Services.AddGrainStorage(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME, (services, _) =>
                     storage ??= new RecordingGrainStorage(services.GetRequiredService<IGrainStorageSerializer>(), services.GetRequiredService<IActivatorProvider>()));
                 orleans.AddPoolEnvelope(services =>
@@ -108,7 +112,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         }
 
         var first = await Build(lifecycle, runtimeClock);
-        return new EnvelopeCluster(first.Silo, handlers, first.Runtime, first.Host, first.Replicas, gatewayPort, storage!, siloPort, Build);
+        return new EnvelopeCluster(first.Silo, handlers, first.Runtime, first.Host, first.Replicas, gatewayPort, storage!, siloPort, connections, Build);
     }
 
     public async Task RestartSiloAsync(PoolLifecycle lifecycle, TimeProvider? runtimeClock = null)
@@ -146,6 +150,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
     {
         var host = clientHosts.Single(host => ReferenceEquals(host.Services.GetRequiredService<IClusterClient>(), client));
         clientHosts.Remove(host);
+        var noticed = connections.NextClosed();
         using var noGrace = new CancellationTokenSource();
         await noGrace.CancelAsync();
         try
@@ -157,14 +162,17 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         }
 
         host.Dispose();
+        await noticed;
     }
 
     public async Task StopClientAsync(IClusterClient client)
     {
         var host = clientHosts.Single(candidate => ReferenceEquals(candidate.Services.GetRequiredService<IClusterClient>(), client));
         clientHosts.Remove(host);
+        var noticed = connections.NextClosed();
         await host.StopAsync();
         host.Dispose();
+        await noticed;
     }
 
     public async ValueTask DisposeAsync()

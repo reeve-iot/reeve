@@ -4,11 +4,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
-using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.DependencyInjection;
-using StackExchange.Redis;
 using Xunit;
 using Reeve.Tests.Shared;
 
@@ -36,7 +34,6 @@ public sealed class MediaPlaneSwitchesRegistrationTests
         services.AddInfrastructure(configuration, environment);
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterServices(configuration);
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 
         return services.BuildServiceProvider();
     }

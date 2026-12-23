@@ -14,7 +14,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Cluster.Slots;
 using Reeve.Infrastructure.Devices.Reconciling;
-using Reeve.Infrastructure.HealthChecks;
 using Reeve.Infrastructure.Household;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Helpers.Reconciling;
@@ -31,9 +30,6 @@ internal static class ClusterHostRegistration
     public static IServiceCollection AddReeveClusterHost(
         this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton<IHostedService, RedisStartupValidator>(
-            sp => ActivatorUtilities.CreateInstance<RedisStartupValidator>(sp, TimeProvider.System));
-
         services.AddReeveCluster(
             new ClusterPorts([], typeof(ReeveFenceSink)),
             options => Configure(options, configuration));

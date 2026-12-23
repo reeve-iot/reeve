@@ -971,7 +971,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     [Fact]
-    public async Task DecryptAnswers_decrypts_encrypted_string_surfaced_as_JsonElement_after_redis_roundtrip()
+    public async Task DecryptAnswers_decrypts_encrypted_string_surfaced_as_JsonElement_after_a_store_roundtrip()
     {
         var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
@@ -1520,7 +1520,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     [Fact]
-    public async Task A_reference_submitted_in_an_earlier_step_is_accepted_after_the_Redis_round_trip()
+    public async Task A_reference_submitted_in_an_earlier_step_is_accepted_after_the_store_round_trip()
     {
         var factory = new CredentialsThenOAuth2PluginFactory("clientSecret", viaInfoStep: true);
         var popup = PopupCallback();

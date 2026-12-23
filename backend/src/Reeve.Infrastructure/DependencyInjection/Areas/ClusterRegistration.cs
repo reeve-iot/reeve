@@ -1,13 +1,9 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Fleet;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Configuration;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.DependencyInjection;
 
@@ -19,20 +15,6 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Supervision.PooledProxies>(), sp.GetRequiredService<TimeProvider>()));
-    }
-
-    private static void RegisterRedis(IServiceCollection services, IConfiguration configuration)
-    {
-        services
-            .AddOptions<RedisOptions>()
-            .Bind(configuration.GetSection(RedisOptions.SectionName))
-            .ValidateAnnotations<RedisOptions, RedisOptionsAnnotationsValidator>(RedisOptions.SectionName)
-            .ValidateOnStart();
-        services.AddSingleton<IValidateOptions<RedisOptions>, RedisOptionsValidator>();
-        services.AddSingleton<IValidateOptions<RedisOptions>, RedisStartupWaitValidator>();
-
-        services.AddSingleton<IConnectionMultiplexer>(sp =>
-            ReeveRedisConfiguration.Connect(sp.GetRequiredService<IOptions<RedisOptions>>().Value.ConnectionString));
     }
 
     private static void RegisterReplicaRequests(IServiceCollection services)

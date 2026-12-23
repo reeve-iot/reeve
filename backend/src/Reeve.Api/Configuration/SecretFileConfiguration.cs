@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Configuration;
 using Npgsql;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Application.Secrets;
@@ -169,12 +168,6 @@ internal static class SecretFileConfiguration
         if (Password("ClusterStore:Password") is { } clusterPassword && !string.IsNullOrEmpty(configuration[ClusterConnectionKey]))
         {
             data[ClusterConnectionKey] = new NpgsqlConnectionStringBuilder(configuration[ClusterConnectionKey]) { Password = clusterPassword }.ConnectionString;
-        }
-        if (Password("Redis:Password") is { } redisPassword && !string.IsNullOrEmpty(configuration["Redis:ConnectionString"]))
-        {
-            var options = ReeveRedisConfiguration.Parse(configuration["Redis:ConnectionString"]!);
-            options.Password = redisPassword;
-            data["Redis:ConnectionString"] = options.ToString();
         }
     }
 

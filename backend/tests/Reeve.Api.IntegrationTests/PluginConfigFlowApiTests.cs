@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Dialogs;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
-using StackExchange.Redis;
 
 namespace Reeve.Api.IntegrationTests;
 

@@ -100,7 +100,7 @@ A secret in a managed file takes the forms `X`, `X_FILE` and `X_REF`, like a sec
 
 - A plain `X` is read from the file and follows its reloads.
 - An `X_FILE` or `X_REF` is resolved when the host starts.
-- The database and Redis passwords and the data-protection key-encryption keys are read once at start, so a
+- The database passwords and the data-protection key-encryption keys are read once at start, so a
   change to them in a directory file needs a restart.
 
 In a managed list, a resolved file or reference secret belongs to the entry that declared it, identified by its key

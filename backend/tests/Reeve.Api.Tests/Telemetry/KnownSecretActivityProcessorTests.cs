@@ -50,7 +50,7 @@ public sealed class KnownSecretActivityProcessorTests
         var registry = new KnownSecretRegistry();
         registry.Register(secret);
         var services = new ServiceCollection();
-        services.AddReeveTracing("http://collector:4318", enableRedisInstrumentation: false, registry);
+        services.AddReeveTracing("http://collector:4318", registry);
         using var provider = services.BuildServiceProvider();
         _ = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().ToArray();
         using var source = new ActivitySource("Npgsql");

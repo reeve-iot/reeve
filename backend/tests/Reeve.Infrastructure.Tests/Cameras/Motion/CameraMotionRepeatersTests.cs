@@ -343,7 +343,7 @@ public sealed class CameraMotionRepeatersTests
         h.Time.Advance(CameraMotionReporting.RepeatEvery);
         await Harness.WaitUntilAsync(() => h.Lookups == 1);
         h.LookupFailure = null;
-        h.GateFailure = new InvalidOperationException("redis down");
+        h.GateFailure = new InvalidOperationException("store down");
         h.Time.Advance(CameraMotionReporting.RepeatEvery);
         await h.WaitForGateCallsAsync(2);
         h.GateFailure = null;
@@ -359,7 +359,7 @@ public sealed class CameraMotionRepeatersTests
     {
         await using var h = new Harness();
         await h.StartAsync();
-        h.GateFailure = new InvalidOperationException("redis down");
+        h.GateFailure = new InvalidOperationException("store down");
 
         h.Time.Advance(CameraMotionReporting.RepeatEvery);
         await h.WaitForGateCallsAsync(2);
@@ -368,7 +368,7 @@ public sealed class CameraMotionRepeatersTests
         h.GateFailure = null;
         h.Time.Advance(CameraMotionReporting.RepeatEvery);
         await h.WaitForGateCallsAsync();
-        h.GateFailure = new InvalidOperationException("redis down again");
+        h.GateFailure = new InvalidOperationException("store down again");
         h.Time.Advance(CameraMotionReporting.RepeatEvery);
         await h.WaitForGateCallsAsync();
         await h.Repeaters.DisposeAsync();
@@ -380,7 +380,7 @@ public sealed class CameraMotionRepeatersTests
     public async Task A_failing_first_heartbeat_does_not_throw_and_the_repeater_still_runs()
     {
         await using var h = new Harness();
-        h.GateFailure = new InvalidOperationException("redis down");
+        h.GateFailure = new InvalidOperationException("store down");
 
         var start = () => h.StartAsync();
 

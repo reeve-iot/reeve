@@ -1,17 +1,15 @@
 # A test bench for developers: three backends on one machine, to try what several replicas do together. It is not an
-# availability setup, because the machine, PostgreSQL and Redis stay single points of failure. For availability run the
+# availability setup, because the machine and PostgreSQL stay single points of failure. For availability run the
 # Helm chart on several nodes.
 services:
   timescaledb:
     command: postgres -c max_connections=200 -c shared_buffers=128MB
 
   backend:
-    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key]
     environment:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
-      Redis__ConnectionString: redis:6379,abortConnect=false
-      Redis__Password_FILE: /run/secrets/redis_password
       Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
       Authentication__WebAuthn__RpName: Reeve
       Authentication__WebAuthn__AllowedOrigins__0: ${AUTHENTICATION__WEBAUTHN__ORIGIN:-http://localhost:5173}
@@ -59,7 +57,7 @@ services:
       backend3:
         condition: service_started
   backend2:
-    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key]
     restart: unless-stopped
     stop_grace_period: 55s
     deploy:
@@ -72,8 +70,6 @@ services:
       Hosting__ShutdownTimeoutSeconds: "45"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
-      Redis__ConnectionString: redis:6379,abortConnect=false
-      Redis__Password_FILE: /run/secrets/redis_password
       Authentication__Jwt__SigningKey_FILE: /run/secrets/jwt_signing_key
       Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
       Authentication__WebAuthn__RpName: Reeve
@@ -112,12 +108,10 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     image: ${COMPOSE_PROJECT_NAME}-backend
     pull_policy: never
   backend3:
-    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key]
     restart: unless-stopped
     stop_grace_period: 55s
     deploy:
@@ -130,8 +124,6 @@ services:
       Hosting__ShutdownTimeoutSeconds: "45"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
-      Redis__ConnectionString: redis:6379,abortConnect=false
-      Redis__Password_FILE: /run/secrets/redis_password
       Authentication__Jwt__SigningKey_FILE: /run/secrets/jwt_signing_key
       Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
       Authentication__WebAuthn__RpName: Reeve
@@ -169,8 +161,6 @@ services:
     - 127.0.0.1:${BACKEND3_PORT:-8082}:8080
     depends_on:
       timescaledb:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     image: ${COMPOSE_PROJECT_NAME}-backend
     pull_policy: never

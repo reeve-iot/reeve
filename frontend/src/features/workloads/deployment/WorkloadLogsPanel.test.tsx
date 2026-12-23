@@ -2,6 +2,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { HubConnectionBuilder } from '@microsoft/signalr'
 import { AppThemeProvider } from '../../../lib/theme-provider'
 import { apiClient } from '../../../lib/api'
 import { WorkloadLogsPanel } from './WorkloadLogsPanel'
@@ -226,6 +227,155 @@ describe('WorkloadLogsPanel — the log of one replica', () => {
     })
     expect(await screen.findByText('shown from b')).toBeInTheDocument()
     expect(screen.queryByText(/from a$/)).toBeNull()
+  })
+})
+
+describe('WorkloadLogsPanel — the live view across a lost connection', () => {
+  type Line = { text: string; atUtc: string | null; isRestartMarker: boolean; isGapMarker: boolean }
+  type Connection = {
+    state: string
+    onreconnected: { mock: { calls: [[() => void]] } }
+    onclose: { mock: { calls: [[() => void]] } }
+  }
+  type Observer = { next: (value: Line) => void; error: (e: unknown) => void; complete: () => void }
+
+  const STOPPED = 'The live log stopped. Turn on Follow live to start it again.'
+  const line = (text: string): Line => ({ text, atUtc: null, isRestartMarker: false, isGapMarker: false })
+  const handles = () => globalThis as unknown as {
+    __lastSignalRConn?: Connection
+    __lastStreamArgs?: unknown[]
+    __lastStreamObserver?: Observer
+  }
+  const shownLines = () => [...screen.getByTestId('workload-logs-body').children].map((child) => child.textContent)
+
+  function panel(client: QueryClient, replica: string) {
+    return (
+      <AppThemeProvider>
+        <QueryClientProvider client={client}>
+          <WorkloadLogsPanel id={ID} provider="kubernetes" replica={replica} />
+        </QueryClientProvider>
+      </AppThemeProvider>
+    )
+  }
+
+  async function follow() {
+    vi.spyOn(apiClient.workloads, 'logs').mockImplementation((_id, options) =>
+      Promise.resolve(logs({ lines: [line(`tail of ${options?.replica}`)] })))
+    handles().__lastStreamObserver = undefined
+    const client = new QueryClient()
+    const view = render(panel(client, 'pool-a'))
+    await screen.findByText('tail of pool-a')
+    await userEvent.click(screen.getByLabelText('Follow live'))
+    await waitFor(() => expect(handles().__lastStreamObserver).toBeDefined())
+    const connection = handles().__lastSignalRConn!
+    connection.state = 'Connected'
+    const observer = handles().__lastStreamObserver!
+    act(() => {
+      observer.next(line('one'))
+      observer.next(line('two'))
+    })
+    await screen.findByText('two')
+    return { client, view, connection, observer }
+  }
+
+  async function loseConnection(connection: Connection, observer: Observer) {
+    await act(async () => {
+      observer.error(new Error('connection lost'))
+      connection.state = 'Reconnecting'
+    })
+  }
+
+  it('keeps the lines while reconnecting, then reopens the stream and replaces them with the resent tail', async () => {
+    const { connection, observer } = await follow()
+
+    await loseConnection(connection, observer)
+
+    expect(screen.getByLabelText('Follow live')).toBeChecked()
+    expect(shownLines()).toEqual(['one', 'two'])
+    expect(screen.queryByText(STOPPED)).toBeNull()
+
+    handles().__lastStreamArgs = undefined
+    act(() => {
+      connection.state = 'Connected'
+      connection.onreconnected.mock.calls[0][0]()
+    })
+
+    expect(handles().__lastStreamArgs).toEqual(['StreamReplicaLogs', ID, 'pool-a', 200])
+    expect(shownLines()).toEqual(['one', 'two'])
+    act(() => {
+      const reopened = handles().__lastStreamObserver!
+      reopened.next(line('one'))
+      reopened.next(line('two'))
+      reopened.next(line('three'))
+    })
+    await screen.findByText('three')
+    expect(shownLines()).toEqual(['one', 'two', 'three'])
+  })
+
+  it.each<[string, (connection: Connection, observer: Observer) => void]>([
+    ['the retries run out', (connection) => {
+      connection.state = 'Disconnected'
+      connection.onclose.mock.calls[0][0]()
+    }],
+    ['the server completes the stream', (_connection, observer) => observer.complete()],
+    ['the stream fails on a working connection', (_connection, observer) => observer.error(new Error('refused'))],
+  ])('switches following off and says so when %s', async (_name, stop) => {
+    const { connection, observer } = await follow()
+
+    await act(async () => stop(connection, observer))
+
+    expect(screen.getByLabelText('Follow live')).not.toBeChecked()
+    expect(screen.getByText(STOPPED)).toBeInTheDocument()
+    expect(shownLines()).toEqual(['one', 'two'])
+
+    await userEvent.click(screen.getByLabelText('Follow live'))
+
+    expect(screen.queryByText(STOPPED)).toBeNull()
+    expect(shownLines()).toEqual(['one', 'two'])
+  })
+
+  it('switches following off and says so when the live view cannot be started', async () => {
+    const build = HubConnectionBuilder.prototype.build
+    vi.spyOn(HubConnectionBuilder.prototype, 'build').mockImplementation(function (this: HubConnectionBuilder) {
+      const connection = build.call(this)
+      connection.start = () => Promise.reject(new Error('no route'))
+      return connection
+    })
+    vi.spyOn(apiClient.workloads, 'logs').mockResolvedValue(logs({ lines: [line('tail line')] }))
+
+    wrap(<WorkloadLogsPanel id={ID} provider="kubernetes" />)
+    await screen.findByText('tail line')
+    await userEvent.click(screen.getByLabelText('Follow live'))
+
+    expect(await screen.findByText(STOPPED)).toBeInTheDocument()
+    expect(screen.getByLabelText('Follow live')).not.toBeChecked()
+    expect(screen.getByText('tail line')).toBeInTheDocument()
+  })
+
+  it('does not reopen the stream of the former replica after a switch during a reconnect', async () => {
+    const { client, view, connection, observer } = await follow()
+    await loseConnection(connection, observer)
+
+    view.rerender(panel(client, 'pool-b'))
+    await waitFor(() => expect(handles().__lastStreamArgs).toEqual(['StreamReplicaLogs', ID, 'pool-b', 200]))
+    handles().__lastStreamArgs = undefined
+    act(() => connection.onreconnected.mock.calls[0][0]())
+
+    expect(handles().__lastStreamArgs).toBeUndefined()
+  })
+
+  it.each<[string, (client: QueryClient, view: ReturnType<typeof render>) => Promise<void>]>([
+    ['the replica', async (client, view) => view.rerender(panel(client, 'pool-b'))],
+    ['"Previous container"', async () => userEvent.click(screen.getByLabelText('Previous container'))],
+  ])('drops the notice and the former lines when %s changes', async (_name, change) => {
+    const { client, view, observer } = await follow()
+    act(() => observer.complete())
+    expect(screen.getByText(STOPPED)).toBeInTheDocument()
+
+    await change(client, view)
+
+    expect(screen.queryByText(STOPPED)).toBeNull()
+    expect(screen.queryByText('two')).toBeNull()
   })
 })
 

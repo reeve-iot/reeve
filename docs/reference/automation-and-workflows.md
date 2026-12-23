@@ -864,10 +864,9 @@ POST /api/automations/triggers/webhook/{webhookId}
 
 The endpoint is anonymous and rate-limited. The path segment is the caller-chosen id from the trigger's configuration.
 
-The budget is **5 requests per 10 seconds per webhook id, shared by every replica**, so a caller that posts more often
-than about once every two seconds gets 429. The limiter runs before the id is looked up, so unknown ids are counted
-too. The count lives in Redis. With Redis unreachable the endpoint answers 503 with `Retry-After` instead of letting
-a fire through uncounted.
+The budget is **5 requests per 10 seconds per webhook id on each replica**, so a caller that posts more often
+than about once every two seconds to one replica gets 429. The limiter runs before the id is looked up, so unknown ids
+are counted too.
 
 Any replica takes the call. It stores the call, decides the start and then answers:
 
