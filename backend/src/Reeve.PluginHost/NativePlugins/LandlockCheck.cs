@@ -30,7 +30,7 @@ internal sealed partial class LandlockCheck(NativePluginSettings settings, Nativ
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The kernel of this machine has no Landlock, so native plugins of this pool can read each other's files and the pool's. Update the kernel or turn Landlock on.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The kernel of this machine has no Landlock, so native plugins of this pool can read each other's files and the pool's, its environment and its token included. Update the kernel or turn Landlock on.")]
     private static partial void LogNoLandlock(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The kernel of this machine has version {Version} of Landlock, which keeps native plugins of this pool from each other's files but not from sending signals to the pool and to each other or from connecting to their abstract sockets. Update the kernel to 6.12 or later.")]
