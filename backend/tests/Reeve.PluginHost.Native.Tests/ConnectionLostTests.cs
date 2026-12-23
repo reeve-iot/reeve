@@ -27,7 +27,7 @@ public sealed class ConnectionLostTests : IAsyncLifetime
         var host = new SuiteServices(() => throw new InvalidOperationException());
         var grant = new ScopeGrant(Side.PluginTypeId, string.Empty, "sha", "replica-a", [], true, [], 0, [HostFacades.ConnectionOwnership], null, 10_000, null);
         services = new PoolHostServices(new HostCallIdentity(Side.InstanceId, Side.BindingId, "the instance", true), grant, host, host, TimeProvider.System, host);
-        type = NativeType.Open(Table(), new NativePluginFile(Side.PluginTypeId, "1.0.0", "plugin", PluginDeclarations.Of(TwinSide.Description)), OperationGroups.All, host);
+        type = NativeType.Open(Table(), new NativePluginFile(Side.PluginTypeId, "1.0.0", "plugin", new PluginDeclaration(PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], []))), OperationGroups.All, host);
         plugin = new NativePlugin(type, Side.InstanceId, new Dictionary<string, string>(), services);
     }
 
