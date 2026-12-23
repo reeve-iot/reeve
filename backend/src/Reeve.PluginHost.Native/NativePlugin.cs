@@ -64,11 +64,16 @@ internal sealed partial class NativePlugin : IReevePlugin
         started = true;
     }
 
-    public Task StopAsync(CancellationToken cancellationToken)
+    public async Task StopAsync(CancellationToken cancellationToken)
     {
-        stopped = true;
         Host.GiveUp();
-        return RunAsync(callbacks, type.Table.Stop, new NativeReply(), cancellationToken);
+        if (start is null || (await start.WaitAsync(cancellationToken).ConfigureAwait(false)).Error is not null || stopped)
+        {
+            return;
+        }
+
+        stopped = true;
+        await RunAsync(callbacks, type.Table.Stop, new NativeReply(), cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -167,10 +172,13 @@ internal sealed partial class NativePlugin : IReevePlugin
     private async Task RunAsync(CallbackGate gate, Action<nint, NativeReply> callback, NativeReply reply, CancellationToken cancellationToken)
     {
         gate.Run(() => callback(Instance, reply));
-        if ((await reply.Answer.WaitAsync(cancellationToken).ConfigureAwait(false)).Error is { } error)
+        var answer = await reply.Answer.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (answer.Error is { } error)
         {
             throw NativeFailures.ToException(error);
         }
+
+        NativeFailure.Reading<Empty>(answer.Json, "to its start or stop");
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Stopping the instance {InstanceId}, whose start failed after the plugin had started it, failed.")]

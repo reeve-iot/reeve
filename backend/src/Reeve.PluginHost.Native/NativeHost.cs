@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
@@ -62,8 +61,8 @@ internal sealed partial class NativeHost
     public IPoolCaller Pool => type.Pool;
 
     public bool IsOfRepairFlow => answered == NativeOperations.RepairFlowStart || answered == NativeOperations.RepairFlowSubmit;
-    public NativeHost Holder => IsOfRepairFlow && Plugin is { } plugin ? plugin.Host : this;
 
+    public NativeHost Holder => IsOfRepairFlow && Plugin is { } plugin ? plugin.Host : this;
 
     public bool IsGivenUp => givenUp.IsCancellationRequested;
 
@@ -205,14 +204,7 @@ internal sealed partial class NativeHost
         }
 
         failedCalls = null;
-        try
-        {
-            return NativeJson.Read<TResponse>(answer.Json);
-        }
-        catch (JsonException exception)
-        {
-            throw new NativeFailure(NativeErrorCodes.InvalidJson, $"The plugin's answer to {operation.Name} cannot be read: {exception.Message}");
-        }
+        return NativeFailure.Reading<TResponse>(answer.Json, $"to {operation.Name}");
     }
 
     private void Start(Action callback)
