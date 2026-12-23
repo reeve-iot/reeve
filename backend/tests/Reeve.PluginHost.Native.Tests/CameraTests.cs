@@ -67,7 +67,7 @@ public sealed class CameraTests(NativeBuild build) : BehaviourTests(build)
     [Fact]
     public async Task A_camera_negotiates_when_the_plugin_does_not_answer_the_question()
     {
-        await using var plugin = await StartNativeAsync(omittedOperations: ["camera.can_negotiate"]);
+        await using var plugin = await StartNativeAsync(leftOut: "camera.can_negotiate");
         await plugin.StartAsync();
 
         (await CanNegotiateAsync(plugin, "garden"))!.Value.Should().BeTrue();

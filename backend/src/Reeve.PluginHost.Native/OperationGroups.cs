@@ -17,5 +17,9 @@ internal static class OperationGroups
         new DeviceOperations(),
         new StorageOperations(),
         new ServiceOperations(),
+        new OutputOperations(),
+        new ConnectionOperations(),
+        new EgressOperations(),
+        new MetricOperations(),
     ];
 }

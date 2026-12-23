@@ -134,6 +134,18 @@ public sealed class PoolLinkTests
     }
 
     [Fact]
+    public async Task Measurements_of_the_plugin_are_refused_with_the_reason()
+    {
+        await using var pair = await StartAsync();
+        var report = new MetricsReport([new MetricMeter(0, "Other", null, [])], [], [], [], [], 0, Guid.Empty);
+
+        var refused = await Assert.ThrowsAsync<PoolCallException>(() => pair.Plugin.CallAsync(LinkTargets.Measurements, report, PoolPluginJson.Default.MetricsReport, PoolProtocolJson.Default.PoolEmpty, default, CancellationToken.None));
+
+        refused.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
+        refused.Message.Should().Contain("Other");
+    }
+
+    [Fact]
     public async Task A_library_of_another_build_is_refused_on_both_sides()
     {
         var receiver = Receiver();

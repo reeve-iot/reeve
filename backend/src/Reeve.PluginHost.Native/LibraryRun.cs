@@ -17,6 +17,8 @@ internal static partial class LibraryRun
     private static int running;
     private static int repeatedReplyLogged;
 
+    public static ILogger Logger => logger;
+
     public static void Start(PluginTable table)
     {
         if (Interlocked.Exchange(ref running, 1) != 0)
@@ -50,7 +52,7 @@ internal static partial class LibraryRun
         NativeType type;
         try
         {
-            type = NativeType.Open(table, NativePluginFile.ReadFrom(directory), OperationGroups.All);
+            type = NativeType.Open(table, NativePluginFile.ReadFrom(directory), OperationGroups.All, link);
         }
         catch (Exception refusal) when (refusal is InvalidOperationException or PluginManifestException or IOException)
         {

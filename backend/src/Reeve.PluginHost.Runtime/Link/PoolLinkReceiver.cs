@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Envelope;
+using Reeve.PluginHost.Metrics;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -27,6 +28,7 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
     private readonly EnvelopeDispatcher dispatcher;
     private readonly TaskCompletionSource<LinkHello> hello = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ConcurrentDictionary<Guid, IDisposable> loans = new();
+    private readonly PluginMeasurements measurements = new();
 
     public PoolLinkReceiver(LinkedServices services, TimeProvider clock, string? build = null)
     {
@@ -38,6 +40,7 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
         handlers.Handle(LinkTargets.Outputs, LinkJson.Default.LinkOutputsRequest, LinkJson.Default.IReadOnlyListPoolOutput, (request, _, token) => services.Outputs.ListAsync(request.PluginTypeId, token));
         handlers.Handle(LinkTargets.Replicas, PoolProtocolJson.Default.PoolEmpty, LinkJson.Default.LinkReplicaList, (_, _, _) => Task.FromResult(LinkReplicaList.Of(services.Replicas)));
         handlers.Handle(LinkTargets.Home, LinkJson.Default.LinkHomeRequest, LinkJson.Default.LinkHome, async (request, _, token) => new LinkHome(await services.Homes.HomeAsync(request.BindingId, token).ConfigureAwait(false)));
+        handlers.Handle(LinkTargets.Measurements, PoolPluginJson.Default.MetricsReport, PoolProtocolJson.Default.PoolEmpty, (report, _, _) => Task.FromResult(Record(report)));
         handlers.Seal();
         dispatcher = new EnvelopeDispatcher(handlers, clock, services.Loggers.CreateLogger<PoolLinkReceiver>());
     }
@@ -84,6 +87,7 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
             }
         }
 
+        measurements.Dispose();
         hello.TrySetException(new PoolCallException(PoolCallCodes.SessionEnded, "The plugin process ended before it was ready."));
     }
 
@@ -92,6 +96,12 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
 
     private async Task<EnvelopeOutcome> CallHostAsync(LinkCall call, CancellationToken cancellationToken) =>
         new EnvelopeOutcome.Ok(PoolPayload.Bytes(await services.Host.CallAsync(call.Context.Target, PoolPayload.Element(call.Payload), JsonInfo, JsonInfo, call.Options, cancellationToken).ConfigureAwait(false)));
+
+    private PoolEmpty Record(MetricsReport report)
+    {
+        measurements.Record(report);
+        return new PoolEmpty();
+    }
 
     private LinkWelcome Welcome(LinkHello request)
     {

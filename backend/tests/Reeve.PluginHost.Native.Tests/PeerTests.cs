@@ -108,6 +108,17 @@ public sealed class PeerTests(NativeBuild build) : BehaviourTests(build)
         });
 
     [Fact]
+    public async Task The_next_process_takes_over_the_state_of_the_first() =>
+        (await SameAsync(async (first, next) =>
+        {
+            await first.StartAsync();
+            await RestoreAsync(first, [1, 2, 0]);
+            await next.StartAsync();
+            await RestoreAsync(next, (await CaptureAsync(first))!.State!);
+            await CaptureAsync(next);
+        }))[^1].Should().Contain(Convert.ToBase64String([1, 2, 0]));
+
+    [Fact]
     public Task A_state_that_cannot_be_taken_or_given_fails() =>
         SameAsync(async plugin =>
         {
