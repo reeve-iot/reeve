@@ -15,15 +15,22 @@ export interface PluginManifest {
   version: string
   displayName: string
   dllAssetName?: string
+  executable?: string
   sha256: string
   signature?: string
   capabilities?: string[]
   minSdkVersion?: string
-  builds?: Array<{ minSdkVersion?: string }>
+  builds?: Array<{ minSdkVersion?: string; runtimeIdentifier?: string }>
   permissions?: Array<string | { code: string; required?: boolean }>
   deviceTypes?: string[]
   hosts?: string[]
   [key: string]: unknown
+}
+
+export function manifestPlatforms(manifest: PluginManifest | null): string[] {
+  return (manifest?.builds ?? [])
+    .map((build) => build.runtimeIdentifier)
+    .filter((platform): platform is string => typeof platform === 'string')
 }
 
 function sdkVersionParts(version: string): number[] {
