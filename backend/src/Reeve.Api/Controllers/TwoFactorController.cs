@@ -9,7 +9,6 @@ using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Api.Http;
-using Reeve.Cluster.AspNetCore;
 
 namespace Reeve.Api.Controllers;
 
@@ -63,7 +62,7 @@ public sealed class TwoFactorController(
         }
 
         if (string.IsNullOrWhiteSpace(request?.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.AddFactor))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.AddFactor, cancellationToken))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
@@ -99,7 +98,7 @@ public sealed class TwoFactorController(
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.AddFactor))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.AddFactor, cancellationToken))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
@@ -110,7 +109,7 @@ public sealed class TwoFactorController(
             await totpService.ConfirmEnrollmentAsync(
                 userId,
                 request.Totp,
-                commitGate: () => stepUpService.TryRedeem(request.StepUpToken, userId, StepUpPurpose.AddFactor),
+                commitGate: token => stepUpService.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.AddFactor, token),
                 cancellationToken: cancellationToken);
             return NoContent();
         }
@@ -179,7 +178,7 @@ public sealed class TwoFactorController(
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.DisableTwoFactor))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.DisableTwoFactor, cancellationToken))
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
@@ -195,7 +194,7 @@ public sealed class TwoFactorController(
             await totpService.DisableAsync(
                 userId,
                 request.CurrentPassword,
-                commitGate: () => stepUpService.TryRedeem(request.StepUpToken, userId, StepUpPurpose.DisableTwoFactor),
+                commitGate: token => stepUpService.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.DisableTwoFactor, token),
                 cancellationToken: cancellationToken);
             return NoContent();
         }
@@ -229,7 +228,7 @@ public sealed class TwoFactorController(
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.RegenerateBackupCodes))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.RegenerateBackupCodes, cancellationToken))
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
@@ -252,7 +251,7 @@ public sealed class TwoFactorController(
         {
             var codes = await backupCodeService.RegenerateAsync(
                 userId,
-                commitGate: () => stepUpService.TryRedeem(request.StepUpToken, userId, StepUpPurpose.RegenerateBackupCodes),
+                commitGate: token => stepUpService.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.RegenerateBackupCodes, token),
                 cancellationToken: cancellationToken);
             return Ok(new BackupCodeRegenerateResponse(codes));
         }
@@ -280,7 +279,6 @@ public sealed class TwoFactorController(
     /// <summary>Verifies the TOTP or backup code against a login challenge token; on success issues
     /// the same session cookie as direct login. Rate limited per token (5 attempts, then invalidated).</summary>
     [HttpPost("auth/2fa/verify")]
-    [AllowWhenFenced]
     [AllowAnonymous]
     [EnableRateLimiting("2fa-verify")]
     [ProducesResponseType<LoginClientResponse>(StatusCodes.Status200OK)]
@@ -362,7 +360,6 @@ public sealed class TwoFactorController(
     /// <summary>Redeems an admin-issued one-time TOTP reset token (single-use, 30 min expiry), clearing
     /// the enrollment so the user can log in without a code. The token itself is the credential — no auth required.</summary>
     [HttpPost("auth/2fa/reset/{token}")]
-    [AllowWhenFenced]
     [AllowAnonymous]
     [EnableRateLimiting("2fa-enroll-verify")]
     [ProducesResponseType<TotpResetRedeemResponse>(StatusCodes.Status200OK)]

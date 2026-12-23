@@ -1,18 +1,10 @@
 using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.Http;
-using Reeve.Cluster.AspNetCore;
 using Reeve.Infrastructure.Cameras;
 
 namespace Reeve.Api.Controllers;
-
-internal sealed record CameraViewerSlot(
-    Func<Task<CameraSlotRenewalResult>> RenewAsync,
-    Func<Task> ReleaseAsync,
-    TimeSpan RenewEvery,
-    TimeProvider Clock);
 
 /// <summary>What a camera route serves, and so which response types it may pass on.</summary>
 internal enum CameraMediaKind
@@ -28,7 +20,7 @@ internal enum CameraMediaKind
 /// script, so an upstream that answers HTML or JavaScript cannot run it as the signed-in viewer.
 /// </summary>
 internal sealed class CameraStreamResult(
-    CameraUpstreamResponse upstream, CameraMediaKind kind, CameraViewerSlot? slot = null, bool endsOnShutdown = false)
+    CameraUpstreamResponse upstream, CameraMediaKind kind, bool endsOnShutdown = false)
     : IActionResult
 {
     private const string ImageContentSecurityPolicy =
@@ -62,13 +54,11 @@ internal sealed class CameraStreamResult(
     public async Task ExecuteResultAsync(ActionContext context)
     {
         var http = context.HttpContext;
-        using var tracked = http.RequestServices.GetRequiredService<ClusterConnections>().Track(http);
         var response = http.Response;
         using var streaming = endsOnShutdown
             ? http.LinkedToShutdown()
             : CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
         var cancellationToken = streaming.Token;
-        var renewing = slot is null ? Task.CompletedTask : RenewWhileStreamingAsync(slot, streaming);
 
         try
         {
@@ -105,13 +95,7 @@ internal sealed class CameraStreamResult(
         }
         finally
         {
-            await streaming.CancelAsync().ConfigureAwait(false);
-            await renewing.ConfigureAwait(false);
             upstream.Dispose();
-            if (slot is not null)
-            {
-                await slot.ReleaseAsync().ConfigureAwait(false);
-            }
         }
     }
 
@@ -130,24 +114,5 @@ internal sealed class CameraStreamResult(
             options: null,
             contentType: "application/problem+json",
             cancellationToken);
-    }
-
-    private static async Task RenewWhileStreamingAsync(CameraViewerSlot slot, CancellationTokenSource streaming)
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(slot.RenewEvery, slot.Clock);
-            while (await timer.WaitForNextTickAsync(streaming.Token).ConfigureAwait(false))
-            {
-                if (await slot.RenewAsync().ConfigureAwait(false) == CameraSlotRenewalResult.Refused)
-                {
-                    await streaming.CancelAsync().ConfigureAwait(false);
-                    return;
-                }
-            }
-        }
-        catch (Exception)
-        {
-        }
     }
 }

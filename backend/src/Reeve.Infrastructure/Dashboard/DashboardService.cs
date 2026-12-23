@@ -8,10 +8,9 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Dashboard;
 
-public sealed class DashboardService(ReeveDbContext dbContext, ISystemClock systemClock, ReeveReadDbContext? readDbContext = null) : IDashboardService
+public sealed class DashboardService(ReeveDbContext dbContext, ISystemClock systemClock) : IDashboardService
 {
     private readonly ReeveDbContext dbContext = dbContext;
-    private readonly ReeveDbContext readDbContext = readDbContext ?? dbContext;
     private readonly ISystemClock systemClock = systemClock;
 
     private static async Task<UserDashboardResponse[]> WithMissingAsync(ReeveDbContext db, IReadOnlyCollection<UserDashboardResponse> dashboards, CancellationToken ct)
@@ -110,12 +109,12 @@ public sealed class DashboardService(ReeveDbContext dbContext, ISystemClock syst
 
     public async Task<IReadOnlyCollection<SharedDashboardResponse>> GetSharedDashboardsAsync(CancellationToken ct = default)
     {
-        var dashboards = await readDbContext.SharedDashboards
+        var dashboards = await dbContext.SharedDashboards
             .AsNoTracking()
             .OrderBy(d => d.Name)
             .Select(d => new SharedDashboardResponse(d.Id, d.Name, d.IsDefault, d.DefinitionJson, d.UpdatedAtUtc))
             .ToListAsync(ct);
-        return await WithMissingAsync(readDbContext, dashboards, ct);
+        return await WithMissingAsync(dbContext, dashboards, ct);
     }
 
     public async Task<SharedDashboardResponse> CreateSharedDashboardAsync(CreateSharedDashboardRequest request, CancellationToken ct = default)

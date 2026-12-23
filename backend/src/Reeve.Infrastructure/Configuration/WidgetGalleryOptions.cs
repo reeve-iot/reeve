@@ -12,9 +12,6 @@ public sealed class WidgetGalleryOptions
 
     [Range(1, 120)]
     public int PreviewSessionTtlMinutes { get; set; } = 15;
-
-    [Range(1, 50)]
-    public int MaxPreviewSessionsPerUser { get; set; } = 5;
 }
 
 [OptionsValidator]

@@ -20,8 +20,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkBatchingTests
 {
-    public InfrastructureDeviceEventSinkBatchingTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 9, 23, 9, 0, 0, TimeSpan.Zero);
 
     [Fact]
@@ -136,7 +134,7 @@ public sealed class InfrastructureDeviceEventSinkBatchingTests
             services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-            TelemetryRedisTestSupport.RegisterStore(services, clock);
+            services.AddSingleton<TelemetryLastValues>();
             provider = services.BuildServiceProvider();
 
             Sink = new InfrastructureDeviceEventSink(

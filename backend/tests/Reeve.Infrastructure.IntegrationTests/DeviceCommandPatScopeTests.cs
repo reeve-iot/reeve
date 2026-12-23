@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
@@ -145,7 +144,6 @@ public sealed class DeviceCommandPatScopeTests
     {
         var clock = new TestClock(Now);
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        var cache = new MemoryCache(new MemoryCacheOptions());
         var auditWriter = Substitute.For<IAuditWriter>();
         var manager = Substitute.For<IPluginInstanceManager>();
         var plugin = new RecordingInputPlugin(supportsTypedCommands: true);
@@ -178,7 +176,7 @@ public sealed class DeviceCommandPatScopeTests
         manager.GetInputPlugin(instanceId).Returns(plugin);
         manager.GetPluginTypeId(instanceId).Returns("test.plugin");
 
-        var authorizationService = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor);
+        var authorizationService = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor);
 
         var service = new DeviceService(
             dbContext,
@@ -189,7 +187,7 @@ public sealed class DeviceCommandPatScopeTests
             auditWriter,
             authorizationService: authorizationService,
             currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(dbContext, cache, authorizationService, accessor),
+            accessContexts: TestAccessContexts.Create(dbContext, authorizationService, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
 

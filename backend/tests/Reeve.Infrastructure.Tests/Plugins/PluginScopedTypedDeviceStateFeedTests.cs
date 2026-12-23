@@ -21,10 +21,11 @@ public sealed class PluginScopedTypedDeviceStateFeedTests
 
     private static (PluginScopedTypedDeviceStateFeed Wrapper, InfrastructureTypedDeviceStateFeed Singleton, PluginDeviceOwnershipIndex Index) Build(PluginDeviceTypeScope scope)
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xownedlock", new OwnedDevice(Me, OwnedLockId, "lock"));
-        index.Upsert("0xotherclimate", new OwnedDevice(Other, OtherClimateId, "climate"));
-        index.Upsert("0xotherlock", new OwnedDevice(Other, OtherLockId, "lock"));
+        var owned = new FakeDeviceView();
+        var index = owned.Index;
+        owned.Own("0xownedlock", new OwnedDevice(Me, OwnedLockId, "lock"));
+        owned.Own("0xotherclimate", new OwnedDevice(Other, OtherClimateId, "climate"));
+        owned.Own("0xotherlock", new OwnedDevice(Other, OtherLockId, "lock"));
         var singleton = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
         var wrapper = new PluginScopedTypedDeviceStateFeed(Me, scope, index, singleton, NullLogger.Instance);
         return (wrapper, singleton, index);
@@ -47,9 +48,10 @@ public sealed class PluginScopedTypedDeviceStateFeedTests
     [Fact]
     public async Task Shared_external_id_is_owned_only_on_the_matching_logical_device()
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("1", new OwnedDevice(Me, OwnedLockId, "lock"));
-        index.Upsert("1", new OwnedDevice(Other, OtherClimateId, "lock"));
+        var owned = new FakeDeviceView();
+        var index = owned.Index;
+        owned.Own("1", new OwnedDevice(Me, OwnedLockId, "lock"));
+        owned.Own("1", new OwnedDevice(Other, OtherClimateId, "lock"));
         var singleton = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
         var first = new PluginScopedTypedDeviceStateFeed(Me, PluginDeviceTypeScope.FromNames(["Climate"]), index, singleton, NullLogger.Instance);
         var second = new PluginScopedTypedDeviceStateFeed(Other, PluginDeviceTypeScope.FromNames(["Climate"]), index, singleton, NullLogger.Instance);
@@ -108,7 +110,7 @@ public sealed class PluginScopedTypedDeviceStateFeedTests
         inner.When(feed => feed.Subscribe(Arg.Any<Func<TypedDeviceSnapshot, CancellationToken, Task>>()))
             .Do(_ => { entered.Set(); release.Wait(); });
         var wrapper = new PluginScopedTypedDeviceStateFeed(Me, PluginDeviceTypeScope.AllTypes,
-            new PluginDeviceOwnershipIndex(), inner, NullLogger.Instance);
+            new FakeDeviceView().Index, inner, NullLogger.Instance);
         Func<TypedDeviceSnapshot, CancellationToken, Task> handler = (_, _) => Task.CompletedTask;
 
         var subscribe = Task.Run(() => wrapper.Subscribe(handler));

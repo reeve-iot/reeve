@@ -1,0 +1,14 @@
+using Reeve.Application.Generations;
+
+namespace Reeve.Infrastructure.Configuration.Live;
+
+public interface IConfigSnapshot
+{
+    ConfigGroup Group { get; }
+
+    ConfigSnapshotStatus Status { get; }
+
+    Task ReloadAsync(CancellationToken cancellationToken);
+}
+
+public sealed record ConfigSnapshotStatus(bool IsLoaded, int FailedLoads, DateTimeOffset? FailingSinceUtc, string? Error);

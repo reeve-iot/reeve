@@ -181,8 +181,8 @@ event and listed in the device's history for 90 days. Basic shows it as "Turned 
 The plugin reports source health. A device that reports on a cadence, such as a sensor, turns degraded once a reading is
 older than its window. A device that reports on change, such as a light, switch, outlet or camera, stays reachable while
 its driver says Online, and becomes unreachable when the driver says Offline or the plugin instance is down. A session
-plugin (Virtual Devices, Bluetooth, Matter) whose adapter session has been absent for 180 seconds has its devices
-marked Offline. During those 180 seconds its devices stay Online and their REST reads say `stale` instead of `fresh`.
+plugin (Virtual Devices, Bluetooth, Matter) whose adapter session has been absent for 90 seconds has its devices
+marked Offline. During those 90 seconds its devices stay Online and their REST reads say `stale` instead of `fresh`.
 
 Basic shows a sensor silent for 24 hours as Unavailable and counts it in no summary
 (`Automations:Freshness:SilentAfterSeconds`). The advanced pages mark it "Not reporting".
@@ -216,16 +216,16 @@ send is tried again after 30 seconds, 2, 10 and 30 minutes, then every 30 minute
 was raised. A sink that is not running keeps its alerts waiting for the same 24 hours. A notification can arrive twice if
 the replica fails before recording the send.
 
-Each replica reports its status every 3 seconds, and every 30 seconds Reeve raises `plugin.load_fault`,
-`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy`, `secrets.references_unresolved` and `cluster.safe_mode` from
-those reports and the pools' membership, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when reports show the condition has gone, except `plugin.pool_degraded`, which clears when the pool's membership shows every replica active. A replica refused at start
-by the build window raises the warning `cluster.start_refused` for 10 minutes. A release inside the running build's
-window upgrades a multi-replica installation by a rolling update. A full-stop release keeps the full stop; see
-[upgrading](../operations/upgrading.md#upgrading-a-release-rolls-replica-by-replica). The chart stops every backend pod
+Every 30 seconds Reeve asks each active replica for its status and raises `plugin.load_fault`,
+`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy` and `secrets.references_unresolved` from
+the answers and the pools' membership, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when every active replica has answered and none shows the condition, except `plugin.pool_degraded`, which clears when the pool's membership shows every replica active.
+
+A release with a migration needs every replica stopped. A release without one may replace the replicas one at a time; see
+[upgrading](../operations/upgrading.md#which-releases-need-every-replica-stopped). The chart stops every backend pod
 before the new ones start unless `backend.strategy` is `RollingUpdate`.
 
-The maintenance pass also raises `cluster.boot_failing` and `workload.volumes_awaiting_decision` (retained volumes no
-workload claims). A plugin roll alert is a warning while waiting and an error when halted, and clears when the roll ends.
+The maintenance pass also raises `workload.volumes_awaiting_decision` (retained volumes no
+workload claims).
 
 ## Automation
 
@@ -357,15 +357,18 @@ The triggers are `StateChange`, `Cron`, `Sun`, `DeviceEvent`, `Webhook`, `Geofen
 `CameraObjectDetected`, `CameraPlateRecognized`, `CameraSoundDetected` and `CameraMotion`.
 
 Schedule and solar triggers use the household clock and coordinates. While the home has no location a `Sun` trigger does
-not fire, the editor and the home settings page say so, and System status shows `home.location_missing`. A trigger that
-cannot be armed for at least 30 seconds raises one warning alert per automation, `automation.trigger_unarmed`, which
-clears once the trigger arms, and the trigger of a pooled plugin raises it as any other.
+not fire, the editor and the home settings page say so, and System status shows `home.location_missing`. A schedule runs up
+to 10 minutes late after an interruption. One missed by more does not run and raises `automation.schedule_missed`. A
+trigger that can never fire, because its type does not exist or its schedule or configuration is invalid, raises one
+warning alert per automation, `automation.trigger_unarmed`, which clears once the trigger is corrected.
 
 A `Webhook` trigger is only a signal. The body of an accepted call is stored for inspection and replay but never mapped
-into workflow inputs. A call refused for its secret is not stored.
+into workflow inputs. A call refused for its secret is not stored. An accepted call is answered with 202 once its start is
+decided, and with 503 when it could not be stored or started.
 
-A `StateChange` trigger fires on the first real change after it is armed (created, edited, enabled, restarted or failed
-over to). A device that has never reported only seeds it. The target value is required, and the form does not save
+A `StateChange` trigger compares a report with the stored state it replaced, so it fires on the first real change after it
+is created, edited or enabled and after a restart. The first report of a device has nothing to compare with and does not
+fire. The target value is required, and the form does not save
 without it.
 
 An edit to an automation or its triggers takes effect on every replica within moments. A workflow, input or debug-mode
@@ -514,8 +517,7 @@ model and one install pipeline. What that guarantees is in [plugin trust](../arc
 A plugin ships no frontend code. It declares a configuration schema and server-driven views, which the web
 application renders generically. Text supplied by a plugin author is shown quarantined and attributed. A plugin
 can offer a multi-step configuration flow instead of a flat form, and per-instance diagnostics download as
-redacted JSON. Safe mode starts after repeated failed boots and skips plugin loading, repository sync and workflow
-execution.
+redacted JSON.
 
 ### Protocols
 
@@ -598,8 +600,8 @@ holds the subscription with the host as the reason. A native plugin instance loa
 is faulted as `sdk_too_old`. The host does not fall back to an earlier version.
 
 A native plugin whose entry assembly targets a newer .NET major than the host runs is refused. The install answers
-422 `target_framework_unsupported` and is audited as `plugin.install.failed`. Boot, reload and hot registration
-write a `plugin.load.rejected` audit, and a reload leaves the running copy running. `reeve-plugindev validate`
+422 `target_framework_unsupported` and is audited as `plugin.install.failed`. An installed version this backend
+refuses is not offered, and a reload leaves the running copy running. `reeve-plugindev validate`
 reports the same refusal. A release can list several `builds`, one per target framework. The host loads the
 highest framework it can run among the builds whose SDK floor it meets. Under `Plugins:RequireSignature` the
 selected build of an installed type that has no signing information is refused.
@@ -618,32 +620,26 @@ selected build of an installed type that has no signing information is refused.
   rollout the operator abandons is a declined version and is not retried. A deployment-bearing update that rolls
   back, is abandoned or never starts gives the old release back its grant.
 - Every install path moves the subscription baseline to the running version.
-- An install that the serving replica cannot activate reports one outcome: *Requires restart* (a restart of this
-  replica could complete the install), *Backend too old* (this backend is outside the host range the version declares,
-  or does not support the build) or *Rejected* (the replica refused the artifact in a way that repeats on boot). An
-  install can also read none of these, and the instance's health shows the failure. [The table of an install's
-  outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)
+- An install whose version the serving replica does not offer reports one outcome: *Backend too old* (this backend does
+  not provide the SDK or the .NET version the build needs) or *Rejected* (any other refusal of the installed version).
+  Neither is cured by a restart. An instance that cannot start at the new version shows it in its health. [The table of an
+  install's outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered)
   holds the conditions.
-- Workflow blocks and alert subscribers of a native plugin change without a restart on each replica once the new
-  version's instances have reloaded. A block that is running finishes on the old code. A changed block shape or a
-  dropped block takes effect with the swap; a subscriber that cannot be built waits for the replica's restart, and
-  the restart reason names it.
+- Workflow blocks and alert subscribers of a native plugin change without a restart when a replica registers the new
+  version. A block that is running finishes on the old code. A subscriber that cannot be built is tried again within
+  60 seconds.
 - An uninstall stops new starts of workflows that use the plugin's blocks at once. The blocks are removed without
   a restart if no live run uses them within 30 s. Otherwise they stay until the restart, the starts stay refused
   and the answer lists the runs still going. The admin executions list filters by status and plugin and can cancel
-  a live run. A plugin's admin page links to its live runs and shows, per replica, what the last update and the
-  uninstall did to its blocks.
-- Each replica keeps three versions of the type on disk and in the shared object store: the installed one, the one
-  it replaced and the highest older one. The rest are removed only after the update has taken effect. A downgrade
+  a live run. A plugin's admin page links to its live runs.
+- The shared object store keeps three versions of the type: the installed one, the one it replaced and the highest
+  older one. The rest are removed only after the update has committed. A downgrade
   never removes its target or the version it replaced.
-- An install or uninstall on one replica is in effect on all serving replicas once the write is acknowledged, or
-  within `Plugins:TypeCatchUpTimeout` (20 s by default) for an artifact still being pulled. A failed or retryable
-  apply is retried after `Plugins:TypeCatchUpRetryDelay`, with doubling delays up to
-  `Plugins:TypeCatchUpRetryMaxDelay`. An invalid artifact, a directory newer than the uninstall and a missing or
-  bundled install root are refused with a warning and wait for an operator.
-- When installs are kept apart from the image, a plugin type with no installation record is not loaded and its
-  files are removed at boot. Bundled plugins are exempt. A boot that cannot read the installation records fails
-  instead of loading the highest version on disk.
+- Every replica offers the plugin types of the installation records and needs no file of a plugin for that. An install or
+  uninstall on one replica reaches the others with their next refresh, right after the change is applied there. A request for a type a replica does not know reads the records first.
+- One installation record that cannot be used does not affect the other plugin types, and its reason is shown.
+- Files on a replica's disk never make a plugin type available, except a development build. A boot that cannot read the
+  installation records fails.
 
 ### Setup flows
 
@@ -656,13 +652,12 @@ gets a retry before the plugin runs. Repair flows refuse such a step.
 
 When an operator aborts a flow, or a step times out or throws, or the flow reaches its deadline, the host calls
 the plugin's optional end hook at most once with the reason. A plugin's own Finish or Error is never followed by a
-hook. A slow or throwing hook neither fails nor delays the abort. A flow is ended at the first sweep after its
-deadline, and a submit before that continues it.
+hook. A slow or throwing hook neither fails nor delays the abort. A submit before the deadline continues the flow and
+moves the deadline.
 
-A flow submit runs on the process that started the flow. If that process is gone, the replica that receives the
-next submit takes the flow over. A submit to an owner that does not release within 5 s answers 503
-`FLOW_OWNER_BUSY`. A flow whose plugin type is installed but still loading answers 503 and changes nothing. The
-web application and the Android app retry these answers for 285 s.
+Any replica runs a flow's next step, one at a time: a second submit while a step runs answers 409. A flow ends when
+the replica that holds it stops, and the next submit answers 410. A flow whose plugin type is installed but still
+loading answers 503 and changes nothing. The web application and the Android app retry that answer for 249 s.
 
 ### A hub's Thread network
 
@@ -810,17 +805,16 @@ sequential cohort. The selected instance goes first with the submitted parameter
 parameters. The type version commits only after every member passes. A new instance of the type cannot be created
 while the cohort is open.
 
-An update goes through staging, apply, health gate, version commit, plugin roll and completion. It rolls back
-through the stages it entered, unless it has passed one that cannot be undone. The plugin roll is such a stage, and
+An update goes through staging, apply, health gate, version commit and completion. It rolls back
+through the stages it entered, unless it has passed one that cannot be undone. The commit of the plugin version is such a stage, and
 the update's detail names it. Abandoning a cohort before the version commit rolls back every instance in it, and
 the confirmation says so.
 
-The plugin roll reloads one replica at a time. A reload that fails, does not finish or leaves a fault halts the
-roll. The replicas not yet reached keep serving the old version. A halt stands until an operator chooses
-**Retry** or **Give up**, which ends the update where it stands and undoes nothing. Deleting an instance that is
-being updated, or the repository its update loads from, is refused until the update ends.
+The update waits for no replica. Every replica loads the committed version by itself after the update has ended, and a
+replica that cannot load it raises the plugin's own fault. Deleting an instance that is being updated, or the repository
+its update loads from, is refused until the update ends.
 
-A roll's fleet is the active silos of the backend cluster, counted on every call. The health gate requires provider
+The health gate requires provider
 readiness and a gateway session established after the apply whose handshake echoes the applied spec hash.
 Parameters and the consented profile commit only on success.
 
@@ -843,22 +837,23 @@ Several backend replicas can run behind a load balancer with no session affinity
 [Multi-replica cluster](../architecture/cluster.md).
 
 - PostgreSQL 18 or newer is required. PostgreSQL decides ownership, liveness and held slots. Redis is mandatory
-  on every deployment and carries fire de-duplication, trigger cooldowns and hints. A Redis outage never stops a
+  on every deployment and carries claims, sessions and hints. A Redis outage never stops a
   replica. Lost hints cost one poll, and listeners re-read database state when Redis returns.
-- Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica and the migrate-only
-  job included. Startup is refused when neither is set. A replica raises `cluster.replica_id_conflict` when another
-  process claims its id.
-- Single-owner units (trigger host, workflow resume, repository sync, OAuth refresh, bridge link, presence sweep)
-  each run on one replica. The workload reconciler, watcher and retained scan run under an elected leader.
-- A configuration write is answered once every serving replica has applied it. A replica that cannot keep up fences
-  itself instead of serving stale configuration.
-- Every upgrade stops the whole fleet first. A replica exits with code 76, without counting toward safe mode,
-  while a replica outside its build window holds a lease. The migration job does the same.
-- Admin hub membership is rechecked when an access change is applied and every 5 seconds, so a revoked user
-  leaves the broadcast group within one interval.
+- Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica
+  included. Startup is refused when neither is set.
+- Single-owner units (workflow resume, offline marking of session plugins) each run on one replica. Periodic clean-ups,
+  the repository sync and the network scan run once in the home, on one replica. The Matter bridge link runs on the
+  replica the bridge is connected to. The workload reconciler, watcher and retained scan run under an elected leader.
+- A configuration write is answered once the replica that took it has reloaded the configuration, or after 5 seconds. The
+  other replicas follow within moments, and one that missed the message as soon as it can be reached. A replica cut off from the database keeps its last
+  state and stays in the load balancer.
+- An upgrade with a migration stops the whole fleet first. A build that has to migrate does not start while another
+  replica runs, and a build older than the database does not start at all. It exits with code 75 and names the reason.
+- Admin hub membership is rechecked when an access change is loaded and every 60 seconds, so a user who loses
+  a permission leaves its broadcast group once the replica has loaded the change.
 - Any replica serves a request for an installed plugin type. An instance runs in its pool.
-  Enabling, disabling, editing or deleting an instance, or changing its grant, takes effect on every replica once
-  the write is acknowledged. For a moment the instance can read "not running", and the plugins page refetches
+  Enabling, disabling, editing or deleting an instance, or changing its grant, takes effect on every replica
+  within moments. For a moment the instance can read "not running", and the plugins page refetches
   while an enabled instance starts. A disabled instance's workloads run only after it is enabled and consent
   allows. The install wizard enables the new instance by default and lets the operator switch that off.
 
@@ -901,25 +896,23 @@ command reaches the replica that holds the bridge link. A 504 means the bridge d
 an unpair is harmless. Repeating an open or a rotate revokes whatever the unanswered attempt may have created. A
 503 means no replica held the link or its holder was busy, nothing ran and any client may repeat it.
 
-Resync of the exposure snapshot is served by the replica holding the link. With no live link it answers 400.
+Resync of the exposure snapshot is served by the replica the bridge is connected to. With no live link it answers 400.
 503 and 504 mean the same as above.
 
 ### Behaviour with replicas and outages
 
-- The bridge link runs on one replica. A command a controller sends reaches the device only while that replica
-  holds the link. When the link is stopping the command is dropped, and the controller sees a timeout or its own
+- The bridge link runs on the replica the bridge is connected to. When that replica stops, the bridge connects to
+  another one. A command a controller sends meanwhile is dropped, and the controller sees a timeout or its own
   optimistic value until the next state frame.
-- Saved bridge settings apply on the link holder, and a 30 s reconcile repairs a missed one.
+- Saved bridge settings apply on the replica that runs the link, and a 30 s reconcile repairs a missed one.
 - Live state reaches an ecosystem without a device read per change, and a report that changes nothing sends
-  nothing. A lost state relay is healed from the database within 45 s.
+  nothing. A lost state message is healed from the database within 45 s.
 - A device whose sources are all offline turns unreachable in the ecosystem with the next periodic snapshot (about
   45 s, at most about 90 s). It keeps its endpoint and last shape, so a rename, room, type or label edit reaches
   controllers only once the device is `Online` again.
-- A button press ingested on a replica without the link is forwarded to the holder. It arrives at most once, and
-  exactly once while the holder is known and Redis is up. A press is dropped if it waited 3 s in the forward queue.
-  It is lost when no replica holds the link, while the holder is moving, and while Redis is down. A single node
-  forwards nothing.
-- A device that is un-exposed, or that the bridge identity may no longer see, stops publishing once the link owner
+- A button press seen by a replica the bridge is not connected to is published to the one it is connected to. It
+  arrives at most once. It is lost while the bridge is not connected and when the two replicas cannot reach each other.
+- A device that is un-exposed, or that the bridge identity may no longer see, stops publishing once the link
   has applied the change.
 
 ## Cameras and media
@@ -999,15 +992,9 @@ counting. The `camera.motion` state remains what the camera's own plugin reports
 
 ### Viewer limit
 
-Each camera has a concurrent-viewer budget. It is enforced by a distributed slot limiter that admits viewers when
-the database is unavailable. A live stream renews its slot. If it lapses, it can reclaim a free slot, otherwise it
-ends. Snapshots take no slot.
-
-| Transport | When the budget is exceeded |
-| --- | --- |
-| HTTP stream | The response body ends. A `HEAD` probe reports the current budget |
-| Media WebSocket | Closes with status 1008, reason `viewer limit` |
-| WebRTC | Sends an `end` signal with reason `viewer limit`. If it cannot be delivered within 2 s, the session is cancelled |
+Each camera has a concurrent-viewer budget, counted per replica. A viewer over the budget is answered with status 429
+before a stream or a socket opens, on every transport, and a `HEAD` probe reports the current budget. A viewer who was
+admitted keeps the place until the stream ends. Snapshots take no slot.
 
 The Matter bridge exposes a snapshot camera endpoint by default. It exposes the full camera type only when a media
 port and signaller are present. It pulls media through the same access check and viewer budget as a browser.
@@ -1171,7 +1158,7 @@ Deleting a room (`rooms.manage`, `DELETE /api/rooms/{id}`) asks for confirmation
 
 The wizard is offered only to a person with `home.manage`, until someone finishes it. Completing or skipping it (`POST /api/users/me/onboarding/complete` and `/skip`) needs `home.manage`. A first room also needs `rooms.manage`. A second completion by the same account is a `409`. The wizard proposes the browser's time zone (`Etc/UTC` when none is sent) and a currency from the language (USD with locale `en-US` as the fallback). The person confirms each.
 
-Demo content is optional. The wizard first runs the workload preflight a demo install runs (answers within 30 seconds). If it finds a blocker, such as a failing check at error severity, a missing StorageClass or an unhealthy Virtual Devices simulator, the card is disabled with the reason and fix. Completing setup with demo content starts a background run and answers at once. The app shell shows progress and then the outcome with the backend's reason. Every person with `home.manage` sees the household's latest run in the app shell and in System, Home settings, and can start a new run there. A failure shows again after a reload until dismissed in that browser. A success hides itself after six seconds. A run survives the loss of its replica: the next owner resumes each step.
+Demo content is optional. The wizard first runs the workload preflight a demo install runs (answers within 30 seconds). If it finds a blocker, such as a failing check at error severity, a missing StorageClass or an unhealthy Virtual Devices simulator, the card is disabled with the reason and fix. Completing setup with demo content starts a background run and answers at once. The app shell shows progress and then the outcome with the backend's reason. Every person with `home.manage` sees the household's latest run in the app shell and in System, Home settings, and can start a new run there. A failure shows again after a reload until dismissed in that browser. A success hides itself after six seconds. A run whose replica stops shows as failed and can be started again.
 
 ### Delivery
 
@@ -1200,14 +1187,14 @@ The Overview tab has a status line, the ten worst open alerts and one box per ar
 | Tab | Shows |
 |---|---|
 | Alerts | alerts by state and area with the acknowledge, snooze, silence and repair actions. Filters live in the address, so a link opens already narrowed. See [alerts](alerts.md) |
-| Plugins & workloads | plugin health, workloads with the engine's reason and each volume's capacity, detached volumes, the gateway's live sessions and its handshake failures of the last 24 hours, the plugin roll with Retry and Give up (`workloads.approve`) |
+| Plugins & workloads | plugin health, workloads with the engine's reason and each volume's capacity, detached volumes, the gateway's live sessions and its handshake failures of the last 24 hours |
 | Automations & devices | automations disabled automatically, devices that objects still refer to through features they no longer have, and automations, scenes and shared dashboards that refer to removed devices or helpers |
 | Security | secret provider health and unresolved references, the key ring, configured certificates with expiry highlighted, open egress denials |
-| Cluster (`home.manage`) | every replica with its boot state, build, unit kinds, safe-mode reason and last boot failure; Restart on a running replica and Remove from list on one that is not; each replica's log tail |
+| Cluster (`home.manage`) | every active replica with its build and start time, or that it did not answer; Restart, and each replica's log tail |
 
-On the Cluster tab a replica refused by the start-up window shows `Refused to start <time>` and the box needs attention for 10 minutes. A replica that stopped cleanly, or that was not seen live for `Coordination:MissingReplicaWindow` (default 24 hours), stays listed as stopped and is deleted after `Coordination:BootStateRetention` (default 7 days). While any replica is in safe mode, the tab lists plugin instances with enable switches.
+A replica that stops or dies leaves the Cluster tab. A container that does not start is shown by the container platform, and its reason is the last line of its log.
 
-In Advanced a bell lists what is new since the user last signed in, and each item can be dismissed for this user or silenced for everyone. An open Critical alert or a replica in safe mode raises a banner on every page for a user who may see it. Advanced shows the message and a link. Basic shows "Reeve needs an administrator's attention", linking to System status with no detail. An Advanced user who signs in while a Critical alert is open lands on System status once per sign-in.
+In Advanced a bell lists what is new since the user last signed in, and each item can be dismissed for this user or silenced for everyone. An open Critical alert raises a banner on every page for a user who may see it. Advanced shows the message and a link. Basic shows "Reeve needs an administrator's attention", linking to System status with no detail. An Advanced user who signs in while a Critical alert is open lands on System status once per sign-in.
 
 ### Dates and times
 
@@ -1238,15 +1225,15 @@ A built-in role's default grants are given once, when the role is created or a c
 
 **Built-in administrator.** It is the break-glass account. While it exists it cannot be disabled or lose the Administrator role, not even through OIDC role sync. Every database initializer run restores its existence, password and role.
 
-**Safe mode.** With local login disabled, a safe-mode replica accepts a password only from an account holding the Administrator role. A safe-mode replica is not ready, answers every request outside the recovery and sign-in surface with 503 `replica_not_serving`, and takes no workloads-engine leadership. A peer's Cluster tab can restart it.
+**Administrator password sign-in.** With local login disabled, `Authentication:Oidc:AdministratorPasswordSignIn` lets accounts holding the Administrator role sign in with their password, for the time an identity provider is down. It is off by default and read at start. Every use is audited.
 
 **Failed sign-ins.** Repeated failed password sign-ins block the source address, five attempts for fifteen minutes by default (`Auth:Lockout`). Every name gets the same 429, so nobody can lock another person's account.
 
-**Federated sessions.** A session ends only when the provider refuses its token. If the provider is unreachable, the request gets 503 with `Retry-After`, the session stays, and the web client retries instead of showing the sign-in page. A provider's new signing key is picked up on the first token that names it.
+**Federated sessions.** A request never waits for the identity provider, and an unreachable provider ends no session. When a provider supplies the roles, a role changed there takes effect while the session is used, about five minutes later, and a session whose refresh token the provider refuses ends. A provider's new signing key is picked up on the first token that names it.
 
 **Cross-site requests.** A write or realtime connection that carries the session cookie and that the browser marks `Sec-Fetch-Site: same-site` or `cross-site` is refused with 403 `cross_site_request_refused`, unless its origin is in `Cors:AllowedOrigins`. A request without that header, as plain-HTTP addresses and the phone app produce, is let through.
 
-**How fast changes apply.** A change to what a user may see or control takes effect on every replica within five seconds for requests and thirty seconds for realtime pushes, both tunable. Revoking a session or token, changing a password, and disabling or deleting a user also close that user's SignalR connections on every replica. Sessions are authoritative in Redis and tokens in Postgres. An outage of one store does not end a credential that is valid in the other.
+**How fast changes apply.** A change to what a user may see or control takes effect on every replica within five seconds for requests and thirty seconds for realtime pushes, both tunable. Revoking a session or token, changing a password, and disabling or deleting a user also close that user's SignalR connections on every replica. Sessions and tokens are stored in Postgres. When it does not answer, a session used in the last 15 minutes keeps working and any other request gets 503 with `Retry-After`; nobody is signed out.
 
 ## Energy and utilities
 
@@ -1279,21 +1266,21 @@ To get these figures right, add a meter for the mains reading and put the plug m
 
 ### Storage, analytics and retention
 
-TimescaleDB is the only persistent store, for domain data and time-series history. One database backup is a complete backup, plus the directory or bucket of a filesystem or S3 object storage provider if one is in use. Redis holds only cache, sessions and queues. Backup itself is left to infrastructure. The repository ships backup, restore and verification scripts, and the operator owns frequency, retention and storage. See [backup and restore](../operations/backup-and-restore.md).
+TimescaleDB is the only persistent store, for domain data and time-series history. One database backup is a complete backup, plus the directory or bucket of a filesystem or S3 object storage provider if one is in use. Redis holds only cache, short-lived flow state and queues. Backup itself is left to infrastructure. The repository ships backup, restore and verification scripts, and the operator owns frequency, retention and storage. See [backup and restore](../operations/backup-and-restore.md).
 
 One hourly continuous aggregate backs wide analytics windows, and narrow windows read the raw data. The aggregate excludes the newest hour. Statistics that cannot be recomputed from hourly buckets return null over aggregate-sourced ranges.
 
 Every table that grows daily has a retention policy or a scheduled bulk delete. Audit retention is `Audit:RetentionDays` (default 365, range 1 to 3650). The audit log holds real changes and failures, not read activity or run history, and its page filters by event type, scope and actor.
 
-Migrations apply at boot behind a boot lock, followed by reference seeds and the bootstrap administrator. A migrate-only mode applies the schema and exits.
+Migrations apply at boot behind a boot lock, followed by reference seeds and the bootstrap administrator.
 
 ### A replica that is not serving
 
-A replica that has not joined the cluster, has been fenced or is behind the configuration it must serve refuses requests instead of acting on stale state. The refusal is a problem document with a top-level `errorCode` (`replica_not_serving`, `replica_fenced`, `replica_behind`) and a `Retry-After` header. A write whose commit is refused mid-request answers `503` `write_refused`. If entries were already appended it answers `202` `write_unconfirmed`.
+A replica that is starting or stopping fails `/health/ready`, so a load balancer that follows readiness sends it no requests. A fenced one stays ready, keeps its open connections and answers requests.
 
-A fenced replica still answers sign-in, health, metrics, `/version`, the client configuration, system status, replica logs, the recovery endpoints, and (with `home.manage`) `/api/admin/cluster/skips` and `/api/admin/cluster/status`. It closes open connections, including camera streams and Matter media. It runs no flow step or leader job and hands no command, notification or alert delivery to a plugin. Its plugin instances keep running and receiving device events, so an automation fired by an event only the fenced replica receives does not run during the fence, while one a peer also receives runs there. The devices behind its plugins move to a peer once the plugin closes its connection. The replica resumes once the cluster reports it serving again.
+A fenced replica runs no unit kind and starts no automation run, so an automation fired by an event that only this replica receives does not run. Plugins, helpers and device-model jobs go on. The replica resumes once the cluster reports it serving again.
 
-The Android app waits `Retry-After` and retries an admission refusal once. It does not retry `write_refused`. On `write_refused` or `write_unconfirmed` it shows a notice and re-reads state ([mobile](mobile.md#cluster-refusals)). See [running multiple replicas](../operations/running-multiple-replicas.md).
+See [running multiple replicas](../operations/running-multiple-replicas.md).
 
 ### Health and observability
 
@@ -1319,13 +1306,13 @@ A blocked outbound call raises one `egress.denied` alert per subject (a core cli
 
 Blob-shaped state lives in named providers: the built-in database provider plus any number of local filesystem or S3-compatible providers. They are edited on the Object storage page, or declared by the deployment with `Managed:ObjectStorage`, which makes the list read-only while switching stays available. See [object storage](../operations/configuration.md#object-storage).
 
-Switching providers is a verified copy-and-flip migration that works on any number of replicas. Once the switch is accepted no replica writes to the old backend, and none uses it once the flip commits. One replica drives a migration at a time, and another replica taking over resumes where it stands. A migration that copies existing data ends by deleting target objects outside its snapshot. An operator with `home.manage` can abort a running migration from the Object storage page. The migration is marked failed and audited, and writes resume on the current provider. Objects already copied stay on the target until the next migration to it deletes them.
+Switching providers is a verified copy-and-flip migration that works on any number of replicas. Nothing is copied before every active replica has confirmed that it refuses writes, and a replica that does not answer fails the migration. After the flip a replica that missed the message follows as soon as it can be reached, and until then it only reads the old backend. One replica runs a migration at a time. When it stops, another one copies again from the start. A migration ends by deleting target objects that the source does not hold. A failed one is not repeated by itself. An operator with `home.manage` can abort a running migration from the Object storage page. The migration is marked failed and audited, and writes resume on the current provider. Objects already copied stay on the target until the next migration to it deletes them.
 
 ### Resilience
 
-Two consecutive failed boots engage safe mode, which disables non-essential subsystems and offers a recovery interface for fixing the configuration that broke the boot. Boot state is kept in the database. A backend started while the database is still coming up waits for it for a bounded time. One whose database never answers exits so its restart policy tries again, and that does not count toward safe mode.
+A backend that cannot start writes the reason as the last line of its log and exits, so its restart policy tries again. It counts no failures and has no reduced mode. A backend started while the database is still coming up waits for it for a bounded time.
 
-The operator status API summarises the permission-filtered cluster, plugin, workload, gateway, security, certificate and build views. A missing report marks that replica incomplete, and only unreadable report storage makes dependent boxes unavailable. Boot history cannot be removed for a current, live or recently failing replica. Key-ring metadata is available to `secrets.bind` holders through the status API.
+The operator status API summarises the permission-filtered cluster, plugin, workload, gateway, security, certificate and build views. A replica that does not answer is named, and the boxes show what the others report. Key-ring metadata is available to `secrets.bind` holders through the status API.
 
 ## Deliberately not in the product
 

@@ -114,7 +114,7 @@ public sealed class WaitForPropertyWakeTests
             return Task.CompletedTask;
         });
         var feed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
-        await new ReeveWorkflowPredicateWakeFeed(feed, source, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance)
+        await new ReeveWorkflowPredicateWakeFeed(feed, source, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance)
             .StartAsync(CancellationToken.None);
 
         return new Wired(db, workflow, deviceId, engine, waker, feed, wakes);

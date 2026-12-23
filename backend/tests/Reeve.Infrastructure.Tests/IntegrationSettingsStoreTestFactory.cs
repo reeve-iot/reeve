@@ -10,5 +10,5 @@ namespace Reeve.Infrastructure.Tests;
 internal static class IntegrationSettingsStoreTestFactory
 {
     public static IntegrationSettingsStore Create(ReeveDbContext db, IDataProtectionProvider protector, ILogger<IntegrationSettingsStore> logger) =>
-        new(db, protector, logger, new Reeve.Infrastructure.Observability.KnownSecretRegistry(), new Fakes.InMemoryInstanceConfigWriteCoordinator(db), new Reeve.Infrastructure.Tests.Fakes.PassThroughConfigChangeWriter());
+        new(db, protector, logger, new Reeve.Infrastructure.Observability.KnownSecretRegistry(), new Fakes.InMemoryInstanceConfigWriteCoordinator(db));
 }

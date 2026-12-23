@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Secrets;
 using Reeve.Egress;
-using Reeve.Infrastructure.Cluster.Units;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Security;
@@ -136,10 +136,8 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<IKnownSecretRegistry>(),
             sp.GetRequiredService<ISecretResolutionFailureAuditor>()));
         services.AddSingleton<ISecretResolver>(sp => sp.GetRequiredService<CachedSecretResolver>());
-        services.AddSingleton<ISecretRefreshHost, ScopedSecretRefreshHost>();
-        services.AddSingleton<SecretReferenceRefreshService>();
-        services.AddSingleton<ISecretReferenceRefreshService>(sp => sp.GetRequiredService<SecretReferenceRefreshService>());
-        services.AddReeveJob<SecretReferenceRefreshService>(SecretReferenceRefreshService.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        services.AddSingleton<ISecretReferenceReader, SecretReferenceReader>();
+        services.AddReplicaRequestHandler<RefreshSecretNamesHandler, RefreshSecretNames, RefreshedSecretNames>();
         services.AddHostedService<VaultAuthenticationMaintenanceService>();
         services.AddHostedService<SecretReferenceStartupDiagnosticsService>();
     }

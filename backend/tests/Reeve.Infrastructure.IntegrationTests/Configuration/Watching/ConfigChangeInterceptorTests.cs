@@ -1,16 +1,19 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using AwesomeAssertions;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
@@ -102,6 +105,18 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_save_whose_outcome_is_unknown_is_announced()
+    {
+        await using var db = Open(new LostAnswer());
+
+        await FluentActions.Awaiting(() => RenameAsync(db, "Attic lamp")).Should().ThrowAsync<DbUpdateException>();
+
+        IReadOnlyList<(ConfigGroup, string)> taken = [];
+        await Spin.UntilAsync(() => (taken = changes.Taken()).Count > 0, TimeSpan.FromSeconds(30));
+        taken.Should().Equal((ConfigGroup.Devices, "Attic lamp"));
+    }
+
+    [Fact]
     public async Task A_bulk_update_is_announced_only_when_it_writes_a_watched_column()
     {
         await using var db = Open();
@@ -119,7 +134,7 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     public async Task A_write_that_answers_rows_is_announced()
     {
         await using var db = Open();
-        var store = new SqlDeviceExposureMetadataStore(db, Substitute.For<IChangeLog>());
+        var store = new SqlDeviceExposureMetadataStore(db);
 
         await store.SetKeyAsync(deviceId, pluginInstanceId, "isExposed", "true", Moment, CancellationToken.None);
         changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Matter);
@@ -158,6 +173,36 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_workflow_removed_in_a_scope_enlisted_in_the_host_is_announced_when_the_host_commits()
+    {
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Watched", null, SeededWorkflow.StartOnly, null, null, true, userId, Moment);
+        await using (var seeding = Open())
+        {
+            await seeding.SeedWorkflowAsync(workflow);
+        }
+
+        changes.Taken();
+        var interceptor = Interceptor();
+        await using var host = new ReeveDbContext(
+            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().AddInterceptors(interceptor).Options);
+        await using var workflows = new WorkflowDbContext(
+            new DbContextOptionsBuilder<WorkflowDbContext>().UseNpgsql(host.Database.GetDbConnection()).AddInterceptors(interceptor).Options);
+        await using var transaction = await host.Database.BeginTransactionAsync();
+        await using (var scope = await new ReeveWorkflowEditorTransaction(host, workflows).BeginAsync())
+        {
+            await workflows.Workflows.Where(row => row.Id == workflow.Id).ExecuteUpdateAsync(
+                row => row.SetProperty(entity => entity.CurrentVersionId, (Guid?)null).SetProperty(entity => entity.DraftVersionId, (Guid?)null));
+            await workflows.WorkflowVersions.Where(row => row.WorkflowId == workflow.Id).ExecuteDeleteAsync();
+            await workflows.Workflows.Where(row => row.Id == workflow.Id).ExecuteDeleteAsync();
+            await scope.CommitAsync();
+        }
+
+        changes.Taken().Should().BeEmpty();
+        await transaction.CommitAsync();
+        changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Workflows);
+    }
+
+    [Fact]
     public async Task A_failing_announcement_does_not_fail_the_save()
     {
         changes.Read = () => throw new InvalidOperationException("The bus is away.");
@@ -181,10 +226,19 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
         return await db.LogicalDevices.Where(row => row.Id == deviceId).Select(row => row.FriendlyName).SingleAsync();
     }
 
-    private ReeveDbContext Open() => new(
-        new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().AddInterceptors(Interceptor()).Options);
+    private ReeveDbContext Open(params IInterceptor[] more) => new(
+        new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().AddInterceptors([Interceptor(), .. more]).Options);
 
     private ConfigChangeInterceptor Interceptor() => new(() => changes, NullLogger<ConfigChangeInterceptor>.Instance);
+
+    private sealed class LostAnswer : DbCommandInterceptor
+    {
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default) =>
+            eventData.CommandSource is CommandSource.SaveChanges
+                ? throw new InvalidOperationException("the answer was lost")
+                : ValueTask.FromResult(result);
+    }
 
     private sealed class RecordedChanges : IConfigChanges
     {

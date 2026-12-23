@@ -1,12 +1,6 @@
-using System.Data;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using Npgsql;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Persistence;
 
@@ -26,8 +20,7 @@ public sealed class DeviceStateLoaderTests
         await db.SaveChangesAsync();
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
-        var rows = await DeviceStateLoader.LoadAsync(read, null, CancellationToken.None);
+        var rows = await DeviceStateLoader.LoadAsync(pass.Db, CancellationToken.None);
 
         var createdIds = new[] { merged.Id, retired.Id };
         var createdRows = rows.Where(row => createdIds.Contains(row.Id)).ToList();
@@ -43,18 +36,27 @@ public sealed class DeviceStateLoaderTests
     }
 
     [Fact]
-    public async Task Loads_only_the_hinted_devices()
+    public async Task Loads_what_an_ingest_view_is_built_from_in_a_fixed_order()
     {
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Loads_only_the_hinted_devices)}-{Guid.NewGuid():N}");
-        var first = AddDevice(db, "First", "Light", ("f-1", 0));
-        AddDevice(db, "Second", "Light", ("s-1", 0));
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Loads_what_an_ingest_view_is_built_from_in_a_fixed_order)}-{Guid.NewGuid():N}");
+        var device = AddDevice(db, "Hallway", "Light", ("a-1", 0), ("a-2", 1), ("a-3", 2));
+        device.SetFreshnessTtlSecondsOverride(30, Now);
+        device.SetFailoverPolicy(FailoverPolicy.Sticky, Now);
+        device.SetCriticalCapabilityKeys(["light.state"]);
+        var others = Enumerable.Range(0, 5).Select(number => AddDevice(db, $"Other {number}", "Light", ($"o-{number}", 0)).Id).ToList();
         await db.SaveChangesAsync();
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
-        var rows = await DeviceStateLoader.LoadAsync(read, new HashSet<Guid> { first.Id, Guid.NewGuid() }, CancellationToken.None);
+        var rows = await DeviceStateLoader.LoadAsync(pass.Db, CancellationToken.None);
 
-        rows.Select(row => row.Id).Should().BeEquivalentTo([first.Id]);
+        var hallway = rows.Single(row => row.Id == device.Id);
+        hallway.FreshnessTtlSecondsOverride.Should().Be(30);
+        hallway.FailoverPolicy.Should().Be(FailoverPolicy.Sticky);
+        hallway.CriticalCapabilityKeysJson.Should().Be(device.CriticalCapabilityKeysJson);
+        hallway.Sources.Select(source => source.Id).Should().Equal(
+            device.Sources.Select(source => source.Id).OrderBy(id => id.ToString("N"), StringComparer.Ordinal));
+        rows.Select(row => row.Id).Should().Contain(others)
+            .And.BeInAscendingOrder(Comparer<Guid>.Create((left, right) => string.CompareOrdinal(left.ToString("N"), right.ToString("N"))));
     }
 
     [Fact]
@@ -65,14 +67,13 @@ public sealed class DeviceStateLoaderTests
         await db.SaveChangesAsync();
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
-        (await DeviceStateLoader.LoadAsync(read, null, CancellationToken.None))
+        (await DeviceStateLoader.LoadAsync(pass.Db, CancellationToken.None))
             .Select(row => row.Id).Should().Contain(before.Id);
 
         AddDevice(db, "After", "Light", ("a-1", 0));
         await db.SaveChangesAsync();
 
-        var rows = await DeviceStateLoader.LoadAsync(read, null, CancellationToken.None);
+        var rows = await DeviceStateLoader.LoadAsync(pass.Db, CancellationToken.None);
         rows.Select(row => row.Id).Should().BeEquivalentTo([before.Id], "the pass's snapshot predates the second device");
     }
 
@@ -85,9 +86,8 @@ public sealed class DeviceStateLoaderTests
         await db.SaveChangesAsync();
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
-        var rows = await DeviceStateLoader.LoadAsync(read, null, CancellationToken.None);
-        var state = DeviceState.Load(rows, build: 1, threshold: 0);
+        var rows = await DeviceStateLoader.LoadAsync(pass.Db, CancellationToken.None);
+        var state = DeviceState.Load(rows);
 
         var createdIds = new[] { first.Id, second.Id };
         var createdRows = rows.Where(row => createdIds.Contains(row.Id)).ToList();
@@ -122,45 +122,5 @@ public sealed class DeviceStateLoaderTests
         var result = LogicalDevice.RehomeSource(original, source.Id, "Switch", null, Guid.NewGuid(), Now);
         db.LogicalDevices.AddRange(result.From, result.Target);
         return result.From;
-    }
-
-    private sealed class SnapshotPass : IAsyncDisposable
-    {
-        private readonly NpgsqlConnection connection;
-        private readonly NpgsqlTransaction transaction;
-        private readonly ServiceProvider services = ReconcileTestServices.Create();
-
-        private SnapshotPass(NpgsqlConnection connection, NpgsqlTransaction transaction)
-        {
-            this.connection = connection;
-            this.transaction = transaction;
-            Context = new ReconcileContext(
-                DeviceReconciler.Type, 0, 1, 1, true, null, null, transaction, _ => throw new NotSupportedException());
-        }
-
-        public ReconcileContext Context { get; }
-
-        public static async Task<SnapshotPass> BeginAsync(ReeveDbContext source)
-        {
-            var connection = new NpgsqlConnection(source.Database.GetConnectionString());
-            await connection.OpenAsync();
-            var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
-            await using (var readOnly = new NpgsqlCommand("SET TRANSACTION READ ONLY", connection, transaction))
-            {
-                await readOnly.ExecuteNonQueryAsync();
-            }
-
-            return new SnapshotPass(connection, transaction);
-        }
-
-        public ReeveDbContext CreateReadContext() =>
-            new ReconcileDbContextFactory(Options.Create(new ClusterOptions { ReconcileTimeout = TimeSpan.FromSeconds(30) }), services).Create(Context);
-
-        public async ValueTask DisposeAsync()
-        {
-            await transaction.DisposeAsync();
-            await connection.DisposeAsync();
-            await services.DisposeAsync();
-        }
     }
 }

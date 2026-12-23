@@ -64,12 +64,12 @@ public sealed class PluginInstanceManagerTests
         var load = new TaskCompletionSource<PluginInstanceRow?>();
         rows.LoadForStartAsync(instanceId, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>()).Returns(load.Task);
 
-        var restart = manager.RestartInstanceAsync(instanceId, CancellationToken.None);
+        var start = manager.StartInstanceAsync(instanceId, CancellationToken.None);
 
         Snapshot.Faulted().Should().ContainSingle().Which.InstanceId.Should().Be(instanceId);
 
         load.SetResult(null);
-        await restart;
+        await start;
 
         Snapshot.Faulted().Should().BeEmpty();
     }

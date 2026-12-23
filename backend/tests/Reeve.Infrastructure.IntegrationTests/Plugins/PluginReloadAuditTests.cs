@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,6 +29,9 @@ public sealed class PluginReloadAuditTests
 {
     private readonly IAuthorizationService authorizationService = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pluginInstanceManager = Substitute.For<IPluginInstanceManager>();
+    private readonly Reeve.Infrastructure.Plugins.Operations.IPluginOperations operations = Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>();
+    private readonly IPluginTypeView pluginTypes = Substitute.For<IPluginTypeView>();
+    private readonly PluginRegistry registry = new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly ISystemClock systemClock = Substitute.For<ISystemClock>();
     private readonly IReplicaIdentity replicaIdentity = new ReplicaIdentity(envReplicaId: "test-replica", configuredReplicaId: null);
@@ -46,14 +47,9 @@ public sealed class PluginReloadAuditTests
         pluginInstanceManager.IsInstanceRunning(Arg.Any<Guid>()).Returns(true);
     }
 
-    private (PluginManagementService Service, ReeveDbContext DbContext) CreateService(
-        string testName,
-        IReadOnlyDictionary<string, IPluginFactory>? factories = null)
+    private (PluginManagementService Service, ReeveDbContext DbContext) CreateService(string testName)
     {
         var dbContext = TestDbContextFactory.Create(testName);
-        var registry = new PluginRegistry(
-            factories ?? new Dictionary<string, IPluginFactory>(),
-            new DiscoveryMatcherIndex([]));
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             dbContext,
             TestDbContextFactory.DataProtectionProvider,
@@ -66,6 +62,7 @@ public sealed class PluginReloadAuditTests
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             pluginInstanceManager,
+            operations,
             auditWriter,
             settingsStore,
             authorizationService,
@@ -77,54 +74,12 @@ public sealed class PluginReloadAuditTests
             replicaIdentity: replicaIdentity,
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
-            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
+            pluginTypes: pluginTypes,
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(pluginInstanceManager));
         return (service, dbContext);
-    }
-
-    private PluginManagementService CreateSecondService(
-        string testName,
-        IReadOnlyDictionary<string, IPluginFactory>? factories = null)
-    {
-        var dbContext = TestDbContextFactory.Create(testName, ensureFresh: false, ensureCreated: false);
-        var registry = new PluginRegistry(
-            factories ?? new Dictionary<string, IPluginFactory>(),
-            new DiscoveryMatcherIndex([]));
-        var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
-            dbContext,
-            TestDbContextFactory.DataProtectionProvider,
-            NullLogger<IntegrationSettingsStore>.Instance);
-        var pluginsOptions = new TestOptionsMonitor<PluginsOptions>(new PluginsOptions());
-        return new PluginManagementService(
-            dbContext,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
-            registry,
-            new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
-            pluginInstanceManager,
-            auditWriter,
-            settingsStore,
-            authorizationService,
-            systemClock,
-            pluginsOptions,
-            Reeve.Workloads.Testing.HostModuleStore.ConsentStore(dbContext),
-            Reeve.Workloads.Testing.HostModuleStore.InstanceRepository(dbContext),
-            Reeve.Workloads.Testing.HostModuleStore.Context(dbContext),
-            replicaIdentity: replicaIdentity,
-            activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
-            consentEnforcer: null,
-            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
-            pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            flows: TestPluginFlows.InProcess(pluginInstanceManager));
     }
 
     private sealed class TestOptionsMonitor<T> : IOptionsMonitor<T>
@@ -134,6 +89,13 @@ public sealed class PluginReloadAuditTests
         public T CurrentValue { get; }
         public T Get(string? name) => CurrentValue;
         public IDisposable? OnChange(Action<T, string?> listener) => null;
+    }
+
+    private static IPluginFactory CreateFactory(string typeId)
+    {
+        var factory = Substitute.For<IPluginFactory>();
+        factory.PluginTypeId.Returns(typeId);
+        return factory;
     }
 
     [Fact]
@@ -152,117 +114,40 @@ public sealed class PluginReloadAuditTests
         reload.ReplicaId.Should().Be(instance.ReplicaId);
     }
 
-    private System.Collections.Concurrent.ConcurrentBag<ApplicationAuditEntry> ConfigureAuditCapture()
-    {
-        var captured = new System.Collections.Concurrent.ConcurrentBag<ApplicationAuditEntry>();
-        auditWriter
-            .WriteAsync(Arg.Do<ApplicationAuditEntry>(captured.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        return captured;
-    }
-
-    private static async Task<(string Path, string Sha)> WriteTempDllAsync(byte[] content)
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"probe-{Guid.NewGuid():N}.dll");
-        await File.WriteAllBytesAsync(path, content);
-        var sha = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
-        return (path, sha);
-    }
-
-    private static JsonElement SerializeMetadata(object? metadata)
-        => JsonSerializer.SerializeToDocument(metadata).RootElement;
-
-    private static IPluginFactory Installed(string typeId, string assemblyPath) =>
-        InertPooledFactories.Create().Create(
-            typeId, "1.0.0", assemblyPath,
-            new PluginDeclaration(
-                PluginDeclarationSchema.Current,
-                new PluginFactoryDescriptor("Test Plugin", "A test plugin.", PluginCategory.Input, [], [], [], [], [], true),
-                new PluginPartsDescriptor([], [], [])));
-
-    private async Task<string?> RequestedShaAsync(PluginManagementService service, Guid instanceId)
-    {
-        var captured = ConfigureAuditCapture();
-        await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-        var requested = captured.Should().ContainSingle(entry => entry.Action == "plugin.reload.requested").Subject;
-        return SerializeMetadata(requested.Metadata).GetProperty("toSha").GetString();
-    }
-
     [Fact]
-    public async Task A_reload_is_audited_with_the_hash_the_installed_build_has_when_it_is_requested()
+    public async Task A_reload_takes_the_installed_version_first_and_audits_the_version_it_left_and_the_one_it_loaded()
     {
-        var (assemblyPath, installedSha) = await WriteTempDllAsync("fixture:OLD-bytes-fixture"u8.ToArray());
-        try
-        {
-            var (service, dbContext) = CreateService(
-                nameof(A_reload_is_audited_with_the_hash_the_installed_build_has_when_it_is_requested),
-                new Dictionary<string, IPluginFactory> { ["plugin.test"] = Installed("plugin.test", assemblyPath) });
-            var instanceId = Guid.NewGuid();
-            dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Replace Test", true, systemClock.UtcNow));
-            await dbContext.SaveAllAsync();
-            var replacement = "fixture:NEW-bytes-fixture-after-operator-swap"u8.ToArray();
-
-            var before = await RequestedShaAsync(service, instanceId);
-            await File.WriteAllBytesAsync(assemblyPath, replacement);
-            var after = await RequestedShaAsync(service, instanceId);
-
-            before.Should().Be(installedSha);
-            after.Should().Be(Convert.ToHexString(SHA256.HashData(replacement)).ToLowerInvariant());
-        }
-        finally
-        {
-            File.Delete(assemblyPath);
-        }
-    }
-
-    [Fact]
-    public async Task A_reload_whose_installed_build_is_missing_is_audited_without_a_hash()
-    {
-        var missing = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.dll");
-        var (service, dbContext) = CreateService(
-            nameof(A_reload_whose_installed_build_is_missing_is_audited_without_a_hash),
-            new Dictionary<string, IPluginFactory> { ["plugin.test"] = Installed("plugin.test", missing) });
+        var (service, dbContext) = CreateService(nameof(A_reload_takes_the_installed_version_first_and_audits_the_version_it_left_and_the_one_it_loaded));
         var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Missing Test", true, systemClock.UtcNow));
+        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Version Test", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
+        registry.Register(CreateFactory("plugin.test"), "1.0.0");
+        pluginTypes.RefreshAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            registry.Register(CreateFactory("plugin.test"), "1.1.0");
+            return Task.CompletedTask;
+        });
+        string? versionAtReload = null;
+        pluginInstanceManager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            versionAtReload = registry.FindRegistered("plugin.test")?.Version;
+            return Task.CompletedTask;
+        });
+        var captured = new List<ApplicationAuditEntry>();
+        auditWriter.WriteAsync(Arg.Do<ApplicationAuditEntry>(captured.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 
-        (await RequestedShaAsync(service, instanceId)).Should().BeNull();
+        await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+
+        versionAtReload.Should().Be("1.1.0", "the instance starts on what is installed, not on what this process had loaded before");
+        var requested = MetadataOf(captured, "plugin.reload.requested");
+        requested.GetProperty("instanceId").GetGuid().Should().Be(instanceId);
+        requested.GetProperty("version").GetString().Should().Be("1.0.0");
+        var completed = MetadataOf(captured, "plugin.reload.completed");
+        completed.GetProperty("instanceId").GetGuid().Should().Be(instanceId);
+        completed.GetProperty("version").GetString().Should().Be("1.1.0");
+        completed.GetProperty("durationMs").GetInt64().Should().BeGreaterThanOrEqualTo(0);
     }
 
-    [Fact]
-    public async Task Concurrent_reloads_of_two_types_each_record_the_hash_of_their_own_build()
-    {
-        var (pathA, shaA) = await WriteTempDllAsync(Encoding.UTF8.GetBytes("fixture:concurrent-A:" + Guid.NewGuid()));
-        var (pathB, shaB) = await WriteTempDllAsync(Encoding.UTF8.GetBytes("fixture:concurrent-B:" + Guid.NewGuid()));
-        try
-        {
-            var factories = new Dictionary<string, IPluginFactory>
-            {
-                ["plugin.a"] = Installed("plugin.a", pathA),
-                ["plugin.b"] = Installed("plugin.b", pathB),
-            };
-            var testName = nameof(Concurrent_reloads_of_two_types_each_record_the_hash_of_their_own_build);
-            var (serviceA, dbContext) = CreateService(testName, factories);
-            var serviceB = CreateSecondService(testName, factories);
-            var instanceA = Guid.NewGuid();
-            var instanceB = Guid.NewGuid();
-            dbContext.PluginInstances.Add(new PluginInstance(instanceA, "plugin.a", "Concurrent A", true, systemClock.UtcNow));
-            dbContext.PluginInstances.Add(new PluginInstance(instanceB, "plugin.b", "Concurrent B", true, systemClock.UtcNow));
-            await dbContext.SaveAllAsync();
-            var captured = ConfigureAuditCapture();
-
-            await Task.WhenAll(
-                serviceA.ReloadInstanceAsync(actorUserId, instanceA, CancellationToken.None),
-                serviceB.ReloadInstanceAsync(actorUserId, instanceB, CancellationToken.None));
-
-            captured.Where(entry => entry.Action == "plugin.reload.requested")
-                .ToDictionary(entry => entry.EntityId!.Value, entry => SerializeMetadata(entry.Metadata).GetProperty("toSha").GetString())
-                .Should().Equal(new Dictionary<Guid, string?> { [instanceA] = shaA, [instanceB] = shaB });
-        }
-        finally
-        {
-            File.Delete(pathA);
-            File.Delete(pathB);
-        }
-    }
+    private static JsonElement MetadataOf(IEnumerable<ApplicationAuditEntry> entries, string action) =>
+        JsonSerializer.SerializeToElement(entries.Should().ContainSingle(entry => entry.Action == action).Subject.Metadata);
 }

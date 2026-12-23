@@ -33,8 +33,8 @@ link-local or scope-id-bearing address is only meaningful in the network namespa
 rejects it instead of letting the pairing time out later.
 
 The onboarding session is stored server-side in the shared database, not in replica memory, and the app resumes
-by polling it. Expired sessions are swept by the `onboarding-session-maintenance` job, which runs every 60 seconds
-by default on the one replica that holds it. The provider does not create a device row. The device appears through
+by polling it. Expired sessions are swept every minute by the `onboarding-sessions` maintenance step, which runs once in the
+home. The provider does not create a device row. The device appears through
 the normal asynchronous device sync, and the session is matched to it by the commissioned node id.
 
 ### Elements the specification does not define

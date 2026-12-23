@@ -4,15 +4,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Automations;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Observability;
-using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Automations;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Automations;
@@ -21,7 +16,6 @@ public sealed class TriggerConfigProtectorTests
 {
     private static TriggerConfigProtector Create(IDataProtectionProvider? provider = null) =>
         new(provider ?? new EphemeralDataProtectionProvider(),
-            new TriggerPluginRegistry([new WebhookTriggerPluginFactory(Substitute.For<IWebhookTriggerService>())], []),
             NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
 
     private const string Plain = """{"webhookId":"hook-1","secret":"hunter2-secret"}""";
@@ -83,8 +77,7 @@ public sealed class TriggerConfigProtectorTests
     public void An_unreadable_envelope_fails_closed_and_the_log_names_the_trigger_but_never_the_secret()
     {
         var logger = new CapturingLogger<TriggerConfigProtector>();
-        var registry = new TriggerPluginRegistry([new WebhookTriggerPluginFactory(Substitute.For<IWebhookTriggerService>())], []);
-        var protector = new TriggerConfigProtector(new EphemeralDataProtectionProvider(), registry, logger, new KnownSecretRegistry());
+        var protector = new TriggerConfigProtector(new EphemeralDataProtectionProvider(), logger, new KnownSecretRegistry());
         const string plaintextSecret = "enc:plaintext-secret";
 
         var triggerId = Guid.NewGuid();
@@ -116,15 +109,10 @@ public sealed class TriggerConfigProtectorTests
     [Fact]
     public void Protector_can_be_activated_by_constructor_injection()
     {
-        var registry = new TriggerPluginRegistry(
-            [new WebhookTriggerPluginFactory(Substitute.For<IWebhookTriggerService>())], []);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDataProtection();
-        services.AddSingleton(registry);
         services.AddSingleton<IKnownSecretRegistry>(new KnownSecretRegistry());
-        services.AddSingleton<Func<TriggerPluginRegistry>>(provider =>
-            () => provider.GetRequiredService<TriggerPluginRegistry>());
         services.AddSingleton<TriggerConfigProtector>();
 
         using var provider = services.BuildServiceProvider();

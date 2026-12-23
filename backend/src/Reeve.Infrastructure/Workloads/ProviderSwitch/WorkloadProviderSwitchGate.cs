@@ -1,12 +1,11 @@
 using Microsoft.Extensions.Configuration;
+using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
-using Reeve.Application.Configuration.Snapshots;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Infrastructure.Workloads.ManagedState;
 using Reeve.Workloads.Abstractions;
-using Reeve.Workloads.Abstractions.Contracts;
 
 namespace Reeve.Infrastructure.Workloads.ProviderSwitch;
 
@@ -14,28 +13,18 @@ public sealed class WorkloadProviderSwitchGate(
     IConfiguration configuration,
     IManagedWorkloadSettings managed,
     IWorkloadOrchestratorSettingsService settings,
-    IAppliedSnapshotStatusReader statusReader) : IWorkloadProviderSwitchGate
+    IOpenAlertReader openAlerts) : IWorkloadProviderSwitchGate
 {
     public async Task<WorkloadProviderSwitchPending?> ReadAsync(CancellationToken cancellationToken)
     {
         var declared = managed.OrchestratorManaged;
         if (!declared) return null;
-        WorkloadProviderId effective = default;
-        string? notServedReason = null;
-        try
-        {
-            effective = (await settings.GetAsync(cancellationToken).ConfigureAwait(false)).EffectiveProvider;
-        }
-        catch (ManagedWorkloadSettingsNotServedException notServed)
-        {
-            notServedReason = notServed.Reason;
-        }
-
+        var effective = (await settings.GetAsync(cancellationToken).ConfigureAwait(false)).EffectiveProvider;
         if (WorkloadProviderSwitchDecision.PendingTarget(declared, configuration[WorkloadManagedSections.DeclaredProviderPath], effective) is not { } target) return null;
-        var head = (await statusReader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            .FirstOrDefault(item => string.Equals(item.Feature, FeatureKeys.WorkloadOrchestrator, StringComparison.Ordinal));
+        var pending = (await PendingDeclarations.ReadAsync(openAlerts, cancellationToken).ConfigureAwait(false))
+            .GetValueOrDefault(FeatureKeys.WorkloadOrchestrator);
         return new WorkloadProviderSwitchPending(
-            target.Value, effective.IsEmpty ? null : effective.Value, head?.PendingCode, head?.PendingReason ?? notServedReason, head?.PendingSinceUtc);
+            target.Value, effective.IsEmpty ? null : effective.Value, pending?.Code, pending?.Reason, pending?.PendingSinceUtc);
     }
 
     public async Task EnsureNoneAsync(CancellationToken cancellationToken)

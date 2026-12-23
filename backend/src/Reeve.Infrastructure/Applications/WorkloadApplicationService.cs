@@ -11,7 +11,6 @@ using Reeve.Domain.Permissions;
 using Reeve.Domain.Workloads;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Infrastructure.Cameras.MediaPlane;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Consent;
@@ -101,7 +100,6 @@ public sealed partial class WorkloadApplicationService(
     IWorkloadProviderRegistry providers,
     IAttachmentPinBuilder attachmentPins,
     IApplicationConsentEnforcer enforcer,
-    IClusterMutexProvider mutexes,
     IAuthorizationService authorization,
     IDeploymentCapabilities capabilities,
     IAuditWriter auditWriter,
@@ -214,11 +212,7 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(request);
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
             .ConfigureAwait(false);
-        await using var admission = type.Singleton
-            ? await AdmitSingletonAsync(type, cancellationToken).ConfigureAwait(false)
-            : await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         await RefuseASecondSingletonAsync(type, cancellationToken).ConfigureAwait(false);
-        await RefuseADeletedPoolAsync(type, id, cancellationToken).ConfigureAwait(false);
         await RefuseWhileARemovedApplicationIsTornDownAsync(type, cancellationToken).ConfigureAwait(false);
 
         if (await switchGate.ReadAsync(cancellationToken).ConfigureAwait(false) is { } pending)
@@ -261,35 +255,36 @@ public sealed partial class WorkloadApplicationService(
             profile,
             actorUserId,
             clock.UtcNow);
-        RefuseIfLost(admission, LostBeforeDeployText);
         await RecordReleaseAsync(type, cancellationToken).ConfigureAwait(false);
 
         var pins = await attachmentPins.PinsAsync(
                 WorkloadConsentEnforcer.ConsentedOperatorNetworkNames(read.After, profile), cancellationToken)
             .ConfigureAwait(false);
-        RefuseIfLost(admission, LostBeforeDeployText);
-        var materialized = await lifecycle.MaterializeAsync(
-            new WorkloadGroupInstall
-            {
-                GroupInstanceId = id,
-                GroupId = type.TypeId,
-                SourceKey = ApplicationManifestSource.SourceKey,
-                Version = version,
-                Parameters = parameters,
-                AttachmentPins = pins,
-                RequirementsFingerprint = read.Fingerprint,
-                SuppressReconcileNudge = true,
-            },
-            cancellationToken).ConfigureAwait(false);
-        if (materialized.Outcome != WorkloadMaterializeOutcome.Materialized)
+        await RecordOwnerAsync(type, application, cancellationToken).ConfigureAwait(false);
+        try
         {
-            throw new ApplicationRefusedException(
-                ApplicationRefusedException.Invalid,
-                materialized.Message ?? $"The application could not be deployed ({materialized.Outcome}).");
+            await MaterializeAsync(
+                type,
+                new WorkloadGroupInstall
+                {
+                    GroupInstanceId = id,
+                    GroupId = type.TypeId,
+                    SourceKey = ApplicationManifestSource.SourceKey,
+                    Version = version,
+                    Parameters = parameters,
+                    AttachmentPins = pins,
+                    RequirementsFingerprint = read.Fingerprint,
+                    SuppressReconcileNudge = true,
+                },
+                parameters,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            await ForgetOwnerAsync(application).ConfigureAwait(false);
+            throw;
         }
 
-        await StoreParametersAsync(type, id, parameters, cancellationToken).ConfigureAwait(false);
-        await RecordOwnerAsync(type, application, cancellationToken).ConfigureAwait(false);
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "application.deployed", "WorkloadApplication", id, new
             {
@@ -300,6 +295,37 @@ public sealed partial class WorkloadApplicationService(
             cancellationToken).ConfigureAwait(false);
         LogDeployed(logger, id, type.TypeId, version);
         return await ToDtoAsync(application, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task MaterializeAsync(
+        ApplicationType type,
+        WorkloadGroupInstall install,
+        IReadOnlyDictionary<string, string?> parameters,
+        CancellationToken cancellationToken)
+    {
+        var materialized = await lifecycle.MaterializeAsync(install, cancellationToken).ConfigureAwait(false);
+        if (materialized.Outcome != WorkloadMaterializeOutcome.Materialized)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Invalid,
+                materialized.Message ?? $"The application could not be deployed ({materialized.Outcome}).");
+        }
+
+        await StoreParametersAsync(type, install.GroupInstanceId, parameters, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ForgetOwnerAsync(WorkloadApplication application)
+    {
+        try
+        {
+            db.Entry(application).State = EntityState.Detached;
+            await db.WorkloadApplications.Where(candidate => candidate.Id == application.Id)
+                .ExecuteDeleteAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogOwnerNotForgotten(logger, exception, application.Id);
+        }
     }
 
     public async Task<ApplicationUpdatePreviewResponse> PreviewUpdateAsync(
@@ -340,7 +366,6 @@ public sealed partial class WorkloadApplicationService(
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
             .ConfigureAwait(false);
         await RefuseAPluginPoolAsync(id, cancellationToken).ConfigureAwait(false);
-        await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var target = await RequireUpdateTargetAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
         RefuseInvalidParameters(target.Type, request.Parameters ?? NoValues);
         if (!target.Application.IsEnabled)
@@ -372,9 +397,12 @@ public sealed partial class WorkloadApplicationService(
         }
 
         var profile = JoinedConsent(target, recorded, read.After, request.Parameters);
-        RefuseIfLost(admission);
         await RecordReleaseAsync(target.Type, cancellationToken).ConfigureAwait(false);
-        RefuseIfLost(admission);
+        if (await activeIntents.GetActiveIntentIdAsync(id, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            throw UpdateIsRunning();
+        }
+
         target.Application.RecordConsent(profile, clock.UtcNow);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         var existing = target.Rows.Select(row => row.WorkloadId).ToHashSet(StringComparer.Ordinal);
@@ -387,9 +415,6 @@ public sealed partial class WorkloadApplicationService(
         WorkloadUpdateInitiationResult initiation;
         try
         {
-            RefuseIfLost(
-                admission,
-                "This replica lost its hold on the application before it started the update, so no update was started. The consent the update needs stays recorded. Try again.");
             initiation = await updates.InitiateAsync(
             new WorkloadUpdateInitiationRequest
             {
@@ -407,13 +432,13 @@ public sealed partial class WorkloadApplicationService(
         }
         catch (Exception)
         {
-            await SettleConsentAsync(admission, id, profile, recorded, onlyWithoutUpdate: true).ConfigureAwait(false);
+            await SettleConsentAsync(id, profile, recorded).ConfigureAwait(false);
             throw;
         }
 
         if (initiation.Outcome != WorkloadUpdateInitiationOutcome.Started)
         {
-            await SettleConsentAsync(admission, id, profile, recorded, onlyWithoutUpdate: false).ConfigureAwait(false);
+            await SettleConsentAsync(id, profile, recorded).ConfigureAwait(false);
         }
 
         switch (initiation.Outcome)
@@ -421,9 +446,7 @@ public sealed partial class WorkloadApplicationService(
             case WorkloadUpdateInitiationOutcome.Started:
                 break;
             case WorkloadUpdateInitiationOutcome.AlreadyInProgress:
-                throw new ApplicationRefusedException(
-                    ApplicationRefusedException.Busy,
-                    "An update of the application is running. Wait for it to finish, or abandon it, before starting another.");
+                throw UpdateIsRunning();
             case WorkloadUpdateInitiationOutcome.PreconditionFailed:
                 throw new ApplicationRefusedException(
                     ApplicationRefusedException.RequirementsChanged,
@@ -469,7 +492,6 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(recordTheChange);
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
             .ConfigureAwait(false);
-        await using var admission = await AdmitChangeAsync(applicationId, cancellationToken).ConfigureAwait(false);
         if (await activeIntents.GetActiveIntentIdAsync(applicationId, cancellationToken).ConfigureAwait(false) is not null)
         {
             throw new ApplicationRefusedException(
@@ -477,13 +499,11 @@ public sealed partial class WorkloadApplicationService(
                 "The pool is being updated. Change its replica count once the update ends.");
         }
 
-        RefuseIfLost(admission);
         foreach (var row in await workloadInstances.ListByPluginInstanceAsync(applicationId, cancellationToken).ConfigureAwait(false))
         {
             await lifecycle.SetParametersAsync(
                     row.Id, PluginPoolApplication.WithReplicas(row.GetResolvedParameters(), replicas)!, cancellationToken)
                 .ConfigureAwait(false);
-            RefuseIfLost(admission, LostAfterPoolReplicasWritten);
         }
 
         await recordTheChange(cancellationToken).ConfigureAwait(false);
@@ -525,31 +545,6 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(fingerprints);
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
             .ConfigureAwait(false);
-        var admissions = new Dictionary<Guid, IClusterMutex>();
-        try
-        {
-            foreach (var id in fingerprints.Keys.Order())
-            {
-                admissions[id] = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
-            }
-
-            return await UpdateAdmittedPoolsAsync(actorUserId, fingerprints, admissions, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            foreach (var admission in admissions.Values)
-            {
-                await admission.DisposeAsync().ConfigureAwait(false);
-            }
-        }
-    }
-
-    private async Task<Guid?> UpdateAdmittedPoolsAsync(
-        Guid actorUserId,
-        IReadOnlyDictionary<Guid, string> fingerprints,
-        IReadOnlyDictionary<Guid, IClusterMutex> admissions,
-        CancellationToken cancellationToken)
-    {
         var update = await PoolsUpdateAsync(tracked: true, cancellationToken).ConfigureAwait(false)
             ?? throw new ApplicationRefusedException(
                 ApplicationRefusedException.Invalid,
@@ -602,9 +597,15 @@ public sealed partial class WorkloadApplicationService(
                 Prior: entry.Target.Application.ConsentedProfile,
                 Profile: JoinedConsent(entry.Target, entry.Target.Application.ConsentedProfile, entry.Read.After, null)))
             .ToList();
-        RefuseIfAnyLost(admissions.Values);
         await RecordReleaseAsync(update.Type, cancellationToken).ConfigureAwait(false);
-        RefuseIfAnyLost(admissions.Values);
+        foreach (var entry in written)
+        {
+            if (await activeIntents.GetActiveIntentIdAsync(entry.Target.Application.Id, cancellationToken).ConfigureAwait(false) is not null)
+            {
+                throw PoolsUpdateIsRunning();
+            }
+        }
+
         foreach (var entry in written)
         {
             entry.Target.Application.RecordConsent(entry.Profile, clock.UtcNow);
@@ -637,9 +638,6 @@ public sealed partial class WorkloadApplicationService(
         WorkloadUpdateCohortInitiationResult initiation;
         try
         {
-            RefuseIfAnyLost(
-                admissions.Values,
-                "This replica lost its hold on a pool before it started the update, so no update was started. The consent the update needs stays recorded. Try again.");
             initiation = await cohorts.InitiateCohortAsync(
                 new WorkloadUpdateCohortInitiationRequest
                 {
@@ -653,9 +651,7 @@ public sealed partial class WorkloadApplicationService(
         {
             foreach (var entry in written)
             {
-                await SettleConsentAsync(
-                        admissions[entry.Target.Application.Id], entry.Target.Application.Id, entry.Profile, entry.Prior, onlyWithoutUpdate: true)
-                    .ConfigureAwait(false);
+                await SettleConsentAsync(entry.Target.Application.Id, entry.Profile, entry.Prior).ConfigureAwait(false);
             }
 
             throw;
@@ -665,9 +661,7 @@ public sealed partial class WorkloadApplicationService(
         {
             foreach (var entry in written)
             {
-                await SettleConsentAsync(
-                        admissions[entry.Target.Application.Id], entry.Target.Application.Id, entry.Profile, entry.Prior, onlyWithoutUpdate: false)
-                    .ConfigureAwait(false);
+                await SettleConsentAsync(entry.Target.Application.Id, entry.Profile, entry.Prior).ConfigureAwait(false);
             }
         }
 
@@ -676,9 +670,7 @@ public sealed partial class WorkloadApplicationService(
             case WorkloadUpdateInitiationOutcome.Started:
                 break;
             case WorkloadUpdateInitiationOutcome.AlreadyInProgress:
-                throw new ApplicationRefusedException(
-                    ApplicationRefusedException.Busy,
-                    "An update of the plugin pools is running. Wait for it to finish, or abandon it, before starting another.");
+                throw PoolsUpdateIsRunning();
             case WorkloadUpdateInitiationOutcome.PreconditionFailed:
                 throw new ApplicationRefusedException(
                     ApplicationRefusedException.RequirementsChanged,
@@ -733,10 +725,14 @@ public sealed partial class WorkloadApplicationService(
         var targets = new List<UpdateTarget>(applications.Count);
         foreach (var application in applications)
         {
-            targets.Add(await TargetOfAsync(application, type, fromVersion, cancellationToken).ConfigureAwait(false));
+            var target = await TargetOfAsync(application, type, fromVersion, cancellationToken).ConfigureAwait(false);
+            if (target.Rows.Count > 0)
+            {
+                targets.Add(target);
+            }
         }
 
-        return new PoolsUpdate(type, fromVersion, targets);
+        return targets.Count == 0 ? null : new PoolsUpdate(type, fromVersion, targets);
     }
 
     private async Task<PluginPoolUpdatePreview> PreviewPoolAsync(
@@ -832,23 +828,11 @@ public sealed partial class WorkloadApplicationService(
         }
     }
 
-    private static void RefuseIfAnyLost(
-        IEnumerable<IClusterMutex> admissions,
-        string message = "This replica lost its hold on a pool before the change was written, so nothing was changed. Try again.")
-    {
-        foreach (var admission in admissions)
-        {
-            RefuseIfLost(admission, message);
-        }
-    }
-
     public async Task<ApplicationDto> SetEnabledAsync(
         Guid actorUserId, Guid id, bool enabled, CancellationToken cancellationToken)
     {
-        await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var application = await FindAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
         await RefuseWhileUpdatingAsync(id, enabled ? "started" : "stopped", cancellationToken).ConfigureAwait(false);
-        RefuseIfLost(admission);
         if (application.IsEnabled != enabled)
         {
             application.SetEnabled(enabled, clock.UtcNow);
@@ -867,37 +851,31 @@ public sealed partial class WorkloadApplicationService(
 
     public async Task RemoveAsync(Guid actorUserId, Guid id, bool purgeData, CancellationToken cancellationToken)
     {
-        await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var application = await FindAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
         if (string.Equals(application.TypeId, PluginPoolApplication.TypeId, StringComparison.Ordinal))
         {
             throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, PoolDeployedByPoolsText);
         }
 
-        await RemoveAsync(actorUserId, admission, application, purgeData, cancellationToken).ConfigureAwait(false);
+        await RemoveAsync(actorUserId, application, purgeData, cancellationToken).ConfigureAwait(false);
     }
-
-    private const string LostBeforePoolRemoved = "This replica lost its hold on the pool's application before it removed the pool, so the pool was kept. Delete it again.";
 
     public async Task<bool> RemovePluginPoolAsync(
         Guid actorUserId, Guid applicationId, Func<CancellationToken, Task> removeThePool, CancellationToken cancellationToken,
         Func<CancellationToken, Task>? beforeTeardown = null)
     {
         ArgumentNullException.ThrowIfNull(removeThePool);
-        await using var admission = await AdmitChangeAsync(applicationId, cancellationToken).ConfigureAwait(false);
         var application = await db.WorkloadApplications
             .SingleOrDefaultAsync(candidate => candidate.Id == applicationId, cancellationToken).ConfigureAwait(false);
         if (application is not null)
         {
-            await RemoveAsync(actorUserId, admission, application, purgeData: true, cancellationToken, beforeTeardown).ConfigureAwait(false);
+            await RemoveAsync(actorUserId, application, purgeData: true, cancellationToken, beforeTeardown).ConfigureAwait(false);
         }
         else
         {
-            RefuseIfLost(admission, LostBeforePoolRemoved);
             await RunAsync(beforeTeardown, cancellationToken).ConfigureAwait(false);
         }
 
-        RefuseIfLost(admission, LostBeforePoolRemoved);
         await removeThePool(cancellationToken).ConfigureAwait(false);
         return application is not null;
     }
@@ -917,12 +895,11 @@ public sealed partial class WorkloadApplicationService(
         step is null ? Task.CompletedTask : step(cancellationToken);
 
     private async Task RemoveAsync(
-        Guid actorUserId, IClusterMutex admission, WorkloadApplication application, bool purgeData, CancellationToken cancellationToken,
+        Guid actorUserId, WorkloadApplication application, bool purgeData, CancellationToken cancellationToken,
         Func<CancellationToken, Task>? beforeTeardown = null)
     {
         var id = application.Id;
         await RefuseWhileUpdatingAsync(id, "removed", cancellationToken).ConfigureAwait(false);
-        RefuseIfLost(admission);
         await RunAsync(beforeTeardown, cancellationToken).ConfigureAwait(false);
         var retention = purgeData ? WorkloadRetention.PurgeAll : WorkloadRetention.RetainAll;
         await lifecycle.BeginUninstallAsync(id, retention, cancellationToken).ConfigureAwait(false);
@@ -932,13 +909,6 @@ public sealed partial class WorkloadApplicationService(
             throw new ApplicationRefusedException(
                 ApplicationRefusedException.Busy,
                 "Not every workload of the application was marked for teardown with the data choice asked for, so it was not removed. Remove it again.");
-        }
-
-        if (admission.Lost.IsCancellationRequested)
-        {
-            throw new ApplicationRefusedException(
-                ApplicationRefusedException.Busy,
-                "The application's workloads are being torn down, but this replica lost its hold on the application before it removed it. Remove it again.");
         }
 
         db.WorkloadApplications.Remove(application);
@@ -970,6 +940,7 @@ public sealed partial class WorkloadApplicationService(
             await RefuseASecondSingletonAsync(type, cancellationToken).ConfigureAwait(false);
         }
 
+        await RefuseADeletedPoolAsync(type, application.Id, cancellationToken).ConfigureAwait(false);
         db.WorkloadApplications.Add(application);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await write.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -1006,12 +977,6 @@ public sealed partial class WorkloadApplicationService(
         }
     }
 
-    private async Task<IClusterMutex> AdmitSingletonAsync(ApplicationType type, CancellationToken cancellationToken)
-        => await mutexes.TryAcquireAsync($"application-deploy:{type.TypeId}", cancellationToken).ConfigureAwait(false)
-            ?? throw new ApplicationRefusedException(
-                ApplicationRefusedException.Busy,
-                $"Another deployment of '{type.DisplayName}' is in progress. Try again once it finishes.");
-
     private async Task StoreParametersAsync(
         ApplicationType type, Guid id, IReadOnlyDictionary<string, string?> parameters, CancellationToken cancellationToken)
     {
@@ -1029,44 +994,24 @@ public sealed partial class WorkloadApplicationService(
         }
     }
 
-    private async Task<IClusterMutex> AdmitChangeAsync(Guid id, CancellationToken cancellationToken)
-        => await mutexes.TryAcquireAsync($"application-change:{id}", cancellationToken).ConfigureAwait(false)
-            ?? throw new ApplicationRefusedException(
-                ApplicationRefusedException.Busy,
-                "Another change to the application is in progress. Try again once it finishes.");
+    private static ApplicationRefusedException UpdateIsRunning()
+        => new(
+            ApplicationRefusedException.Busy,
+            "An update of the application is running. Wait for it to finish, or abandon it, before starting another.");
 
-    private const string LostAfterPoolReplicasWritten =
-        "The hold on the pool was lost after its workloads were given the new count; the pool's row was not updated. Set the count again.";
-
-    private const string LostBeforeDeployText =
-        "This replica lost its hold on the application before it deployed it, so nothing was deployed. Try again.";
-
-    private static void RefuseIfLost(
-        IClusterMutex admission,
-        string message = "This replica lost its hold on the application before the change was written, so nothing was changed. Try again.")
-    {
-        if (admission.Lost.IsCancellationRequested)
-        {
-            throw new ApplicationRefusedException(ApplicationRefusedException.Busy, message);
-        }
-    }
+    private static ApplicationRefusedException PoolsUpdateIsRunning()
+        => new(
+            ApplicationRefusedException.Busy,
+            "An update of the plugin pools is running. Wait for it to finish, or abandon it, before starting another.");
 
     private async Task SettleConsentAsync(
-        IClusterMutex admission,
         Guid id,
         ConsentedDeploymentProfile written,
-        ConsentedDeploymentProfile prior,
-        bool onlyWithoutUpdate)
+        ConsentedDeploymentProfile prior)
     {
-        if (admission.Lost.IsCancellationRequested)
-        {
-            return;
-        }
-
         try
         {
-            if (onlyWithoutUpdate
-                && await activeIntents.GetActiveIntentIdAsync(id, CancellationToken.None).ConfigureAwait(false) is not null)
+            if (await activeIntents.GetActiveIntentIdAsync(id, CancellationToken.None).ConfigureAwait(false) is not null)
             {
                 return;
             }
@@ -1331,6 +1276,9 @@ public sealed partial class WorkloadApplicationService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The update of application {ApplicationId} did not start, and the consent it recorded could not be put back; it stays recorded.")]
     private static partial void LogConsentNotPutBack(ILogger logger, Exception exception, Guid applicationId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The deployment of application {ApplicationId} failed, and its record could not be removed; remove the application before deploying it again.")]
+    private static partial void LogOwnerNotForgotten(ILogger logger, Exception exception, Guid applicationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Started the update of application {ApplicationId} of type '{TypeId}' from version {FromVersion} to {ToVersion}.")]
     private static partial void LogUpdateStarted(ILogger logger, Guid applicationId, string typeId, string fromVersion, string toVersion);

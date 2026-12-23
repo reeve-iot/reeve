@@ -25,7 +25,7 @@ public sealed class RehomeCarryStatementsTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var device = await SeedAsync(db, stored);
 
-        var stripped = await RehomeCarry.StripAsync(db, device, Now, new ModelChangeEntries(), CancellationToken.None);
+        var stripped = await RehomeCarry.StripAsync(db, device, Now, CancellationToken.None);
 
         stripped.Should().Be(1);
         var row = await RowAsync(db, device);
@@ -42,7 +42,7 @@ public sealed class RehomeCarryStatementsTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var device = await SeedAsync(db, stored);
 
-        var stripped = await RehomeCarry.StripAsync(db, device, Now, new ModelChangeEntries(), CancellationToken.None);
+        var stripped = await RehomeCarry.StripAsync(db, device, Now, CancellationToken.None);
 
         stripped.Should().Be(0);
         var row = await RowAsync(db, device);
@@ -56,7 +56,7 @@ public sealed class RehomeCarryStatementsTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var device = await SeedAsync(db, null);
 
-        (await RehomeCarry.StripAsync(db, device, Now, new ModelChangeEntries(), CancellationToken.None)).Should().Be(0);
+        (await RehomeCarry.StripAsync(db, device, Now, CancellationToken.None)).Should().Be(0);
 
         var row = await RowAsync(db, device);
         row!.MetadataJson.Should().BeNull();
@@ -70,7 +70,7 @@ public sealed class RehomeCarryStatementsTests
         var device = await SeedAsync(db, """{"isExposed": true}""");
         var neighbour = await SeedAsync(db, """{"isExposed": true, "matterBridgeName": "Other"}""");
 
-        (await RehomeCarry.StripAsync(db, device, Now, new ModelChangeEntries(), CancellationToken.None)).Should().Be(1);
+        (await RehomeCarry.StripAsync(db, device, Now, CancellationToken.None)).Should().Be(1);
 
         (await RowAsync(db, neighbour))!.MetadataJson!.RootElement.GetRawText().Should().Contain("isExposed");
         (await RowAsync(db, neighbour))!.UpdatedAtUtc.Should().Be(Before);
@@ -86,7 +86,7 @@ public sealed class RehomeCarryStatementsTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var device = await SeedAsync(db, stored);
 
-        (await RehomeCarry.DeleteEmptyAsync(db, device, new ModelChangeEntries(), CancellationToken.None)).Should().Be(deleted);
+        (await RehomeCarry.DeleteEmptyAsync(db, device, CancellationToken.None)).Should().Be(deleted);
 
         (await RowAsync(db, device) is null).Should().Be(deleted == 1);
     }
@@ -98,7 +98,7 @@ public sealed class RehomeCarryStatementsTests
         var nullBlob = await SeedAsync(db, null);
         var neighbour = await SeedAsync(db, "{}");
 
-        (await RehomeCarry.DeleteEmptyAsync(db, nullBlob, new ModelChangeEntries(), CancellationToken.None)).Should().Be(0);
+        (await RehomeCarry.DeleteEmptyAsync(db, nullBlob, CancellationToken.None)).Should().Be(0);
 
         (await RowAsync(db, nullBlob)).Should().NotBeNull();
         (await RowAsync(db, neighbour)).Should().NotBeNull();
@@ -110,47 +110,11 @@ public sealed class RehomeCarryStatementsTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var device = await SeedAsync(db, """{"isExposed": true, "matterBridgeName": "Kitchen"}""");
 
-        var stripped = await RehomeCarry.StripAsync(db, device, Now, new ModelChangeEntries(), CancellationToken.None);
-        var emptied = await RehomeCarry.DeleteEmptyAsync(db, device, new ModelChangeEntries(), CancellationToken.None);
+        var stripped = await RehomeCarry.StripAsync(db, device, Now, CancellationToken.None);
+        var emptied = await RehomeCarry.DeleteEmptyAsync(db, device, CancellationToken.None);
 
         (stripped, emptied).Should().Be((1, 1));
         (await RowAsync(db, device)).Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData("""{"isExposed": true, "vendorKey": "v"}""", true)]
-    [InlineData("""{"vendorKey": "v"}""", false)]
-    public async Task Strip_tells_the_change_log_only_when_it_removed_something(string stored, bool carried)
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var device = await SeedAsync(db, stored);
-
-        var log = await FlushedAsync(db, entries => RehomeCarry.StripAsync(db, device, Now, entries, CancellationToken.None));
-
-        log.Carries("matter_bridge", device).Should().Be(carried);
-    }
-
-    [Theory]
-    [InlineData("{}", true)]
-    [InlineData("""{"vendorKey": "v"}""", false)]
-    public async Task DeleteEmpty_tells_the_change_log_only_when_it_deleted_a_row(string stored, bool carried)
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var device = await SeedAsync(db, stored);
-
-        var log = await FlushedAsync(db, entries => RehomeCarry.DeleteEmptyAsync(db, device, entries, CancellationToken.None));
-
-        log.Carries("matter_bridge", device).Should().Be(carried);
-    }
-
-    private static async Task<RecordingChangeLog> FlushedAsync(ReeveDbContext db, Func<ModelChangeEntries, Task<int>> statement)
-    {
-        var entries = new ModelChangeEntries();
-        var log = new RecordingChangeLog();
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        await statement(entries);
-        await entries.AppendAsync(transaction, log, CancellationToken.None);
-        return log;
     }
 
     private static async Task<Guid> SeedAsync(ReeveDbContext db, string? document)

@@ -17,7 +17,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
     <PackageReference Include="CmdScale.EntityFrameworkCore.TimescaleDB.Design">
       <PrivateAssets>all</PrivateAssets>
       <Publish>false</Publish>

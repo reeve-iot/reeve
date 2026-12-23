@@ -43,11 +43,13 @@ dotnet new install Reeve.PluginTemplate::<sdk-version>
 ```
 
 The template is the `Reeve.PluginTemplate` package, released from [the SDK repository](https://github.com/reeve-iot/reeve-sdk/tree/main/templates/Reeve.PluginTemplate)
-on the SDK's version; use the SDK version you build against, 1.4.0 or later. Five variants
-are bundled: `Input`, `Output`, `Trigger`, `Block`, `Notification`. `Input`, `Output` and `Notification`
-generate an `IPluginFactory` with the matching primary interface; `Trigger` and `Block` generate an
-`ITriggerPluginFactory` or `IWorkflowBlockFactory` with its registration. Each comes with a manifest stub
-whose `capabilities[]` is already populated.
+on the SDK's version; use the SDK version you build against, 1.4.0 or later. Use one of
+the variants `Input`, `Output`, `Block` and `Notification`. `Input`, `Output` and `Notification`
+generate an `IPluginFactory` with the matching primary interface; `Block` generates an
+`IWorkflowBlockFactory` with its registration. Each comes with a manifest stub
+whose `capabilities[]` is already populated. Do not use the variant `Trigger` if the template offers it: Reeve takes no
+trigger type from a plugin and refuses a plugin that declares nothing else
+([a plugin starts automations through its devices](plugin-authoring.md#a-plugin-starts-automations-through-its-devices)).
 
 ## Step 2 — Scaffold the plugin
 
@@ -82,8 +84,9 @@ The commands below are written as `reeve-plugindev ...`; run each as `dotnet too
 project. To install the tool globally instead, see [the CLI reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#install).
 
 `watch` rebuilds your project and asks the backend to reload the instance from the DLL the backend itself
-resolved, so the backend has to read your build output. Run it from source with its bundled plugin directory
-pointing there. The build writes `reeve-plugin.json` with its `declared` section beside the DLL, and the backend finds
+resolved, so the backend has to read your build output. Run it from source with its directory of development builds
+pointing there. A build found there wins over an installed plugin of the same type. The directory must not contain the
+directory that plugins are installed to. The build writes `reeve-plugin.json` with its `declared` section beside the DLL, and the backend finds
 the plugin only through that manifest: a `Reeve.Plugins.*.dll` with no manifest beside it is not loaded (see
 [the plugin reference](../reference/plugins.md)):
 
@@ -147,8 +150,9 @@ reeve-plugindev validate \
 
 The validator runs the manifest through the parser the backend's install uses, then the tool's
 `MetadataLoadContext`-based pre-flight, so "passes locally" for that manifest means that the install reads it and that
-the build matches it. The tool's reading of the section does not judge the parts as the install does: it passes a
-trigger type id or an alert subscriber name declared twice, and a block with a port that is both an input and an output
+the build matches it. The tool's reading of the section does not judge the parts as the install does: it passes an
+alert subscriber name declared twice, a trigger type, which the install ignores, and a block with a port that is both an
+input and an output
 or a shape the workflow library refuses, which the install refuses. A built manifest, one that names `builds` or whose
 `sha256` is not the placeholder `REPLACED_BY_CI`, without a `declared` section is refused as `declaration_missing`, as a
 host refuses it. A manifest that still carries the placeholder and no `builds` is a source manifest, wherever it lies,
@@ -158,7 +162,7 @@ standard error that the build or `pack` adds it: a pass for a source manifest do
 accepted. A source manifest's placeholder `sha256` (`REPLACED_BY_CI`) is replaced by the hash of `--dll` before the
 parse. A `declared` section the install's reading of the manifest refuses is refused in both modes. By default the tool
 also loads the plugin in its own process, describes it and compares the result with the section (`declaration_mismatch`,
-`declaration_failed`); add `--metadata-only` to run no plugin code. A `Trigger` or `Block` plugin, which has no
+`declaration_failed`); add `--metadata-only` to run no plugin code. A `Block` plugin, which has no
 `IPluginFactory`, passes when it exports its registration.
 
 ## Step 5 — Publish to an OCI registry

@@ -66,13 +66,13 @@ describe('SingleStageInstallDialog — update completion feedback', () => {
     expect(await screen.findByTestId('single-update-running')).toBeInTheDocument()
     expect(screen.getByTestId('install-submit')).toBeDisabled()
 
-    resolveInstall({ requiresRestart: false, artifactRejectedReason: null })
+    resolveInstall({ artifactRejectedReason: null })
   })
 
   it('confirms completion with the new version and keeps the dialog open (does not self-close)', async () => {
     const onClose = vi.fn()
     vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
     renderUpdate(onClose)
 
     await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
@@ -89,7 +89,7 @@ describe('SingleStageInstallDialog — update completion feedback', () => {
   it('a FRESH install still self-closes on success', async () => {
     const onClose = vi.fn()
     vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
     vi.spyOn(apiClient.plugins, 'createInstance').mockResolvedValue({ id: INSTANCE_ID } as never)
     wrap(
       <PluginInstallDialog

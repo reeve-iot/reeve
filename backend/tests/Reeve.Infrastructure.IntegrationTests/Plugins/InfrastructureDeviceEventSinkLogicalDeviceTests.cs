@@ -21,8 +21,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
 {
-    public InfrastructureDeviceEventSinkLogicalDeviceTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     [Fact]
     public async Task DeviceDiscoveredAsync_creates_logical_device_and_source()
     {
@@ -221,35 +219,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
     }
 
     [Fact]
-    public async Task Discovery_type_change_points_the_ownership_index_at_the_target()
-    {
-        var now = new DateTimeOffset(2026, 4, 27, 9, 25, 0, TimeSpan.Zero);
-        var clock = new TestClock(now);
-        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock, Substitute.For<ILogicalDeviceRealtimeNotifier>());
-        var instanceId = Guid.NewGuid();
-        const string sourceId = "ownership-source";
-        using (var seedScope = provider.CreateScope())
-            seedScope.ServiceProvider.GetRequiredService<ReeveDbContext>().SeedPluginInstance(instanceId);
-        var ownership = Substitute.For<IPluginDeviceOwnershipIndex>();
-
-        await using var sink = CreateSink(provider, instanceId, ownership);
-        await sink.DeviceDiscoveredAsync(new DiscoveredLightDevice(sourceId, "Lamp", null,
-            new DiscoveredToggleFeature("state", "State", true)), CancellationToken.None);
-        clock.UtcNow = now.AddMinutes(1);
-        await sink.DeviceDiscoveredAsync(new DiscoveredSwitchDevice(sourceId, "Lamp", null,
-            [new DiscoveredSwitchChannel(0, "Switch", "state", true)]), CancellationToken.None);
-
-        await using var verify = provider.CreateAsyncScope();
-        var db = verify.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var owner = await db.LogicalDevices.Where(device => device.Sources.Any(source => source.ExternalId == sourceId))
-            .Select(device => device.Id).SingleAsync();
-        var lastUpsert = ownership.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ownership.Upsert))
-            .Select(call => (OwnedDevice)call.GetArguments()[1]!).Last();
-        lastUpsert.LogicalDeviceId.Should().Be(owner);
-    }
-
-    [Fact]
-    public async Task Capabilities_change_type_change_moves_ownership_and_notifies_both_devices()
+    public async Task Capabilities_change_type_change_moves_the_source_and_notifies_both_devices()
     {
         var now = new DateTimeOffset(2026, 4, 27, 9, 25, 0, TimeSpan.Zero);
         var clock = new TestClock(now);
@@ -259,9 +229,8 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         const string sourceId = "capabilities-source";
         using (var seedScope = provider.CreateScope())
             seedScope.ServiceProvider.GetRequiredService<ReeveDbContext>().SeedPluginInstance(instanceId);
-        var ownership = Substitute.For<IPluginDeviceOwnershipIndex>();
 
-        await using var sink = CreateSink(provider, instanceId, ownership);
+        await using var sink = CreateSink(provider, instanceId);
         await sink.DeviceDiscoveredAsync(new DiscoveredLightDevice(sourceId, "Lamp", null,
             new DiscoveredToggleFeature("state", "State", true)), CancellationToken.None);
         Guid oldId;
@@ -272,7 +241,6 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
                 .Select(device => device.Id).SingleAsync();
         }
         notifier.ClearReceivedCalls();
-        ownership.ClearReceivedCalls();
 
         clock.UtcNow = now.AddMinutes(1);
         await sink.DeviceCapabilitiesChangedAsync(sourceId, new CapabilityAvailabilityDescriptor(CanonicalDeviceType.Switch,
@@ -284,9 +252,6 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         var targetId = await verifyDb.LogicalDevices.Where(device => device.Sources.Any(source => source.ExternalId == sourceId))
             .Select(device => device.Id).SingleAsync();
         targetId.Should().NotBe(oldId);
-        var lastUpsert = ownership.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ownership.Upsert))
-            .Select(call => (OwnedDevice)call.GetArguments()[1]!).Last();
-        lastUpsert.LogicalDeviceId.Should().Be(targetId);
         await notifier.Received().NotifyLogicalDeviceChangedAsync(
             Arg.Is<LogicalDeviceChangedEvent>(item => item.LogicalDeviceId == oldId), Arg.Any<CancellationToken>());
         await notifier.Received().NotifyLogicalDeviceChangedAsync(
@@ -525,15 +490,14 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
 
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         TestDbContextFactory.MigrateEveryChain(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());
         return provider;
     }
 
-    private static InfrastructureDeviceEventSink CreateSink(ServiceProvider provider, Guid instanceId,
-        IPluginDeviceOwnershipIndex? ownership = null)
+    private static InfrastructureDeviceEventSink CreateSink(ServiceProvider provider, Guid instanceId)
     {
         return new InfrastructureDeviceEventSink(
             instanceId,
@@ -543,8 +507,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
             new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>()),
             new InfrastructureDeviceEventFeed(Substitute.For<ILogger<InfrastructureDeviceEventFeed>>()),
             provider.GetRequiredService<ISystemClock>(),
-            Substitute.For<ILogger<InfrastructureDeviceEventSink>>(),
-            ownershipIndex: ownership);
+            Substitute.For<ILogger<InfrastructureDeviceEventSink>>());
     }
 
     private static async Task WaitUntilAsync(ServiceProvider provider, Func<ReeveDbContext, Task<bool>> condition)

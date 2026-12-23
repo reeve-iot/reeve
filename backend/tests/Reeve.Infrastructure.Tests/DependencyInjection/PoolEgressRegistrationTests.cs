@@ -92,8 +92,8 @@ public sealed class PoolEgressRegistrationTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddEmptyDatabaseConfigViews();
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());

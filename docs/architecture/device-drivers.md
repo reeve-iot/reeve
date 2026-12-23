@@ -303,10 +303,8 @@ it to the canonical model instead
 ## Re-description and channel identity
 
 A plugin may re-read a source's current model through `RedescribeDeviceAsync`, and opts in by
-overriding `SupportsRedescribe` to `true`. It is a replica-level call: a replica that does not hold the
-source's connection lease returns `NotOwner`, so the host can ask the owner. A plugin never returns
-`Unreachable` for a peer-owned connection; a plugin without a per-source lease never returns
-`NotOwner`. Returned descriptors follow
+overriding `SupportsRedescribe` to `true`. The host asks the one running instance of the plugin. `NotOwner` and
+`Unreachable` both end the job as `unreachable`. Returned descriptors follow
 the ordinary discovery validation and application path, and the result runs through the model change
 pipeline ([device-model.md](device-model.md#device-model-changes)).
 
@@ -360,8 +358,9 @@ re-authorising".
 
 A plugin always has full access to the devices it owns. Access to any *other* plugin's devices
 requires **both** a permission (read or control) and a device-type scope. An in-memory ownership index
-maps a source's external id to its owning plugin instance; it is seeded from the database at start and
-maintained on discover and remove.
+maps a source's external id to its owning plugin instance. It holds nothing of its own: it reads the
+device configuration this replica has loaded, so a source is known as soon as that configuration
+contains it.
 
 An **absent or empty** device-type list means all types. An operator narrowing a specific requested set
 down to nothing means deny every other plugin's devices. The two are never conflated, and the

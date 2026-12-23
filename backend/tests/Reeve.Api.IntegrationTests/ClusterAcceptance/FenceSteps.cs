@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -17,13 +16,6 @@ internal static class FenceSteps
             await phase.WaitForChangeAsync(ReplicaPhase.Serving, CancellationToken.None);
             return Stopwatch.GetTimestamp();
         }
-    }
-
-    public static Task<long> DispatchClosesAsync(IServiceProvider host)
-    {
-        var closed = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
-        host.GetRequiredService<ReplicaEligibility>().EligibleToken.UnsafeRegister(_ => closed.TrySetResult(Stopwatch.GetTimestamp()), null);
-        return closed.Task;
     }
 
     public static Task<long> AbortsConnectionsAsync(IServiceProvider host) =>

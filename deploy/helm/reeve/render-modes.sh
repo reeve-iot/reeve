@@ -10,7 +10,6 @@ SETS=(
   --set "secrets.oidcStateSigningKey.value=render-modes-harness-oidc-state-key-48chars-x"
   --set redis.builtin.enabled=true
   --set redis.builtin.allowNoPassword=true
-  --set "cluster.ask.keySource.value=render-modes-harness-cluster-ask-key-48-chars-xx"
   --set "assetlinks.releaseFingerprint=00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
 )
 
@@ -20,16 +19,12 @@ K_RE_REDIS='^redis$'
 K_AWK_TARGET_NAME='/^  target:/{t=1;next} t&&/^    name:/{print $2;exit}'
 K_RE_GET_LIST='"get".*"list"'
 K_MOBILE_ASSETLINKS="MOBILE/ASSETLINKS"
-K_OBS1_DEFAULTS="(obs-1) defaults"
-K_OBS3_OVERRIDE="(obs-3) override"
-K_REDIS_MAXMEMORY_KEY="redis.builtin.maxmemory"
 K_ABSENT="<absent>"
 K_RE_FRONTEND='-frontend$'
 K_RE_BACKEND='-backend$'
 K_REPLICA_ID_NAME='name: REPLICA_ID'
 K_FIELD_PATH_NAME='fieldPath: metadata.name'
 K_RE_REL_BACKEND='^rel-reeve-backend$'
-K_RE_REL_CLUSTER_ASK='^rel-reeve-cluster-ask$'
 
 pass=0 fail=0
 ok()   { echo "  PASS: $1"; pass=$((pass+1)); }
@@ -202,9 +197,9 @@ ONLY=""
 if [[ "${1:-}" = "--only" ]]; then
   ONLY="${2:-}"
   case "$ONLY" in
-    r|s|t|u|obs|sd|gw|fh|rm|be|fe|er|cl|ask|pool|silo|mp) ;;
+    r|s|t|u|redismem|sd|gw|fh|rm|be|fe|er|cl|pool|silo|mp) ;;
     "") echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2 ;;
-    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, obs, sd, gw, fh, rm, be, fe, er, cl, ask, pool, silo, mp)" >&2; exit 2 ;;
+    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, redismem, sd, gw, fh, rm, be, fe, er, cl, pool, silo, mp)" >&2; exit 2 ;;
   esac
 elif [[ -n "${1:-}" ]]; then
   echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2
@@ -662,11 +657,11 @@ be_rolling="$(tmpl backend-deployment.yaml --set backend.strategy=RollingUpdate)
   && ok "(be-2) RollingUpdate starts one extra pod and takes none away" \
   || bad "(be-2) RollingUpdate must render maxSurge 1 and maxUnavailable 0"
 refuses "(be-2) any other strategy is refused" "backend.strategy must be Recreate or RollingUpdate" "${SETS[@]}" --set backend.strategy=OnDelete
-grep -A1 '^ *- name: plugins$' <<<"$be_deploy" | grep -q 'emptyDir: {}' \
-  && grep -A1 '^ *- name: plugins$' <<<"$be_deploy" | grep -q 'mountPath: /var/lib/reeve/plugins$' \
-  && poenv Plugins__CustomPluginsDirectory "$be_deploy" /var/lib/reeve/plugins \
-  && ok "(be-3) installed plugins go to an empty directory of the pod" \
-  || bad "(be-3) the plugin directory must be an emptyDir at /var/lib/reeve/plugins that the backend is told about"
+grep -q 'readOnlyRootFilesystem: true' <<<"$be_deploy" \
+  && grep -A1 '^ *- name: tmp$' <<<"$be_deploy" | grep -q 'mountPath: /tmp$' \
+  && grep -A1 '^ *- name: tmp$' <<<"$be_deploy" | grep -q 'emptyDir: {}' \
+  && ok "(be-3) the backend has a writable /tmp beside its read-only root" \
+  || bad "(be-3) the backend needs an emptyDir at /tmp, because its root file system is read-only"
 be_startup="$(grep -A7 '^ *startupProbe:$' <<<"$be_deploy")"
 [[ $(($(awk '$1 == "periodSeconds:" { print $2 }' <<<"$be_startup") * $(awk '$1 == "failureThreshold:" { print $2 }' <<<"$be_startup"))) -ge 1800 ]] \
   && ok "(be-4) the startup probe leaves a migration half an hour" || bad "(be-4) the startup probe must allow at least 1800 s"
@@ -702,6 +697,7 @@ refuses "(be-7) persistence.plugins.enabled=false is refused" "persistence.plugi
 refuses "(be-7) databaseMigration.enabled=true is refused" "databaseMigration was removed in 1.6.0" "${SETS[@]}" --set databaseMigration.enabled=true
 refuses "(be-7) cluster.fullStopUpgrade=false is refused, naming backend.strategy" "cluster.fullStopUpgrade was removed in 1.6.0: .*backend.strategy=RollingUpdate" "${SETS[@]}" --set cluster.fullStopUpgrade=false
 refuses "(be-7) cluster.rollingUpdate.partition is refused" "cluster.rollingUpdate was removed in 1.6.0" "${SETS[@]}" --set cluster.rollingUpdate.partition=0
+refuses "(be-7) a cluster.ask block left in the values is refused" "cluster.ask was removed in 1.6.0: .*Remove the cluster.ask block" "${SETS[@]}" --set cluster.ask.allowNoKey=true
 fi
 
 if [[ -z "$ONLY" ]]; then
@@ -1028,186 +1024,16 @@ grep -q 'until nc -z reeve-db-rw 6432;' <<<"$WAIT_PG" \
   || bad "(u-4) wait-for-postgres must probe postgresql.external.port"
 fi
 
-if want obs; then
+if want redismem; then
 echo
-echo "== (obs) observation replication: the knobs, their defaults, and Redis maxmemory in bytes =="
-obsenv() {
-  awk -v n="Workloads__ObservationReplication__$2" -v absent="$K_ABSENT" '
-    $1 == "-" && $2 == "name:" { hit = ($3 == n); next }
-    hit && $1 == "value:" { v = $2; gsub(/"/, "", v); print v; found = 1; exit }
-    END { if (!found) print absent }
-  ' <<<"$1"
-}
-obsis() {
-  local got; got="$(obsenv "$2" "$3")"
-  [[ "$got" = "$4" ]] && ok "$1: $3=$4" || bad "$1: $3 should be $4, got $got"
-}
-obsrender() { tmpl backend-deployment.yaml "$@"; }
-
-o_def="$(obsrender --set redis.builtin.enabled=false --set redis.external.enabled=true \
-  --set redis.external.host=redis.example.com)"
-obsis "(obs-1) defaults, the backend decides" "$o_def" Enabled "$K_ABSENT"
-obsis "$K_OBS1_DEFAULTS" "$o_def" PerStreamBudgetBytes 8388608
-obsis "$K_OBS1_DEFAULTS" "$o_def" TotalBudgetPercentOfMaxmemory 20
-obsis "$K_OBS1_DEFAULTS" "$o_def" HandoverGraceMilliseconds 5000
-obsis "$K_OBS1_DEFAULTS" "$o_def" PollIntervalMilliseconds 250
-obsis "$K_OBS1_DEFAULTS" "$o_def" IdlePollIntervalMilliseconds 5000
-obsis "(obs-1) defaults, the backend chooses the reader mode" "$o_def" ReaderMode "$K_ABSENT"
-obsis "$K_OBS1_DEFAULTS" "$o_def" CheckpointIntervalSeconds 60
-obsis "$K_OBS1_DEFAULTS" "$o_def" DormantAfterHours 24
-obsis "(obs-1) defaults, a null total is not rendered" "$o_def" TotalBudgetBytes "$K_ABSENT"
-obsis "(obs-1) defaults, external Redis maxmemory unknown" "$o_def" RedisMaxmemoryBytes "$K_ABSENT"
-printf '%s\n' "$o_def" | grep -A1 'Workloads__ObservationReplication__' | grep -Eq 'value: ("")?$|value: "?(null|<nil>)"?$' \
-  && bad "(obs-1) an unset knob rendered as an empty or null value" \
-  || ok "(obs-1) no knob renders as an empty or null value"
-
-o_one="$(obsrender)"
-obsis "(obs-10) default one-replica enablement remains absent" "$o_one" Enabled "$K_ABSENT"
-o_single_on="$(obsrender --set workloads.observationReplication.enabled=true)"
-obsis "(obs-10) explicit enablement on one replica" "$o_single_on" Enabled true
-o_two_off="$(obsrender --set replicaCount=2 --set workloads.observationReplication.enabled=false)"
-obsis "(obs-10) explicit off survives scaling" "$o_two_off" Enabled false
-
-o_on="$(obsrender --set redis.builtin.enabled=true)"
-obsis "(obs-2) feature on, built-in Redis at its 256mb default" "$o_on" RedisMaxmemoryBytes 268435456
-
-o_ovr="$(obsrender --set workloads.observationReplication.perStreamBudgetBytes=16777216 \
-  --set workloads.observationReplication.totalBudgetBytes=134217728 \
-  --set workloads.observationReplication.totalBudgetPercentOfMaxmemory=35 \
-  --set workloads.observationReplication.handoverGraceMilliseconds=8000 \
-  --set workloads.observationReplication.pollIntervalMilliseconds=500 \
-  --set workloads.observationReplication.checkpointIntervalSeconds=120 \
-  --set workloads.observationReplication.dormantAfterHours=72 \
-  --set workloads.observationReplication.readerMode=Adaptive \
-  --set workloads.observationReplication.idlePollIntervalMilliseconds=8000)"
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" PerStreamBudgetBytes 16777216
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" TotalBudgetBytes 134217728
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" TotalBudgetPercentOfMaxmemory 35
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" HandoverGraceMilliseconds 8000
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" PollIntervalMilliseconds 500
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" CheckpointIntervalSeconds 120
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" DormantAfterHours 72
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" ReaderMode Adaptive
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" IdlePollIntervalMilliseconds 8000
-o_null="$(obsrender --set workloads.observationReplication.perStreamBudgetBytes=null)"
-obsis "(obs-3) a knob set to null is left to the backend default" "$o_null" PerStreamBudgetBytes "$K_ABSENT"
-
-EXT=(--set workloads.observationReplication.enabled=true \
-  --set redis.builtin.enabled=false \
-  --set redis.external.enabled=true --set redis.external.host=redis.example.com)
-o_ext="$(obsrender "${EXT[@]}")"
-obsis "(obs-4) external Redis" "$o_ext" Enabled true
-obsis "(obs-4) external Redis, maxmemory unknown" "$o_ext" RedisMaxmemoryBytes "$K_ABSENT"
-o_ext_mm="$(obsrender "${EXT[@]}" --set workloads.observationReplication.redisMaxmemoryBytes=4294967296)"
-obsis "(obs-4) external Redis, maxmemory stated" "$o_ext_mm" RedisMaxmemoryBytes 4294967296
-o_bi_mm="$(obsrender --set redis.builtin.enabled=true --set redis.builtin.maxmemory=1gb --set workloads.observationReplication.redisMaxmemoryBytes=1000)"
-obsis "(obs-4) a stated maxmemory wins over the built-in one" "$o_bi_mm" RedisMaxmemoryBytes 1000
-
-for pair in 256mb:268435456 256m:256000000 1gb:1073741824 1g:1000000000 2GB:2147483648 \
-            512kb:524288 512k:512000 1048576:1048576 100b:100 64Mb:67108864; do
-  raw="${pair%%:*}" want_bytes="${pair##*:}"
-  o_u="$(obsrender --set redis.builtin.enabled=true --set-string "redis.builtin.maxmemory=$raw")"
-  obsis "(obs-5) maxmemory $raw" "$o_u" RedisMaxmemoryBytes "$want_bytes"
-done
-o_num="$(obsrender --set redis.builtin.enabled=true --set redis.builtin.maxmemory=268435456)"
-obsis "(obs-5) maxmemory as a YAML number" "$o_num" RedisMaxmemoryBytes 268435456
+echo "== (redismem) the built-in Redis is given redis.builtin.maxmemory as written =="
 printf '%s\n' "$(tmpl redis-builtin.yaml --set redis.builtin.enabled=true --set redis.builtin.maxmemory=1gb)" | grep -q '^ *maxmemory 1gb$' \
-  && ok "(obs-5) the built-in Redis is given the same value the backend is told of" \
-  || bad "(obs-5) redis.conf no longer carries redis.builtin.maxmemory as given"
-
-refuses "(obs-6) a maxmemory Redis would reject is refused" "$K_REDIS_MAXMEMORY_KEY" \
-  "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=1.5gb
-refuses "(obs-6) an unknown maxmemory unit is refused" "$K_REDIS_MAXMEMORY_KEY" \
-  "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=12x
-refuses "(obs-6) a knob that is not a whole number is refused" "pollIntervalMilliseconds" \
-  "${SETS[@]}" --set-string workloads.observationReplication.pollIntervalMilliseconds=fast
-refuses "(obs-6) a negative knob is refused" "dormantAfterHours" \
-  "${SETS[@]}" --set workloads.observationReplication.dormantAfterHours=-1
-
-printf 'redis:\n  builtin:\n    enabled: true\n    maxmemory: 268435456\n' >"$TMP/obs-maxmemory.yaml"
-o_file_conf="$(tmpl redis-builtin.yaml -f "$TMP/obs-maxmemory.yaml")"
-printf '%s\n' "$o_file_conf" | grep -q '^ *maxmemory 268435456$' \
-  && ok "(obs-7) a numeric maxmemory from a values file reaches redis.conf as a whole number" \
-  || bad "(obs-7) redis.conf should carry 'maxmemory 268435456', got: $(printf '%s\n' "$o_file_conf" | grep -E '^ *maxmemory ' | head -1)"
-obsis "(obs-7) a numeric maxmemory from a values file" "$(obsrender -f "$TMP/obs-maxmemory.yaml")" RedisMaxmemoryBytes 268435456
-printf 'workloads:\n  observationReplication:\n    perStreamBudgetBytes: 16777216\n' >"$TMP/obs-knob.yaml"
-obsis "(obs-7) a numeric knob from a values file" "$(obsrender -f "$TMP/obs-knob.yaml")" PerStreamBudgetBytes 16777216
-
-for case in perStreamBudgetBytes:1023 perStreamBudgetBytes:17179869185 totalBudgetBytes:1023 \
-            totalBudgetPercentOfMaxmemory:0 totalBudgetPercentOfMaxmemory:101 handoverGraceMilliseconds:0 \
-            handoverGraceMilliseconds:300001 pollIntervalMilliseconds:0 pollIntervalMilliseconds:49 \
-            pollIntervalMilliseconds:10001 checkpointIntervalSeconds:4 checkpointIntervalSeconds:3601 \
-            dormantAfterHours:0 dormantAfterHours:8761 redisMaxmemoryBytes:1099511627777 \
-            idlePollIntervalMilliseconds:249 idlePollIntervalMilliseconds:30001; do
-  knob="${case%%:*}" value="${case##*:}"
-  refuses "(obs-8) $knob=$value is outside the backend's range and is refused" "$knob" \
-    "${SETS[@]}" --set "workloads.observationReplication.$knob=$value"
-done
-for case in perStreamBudgetBytes:1024 totalBudgetPercentOfMaxmemory:100 handoverGraceMilliseconds:300000 \
-            pollIntervalMilliseconds:50 pollIntervalMilliseconds:10000 checkpointIntervalSeconds:5 \
-            dormantAfterHours:8760 redisMaxmemoryBytes:0 redisMaxmemoryBytes:1099511627776 \
-            idlePollIntervalMilliseconds:250 idlePollIntervalMilliseconds:30000; do
-  knob="${case%%:*}" value="${case##*:}" key="${knob^}"
-  obsis "(obs-8) $knob at the edge of its range renders" \
-    "$(obsrender --set "workloads.observationReplication.$knob=$value")" "$key" "$value"
-done
-refuses "(obs-8) a built-in maxmemory above what the backend accepts is refused" "$K_REDIS_MAXMEMORY_KEY" \
-  "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=1025gb
-
-for v in 99999999999999999999 18446744073709551616; do
-  refuses "(obs-9) a redisMaxmemoryBytes of $v, too large for 64 bits, is refused" "redisMaxmemoryBytes" \
-    "${SETS[@]}" --set-string "workloads.observationReplication.redisMaxmemoryBytes=$v"
-  refuses "(obs-9) a built-in maxmemory of $v, too large for 64 bits, is refused" "$K_REDIS_MAXMEMORY_KEY" \
-    "${SETS[@]}" --set redis.builtin.enabled=true --set-string "redis.builtin.maxmemory=$v"
-done
-refuses "(obs-9) a built-in maxmemory whose bytes overflow 64 bits is refused" "$K_REDIS_MAXMEMORY_KEY" \
-  "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=9000000000gb
-
-refuses "(obs-11) an unknown reader mode is refused" "readerMode" \
-  "${SETS[@]}" --set workloads.observationReplication.readerMode=Sometimes
-for mode in Polling Interrupt Adaptive; do
-  obsis "(obs-11) reader mode $mode renders" "$(obsrender --set "workloads.observationReplication.readerMode=$mode")" \
-    ReaderMode "$mode"
-done
-
-refuses "(obs-12) idle below poll under Interrupt is refused" "must not be less than" \
-  "${SETS[@]}" --set workloads.observationReplication.readerMode=Interrupt \
-    --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-    --set workloads.observationReplication.idlePollIntervalMilliseconds=5000
-refuses "(obs-12) idle below poll under Adaptive is refused" "must not be less than" \
-  "${SETS[@]}" --set workloads.observationReplication.readerMode=Adaptive \
-    --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-    --set workloads.observationReplication.idlePollIntervalMilliseconds=5000
-o_pollhigh_unset="$(obsrender --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-  --set workloads.observationReplication.idlePollIntervalMilliseconds=5000)"
-obsis "(obs-12) unset mode with idle below poll renders" "$o_pollhigh_unset" PollIntervalMilliseconds 6000
-if printf '%s\n' "$o_pollhigh_unset" | rg -q 'Workloads__ObservationReplication__ReaderMode'; then
-  fail "(obs-12) unset mode with idle below poll stays unset for backend Polling resolution"
-fi
-o_pollhigh_polling_explicit="$(obsrender --set workloads.observationReplication.readerMode=Polling \
-  --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-  --set workloads.observationReplication.idlePollIntervalMilliseconds=5000)"
-obsis "(obs-12) idle below poll under an explicit Polling still renders" \
-  "$o_pollhigh_polling_explicit" ReaderMode Polling
-refuses "(obs-12) explicit Adaptive with unset idle interval compares backend's 5000 default" \
-  "must not be less than" \
-  "${SETS[@]}" --set workloads.observationReplication.readerMode=Adaptive \
-    --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-    --set workloads.observationReplication.idlePollIntervalMilliseconds=null
-o_equal="$(obsrender --set workloads.observationReplication.readerMode=Interrupt \
-  --set workloads.observationReplication.pollIntervalMilliseconds=1000 \
-  --set workloads.observationReplication.idlePollIntervalMilliseconds=1000)"
-obsis "(obs-12) an equal idle and poll interval is accepted" "$o_equal" IdlePollIntervalMilliseconds 1000
-o_padded_idle="$(obsrender --set workloads.observationReplication.readerMode=Interrupt \
-  --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-  --set-string workloads.observationReplication.idlePollIntervalMilliseconds=" 8000")"
-obsis "(obs-12) a padded idle interval is parsed the same way it renders, and accepted" \
-  "$o_padded_idle" IdlePollIntervalMilliseconds 8000
-refuses "(obs-12) a padded poll interval is parsed the same way it renders, and still refused" \
-  "must not be less than" \
-  "${SETS[@]}" --set workloads.observationReplication.readerMode=Interrupt \
-    --set-string workloads.observationReplication.pollIntervalMilliseconds=" 6000" \
-    --set workloads.observationReplication.idlePollIntervalMilliseconds=5000
+  && ok "(redismem-1) redis.conf carries a size with a unit" \
+  || bad "(redismem-1) redis.conf no longer carries redis.builtin.maxmemory as given"
+printf 'redis:\n  builtin:\n    enabled: true\n    maxmemory: 268435456\n' >"$TMP/redis-maxmemory.yaml"
+grep -q '^ *maxmemory 268435456$' <<<"$(tmpl redis-builtin.yaml -f "$TMP/redis-maxmemory.yaml")" \
+  && ok "(redismem-2) a numeric maxmemory from a values file reaches redis.conf as a whole number" \
+  || bad "(redismem-2) redis.conf should carry 'maxmemory 268435456'"
 fi
 
 if want sd; then
@@ -1223,15 +1049,15 @@ printf '%s\n' "$sd_deploy" | grep -A1 'name: Hosting__ShutdownTimeoutSeconds' | 
   || bad "(sd-1) the Deployment has no Hosting__ShutdownTimeoutSeconds: 240"
 
 refuses "(sd-3) a kill deadline the host's window would run past is refused, by both numbers" \
-  'must exceed backend.shutdown.timeoutSeconds' \
+  'must be greater than backend.shutdown.timeoutSeconds' \
   "${SETS[@]}" --set backend.shutdown.gracePeriodSeconds=35
-refuses "(sd-3) exactly ten seconds of room is the floor, and nine is refused" \
-  'must exceed backend.shutdown.timeoutSeconds' \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=240 --set backend.shutdown.gracePeriodSeconds=249 \
+refuses "(sd-3) a kill deadline equal to the stop window is refused" \
+  'must be greater than backend.shutdown.timeoutSeconds' \
+  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=200 --set backend.shutdown.gracePeriodSeconds=200 \
     --set backend.shutdown.preStopSleepSeconds=0
 helm template rel "$CHART" "${SETS[@]}" "${sd_set[@]}" >/dev/null 2>&1 \
-  && ok "(sd-3) exactly ten seconds of room renders" \
-  || bad "(sd-3) a ten-second gap should render and did not"
+  && ok "(sd-3) a kill deadline past the stop window renders" \
+  || bad "(sd-3) a kill deadline past the stop window should render and did not"
 
 sd_sleep_deploy="$(doc "$(helm template rel "$CHART" "${SETS[@]}" 2>&1)" Deployment -backend$)"
 printf '%s\n' "$sd_sleep_deploy" | grep -A2 '^ *preStop:' | grep -q 'seconds: 5$' \
@@ -1240,14 +1066,14 @@ printf '%s\n' "$sd_sleep_deploy" | grep -A2 '^ *preStop:' | grep -q 'seconds: 5$
 printf '%s\n' "$sd_deploy" | grep -q 'preStop:' \
   && bad "(sd-5) a zero sleep still rendered a preStop" \
   || ok "(sd-5) a zero sleep renders no preStop"
-refuses "(sd-5) the sleep comes out of the kill deadline, so nine seconds of room after it is refused" \
-  'must exceed backend.shutdown.timeoutSeconds' \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=240 --set backend.shutdown.gracePeriodSeconds=254 \
+refuses "(sd-5) the sleep comes out of the kill deadline, so no room left after it is refused" \
+  'must be greater than backend.shutdown.timeoutSeconds' \
+  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=200 --set backend.shutdown.gracePeriodSeconds=205 \
     --set backend.shutdown.preStopSleepSeconds=5
-helm template rel "$CHART" "${SETS[@]}" --set backend.shutdown.timeoutSeconds=240 \
-  --set backend.shutdown.gracePeriodSeconds=255 --set backend.shutdown.preStopSleepSeconds=5 >/dev/null 2>&1 \
-  && ok "(sd-5) ten seconds of room after the sleep renders" \
-  || bad "(sd-5) ten seconds of room after the sleep should render and did not"
+helm template rel "$CHART" "${SETS[@]}" --set backend.shutdown.timeoutSeconds=200 \
+  --set backend.shutdown.gracePeriodSeconds=206 --set backend.shutdown.preStopSleepSeconds=5 >/dev/null 2>&1 \
+  && ok "(sd-5) room after the sleep renders" \
+  || bad "(sd-5) room after the sleep should render and did not"
 refuses "(sd-5) a sleep past the chart's ceiling is refused" \
   "preStopSleepSeconds must be at most 60, the most the chart accepts" \
   "${SETS[@]}" --set backend.shutdown.preStopSleepSeconds=61
@@ -1450,9 +1276,9 @@ echo "== (coord) the backend always runs as a cluster =="
 coord_one="$(tmpl backend-deployment.yaml --set replicaCount=1)"
 coord_two="$(tmpl backend-deployment.yaml --set replicaCount=2)"
 for coord_render in "$coord_one" "$coord_two"; do
-  grep -q 'Coordination__Clustered\|Workloads__PluginRoll__FleetSize' <<<"$coord_render" \
-    && bad "(coord) the chart must not export a coordination mode or a plugin roll fleet size" \
-    || ok "(coord) no coordination mode and no plugin roll fleet size is exported"
+  grep -q 'Coordination__Clustered' <<<"$coord_render" \
+    && bad "(coord) the chart must not export a coordination mode" \
+    || ok "(coord) no coordination mode is exported"
 done
 if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_one" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_one" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) one replica derives REPLICA_ID from pod name"; else bad "(coord) one replica must derive REPLICA_ID from pod name"; fi
 if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_two" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_two" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) the Deployment derives REPLICA_ID from pod name"; else bad "(coord) the Deployment must derive REPLICA_ID from pod name"; fi
@@ -1733,38 +1559,11 @@ refuses "(cl-7) a digest that is not sha256:<64 hex> is refused" "must read sha2
 refuses "(cl-7) a truncated digest is refused" "must read sha256" \
   "${SETS[@]}" --set image.frontend.digest=sha256:0123
 
-cl_stop="$(clsecs "$(clenv "$cl_three" Cluster__StopBudget)")"
 cl_proxy="$(clsecs "$(clenv "$cl_three" Cluster__ProxyReadTimeout)")"
-cl_renew="$(clsecs "$(clenv "$cl_three" Cluster__RenewTimeout)")"
-cl_timeout="$(clenv "$cl_three" Hosting__ShutdownTimeoutSeconds)"
-cl_drain=$((30 + cl_stop + cl_proxy + 2 * cl_renew + (5 * cl_timeout + 15) / 16))
-cl_grace="$(printf '%s\n' "$cl_three" | sed -n 's/^ *terminationGracePeriodSeconds: \([0-9]*\)$/\1/p')"
-if [[ "$cl_proxy" -gt 0 ]] && [[ "$cl_timeout" -ge "$cl_drain" ]] && [[ "$cl_grace" -gt "$cl_drain" ]] && [[ "$cl_grace" -ge $((cl_timeout + 10)) ]]; then
-  ok "(cl-4) the rendered grace period outlasts the silo's stop, both drains and the host's stop window by their margins"
-else
-  bad "(cl-4) grace ($cl_grace) and timeout ($cl_timeout) must cover the silo's stop and the drains ($cl_drain) with the 10 s margin"
-fi
-refuses "(cl-4) a grace period no longer than the drain is refused" "cluster.stopBudgetSeconds" \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=121 --set backend.shutdown.gracePeriodSeconds=131 \
-    --set backend.shutdown.preStopSleepSeconds=0
-refuses "(cl-4) a stop window shorter than the drain is refused" "the host would stop before the drain does" \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=100 --set backend.shutdown.gracePeriodSeconds=300
-refuses "(cl-4) the pair sized for the library's drain alone is refused, naming the member-request drain" "member-request drain" \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=140 --set backend.shutdown.gracePeriodSeconds=150 \
-    --set backend.shutdown.preStopSleepSeconds=0
-refuses "(cl-4) a stop window that covers both drains but not the silo's stop is refused" "the stop of the backend cluster's silo (30)" \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=200 --set backend.shutdown.gracePeriodSeconds=300
-refuses "(cl-4) one second under the combined drain is refused" "member-request drain" \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=234 --set backend.shutdown.gracePeriodSeconds=244 \
-    --set backend.shutdown.preStopSleepSeconds=0
-helm template rel "$CHART" "${SETS[@]}" --set backend.shutdown.timeoutSeconds=235 --set backend.shutdown.gracePeriodSeconds=245 \
-  --set backend.shutdown.preStopSleepSeconds=0 >/dev/null 2>&1 \
-  && ok "(cl-4) exactly the combined drain renders" \
-  || bad "(cl-4) a stop window equal to the silo's stop and both drains should render and did not"
 refuses "(cl-4) a proxy read timeout past the frontend's own is refused" "cluster.proxyReadTimeoutSeconds must not exceed" \
-  "${SETS[@]}" --set cluster.proxyReadTimeoutSeconds=121 --set backend.shutdown.timeoutSeconds=140 --set backend.shutdown.gracePeriodSeconds=160
-refuses "(cl-4) a much longer proxy read timeout is refused even with a matching stop window" "cluster.proxyReadTimeoutSeconds must not exceed" \
-  "${SETS[@]}" --set cluster.proxyReadTimeoutSeconds=300 --set backend.shutdown.timeoutSeconds=330 --set backend.shutdown.gracePeriodSeconds=345
+  "${SETS[@]}" --set cluster.proxyReadTimeoutSeconds=121
+refuses "(cl-4) a much longer proxy read timeout is refused" "cluster.proxyReadTimeoutSeconds must not exceed" \
+  "${SETS[@]}" --set cluster.proxyReadTimeoutSeconds=300
 cl_short="$(tmpl backend-deployment.yaml --set cluster.proxyReadTimeoutSeconds=60)"
 [[ "$(clsecs "$(clenv "$cl_short" Cluster__ProxyReadTimeout)")" = 60 ]] \
   && ok "(cl-4) a shorter proxy read timeout renders as hh:mm:ss" \
@@ -1813,105 +1612,6 @@ cl_ing_short="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=tr
 [[ "$(ann "$(doc "$cl_ing_short" Ingress '^rel-reeve$')" proxy-read-timeout)" = 60 ]] \
   && ok "(cl-6) the /api read timeout follows cluster.proxyReadTimeoutSeconds" \
   || bad "(cl-6) the /api read timeout must equal cluster.proxyReadTimeoutSeconds"
-fi
-
-if want ask; then
-echo "== (ask) the replicas' Ask relay is authenticated by default =="
-ASK_NONE=(--set cluster.ask.keySource.value=)
-askenv() { printf '%s\n' "$2" | grep -A1 "name: $1\$" | sed -n 's/^ *value: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' | head -n1; }
-hasenv() { grep -q "name: $1\$" <<<"$2"; }
-askvol() { grep -A4 -- "- name: secret-$2\$" <<<"$1"; }
-
-ask_default="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" 2>&1)"
-ask_default_backend="$(doc "$ask_default" Deployment "$K_RE_REL_BACKEND")"
-if grep -qE '^  key: "[A-Za-z0-9]{64}"$' <<<"$(doc "$ask_default" Secret "$K_RE_REL_CLUSTER_ASK")" \
-  && [[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_default_backend")" = /run/reeve-secrets/cluster-ask/key ]] \
-  && grep -q 'secretName: rel-reeve-cluster-ask$' <<<"$(askvol "$ask_default_backend" cluster-ask)" \
-  && grep -q 'mountPath: /run/reeve-secrets/cluster-ask$' <<<"$ask_default_backend" \
-  && ! hasenv Cluster__Redis__AllowNoAskAuthenticationKey "$ask_default_backend" \
-  && ! hasenv Cluster__Redis__AcceptUnauthenticatedAsks "$ask_default_backend"; then
-  ok "(ask) default: a generated 64-character key in rel-reeve-cluster-ask, mounted and read by the backend as a file"
-else
-  bad "(ask) by default the chart must generate the Ask key into rel-reeve-cluster-ask and hand it to the backend as a file"
-fi
-refuses "(ask) under ArgoCD with no keySource the render is refused, naming the out-of-band Secret" \
-  "cannot keep a generated key across syncs" "${SETS[@]}" "${ASK_NONE[@]}" --set argocd.enabled=true
-ask_argocd="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set argocd.enabled=true \
-  --set cluster.ask.keySource.existingSecret.name=rel-reeve-cluster-ask-auth --set cluster.ask.keySource.existingSecret.key=key 2>&1)"
-if grep -q 'secretName: rel-reeve-cluster-ask-auth$' <<<"$(askvol "$(doc "$ask_argocd" Deployment "$K_RE_REL_BACKEND")" cluster-ask)" \
-  && [[ -z "$(doc "$ask_argocd" Secret "$K_RE_REL_CLUSTER_ASK")" ]]; then
-  ok "(ask) under ArgoCD an out-of-band existingSecret renders and the chart creates no key of its own"
-else
-  bad "(ask) under ArgoCD an existingSecret keySource must render and replace the generated Secret"
-fi
-
-ask_value_backend="$(tmpl backend-deployment.yaml)"
-[[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_value_backend")" = /run/reeve-secrets/cluster-ask/key ]] \
-  && grep -q 'key: "render-modes-harness-cluster-ask-key-48-chars-xx"' <<<"$(tmpl secret.yaml)" \
-  && ok "(ask) a keySource.value goes into rel-reeve-cluster-ask and is read as a file" \
-  || bad "(ask) a keySource.value must be stored in rel-reeve-cluster-ask and read through the mounted file"
-
-ask_existing="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.existingSecret.name=ask-auth --set cluster.ask.keySource.existingSecret.key=k 2>&1)"
-ask_existing_vol="$(askvol "$(doc "$ask_existing" Deployment "$K_RE_REL_BACKEND")" cluster-ask)"
-grep -q 'secretName: ask-auth$' <<<"$ask_existing_vol" && grep -q 'key: k$' <<<"$ask_existing_vol" \
-  && [[ -z "$(doc "$ask_existing" Secret "$K_RE_REL_CLUSTER_ASK")" ]] \
-  && ok "(ask) an existingSecret keySource mounts the named Secret and key" \
-  || bad "(ask) an existingSecret keySource must mount ask-auth/k and render no generated Secret"
-ask_existing_string="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.existingSecret=ask-auth-plain 2>&1)"
-grep -q 'secretName: ask-auth-plain$' <<<"$(askvol "$(doc "$ask_existing_string" Deployment "$K_RE_REL_BACKEND")" cluster-ask)" \
-  && ok "(ask) the string form of existingSecret names the Secret with the default key" \
-  || bad "(ask) existingSecret as a string must name the mounted Secret"
-
-ask_external="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.externalSecret.storeRef.name=vault --set cluster.ask.keySource.externalSecret.remoteRef.key=reeve/cluster-ask 2>&1)"
-ask_external_doc="$(doc "$ask_external" ExternalSecret "$K_RE_REL_CLUSTER_ASK")"
-grep -q 'key: "reeve/cluster-ask"' <<<"$ask_external_doc" && grep -q 'secretKey: key$' <<<"$ask_external_doc" \
-  && grep -q 'secretName: rel-reeve-cluster-ask$' <<<"$(askvol "$(doc "$ask_external" Deployment "$K_RE_REL_BACKEND")" cluster-ask)" \
-  && [[ -z "$(doc "$ask_external" Secret "$K_RE_REL_CLUSTER_ASK")" ]] \
-  && ok "(ask) an externalSecret keySource renders the ExternalSecret the backend mounts" \
-  || bad "(ask) an externalSecret keySource must render rel-reeve-cluster-ask as an ExternalSecret and mount it"
-
-ask_file="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.file=/run/csi/ask-key -s templates/backend-deployment.yaml 2>&1)"
-[[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_file")" = /run/csi/ask-key ]] \
-  && ! grep -q 'name: secret-cluster-ask$' <<<"$ask_file" \
-  && ok "(ask) a file keySource is passed through and mounts nothing" \
-  || bad "(ask) a file keySource must set the _FILE path and mount no Secret"
-ask_ref="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.ref=home:reeve/cluster#ask-key -s templates/backend-deployment.yaml 2>&1)"
-[[ "$(askenv Cluster__Redis__AskAuthenticationKey_REF "$ask_ref")" = 'home:reeve/cluster#ask-key' ]] \
-  && ! hasenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_ref" \
-  && ok "(ask) a ref keySource reaches the backend as _REF" \
-  || bad "(ask) a ref keySource must render Cluster__Redis__AskAuthenticationKey_REF"
-refuses "(ask) two sources for the key are refused" "cluster.ask.keySource has multiple secret sources" \
-  "${SETS[@]}" --set cluster.ask.keySource.file=/run/csi/ask-key
-
-ask_rotate="$(helm template rel "$CHART" "${SETS[@]}" --set cluster.ask.previousKeySource.value=render-modes-previous-cluster-ask-key-48-chars-x 2>&1)"
-ask_rotate_backend="$(doc "$ask_rotate" Deployment "$K_RE_REL_BACKEND")"
-[[ "$(askenv Cluster__Redis__AskAuthenticationPreviousKey_FILE "$ask_rotate_backend")" = /run/reeve-secrets/cluster-ask-previous/key ]] \
-  && grep -q 'secretName: rel-reeve-cluster-ask-previous$' <<<"$(askvol "$ask_rotate_backend" cluster-ask-previous)" \
-  && grep -q 'key: "render-modes-previous-cluster-ask-key-48-chars-x"' <<<"$(doc "$ask_rotate" Secret '^rel-reeve-cluster-ask-previous$')" \
-  && [[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_rotate_backend")" = /run/reeve-secrets/cluster-ask/key ]] \
-  && ok "(ask) a previousKeySource is mounted beside the key for a rotation" \
-  || bad "(ask) a previousKeySource must reach the backend as Cluster__Redis__AskAuthenticationPreviousKey_FILE"
-
-ask_intro="$(tmpl backend-deployment.yaml --set cluster.ask.acceptUnauthenticated=true)"
-[[ "$(askenv Cluster__Redis__AcceptUnauthenticatedAsks "$ask_intro")" = true ]] \
-  && [[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_intro")" = /run/reeve-secrets/cluster-ask/key ]] \
-  && ok "(ask) acceptUnauthenticated keeps the key and also accepts unsigned Asks during the introducing roll" \
-  || bad "(ask) acceptUnauthenticated=true must render Cluster__Redis__AcceptUnauthenticatedAsks=true beside the key"
-
-ask_open="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true 2>&1)"
-ask_open_backend="$(doc "$ask_open" Deployment "$K_RE_REL_BACKEND")"
-[[ "$(askenv Cluster__Redis__AllowNoAskAuthenticationKey "$ask_open_backend")" = true ]] \
-  && ! grep -q 'AskAuthenticationKey_' <<<"$ask_open_backend" \
-  && [[ -z "$(doc "$ask_open" Secret "$K_RE_REL_CLUSTER_ASK")" ]] \
-  && ok "(ask) allowNoKey runs the relay unauthenticated, says so to the backend and generates nothing" \
-  || bad "(ask) allowNoKey=true must render Cluster__Redis__AllowNoAskAuthenticationKey=true and no key"
-ask_open_argocd="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true --set argocd.enabled=true 2>&1)" \
-  && ok "(ask) allowNoKey also renders under ArgoCD" \
-  || bad "(ask) allowNoKey must render under ArgoCD: ${ask_open_argocd:0:200}"
-refuses "(ask) a previous key without a key is refused" "previousKeySource only verifies during a rotation" \
-  "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true --set cluster.ask.previousKeySource.value=render-modes-previous-cluster-ask-key-48-chars-x
-refuses "(ask) accepting unsigned Asks without a key is refused" "acceptUnauthenticated only applies while introducing" \
-  "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true --set cluster.ask.acceptUnauthenticated=true
 fi
 
 echo "== (managed) the managed configuration directory =="

@@ -2,7 +2,6 @@ using System.Security.Claims;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -245,26 +244,6 @@ public sealed class PhysicalDeviceServiceTests
         using var freshContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
         (await freshContext.LogicalDevices.AnyAsync(d => d.Id == deviceId)).Should().BeFalse();
         (await freshContext.DeviceSources.AnyAsync(s => s.Id == source.Id)).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task RemoveSourceAsync_asks_the_history_sweep_to_run_only_when_the_logical_device_goes_with_it()
-    {
-        var sweep = Substitute.For<Reeve.Infrastructure.Devices.IDeviceHistorySweepSignal>();
-        using var dbContext = TestDbContextFactory.Create(nameof(RemoveSourceAsync_asks_the_history_sweep_to_run_only_when_the_logical_device_goes_with_it));
-        await SeedViewerAsync(dbContext);
-        var (_, sibling) = SeedTwoSourceLight(dbContext, Guid.NewGuid(), activeBrightness: 10, standbyBrightness: 90);
-        var onlyId = Guid.NewGuid();
-        var only = NewSource("ext-only");
-        dbContext.LogicalDevices.Add(new LogicalDevice(onlyId, "Light", "Hallway", null, only, _now));
-        await dbContext.SaveChangesAsync();
-        var service = CreateWriteService(dbContext, sweep);
-
-        await service.RemoveSourceAsync(sibling);
-        sweep.DidNotReceive().Request();
-
-        await service.RemoveSourceAsync(only.Id);
-        sweep.Received(1).Request();
     }
 
     [Fact]
@@ -783,7 +762,7 @@ public sealed class PhysicalDeviceServiceTests
     private PhysicalDeviceService CreateReadService(ReeveDbContext dbContext)
     {
         var accessContexts = TestAccessContexts.Create(dbContext,
-            new MemoryCache(new MemoryCacheOptions()), _authorizationService, _currentUserAccessor);
+            _authorizationService, _currentUserAccessor);
 
         return new PhysicalDeviceService(
             dbContext, _clock, _currentUserAccessor, _authorizationService, accessContexts,
@@ -811,11 +790,11 @@ public sealed class PhysicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
             authorization,
-            new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
     }
 
     private LogicalDeviceService CreateWriteService(
-        ReeveDbContext dbContext, Reeve.Infrastructure.Devices.IDeviceHistorySweepSignal? historySweep = null,
+        ReeveDbContext dbContext,
         Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null)
         => new(
             dbContext,
@@ -826,8 +805,8 @@ public sealed class PhysicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            historySweep: historySweep ?? new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), _sourceRemovals,
-            new NoWorkflowDraftRewrites(), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), _sourceRemovals,
+            new NoWorkflowDraftRewrites());
 
     private sealed class RecordedSql : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {

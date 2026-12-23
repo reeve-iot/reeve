@@ -197,7 +197,7 @@ public sealed class PoolDetailsCompositionTests
     private static Dictionary<Guid, IReadOnlyList<SiloAddress>> On(params SiloAddress[] silos) => new() { [InstanceId] = silos };
 
     private static PoolObserved Observed(InstanceState state, StartFailures? failures = null) =>
-        new(1, "1.0.0", [new ObservedInstance(InstanceId, 1, state, failures)], new ObservationStamp(Guid.NewGuid(), 1, 1));
+        new("1.0.0", [new ObservedInstance(InstanceId, 1, state, failures)], new ObservationStamp(Guid.NewGuid(), 1, 1));
 
     private static MembershipEntry Member(int number, SiloStatus status, TimeSpan age) => new()
     {

@@ -9,6 +9,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
@@ -18,7 +19,6 @@ using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
-using StackExchange.Redis;
 using Reeve.Api.Http;
 
 namespace Reeve.Api.E2E;
@@ -36,16 +36,12 @@ public sealed class TestController : ControllerBase
     private readonly ReeveDatabaseInitializer _initializer;
     private readonly IPluginInstanceManager _pluginInstanceManager;
     private readonly ILogger<TestController> _logger;
-    private readonly IConnectionMultiplexer _redis;
     private readonly IMemoryCache _cache;
     private readonly WorkloadsStoreOptions _workloadsStore;
     private readonly WorkloadsDbContext _workloads;
     private readonly Reeve.Infrastructure.Plugins.DeviceIngestViewCache _ingestViews;
-    private readonly Reeve.Cluster.IChangeLog _changeLog;
-    private readonly Reeve.Cluster.IChangeAck _changeAck;
+    private readonly IConfigChanges _configChanges;
     private readonly IPluginInstanceOutageDrain _outageDrain;
-    private readonly Reeve.Infrastructure.Workloads.HostSettings.IWorkloadSettingsRefresh _workloadSettingsRefresh;
-    private readonly Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsChanges _workloadSettingsChanges;
 
     public TestController(
         E2ETestClock clock,
@@ -53,31 +49,23 @@ public sealed class TestController : ControllerBase
         ReeveDatabaseInitializer initializer,
         IPluginInstanceManager pluginInstanceManager,
         ILogger<TestController> logger,
-        IConnectionMultiplexer redis,
         IMemoryCache cache,
         WorkloadsStoreOptions workloadsStore,
         WorkloadsDbContext workloads,
         Reeve.Infrastructure.Plugins.DeviceIngestViewCache ingestViews,
-        Reeve.Cluster.IChangeLog changeLog,
-        Reeve.Cluster.IChangeAck changeAck,
-        IPluginInstanceOutageDrain outageDrain,
-        Reeve.Infrastructure.Workloads.HostSettings.IWorkloadSettingsRefresh workloadSettingsRefresh,
-        Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsChanges workloadSettingsChanges)
+        IConfigChanges configChanges,
+        IPluginInstanceOutageDrain outageDrain)
     {
-        _workloadSettingsRefresh = workloadSettingsRefresh;
-        _workloadSettingsChanges = workloadSettingsChanges;
         _clock = clock;
         _dbContext = dbContext;
         _initializer = initializer;
         _pluginInstanceManager = pluginInstanceManager;
         _logger = logger;
-        _redis = redis;
         _cache = cache;
         _workloadsStore = workloadsStore;
         _workloads = workloads;
         _ingestViews = ingestViews;
-        _changeLog = changeLog;
-        _changeAck = changeAck;
+        _configChanges = configChanges;
         _outageDrain = outageDrain;
     }
 
@@ -220,15 +208,8 @@ public sealed class TestController : ControllerBase
             memoryCache.Clear();
         }
         _ingestViews.InvalidateAll();
-        await ClearAuthenticationSessionsAsync();
         await _initializer.InitializeAsync(cancellationToken);
         await ResetDeviceStateAsync(cancellationToken);
-        if (!preserveSubstrate)
-        {
-            await _workloadSettingsRefresh.RefreshAsync(cancellationToken);
-            await _workloadSettingsChanges.ChangedAsync(cancellationToken);
-        }
-
         return Ok();
     }
 
@@ -242,18 +223,8 @@ public sealed class TestController : ControllerBase
             return;
         }
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await _dbContext.PluginPoolAssignments.AppendedToChangeLog().ExecuteDeleteAsync(cancellationToken);
-        await _dbContext.PluginPools.Where(pool => pool.Id != DefaultPoolId).AppendedToChangeLog().ExecuteDeleteAsync(cancellationToken);
-        var seq = await _changeLog.AppendAsync(
-            transaction.GetDbTransaction(),
-            [
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentState.AggregateType),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolState.AggregateType),
-            ],
-            cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        await _changeAck.WaitAppliedAsync(seq, cancellationToken);
+        await _dbContext.PluginPoolAssignments.ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.PluginPools.Where(pool => pool.Id != DefaultPoolId).ExecuteDeleteAsync(cancellationToken);
     }
 
     private async Task StopPluginInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
@@ -268,46 +239,17 @@ public sealed class TestController : ControllerBase
         }
     }
 
-    private async Task DisablePluginInstancesAsync(CancellationToken cancellationToken)
-    {
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        // The keyless plugin_instance entry appended below covers this write.
-        await _dbContext.PluginInstances
-            .Where(instance => instance.IsEnabled && instance.PluginTypeId != SeedIds.SystemPluginTypeId).AppendedToChangeLog()
+    private Task DisablePluginInstancesAsync(CancellationToken cancellationToken) =>
+        _dbContext.PluginInstances
+            .Where(instance => instance.IsEnabled && instance.PluginTypeId != SeedIds.SystemPluginTypeId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(instance => instance.IsEnabled, false), cancellationToken);
-        var seq = await _changeLog.AppendAsync(
-            transaction.GetDbTransaction(),
-            [new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginInstanceStateReconciler.Type)],
-            cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        await _changeAck.WaitAppliedAsync(seq, cancellationToken);
-    }
 
     private async Task ResetDeviceStateAsync(CancellationToken cancellationToken)
     {
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var seq = await _changeLog.AppendAsync(
-            transaction.GetDbTransaction(),
-            [
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Devices.Reconciling.DeviceReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Authorization.Reconciling.AccessReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Helpers.Reconciling.HelperReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Automations.Reconciling.AutomationReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Workflows.Reconciling.WorkflowReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Utility.Reconciling.UtilityMeterReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Security.Reconciling.EgressReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Household.Reconciling.HomeReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Authentication.Reconciling.OidcReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Cameras.MediaPlane.Reconciling.MediaPlaneReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Workloads.Reconciling.WorkloadSettingsReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Integrations.MatterBridge.Reconciling.MatterBridgeReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Repositories.Reconciling.IndexesReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginInstanceStateReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentState.AggregateType),
-            ],
-            cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        await _changeAck.WaitAppliedAsync(seq, cancellationToken);
+        foreach (var group in Enum.GetValues<ConfigGroup>())
+        {
+            await _configChanges.PublishAsync(group, cancellationToken);
+        }
     }
 
     private static readonly ConcurrentQueue<WebhookReceipt> _webhookReceipts = new();
@@ -367,11 +309,6 @@ public sealed class TestController : ControllerBase
         if (!Enum.TryParse<Reeve.Domain.Entities.IssueSeverity>(request.Severity, ignoreCase: true, out var severity))
         {
             return BadRequest($"Unknown severity '{request.Severity}'.");
-        }
-
-        if (Reeve.Domain.Alerts.PluginIssueAlerts.IsRollIncompleteCode(request.Code.Trim()))
-        {
-            return BadRequest("A plugin roll alert is keyed by an update intent; seed a different code.");
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -462,11 +399,13 @@ public sealed class TestController : ControllerBase
             now));
 
         var releaseId = Guid.NewGuid();
+        var stub = new E2EStubPlugin(
+            request.PluginTypeId ?? request.Slug.Replace('/', '-'),
+            request.Version ?? "1.0.0",
+            string.IsNullOrWhiteSpace(request.DisplayName) ? request.Slug : request.DisplayName,
+            request.Description ?? $"{request.Slug} description");
         var manifest = BuildMarketplaceManifest(
-            pluginTypeId: request.PluginTypeId ?? request.Slug.Replace('/', '-'),
-            version: request.Version ?? "1.0.0",
-            displayName: string.IsNullOrWhiteSpace(request.DisplayName) ? request.Slug : request.DisplayName,
-            description: request.Description ?? $"{request.Slug} description",
+            stub,
             author: request.Author ?? "octocat",
             capability: request.Capability ?? "lighting",
             permissions: request.Permissions,
@@ -476,16 +415,16 @@ public sealed class TestController : ControllerBase
         _dbContext.PluginRepositoryReleases.Add(new Reeve.Domain.Entities.PluginRepositoryRelease(
             releaseId,
             repoId,
-            request.Version ?? "1.0.0",
+            stub.Version,
             now,
             manifest,
-            $"https://github.com/{request.Slug}/releases/download/v{request.Version ?? "1.0.0"}/HelloWorldPlugin.dll",
-            E2EPluginFixture.StubBinarySha256Hex,
+            stub.AssetUrl(request.Slug),
+            stub.Sha256Hex,
             isYanked: false,
             now));
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return Ok(new { repositoryId = repoId, releaseId, pluginTypeId = request.PluginTypeId ?? request.Slug.Replace('/', '-') });
+        return Ok(new { repositoryId = repoId, releaseId, pluginTypeId = stub.PluginTypeId });
     }
 
     [HttpPost("plugins/marketplace/simulate-upstream-release")]
@@ -514,11 +453,9 @@ public sealed class TestController : ControllerBase
             }
         }
 
+        var stub = new E2EStubPlugin(pluginTypeId, request.Version, repo.DisplayName, $"{repo.Slug} {request.Version}");
         var manifest = BuildMarketplaceManifest(
-            pluginTypeId: pluginTypeId,
-            version: request.Version,
-            displayName: repo.DisplayName,
-            description: $"{repo.Slug} {request.Version}",
+            stub,
             author: "octocat",
             capability: "lighting",
             permissions: request.Permissions,
@@ -531,8 +468,8 @@ public sealed class TestController : ControllerBase
             request.Version,
             _clock.UtcNow.AddSeconds(1),
             manifest,
-            $"https://github.com/{repo.Slug}/releases/download/v{request.Version}/HelloWorldPlugin.dll",
-            E2EPluginFixture.StubBinarySha256Hex,
+            stub.AssetUrl(repo.Slug),
+            stub.Sha256Hex,
             isYanked: false,
             _clock.UtcNow));
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -557,7 +494,6 @@ public sealed class TestController : ControllerBase
     [HttpPost("plugins/marketplace/seed-instance")]
     public async Task<IActionResult> SeedMarketplaceInstance(
         [FromBody] SeedMarketplaceInstanceRequest request,
-        [FromServices] IOptions<PluginsOptions> pluginsOptions,
         CancellationToken cancellationToken)
     {
         if (request == null)
@@ -569,6 +505,11 @@ public sealed class TestController : ControllerBase
             .SingleOrDefaultAsync(cancellationToken);
         if (defaultPoolId is null)
             return Conflict("There is no default plugin pool to place the seeded type in. Seed it with POST plugins/pools/default first.");
+
+        var release = await _dbContext.PluginRepositoryReleases.SingleOrDefaultAsync(
+            row => row.RepositoryId == request.RepositoryId && row.Version == request.Version, cancellationToken);
+        if (release is null)
+            return NotFound($"Repository '{request.RepositoryId}' has no release '{request.Version}'. Seed it first.");
 
         var instance = new Reeve.Domain.Entities.PluginInstance(
             Guid.NewGuid(),
@@ -588,8 +529,10 @@ public sealed class TestController : ControllerBase
                 row => row.RepositoryId == request.RepositoryId && row.PluginTypeId == pluginTypeId,
                 cancellationToken))
         {
-            _dbContext.PluginInstallations.Add(new Reeve.Domain.Entities.PluginInstallation(
-                request.RepositoryId, pluginTypeId, request.Version, Guid.Empty, _clock.UtcNow));
+            var installation = new Reeve.Domain.Entities.PluginInstallation(
+                request.RepositoryId, pluginTypeId, request.Version, Guid.Empty, _clock.UtcNow);
+            installation.SetArtifactSnapshot(release.Sha256, release.ManifestJson);
+            _dbContext.PluginInstallations.Add(installation);
         }
 
         if (!await _dbContext.PluginPoolAssignments.AnyAsync(row => row.PluginTypeId == pluginTypeId, cancellationToken))
@@ -598,28 +541,6 @@ public sealed class TestController : ControllerBase
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-
-        try
-        {
-            var pluginsRoot = PluginRepositoryService.ResolveInstallRoot(pluginsOptions.Value);
-
-            var versionDir = Path.Combine(pluginsRoot, request.RepositoryId.ToString("D"), request.Version);
-            Directory.CreateDirectory(versionDir);
-
-            var manifestJson = BuildMarketplaceManifest(
-                pluginTypeId: request.PluginTypeId,
-                version: request.Version,
-                displayName: request.DisplayName,
-                description: $"{request.DisplayName} (seeded)",
-                author: "octocat",
-                capability: "lighting");
-
-            var manifestPath = Path.Combine(versionDir, "reeve-plugin.json");
-            await System.IO.File.WriteAllTextAsync(manifestPath, manifestJson, cancellationToken);
-        }
-        catch
-        {
-        }
 
         return Ok(new { pluginInstanceId = instance.Id });
     }
@@ -680,10 +601,7 @@ public sealed class TestController : ControllerBase
     }
 
     internal static string BuildMarketplaceManifest(
-        string pluginTypeId,
-        string version,
-        string displayName,
-        string description,
+        E2EStubPlugin stub,
         string author,
         string capability,
         IReadOnlyList<string>? permissions = null,
@@ -704,15 +622,15 @@ public sealed class TestController : ControllerBase
 
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            pluginTypeId,
-            version,
-            displayName,
-            description,
+            pluginTypeId = stub.PluginTypeId,
+            version = stub.Version,
+            displayName = stub.DisplayName,
+            description = stub.Description,
             author,
             capabilities = new[] { capability },
-            dllAssetName = "HelloWorldPlugin.dll",
+            dllAssetName = E2EStubPlugin.EntryAssetName,
             minSdkVersion = Reeve.Application.Versioning.LoadedSdkVersion.Current.ToString(),
-            sha256 = E2EPluginFixture.StubBinarySha256Hex,
+            sha256 = stub.Sha256Hex,
             permissions = perms.Length > 0 ? perms : null,
             deviceTypes = (deviceTypes != null && deviceTypes.Count > 0) ? deviceTypes : null,
             deployment = deploymentSection,
@@ -720,28 +638,9 @@ public sealed class TestController : ControllerBase
                 new Reeve.PluginPackaging.Declarations.PluginDeclaration(
                     Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Current,
                     new Reeve.PluginPackaging.Declarations.PluginFactoryDescriptor(
-                        displayName, description, Reeve.PluginAbstractions.PluginCategory.Output, [], [], [], [], [], false),
-                    new Reeve.PluginPackaging.Declarations.PluginPartsDescriptor([], [], []))),
+                        stub.DisplayName, stub.Description, E2EStubPlugin.Category, [], [], [], [], [], false),
+                    new Reeve.PluginPackaging.Declarations.PluginPartsDescriptor([], []))),
         }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
-    }
-
-    private async Task ClearAuthenticationSessionsAsync()
-    {
-        var database = _redis.GetDatabase();
-        var endpoints = _redis.GetEndPoints();
-        var keys = endpoints
-            .SelectMany(endpoint =>
-            {
-                var server = _redis.GetServer(endpoint);
-                return server.Keys(database.Database, "reeve:*session*");
-            })
-            .Distinct()
-            .ToArray();
-
-        if (keys.Length > 0)
-        {
-            await database.KeyDeleteAsync(keys);
-        }
     }
 }
 

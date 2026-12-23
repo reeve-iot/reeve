@@ -5,9 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Persistence;
@@ -35,7 +33,7 @@ public sealed class MatterBridgeStateLoaderTests
         await db.SaveChangesAsync();
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
+        var read = pass.Db;
         var rows = await MatterBridgeStateLoader.LoadAsync(read, CancellationToken.None);
 
         rows.Options.Should().NotBeNull();
@@ -51,7 +49,7 @@ public sealed class MatterBridgeStateLoaderTests
         await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Without_a_stored_options_row_the_options_are_absent)}-{Guid.NewGuid():N}");
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
+        var read = pass.Db;
         var rows = await MatterBridgeStateLoader.LoadAsync(read, CancellationToken.None);
 
         rows.Options.Should().BeNull();
@@ -67,7 +65,7 @@ public sealed class MatterBridgeStateLoaderTests
         await db.SaveChangesAsync();
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
+        var read = pass.Db;
         (await MatterBridgeStateLoader.LoadAsync(read, CancellationToken.None))
             .Devices.Select(row => row.LogicalDeviceId).Should().BeEquivalentTo([before]);
 
@@ -76,31 +74,6 @@ public sealed class MatterBridgeStateLoaderTests
 
         var rows = await MatterBridgeStateLoader.LoadAsync(read, CancellationToken.None);
         rows.Devices.Select(row => row.LogicalDeviceId).Should().BeEquivalentTo([before], "the pass's snapshot predates the second exposure");
-    }
-
-    [Fact]
-    public async Task A_pass_whose_hints_mix_scene_and_device_ids_loads_everything()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(A_pass_whose_hints_mix_scene_and_device_ids_loads_everything)}-{Guid.NewGuid():N}");
-        var user = Guid.NewGuid();
-        db.SeedUser(user);
-        var device = AddDevice(db, """{"isExposed":true}""");
-        var scene = AddScene(db, user, "Evening", isEnabled: true, isExposed: true);
-        await db.SaveChangesAsync();
-        var previous = MatterBridgeState.Build(new MatterBridgeRows(null, [], []));
-
-        await using var pass = await SnapshotPass.BeginAsync(db);
-        var context = new ReconcileContext(
-            MatterBridgeReconciler.Type, 0, 1, 1, false, new HashSet<string> { scene.ToString(), device.ToString(), "", "not-an-id" }, previous,
-            pass.Transaction, _ => throw new NotSupportedException());
-        var reconciler = new MatterBridgeReconciler(
-            new ReconcileDbContextFactory(Options.Create(new ClusterOptions { ReconcileTimeout = TimeSpan.FromSeconds(30) }), ReconcileTestServices.Create()),
-            new MatterBridgeStateSignal());
-
-        var state = (MatterBridgeState)(await reconciler.ReconcileAsync(context, CancellationToken.None)).State;
-
-        state.ExposedDevices.Keys.Should().BeEquivalentTo([device]);
-        state.ExportedScenes.Keys.Should().BeEquivalentTo([scene]);
     }
 
     private static Guid AddDevice(ReeveDbContext db, string metadataJson)
@@ -120,47 +93,5 @@ public sealed class MatterBridgeStateLoaderTests
         db.Scenes.Add(scene);
         db.SceneBridgeExposures.Add(new SceneBridgeExposure(scene.Id, isExposed));
         return scene.Id;
-    }
-
-    private sealed class SnapshotPass : IAsyncDisposable
-    {
-        private readonly NpgsqlConnection connection;
-        private readonly NpgsqlTransaction transaction;
-        private readonly ServiceProvider services = ReconcileTestServices.Create();
-
-        private SnapshotPass(NpgsqlConnection connection, NpgsqlTransaction transaction)
-        {
-            this.connection = connection;
-            this.transaction = transaction;
-            Context = new ReconcileContext(
-                MatterBridgeReconciler.Type, 0, 1, 1, true, null, null, transaction, _ => throw new NotSupportedException());
-        }
-
-        public ReconcileContext Context { get; }
-
-        public NpgsqlTransaction Transaction => transaction;
-
-        public static async Task<SnapshotPass> BeginAsync(ReeveDbContext source)
-        {
-            var connection = new NpgsqlConnection(source.Database.GetConnectionString());
-            await connection.OpenAsync();
-            var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
-            await using (var readOnly = new NpgsqlCommand("SET TRANSACTION READ ONLY", connection, transaction))
-            {
-                await readOnly.ExecuteNonQueryAsync();
-            }
-
-            return new SnapshotPass(connection, transaction);
-        }
-
-        public ReeveDbContext CreateReadContext() =>
-            new ReconcileDbContextFactory(Options.Create(new ClusterOptions { ReconcileTimeout = TimeSpan.FromSeconds(30) }), services).Create(Context);
-
-        public async ValueTask DisposeAsync()
-        {
-            await transaction.DisposeAsync();
-            await connection.DisposeAsync();
-            await services.DisposeAsync();
-        }
     }
 }

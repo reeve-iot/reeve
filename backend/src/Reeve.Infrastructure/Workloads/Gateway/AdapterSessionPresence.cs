@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Workloads.Extension;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -114,12 +115,12 @@ public sealed partial class AdapterSessionPresence(
         var sawUnknown = false;
         foreach (var row in sessionRows)
         {
-            switch (await sessions.GetLocalityAsync(row.Id, cancellationToken).ConfigureAwait(false))
+            switch (await sessions.LocateAsync(row.Id, cancellationToken).ConfigureAwait(false))
             {
-                case WorkloadSessionLocality.Local:
-                case WorkloadSessionLocality.Remote:
+                case AdapterSessionLocation.Here:
+                case AdapterSessionLocation.At:
                     return AdapterSessionReading.Present;
-                case WorkloadSessionLocality.Unknown:
+                case AdapterSessionLocation.NotKnownYet:
                     sawUnknown = true;
                     break;
             }

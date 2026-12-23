@@ -10,8 +10,7 @@ public static class SecretSettingNames
         "Authentication:Oidc:StateSigningKey",
         "BootstrapAdmin:InitialPassword", "Metrics:BearerToken", "Plugins:GitHubToken",
         "Plugins:Pools:Default:Token",
-        "DataProtection:Kek", "DataProtection:KekPrevious",
-        "Cluster:Redis:AskAuthenticationKey", "Cluster:Redis:AskAuthenticationPreviousKey"
+        "DataProtection:Kek", "DataProtection:KekPrevious"
     };
 
     public static IReadOnlyList<ListSecretPattern> ListPatterns { get; } =

@@ -63,10 +63,10 @@ public sealed class BlueprintRepositoryServiceCatalogTests : IDisposable
         bindingValidator: null!, options: null!, objectStorageProvider: storage, authorizationService: null!,
         hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-        scopeFactory: null!, changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
+        scopeFactory: null!,
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
         capabilities: DeploymentCapabilities.All, blockRegistry: ScriptPluginBlockFactory.RegistryWith(),
-        syncLocks: Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+        repositorySyncs: Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
         marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()),
         logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BlueprintRepositoryService>.Instance);
 

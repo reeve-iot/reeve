@@ -18,13 +18,15 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.Storage;
 
 internal sealed class StorageEndpointRig : IAsyncDisposable
 {
+    private readonly List<PooledBinding> bound = [];
+
     private StorageEndpointRig(long maxObjectSizeBytes, int maxBytesPerRead)
     {
         Storage = new InMemoryObjectStorage(maxObjectSizeBytes, maxBytesPerRead, Clock);
         Handles = new PooledHandles(Clock, NullLogger<PooledHandles>.Instance);
         Bindings = new PooledBindings([Handles], NullLogger<PooledBindings>.Instance);
         Pair = new LoopbackPair();
-        new StorageHostEndpoints(new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance), Handles).Register(Pair.A, ReplicaId);
+        new StorageHostEndpoints(NamedBindings.Only(Bindings), Handles).Register(Pair.A, ReplicaId);
         Binding = BindInstance(Storage);
     }
 
@@ -61,6 +63,7 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
 
         var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), ReplicaId, host);
         Bindings.Bind(binding);
+        bound.Add(binding);
         return binding;
     }
 
@@ -70,7 +73,7 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
         CancellationToken cancellationToken = default) =>
-        Pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(Bindings, ReplicaId, request, requestInfo), cancellationToken);
+        Pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(bound, ReplicaId, request, requestInfo), cancellationToken);
 
     public Task<StorageFlagResponse> ExistsAsync(string key, Guid? instanceId = null) =>
         CallAsync(StorageTargets.Exists, new StorageKeyRequest(instanceId ?? InstanceId, key), PoolStorageJson.Default.StorageKeyRequest, PoolStorageJson.Default.StorageFlagResponse);

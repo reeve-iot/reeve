@@ -20,25 +20,16 @@ internal sealed partial class WorkflowGrain(
 {
     private const string Backstop = "backstop";
 
-    [SingleNodeState("Lives in the workflow's one activation. A deactivation loses the keys, and a fire repeated across it is admitted again, which is accepted.")]
-    private readonly FireClaims claims = new(clock.Time);
-
     [SingleNodeState("Lives in the workflow's one activation. It only lets a repeated Admit give the same answer; without it the answer is Missing.")]
     private readonly RememberedRefusals refusals = new(clock.Time);
 
     private bool armed;
     private bool openedSinceTick;
 
-    public async Task<WorkflowStartOpening> Open(WorkflowFire? fire)
+    public async Task Open()
     {
         await ArmAsync();
-        if (fire is not null && !claims.TryClaim(fire.Key, fire.Window, fire.Holder))
-        {
-            return WorkflowStartOpening.DuplicateFire;
-        }
-
         openedSinceTick = true;
-        return WorkflowStartOpening.Opened;
     }
 
     public async Task<WorkflowStartAnswer> Admit(Guid executionId)

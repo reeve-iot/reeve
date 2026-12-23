@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
@@ -10,8 +9,7 @@ namespace Reeve.Infrastructure.Tests.Workloads;
 public sealed class WorkloadOrchestratorSettingsWriterSwitchTests
 {
     private static WorkloadOrchestratorSettingsWriter Writer(IDeploymentCapabilities capabilities) => new(
-        null!, null!, null!, null!, null!, null!, null!, null!, null!,
-        NullLogger<WorkloadOrchestratorSettingsWriter>.Instance, capabilities);
+        null!, null!, null!, null!, null!, null!, null!, capabilities);
 
     [Fact]
     public async Task Pausing_reconciliation_is_refused_for_an_actor_before_anything_is_stored_while_workload_operations_is_switched_off()

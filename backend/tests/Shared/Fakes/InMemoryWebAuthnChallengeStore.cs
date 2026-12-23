@@ -22,7 +22,7 @@ public sealed class InMemoryWebAuthnChallengeStore : IWebAuthnChallengeStore
         this.ttl = TimeSpan.FromSeconds(options.Value.ChallengeTtlSeconds);
     }
 
-    public string CreateEnrollmentChallenge(Guid userId, string friendlyName, string optionsJson)
+    public Task<string> CreateEnrollmentChallengeAsync(Guid userId, string friendlyName, string optionsJson, CancellationToken cancellationToken = default)
     {
         var token = CreateOpaqueToken();
         var entry = new WebAuthnEnrollmentChallengeEntry(userId, friendlyName, optionsJson);
@@ -31,47 +31,47 @@ public sealed class InMemoryWebAuthnChallengeStore : IWebAuthnChallengeStore
             AbsoluteExpirationRelativeToNow = ttl,
             Priority = CacheItemPriority.Normal,
         });
-        return token;
+        return Task.FromResult(token);
     }
 
-    public WebAuthnEnrollmentChallengeEntry? ConsumeEnrollmentChallenge(string token)
+    public Task<WebAuthnEnrollmentChallengeEntry?> ConsumeEnrollmentChallengeAsync(string token, CancellationToken cancellationToken = default)
     {
         var key = EnrollmentKeyPrefix + token;
         lock (gate)
         {
             if (!cache.TryGetValue(key, out WebAuthnEnrollmentChallengeEntry? entry) || entry is null)
             {
-                return null;
+                return Task.FromResult<WebAuthnEnrollmentChallengeEntry?>(null);
             }
 
             cache.Remove(key);
-            return entry;
+            return Task.FromResult<WebAuthnEnrollmentChallengeEntry?>(entry);
         }
     }
 
-    public string CreateAssertionChallenge(string parentTotpChallengeToken, Guid userId, string primaryMethod, string optionsJson)
+    public Task CreateAssertionChallengeAsync(string parentTotpChallengeToken, Guid userId, string primaryMethod, string optionsJson, CancellationToken cancellationToken = default)
     {
-        var entry = new WebAuthnAssertionChallengeEntry(parentTotpChallengeToken, userId, primaryMethod, optionsJson);
+        var entry = new WebAuthnAssertionChallengeEntry(userId, primaryMethod, optionsJson);
         cache.Set(AssertionKeyPrefix + parentTotpChallengeToken, entry, new MemoryCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = ttl,
             Priority = CacheItemPriority.Normal,
         });
-        return parentTotpChallengeToken;
+        return Task.CompletedTask;
     }
 
-    public WebAuthnAssertionChallengeEntry? ConsumeAssertionChallenge(string parentTotpChallengeToken)
+    public Task<WebAuthnAssertionChallengeEntry?> ConsumeAssertionChallengeAsync(string parentTotpChallengeToken, CancellationToken cancellationToken = default)
     {
         var key = AssertionKeyPrefix + parentTotpChallengeToken;
         lock (gate)
         {
             if (!cache.TryGetValue(key, out WebAuthnAssertionChallengeEntry? entry) || entry is null)
             {
-                return null;
+                return Task.FromResult<WebAuthnAssertionChallengeEntry?>(null);
             }
 
             cache.Remove(key);
-            return entry;
+            return Task.FromResult<WebAuthnAssertionChallengeEntry?>(entry);
         }
     }
 

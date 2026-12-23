@@ -53,7 +53,7 @@ public sealed class WorkflowRunEligibilityTests
     {
         var host = SubstituteBlockFactory.Create();
         host.BlockTypeId.Returns("host-block");
-        var owner = new PooledPartsOwner(PluginTypeId, "/unused/plugin.dll", "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
+        var owner = new PooledPartsOwner(PluginTypeId, new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory("/unused/plugin.dll"), "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
         var pooled = new PooledWorkflowBlockFactory(owner, new BlockTypeDescriptor(
             "pooled-block", "Pooled", "", "test", [], [], [], false, false, null, false, false, false, [], [], false, false, false, null));
         var registry = new WorkflowBlockRegistry([host, pooled], [], scriptingOn: true);

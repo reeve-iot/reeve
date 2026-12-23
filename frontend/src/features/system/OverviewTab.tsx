@@ -6,7 +6,6 @@ import { BoxLine } from './BoxLine'
 import { ManagedConfigurationSection } from './ManagedConfigurationSection'
 import { boxOrder, isOverviewBox, isProblemBox } from './boxCatalog'
 import { SYSTEM_BASE_PATH } from './systemTabs'
-import { usePluginsBoxFact } from './usePluginNames'
 import { useSystemStatus } from './useSystemStatus'
 
 function AttentionSection() {
@@ -59,7 +58,6 @@ function SuppressedLine() {
 
 function BoxesSection() {
   const { data, isLoading, error } = useSystemStatus()
-  const withUpdates = usePluginsBoxFact()
   if (error) return null
   if (isLoading || !data) {
     return (
@@ -75,7 +73,7 @@ function BoxesSection() {
   return (
     <Paper variant="outlined" sx={{ bgcolor: 'background.paper', overflow: 'hidden' }}>
       <Stack divider={<Divider flexItem />} aria-label="Status areas" component="div">
-        {boxes.map((box) => <BoxLine key={box.id} box={withUpdates(box)} />)}
+        {boxes.map((box) => <BoxLine key={box.id} box={box} />)}
       </Stack>
     </Paper>
   )

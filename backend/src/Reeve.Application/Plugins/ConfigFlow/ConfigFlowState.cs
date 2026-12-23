@@ -1,5 +1,3 @@
-using Reeve.Application.Abstractions;
-
 namespace Reeve.Application.Plugins.ConfigFlow;
 
 public sealed record ConfigFlowState
@@ -9,8 +7,6 @@ public sealed record ConfigFlowState
     public required string CurrentStepId { get; init; }
     public required Guid UserId { get; init; }
     public required DateTimeOffset CreatedAtUtc { get; init; }
-
-    public ReplicaProcess? Owner { get; init; }
 
     public required Dictionary<string, Dictionary<string, object?>> StepAnswers { get; init; }
 

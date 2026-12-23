@@ -6,6 +6,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Application.Secrets;
+using Reeve.Application.Versioning;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -30,8 +31,6 @@ internal sealed class PluginInstallAdmission(
     IDeploymentCapabilities capabilities,
     IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions,
     ILogger<PluginRepositoryService> logger,
-    PluginsOptions options,
-    InstalledSignatureRevalidation signatureRevalidation,
     PluginArtifactDownloader downloader,
     PluginInstallWorkloadGates workloadGates)
 {
@@ -60,11 +59,10 @@ internal sealed class PluginInstallAdmission(
                 + $"Declare it as '{pluginTypeId.Trim().ToLowerInvariant()}' and re-release the plugin."),
     ];
 
-    public async Task<PluginInstallAttempt> AdmitAsync(
-        Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, bool isAutoUpdate,
-        CapabilityCaller caller, CancellationToken installLockLost, CancellationToken cancellationToken)
+    public async Task AdmitAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
-        var attempt = await OpenAsync(actorUserId, repositoryId, request, isAutoUpdate, caller, installLockLost, cancellationToken);
+        await auditWriter.WriteAsync(
+            attempt.ReleaseEntry("plugin.install.started", new { attempt.Repo.Slug, attempt.Release.Version }), cancellationToken);
         await RefuseReleaseAsync(attempt, cancellationToken);
         await ResolveInstancesAsync(attempt, cancellationToken);
         await ResolveWorkloadsAsync(attempt, cancellationToken);
@@ -74,17 +72,16 @@ internal sealed class PluginInstallAdmission(
         await EnforceApprovalGateAsync(attempt, cancellationToken);
         await DeriveGrantAsync(attempt, cancellationToken);
         await workloadGates.EnforceNetworkAttachmentGateAsync(
-            actorUserId, attempt.Repo, attempt.Release, attempt.Manifest.PluginTypeId, attempt.Manifest.Deployment, attempt.Request,
-            attempt.EffectiveParameters, isAutoUpdate, cancellationToken);
+            attempt.ActorUserId, attempt.Repo, attempt.Release, attempt.Manifest.PluginTypeId, attempt.Manifest.Deployment, attempt.Request,
+            attempt.EffectiveParameters, attempt.IsAutoUpdate, cancellationToken);
         await workloadGates.EnforceDeploymentFeasibilityGateAsync(
-            actorUserId, attempt.Repo, attempt.Release, attempt.Manifest, isAutoUpdate, cancellationToken);
-        await ResolveTargetPathAsync(attempt, cancellationToken);
-        return attempt;
+            attempt.ActorUserId, attempt.Repo, attempt.Release, attempt.Manifest, attempt.IsAutoUpdate, cancellationToken);
+        await ResolveEntryAsync(attempt, cancellationToken);
     }
 
-    private async Task<PluginInstallAttempt> OpenAsync(
+    public async Task<PluginInstallAttempt> OpenAsync(
         Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, bool isAutoUpdate,
-        CapabilityCaller caller, CancellationToken installLockLost, CancellationToken cancellationToken)
+        CapabilityCaller caller, CancellationToken cancellationToken)
     {
         var repo = await db.PluginRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken)
             ?? throw new PluginInstallFailedException(PluginRepositoryService.RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
@@ -92,17 +89,15 @@ internal sealed class PluginInstallAdmission(
         var release = await db.PluginRepositoryReleases
             .FirstOrDefaultAsync(r => r.RepositoryId == repositoryId && r.Version == request.Version, cancellationToken)
             ?? throw new PluginInstallFailedException("release_not_found", $"Release '{request.Version}' not found for repository '{repo.Slug}'.");
+        await db.Entry(release).ReloadAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.install.started", PluginRepositoryService.RepositoryReleaseEntityType, release.Id, new { repo.Slug, release.Version }),
-            cancellationToken);
-
+        PluginInstallAttempt attempt;
         try
         {
             PluginManifestSize.Refuse(release.ManifestJson);
             var manifest = PluginReleaseManifest.ParseManifest(release.ManifestJson, logger);
             PluginReleaseManifest.RefuseDeclarationProblem(manifest);
-            return new PluginInstallAttempt(actorUserId, repo, release, manifest, request, isAutoUpdate, caller, installLockLost);
+            attempt = new PluginInstallAttempt(actorUserId, repo, release, manifest, request, isAutoUpdate, caller);
         }
         catch (PluginInstallFailedException ex)
         {
@@ -111,6 +106,9 @@ internal sealed class PluginInstallAdmission(
                 cancellationToken);
             throw;
         }
+
+        await RefusePluginTypeIdAsync(attempt, cancellationToken);
+        return attempt;
     }
 
     private async Task RefuseReleaseAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
@@ -141,7 +139,6 @@ internal sealed class PluginInstallAdmission(
 
         await RefuseUntrustedHostAsync(attempt, cancellationToken);
         await RefuseEntryAssetAsync(attempt, cancellationToken);
-        await RefusePluginTypeIdAsync(attempt, cancellationToken);
         await RefuseHostRuntimeAsync(attempt, cancellationToken);
     }
 
@@ -172,6 +169,7 @@ internal sealed class PluginInstallAdmission(
                     cancellationToken);
             }
 
+            attempt.PoolId = current;
             return;
         }
 
@@ -191,6 +189,7 @@ internal sealed class PluginInstallAdmission(
         }
 
         attempt.PlacementPoolId = target;
+        attempt.PoolId = target!;
     }
 
     private async Task RefusePlacementAsync(PluginInstallAttempt attempt, string reason, string message, CancellationToken cancellationToken)
@@ -317,6 +316,8 @@ internal sealed class PluginInstallAdmission(
 
         var baseline = WorkloadDeploymentConsent.ResolveUpdateBaseline(
             await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), manifest.PluginTypeId);
+        attempt.IsUpdate = baseline.IsUpdate;
+        attempt.VersionBefore = baseline.PreviousVersion;
         var cheaplyEligible = WorkloadDeploymentConsent.ShouldInterceptForWorkloadUpdate(
             baseline.PreviousVersion, isUpdate: baseline.IsUpdate, release.Version, hasDeployment,
             workloadInstanceCount: 1);
@@ -519,31 +520,21 @@ internal sealed class PluginInstallAdmission(
         throw new PluginRequiredPermissionsMissingException(missingRequired);
     }
 
-    private async Task ResolveTargetPathAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    private async Task ResolveEntryAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
-        var (repo, release) = (attempt.Repo, attempt.Release);
-        var targetDir = Path.Combine(PluginInstalledArtifacts.ResolveInstallRoot(options), repo.Id.ToString("D"), release.Version);
-        attempt.TargetDir = targetDir;
-        attempt.TargetPath = targetDir;
         if (attempt.IsList)
             return;
 
-        if (!signatureRevalidation.TryEntryPathIn(release.ManifestJson, targetDir, out var targetPath))
+        var release = attempt.Release;
+        if (PluginEntryResolver.ResolveManifest(release.ManifestJson, hostRuntime).Entry is PluginEntry.Resolved entry)
         {
-            await auditWriter.WriteAsync(
-                attempt.Failed(new { repo.Slug, release.Version, reason = PluginRepositoryService.InvalidManifestCode }),
-                cancellationToken);
-            throw new PluginInstallFailedException(PluginRepositoryService.InvalidManifestCode, "The plugin manifest names no usable entry.");
+            attempt.EntryFileName = Path.GetFileName(entry.EntryPath);
+            return;
         }
 
-        attempt.TargetPath = targetPath;
-        var fullTarget = Path.GetFullPath(targetPath);
-        var fullDir = Path.GetFullPath(targetDir);
-        if (fullTarget.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            || fullTarget.StartsWith(fullDir + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
-            return;
-
-        await auditWriter.WriteAsync(attempt.Failed(new { repo.Slug, release.Version, reason = "invalid_asset_name" }), cancellationToken);
-        throw new PluginInstallFailedException("invalid_asset_name", "Resolved DLL path escapes the plugin install root.");
+        await auditWriter.WriteAsync(
+            attempt.Failed(new { attempt.Repo.Slug, release.Version, reason = PluginRepositoryService.InvalidManifestCode }),
+            cancellationToken);
+        throw new PluginInstallFailedException(PluginRepositoryService.InvalidManifestCode, "The plugin manifest names no usable entry.");
     }
 }

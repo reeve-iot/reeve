@@ -10,18 +10,17 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Automations;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Automations;
 using Reeve.Infrastructure.IntegrationTests.Locks;
+using Reeve.Infrastructure.IntegrationTests.Plugins;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Model;
@@ -153,14 +152,13 @@ public sealed class DeviceModelGateRenumberDraftTests
             new AutomationInputReferenceSource(provider.GetRequiredService<ReeveDbContext>(), provider.GetRequiredService<ReeveDbContext>().WorkflowStore()));
         services.AddSingleton(clock);
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(Substitute.For<IAutomationTriggerReloader>());
         services.AddSingleton(Substitute.For<IDeviceModelFindingDeltaNotifier>());
         services.AddSingleton(Substitute.For<IDeviceModelAlerts>());
         services.AddSingleton(Substitute.For<IDeviceModelRedescribeHandler>());
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
         await using var provider = services.BuildServiceProvider();
         var worker = new DeviceModelJobWorker(provider.GetRequiredService<IServiceScopeFactory>(), new DeviceModelJobSignal(),
-            Options.Create(new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), new Reeve.Tests.Shared.TestTriggerSync.SettablePhase());
+            Options.Create(new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance);
         for (var turn = 0; turn < 20 && await worker.RunOneAsync(CancellationToken.None); turn++) { }
     }
 
@@ -277,7 +275,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         {
             await using var db = Open(rig);
             await using var transaction = await db.Database.BeginTransactionAsync();
-            var records = await new ChannelRenumberRewrite(db, GateTestKit.Drafts(db), NullLogger.Instance, new ModelChangeEntries())
+            var records = await new ChannelRenumberRewrite(db, GateTestKit.Drafts(db), NullLogger.Instance)
                 .ApplyAsync(rig.DeviceId, Guid.NewGuid(), plan, [Strip(4)], Now, CancellationToken.None);
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -413,7 +411,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         var apply = RenumberAsync(db, rig);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(rig.Name, apply);
         await using var deleteDb = Open(rig);
-        var delete = new Reeve.Infrastructure.Automations.AutomationFolderService(deleteDb, deleteDb.WorkflowStore(), WorkflowContextForTests.TransactionFor(deleteDb), new TestClock(Now), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>())
+        var delete = new Reeve.Infrastructure.Automations.AutomationFolderService(deleteDb, deleteDb.WorkflowStore(), WorkflowContextForTests.TransactionFor(deleteDb), new TestClock(Now))
             .DeleteFolderAsync(rig.User, folder.Id);
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(rig.Name, delete, waiters: 2);
         await save.ReleaseAsync();

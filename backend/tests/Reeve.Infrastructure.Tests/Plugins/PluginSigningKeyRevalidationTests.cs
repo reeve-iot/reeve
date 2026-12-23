@@ -21,7 +21,6 @@ using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
 using SignatureStatus = Reeve.Domain.Entities.SignatureStatus;
 using Xunit;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -30,8 +29,6 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
     private const string PluginTypeId = "matter";
     private const string DllAssetName = "ReevePluginMatter.dll";
     private const string Version = "2.15.0";
-
-    private const string RolledBackFromVersion = "2.16.0";
 
     private const string Framework = "net11.0";
 
@@ -46,6 +43,8 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
     private readonly string publicKeyBase64;
     private readonly string wrongPublicKeyBase64;
     private readonly string releaseManifest;
+    private readonly string artifactSha256 = new('a', 64);
+    private readonly BuildDirectories builds = new();
     private string dllSha256 = string.Empty;
 
     public PluginSigningKeyRevalidationTests()
@@ -63,6 +62,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
         wrongPublicKeyBase64 = other.PublicKeyBase64;
 
         releaseManifest = LayOutInstalledPluginAndSign();
+        builds[artifactSha256] = Path.Combine(pluginsRoot, repoId.ToString("D"), Version);
     }
 
     public void Dispose()
@@ -100,23 +100,6 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
         return SignedManifest(Version, dllSha256, signingKey);
     }
 
-    private void LayOutRolledBackFromVersionSignedBy(MlDsaTestKey key)
-    {
-        var buildDir = BuildDirectoryOf(RolledBackFromVersion);
-        Directory.CreateDirectory(buildDir);
-        var dllBytes = Encoding.UTF8.GetBytes("a different build — therefore a different hash and a different signature");
-        File.WriteAllBytes(Path.Combine(buildDir, DllAssetName), dllBytes);
-
-        var sha = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
-
-        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, RolledBackFromVersion,
-            DateTimeOffset.UnixEpoch,
-            SignedManifest(RolledBackFromVersion, sha, key),
-            $"registry.example/reeve-plugin-matter:{RolledBackFromVersion}", new string('b', 64), false,
-            DateTimeOffset.UnixEpoch));
-        db.SaveChanges();
-    }
-
     private void TamperTheInstalledArtifact() =>
         File.WriteAllBytes(
             Path.Combine(BuildDirectoryOf(Version), DllAssetName),
@@ -137,6 +120,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
         var installation = new PluginInstallation(repoId, PluginTypeId, Version, actorId, DateTimeOffset.UnixEpoch);
         installation.SetSignature(
             recordedStatus, recordedStatus == SignatureStatus.Verified ? repoKey : null);
+        installation.SetArtifactSnapshot(artifactSha256, releaseManifest);
         db.PluginInstallations.Add(installation);
         db.SaveChanges();
         installationId = installation.Id;
@@ -147,7 +131,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
         var authz = Substitute.For<IAuthorizationService>();
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
-        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
+        var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions()));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
 
@@ -158,15 +142,14 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            Substitute.For<IClusterMutexProvider>(),
             pluginsOptions, new FixedClock(DateTimeOffset.UnixEpoch),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
             new GitLabPluginProvider(httpFactory, hostPolicy, pluginsOptions, NullLogger<GitLabPluginProvider>.Instance),
             Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>(),
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -180,20 +163,20 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
-            typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
+            signatureRevalidation: new InstalledSignatureRevalidation(
+                db, builds, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledSignatureRevalidation>.Instance));
     }
 
     private async Task<SignatureStatus> StatusAfterAsync(string? newKey)
@@ -219,12 +202,9 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
     public async Task A_pre_split_release_is_not_revalidated_so_a_key_change_does_not_rewrite_its_verdict()
     {
         Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);
-        db.PluginRepositoryReleases.RemoveRange(await db.PluginRepositoryReleases.ToListAsync());
         var preSplit = JsonNode.Parse(releaseManifest)!.AsObject();
         preSplit["builds"]![0]!["signature"] = Convert.ToBase64String(new byte[64]);
-        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, Version,
-            DateTimeOffset.UnixEpoch, preSplit.ToJsonString(),
-            "registry.example/reeve-plugin-matter:2.15.0", new string('a', 64), false, DateTimeOffset.UnixEpoch));
+        (await db.PluginInstallations.SingleAsync()).SetArtifactSnapshot(artifactSha256, preSplit.ToJsonString());
         await db.SaveChangesAsync();
 
         var status = await StatusAfterAsync(publicKeyBase64);
@@ -278,9 +258,9 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
     }
 
     [Fact]
-    public async Task A_replica_holding_no_artifacts_changes_nothing_and_does_not_throw()
+    public async Task A_build_that_cannot_be_opened_keeps_its_status_and_the_change_of_the_key_succeeds()
     {
-        Directory.Delete(pluginsRoot, recursive: true);
+        builds.Lose(artifactSha256);
         Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);
 
         var status = await StatusAfterAsync(publicKeyBase64);
@@ -289,57 +269,15 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
     }
 
     [Fact]
-    public async Task The_sweep_grades_the_pinned_version_not_the_highest_left_on_disk()
+    public async Task An_artifact_changed_after_it_was_signed_fails_and_records_no_verifying_key()
     {
         Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);
-        using var stranger = new MlDsaTestKey();
-        LayOutRolledBackFromVersionSignedBy(stranger);
-
-        var status = await StatusAfterAsync(publicKeyBase64);
-
-        status.Should().Be(SignatureStatus.Verified,
-            "the record is pinned at 2.15.0 and that artifact IS correctly signed by this key; " +
-            "2.16.0 sits on disk from a rollback and is not the version this host loads");
-    }
-
-    [Fact]
-    public async Task A_tampered_installed_artifact_is_not_excused_by_a_genuine_newer_one_on_disk()
-    {
-        Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);
-        LayOutRolledBackFromVersionSignedBy(signingKey);
         TamperTheInstalledArtifact();
 
-        var status = await StatusAfterAsync(publicKeyBase64);
-
-        status.Should().Be(SignatureStatus.VerificationFailed,
-            "the version this host loads was tampered with; a green badge here is a tamper check reporting " +
-            "success about a file it never looked at");
-    }
-
-    [Fact]
-    public async Task A_tampered_installed_artifact_records_no_verifying_key()
-    {
-        Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);
-        LayOutRolledBackFromVersionSignedBy(signingKey);
-        TamperTheInstalledArtifact();
-
-        await StatusAfterAsync(publicKeyBase64);
+        (await StatusAfterAsync(publicKeyBase64)).Should().Be(SignatureStatus.VerificationFailed);
 
         var installation = await db.PluginInstallations.AsNoTracking().SingleAsync(i => i.Id == installationId);
         installation.VerifyingPublicKeyMlDsa65.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_version_this_replica_does_not_hold_is_left_alone_even_when_another_is_present()
-    {
-        Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);
-        LayOutRolledBackFromVersionSignedBy(signingKey);
-        Directory.Delete(Path.Combine(pluginsRoot, repoId.ToString("D"), Version), recursive: true);
-
-        var status = await StatusAfterAsync(publicKeyBase64);
-
-        status.Should().Be(SignatureStatus.Unsigned,
-            "only 2.16.0 is on disk and the record pins 2.15.0, so there is nothing here to grade");
     }
 
     [Fact]

@@ -30,7 +30,7 @@ public sealed class DeviceRehomeAnnouncerTests
         await Announcer().AnnounceAsync(Announcement with { Exposure = annotation }, CancellationToken.None);
 
         await alerts.Received(1).DeviceExposureChangedAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.DeviceId == Announcement.TargetDeviceId
-            && item.DeviceName == "Lamp 2" && item.EndpointNumbersLost && !item.NotifyBridge && item.Annotation == annotation), Arg.Any<CancellationToken>());
+            && item.DeviceName == "Lamp 2" && item.EndpointNumbersLost && item.Annotation == annotation), Arg.Any<CancellationToken>());
     }
 
     [Fact]

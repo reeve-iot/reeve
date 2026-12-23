@@ -118,7 +118,7 @@ public sealed class WebAuthnService : IWebAuthnService
 
         var credOptions = fido2!.RequestNewCredential(requestParams);
         var optionsJson = credOptions.ToJson();
-        var token = challengeStore.CreateEnrollmentChallenge(userId, friendlyName, optionsJson);
+        var token = await challengeStore.CreateEnrollmentChallengeAsync(userId, friendlyName, optionsJson, cancellationToken);
 
         return new WebAuthnBeginEnrollmentResult(token, optionsJson);
     }
@@ -127,7 +127,7 @@ public sealed class WebAuthnService : IWebAuthnService
         Guid userId,
         string enrollmentChallengeToken,
         string attestationResponseJson,
-        Func<bool>? commitGate = null,
+        Func<CancellationToken, Task<bool>>? commitGate = null,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Enrolling a passkey is refused.");
@@ -138,7 +138,7 @@ public sealed class WebAuthnService : IWebAuthnService
             throw new WebAuthnVerificationException(ExpiredChallengeReason, "Missing challenge token.");
         }
 
-        var pending = challengeStore.ConsumeEnrollmentChallenge(enrollmentChallengeToken)
+        var pending = await challengeStore.ConsumeEnrollmentChallengeAsync(enrollmentChallengeToken, cancellationToken)
             ?? throw new WebAuthnVerificationException(ExpiredChallengeReason);
 
         if (pending.UserId != userId)
@@ -186,10 +186,7 @@ public sealed class WebAuthnService : IWebAuthnService
             throw new WebAuthnVerificationException(AttestationInvalidReason, ex.Message);
         }
 
-        if (commitGate is not null && !commitGate())
-        {
-            throw new StepUpRequiredException();
-        }
+        await using var gate = await StepUpGate.PassAsync(dbContext, commitGate, cancellationToken);
 
         var now = systemClock.UtcNow;
         var transports = ExtractTransports(attestationResponse);
@@ -221,6 +218,7 @@ public sealed class WebAuthnService : IWebAuthnService
 
         var backupCodes = await backupCodeService.StageEnsureCodesAsync(userId, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await gate.CommitAsync(cancellationToken);
 
         return new WebAuthnEnrollmentResult(ToSummary(entity), backupCodes);
     }
@@ -257,7 +255,7 @@ public sealed class WebAuthnService : IWebAuthnService
             throw new WebAuthnVerificationException(ExpiredChallengeReason, "Missing challenge token.");
         }
 
-        var resolution = totpChallengeStore.Peek(parentChallengeToken)
+        var resolution = await totpChallengeStore.PeekAsync(parentChallengeToken, cancellationToken)
             ?? throw new WebAuthnVerificationException(ExpiredChallengeReason);
 
         await RequireBindingAsync(resolution, bindingVerifier, AssertionFailedAuditAction, cancellationToken);
@@ -290,7 +288,8 @@ public sealed class WebAuthnService : IWebAuthnService
 
         var assertionOptions = fido2!.GetAssertionOptions(assertParams);
         var optionsJson = assertionOptions.ToJson();
-        challengeStore.CreateAssertionChallenge(parentChallengeToken, userId, primaryMethod, optionsJson);
+        await challengeStore.CreateAssertionChallengeAsync(
+            parentChallengeToken, userId, primaryMethod, optionsJson, cancellationToken);
 
         return new WebAuthnBeginAssertionResult(parentChallengeToken, optionsJson);
     }
@@ -309,7 +308,7 @@ public sealed class WebAuthnService : IWebAuthnService
             throw new WebAuthnVerificationException(ExpiredChallengeReason, "Missing challenge token.");
         }
 
-        var parent = totpChallengeStore.Peek(parentChallengeToken)
+        var parent = await totpChallengeStore.PeekAsync(parentChallengeToken, cancellationToken)
             ?? throw new WebAuthnVerificationException(ExpiredChallengeReason);
         await RequireBindingAsync(parent, bindingVerifier, AssertionFailedAuditAction, cancellationToken);
 
@@ -336,7 +335,7 @@ public sealed class WebAuthnService : IWebAuthnService
         await EnsureAndroidOriginAllowedAsync(
             assertionResponse.Response?.ClientDataJson, parent.UserId, "assertion", cancellationToken);
 
-        var pending = challengeStore.ConsumeAssertionChallenge(parentChallengeToken)
+        var pending = await challengeStore.ConsumeAssertionChallengeAsync(parentChallengeToken, cancellationToken)
             ?? throw new WebAuthnVerificationException(ExpiredChallengeReason);
 
         var credEntity = await FindCredentialAsync(pending.UserId, assertionResponse.RawId, cancellationToken);
@@ -411,7 +410,7 @@ public sealed class WebAuthnService : IWebAuthnService
         credEntity.RecordAssertion(presentedCounter, userVerified, now);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        if (!totpChallengeStore.Invalidate(parentChallengeToken))
+        if (!await totpChallengeStore.InvalidateAsync(parentChallengeToken, cancellationToken))
         {
             await auditWriter.WriteAsync(
                 new AppAuditEntry(pending.UserId, AssertionFailedAuditAction, "User", pending.UserId,
@@ -471,7 +470,7 @@ public sealed class WebAuthnService : IWebAuthnService
         Guid userId,
         Guid credentialId,
         string? currentPassword,
-        Func<bool>? commitGate = null,
+        Func<CancellationToken, Task<bool>>? commitGate = null,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Removing a passkey is refused.");
@@ -491,10 +490,7 @@ public sealed class WebAuthnService : IWebAuthnService
             .SingleOrDefaultAsync(c => c.Id == credentialId && c.UserId == userId && c.RevokedAtUtc == null, cancellationToken)
             ?? throw new WebAuthnCredentialNotFoundException();
 
-        if (commitGate is not null && !commitGate())
-        {
-            throw new StepUpRequiredException();
-        }
+        await using var gate = await StepUpGate.PassAsync(dbContext, commitGate, cancellationToken);
 
         var now = systemClock.UtcNow;
         row.Revoke(now);
@@ -509,6 +505,7 @@ public sealed class WebAuthnService : IWebAuthnService
 
         await backupCodeService.StagePruneIfNoFactorsRemainAsync(userId, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await gate.CommitAsync(cancellationToken);
     }
 
     public Task<bool> HasActiveCredentialsAsync(Guid userId, CancellationToken cancellationToken = default)

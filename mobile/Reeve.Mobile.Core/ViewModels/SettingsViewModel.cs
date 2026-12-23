@@ -477,18 +477,6 @@ public partial class SettingsViewModel : ObservableObject
             await apiClient.UpdateHomeLocationAsync(new UpdateHomeLocationRequest(Latitude, Longitude, RadiusMeters));
             await dialogService.DisplayAlertAsync("Success", "Home location updated successfully.", "OK");
         }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            await WriteOutcomeHandler.TryHandleAsync(exception,
-                message => _ = dialogService.DisplayAlertAsync("Notice", message, "OK"),
-                async () =>
-                {
-                    var home = await apiClient.GetHomeAsync();
-                    Latitude = home.Latitude;
-                    Longitude = home.Longitude;
-                    RadiusMeters = home.RadiusMeters;
-                });
-        }
         catch (Exception ex)
         {
             await dialogService.DisplayAlertAsync(ErrorDialogTitle, $"Failed to save home settings: {ex.Message}", "OK");

@@ -121,8 +121,8 @@ export const discoveryCandidateResponseSchema = z.object({
 export type DiscoveryCandidateResponse = z.infer<typeof discoveryCandidateResponseSchema>
 
 export const discoveryScanResponseSchema = z.object({
-  scanJobId: guidSchema,
-  acceptedAtUtc: z.iso.datetime({ offset: true }),
+  completedAtUtc: z.iso.datetime({ offset: true }),
+  candidatesSeen: z.number().int(),
 })
 export type DiscoveryScanResponse = z.infer<typeof discoveryScanResponseSchema>
 
@@ -158,8 +158,6 @@ export type InstallPluginFromRepositoryRequest = z.infer<typeof installPluginFro
 export const installPluginFromRepositoryResponseSchema = z.object({
   pluginTypeId: z.string(),
   version: z.string(),
-  assemblyPath: z.string(),
-  requiresRestart: z.boolean().optional(),
   workloadUpdateIntentId: guidSchema.nullable().optional(),
   hostUpgradeReason: z.string().nullable().optional(),
   artifactRejectedReason: z.string().nullable().optional(),
@@ -536,11 +534,7 @@ export const pluginInstanceResponseSchema = z.object({
   config: z.record(z.string(), z.string()),
   signatureStatus: pluginSignatureStatusSchema.default(0),
   loadedAssemblySha256: z.string().nullable().optional(),
-  pendingAssemblySha256: z.string().nullable().optional(),
-  updateAvailable: z.boolean().default(false),
   instanceActions: z.array(pluginInstanceActionDescriptorSchema).nullable().default([]),
-  requiresRestart: z.boolean().default(false),
-  restartReason: z.string().nullable().optional(),
   views: z.array(pluginViewDescriptorSchema).nullable().optional().default([]),
   manifestJson: z.string().nullable().optional().default(null),
   installedVersion: z.string().nullable().default(null),
@@ -657,6 +651,28 @@ export const pluginNavEntryResponseSchema = z.object({
 })
 export type PluginNavEntryResponse = z.infer<typeof pluginNavEntryResponseSchema>
 
+export const pluginOperationKindSchema = z.enum(['Install', 'Update', 'Uninstall'])
+export type PluginOperationKind = z.infer<typeof pluginOperationKindSchema>
+
+export const pluginOperationPhaseSchema = z.enum(['Installing', 'CheckingInPool', 'UpdatingContainers', 'Done', 'Failed'])
+export type PluginOperationPhase = z.infer<typeof pluginOperationPhaseSchema>
+
+export const pluginOperationSchema = z.object({
+  id: guidSchema,
+  pluginTypeId: z.string(),
+  kind: pluginOperationKindSchema,
+  phase: pluginOperationPhaseSchema,
+  fromVersion: z.string().nullable(),
+  toVersion: z.string().nullable(),
+  reasonCode: z.string().nullable(),
+  reason: z.string().nullable(),
+  startedUtc: z.iso.datetime({ offset: true }),
+  changedUtc: z.iso.datetime({ offset: true }),
+  finishedUtc: z.iso.datetime({ offset: true }).nullable(),
+  workloadUpdateIntentId: guidSchema.nullable(),
+})
+export type PluginOperation = z.infer<typeof pluginOperationSchema>
+
 export const pluginPermissionEntrySchema = z.object({
   code: z.string(),
   requested: z.boolean(),
@@ -772,9 +788,7 @@ export const pluginPoolUpdateRequestSchema = z.object({
 export type PluginPoolUpdateRequest = z.infer<typeof pluginPoolUpdateRequestSchema>
 
 export const pluginReloadPreviewResponseSchema = z.object({
-  buildKnown: z.boolean().default(true),
   loadedSha: z.string().nullable(),
-  pendingSha: z.string().nullable(),
   fromVersion: z.string().nullable(),
   toVersion: z.string().nullable(),
   affectedDevices: z.array(affectedDeviceSchema),
@@ -790,37 +804,6 @@ export const pluginReloadResponseSchema = z.object({
   reloadCompletedAtUtc: z.iso.datetime({ offset: true }).nullable().default(null),
 })
 export type PluginReloadResponse = z.infer<typeof pluginReloadResponseSchema>
-
-export const pluginReplicaBlockUninstallResponseSchema = z.object({
-  result: z.string(),
-  runCount: z.number().int(),
-  reason: z.string().nullable(),
-})
-export type PluginReplicaBlockUninstallResponse = z.infer<typeof pluginReplicaBlockUninstallResponseSchema>
-
-export const pluginReplicaBlockUpdateResponseSchema = z.object({
-  version: z.string().nullable(),
-  result: z.string(),
-  reason: z.string().nullable(),
-  refused: z.array(z.string()),
-})
-export type PluginReplicaBlockUpdateResponse = z.infer<typeof pluginReplicaBlockUpdateResponseSchema>
-
-export const pluginReplicaOutcomeResponseSchema = z.object({
-  replicaId: z.string(),
-  isServing: z.boolean(),
-  reported: z.boolean(),
-  update: pluginReplicaBlockUpdateResponseSchema.nullable().default(null),
-  uninstall: pluginReplicaBlockUninstallResponseSchema.nullable().default(null),
-})
-export type PluginReplicaOutcomeResponse = z.infer<typeof pluginReplicaOutcomeResponseSchema>
-
-export const pluginReplicaOutcomesResponseSchema = z.object({
-  pluginTypeId: z.string(),
-  replicas: z.array(pluginReplicaOutcomeResponseSchema),
-  censusFault: z.string().nullable().default(null),
-})
-export type PluginReplicaOutcomesResponse = z.infer<typeof pluginReplicaOutcomesResponseSchema>
 
 export const pluginRepositorySchema = z.object({
   id: guidSchema,

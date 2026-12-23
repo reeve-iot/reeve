@@ -5,8 +5,6 @@ namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public sealed class PluginPoolAssignmentState(FrozenDictionary<string, string> pools)
 {
-    public const string AggregateType = "plugin_pool_assignment";
-
     internal FrozenDictionary<string, string> Pools => pools;
 
     public string? TryPoolOf(string pluginTypeId) => pools.GetValueOrDefault(PluginGrantState.Fold(pluginTypeId));

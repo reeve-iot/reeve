@@ -13,7 +13,6 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Kernel;
-using WorkflowFire = Reeve.Infrastructure.Workflows.Grains.WorkflowFire;
 
 namespace Reeve.Infrastructure.IntegrationTests.BackendCluster;
 
@@ -34,7 +33,7 @@ internal sealed class RecordingWorkflowGrain(PlaceRecorder places) : Grain, IWor
         return Task.CompletedTask;
     }
 
-    public Task<WorkflowStartOpening> Open(WorkflowFire? fire) => throw new NotSupportedException();
+    public Task Open() => throw new NotSupportedException();
 
     public Task<WorkflowStartAnswer> Admit(Guid executionId) => throw new NotSupportedException();
 

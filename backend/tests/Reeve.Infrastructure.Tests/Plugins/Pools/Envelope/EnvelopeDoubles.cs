@@ -6,9 +6,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
 
 internal sealed class FixedObservers(IPoolHostObserver? observer) : IHostObservers
 {
-    private readonly List<string?> homes = [];
-
-    public IReadOnlyList<string>? Live { get; set; } = [];
+    public IReadOnlyList<string>? Live { get; set; } = observer is null ? [] : ["replica-a", "replica-b"];
 
     public bool Unreadable { get; set; }
 
@@ -16,37 +14,12 @@ internal sealed class FixedObservers(IPoolHostObserver? observer) : IHostObserve
 
     public SemaphoreSlim Passes { get; } = new(0);
 
-    public Task<IReadOnlyDictionary<string, string>?> IncarnationsAsync(CancellationToken cancellationToken)
+    public Task<LiveReplicas> LiveAsync(CancellationToken cancellationToken)
     {
-        var answer = Unreadable
-            ? throw new InvalidOperationException("The registry cannot be read.")
-            : Task.FromResult<IReadOnlyDictionary<string, string>?>(Live?.ToDictionary(id => id, id => Incarnations.GetValueOrDefault(id, ""), StringComparer.Ordinal));
         Passes.Release();
-        return answer;
-    }
-
-    public Task<LiveReplicas> LiveAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(new LiveReplicas(true, []));
-
-    public IReadOnlyList<string?> Homes
-    {
-        get
-        {
-            lock (homes)
-            {
-                return [.. homes];
-            }
-        }
-    }
-
-    public Task<IPoolHostObserver?> FindAsync(string? home, CancellationToken cancellationToken)
-    {
-        lock (homes)
-        {
-            homes.Add(home);
-        }
-
-        return Task.FromResult(observer);
+        return Unreadable
+            ? throw new InvalidOperationException("The registry cannot be read.")
+            : Task.FromResult(new LiveReplicas(Live is not null, [.. (Live ?? []).Select(id => new LiveReplica(id, Incarnations.GetValueOrDefault(id, ""), null, observer!))]));
     }
 }
 
@@ -92,5 +65,5 @@ internal sealed class UnusedInstanceCalls : IInstanceCalls
 internal sealed class LocalOnlyObservations : IPoolObservations
 {
     public Task<PoolObserved> ObserveAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(new PoolObserved(1, "build-1", [], new ObservationStamp(Guid.Empty, 1, 1)));
+        Task.FromResult(new PoolObserved("build-1", [], new ObservationStamp(Guid.Empty, 1, 1)));
 }

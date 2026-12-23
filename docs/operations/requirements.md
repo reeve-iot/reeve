@@ -10,7 +10,7 @@ What a Reeve installation needs from the machines, the network and the clients. 
 | Backend | yes | The whole application. Stateless; any number of replicas behind a balancer, see [Running multiple replicas](running-multiple-replicas.md) |
 | Frontend | yes | Static single-page application served by nginx, which also proxies `/api/` and `/hubs/` to the backend |
 | PostgreSQL 18 or newer with TimescaleDB | yes | The only persistent store |
-| Redis 8.4 or newer | yes | Sessions, cache, queues and cross-replica coordination. Mandatory on every installation, one replica included. A server below 8.4 aborts the backend's start |
+| Redis 8.4 or newer | yes | The workflow engine's restart and debugger signals between replicas. Mandatory on every installation, one replica included. A server below 8.4 aborts the backend's start |
 | MQTT broker | only for MQTT integrations | Zigbee2MQTT and the other MQTT plugins, which connect to the broker named in their configuration. Reeve ships none: run your own, any MQTT 3.1.1 or 5 broker. The host itself and sidecar workloads never use one |
 | Matter bridge sidecar | optional | Exposes Reeve devices to Apple, Google, Alexa and Home Assistant; see [Matter bridge](matter-bridge.md) |
 | Camera media plane (MediaMTX and go2rtc) | optional | One shared media server for cameras and viewers, deployed by Reeve as an application on Docker or Kubernetes; see [the camera media plane](media-plane.md) |
@@ -67,8 +67,8 @@ A processor's name or family does not tell its level. Check the machine itself:
 
 Docker and Kubernetes pull the image that matches the node's architecture. The backend image for arm64 is
 compiled for arm64; see [Image builds](../development/image-builds.md#readytorun). On a slow machine that compiles
-its start-up just in time, raise `Bootstrap:MaxStartupSeconds` (60 s) if the start-up watchdog ends the boot with exit code
-75; see [Bootstrap and safe mode](configuration.md#bootstrap-and-safe-mode).
+its start-up just in time, raise `Hosting:StartupTimeoutSeconds` (300 s) if the start runs into it and ends with exit code
+75; see [first start, start and stop](configuration.md#first-start-start-and-stop).
 
 ## Sizing
 

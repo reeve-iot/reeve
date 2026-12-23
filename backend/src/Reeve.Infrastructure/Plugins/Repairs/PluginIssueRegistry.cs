@@ -152,33 +152,6 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
             cancellationToken);
     }
 
-    private static IReadOnlyDictionary<string, object?>? RollAwareMetadata(
-        string trimmedCode, IReadOnlyDictionary<string, object?>? metadata)
-    {
-        var intentId = metadata is not null && metadata.TryGetValue("intentId", out var intentValue)
-            ? Convert.ToString(intentValue, System.Globalization.CultureInfo.InvariantCulture)
-            : null;
-        if (PluginIssueAlerts.IsRollIncompleteCode(trimmedCode)
-            && (!Guid.TryParse(intentId, out var parsedIntentId) || parsedIntentId == Guid.Empty))
-        {
-            throw new ArgumentException("A valid update intent id is required to raise a plugin roll alert.", nameof(metadata));
-        }
-        IReadOnlyDictionary<string, object?>? storedMetadata = metadata;
-        if (PluginIssueAlerts.IsRollIncompleteCode(trimmedCode))
-        {
-            intentId = Guid.Parse(intentId!).ToString("D");
-            storedMetadata = new Dictionary<string, object?>(metadata!, StringComparer.Ordinal) { ["intentId"] = intentId };
-        }
-
-        return storedMetadata;
-    }
-
-    private static bool IsHaltedRoll(string kindCode, IReadOnlyDictionary<string, object?>? metadata) =>
-        string.Equals(kindCode, "plugin.roll_incomplete", StringComparison.Ordinal)
-            && metadata is not null
-            && ((metadata.TryGetValue("halted", out var halted) && halted is true)
-                || (metadata.TryGetValue("haltId", out var haltId) && haltId is not null));
-
     private static bool CreatedOrChanged(AlertRecord? before, AlertRecord after) =>
         before is null
             || before.State != AlertState.Open
@@ -204,17 +177,15 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
         var trimmedCode = NormaliseCode(code);
         var normalizedSubject = NormaliseSubject(subject);
         EnsureSubjectSupported(trimmedCode, normalizedSubject);
-        var storedMetadata = RollAwareMetadata(trimmedCode, metadata);
         var fingerprint = PluginIssueAlerts.FingerprintOf(pluginInstanceId, trimmedCode, normalizedSubject);
         var kind = AlertKindCatalog.All[fingerprint.Kind];
-        var haltedRoll = IsHaltedRoll(kind.Code, metadata);
-        var domainSeverity = haltedRoll ? IssueSeverity.Error : kind.Severity ?? ToDomainSeverity(severity);
+        var domainSeverity = kind.Severity ?? ToDomainSeverity(severity);
         var payload = new AlertPayload(
             NormaliseMessage(message),
             string.IsNullOrWhiteSpace(fixHint) ? null : fixHint,
             string.IsNullOrWhiteSpace(repairFlowId) ? null : repairFlowId,
             docsUrl,
-            SerialiseMetadataOrNull(storedMetadata));
+            SerialiseMetadataOrNull(metadata));
         var gateKey = (pluginInstanceId, trimmedCode);
         var gate = await EnterGateAsync(gateKey, cancellationToken);
         try
@@ -303,12 +274,6 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
         var trimmedCode = NormaliseCode(code);
         var normalizedSubject = NormaliseSubject(subject);
         EnsureSubjectSupported(trimmedCode, normalizedSubject);
-        if (PluginIssueAlerts.IsRollIncompleteCode(trimmedCode))
-        {
-            await ClearRollIssuesAsync(trimmedCode, intentId: null, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
         var fingerprint = PluginIssueAlerts.FingerprintOf(pluginInstanceId, trimmedCode, normalizedSubject);
         var key = (pluginInstanceId, trimmedCode);
         if (!Gates.ContainsKey(key))
@@ -346,81 +311,6 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
         finally
         {
             ExitGate(key, gate);
-        }
-    }
-
-    internal Task ClearRollIssueAsync(string code, Guid intentId, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        code = NormaliseCode(code);
-        if (!PluginIssueAlerts.IsRollIncompleteCode(code)) throw new ArgumentException("A roll issue code is required.", nameof(code));
-        if (intentId == Guid.Empty) throw new ArgumentException("An update intent is required.", nameof(intentId));
-        return ClearRollIssuesAsync(code, intentId.ToString("D"), cancellationToken);
-    }
-
-    private async Task ClearRollIssuesAsync(string code, string? intentId, CancellationToken cancellationToken)
-    {
-        code = NormaliseCode(code);
-        var workload = PluginIssueAlerts.WorkloadOfRollCode(code);
-        if (workload is null) return;
-
-        var key = (pluginInstanceId, code);
-        if (!Gates.ContainsKey(key))
-        {
-            using var probe = scopeFactory.CreateScope();
-            if ((await FindOpenRollAlertsAsync(probe, code, intentId, cancellationToken).ConfigureAwait(false)).Length == 0) return;
-        }
-
-        var gate = await EnterGateAsync(key, cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await ClearRollIssuesUnderGateAsync(code, intentId, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            ExitGate(key, gate);
-        }
-    }
-
-    private async Task<OpenAlertRef[]> FindOpenRollAlertsAsync(IServiceScope scope, string code, string? intentId, CancellationToken cancellationToken)
-    {
-        var workload = PluginIssueAlerts.FingerprintOf(pluginInstanceId, code).Parameters["workload"];
-        var open = await scope.ServiceProvider.GetRequiredService<IOpenAlertReader>()
-            .ListOpenAsync(["plugin.roll_incomplete"], cancellationToken).ConfigureAwait(false);
-        return open.Where(item => item.Parameters.TryGetValue("pluginInstanceId", out var instance)
-                && string.Equals(instance, pluginInstanceId.ToString("D"), StringComparison.OrdinalIgnoreCase)
-                && item.Parameters.TryGetValue("workload", out var currentWorkload)
-                && string.Equals(currentWorkload, workload, StringComparison.Ordinal)
-                && RollIntentMatches(item.MetadataJson, intentId))
-            .ToArray();
-    }
-
-    private static bool RollIntentMatches(string? metadataJson, string? intentId)
-    {
-        if (intentId is null) return true;
-        return Guid.TryParse(intentId, out var expectedIntentId)
-            && RollAlertMetadata.Matches(metadataJson, expectedIntentId);
-    }
-
-    private async Task ClearRollIssuesUnderGateAsync(string code, string? intentId, CancellationToken cancellationToken)
-    {
-        using var scope = scopeFactory.CreateScope();
-        var matches = await FindOpenRollAlertsAsync(scope, code, intentId, cancellationToken).ConfigureAwait(false);
-        if (matches.Length == 0) return;
-
-        var alerts = scope.ServiceProvider.GetRequiredService<IAlertRegistry>();
-        var lookup = scope.ServiceProvider.GetRequiredService<IAlertLookup>();
-        var auditWriter = overrideAuditWriter ?? scope.ServiceProvider.GetRequiredService<IAuditWriter>();
-        foreach (var match in matches)
-        {
-            var existing = await lookup.FindAsync(match.Fingerprint, cancellationToken).ConfigureAwait(false);
-            if (existing is null) continue;
-            var cleared = intentId is null
-                ? await alerts.ClearAsync(match.Fingerprint, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false)
-                : await alerts.ClearRollAsync(match.Fingerprint, Guid.Parse(intentId), clock.UtcNow, cancellationToken).ConfigureAwait(false);
-            if (!cleared) continue;
-            await auditWriter.WriteAsync(new AuditEntry(null, "repairs.issue.cleared", "PluginIssue", existing.Id,
-                new { pluginInstanceId, code, severity = existing.Severity.ToString(), initiatedBy = "system" }), cancellationToken).ConfigureAwait(false);
         }
     }
 

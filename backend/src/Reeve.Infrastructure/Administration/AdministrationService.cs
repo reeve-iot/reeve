@@ -15,10 +15,8 @@ using Reeve.Application.Authentication;
 using Reeve.Application.Common;
 using Reeve.Application.Devices;
 using Reeve.Application.Locations;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Contracts;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
@@ -40,10 +38,8 @@ public sealed class AdministrationService(
     ISystemClock systemClock,
     IOidcSettingsReader oidcSettings,
     ISignInMethodReader signInMethodReader,
-    IChangeLog changeLog,
     IFeatureConfig<HomeConfig> homeConfig,
     IDeploymentCapabilities capabilities,
-    IAcknowledgedWriteFollowUp acknowledgedWrites,
     IUserPresenceDeviceRemoval presenceDevices,
     ILogger<AdministrationService>? logger = null) : IAdministrationService
 {
@@ -361,7 +357,6 @@ public sealed class AdministrationService(
         }
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var handover = ConfigWrite.Adopt(transaction);
         await EnsureUserOwnsNoSharedResourcesAsync(userId, cancellationToken);
         var deletedFolderCount = await DeleteAutomationFoldersOfAsync(userId, cancellationToken);
         var removedPresenceDevices = await presenceDevices.RemoveInTransactionAsync(userId, cancellationToken);
@@ -402,7 +397,6 @@ public sealed class AdministrationService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        await handover.AppendAsync(changeLog, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         await hubCredentialRevocations.RevokeUserAsync(userId, cancellationToken);
@@ -740,7 +734,7 @@ public sealed class AdministrationService(
 
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.device_access.updated", UsersAuditCategory, $"Device access for user '{userId}' updated.", new { UserId = userId, LogicalDeviceId = deviceId, Mode = mode?.ToString() }));
         await dbContext.SaveChangesAsync(cancellationToken);
-        await acknowledgedWrites.AfterAcknowledgementAsync(() => EndCameraViewingAsync(userId, device.DeviceType));
+        await EndCameraViewingAsync(userId, device.DeviceType);
 
         var permissionCodes = await authorizationService.GetPermissionCodesAsync(userId, cancellationToken);
         var existingWindows = await dbContext.DeviceAccessTimeWindows
@@ -821,7 +815,7 @@ public sealed class AdministrationService(
         dbContext.DeviceAccessTimeWindows.AddRange(newWindows);
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.device_access_time_windows.updated", UsersAuditCategory, $"Time windows for user '{userId}' device '{deviceId}' updated.", new { UserId = userId, LogicalDeviceId = deviceId, Count = newWindows.Length }));
         await dbContext.SaveChangesAsync(cancellationToken);
-        await acknowledgedWrites.AfterAcknowledgementAsync(() => EndCameraViewingAsync(userId, deviceType));
+        await EndCameraViewingAsync(userId, deviceType);
 
         return newWindows
             .OrderBy(w => w.DayOfWeek)
@@ -1288,7 +1282,7 @@ public sealed class AdministrationService(
     }
 
     private HomeLocalMoment? LoadHomeLocalMoment() =>
-        HouseholdTimeZone.LocalMomentAt(systemClock.UtcNow, (homeConfig.TryGet() ?? throw new ReplicaNotServingException()).TimeZoneId, logger);
+        HouseholdTimeZone.LocalMomentAt(systemClock.UtcNow, (homeConfig.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Home))).TimeZoneId, logger);
 
     private AuditEntry CreateAudit(Guid actorUserId, string eventType, string scope, string description, object metadata)
     {
@@ -1338,7 +1332,7 @@ public sealed class AdministrationService(
             .Where(folder => folder.CreatedByUserId == userId)
             .Select(folder => folder.Id)
             .ToListAsync(cancellationToken);
-        var folders = new AutomationFolderService(dbContext, workflowDb, workflowTransaction, systemClock, changeLog);
+        var folders = new AutomationFolderService(dbContext, workflowDb, workflowTransaction, systemClock);
         foreach (var folderId in folderIds)
         {
             await folders.DeleteFolderAsync(userId, folderId, cancellationToken);

@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { RUN_ID } from './support/env'
 import { expectStatus, json, newApiContext, normalizeWorkflowDefinition } from './support/api'
-import { loginThroughUi, switchToAdvancedView } from './support/ui'
+import { loginThroughUi, openBlueprintDetails, switchToAdvancedView } from './support/ui'
 import { resetDatabase } from './support/seed'
 import { skipWithoutAdminPassword } from './support/prerequisites'
 
@@ -85,7 +85,7 @@ test.describe('Blueprints', () => {
       await loginThroughUi(page)
       await switchToAdvancedView(page)
       await page.getByRole('link', { name: 'Blueprints' }).click()
-      await page.getByRole('button', { name: 'Details' }).first().click()
+      await openBlueprintDetails(page, `Blueprint ${suffix}`)
       const details = page.getByLabel('Blueprint details')
       await expect(details.getByRole('heading', { name: `Blueprint ${suffix}` })).toBeVisible()
       await expect(details.getByText('v1.0.0', { exact: true })).toBeVisible()
@@ -134,7 +134,7 @@ test.describe('Blueprints', () => {
       await loginThroughUi(page)
       await switchToAdvancedView(page)
       await page.getByRole('link', { name: 'Blueprints' }).click()
-      await page.getByRole('button', { name: 'Details' }).first().click()
+      await openBlueprintDetails(page, `Script Blueprint ${suffix}`)
       await expect(page.getByText(/contains custom script nodes/i)).toBeVisible()
     } finally {
       await server.close()

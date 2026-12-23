@@ -64,7 +64,7 @@ internal static class DeclaredManifests
     public static void DeclareEmpty(string manifestPath)
     {
         var (manifest, pluginTypeId, _) = Read(manifestPath);
-        Write(manifestPath, manifest, new PluginTypeDescriptor(pluginTypeId, null, new PluginPartsDescriptor([], [], [])));
+        Write(manifestPath, manifest, new PluginTypeDescriptor(pluginTypeId, null, new PluginPartsDescriptor([], [])));
     }
 
     private static (JsonObject Manifest, string PluginTypeId, string AssemblyPath) Read(string manifestPath)

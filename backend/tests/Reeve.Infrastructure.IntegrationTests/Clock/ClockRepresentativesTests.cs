@@ -7,8 +7,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
-using Reeve.Application.Generations;
-using Reeve.Cluster;
 using Reeve.Application.Auditing;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations.Seams;
@@ -16,8 +14,6 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Devices.Reconciling;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
@@ -66,35 +62,16 @@ public sealed class ClockRepresentativesTests
         var stateFeed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
         var options = Options.Create(new HelpersOptions());
         var queue = Substitute.For<IHelperEvaluationQueue>();
-        var generations = new FakeGenerationStore();
-        generations.Publish((HelperReconciler.Type, HelperState.Load([], [])),
-            (DeviceReconciler.Type, DeviceState.Load([], 1, 0)));
-        var graphs = new HelperGraphs(queue, clock, NullLogger<HelperGraphs>.Instance);
+        var graphs = new HelperGraphs(new FakeConfigView<HelperState>(HelperState.Load([], [])),
+            new FakeConfigView<DeviceState>(DeviceState.Load([])), queue, clock, NullLogger<HelperGraphs>.Instance);
         return new HelperEvaluationWorker(
             queue,
             scopeFactory,
             stateFeed,
             clock,
             options,
-            new InlineActionRunner(),
-            new HelperGraphView(generations, graphs),
-            new ServingPhase(),
+            graphs,
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
-    }
-
-    private sealed class InlineActionRunner : IConfigActionRunner
-    {
-        public async Task<bool> TryRunAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken)
-        {
-            await action(cancellationToken);
-            return true;
-        }
-    }
-
-    private sealed class ServingPhase : IReplicaPhase
-    {
-        public ReplicaPhase Current => ReplicaPhase.Serving;
-        public Task<ReplicaPhase> WaitForChangeAsync(ReplicaPhase seen, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     [Fact]

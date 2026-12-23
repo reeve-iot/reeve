@@ -69,12 +69,12 @@ the availability change with the device change, once, when a health write moves 
 write. A rehome of one source sends it for the old device and for a target it returns to when the move changed their
 availability; a collapse sends none.
 
-- **Session plugins.** For a plugin whose workload declares `health.mode: adapter-session`, the presence sweep marks the
-  sources once the session has read absent on every tick for 180 s (`InstallFenceMaxHoldSeconds` + 30 s +
-  `PresenceSweepSeconds`). It skips any source reported on since that tick's read. A replica that takes the sweep unit over
+- **Session plugins.** For a plugin whose workload declares `health.mode: adapter-session`, the adapter outage
+  singleton marks the sources once the session has read absent on every pass for 90 s. It runs one pass every 30 s on one
+  replica of the home, and skips any source reported on since that pass's read. A replica that takes the singleton over
   starts the grace afresh. A start lifts marks only while the session is up, and only for sources reported on at or after
   the live session connected. The reconnect snapshot lifts the rest, so a session plugin must report every device it knows
-  when it connects. A device goes Offline within 210 s of a clean stop and 300 s of a crash.
+  when it connects. A device goes Offline within 120 s of a clean stop and 240 s of a crash.
 - **An outage** is recorded on a disable. A failed start records it only for an instance of a type that runs in a pool:
   it runs in its pool and nowhere else, and so does the restart after a pool that is lost everywhere (the instance's
   sources go Offline). The failed start of an instance of a type with no pool assignment on one replica records nothing,
@@ -135,7 +135,7 @@ the token's scope, answers 404 on both routes. A merge or a model collapse drops
 
 - Names change only through change tracking ([constraints](constraints.md#device-names-change-only-through-change-tracking)).
   One EF interceptor validates every rename the save makes and wakes the helpers a committed rename broke, so a new write
-  site cannot forget either. Cluster change capture is registered after it.
+  site cannot forget either. The interceptor that announces configuration changes is registered after it.
 - Device names have one writer. A metadata form that also carried the name would revert a rename behind a success
   response.
 - Per-capability friendly names and critical-capability keys must hold no control characters and fit their column, so a bad
@@ -447,7 +447,7 @@ channel that exists only so each physical button is addressable and nameable. It
 canonical state. A picker that offers only channels with canonical state is right for commands and wrong for a naming
 panel, which must reach every declared channel.
 
-A device event goes to its viewers in one call. A replica that does not serve sends nothing. A removed device has no access
+A device event goes to its viewers in one call. A replica that has not loaded the access rules yet sends nothing. A removed device has no access
 rules left, so a holder of `devices.manage` can read its events even if it was hidden from them while it lived.
 
 ## Discovery
@@ -468,10 +468,12 @@ create the instance in one action. Nothing is auto-instantiated.
 - **Freshness.** Candidates are deduplicated by type and identifier. Hardware inventory is idempotent on node name and
   device path. Freshness is stamped from the backend clock, never the publisher's observed-at, because a node running ahead
   would keep dead devices fresh. A wizard is not offered a vanished path.
-- **Replicas and cleanup.** Workload-session candidates wait in memory until the next scan, at most 1,000. Past that a new
-  candidate is refused and counted in a warning at the next scan. The daily cleanup removes expired candidates after a grace
+- **Replicas and cleanup.** Workload-session candidates wait in the memory of the replica that holds the session, at most
+  1,000, and that replica writes them every 30 s. Past the limit a new candidate is refused and counted in a warning at the
+  next write. The daily step `discovery-clean-up` removes expired candidates after a grace
   period, so a rediscovered one does not flap.
-- **Scans are operator actions.** Manual scans are rate-limited per user. A scan is not a polling mechanism.
+- **Scans.** The step `discovery-scan` scans every `Discovery:IntervalSeconds`, once in the home. A manual scan runs the same
+  step at once and is rate-limited per user.
 
 ## Device onboarding sessions
 
@@ -559,20 +561,19 @@ transaction it was handed. A new writer of several workflow or automation rows m
 - Rewrites touch only drafts. A published version is immutable. A draft that gains a reference after locking, or one the
   model no longer reads, is skipped, logged and reported, and never fails the collapse. Rewrites are all-or-nothing per
   trigger or block and do not touch wired ports.
-- Writes that change capture cannot see append their change-log entries once, as the gate's last statement before commit.
 - A re-home commits alone. Any collapse it rides on is queued in the same transaction as a job that later runs,
   idempotently, against whichever device then owns the source. A deferred collapse that keeps failing raises
   `device.collapse_stuck` per collapse row after five attempts.
 
 ### Model jobs and retention
 
-- Model jobs (redescribe, collapse, revalidation) are claimed through a lease decided on the database clock. A worker claims
-  nothing unless its replica is Serving. A job kind written by a newer build stays queued for that build.
+- Model jobs (redescribe, collapse, revalidation) are claimed through a lease decided on the database clock. Every
+  replica runs a worker. A job kind written by a newer build stays queued for that build.
   `DeviceModel:RedescribeCallTimeout` may not exceed `DeviceModel:LeaseDuration`.
 - A job that applied a model event reads pending until its paired revalidation is done. A source whose device link was
   cleared has nothing to re-describe against.
 - Model events and terminal model jobs are kept for `DeviceModel:EventRetention`, thirty days by default (1 to 3650 days),
-  and purged each minute in bounded amounts by the owner of the `device-model-retention` kind. Removing a device or source
+  and purged hourly in bounded amounts by the `device-model-retention` maintenance step. Removing a device or source
   leaves its model history readable until the period ends. Once purged, the diff behind an older finding is gone and a
   rediscover job reads `404`. An operator who needs longer history raises the option.
 
@@ -624,7 +625,7 @@ one query per request and name a replacement only if the caller can view it.
 - The vendor-shaped `core.device_capabilities` rows are derived from the canonical descriptor. Only `Enum`, `OpenEnum` and
   `TokenSet` carry allowed values. An operator-set friendly name survives. A source's report removes only the rows of keys
   no source of the device declares, so on a merged device one source's discovery keeps the other sources' rows.
-- The device reconciler state is one immutable value, so readers never lock. A change in a device's id is always
+- The device state held in memory is one immutable value, so readers never lock. A change in a device's id is always
   announced, because the Matter bridge rebuilds on every one.
 - The per-device exposure document is shared by plugin metadata writes and the Matter bridge. Each writer owns its
   top-level keys and writes one key at a time with an atomic upsert, so concurrent writers on any replica cannot drop each

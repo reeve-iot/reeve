@@ -43,32 +43,6 @@ public sealed class FavouritesServiceTests
     }
 
     [Fact]
-    public async Task Unconfirmed_add_invalidates_the_base_before_the_next_toggle()
-    {
-        var original = Guid.NewGuid();
-        var accepted = Guid.NewGuid();
-        var next = Guid.NewGuid();
-        var api = new RecordingApiClient { StoredFavourites = [original] };
-        var first = true;
-        api.UpdateHandler = request =>
-        {
-            api.StoredFavourites = request.FavoriteDeviceIds.ToList();
-            if (first)
-            {
-                first = false;
-                throw new WriteUnconfirmedException();
-            }
-            return Task.FromResult(new UserPreferencesResponse(request.FavoriteDeviceIds.ToList(), EmptyProps));
-        };
-        var service = new FavouritesService(api);
-        await FluentActions.Awaiting(() => service.AddAsync(accepted)).Should().ThrowAsync<WriteUnconfirmedException>();
-
-        await service.AddAsync(next);
-
-        api.PutBodies.Last().Should().Equal(original, accepted, next);
-    }
-
-    [Fact]
     public async Task RemoveAsync_puts_full_list_without_removed_id()
     {
         var a = Guid.NewGuid();

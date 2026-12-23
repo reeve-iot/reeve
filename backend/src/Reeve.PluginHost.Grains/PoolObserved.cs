@@ -26,7 +26,6 @@ public sealed record ObservationStamp(
 
 [GenerateSerializer, Immutable, Alias("reeve.pool.PoolObserved")]
 public sealed record PoolObserved(
-    [property: Id(0)] long Generation,
     [property: Id(1)] string PoolBuild,
     [property: Id(2)] IReadOnlyList<ObservedInstance> Instances,
     [property: Id(3)] ObservationStamp Stamp);

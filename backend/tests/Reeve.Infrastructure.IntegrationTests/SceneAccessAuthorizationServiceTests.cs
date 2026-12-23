@@ -52,7 +52,7 @@ public sealed class SceneAccessAuthorizationServiceTests
         var sceneB = AddScene(dbContext, user.Id, "Goodnight");
         await dbContext.SaveChangesAsync();
 
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
         var filter = await service.GetAccessibleScenesFilterAsync(user.Id);
         var visible = await dbContext.Scenes.Where(filter).Select(s => s.Id).ToListAsync();
 
@@ -69,7 +69,7 @@ public sealed class SceneAccessAuthorizationServiceTests
         dbContext.SceneAccessOverrides.Add(new SceneAccessOverride(user.Id, revokedScene.Id, SceneAccessOverrideMode.Hidden, DateTimeOffset.UtcNow));
         await dbContext.SaveChangesAsync();
 
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
         var filter = await service.GetAccessibleScenesFilterAsync(user.Id);
         var visible = await dbContext.Scenes.Where(filter).Select(s => s.Id).ToListAsync();
 
@@ -107,7 +107,7 @@ public sealed class SceneAccessAuthorizationServiceTests
         var instant = new DateTimeOffset(utcYear, utcMonth, utcDay, utcHour, 0, 0, TimeSpan.Zero);
         _clock.UtcNow.Returns(instant);
 
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var filter = await service.GetAccessibleScenesFilterAsync(user.Id);
         var visible = await dbContext.Scenes.Where(filter).Select(s => s.Id).ToListAsync();
@@ -134,7 +134,7 @@ public sealed class SceneAccessAuthorizationServiceTests
 
         var openScene = AddScene(dbContext, user.Id, "Goodnight");
         await dbContext.SaveChangesAsync();
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var visible = await dbContext.Scenes.Where(await service.GetAccessibleScenesFilterAsync(user.Id)).Select(s => s.Id).ToListAsync();
 
@@ -161,7 +161,7 @@ public sealed class SceneAccessAuthorizationServiceTests
             Guid.NewGuid(), user.Id, restrictedScene.Id, windowDay, new TimeOnly(startHour, 0), new TimeOnly(endHour, 0)));
         await dbContext.SaveChangesAsync();
         _clock.UtcNow.Returns(new DateTimeOffset(2026, 1, utcDay, utcHour, utcMinute, 0, TimeSpan.Zero));
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var visible = await dbContext.Scenes.Where(await service.GetAccessibleScenesFilterAsync(user.Id)).Select(s => s.Id).ToListAsync();
 

@@ -1,56 +1,32 @@
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginInstanceConvergence
 {
-    Task RunAsync(PluginConfig config, bool membershipChanged, CancellationToken superseded);
+    Task<bool> RunAsync(PluginConfig config, CancellationToken superseded);
 }
 
 internal sealed class PluginInstanceConvergence(
     IPluginInstanceRefusals refusals,
     PluginRuntimeRecords runtimeRecords,
-    IOptions<PluginsOptions> options,
-    TimeProvider timeProvider,
-    ILogger<PluginInstanceConvergence> logger,
-    IHostApplicationLifetime lifetime) : IPluginInstanceConvergence
+    ILogger<PluginInstanceConvergence> logger) : IPluginInstanceConvergence
 {
-    public const string AggregateType = "plugin_instance";
-
-    public async Task RunAsync(PluginConfig config, bool membershipChanged, CancellationToken superseded)
+    public async Task<bool> RunAsync(PluginConfig config, CancellationToken superseded)
     {
+        if (!await runtimeRecords.WaitForBootAsync(superseded).ConfigureAwait(false))
+            return true;
+
         try
         {
-            using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
-            if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
-                return;
-
-            if (membershipChanged)
-                runtimeRecords.NoteTargetableMayHaveChanged();
-
-            var state = config.Instances;
-            await DeferredWorkRetry.RunAsync(_ => WalkAsync(state, interrupted.Token), options.Value, timeProvider, interrupted.Token)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (superseded.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested)
-        {
-        }
-    }
-
-    private async Task<bool> WalkAsync(PluginInstanceState state, CancellationToken interrupted)
-    {
-        try
-        {
-            await refusals.SettleAsync(state.Rows, interrupted).ConfigureAwait(false);
-            return false;
+            await refusals.SettleAsync(config.Instances.Rows, superseded).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Re-checking which plugin instances cannot run in a pool failed; trying again later.");
-            return true;
+            return false;
         }
     }
 }

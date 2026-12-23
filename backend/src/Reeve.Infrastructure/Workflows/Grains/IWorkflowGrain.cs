@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Workflows.Grains;
 public interface IWorkflowGrain : IGrainWithGuidKey
 {
     [Alias("Open")]
-    Task<WorkflowStartOpening> Open(WorkflowFire? fire);
+    Task Open();
 
     [Alias("Admit")]
     Task<WorkflowStartAnswer> Admit(Guid executionId);

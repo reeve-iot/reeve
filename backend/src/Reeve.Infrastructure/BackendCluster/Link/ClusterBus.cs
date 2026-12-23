@@ -11,6 +11,8 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
 {
     internal static readonly JsonSerializerOptions JsonOptions = JsonSerializerOptionsDefaults.CanonicalWire;
 
+    private static readonly TimeSpan NoticeRetry = TimeSpan.FromSeconds(1);
+
     private readonly Lock gate = new();
     private readonly Dictionary<SiloAddress, SerialQueue<Message>> peers = [];
     private readonly HashSet<Subscription> subscriptions = [];
@@ -30,11 +32,11 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
         OnReplicasChanged();
     }
 
-    public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-        PublishCountedAsync(channel, payload, cancellationToken);
-
-    public Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Send(channel, payload));
+    public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default)
+    {
+        Send(channel, payload);
+        return Task.CompletedTask;
+    }
 
     public IDisposable Subscribe<T>(
         string channel,
@@ -79,7 +81,7 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
         }
     }
 
-    private long Send<T>(string channel, T payload)
+    private void Send<T>(string channel, T payload)
     {
         SerialQueue<Message>[] receivers;
         lock (gate)
@@ -89,7 +91,7 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
 
         if (receivers.Length == 0)
         {
-            return 0;
+            return;
         }
 
         try
@@ -101,17 +103,21 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
             }
 
             metrics.RecordClusterBusPublished(channel);
-            return receivers.Length;
         }
         catch (Exception exception)
         {
             LogPublishFailed(logger, exception, channel);
-            return 0;
         }
     }
 
     private void OnReceived(string channel, string json)
     {
+        if (channel == ClusterChannels.MessagesMissed)
+        {
+            ReconcileAll();
+            return;
+        }
+
         lock (gate)
         {
             foreach (var subscription in subscriptions.Where(subscription => subscription.Channel == channel))
@@ -123,7 +129,6 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
 
     private void OnReplicasChanged()
     {
-        Subscription[] outdated = [];
         lock (gate)
         {
             var others = replicas.OtherSilos.ToHashSet();
@@ -135,20 +140,62 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
 
             foreach (var appeared in others.Where(silo => !peers.ContainsKey(silo)))
             {
-                peers.Add(appeared, OpenPeer(appeared));
-                outdated = [.. subscriptions];
+                var peer = OpenPeer(appeared);
+                peers.Add(appeared, peer);
+                peer.Add(new Message(ClusterChannels.MessagesMissed, string.Empty));
             }
         }
 
-        foreach (var subscription in outdated)
+        ReconcileAll();
+    }
+
+    private SerialQueue<Message> OpenPeer(SiloAddress silo) => new(
+        (message, ended) => SendAsync(silo, message, ended),
+        (message, exception) => LogSendFailed(logger, exception, message.Channel, silo.ToString()));
+
+    private async Task SendAsync(SiloAddress silo, Message message, CancellationToken ended)
+    {
+        try
+        {
+            await link.To(silo).Deliver(message.Channel, message.Json).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!ended.IsCancellationRequested)
+        {
+            LogSendFailed(logger, exception, message.Channel, silo.ToString());
+            while (!await TryNotifyOfLossAsync(silo).ConfigureAwait(false))
+            {
+                await Task.Delay(NoticeRetry, ended).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<bool> TryNotifyOfLossAsync(SiloAddress silo)
+    {
+        try
+        {
+            await link.To(silo).Deliver(ClusterChannels.MessagesMissed, string.Empty).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            LogNoticeFailed(logger, exception, silo.ToString());
+            return false;
+        }
+    }
+
+    private void ReconcileAll()
+    {
+        Subscription[] current;
+        lock (gate)
+        {
+            current = [.. subscriptions];
+        }
+
+        foreach (var subscription in current)
         {
             Reconcile(subscription);
         }
     }
-
-    private SerialQueue<Message> OpenPeer(SiloAddress silo) => new(
-        (message, _) => link.To(silo).Deliver(message.Channel, message.Json),
-        (message, exception) => LogSendFailed(logger, exception, message.Channel, silo.ToString()));
 
     private void Reconcile(Subscription subscription)
     {
@@ -184,8 +231,11 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "Cluster bus: failed to publish on channel {Channel}.")]
     private static partial void LogPublishFailed(ILogger logger, Exception exception, string channel);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Cluster bus: failed to send a message on channel {Channel} to the replica at {Silo}; it is lost.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Cluster bus: failed to send a message on channel {Channel} to the replica at {Silo}; it is lost, and the replica is told to read its state again.")]
     private static partial void LogSendFailed(ILogger logger, Exception exception, string channel, string silo);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Cluster bus: the replica at {Silo} could not be told that it missed a message; it is told again.")]
+    private static partial void LogNoticeFailed(ILogger logger, Exception exception, string silo);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Cluster bus: handler failed for channel {Channel}.")]
     private static partial void LogHandlerFailed(ILogger logger, Exception exception, string channel);

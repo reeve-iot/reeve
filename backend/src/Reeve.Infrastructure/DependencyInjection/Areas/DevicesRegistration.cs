@@ -27,13 +27,8 @@ public static partial class ServiceCollectionExtensions
             .Validate(
                 o => o.SourceTimeWindow > TimeSpan.Zero && o.SourceTimeWindow <= TimeSpan.FromDays(1),
                 "TelemetryIngest:SourceTimeWindow must be greater than zero and at most one day.")
-            .Validate(
-                o => o.CopyDedupWindow > TimeSpan.Zero && o.CopyDedupWindow <= TimeSpan.FromMinutes(1),
-                "TelemetryIngest:CopyDedupWindow must be greater than zero and at most one minute.")
-            .Validate(
-                o => o.CopyClaimCommitWindow >= o.CopyDedupWindow && o.CopyClaimCommitWindow <= TimeSpan.FromHours(1),
-                "TelemetryIngest:CopyClaimCommitWindow must be at least CopyDedupWindow and at most one hour.")
             .ValidateOnStart();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.TelemetryLastValues>();
 
         services
             .AddOptions<DeviceIngestOptions>()
@@ -64,9 +59,6 @@ public static partial class ServiceCollectionExtensions
     {
         services.AddSingleton<InfrastructureDeviceStateFeed>();
         services.AddSingleton<IDeviceStateFeed>(sp => sp.GetRequiredService<InfrastructureDeviceStateFeed>());
-        services.AddSingleton<InfrastructureUserLocationFeed>();
-        services.AddSingleton<IUserLocationFeed>(sp => sp.GetRequiredService<InfrastructureUserLocationFeed>());
-        services.AddSingleton(sp => new Lazy<IUserLocationFeed>(() => sp.GetRequiredService<IUserLocationFeed>()));
         services.AddSingleton<InfrastructureTypedDeviceStateFeed>();
         services.AddSingleton<ITypedDeviceStateFeed>(sp => sp.GetRequiredService<InfrastructureTypedDeviceStateFeed>());
         services.AddSingleton<InfrastructureDeviceEventFeed>();
@@ -83,7 +75,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Application.Onboarding.IOnboardingSessionStore, Reeve.Infrastructure.Onboarding.OnboardingSessionStore>();
         services.AddScoped<Reeve.Application.Onboarding.IOnboardingCorrelationService, Reeve.Infrastructure.Onboarding.OnboardingCorrelationService>();
         services.AddScoped<Reeve.Application.Onboarding.IDeviceOnboardingService, Reeve.Infrastructure.Onboarding.DeviceOnboardingService>();
-        services.AddReeveJob<Reeve.Infrastructure.Onboarding.OnboardingSessionMaintenanceJob>(Reeve.Infrastructure.Onboarding.OnboardingSessionMaintenanceJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
     }
 
     private static void RegisterDeviceModels(IServiceCollection services, IConfiguration configuration)
@@ -108,7 +99,6 @@ public static partial class ServiceCollectionExtensions
         services.AddDeviceModelGate();
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.IDeviceModelRedescribeSourceResolver,
             Reeve.Infrastructure.Devices.ModelChanges.DeviceModelRedescribeSourceResolver>();
-        services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.RedescribeJobHandler>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceRediscoveryService,
             Reeve.Infrastructure.Devices.ModelChanges.DeviceRediscoveryService>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelCollapseHandler,
@@ -135,26 +125,11 @@ public static partial class ServiceCollectionExtensions
         services.AddHostedService<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceStopWorker>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelRedescribeHandler,
             Reeve.Infrastructure.Devices.ModelChanges.RedescribeJobHandler>();
-        services.AddHostedService<Reeve.Infrastructure.Devices.ModelChanges.RedescribeRelayHandler>();
         services.AddHostedService<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobWorker>();
-        services.AddReeveJob<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelRetentionJob>(Reeve.Infrastructure.Devices.ModelChanges.DeviceModelRetentionJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.RetiredDevicePurger>();
         services.TryAddScoped<IDeviceModelFindingDeltaNotifier, NoOpDeviceModelFindingDeltaNotifier>();
         services.AddScoped<IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
         services.AddScoped<Reeve.PluginAbstractions.Devices.IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
-    }
-
-    private static void RegisterTelemetryLastValues(IServiceCollection services)
-    {
-        services.AddSingleton<Reeve.Infrastructure.Plugins.RedisTelemetryLastValueStore>(sp =>
-            new Reeve.Infrastructure.Plugins.RedisTelemetryLastValueStore(
-                new Lazy<StackExchange.Redis.IConnectionMultiplexer>(
-                    () => sp.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>()),
-                sp.GetRequiredService<ISystemClock>(),
-                sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.RedisTelemetryLastValueStore>>(),
-                sp.GetService<Reeve.Application.Telemetry.DomainMetrics>()));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.ITelemetryLastValueStore>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.RedisTelemetryLastValueStore>());
     }
 
     private static void RegisterDeviceServices(IServiceCollection services)
@@ -164,7 +139,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<ISourceTargetedCommandDispatcher>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
         services.AddScoped<IPhysicalDeviceService, PhysicalDeviceService>();
         services.AddScoped<IDeviceEventLogQueryService, DeviceEventLogQueryService>();
-        services.AddSingleton<Reeve.Infrastructure.Devices.Reconciling.InstalledDeviceState>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.DeviceIngestViewPending>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.DeviceIngestViewCache>();
         services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp =>
@@ -179,10 +153,7 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<ILogger<SourceRemovalNotifier>>()));
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddScoped<IPluginInstanceOutage, PluginInstanceOutage>();
-        services.AddReeveJob<CommandCleanupJob>(CommandCleanupJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
-        services.AddSingleton<IDeviceHistorySweepSignal>(sp => new DeviceHistorySweepSignal(TimeProvider.System, sp.GetRequiredService<IClusterBus>()));
         services.AddScoped<IDeviceHistoryStore, DeviceHistoryStore>();
-        services.AddReeveJob<DeviceHistoryOrphanSweepJob>(DeviceHistoryOrphanSweepJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
     }
 
     private static void RegisterRealtimeFallbacks(IServiceCollection services)

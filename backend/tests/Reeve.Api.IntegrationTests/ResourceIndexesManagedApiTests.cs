@@ -1,13 +1,17 @@
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Infrastructure.Repositories;
+using Reeve.Infrastructure.Repositories.Sync;
 using Xunit;
 
 namespace Reeve.Api.IntegrationTests;
@@ -72,6 +76,26 @@ public sealed class ResourceIndexesManagedApiTests : IDisposable
         (await admin.PostAsJsonAsync("/api/resource-indexes",
             new AddResourceIndexRequest("Other", "https://github.com/other/index.json", null, null, null)))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden, "the permission is checked before the managed refusal");
+    }
+
+    [Fact]
+    public async Task The_catalogue_step_of_the_host_creates_the_row_of_a_declared_index_and_syncs_it()
+    {
+        var syncs = Substitute.For<IRepositorySyncs>();
+        syncs.SyncAsync(default, default, default, default, default).ReturnsForAnyArgs(new RepositorySyncResult.Synced());
+        using var managed = factory.WithWebHostBuilder(builder =>
+        {
+            ManagedHost(builder);
+            builder.ConfigureTestServices(services => services.AddSingleton(syncs));
+        });
+        await AdminClientAsync(managed);
+        await using var scope = managed.Services.CreateAsyncScope();
+
+        await scope.ServiceProvider.GetRequiredService<CatalogueStep>().RunAsync(CancellationToken.None);
+
+        await syncs.Received(1).SyncAsync(
+            RepositorySyncKind.Index, DeclaredId, null, RepositorySyncTrigger.Scheduled, Arg.Any<CancellationToken>());
+        (await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ResourceIndexes.FindAsync(DeclaredId))!.Name.Should().Be("Acme");
     }
 
     [Fact]

@@ -25,7 +25,6 @@ public sealed class PoolPartialTypeLoadTests
 
         descriptor.PluginTypeId.Should().Be("partial-type-load");
         descriptor.Parts.AlertSubscribers.Should().ContainSingle().Which.TypeName.Should().EndWith("PartialTypeLoadAlertSubscriber");
-        descriptor.Parts.Triggers.Should().BeEmpty();
         logs.Entries.Should().ContainSingle(entry => entry.Message.Contains(PartialLoadMessage));
     }
 

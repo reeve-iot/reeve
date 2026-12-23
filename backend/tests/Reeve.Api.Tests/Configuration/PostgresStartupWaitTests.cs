@@ -5,7 +5,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Reeve.Api.Configuration;
-using Reeve.Application.Bootstrap;
 
 namespace Reeve.Api.Tests.Configuration;
 
@@ -170,19 +169,6 @@ public sealed class PostgresStartupWaitTests
     {
         PostgresStartupWait.ReadWait(Configuration(("Database:CommandTimeoutSeconds", "thirty")))
             .Should().Be(TimeSpan.FromSeconds(90));
-    }
-
-    [Fact]
-    public async Task A_boot_state_the_database_cannot_serve_reads_fresh_and_records_nothing()
-    {
-        var configuration = Configuration(
-            ("REPLICA_ID", "replica-a"),
-            ("ConnectionStrings:PrimaryDatabase", "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=1"));
-
-        (await SafeModeBootstrap.ReadBootStateAtStartupAsync(configuration)).Should().Be(BootState.Fresh);
-        (await SafeModeBootstrap.RecordBootFailureAsync(configuration, "InvalidOperationException: boom")).Should().BeNull();
-        (await SafeModeBootstrap.RecordSuccessfulBootAsync(configuration)).Should().BeFalse();
-        (await SafeModeBootstrap.RecordRefusalAsync(configuration, "refused")).Should().BeFalse();
     }
 
     private static IConfiguration Configuration(params (string Key, string? Value)[] entries) =>

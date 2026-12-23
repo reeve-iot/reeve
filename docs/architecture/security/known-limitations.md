@@ -54,14 +54,15 @@ rule holds all the same.
 ### A native plugin's manifest is not signed
 
 A native plugin's `reeve-plugin.json` carries the `declared` section that the backend builds the plugin's type, its
-workflow blocks, triggers and alert subscribers from, and the manifest is not covered by the artifact's signature: a
-signature covers the build's files, and the manifest is written by the host or the packer beside them. Whoever can
-write the plugin directory can change the section. Verification before the first use limits what that buys: the pool
+workflow blocks and alert subscribers from, and the manifest is not covered by the artifact's signature: a
+signature covers the build's files, and the manifest is written by the host or the packer beside them. The backend reads the
+section from the installation record, so whoever can write the database can change it. Verification before the first use limits what that buys: the pool
 describes the assembly at the first use of a type on each pool process and the backend refuses the type when the
 description differs from the section, so a section cannot make an assembly do or declare something it does not
 contain. The section grants nothing by itself: every permission, host and device type a plugin holds is an operator's
 grant, clamped to what the manifest requests, and consent is recorded per grant, so a changed section can widen only
-what a plugin requests and never what it holds. Mitigation: keep the plugin volume writable only by the backend.
+what a plugin requests and never what it holds. Mitigation: keep the
+database writable only by the backend.
 
 ### A native plugin's own HTTP client bypasses the egress guard
 
@@ -79,20 +80,22 @@ reaches any address the container reaches, and the backend sees nothing of it. M
 firewall around the backend container and around the pool containers.
 
 The unit of isolation is the pool process, not the instance or the scope. The backend authenticates the pool, not the
-binding, so a binding can name any binding of its pool on every `host.*` call. Within the grant of the binding it
-names, that includes reading its tokens and configuration, using its egress grant, taking its leases and setting its
-OAuth refresh context; it can also read the proxy credentials of every binding in the process from memory, so one
-binding can borrow another's egress and file certificate reports for it. The password
-crosses the pools' network in clear, because SOCKS5 username and password authentication is not encrypted, and it
-protects one binding and its allowlist, not the backend. Every destination host name and port and the whole request and
-answer of a plain-HTTP target cross that hop in clear too, and TLS on the pool's gateway URL does not cover the
-proxy's port. When that URL is `http` or `ws`, the session itself is unencrypted as well ([with the Manual
-provider](../../operations/plugin-pools.md#with-the-manual-provider)). Every native type assigned to a pool
-shares that pool's process; no configuration separates two pooled types of one pool from each other. See [the pool
-process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
+binding, so plugin code can name any instance and any binding of its pool on every `host.*` call. Within the grant of
+the one it names, that includes reading its tokens and configuration and using its egress grant; it can also read the proxy credentials of every binding in the process from memory,
+so one binding can borrow another's egress and file certificate reports for it. The password crosses the pools' network
+in clear, because SOCKS5 username and password authentication is not encrypted, and it protects one binding and its
+allowlist, not the backend. Every destination host name and port and the whole request and answer of a plain-HTTP target
+cross that hop in clear too, and TLS on the pool's gateway URL does not cover the proxy's port. When that URL is `http`
+or `ws`, the session itself is unencrypted as well ([with the Manual
+provider](../../operations/plugin-pools.md#with-the-manual-provider)). Every native type assigned to a pool shares that
+pool's process; no configuration separates two pooled types of one pool from each other. See [the pool process is the
+unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
-The proxy credentials are valid on the replica that holds the binding only. They are drawn at each start or scope
-open and kept in memory, and no other replica can check them, so a pool has to dial the proxy of the replica that holds the binding; presented to another replica's proxy, a credential is answered as wrong credentials.
+The proxy password of an instance is its pool id under ASP.NET data protection, which every replica can check and which
+does not change with a restart of the instance. A password that was read off the network therefore stays valid, at every
+replica, for as long as the instance is enabled and its type is assigned to that pool. The password of a type scope is
+random, held in memory by the replica that opened the scope and valid at that replica only; presented to another one it
+is answered as wrong credentials.
 
 Further consequences an operator should know:
 
@@ -102,7 +105,6 @@ Further consequences an operator should know:
   log](network-egress.md#what-the-log-holds)). Established relays and dials in progress are unaffected. The listener has
   no limit on authentication attempts, since a password is 32 random bytes.
 - The listener is open to whoever can reach its port. Who can reach the port is the operator's network setting.
-- The listener is not started in safe mode, so no listener is open for a pool that cannot use it.
 - Nothing bounds the total number of relays across bindings: each binding has at most 256, and every relay holds two
   sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
 - The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create
@@ -307,6 +309,14 @@ scripts and older browsers send none. Mitigation: serve Reeve over HTTPS, and do
 applications on the same host or a sibling subdomain. See
 [requests another site sends with the session](authentication.md#requests-another-site-sends-with-the-session).
 
+### A replica cut off from the database keeps the last rights it loaded
+
+Rights are decided from a state each replica holds in memory ([configuration writes](../cluster.md#configuration-writes)).
+A replica that the message of a change does not reach honours the earlier rights until the sender reaches it or leaves the
+cluster. So does every replica after a change made directly in the database, until the next change of rights or its
+restart. A replica that cannot reach the database honours the last ones it loaded for as long as the cut lasts, and it stays in the load balancer.
+Mitigation: stop a replica that is cut off when a removal must take effect at once.
+
 ### Time windows do not hide history aggregates or realtime pushes
 
 A per-user time window restricts device control and device history only. Analytics series and utility
@@ -452,9 +462,9 @@ open), a role change of the Matter bridge's user, whose stream is indexed by use
 purge, and an override or time window moved to another device by a merge or a detach, which publishes no hint.
 A change committed between a stream's access check and its registration can also miss the hint, and a hint the
 cluster bus loses reaches only the replica that published it: the revalidation pass checks credentials, not
-device access, so nothing catches up on the other replicas. When the wait for every replica to apply the
-access change runs out (`202 write_unconfirmed`), the hint is still published, so a replica that has not yet
-applied the write can admit a reopen under the old access, and nothing ends that stream later.
+device access, so nothing catches up on the other replicas. The hint does not wait for the other replicas to load
+the access change, so a replica that has not loaded it yet can admit a reopen under the old access, and nothing ends
+that stream later.
 Mitigation: when a removal must take effect at once, disable the viewer or revoke their sessions.
 
 ### The remux API takes no credential
@@ -511,24 +521,25 @@ time.
 
 These are not security boundaries, but an operator reading the figures they affect should know them.
 
-- **Telemetry duplicates on a Redis outage.** The last-value store fails open, so a Redis failure produces
-  duplicate telemetry rows, never lost readings.
+- **One extra telemetry row after a restart or hand-over.** The last stored values live in the memory of the replica
+  that receives the reports, so the first reading of each series after a restart is stored even when it repeats the
+  last row. A meter that sums deltas counts it.
 - **Discovery on several replicas is partial.** A scan reports success when it completes on the replica that
   ran it; "scan completed" does not mean every device everywhere was looked for.
-- **Inbound Matter bridge frames have no database backstop.** A frame lost in the Redis relay between replicas
+- **Inbound Matter bridge frames have no database backstop.** A frame lost on the bus between replicas
   is lost for good, and the only trace is a log line.
 - **The active-suspension count can undercount.** An ending suspension is counted only when its caller reports
   it.
-- **A recovery restart's outcome can be ambiguous.** "No running replica has that id" cannot be told apart from
-  a reply lost just after the target restarted.
+- **A replica restart's outcome can be ambiguous.** `503 REPLICA_NO_ANSWER` is also the answer when the replica took the
+  request and went down before its reply arrived.
 - **A camera confidence floor the host cannot use is dropped.** The object-detection trigger then admits every
   detection, and only a log line says so.
 - **A camera motion stretch is announced once per hour.** A stretch longer than the one-hour edge claim is
   announced again.
 - **A *Rejected* badge disappears on restart.** The badge lives in memory, and boot does not raise it again; the
   instance's health shows the refusal when its start meets it.
-- **A config-flow end hook can be skipped.** If Redis fails while the flow's end claim is taken, the flow ends
-  without calling the plugin's end hook, and nobody is told.
+- **A config-flow end hook can be skipped.** If the replica that holds a flow stops, the flow ends without calling the
+  plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
 - **A pool whose gateway the backend cannot reach does not work.** Every backend replica connects to the gateway port of
@@ -536,13 +547,14 @@ These are not security boundaries, but an operator reading the figures they affe
   unpublished port that keeps the backend out runs on its side and is unavailable on the backend's: its types and
   instances fail, and `plugin.pool_not_connected` is raised once that has lasted two minutes
   ([what "not connected" means](../../operations/plugin-pools.md#what-not-connected-means)).
-- **Handles, uploads, egress connections and viewer sessions die with their binding's home replica.** What a binding
-  opens on its home replica (object-storage handles, uploads, egress connections, a viewer's WebRTC session) is held
-  there only, and a binding is not moved under a running instance. When the home replica restarts or leaves, the
-  instances homed on it are reloaded by a live replica and the plugin opens its handles, uploads and connections again.
-- **A backend replica that is replaced reloads its instances.** The instances whose host calls went to a replica that
-  left under another replica id are reloaded by a live replica (drain, stop, start), because a binding is not moved to
-  another replica under a running instance ([plugin pools](../../operations/plugin-pools.md#what-the-backend-does-with-a-pools-gateways)).
+- **Work that lives in one backend process ends with it.** A pooled instance belongs to no backend replica and keeps
+  running when one dies. A workflow run, a wizard step, a live camera view, an open object storage transfer and an open
+  egress connection belong to the replica that serves them: when it dies they end with an error, and nothing continues
+  them on another replica. A command whose answer was lost is reported as timed out, because the plugin may have carried
+  it out ([what an outage costs](../../operations/plugin-pools.md#what-an-outage-costs)).
+- **What a plugin reports while no backend answers is kept in memory only.** The pool keeps the newest state,
+  availability and description of each device, at most 2,000 reports per instance, and sends them when a replica answers
+  again. A button press or a ring in that time is lost, and so is everything kept when the pool process ends first.
 - **A pooled plugin's object reads hold whole objects in the backend's memory.** A read is served to the pool in
   chunks of 256 KiB, but the backend loads the whole object first. A pooled
   binding can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use,
@@ -631,7 +643,7 @@ What comes with replicas of two builds, as during a rolling update:
 - **A call between two builds may fail.** There is no version negotiation. The caller or the next ensure repeats the
   call ([builds that meet in a pool](../plugins.md#builds-that-meet-in-a-pool)).
 - **A verdict of the other build can be kept.** The backend knows the builds of a pool from a view of the membership that
-  is up to 10 s old. A describe of a plugin type that a replica of the new build answers just as the rollout begins, or
+  is up to 2 s old. A describe of a plugin type that a replica of the new build answers just as the rollout begins, or
   one of the old build just as it ends, is judged as the answer of a pool of one build, and a refusal in it is kept. It
   does harm only when the two builds judge the plugin differently: the instance then stays Refused ("does not match its
   manifest") after the upgrade, until its next configuration write or a restart. Mitigation: restart the instance. Do

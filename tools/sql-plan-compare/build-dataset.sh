@@ -25,11 +25,11 @@ PLANNER_GUCS="'random_page_cost','seq_page_cost','cpu_tuple_cost','cpu_index_tup
 'geqo_threshold','constraint_exclusion','cursor_tuple_fraction'"
 
 EXCLUDED_DATA=(
-  auth.local_credentials auth.personal_access_tokens auth.refresh_tokens auth.user_backup_codes
-  auth.user_push_devices auth.user_totp_enrollments auth.user_webauthn_credentials
+  auth.local_credentials auth.one_time_tokens auth.personal_access_tokens auth.refresh_tokens auth.user_backup_codes
+  auth.user_push_devices auth.user_sessions auth.user_totp_enrollments auth.user_webauthn_credentials
   integration.data_protection_keys integration.oauth_client_tokens integration.repository_credentials
-  integration.workload_tokens integration.workload_commands integration.integration_settings
-  core.runtime_settings core.object_storage core.object_storage_migration_objects
+  integration.workload_tokens integration.integration_settings
+  core.runtime_settings core.object_storage
   workloads.workload_instances automations.webhook_invocations
   automation.workflow_debug_blobs automation.workflow_debug_snapshots
 )

@@ -10,8 +10,8 @@ public static partial class UnplacedNativeTypesReport
 {
     public static async Task LogAtBootAsync(IServiceProvider services, CancellationToken cancellationToken = default)
     {
-        var boot = services.GetRequiredService<NativePluginBoot>();
-        var offered = boot.Factories.Keys.Concat(boot.InstancelessPluginTypeIds);
+        var registry = services.GetRequiredService<PluginRegistry>();
+        var offered = registry.GetAll().Select(factory => factory.PluginTypeId).Concat(registry.InstancelessPluginTypeIds);
         using var scope = services.CreateScope();
         var unplaced = await UnplacedAsync(scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), offered, cancellationToken);
         if (unplaced.Count > 0)

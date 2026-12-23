@@ -20,7 +20,7 @@ public sealed class DiscoveryMetadataAllowlistTests
             ["secretToken"] = "should-be-dropped",
         };
 
-        var json = DiscoveryService.SerializeMetadata(meta);
+        var json = DiscoveryCandidateWriter.SerializeMetadata(meta);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 

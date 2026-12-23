@@ -26,17 +26,17 @@ public sealed class ReplicaStatusAlertStoreTests
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
-        var safe = Raise("cluster.safe_mode", new() { ["replica"] = "reeve-1" }, IssueSeverity.Critical);
-        var gone = Raise("cluster.safe_mode", new() { ["replica"] = "reeve-2" }, IssueSeverity.Critical);
+        var refused = Raise("configuration.invalid", new() { ["feature"] = "egress", ["replica"] = "reeve-1" }, IssueSeverity.Error);
+        var gone = Raise("configuration.invalid", new() { ["feature"] = "egress", ["replica"] = "reeve-2" }, IssueSeverity.Error);
         var other = Raise("workload.volumes_awaiting_decision", new() { ["volumeId"] = "v1" }, IssueSeverity.Warning);
-        foreach (var request in new[] { safe, gone, other })
+        foreach (var request in new[] { refused, gone, other })
             await registry.RaiseAsync(request);
         await registry.ClearAsync(gone.Fingerprint.Hash, T0.AddSeconds(1));
 
-        var open = await new EfOpenAlertReader(Scopes(db)).ListOpenAsync(["cluster.safe_mode"]);
+        var open = await new EfOpenAlertReader(Scopes(db)).ListOpenAsync(["configuration.invalid"]);
 
         var alert = open.Should().ContainSingle().Subject;
-        alert.Fingerprint.Should().Be(safe.Fingerprint.Hash);
+        alert.Fingerprint.Should().Be(refused.Fingerprint.Hash);
         alert.Parameters["replica"].Should().Be("reeve-1");
     }
 

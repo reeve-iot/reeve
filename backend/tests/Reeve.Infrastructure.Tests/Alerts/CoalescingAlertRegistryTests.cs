@@ -113,17 +113,6 @@ public sealed class CoalescingAlertRegistryTests
         (await registry.ClearAsync(target.Fingerprint.Hash, Now, unlessSeenAfter: Now.AddSeconds(-1))).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task A_roll_clear_passes_its_intent_to_the_store_and_returns_the_store_answer()
-    {
-        var hash = PluginIssueAlerts.FingerprintOf(Guid.NewGuid(), "workload.web.module_swap_incomplete").Hash;
-        var intent = Guid.NewGuid();
-        store.ClearRollAsync(hash, intent, Now, Arg.Any<CancellationToken>()).Returns(true);
-
-        (await registry.ClearRollAsync(hash, intent, Now)).Should().BeTrue();
-
-        await store.DidNotReceiveWithAnyArgs().ClearAsync(default!, default, default);
-    }
 
     [Fact]
     public async Task A_permanently_refused_buffered_raise_is_dropped_and_blocks_no_clear()
@@ -199,7 +188,6 @@ public sealed class CoalescingAlertRegistryTests
         var operations = new Func<Task>[]
         {
             () => registry.ClearAsync(hash, Now),
-            () => registry.ClearRollAsync(hash, Guid.NewGuid(), Now),
             () => registry.AcknowledgeAsync(hash, Guid.NewGuid(), Now),
             () => registry.SnoozeAsync(hash, TimeSpan.FromHours(1), null, null, Now),
             () => registry.SilenceAsync(hash, null, null, Now),

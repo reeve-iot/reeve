@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -9,8 +8,6 @@ using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Household;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -22,7 +19,6 @@ public sealed partial class OnboardingService(
     Reeve.Infrastructure.Plugins.IDemoContentSeedRuns demoContentRuns,
     Reeve.Infrastructure.Plugins.IDemoContentPreflight demoContentPreflight,
     Reeve.Application.Auditing.IAuditWriter auditWriter,
-    IConfigChangeWriter changeWriter,
     IFeatureConfig<HomeConfig> homeConfig,
     ISystemClock systemClock,
     ILogger<OnboardingService> logger) : IOnboardingService
@@ -131,40 +127,28 @@ public sealed partial class OnboardingService(
             .AsNoTracking()
             .AnyAsync(u => u.Id != userId && u.OnboardingCompletedAtUtc != null, cancellationToken);
 
-        var (home, homeChanged) = await ResolveHomeAsync(userId, request, isFirstOnboarding, now, cancellationToken);
+        var home = await ResolveHomeAsync(userId, request, isFirstOnboarding, now, cancellationToken);
 
-        async Task SaveAsync()
-        {
-            if (!homeChanged)
-            {
-                await dbContext.SaveChangesAsync(cancellationToken);
-                return;
-            }
-
-            await changeWriter.WriteAsync([new ChangeEntry(HomeReconciler.Type)], () => dbContext.SaveChangesAsync(cancellationToken), cancellationToken);
-            homeChanged = false;
-        }
-
-        await EnsureFirstRoomAsync(request, home, now, SaveAsync, cancellationToken);
+        await EnsureFirstRoomAsync(request, home, now, cancellationToken);
 
         var demoStatus = "skipped";
         DemoContentSeedStatusResponse? demoSeed = null;
         if (request.ChoseDemo)
         {
-            await SaveAsync();
+            await dbContext.SaveChangesAsync(cancellationToken);
 
             var target = new Reeve.Infrastructure.Persistence.SeedData.DemoContent.DemoContentTarget(
                 HomeId: home.Id,
                 OwnerUserId: userId,
                 WorkflowOwnerUserId: userId,
                 ManageFavorites: true);
-            demoSeed = await demoContentRuns.StartAsync(OnboardingRunId(userId), target, cancellationToken);
+            demoSeed = await demoContentRuns.StartAsync(target, cancellationToken);
             demoStatus = "queued";
         }
 
         user.MarkOnboardingCompleted(now);
 
-        await SaveAsync();
+        await dbContext.SaveChangesAsync(cancellationToken);
 
         await auditWriter.WriteAsync(new AppAuditEntry(
             ActorUserId: userId,
@@ -176,10 +160,9 @@ public sealed partial class OnboardingService(
         return new CompleteOnboardingResponse(request.ChoseDemo, demoStatus, demoSeed);
     }
 
-    private async Task<(Home Home, bool HomeChanged)> ResolveHomeAsync(
+    private async Task<Home> ResolveHomeAsync(
         Guid userId, CompleteOnboardingRequest request, bool isFirstOnboarding, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var homeChanged = false;
         var managedHome = homeConfig.IsManaged ? homeConfig.TryGet() : null;
         var home = await dbContext.Homes.OrderBy(entity => entity.CreatedAtUtc).ThenBy(entity => entity.Id).FirstOrDefaultAsync(cancellationToken);
         if (managedHome is not null)
@@ -196,7 +179,6 @@ public sealed partial class OnboardingService(
         {
             var homeName = string.IsNullOrWhiteSpace(request.HomeName) ? "My Home" : request.HomeName;
             home = new Home(SeedIds.HomeId, homeName, now);
-            homeChanged = true;
             dbContext.Homes.Add(home);
 
             home.SetTimeZone(request.Timezone);
@@ -204,7 +186,6 @@ public sealed partial class OnboardingService(
         }
         else if (isFirstOnboarding)
         {
-            homeChanged = true;
             if (!string.IsNullOrWhiteSpace(request.HomeName))
             {
                 home.Rename(request.HomeName);
@@ -218,11 +199,11 @@ public sealed partial class OnboardingService(
             LogHomeAlreadyConfigured(logger, userId);
         }
 
-        return (home, homeChanged);
+        return home;
     }
 
     private async Task EnsureFirstRoomAsync(
-        CompleteOnboardingRequest request, Home home, DateTimeOffset now, Func<Task> saveAsync, CancellationToken cancellationToken)
+        CompleteOnboardingRequest request, Home home, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(request.FirstRoomName))
         {
@@ -235,7 +216,7 @@ public sealed partial class OnboardingService(
                 dbContext.Rooms.Add(room);
                 try
                 {
-                    await saveAsync();
+                    await dbContext.SaveChangesAsync(cancellationToken);
                 }
                 catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_rooms_HomeId_Name" })
                 {
@@ -286,7 +267,7 @@ public sealed partial class OnboardingService(
             OwnerUserId: userId,
             WorkflowOwnerUserId: userId,
             ManageFavorites: true);
-        var status = await demoContentRuns.StartAsync($"reseed-{Guid.NewGuid():N}", target, cancellationToken);
+        var status = await demoContentRuns.StartAsync(target, cancellationToken);
 
         await auditWriter.WriteAsync(new AppAuditEntry(
             ActorUserId: userId,
@@ -298,50 +279,11 @@ public sealed partial class OnboardingService(
         return status;
     }
 
-    public async Task<DemoContentSeedStatusResponse> GetLatestDemoContentRunAsync(CancellationToken cancellationToken = default)
-    {
-        var since = systemClock.UtcNow - demoContentRuns.Retention;
-        var metadata = await dbContext.AuditEntries.AsNoTracking()
-            .Where(entry => entry.CreatedAtUtc >= since)
-            .Where(entry => entry.EventType == DemoContentRequestedEvent
-                || (entry.EventType == OnboardingCompletedEvent
-                    && EF.Functions.JsonContains(entry.MetadataJson!, ChoseDemoMetadata)))
-            .OrderByDescending(entry => entry.CreatedAtUtc)
-            .ThenByDescending(entry => entry.Id)
-            .Select(entry => entry.MetadataJson)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var runId = ReadStartedRunId(metadata);
-        return runId is null
-            ? new DemoContentSeedStatusResponse(null, DemoContentSeedStates.None)
-            : await demoContentRuns.GetAsync(runId, cancellationToken);
-    }
+    public Task<DemoContentSeedStatusResponse> GetLatestDemoContentRunAsync(CancellationToken cancellationToken = default) =>
+        demoContentRuns.GetLatestAsync(cancellationToken);
 
     public Task<DemoContentPreflightResponse> GetDemoContentPreflightAsync(CancellationToken cancellationToken = default) =>
         demoContentPreflight.CheckAsync(cancellationToken);
-
-    private static readonly string ChoseDemoMetadata = JsonSerializer.Serialize(new { choseDemo = true });
-
-    private static string? ReadStartedRunId(string? metadataJson)
-    {
-        if (metadataJson is null)
-        {
-            return null;
-        }
-
-        using var document = JsonDocument.Parse(metadataJson);
-        foreach (var name in new[] { "runId", "demoRunId" })
-        {
-            if (document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
-            {
-                return value.GetString();
-            }
-        }
-
-        return null;
-    }
-
-    private static string OnboardingRunId(Guid userId) => $"onboarding-{userId:N}";
 
     private static (string Locale, string Currency, string Timezone) ResolveSuggestions(
         string? acceptLanguage,

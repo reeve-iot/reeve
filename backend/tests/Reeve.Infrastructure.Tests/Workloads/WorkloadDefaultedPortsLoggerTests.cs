@@ -17,18 +17,12 @@ public sealed class WorkloadDefaultedPortsLoggerTests
     ];
 
     [Fact]
-    public async Task Missing_cluster_ports_warn_about_the_lock_provider_and_the_election()
+    public async Task A_missing_leader_election_warns_and_the_library_lock_does_not()
     {
         var warnings = (await Boot(EveryDefaultedPort)).Messages(LogLevel.Warning);
 
-        warnings.Should().HaveCount(2);
-
-        warnings.Should().ContainSingle(m => m.Contains(nameof(IWorkloadLockProvider), StringComparison.Ordinal))
-            .Which.Should().Contain("register Reeve's own");
-        warnings.Should().ContainSingle(m => m.Contains(nameof(IWorkloadLeaderElection), StringComparison.Ordinal))
-            .Which.Should().Contain("register Reeve's own");
-        warnings.Should().NotContain(m => m.Contains(nameof(IWorkloadClock), StringComparison.Ordinal));
-        warnings.Should().NotContain(m => m.Contains(nameof(IWorkloadAuditSink), StringComparison.Ordinal));
+        warnings.Should().ContainSingle()
+            .Which.Should().Contain(nameof(IWorkloadLeaderElection)).And.Contain("register Reeve's own");
     }
 
     [Fact]

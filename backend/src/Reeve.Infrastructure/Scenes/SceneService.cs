@@ -34,7 +34,6 @@ public sealed partial class SceneService(
     IDeviceModelFindingQuery modelFindingQuery,
     IServiceScopeFactory scopeFactory,
     ILogger<SceneService>? logger = null,
-    ReeveReadDbContext? readDbContext = null,
     IAuthorizationService? authorizationService = null,
     ICurrentUserAccessor? currentUser = null) : ISceneService, Reeve.PluginAbstractions.Automations.ISceneService
 {
@@ -43,8 +42,6 @@ public sealed partial class SceneService(
     private const int MaxParallelDevices = 8;
 
     private const string UnknownOrUncontrolledDevice = "One or more scene actions reference a device that does not exist or that you may not control.";
-
-    private readonly ReeveDbContext readDbContext = readDbContext ?? db;
 
     private readonly IAuthorizationService? authorizationService = authorizationService;
 
@@ -70,26 +67,26 @@ public sealed partial class SceneService(
         }
         else
         {
-            scenes = await readDbContext.Scenes
+            scenes = await db.Scenes
                 .AsNoTracking()
                 .Include(s => s.DeviceActions)
                 .OrderBy(s => s.Name)
                 .ToListAsync(cancellationToken);
-            return await SummariesAsync(scenes, cancellationToken, readDbContext);
+            return await SummariesAsync(scenes, cancellationToken);
         }
 
         var hidden = await DevicesHiddenFromAsync(userId, scenes.SelectMany(s => s.DeviceActions).Select(a => a.LogicalDeviceId), cancellationToken);
-        return await SummariesAsync(scenes, cancellationToken, hidden: hidden);
+        return await SummariesAsync(scenes, cancellationToken, hidden);
     }
 
     private async Task<IReadOnlyCollection<SceneSummaryResponse>> SummariesAsync(List<Scene> scenes, CancellationToken cancellationToken,
-        ReeveDbContext? source = null, IReadOnlySet<Guid>? hidden = null)
+        IReadOnlySet<Guid>? hidden = null)
     {
         var sceneIds = scenes.Select(s => s.Id).ToArray();
         var errors = await modelFindingQuery.CountOpenErrorsByObjectAsync(SceneObjectKind, sceneIds, cancellationToken);
         var warnings = await modelFindingQuery.CountOpenWarningsByObjectAsync(SceneObjectKind, sceneIds, cancellationToken);
         var visible = scenes.ToDictionary(s => s.Id, s => s.DeviceActions.Where(a => hidden?.Contains(a.LogicalDeviceId) != true).ToList());
-        var missing = await MissingReferenceReader.ForScenesAsync(source ?? db, visible.Values.SelectMany(actions => actions), cancellationToken);
+        var missing = await MissingReferenceReader.ForScenesAsync(db, visible.Values.SelectMany(actions => actions), cancellationToken);
         return scenes.Select(s => new SceneSummaryResponse(
             s.Id, s.Name, s.Description, s.Icon, s.Color, s.IsEnabled, visible[s.Id].Count, s.LastActivatedAtUtc, s.CreatedAtUtc, s.UpdatedAtUtc)
         {

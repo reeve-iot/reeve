@@ -113,7 +113,7 @@ public sealed class HelperEvaluationContextBuilder(ISystemClock clock, IFeatureC
 
     private TimeZoneInfo ResolveHomeTimeZone()
     {
-        var timeZoneId = (homeConfig.TryGet() ?? throw new ReplicaNotServingException()).TimeZoneId;
+        var timeZoneId = (homeConfig.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Home))).TimeZoneId;
         if (string.IsNullOrWhiteSpace(timeZoneId))
             return TimeZoneInfo.Utc;
 

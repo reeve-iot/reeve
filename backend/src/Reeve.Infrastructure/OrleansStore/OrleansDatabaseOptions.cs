@@ -22,7 +22,7 @@ public sealed class OrleansDatabaseOptions
 
     public static string DerivedFromPrimary(string connectionString)
     {
-        var builder = new NpgsqlConnectionStringBuilder(InSchema(connectionString)) { MaxPoolSize = DerivedMaxPoolSize };
+        var builder = new NpgsqlConnectionStringBuilder(InSchema(connectionString)) { MaxPoolSize = DerivedMaxPoolSize, GssEncryptionMode = GssEncryptionMode.Disable };
         builder.MinPoolSize = Math.Min(builder.MinPoolSize, DerivedMaxPoolSize);
         return builder.ConnectionString;
     }

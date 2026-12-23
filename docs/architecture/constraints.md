@@ -41,7 +41,7 @@ anyway gets the host's copy through the default-context fallback, and that is no
 ### Core holds no plugin knowledge
 
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories
-and reach the host only through their manifest and the pool. The factory, the workflow blocks, the trigger types and
+and reach the host only through their manifest and the pool. The factory, the workflow blocks and
 the alert subscribers of a plugin are read from the `declared` section of its manifest, and the workflow engine dispatches by block-type string and references no device, room or scene type.
 
 ### The plugin reference set
@@ -105,22 +105,22 @@ reach past its grants by reflection or its own socket. A plugin escaping its gra
 ### The backend loads no plugin assembly, and the manifest's section is the only source
 
 The backend never loads the assembly of a plugin into its own process. It builds a native plugin's factory, discovery
-matchers, workflow blocks, trigger types and alert subscribers from the `declared` section of the plugin's
-`reeve-plugin.json`: at boot, at a hot install, when an instance starts and when a flow opens a scope. The install gate
+matchers, workflow blocks and alert subscribers from the `declared` section of the plugin's
+`reeve-plugin.json`: when it reads the installation records, when an instance starts and when a flow opens a scope. The install gate
 judges the section and reads no code. The pool reads the assembly, and it does so to check the claim, not to supply it:
 a type is described on each pool process before its first use, and the backend refuses the type when the description
 differs from the section. The assembly is hashed once per file, length and write time, never read whole to open a scope
 or start an instance. A manifest without a section, or with one the backend refuses, makes its type unavailable and its
 instances fault with the refusal's text, which for a missing declaration says to update the plugin. The code that reads
-the assembly does not step in for it: no code path falls back to loading the plugin, and a plugin directory without a
-manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement, the
-update gates, the pruner and the restore of a replica's files) read it whatever its declaration says; the points that
+the assembly does not step in for it: no code path falls back to loading the plugin, and a development build without a
+manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement and the
+update gates) read it whatever its declaration says; the points that
 admit code refuse. A plugin instance runs in a pool and nowhere else.
 
 ### A facade built from a grant is re-checked against the grant row
 
 A facade resolves the plugin type's grant when it is built. A facade that outlives that moment, such as one held
-by a running instance, is re-checked against the grant row when the `plugin_grant` generation is applied and at
+by a running instance, is re-checked against the grant row when the grants of the plugin configuration change and at
 every dispatch. A facade whose grant no longer matches is not dispatched to and is rebuilt. A capability already
 handed out through an open socket or handle cannot be recalled.
 
@@ -138,45 +138,31 @@ plugin probes for a capability and degrades, and never catches an exception to d
 
 ### A running plugin is dispatched to through the checked accessors
 
-Code that passes a running plugin to a request or background work gets it from the instance manager's checked
-accessors (`GetPlugin`, `GetOutputPlugin(s)` and the peer-callable, discovery and HTTP-endpoint lookups). They
-refuse unless the pinned `plugin_instance` generation admits the instance. `GetLoadedPlugin` skips the check
-and is for the observation members of the data-frame router (the consumer, the incarnation and the version) and
-the observation follow set only: it answers a copy that runs in this process and never a remote object.
-`GetLoadedOrRemotePlugin` is the lookup of management listings, views, navigation, the action list and diagnostics,
-and of the data-frame router's telemetry and data-frame ingestors and its "is the owner running" question, so that a
-backend sends an adapter's frames to the one copy; it answers the local copy, else a
-proxy. A proxy stands for an
-instance that runs in a pool: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
-`GetOutputPlugin(s)`, `GetOnboardingProviders`, `GetRunningEndpointPlugin`, `GetPluginTypeId(Async)`,
-`GetPeerCallableInstances`) hand it out only
-while this replica serves the cluster, the instance does not run here and the pool in
-the entry is the pool this replica has the type assigned to. A local copy always wins, and one that is not admitted
-answers nothing and never a remote object. `GetDiscoveryProviders`, `GetOutputPluginsOf`, `GetDeviceEventSink`,
-`GetPluginIncarnation`, `IsInstanceRunning`, `GetRunningInstanceIds`, `IsPermissionGranted`, health and the repair flow
-factory are local only. A start registers its instance only
-through `IPluginGenerationGuard.TryRegister`. This is what makes an acknowledged disable, edit or grant change
-hold on every path that reaches a plugin.
+Code that passes a running plugin to a request or background work gets it from the lookups of the instance manager.
+Every plugin instance runs in a pool, so each of them answers a proxy, on every replica alike. A proxy is handed out only
+while this replica serves the cluster and the pool the instance was observed in is the pool this replica has the type
+assigned to. The event sink and the host services of an instance come from `IPooledInstanceHosts`, not from the manager. It
+compares the row and the grant again after it has assembled the spec for a start, and refuses the spec when they moved.
+This is what makes a disable, edit or grant change hold on every path that reaches a plugin.
 
 ### A component is built from the configuration it begins against
 
-An instance start or reload, a trigger arm and an alert-subscriber build read the `plugin_instance`
-row, its configuration revision and the type's `plugin_grant` state from the `PluginConfig` that
-`IPluginGenerationGuard.BeginBuild` returns, not from PostgreSQL. A request that writes one of those rows does not start,
-restart or re-arm a component itself. The convergence that follows the write does, on every replica. A component
-is published only through `TryRegister` or `TryArm` with the `PluginConfig` it began on.
+An instance start or reload and an alert-subscriber build read the `plugin_instance`
+row, its configuration revision and the type's `plugin_grant` state from the loaded `PluginConfig`, not from
+PostgreSQL. A request that writes one of those rows does not start or restart a component itself. The work that
+follows the change does, on every replica. An alert subscriber is published only through
+`IPluginGenerationGuard.TryArm` with the `PluginConfig` it began on, and the spec of an instance only when its row and
+its grant are still the ones it was built from.
 
 ### No lock is held across a plugin's `StartAsync` or `StopAsync`
 
-A plugin controls how long those calls take. Code that calls them holds no lock or semaphore across the call, with
-one exception: the trigger sync lane holds its pass lock across a trigger's `StartAsync` and `StopAsync`, bounded as
-described in [the backend never blocks on a pool call](#the-backend-never-blocks-on-a-pool-call). Instance lifecycle runs
-in the instance's grain in its pool, and a caller that needs the outcome waits for the supervisor's answer.
+A plugin controls how long those calls take. Code that calls them holds no lock or semaphore across the call. Instance
+lifecycle runs in the instance's grain in its pool, and a caller that needs the outcome waits for the supervisor's answer.
 
 ### Boot never waits unbounded for one plugin's start
 
-The boot starts no plugin instance and waits for none. The supervisor of a pool starts the instances of its types once a
-serving replica sends the set, and bounds each start itself. A plugin's `StartAsync` has a 30-second budget, after which the
+The boot starts no plugin instance and waits for none. The supervisor of a pool starts the instances of its types once the
+backend has sent it the set, and bounds each start itself. A plugin's `StartAsync` has a 30-second budget, after which the
 start fails and the instance is faulted.
 
 ### Plugins hold no device state and lease before connecting
@@ -193,8 +179,8 @@ listed in [plugin authoring](../development/plugin-authoring.md#connection-owner
 
 ### Plugin-derived state keeps the plugin id, never the plugin
 
-A long-lived host component that holds state derived from a plugin (an observation holder, session, checkpointer,
-timer, cache or subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference outlives the instance it came from.
+A long-lived host component that holds state derived from a plugin (a session, timer, cache or
+subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference outlives the instance it came from.
 
 ### A plugin type id has one form and is compared exactly
 
@@ -328,8 +314,10 @@ or fail, so no path provisions a fresh empty volume in its place, and a retained
 ### The workload settings are Reeve's rows
 
 The orchestrator settings are read from `integration.workload_settings` (one jsonb document per feature) and the
-pause from `core.runtime_settings`. Every write takes the advisory lock `WorkloadGatewaySettings_Writers`, writes
-the rows and the pause, and appends the `workload_settings` change entry in the same transaction.
+pause from `core.runtime_settings`. Every write takes the advisory lock `WorkloadGatewaySettings_Writers` and writes
+the rows and the pause in one transaction. A part the
+deployment declares is written by one home singleton and by nothing else
+([declared workload settings](workloads.md#declared-workload-settings-are-written-into-the-rows)).
 
 ### The pool protocol is private and adjacent builds may meet
 
@@ -395,19 +383,14 @@ capture of drain state carries the manager's capture budget plus 10 s and at lea
 failing leaves the reload going without the state. A flow's submit, a view build, a diagnostics collection, a
 diagnostics view and an onboarding context or commission carry the caller's bound plus 10 s and at least 30 s (for the
 diagnostics calls the bound is the operator's collect timeout, for the onboarding calls the service's context and
-commission timeouts). The arm of a workflow trigger and `host.trigger.fire` carry 30 s, and the stop of a trigger the
-lifecycle budget of 30 s plus 10 s. The activation and the delivery of an alert to a pooled subscriber carry 30 s each,
+commission timeouts). The activation and the delivery of an alert to a pooled subscriber carry 30 s each,
 and a publish never waits for them: it queues the alert, and the pump behind it waits at most 30 s per alert for a
 replica to be published. The description of a source removal carries its 2 s bound plus 10 s and at least 30 s, its
 delivery 30 s plus 10 s, and a health refresh 2 s. The one call without a
 deadline of its own is the execution of a workflow block, which the node's timeout cancels, and the end of a workflow
 run starts the close of its pool scopes without waiting for them. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()`
-in the backend waits for one, and no lock is held across a pool call. The one serialized pass a pool call runs in is the
-trigger sync lane, which holds its pass lock across the arm and the stop of every trigger, built-in or pooled.
-A pooled arm is bounded there by the lane's 5 s start
-bound and a stop and a close by its 30 s lifecycle budget, and an arm never waits for a pool: with no replica published
-it fails at once, and a waiter asks for a sync when one is published. No host call a trigger scope can make takes that
-lock, since a fire only enqueues. The pool blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`,
+in the backend waits for one, and no lock is held across a pool call. The pool blocks in eight places, the data
+protector, `IPeerPluginInvoke.GetPeers()`,
 `Limits` of the object
 storage, the synchronous `Read` of a storage read stream, which waits for the next chunk under the deadline of a call
 and fails with `IOException`, and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin
@@ -421,47 +404,58 @@ call on the grain of the instance or the scope, through the replica's client of 
 no connected client for fails the call with `session_ended` and the reason, without sending anything. A new caller takes
 `GrainPoolCallers` and never a client or a grain reference of its own.
 
-### A host endpoint resolves its binding within the calling replica
+### A host endpoint serves an instance on any replica and a binding on its own
 
 A pool performs no authorization. A `host.*` call names the subject it acts for, an instance id or the subject id of a
-type scope, and carries the id of its binding in the request meta (`binding`, a `Guid` in `N` format).
-`HostEndpoints.Handle` resolves that binding only among the bindings of the replica the call arrived from, checks that
-the subject the request names is the binding's subject, and checks that the binding's kind (Instance or Type) is one the
-target accepts; the first two failures are refused `instance_unknown` and the third `facade_not_granted`, each before
-any handler runs. A new target that serves something only an
-instance owns says so with `BindingKinds.Instance`. A subject's bindings on one backend are in its type's assigned pool,
-and during a move also in the pool it left until the convergence ends them; any other process that holds a binding of
-the same subject is the pool process of another backend replica. Within one pool the backend cannot tell which binding's
-code made a call: plugin code can name any binding of its pool, so the unit of isolation is the pool process and
-never the instance or the scope
-([the pool process is the unit of isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The subject id
-names the instance or the scope, not the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and
-sends in `plugin.create` or `plugin.scope.open`, and a copy that outlives its replacement therefore acts on nothing of
-the new copy. That check is the only one an endpoint makes of the binding meta: an endpoint set never makes its own, and a new host call reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the
-backend.
+type scope, and `HostEndpoints.Handle` checks it before any handler runs, in one of two ways:
+
+- A call of an instance carries no binding, and any replica serves it. `PooledInstanceHosts` admits it when the instance
+  is enabled, its type is not uninstalled and is assigned to the pool whose observer took the call, and builds the host
+  services from the configuration this replica holds. An endpoint must not keep anything about an instance that another
+  replica would need for its next call.
+- A call of a type scope or of a camera viewer carries the id of its binding in the request meta (`binding`, a `Guid` in
+  `N` format), and only the replica that issued the binding, its home, can serve it. The endpoint resolves the binding
+  among its own and checks that the subject the request names is the binding's.
+
+A failure of either is refused `instance_unknown`, and a kind of binding the target does not accept
+`facade_not_granted`. A target that serves only one kind says so with `BindingKinds`. The pool a call came from is the
+pool of the observer that took it, never one the message names. Within one pool the backend cannot tell which code made
+a call: plugin code can name any instance and any binding of its pool, so the unit of isolation is the pool process and
+never the instance or the scope ([the pool process is the unit of
+isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). These checks are the only ones an endpoint makes of
+the caller: an endpoint set never makes its own, and a new host call reaches the backend through `HostCalls` in the pool
+and `HostEndpoints.Handle` in the backend.
+
+### A pooled instance has no home in the backend
+
+Nothing ties a pooled instance to a backend replica: no spec binds it to one, no replica holds state it needs, and a
+replica that stops, dies or is replaced restarts no instance. A home belongs only to work that lives in one backend
+process, a type scope and a camera viewer ([who drives the supervisor](plugins.md#who-drives-the-supervisor)). A pool
+repeats a host call on another replica only when nothing was delivered or when the call is marked as repeatable
+(`PoolRoute.Instance.MayRepeat`), which only a call may be that has the same effect twice; any other call that was sent
+and not answered ends as "whether it took effect is not known".
 
 ### What a pooled binding has open in the backend is a handle keyed by the binding
 
 A read stream, an upload, a key listing or anything else a binding opens in the backend and uses over several calls
-lives in `PooledHandles`, keyed by the `PooledBinding` object of either kind, never by the subject id, and a call that
+lives in `PooledHandles`, keyed by the `PooledBinding` object of any kind, never by the subject id, and a call that
 names a handle looks it up under the binding it arrived with. The handle and upload caps and the subscription cap count
 per binding. A resource passed to `PooledHandles.Open` belongs to the registry from that call on, even when `Open`
 refuses it, and the registry disposes it; the caller disposes it no second time. The registry closes everything of a
-binding when the binding is unbound, so a handle outlives neither its binding nor its pool ([a pooled instance's handles
+binding when the binding is unbound, so a handle does not outlive its binding ([a pooled instance's handles
 and object storage](plugins.md#a-pooled-instances-handles-and-object-storage)). A WebRTC session of a pooled camera
 plugin is such a handle, kept for the life of the session and never closed for being idle, and the callback that tells
 its viewer the pool is lost is registered on the binding's `Ended` token, which is cancelled before the handles close
 ([WebRTC sessions](plugins.md#a-pooled-instances-webrtc-sessions)).
 
-### The ordered calls of one binding from the pool are ordered by the binding's lane
+### The ordered calls of one instance, scope or viewer share a lane
 
-Baseline calls from a pool to the backend that belong to one binding, the log, audit, device event and issue calls,
-carry the binding id as their lane (`PoolOwners.Lane`), and the backend handles them in the order they were sent.
-Calls of different bindings run concurrently, so a copy of an instance that outlived its restart does not queue
-behind its replacement. The signals of a WebRTC session are such calls: the backend's handler of `host.camera.signal`
-only queues the signal for the session's sink and answers, so the lane orders the signals of a session and a slow
-viewer holds none of it. Calls from the backend to a pool carry no lane and are not ordered with respect to
-each other.
+Baseline calls from a pool to the backend that belong to one instance, scope or viewer, the audit, device event and
+issue calls, carry its id as their lane (`PoolOwners.Lane`), and the pool sends the next call of a lane only when the
+one before it has finished. Calls of different lanes run concurrently. The signals of a WebRTC session are such calls:
+the backend's handler of `host.camera.signal` only queues the signal for the session's sink and answers, so the lane
+orders the signals of a session and a slow viewer holds none of it. Calls from the backend to a pool carry no lane and
+are not ordered with respect to each other.
 
 ### A host endpoint asks the binding's own host services for its facade
 
@@ -512,21 +506,21 @@ Destination names still go to the proxy unresolved.
 ### The proxy never accepts a connection without credentials
 
 The pool egress proxy offers username and password authentication and no other method, even when a client offers only
-"no authentication". Credentials are per binding, an instance's or a type scope's, and per start or open, held in
-memory, and refused once the binding is unbound: its instance is disposed, its start fails or is cancelled, its scope is
-closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
-connection or an abandoned replica is after the loss is confirmed, and the connections opened with them
-end at that moment. Another binding of the same pool can read a binding's credentials in the pool. They cross the pools'
+"no authentication". The password of an instance is derived with ASP.NET data protection from the pool and the instance,
+so every replica can check it without having issued it, and is accepted only while the instance is enabled and its type
+is assigned to that pool. The password of a type scope is random, held in memory by the replica that opened the scope,
+valid there only and refused once the scope is closed or its open fails or is cancelled. Connections end when their
+binding is unbound. Another binding of the same pool can read a binding's credentials in the pool. They cross the pools'
 network in clear and protect one binding and its allowlist, and so do every destination host name and port and the whole
-request and answer of a plain-HTTP target, which TLS on the pool's gateway URL does not cover. A connection is judged against
-the grant of the binding its credentials name, never against anything the client sends. The proxy has one listener,
-started only when `Plugins:Pools:EgressProxy` is set and not in safe mode; it serves every pool. Port 0 is accepted only on a loopback listen address, where the
-system chooses the port. A credential is valid at the replica that holds its binding. The pool a binding
-runs in is told the advertised address, and a binding with an egress gate is refused while no address is configured. The
-lines of the listener name the end point it belongs to, and the pool process's warning for a request that failed because it
-could not reach the proxy names the proxy by host and port; the pool process writes it to its own output under the
-binding's category when the instance's minimum log level admits a Warning, so it is read in the pool's log and not in
-the backend's.
+request and answer of a plain-HTTP target, which TLS on the pool's gateway URL does not cover. A connection is judged
+against the grant of the binding its credentials name, never against anything the client sends. The proxy has one
+listener, started only when `Plugins:Pools:EgressProxy` is set; it serves every pool. Port 0 is
+accepted only on a loopback listen address, where the system chooses the port. A scope is told the advertised address of
+its home, an instance asks the pool for the address of a live replica at each request, and a binding with an egress gate
+is refused while no address is configured. The lines of the listener name the end point it belongs to, and the pool
+process's warning for a request that failed because it could not reach the proxy names the proxy by host and port; the
+pool process writes it to its own output under the binding's category when the instance's minimum log level admits a
+Warning, so it is read in the pool's log and not in the backend's.
 
 ### A report from a pool is never trusted to clear what the backend observed itself
 
@@ -647,8 +641,8 @@ direction also writes needs an echo guard. `services/matter-bridge/test/mappingC
 ### One database holds everything
 
 PostgreSQL with the TimescaleDB extension is the only persistent store: devices, accounts, permissions,
-workflows, scenes, dashboards, integration metadata, the audit trail and all time-series history. Redis holds
-ephemeral cache, sessions and queues only, and broker retained messages are advisory. Losing Redis costs a
+workflows, scenes, dashboards, integration metadata, the audit trail and all time-series history. Redis carries
+signals only, and broker retained messages are advisory. Losing Redis costs a
 restart and no data. Any new high-write table is a hypertable, never a plain table.
 
 ### Telemetry carries no foreign key
@@ -676,9 +670,9 @@ may add a key or an index on one, so the library chain runs first. The boot orde
 workflow migrator, the host migrations, then the workloads migrator.
 
 The API applies pending migrations at startup, then runs seeders. One replica takes the
-boot lock (`BootLock`, a session advisory lock) while the others wait and retry, so operators need no separate
-migration step. `ReeveDatabaseInitializer` refuses a database whose migration history holds an id this build
-does not know.
+boot lock (`BootLock`, a session advisory lock) while the others wait for it, so operators need no separate
+migration step. The [start check](cluster.md#the-start-check) decides whether a build may migrate: it refuses a database
+that is newer than the build, and a pending migration while another backend runs.
 
 Raw SQL inside a migration is line-sensitive. The idempotent script rewrites any line whose first token is `SELECT` into `PERFORM`, unless the body starts with `CREATE`, `ALTER` or
 `DROP`. A `SELECT` that belongs to a larger statement (`INSERT … SELECT`, a CTE, a subquery) must not begin its
@@ -706,7 +700,7 @@ lock mode and single-statement atomicity, and `tools/sql-plan-compare` compares 
 The host takes an advisory lock through `Reeve.EntityFrameworkCore.AdvisoryLocks` (`AdvisoryXactLockAsync` on the
 context's transaction, `AdvisorySessionLock` in `BootLock`), never a hand-written `pg_advisory_*` statement. The
 package throws outside a transaction, so a call site that may run on the in-memory provider keeps its provider
-guard. `ObjectStorageGate` stays raw.
+guard. `ObjectStorageAuthority` stays raw.
 
 The host passes its own keys explicitly: a SHA-256 name hash (`BootLock.KeyOf`, the `*AdvisoryLock.Key` classes)
 through `FromRaw`, and a prefixed text name through `FromHashedText`. A key already in use is never moved to a
@@ -721,7 +715,7 @@ registers its namespace in the composition root.
 | 4 | `reeve.workloads` | the workloads library |
 | 21061 | `reeve.cluster.raw-keys` | the cluster library (its raw ASCII keys `REEVCLOG` and `REEVMIGR`) |
 
-No code takes a session advisory lock outside `BootLock` and the object-storage admission gate. A session lock
+No code takes a session advisory lock outside `BootLock`. A session lock
 outlives the work that took it and knows nothing of a fence or a drain, so a fenced replica would keep exclusive
 work while a peer takes it over. Owned work takes a cluster mutex (`IClusterMutexProvider`), and a short critical
 section takes the transaction-scoped form.
@@ -738,7 +732,7 @@ excludes `IsDatabaseFault`, so an outage does not read as a domain refusal.
 
 A logical device is renamed or deleted by loading it and calling `SaveChanges`. That rules out a bulk
 `ExecuteUpdate`/`ExecuteDelete` on the set and raw SQL that updates, deletes from or truncates `logical_devices`.
-A write that must bypass tracking appends `device:{id}` to the change log in the same transaction. Only a captured or appended change reaches every replica, and a rename wakes the dependents that reference `${device.<oldName>.*}`. A logical device is hard-deleted only through
+A rename wakes the dependents that reference `${device.<oldName>.*}`. A logical device is hard-deleted only through
 `LogicalDeviceRemoval`.
 
 ### Backup is the infrastructure's job
@@ -754,9 +748,8 @@ erase the table at the next tick. A retention sweep repeats its expiry predicate
 renewed after the candidate scan is kept. A destructive delete-and-swap is gated on an explicit changed signal,
 never on a row count, and an unresolvable upstream leaves the live data untouched.
 
-A gate in front of a user-visible or safety-relevant effect (viewer slots, trigger cooldowns, window claims,
-state freshness) admits on any answer it cannot act on and logs once. A step that
-deletes or rewrites durable data (the blueprint catalogue swap, the object-storage migration, the media-plane
+A gate in front of a user-visible or safety-relevant effect (state freshness) admits on any answer it cannot act on and logs once. A step that
+deletes or rewrites durable data (the blueprint catalogue swap, the object-storage switch, the media-plane
 sweep, device-model rewrites) refuses on anything unconfirmed. Duplicates are preferred to silence, and inaction
 to loss.
 
@@ -770,7 +763,8 @@ that acts on it.
 ### Security-sensitive reads stay on the primary
 
 The read-only context bound to a lagging replica is injected only into services classified replica-safe:
-analytics, device and location history, utility aggregation and high-volume browse listings. Authentication,
+analytics, device and location history and utility aggregation. Lists of configuration (devices, rooms, scenes,
+dashboards, meters, tariffs) read the primary, so a list shows a change its writer just saved. Authentication,
 authorization, security and rate-limiting reads, and every read-after-create, go to the primary. A revoked token
 or stale permission served from a lagging replica is a security defect.
 
@@ -788,8 +782,14 @@ image) and is never set explicitly, because changing it makes every ciphertext u
 ### Every commit that changes a device ingest view reaches the cache
 
 A device ingest view outlives a batch, so every commit that changes one is pushed to the ingest-view cache when
-the batch is flushed, not when the context is disposed, because the `--migrate-only` job has no Redis.
-Change-only telemetry is judged against the cluster's last values, never one replica's memory.
+the batch is flushed, not when the context is disposed, because the start migrates and seeds before it connects to Redis.
+
+### Change-only telemetry forgets a source another replica wrote
+
+Change-only telemetry is judged against the values the receiving replica remembers. Every state write passes its
+`state_version` to `TelemetryLastValues.Observe`, which drops the values of the source when the version does not
+follow the last one seen. A path that raises the version without observing it costs one extra row; a path that
+stores telemetry without raising it would leave another replica skipping a changed value.
 
 ## Host composition
 
@@ -800,12 +800,10 @@ so a misconfigured host fails before it touches the database. A provider with no
 and so is one registered only under the synchronous `IStartupValidator`, which would make the host skip the
 asynchronous ones.
 
-The migration job, a replica that migrates at start and the sweep run the same schema path in one order: the
-[window check](#a-release-rolls-inside-its-window-and-a-full-stop-is-kept-for-the-rest), then the cluster
-library's schema, then its version floor where one is raised, then the remaining chains in the order given in
-[the schema section](#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock). The cluster schema comes first
-because the host's seeds are captured into its change log, and a seed written before those tables exist is lost
-to every peer.
+A replica that starts and the sweep run the same schema path in one order: the
+[start check](cluster.md#the-start-check), then the cluster
+library's schema, then the remaining chains in the order given in
+[the schema section](#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock).
 
 ### One clock
 
@@ -813,16 +811,16 @@ The host registers one `TimeProvider`, the workflow clock, and code that schedul
 
 ### Hosted services stop in reverse registration order
 
-A plugin-roll turn in flight releases its row while the cluster bus is still up, and requests the replica took
-finish before the cluster library publishes its `draining` row for peers to adopt. A hosted service that must
+Requests the replica took finish before the cluster library publishes its `draining` row for peers to adopt. A hosted service that must
 finish before peers adopt the replica's work registers after the library's (`ClusterHostRegistration`).
 
 ### A grain decides nothing about a run's or a budget's state
 
 A grain of the backend cluster decides only when and where to call. Every transition of a run or a budget is a call into
 the workflow library's kernel or run store, whose tables stay the single truth, so a grain lost with its silo loses
-nothing of a run or a budget that the next activation cannot read again. A workflow grain never awaits a run grain. A grain interface or serializable type carries `[Alias]` on itself and on
-every method, and changing a grain interface or the Orleans package is a full stop
+nothing of a run or a budget that the next activation cannot read again. A workflow grain never awaits a run grain. A
+grain interface or serializable type carries `[Alias]` on itself and on
+every method, and it changes as [a message between replicas](#a-message-between-replicas-stays-additive) does
 ([the backend cluster](cluster.md#what-a-grain-decides)).
 
 ### Grains reach the application only through the bridge
@@ -844,9 +842,14 @@ from `HomeSingletonGrain`. A new one needs three things: a grain interface of it
 `IHomeSingletonGrain`, a class that names its work in `Configure()` with `Every(name, period, work)`, and one
 `AddHomeSingleton<TGrain>()` with that interface where the feature registers its services. Every replica then makes
 sure the grain runs, at its start and whenever the set of active replicas changes, and a reminder wakes it every
-minute besides. No feature adds a lease, an ownership row or an election of its own.
+minute besides. A grain whose replica is stopping refuses that call, and the caller asks again after 5 s until the grain
+runs elsewhere. No feature adds a lease, an ownership row or an election of its own.
 
-A piece of work runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
+Periodic work of the home needs no singleton of its own. It is a
+[maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which the one maintenance grain runs. A new home
+singleton is for work that has to keep state or connections between its runs.
+
+A piece of work of `Every` runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
 `Report()` and runs again at its next period. It passes on the token it receives: the token is cancelled when the
 grain stops, and the stop waits for the work to end, so work that ignores it holds up the stop of the replica. What a
 grain needs around its work goes into `OnStartingAsync` and `OnStoppingAsync`; a start that throws fails the
@@ -856,18 +859,46 @@ Two copies can run for a moment while a silo is dying, because the replica that 
 was replaced. Work whose effect must not happen twice therefore claims it with a conditional `UPDATE` in the database
 first. No secret goes into the state of a grain, which is stored in plain text.
 
-### The silo never starts in safe mode
+### Periodic work of the home is a maintenance step
 
-A replica in safe mode starts no silo of the backend cluster, for the whole life of the process. In every other replica the
-silo is active before the web server and every other hosted service start, and the process ends when its silo cannot start or
-is declared dead. No code restarts a silo inside a living process ([start and stop](cluster.md#start-and-stop)).
+A new periodic job that must run once in the home is a class that implements `IMaintenanceStep` and one
+`AddMaintenanceStep<T>(name, period, timeLimit)` line ([how to add one](cluster.md#adding-a-step)). It brings no loop,
+timer, lease or retry of its own.
+
+- A step can be repeated at any time and can run twice for a moment. Its effects are idempotent or claimed with a
+  conditional `UPDATE`.
+- A step throws when it fails, so that the failure is shown and raises the alert. It never logs an error and reports
+  success.
+- A step passes on its token, which fires at the time limit and at the stop of the process.
+
+### A grain that syncs a repository is never called back
+
+Work that excludes a second run for the same thing, and that no other thing has to wait for, is a grain with that thing
+as its key. The repository sync grains (`IRepositorySyncGrain`) and the sign-in grains (`IPluginOAuthGrain`) are such
+grains. They are not reentrant. Sync calls go from an index to its repositories and from a repository to the
+installation of plugin updates, never the other way: code that installs or updates a plugin does not start a repository
+sync. A sign-in grain answers how the refresh ended, never with a token.
+
+### A storage switch copies only after every replica refuses writes
+
+Code reaches the object storage through `IObjectStorage`, which reads the active backend and the open switch from the
+replica's memory on every call. A caller does not remember the backend or the answer of an earlier call. A write or delete is refused with
+`ObjectStorageMigrationInProgressException` while a switch is open, and the caller passes that on as "try again later".
+The switch copies only after every active replica has confirmed that it knows the switch, and the last step is one
+conditional update of an unfinished switch ([switching backend](data.md#switching-backend)). A replica that does not
+answer fails the switch; it is never skipped.
+
+### The silo lives as long as its process
+
+The silo of the backend cluster is active before the web server and every other hosted service start, and the process ends
+when its silo cannot start or is declared dead. No code restarts a silo inside a living process
+([start and stop](cluster.md#start-and-stop)).
 
 ### Replica-local singletons are deliberate
 
 A singleton that outlives requests on one replica does so by design. The accepted cases are the camera codec memory, the media plane's hardware probe and decorator, the repairs orchestrator and the helper coalescer's pending state. Anything else kept in one replica's memory is a
 [multi-replica hazard](#no-correctness-critical-state-in-one-replicas-memory). A mutable per-process coordination
-dictionary in the infrastructure layer is either propagated through the cluster or marked
-`[SingleNodeState("<justification>")]` with the reason it is safe on one replica.
+dictionary in the infrastructure layer is either propagated through the cluster or safe to lose with its replica.
 
 ### The host never replaces the static logger
 
@@ -882,13 +913,13 @@ Persist correctness-critical state to shared infrastructure. A local cache is fi
 
 ### Access data is read from the `access` state
 
-What a user may see or do is decided from the `access` state of the generation the action reads, through `IConfigView<AccessState>`. Device access goes through `DeviceAccessContextProvider`, and a feature service keeps no copy. The cached context is keyed by the state's version, so a change is visible as soon as the replica applies it. Entries also expire after `Authorization:Cache:AccessContextTtl` (default 5 s, at most 5 min), which only bounds how long a superseded entry stays in memory. The household time zone is the one input read live, from the home feature. A replica that does not serve refuses an access check and skips a push.
+What a user may see or do is decided from the `access` state the replica holds, through `IConfigView<AccessState>`. The rules live on `AccessState` alone; `IAuthorizationService` and `DeviceAccessContextProvider` ask it, and a feature service neither repeats a rule nor keeps a copy, so a change is visible as soon as the replica has reloaded the state. A user the state does not hold has no rights; only the session's grant source asks the database for such a user. The household time zone is the one input from another state, the home. A replica without a loaded state refuses an access check with 503 and skips a push. A replica cut off from the database decides from the last state it loaded.
 
 ### Exclusive work is placed by the cluster library
 
-Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Work that must run on one replica is a unit kind registered with the library, which places it on one serving replica. Every kind needs an eligibility filter: a kind that skips in safe mode or needs a running plugin forbids the `safe-mode` capability (`SafeModeCapability.NotInSafeMode`), and a database-only kind takes `SafeModeCapability.Anywhere`. A periodic driver that must run once per cluster is a unit kind. Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
+Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Exclusive work that is bound to the tenure of a serving replica (the workflow journal reconcile) is a unit kind registered with the library, which places it on one serving replica. New periodic work is not a unit kind but a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step). Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
 
-Membership, liveness and each replica's build come only from the library's members. Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`, never on the library's epoch, which also changes on an in-process fence and rejoin.
+The tenures, the leases and the wait set of a configuration write follow the library's members. What a person sees of the replicas, their builds included, comes from the membership of the backend cluster through [the fleet reader](cluster.md#replica-status-and-alerting). Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`, never on the library's epoch, which also changes on an in-process fence and rejoin.
 
 ### A per-key mutex is a held slot that its holder checks
 
@@ -916,107 +947,83 @@ A tenure is a unit kind's ownership with its fencing token, or a held mutex. A h
 
 How each kind of holder learns of the loss:
 
-- A unit with an external effect (the Matter bridge link, the OAuth refresh, alert delivery, the secret fetch) calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
-- The applied snapshot executor, the plugin grant restore, the trusted keys revalidation and the object-storage migration use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect, reconcile or revalidation repeats.
-- Idempotent units and the trigger host rely on the stop token.
-- Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
-- Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
-- The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
-- Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
-- A pooled plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
-- Plugin flows are not a tenure. Every step write and end is conditioned on the recorded owner and refused with `FLOW_OWNER_BUSY` otherwise.
+- A unit with an external effect calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
+- Idempotent units rely on the stop token.
+- Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap a peer's run by 10 s of steps, device commands included.
+- A plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
+- Plugin flows are not a tenure. A step holds a turn of the flow's dialog grain, and what it writes after the turn or the flow ended is refused.
 
 ### Exclusive work stops while the replica is fenced
 
-The cluster library stops every unit kind at fence step 0, and every held mutex fires `Lost` there. Everything else that acts for the fleet observes the singleton `ReplicaEligibility`, which is turned off at fence step 4. That covers plugin dispatch, the flow submit router and its relayed handlers, the device-model job worker and the trigger fire path. While it is off the replica runs no flow step, adopts no flow, claims no job or trigger fire, and hands no running plugin instance to a caller. Only `ReplicaReadmissionHostedService` turns it on again, after a `Serving` read of the cluster phase taken after the latest fence. Readiness is not an input.
+The cluster library stops every unit kind at fence step 0, and every held mutex fires `Lost` there. The workflow run grain reads the singleton `ReplicaEligibility` before each leaf, which is turned off at fence step 4; a leaf that is running when the replica is fenced finishes. Every commit of a run is conditioned on the run's row, so a fenced replica cannot overwrite what another one wrote. The activation then moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)). Only `ReplicaReadmissionHostedService` turns it on again, after a `Serving` read of the cluster phase taken after the latest fence. Readiness is not an input.
 
-A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
+The start of a run by a trigger does not read the flag. The lock or the slot that the run takes is refused while the replica is fenced, so the run does not start. No peer starts it instead, because only the replica that took the event knows it.
 
-The workflow run grain is the one exception: it reads the flag before each leaf, and a leaf that is running when the replica is fenced finishes. Every commit of a run is conditioned on the run's row, so a fenced replica cannot overwrite what another one wrote. The activation then moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)).
+A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Nothing outside the workflow engine reads the phase or the flag: a fence says that this replica lost its lease, not that its other work is wrong. Such work is made safe where it writes, as plugin dispatch (the pool's supervisor grain), helper evaluation (a lock per helper) and the device-model job worker (a claim with a lease in the database) are.
 
 The workflow grain and the two boot sweeps do not read the flag. Every decision of theirs is a transaction under the lock on the workflow's budget row and conditioned on the run's row, so a fenced replica decides nothing another one cannot see, and what they start is a run grain, which reads the flag.
 
-A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path.
-
 ### A request that stays open ends when the host stops
 
-An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. The work such a request starts for its whole lifetime does not run in the request's cluster scope, see [Configuration-derived state is read through a generation](#configuration-derived-state-is-read-through-a-generation). A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. An action that changes the world outside the database, such as a device command or a scene, ends on neither token: once accepted it runs under its own 30 seconds through `AcceptedAction`. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
+An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. The loops such a request starts for its whole lifetime (receive, heartbeat, a push queue) start through `UnflowedStart`, so they carry nothing of the request that opened it. A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. An action that changes the world outside the database, such as a device command or a scene, ends on neither token: once accepted it runs under its own 30 seconds through `AcceptedAction`. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
 
-### Postgres arbitrates ownership; windows are Redis claims
+### Postgres arbitrates ownership
 
 Every ownership and liveness decision goes through PostgreSQL, judged on the database's clock. A unit kind's owner is its row in `reeve_cluster.owned` with a fencing token, and a held mutex is its row in `reeve_cluster.slot`. A new at-most-once or concurrency-limit decision uses one of the cluster library's primitives, and each use states its store and what it does when the store does not answer.
 
-Held slots on PostgreSQL are the workflow run slots, the camera viewer and event-media slots (they admit when the database does not answer), the OIDC refresh lease (it refuses then).
+Held slots on PostgreSQL are the workflow run slots; they admit when the database does not answer. A replica that is not serving takes no slot.
 
-Window claims (fire de-duplication, trigger cooldowns) use the library's Redis claims with the `Grant` policy. They are taken per matching event, which does not justify a database write. While Redis does not answer, every replica that sees an event runs it. A replica that is not serving wins no claim and takes no slot.
+The camera motion gate keeps the motion stretch and the pan-tilt-zoom quiet window of a camera in the memory of the camera's grain. It reports no motion while the backend cluster does not answer.
 
-Some short-lived state lives only in Redis and expires by itself. A plugin flow's state, owner and end are Redis state: a step write and the end it causes commit in one transaction conditioned on the stored owner, and `SET … NX` claims on `configflow:tombstone:{flowId}` and `configflow:hookinvoked:{flowId}` decide which end wins and who calls the plugin.
+The app always runs as a cluster, with one replica or many: the Matter bridge's state messages run at every replica count, and no setting declares a single replica. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
-The app always runs as a cluster, with one replica or many: the Matter live-state relay, the plugin roll's census, the host-build comparison, the observation-replication default and the replica-id conflict check run at every replica count, and no setting switches any of them off. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
+Rate limits are not a cluster primitive. The named policies, the failed-login gate and the workload handshake limiter count in the memory of each replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget or run lock unfilled refuses to start.
 
-Rate limits are not a cluster primitive. The named policies and the failed-login gate count in Redis on every replica count and fail closed. The workload handshake limiter is per replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget, fire de-duplication or run lock unfilled refuses to start.
+### A request to another replica goes through a port
 
-### A request to another replica goes through the relay port, sealed
-
-A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart or a plugin's holder call) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask.
-
-The library writes requests and answers to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
-
-`ReplicaRunning` alone decides whether a replica runs, because the library never deletes a member row. A target that is not running is not asked. A process-addressed send names its process, and the target answers `gone` if its own process differs. A flow is adopted only when its owner's process is gone, never on a roster fault or an unanswered ask, because a fenced replica is readmitted and its flows wait. Code that a unit or job handler can reach takes `IClusterAsk` lazily, because an eager one creates a dependency cycle that deadlocks host start without an exception.
+A replica's report, its log lines, its stop, the Matter bridge's pairing actions and its resync are asked through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it".
 
 ### Every process has one replica id and a role that can read replication
 
-Every process, the migrate-only job included, resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:ReplicaId`) and refuses to start without it. No component generates a fallback, since recovery, plugins, the cluster library and the workflow store must name the same replica. The database is PostgreSQL 18 or newer, and the migration runner refuses an older server. The database role must be able to read replication state. Otherwise the library's replication check reports the view unreadable, `/health/ready` stays unhealthy and the probes restart the pod.
+Every process resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:ReplicaId`) and refuses to start without it. No component generates a fallback, since plugins, the backend cluster, the cluster library and the workflow store must name the same replica. Two processes with one id are an operator's mistake that nothing detects. The database is PostgreSQL 18 or newer, and the migration runner refuses an older server. The database role must be able to read replication state. Otherwise the library's replication check reports the view unreadable, `/health/ready` stays unhealthy and the probes restart the pod.
 
-### Configuration saves are captured into the change log
+### Configuration writes are announced from the statements themselves
 
-Configuration saves through the primary context are written to the cluster change log by the capture interceptor (`UseReeveClusterCapture`), which is registered after the other interceptors. `ClusterCaptureMapping` names every mapped entity with its aggregate type, key and counted columns. An entity or column not in it is not configuration. The host registers the capture through `AddReeveClusterHost`, and a hand-built test container adds `AddClusterCapture(configuration)` after `AddInfrastructure`.
+A write service saves and does nothing else. `ConfigChangeInterceptor` watches the saves and the statements of `ReeveDbContext` and `WorkflowDbContext`, collects the groups a transaction wrote and publishes them once it has committed. A rollback publishes nothing. `ConfigTables` names every table a group reads, with the columns that count.
 
-Three rules apply to writes the capture cannot see:
+- A table or column that a group starts to read is added to `ConfigTables` in the same change.
+- A write to a table named there goes through one of the two contexts: a tracked save, `ExecuteUpdate`, `ExecuteDelete` or raw SQL run through EF. A command on a connection of its own is not seen.
+- A raw `INSERT` names its columns, because only the named ones count. An update of runtime columns only (health, timestamps, state values) announces nothing.
 
-- A write that skips the change tracker (raw SQL, `ExecuteUpdate`, a setting stored as a blob row) appends its own entry through `ConfigWrite`, in the transaction that commits it, as the last statement before the commit. A write that joins an open transaction hands its entries to the committer. The append fails closed: its exception rolls the write back.
-- An `ExecuteUpdate` on a mapped type carries `.AppendedToChangeLog()` and appends its entry when it writes a counted column, a key, or any column of an all-columns type. Every `ExecuteDelete` on a mapped type does too. An update of runtime columns only (health, timestamps, values) needs neither. A context with the capture refuses an unmarked call.
-- A workflow write that creates, deletes or moves the current version of a workflow is a tracked save on `WorkflowDbContext` or runs in the editor's owned scope, which appends one keyless `workflow` entry before its commit.
+Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveAsync`, which loads the attached helpers, so that their detachment is saved and announced beside the device.
 
-Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveAsync`, so the capture names the attached helpers beside the device.
+### Configuration is read from the state in memory
 
-### Configuration-derived state is read through a generation
+Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, and never queries the tables for it on a request path ([configuration writes](cluster.md#configuration-writes)). A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table.
 
-A request reads configuration-derived state through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, which answers the request's pinned generation. A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table, outside any generation.
+- `Current` answers the state and throws `ConfigurationNotLoadedException`, answered as 503, while the replica has none. `TryGet` answers null instead. Background code uses `TryGet` and does nothing on null.
+- A state is immutable and replaced as a whole. Two reads of a view can answer different states, so an action that needs one consistent state reads it once and passes the object on. States of different groups are not in step with each other.
+- `Changed` is raised after another state was installed, the first one included, and not when a reload found equal rows. Its handlers only signal or swap a reference. Work that follows a change is a reaction registered with `AddConfigReaction`: it covers every key of the state, never only the changed ones, is safe to repeat and throws when it did not finish, so that it runs again.
+- A component built from several states takes each once at the start of a build, runs one build at a time and builds again after `Changed` of any of them.
+- A loader reads only the context it is given, so that every row of a group comes from one database snapshot.
 
-- `Current` answers the state and throws `ConfigurationNotLoadedException` while the replica has none. `Changed` is raised within about a second after the replica installed another state of that type, the first one included, and not when another type changed.
-- Background code that acts on that state runs one action per `IConfigActionRunner.TryRunAsync` call, which pins a generation and skips the action when the replica does not serve.
-- Readers that cannot skip, such as the ingest sink or the egress guard, read a singleton installed through `TryActivate`. Inside `TryActivate` only a reference swap or a dictionary write runs, and a view read there throws.
-- A view read outside every scope (workflow blocks, scripting, plugin facades) is an action of its own, so two such reads may answer different generations.
-- A component built from several state types takes one pin, builds from it, installs through `DeferredActivation.ActivateAcrossTypes` and rebuilds on a new generation of any input type. A deferred walk covers every key of its type, never only the changed ones.
-- Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>`, `IFeatureConfig<>` or `IConfigActionRunner`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
-- The plugin health view combines the pool assignment with the pool directory's live state, which no pin covers, so it
-  reads the assignment through `IPoolAssignments`, which answers the applied generation as the generation guard reads
-  it, and not through a view pinned to the request.
-- Work that lives for a long-lived request's lifetime is not that request. A WebSocket's receive and heartbeat loops, and the loops of an object built lazily inside the request (an ingest sink, its push queue, a repeater), start with execution-context flow suppressed, so they carry no request scope and no pin from admission. Each inbound frame of such a socket that is dispatched (heartbeat, ack, close and hello frames are handled before dispatch) is one `IConfigActionRunner.TryRunAsync` action, except a command response, which is dispatched outside the runner so that it completes its command while the replica does not serve.
-- `GetInputPlugin` and `GetOutputPlugin` answer the ambient scope's pin, so they do not tell whether an instance runs. Use `IsInstanceRunning`, or the start's own answer (`StartInstanceWithResultAsync`).
+### A configuration write waits only for the replica that took it
 
-### A configuration write is answered once every serving replica has applied it
+A request that writes configuration is answered once its own replica has reloaded the groups it changed, or after 5 seconds. It does not wait for other replicas, nor for the work that follows the change (an instance start). No code may assume that every replica has the change when the answer is sent: a replica that misses the message keeps the earlier state until the sender reaches it again or leaves the cluster ([limits](cluster.md#configuration-writes)). What must hold across replicas at once is decided in the database, in the transaction that depends on it. A write a pooled plugin makes through a host call is a save like any other.
 
-A request that writes configuration is answered after every serving replica has applied the generation holding the write. Controllers get the acknowledgement filter from the library, and a minimal-API group that writes configuration carries `AcknowledgeWrites()`. The stated exception is a write a pooled plugin makes through a host call (`host.device-event`, `host.devices.metadata` and `host.peers.invoke`, which can reach both): it runs in the dispatch of the host call at the binding's home replica, not in the request, so no acknowledgement covers it. That holds for a call of an instance and for a call of a type scope alike, and other replicas see the write once they apply its generation: at once when the library's wake-up over Redis reaches them, otherwise at their next poll. Do not wait for a component a generation converges (an instance start, a trigger arm) inside a request or a reconciler, because a reconciler that waits for a slow component stalls the applier and fences the replica. The library refuses to start unless `ReadIndexTimeout` + `ActionTimeBudget` + `AckTimeout` < `ProxyReadTimeout`.
+### The plugin registry follows the installation records
 
-### Plugin type registry writes happen on the current entry, under the type's gate
+`PluginTypeView` alone registers and withdraws installed plugin types, and only from the installation records it has just read. It reads them from PostgreSQL, never from the loaded plugin configuration, so a change message can be lost without harm. A refresh loads no plugin code, downloads nothing and calls no pool. Refreshes, the removal of retired blocks and the withdrawal of a refused type's parts take `PluginTypeApplyGate`; nothing under it waits for a configuration load or for live runs.
 
-A registry write made by the type catch-up happens only while the loaded configuration still holds the entry it was prepared for, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. A plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
+### The commit of a plugin version
 
-### The plugin roll
-
-`stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Change its `Up`, never these. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
-
-Inside a plugin-roll turn, the activation asks `IPluginRollFenceCheck` before it raises a registration fence or replaces the registry. The check refuses when the claim's renewal came too late (later than the lease minus one renewal interval), and a refusal ends the turn. The claim keeps two replicas from fencing at once.
+`stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Its `Up` commits the version on the grant and the installation, may run again after it succeeded, and waits for no replica. A commit that fails throws, so the library asks the stage again. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
 
 ### Redis is mandatory on every deployment
 
-Every host that serves requests needs a reachable Redis, whatever the replica count. Sessions, sign-in challenges, rate-limit counters, cluster coordination and the realtime backplane live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
+Every host that serves requests needs a reachable Redis, whatever the replica count. It carries the workflow engine's restart and debugger signals. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
 
-`--migrate-only` composes the host without Redis. Nothing it resolves may read the Redis options.
-
-Redis keys can hold bearer secrets such as session ids. Redis diagnostics expose no keys, but `Exception.Data["Redis-Message"]` can contain one, so log sinks and enrichers must not capture `Exception.Data` unless they drop that entry.
+Redis keys can hold what a plugin puts into its cache keys. Redis diagnostics expose no keys, but `Exception.Data["Redis-Message"]` can contain one, so log sinks and enrichers must not capture `Exception.Data` unless they drop that entry.
 
 ### Redis runs no server-side code
 
@@ -1026,30 +1033,23 @@ An operation that must be atomic in Redis uses one native command (`GETDEL`, `SE
 - A condition check blocks a thread-pool thread, and a timed-out check reads as `false`. A path that admits on a Redis error, or runs per reading or per frame, must not decide with a condition. Use `SET … IFEQ` or `DELEX … IFEQ` for a compare-and-set on one key, and decide from what an unconditional transaction returns otherwise.
 - A write a retry may repeat must be idempotent. Keep a budget a retry touches as a set of ids, not a counter (`ZADD NX` to take, `ZREM` to release).
 - A native compare-and-set that replies "not written" means that only while no command retry (`WithRetry`) wraps the database.
-- Observation replication appends with a single unconditioned `MULTI` and no `MINID` or age-based retention, because stream ids carry no time and age-based trimming would drop a live long session.
 
 ### The worker thread pool has a floor of sixteen threads
 
 At start-up the backend raises the .NET worker pool minimum to `ThreadPool:MinWorkerThreads` (default 16, valid 1 to 1024) and keeps a higher minimum the runtime already chose. An out-of-range value refuses the start. The runtime sizes the floor from the CPU limit, one thread on a one-CPU pod, and adds threads only slowly. A few blocking waits at once, such as Redis condition checks, would otherwise stall every awaited Redis reply while the CPU idles.
 
-### Waiting for a dependency is not a failed boot
+### A start that cannot finish ends the process
 
-A failed boot counts toward safe mode, which starts no plugin. A dependency that comes up late, such as Redis loading its data or Postgres restarting, is not the build's fault, so waiting for it must not count. The start-up watchdog (`Bootstrap:MaxStartupSeconds`) measures only the backend's own start. A boot step that waits for an external dependency either runs before the watchdog starts or runs in the `StartingAsync` of a hosted lifecycle service registered between `PauseStartupWatchdog` and `ResumeStartupWatchdog` in `ClusterHostRegistration`. Hosted services start one at a time.
+A backend that cannot start writes one line, `[start] <type>: <message>`, and exits with code 75; the container runtime starts it again. No failure is counted or stored, no part of the backend is left out to get it running, and no unguarded or partial path stands in for a step that failed. A new start step throws, with a message that says what the operator can do. A fault after the start ends the process with 75 too, and only a requested stop exits with 0.
 
-- The cluster join is bounded only by `Hosting:StartupTimeoutSeconds` (default 300, range 30 to 3600). Start-up refuses a `Redis:StartupWaitSeconds` not at least 10 s below it.
-- The Postgres wait (`Database:StartupWaitSeconds`) runs before the host is built. It retries only transient failures (a refused, reset or timed-out connection, SQLSTATE class `08`, `57P01`-`57P03`, `53300`). A wrong password or a TLS failure ends it at once. Its expiry exits 75 and is not counted. The operator commands do not wait.
-- Expiry of the other waits is a counted failed boot.
+- The Postgres wait (`Database:StartupWaitSeconds`) runs before the host is built. It retries only transient failures (a refused, reset or timed-out connection, SQLSTATE class `08`, `57P01`-`57P03`, `53300`). A wrong password or a TLS failure ends it at once. The operator commands do not wait.
+- The migration lock is waited for without a limit. Its holder either finishes or dies, and PostgreSQL drops the session of a dead one ([advisory locks](cluster.md#advisory-locks)).
+- The host's start, with the Redis wait, the cluster join and every hosted service, is bounded by `Hosting:StartupTimeoutSeconds` (default 300, range 30 to 3600). Start-up refuses a `Redis:StartupWaitSeconds` not at least 10 s below it. Hosted services start one at a time.
 - The chart's `startupProbe` covers the Postgres wait, the migrations and the other steps before the host starts, and that timeout. The chart refuses a `backend.postgresStartupWaitSeconds` that does not fit.
 
-### Only a boot failure the database records counts
+### Readiness says that the replica has started
 
-A replica's boot-failure streak lives only in its `bootstrap.replica_boot_state` row. A failure counts toward safe mode only when that row records it, as an increment of the stored count. A failure the database cannot take (unreachable, or not yet migrated) is logged as not counted, and the process exits 75 all the same, because safe mode withholds only plugins and cannot cure a database problem. No file, volume or other store may hold the streak instead. Nothing decides whether to count from the exception type.
-
-A boot fails only before `ApplicationStarted` or by the watchdog. A fault after it records nothing and exits 0, because counting a crash of a replica that had served would engage safe mode for a fault a restart may cure. The streak is reset once every hosted service has started.
-
-### Readiness reflects hard dependencies and whether the replica serves
-
-`/health/live` answers as long as the process runs. `/health/ready` is gated on the primary database, the `safe-mode` check and the cluster library's readiness check, which is healthy while the replica serves. Readiness reports `loading.failed` or `activation.failing` when a full load or an activation keeps failing. Cache, discovery and the read replica are degraded-tagged: they appear in `/health/details` but never pull the instance out of rotation. Alert on the details endpoint, not on readiness. Code that must react to the replica serving or not reads `IReplicaPhase`, never the readiness status.
+`/health/live` answers as long as the process answers. `/health/ready` is healthy once the host has started, which includes an active silo, until it begins to stop. It does not cover a fence, which the cluster status page shows, or a configuration group that cannot be loaded, which the alert `configuration.not_loaded` reports. PostgreSQL, Redis and the read replica are degraded-tagged: they appear in `/health/details` but never pull a replica out of rotation, because an outage of a shared dependency would take out all of them at once. Alert on the details endpoint, not on readiness. Code that must react to the replica serving or not reads `IReplicaPhase`, never the readiness status.
 
 ### Transport and proxies
 
@@ -1057,88 +1057,57 @@ Nothing in a deployment may depend on which replica a client reaches.
 
 #### Transport identity is per replica, and nothing may depend on affinity
 
-Every hub client opens its WebSocket without a negotiate call, so any replica can take the connection and the Redis backplane carries messages to the one that holds it. Nothing requires session affinity at the load balancer. Route messages by deserialised type, not per channel. Every broker client id is replica-unique, because the broker disconnects the older of two connections sharing one. Anything that depends on a retained snapshot stays broadcast, and a correlated request/response stream is never sharded.
+Every hub client opens its WebSocket without a negotiate call, so any replica can take the connection and the cluster bus carries messages to the one that holds it. Nothing requires session affinity at the load balancer. Route messages by deserialised type, not per channel. Every broker client id is replica-unique, because the broker disconnects the older of two connections sharing one. Anything that depends on a retained snapshot stays broadcast, and a correlated request/response stream is never sharded.
 
 #### Proxies resend only a 503 and read for at least `ProxyReadTimeout`
 
-A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a committed write is cut off with no `202 write_unconfirmed`. A replica drains the member requests first (5/16 of `Hosting:ShutdownTimeoutSeconds`, rounded up), then the cluster library drains (`StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout`, 131 s), then the silo of the backend cluster stops (up to 30 s). The termination grace period exceeds the sum of the three, and `Hosting:ShutdownTimeoutSeconds` (default 240, range 5 to 600) is at least that sum. The chart's render guards check these, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
+A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a long request is cut off although it completes. The grace period (60 s in the chart, 55 s in Compose) is longer than `Hosting:ShutdownTimeoutSeconds` (default 45, range 5 to 600), so a request that outlives the shutdown timeout is cut off. The chart's render guard checks that the grace period covers the timeout and the preStop sleep, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
 
-#### Each replica owns its plugin install root
+#### A replica keeps no plugin files
 
-The directory `Plugins:CustomPluginsDirectory` names belongs to one replica, and no other process reads or writes it. A deployment gives each replica its own volume (a per-pod PVC or an `emptyDir`). The host does not coordinate disk writes between replicas. Object storage is shared and keeps cluster locks.
+What every replica needs of an installed plugin is in the database and in object storage. A replica unpacks a build into a private directory below the system's temporary directory, and may lose it at any time. No other process reads or writes that directory, and nothing decides what is installed by looking at a disk.
 
-## Rolling upgrades
+## Upgrades
 
-### A release rolls inside its window, and a full stop is kept for the rest
+### A schema change needs every replica stopped
 
-A release is installed by a rolling update when every build in the fleet is inside its window. A full-stop release, and a jump from a build below the release's `ReeveRollFrom`, stop every replica of the previous release before any replica of the new one starts. A replica refuses to start while a member outside its window holds a lease.
+A build that has to migrate does not start beside a running backend: the [start check](cluster.md#the-start-check) waits 2 minutes for the others to stop, then refuses and names them. A migration may therefore drop, rename or tighten what the build before it reads, build an index on a large table or rewrite one, in the release that needs it.
 
-The window is the exact build unless the build stamps `ReeveRollFrom` in `backend/Directory.Build.props`. That widens it to every build at or above that version by SemVer precedence, build metadata ignored. `ReeveRollFrom` is a plain `X.Y.Z` without leading zeros and not above `<Version>`, or `Reeve.Api.csproj` fails the build. A prerelease whose core equals `ReeveRollFrom` is built without it, with the exact window and no version floor. Rolling is supported only while the cluster library's mixed-version harness is green for the window and the rules in this section are followed.
+A migration never builds an index `CONCURRENTLY`, because a concurrent build waits on every open transaction, that of a replica waiting for the migration lock included.
 
-The check runs before the first migration, in the migration job too. A refusal exits with code 76 and records its reason in the replica's boot-state row behind the prefix `[window] ` without counting a failure.
+An older build does not start on the migrated database. `Down` is not a way back for an operator: going back over a migration is a restore ([upgrading](../operations/upgrading.md)).
 
-The chart's `backend.strategy` renders the strategy of the backend Deployment: `Recreate` by default, which stops every replica before the new build starts, or `RollingUpdate` with one extra pod. The new pods migrate at their start. Known gaps of the exact window are in [upgrading](../operations/upgrading.md). Compose or a custom manifest is the operator's procedure.
+### A message between replicas stays additive
 
-### A change is measured against every build in the window
+A release without a migration may replace the replicas one at a time, so two builds share the database, Redis and the cluster for as long as that takes. What one replica sends another, or leaves for another to read, therefore changes only by addition: a grain interface and its serialized types, a request to a replica and its answer, a bus or hub message, a value stored in a column or in Redis.
 
-Every build in a window shares the database, Redis and the cluster, so a change to the schema or to a cross-replica surface (the [frozen names](#a-frozen-name-is-renamed-only-by-a-full-stop-release), change-log types, status sections and REST responses; see [the cluster](cluster.md)) is judged against all of them, not only the previous build.
+- Additive is an optional field, a new message, a new unit kind that a build without it can ignore. It ships as is.
+- Anything else ships in a release with a migration, an empty one if the release has no other. The migration makes the start check stop the older build first. That covers a changed key formula, a new value an older build misreads, the cluster timings in `ClusterHostRegistration`, the grain directory, and a library or Orleans package whose notes do not say that two versions may meet.
 
-| Class | Examples | Rule |
-|---|---|---|
-| Additive | a table, a nullable column, a column with a database default, an optional message or response field, a new unit kind or change-log type | ships as is |
-| Gated | a unique index, check constraint or foreign key an older writer does not satisfy, a new value in a column or enum older builds read, a new Ask kind, a replacement for an existing unit kind or claim formula | reader and writer ship in release X, the writer turns on behind `RequireVersionAsync(X)` |
-| Contract step | a removal | [two releases](#a-contract-step-waits-two-releases-and-carries-a-marker) |
-| Full-stop release | an index built on or a rewrite of a [hot table](#a-hot-table-is-never-rebuilt-in-a-rolling-release), a renamed frozen name, the cluster timings in `ClusterHostRegistration`, a library bump the library's notes do not say rolls | `ReeveRollFrom` set to the release's own core |
+The reasons are concrete: an older replica that loads a dropped column fails to load that configuration group and keeps its last state, and a key formula or channel name that differs between builds lets two builds win one event or hear none.
 
-The adapter frame targets `plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame` reach a pooled instance through its grain. The three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit` are ungated Ask kinds in the same way: a build without their handler answers `NotTaken`, the sender answers 503 `FLOW_OWNER_BUSY`, and nothing ran. They carry no build, so a submit reaches a handler that knows the request's shape only because every build of a window shares the shape.
+The adapter frame targets `plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame` reach a pooled instance through its grain.
 
-A rewrite of data older builds read, and boot-time work in `ReeveDatabaseInitializer` (it runs on every new replica while older ones serve), need review. The reasons are concrete: an older replica acknowledges a change-log type it has no reconciler for and serves stale state, a reconciler that reads a dropped column stalls and fences its replica, and a key formula or channel name that differs between builds lets two builds win one event or hear none.
+### A frozen name is renamed only by a release with a migration
 
-### A contract step waits two releases and carries a marker
+These are shared between replicas by name and are never renamed or reshaped in a release that may roll:
 
-A contract step is a step of a host migration's `Up`, or of boot-time DDL, after which a build that predates it fails or reads or writes wrongly. These count:
-
-- a drop or rename of a table, column, unique index, unique constraint, primary key, schema, sequence or continuous aggregate
-- an `AlterColumn` that makes a column required, drops a required column's default, changes its type, narrows its length or changes its collation
-- the same written in `migrationBuilder.Sql()` (`DROP`, `RENAME`, `ALTER COLUMN … TYPE`, `SET NOT NULL`, `SET SCHEMA`), and any `Sql()` call that is not a chain of string literals
-
-Additions, relaxations (`DROP NOT NULL`, a wider column), `Down`, and EF's own `DropForeignKey` and `DropCheckConstraint` do not count. A rename is an add, a copy and a later drop.
-
-A contract step expands first: a build stops using the object (the expand, shipped in the build whose core is E), and the removal ships in a release whose `ReeveRollFrom` is above E. The migration carries one line comment `// CONTRACT (expand X.Y.Z)` with E as a plain core. While `ReeveRollFrom` is unset every upgrade is a full stop and the marker is only required to be present. Once it is set, E must be strictly below `ReeveRollFrom`, except in a full-stop release, whose `ReeveRollFrom` is its own core and which names its own core. A removal in the release that stops using the object would break the build one release back, which still reads and writes the old shape.
-
-### A hot table is never rebuilt in a rolling release
-
-A release that builds an index on, or rewrites, one of these tables is a full-stop release: the telemetry hypertables (`telemetry.device_telemetry`, `device_event_logs`, `device_state_events`, `integration_events`, `media_plane_viewer_negotiations`), `telemetry.device_telemetry_hourly`, `core.user_locations`, `automations.webhook_invocations`, the workflow journal tables and `reeve_cluster.change_log`. The build locks writes from every replica. A migration never builds an index `CONCURRENTLY`, because a concurrent build waits on every open transaction, a peer's wait for the migration lock included, and neither replica migrates.
-
-### A frozen name is renamed only by a full-stop release
-
-These are shared between builds by name and are never renamed or reshaped outside a full-stop release:
-
-- change-log types and their key formats
 - owned-unit kinds, keyed-resource kinds and their keys, capability names and eligibility filters
-- Redis claim key formulas (`cooldown:`, `fire:`) and held-slot keys
-- Ask kinds (including `device.redescribe`, `recovery.restart`, `plugin.holder-call` and the three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit`) and sealing purposes
-- the plugin connection lease key `plugin-conn:<type>:<instance>:<resource>`
-- the `plugin.holder-call` payload, including the typed `DeviceCommand` inside it. A holder refuses a field or enum value it does not know, so an addition reaches a holder only once its build knows it.
+- held-slot keys
+- grain aliases, and the requests and answers of `IReplicaRequests`
 - bus channels, hub types and method names
-- the required fields of the `reeve` status section, the `poolClientFaults` member, its entry fields (`poolId`, `kind`, `sinceUtc`, `gateways`, `reason`, `expectedBuild`, `actualBuild`) and the numbers of `PoolClientFaultKind` (`NoGateway` 0, `GatewayUnreachable` 1, `BuildMismatch` 2, `MembershipUnreadable` 3, `ClientNotCreated` 4, `CertificateRefused` 5; a reader that meets another number words it generically), the process-identity keys and the Data Protection purposes
+- the members of a replica's report, the entry fields of its `poolClientFaults` (`poolId`, `kind`, `sinceUtc`, `gateways`, `reason`, `expectedBuild`, `actualBuild`) and the numbers of `PoolClientFaultKind` (`NoGateway` 0, `GatewayUnreachable` 1, `BuildMismatch` 2, `MembershipUnreadable` 3, `ClientNotCreated` 4, `CertificateRefused` 5; a reader that meets another number words it generically), the process-identity keys and the Data Protection purposes
 
 The kind `BuildMismatch` (2) means that the client of the pool is connected and the pool runs a build other than the
-replica's for more than 10 minutes. A backend of the previous build still reads kind 2 as "not connected": while a mixed
-pool lasts more than 10 minutes and backends of both builds serve, the older reconciler can count the pool as lost
-everywhere, which faults its instances as "pool unreachable" and opens the gate of a moved type.
+replica's for more than 10 minutes.
 
-A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed
-slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. An
-owned-unit kind whose work no build needs any more is the exception: it is removed without a step, because the placer
-places a kind only on replicas that register it. Replicas of the earlier release keep it among themselves until the roll
-ends, and its row in `reeve_cluster.owned` stays behind.
+A renamed unit kind runs twice, a renamed slot key excludes nothing, and a renamed hub type splits the live updates. Nothing
+compares the names automatically. An owned-unit kind whose work no build needs any more may go in any release, because the
+placer places a kind only on replicas that register it. Its row in `reeve_cluster.owned` stays behind.
 
 ### Releases and libraries
 
-The SemVer core of a host build is `<Version>` in `backend/Directory.Build.props`. A release build takes its version from the tag without the `v`, and the release commit raises the core. Builds that share a core must be able to roll among themselves, so a change that is not additive lands in a release commit and is tagged. A hotfix release is cut from `main`, never from an older tag. A deployment names one released chart version from OCI, which fixes the chart and every image.
-
-The cluster library keeps one release of overlap, so a window spans at most two adjacent releases of it. A library bump is measured against the library version of the build `ReeveRollFrom` names. When the library's notes do not say that jump rolls, the host release sets `ReeveRollFrom` to its own core. A bump of the workflow or workloads library is a full stop unless the library's notes say that the jump rolls.
+The SemVer core of a host build is `<Version>` in `backend/Directory.Build.props`. A release build takes its version from the tag without the `v`, and the release commit raises the core. A hotfix release is cut from `main`, never from an older tag. A deployment names one released chart version from OCI, which fixes the chart and every image.
 
 ## Testing conventions
 
@@ -1165,7 +1134,7 @@ A personal access token's effective permissions are the intersection of a capabi
 
 ### Sessions are server-side records behind an opaque cookie
 
-Sign-in creates a server-side session record and an opaque `HttpOnly`, `SameSite` cookie, secure over HTTPS. There is no refresh endpoint and no client-held bearer token, so sign-out and password change revoke immediately by deleting the record. A token signing key and an initial administrator password must be supplied before first start. The backend checks the signing keys for presence and a length of 32 characters and the administrator password for presence only; no example values ship. The bootstrap credential is flagged must-change and issues a single-purpose change token instead of a session.
+Sign-in creates a server-side session record and an opaque `HttpOnly`, `SameSite` cookie, secure over HTTPS. There is no refresh endpoint and no client-held bearer token, so sign-out and password change revoke immediately by deleting the record. The record is a row in PostgreSQL keyed by the SHA-256 of the cookie value, and it never holds permissions. A replica may answer from a copy at most 30 seconds old, or 15 minutes while the database does not answer, and drops it on the revocation hint. A session that cannot be read is answered 503, never 401. A token signing key and an initial administrator password must be supplied before first start. The backend checks the signing keys for presence and a length of 32 characters and the administrator password for presence only; no example values ship. The bootstrap credential is flagged must-change and issues a single-purpose change token instead of a session.
 
 Every new session, PAT or user-status revocation path publishes the hub-revocation cluster hint after its durable change. Each hub connection and live camera stream records its credential and user in a replica-local index, and periodic revalidation is the backstop for lost hints.
 
@@ -1184,7 +1153,7 @@ The workflow scripting block runs user code with full privileges of the process 
 ### Sign-in rules
 
 - A passkey is never the only way in. The rule that every account keeps a way in counts passwords and live provider links only, because a passkey is bound to one handset. A sensitive ceremony needs a purpose-bound step-up token, plus the current password when the account has one.
-- Failed password sign-ins are counted in the rate-limit storage by source address, never on the account, because an account lock lets anyone lock anyone out. Wrong authenticator codes are the one count kept on the account, and backup codes and passkeys are never refused by it. The address is `HttpContext.Connection.RemoteIpAddress` after the forwarded-headers middleware, never a header or body field. A forwarded-header trust-list entry that does not parse fails the boot.
+- Failed password sign-ins are counted by source address, never on the account, because an account lock lets anyone lock anyone out. Wrong authenticator codes are the one count kept on the account, and backup codes and passkeys are never refused by it. The address is `HttpContext.Connection.RemoteIpAddress` after the forwarded-headers middleware, never a header or body field. A forwarded-header trust-list entry that does not parse fails the boot.
 - An operation that changes what an account can do or how it signs in writes its audit row in the same save. Audit metadata and logs never carry a plaintext secret: no challenge tokens, raw credential ids, session ids, setup passcodes, pairing codes or private keys. A line that must correlate a session across replicas carries a short non-reversible fingerprint.
 - Write roles through `User.AssignRole` and `User.ReplaceRoles` and status through `User.SetStatus`. The entity refuses to take the built-in administrator out of Active or give it a role set without Administrator, and `BuiltInAdministratorGuardInterceptor` enforces this at save (409 with `built_in_administrator`, and 403 for deleting the Administrator role). Writes that skip the change tracker (`ExecuteUpdate`, `ExecuteDelete`, raw SQL) bypass it, so do not use them on user, role and user-role tables.
 
@@ -1192,7 +1161,7 @@ The workflow scripting block runs user code with full privileges of the process 
 
 - Only GET and HEAD responses of host controller actions outside `/api/auth` are compressed. A GET whose body can hold a secret (a token, a key, a pairing code, a raw configuration document, echoed request data, log or plugin-authored text) carries `[NoResponseCompression]`, because compression leaks such a body through its length (BREACH). A reverse proxy in front of the API adds no compression.
 - Every backend response carries content-type-options, frame-options, referrer-policy, permissions-policy and a strict content-security policy, plus transport security in production. The static front end repeats them on the files it serves and adds none to a response it proxies. In the front-end nginx configuration a header directive is not inherited into a location block that declares any header of its own, so repeat every header in each such block. CORS origins are enumerated per environment, and credentials are enabled only with explicit origins.
-- API errors are RFC 7807 problem documents carrying the request path and a trace identifier. Destructive administration refuses with 409 and a machine-readable code (deleting yourself, deleting or demoting the last active administrator, deleting a role still in use). Cluster refusals (`replica_not_serving`, `replica_fenced`, `replica_behind`, `write_refused`, `write_unconfirmed`) use the same envelope with a top-level `errorCode`.
+- API errors are RFC 7807 problem documents carrying the request path and a trace identifier. Destructive administration refuses with 409 and a machine-readable code (deleting yourself, deleting or demoting the last active administrator, deleting a role still in use).
 
 ### The server decides whether a privileged update needs fresh consent
 

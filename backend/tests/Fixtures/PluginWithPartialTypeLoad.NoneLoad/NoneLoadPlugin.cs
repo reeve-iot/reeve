@@ -1,11 +1,11 @@
 using PluginWithPartialTypeLoad.Missing;
-using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Alerts;
 
 namespace PluginWithPartialTypeLoad.NoneLoad;
 
-public sealed class NoneLoadTriggers : MissingBase, ITriggerPluginRegistration
+public sealed class NoneLoadAlertSubscriber : MissingBase, ISystemAlertSubscriber
 {
-    public IReadOnlyCollection<ITriggerPluginFactory> GetTriggerPluginFactories() => [];
+    public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct) => Task.CompletedTask;
 }
 
 public sealed class NoneLoadBlocks : MissingBase

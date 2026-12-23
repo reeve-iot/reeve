@@ -261,8 +261,6 @@ describe('PluginMarketplaceDetailPage — user-initiated update routes deploymen
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'zwave',
       version: '2.0.0',
-      assemblyPath: 'x',
-      requiresRestart: false,
       artifactRejectedReason: null,
     })
 
@@ -290,8 +288,6 @@ describe('PluginMarketplaceDetailPage — user-initiated update routes deploymen
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'acme-foo',
       version: '2.0.0',
-      assemblyPath: 'x',
-      requiresRestart: false,
       artifactRejectedReason: null,
     })
 
@@ -330,8 +326,6 @@ describe('PluginMarketplaceDetailPage — user-initiated update routes deploymen
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'acme-foo',
       version: '2.0.0',
-      assemblyPath: 'x',
-      requiresRestart: false,
       artifactRejectedReason: null,
     })
 

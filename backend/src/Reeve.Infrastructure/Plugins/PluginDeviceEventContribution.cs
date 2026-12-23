@@ -22,7 +22,7 @@ internal sealed class PluginDeviceEventContribution(
             return false;
         }
 
-        if (!DeviceEventTypeTokens.KnownTypes.Contains(@event.EventType) && @event.EventType != BabyMonitorSoundIngest.ListeningEventType)
+        if (!DeviceEventTypeTokens.KnownTypes.Contains(@event.EventType))
         {
             logger.LogWarning(
                 "Plugin instance {InstanceId}: refused a contributed event onto {DeviceId} — {EventType} is not a known event type.",
@@ -51,7 +51,7 @@ internal sealed class PluginDeviceEventContribution(
             return false;
         }
 
-        if (@event.EventType is DeviceEventTypeTokens.CameraMotionDetected or BabyMonitorSoundIngest.ListeningEventType && !MotionGateDecision.IsCameraType(device.DeviceType))
+        if (@event.EventType is DeviceEventTypeTokens.CameraMotionDetected or DeviceEventTypeTokens.CameraListening && !MotionGateDecision.IsCameraType(device.DeviceType))
         {
             logger.LogWarning(
                 "Plugin instance {InstanceId}: refused a contributed {EventType} onto {DeviceId} — it is a {DeviceType}, not a camera.",

@@ -16,7 +16,6 @@ using Reeve.Application.Household;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices.MissingReferences;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
@@ -40,12 +39,9 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         ILogger<LogicalDeviceService> logger,
         ICurrentUserAccessor currentUserAccessor,
         IAuthorizationService authorizationService,
-        IDeviceHistorySweepSignal historySweep,
         IDeviceModelAlerts deviceAlerts,
         ISourceRemovalNotifier sourceRemovals,
         IWorkflowDraftRewriter drafts,
-        Reeve.Cluster.IChangeLog changeLog,
-        ReeveReadDbContext? readDbContext = null,
         Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
     {
         this.dbContext = dbContext;
@@ -56,30 +52,25 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.logger = logger;
         this.currentUserAccessor = currentUserAccessor;
         this.authorizationService = authorizationService;
-        this.historySweep = historySweep;
-        this.readDbContext = readDbContext ?? dbContext;
         this.freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
         this.deviceAlerts = deviceAlerts;
         this.sourceRemovals = sourceRemovals;
         this.drafts = drafts;
-        this.changeLog = changeLog;
     }
 
     private readonly ReeveDbContext dbContext;
     private readonly IDeviceModelGate modelGate;
     private readonly IDeviceModelJobSignal modelJobSignal;
-    private readonly ReeveDbContext readDbContext;
     private readonly ISystemClock clock;
     private readonly ILogicalDeviceRealtimeNotifier notifier;
     private readonly ILogger<LogicalDeviceService> logger;
     private readonly ICurrentUserAccessor currentUserAccessor;
     private readonly IAuthorizationService authorizationService;
-    private readonly IDeviceHistorySweepSignal historySweep;
     private readonly AutomationFreshnessOptions freshness;
     private readonly IDeviceModelAlerts deviceAlerts;
     private readonly ISourceRemovalNotifier sourceRemovals;
     private readonly IWorkflowDraftRewriter drafts;
-    private readonly Reeve.Cluster.IChangeLog changeLog;
+
     public async Task<LogicalDeviceDto> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await EnsureCanViewAsync(id, cancellationToken);
@@ -152,7 +143,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
     private async Task<IReadOnlyDictionary<Guid, (string TypeId, string Name)>> LoadPluginAttributionAsync(CancellationToken ct)
     {
-        var rows = await readDbContext.PluginInstances
+        var rows = await dbContext.PluginInstances
             .AsNoTracking()
             .Select(p => new { p.Id, p.PluginTypeId, p.DisplayName })
             .ToListAsync(ct);
@@ -181,7 +172,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         else
         {
             logger.LogWarning("Authorization service returned null accessible filter for user {UserId}; falling back to per-device checks.", userId.Value);
-            var allDeviceIds = await readDbContext.LogicalDevices.AsNoTracking().Select(d => d.Id).ToListAsync(cancellationToken);
+            var allDeviceIds = await dbContext.LogicalDevices.AsNoTracking().Select(d => d.Id).ToListAsync(cancellationToken);
             accessibleIds = new HashSet<Guid>();
             foreach (var id in allDeviceIds)
             {
@@ -201,7 +192,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             accessibleIds.IntersectWith(withinScope);
         }
 
-        var query = readDbContext.LogicalDevices
+        var query = dbContext.LogicalDevices
             .AsNoTracking()
             .Where(d => accessibleIds.Contains(d.Id))
             .Include(d => d.Sources)
@@ -244,7 +235,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
     private Task<ReplacementLookup> ReadReplacementsAsync(IEnumerable<LogicalDevice> devices,
         Func<IReadOnlyCollection<Guid>, Task<IReadOnlySet<Guid>>> viewable, CancellationToken cancellationToken) =>
-        ReplacementLookup.ReadAsync(readDbContext, devices, viewable, cancellationToken);
+        ReplacementLookup.ReadAsync(dbContext, devices, viewable, cancellationToken);
 
     private static LogicalDeviceDto WithReplacement(LogicalDeviceDto dto, LogicalDevice device, ReplacementLookup replacements) =>
         replacements.TryGetVisible(device, out var id, out var name)
@@ -269,8 +260,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         var (transaction, lockedWorkflowIds) = await BeginMergeTransactionAsync(targetId, sourceLogicalDeviceId, cancellationToken);
         await using var disposeTransaction = transaction;
-        var handover = ConfigWrite.Adopt(transaction);
-        var appends = new ModelChangeEntries();
 
         var target = await dbContext.LogicalDevices
             .Include(d => d.Sources)
@@ -327,7 +316,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             stateEntry.State = EntityState.Detached;
         }
 
-        var repointed = await MergedDeviceReferences.RepointAsync(dbContext, drafts, appends, sourceLogicalDeviceId, targetId, lockedWorkflowIds, now,
+        var repointed = await MergedDeviceReferences.RepointAsync(dbContext, drafts, sourceLogicalDeviceId, targetId, lockedWorkflowIds, now,
             cancellationToken);
         await LogicalDeviceRemoval.RemoveAsync(dbContext, sourceAggregate, cancellationToken);
         try
@@ -338,8 +327,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         {
             throw new DuplicateResourceException("A per-gang friendly name for that channel already exists on the target device.");
         }
-        await appends.AppendAsync(transaction, changeLog, cancellationToken);
-        await handover.AppendAsync(changeLog, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         LogMergeOutcome(sourceLogicalDeviceId, targetId, repointed);
         if (attachRecorded) modelJobSignal.Pulse();
@@ -665,7 +652,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         sourceRemovals.Notify(removedSources, currentUserAccessor.UserId);
 
-        historySweep.Request();
         await NotifyRemovedAsync(logicalDeviceId, cancellationToken);
 
         await deviceAlerts.SyncDevicesAsync([logicalDeviceId], cancellationToken);
@@ -745,7 +731,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         if (logicalDeviceRemoved)
         {
-            historySweep.Request();
             await NotifyRemovedAsync(logicalDeviceId, cancellationToken);
             await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: true, cancellationToken);
             await deviceAlerts.SyncDevicesAsync([logicalDeviceId], cancellationToken);

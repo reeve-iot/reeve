@@ -14,7 +14,6 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Analytics;
 using Reeve.Infrastructure.Alerts;
-using Reeve.Infrastructure.Bootstrap;
 using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
@@ -90,7 +89,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PluginInstallation> PluginInstallations => Set<PluginInstallation>();
 
-    public DbSet<PluginUninstallTombstone> PluginUninstallTombstones => Set<PluginUninstallTombstone>();
+    public DbSet<PluginCacheEntry> PluginCacheEntries => Set<PluginCacheEntry>();
 
     public DbSet<PluginPool> PluginPools => Set<PluginPool>();
 
@@ -106,7 +105,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<OAuthClientTokenRecord> OAuthClientTokens => Set<OAuthClientTokenRecord>();
 
-    public DbSet<PluginRollTurn> PluginRollTurns => Set<PluginRollTurn>();
+    public DbSet<PluginOperation> PluginOperations => Set<PluginOperation>();
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -145,9 +144,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
 
-    public DbSet<WorkloadToken> WorkloadTokens => Set<WorkloadToken>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
 
-    public DbSet<WorkloadCommand> WorkloadCommands => Set<WorkloadCommand>();
+    public DbSet<OneTimeToken> OneTimeTokens => Set<OneTimeToken>();
+
+    public DbSet<WorkloadToken> WorkloadTokens => Set<WorkloadToken>();
 
     public DbSet<Reeve.Domain.Workloads.WorkloadSessionDiagnostics> WorkloadSessionDiagnostics
         => Set<Reeve.Domain.Workloads.WorkloadSessionDiagnostics>();
@@ -167,8 +168,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<MediaPlaneViewerNegotiation> MediaPlaneViewerNegotiations => Set<MediaPlaneViewerNegotiation>();
 
-    public DbSet<IntegrationEventLog> IntegrationEventLogs => Set<IntegrationEventLog>();
-
     public DbSet<IntegrationSetting> IntegrationSettings => Set<IntegrationSetting>();
 
     public DbSet<UserDashboard> UserDashboards => Set<UserDashboard>();
@@ -180,6 +179,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<Automation> Automations => Set<Automation>();
 
     public DbSet<AutomationTrigger> AutomationTriggers => Set<AutomationTrigger>();
+
+    public DbSet<TriggerMark> TriggerMarks => Set<TriggerMark>();
 
     public DbSet<AutomationFolder> AutomationFolders => Set<AutomationFolder>();
 
@@ -241,24 +242,14 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<HelperExpressionDependency> HelperExpressionDependencies => Set<HelperExpressionDependency>();
 
-    public DbSet<BootStateEntity> BootStates => Set<BootStateEntity>();
-
     internal DbSet<ObjectStorageEntity> ObjectStorageObjects => Set<ObjectStorageEntity>();
 
     internal DbSet<RuntimeSettingsEntity> RuntimeSettings => Set<RuntimeSettingsEntity>();
 
     internal DbSet<ObjectStorageMigrationEntity> ObjectStorageMigrations => Set<ObjectStorageMigrationEntity>();
 
-    internal DbSet<ObjectStorageMigrationObjectEntity> ObjectStorageMigrationObjects => Set<ObjectStorageMigrationObjectEntity>();
-
     internal DbSet<Reeve.Infrastructure.ObjectStorage.Providers.ObjectStorageProviderEntity> ObjectStorageProviders =>
         Set<Reeve.Infrastructure.ObjectStorage.Providers.ObjectStorageProviderEntity>();
-
-    internal DbSet<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotVersionEntity> AppliedSnapshotVersions =>
-        Set<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotVersionEntity>();
-
-    internal DbSet<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotHeadEntity> AppliedSnapshotHeads =>
-        Set<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotHeadEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -296,11 +287,9 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         ConfigureRepositoryCredentialsSchema(modelBuilder);
         ConfigureResourceIndexSchema(modelBuilder);
         ConfigureHelpersSchema(modelBuilder);
-        ConfigureBootstrapSchema(modelBuilder);
         ConfigureObjectStorageSchema(modelBuilder);
         ConfigureRuntimeSettingsSchema(modelBuilder);
         ConfigureObjectStorageMigrationSchema(modelBuilder);
-        ConfigureAppliedSnapshotSchema(modelBuilder);
         ConfigureWorkloadApplicationsSchema(modelBuilder);
         SeedReferenceData(modelBuilder);
 
@@ -1037,30 +1026,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasDatabaseName("ix_workload_tokens_instance_id");
         });
 
-        modelBuilder.Entity<WorkloadCommand>(builder =>
-        {
-            builder.ToTable("workload_commands", IntegrationSchema);
-            builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.InstanceId).IsRequired();
-            builder.Property(entity => entity.Kind).HasMaxLength(128).IsRequired();
-            builder.Property(entity => entity.CorrelationId).IsRequired();
-            builder.Property(entity => entity.PayloadJson).HasColumnType(JsonbColumnType);
-            builder.Property(entity => entity.State)
-                .HasConversion<string>()
-                .HasMaxLength(16)
-                .IsRequired();
-            builder.Property(entity => entity.CreatedAtUtc).IsRequired();
-            builder.Property(entity => entity.RespondedAtUtc);
-            builder.Property(entity => entity.ResponseJson).HasColumnType(JsonbColumnType);
-            builder.Property(entity => entity.Error).HasMaxLength(1024);
-            builder.Property(entity => entity.ErrorCode).HasMaxLength(128);
-            builder.Property(entity => entity.Version).IsConcurrencyToken().IsRequired();
-            builder.HasIndex(entity => new { entity.InstanceId, entity.State })
-                .HasDatabaseName("ix_workload_commands_instance_id_state");
-            builder.HasIndex(entity => new { entity.InstanceId, entity.CorrelationId })
-                .HasDatabaseName("ix_workload_commands_instance_id_correlation_id");
-        });
-
         modelBuilder.Entity<Reeve.Domain.Workloads.WorkloadSessionDiagnostics>(builder =>
         {
             builder.ToTable("workload_session_diagnostics", IntegrationSchema);
@@ -1164,6 +1129,28 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasDatabaseName("ix_user_webauthn_credentials_credential_id");
             builder.HasIndex(entity => new { entity.UserId, entity.RevokedAtUtc })
                 .HasDatabaseName("ix_user_webauthn_credentials_user_id_revoked_at_utc");
+        });
+
+        modelBuilder.Entity<UserSession>(builder =>
+        {
+            builder.ToTable("user_sessions", "auth");
+            builder.HasKey(entity => entity.Key);
+            builder.Property(entity => entity.UserName).HasMaxLength(100);
+            builder.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(entity => entity.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            builder.HasIndex(entity => entity.UserId);
+            builder.HasIndex(entity => entity.ExpiresAt);
+        });
+
+        modelBuilder.Entity<OneTimeToken>(builder =>
+        {
+            builder.ToTable("one_time_tokens", "auth");
+            builder.IsUnlogged();
+            builder.HasKey(entity => new { entity.KeyHash, entity.Purpose });
+            builder.Property(entity => entity.Payload).HasColumnType(ByteaColumnType);
+            builder.HasIndex(entity => entity.ExpiresAt);
         });
     }
 
@@ -1271,10 +1258,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasColumnName("sensitive_field_names_json")
                 .HasColumnType("text")
                 .IsRequired(false);
-            builder.Property(entity => entity.DeletionHolder)
-                .HasColumnName("deletion_holder")
-                .HasMaxLength(64)
-                .IsRequired(false);
             builder.Property(entity => entity.DeletingSinceUtc)
                 .HasColumnName("deleting_since_utc")
                 .IsRequired(false);
@@ -1367,16 +1350,41 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.HasIndex(entity => new { entity.RepositoryId, entity.PluginTypeId }).IsUnique();
         });
 
-        modelBuilder.Entity<PluginUninstallTombstone>(builder =>
+        modelBuilder.Entity<PluginOperation>(builder =>
         {
-            builder.ToTable("plugin_uninstall_tombstones", "core");
-            builder.HasKey(entity => entity.TypeId);
-            builder.Property(entity => entity.TypeId).HasColumnName("type_id").HasColumnType("text");
-            builder.Property(entity => entity.UninstalledUtc)
-                .HasColumnName("uninstalled_utc")
-                .HasColumnType("timestamp with time zone")
-                .HasDefaultValueSql("now()")
-                .ValueGeneratedOnAdd();
+            builder.ToTable("plugin_operations", IntegrationSchema);
+            builder.HasKey(entity => entity.Id);
+            builder.Property(entity => entity.Id).HasColumnName("id").ValueGeneratedNever();
+            builder.Property(entity => entity.PluginTypeId).HasColumnName("plugin_type_id").HasMaxLength(100).IsRequired();
+            builder.Property(entity => entity.RepositoryId).HasColumnName("repository_id");
+            builder.Property(entity => entity.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(30).IsRequired();
+            builder.Property(entity => entity.FromVersion).HasColumnName("from_version").HasMaxLength(100);
+            builder.Property(entity => entity.ToVersion).HasColumnName("to_version").HasMaxLength(100);
+            builder.Property(entity => entity.Phase).HasColumnName("phase").HasConversion<string>().HasMaxLength(30).IsRequired();
+            builder.Property(entity => entity.ReasonCode).HasColumnName("reason_code").HasMaxLength(100);
+            builder.Property(entity => entity.Reason).HasColumnName("reason").HasMaxLength(PluginOperation.ReasonLength);
+            builder.Property(entity => entity.ActorUserId).HasColumnName("actor_user_id").IsRequired();
+            builder.Property(entity => entity.ReplicaId).HasColumnName("replica_id").HasMaxLength(200).IsRequired();
+            builder.Property(entity => entity.StartedUtc).HasColumnName("started_utc").IsRequired();
+            builder.Property(entity => entity.ChangedUtc).HasColumnName("changed_utc").IsRequired();
+            builder.Property(entity => entity.FinishedUtc).HasColumnName("finished_utc").IsConcurrencyToken();
+            builder.Property(entity => entity.WorkloadUpdateIntentId).HasColumnName("workload_update_intent_id");
+            builder.HasIndex(entity => entity.PluginTypeId)
+                .HasDatabaseName("ux_plugin_operations_open_type")
+                .HasFilter("finished_utc IS NULL")
+                .IsUnique();
+            builder.HasIndex(entity => new { entity.PluginTypeId, entity.StartedUtc })
+                .HasDatabaseName("ix_plugin_operations_type_started");
+        });
+
+        modelBuilder.Entity<PluginCacheEntry>(builder =>
+        {
+            builder.ToTable("plugin_cache_entries", IntegrationSchema).IsUnlogged().HasStorageParameter("fillfactor", 70);
+            builder.HasKey(entity => new { entity.InstanceId, entity.Key });
+            builder.Property(entity => entity.InstanceId).HasColumnName("instance_id");
+            builder.Property(entity => entity.Key).HasColumnName("key").HasColumnType("text");
+            builder.Property(entity => entity.Value).HasColumnName("value").HasColumnType("text").IsRequired();
+            builder.Property(entity => entity.ExpiresAtUtc).HasColumnName("expires_at_utc").HasColumnType("timestamp with time zone");
         });
 
         modelBuilder.Entity<OAuthClientTokenRecord>(builder =>
@@ -1404,40 +1412,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .WithOne()
                 .HasForeignKey<OAuthClientTokenRecord>(entity => entity.PluginInstanceId)
                 .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<PluginRollTurn>(builder =>
-        {
-            builder.ToTable("plugin_roll_turns", IntegrationSchema);
-            builder.HasKey(entity => entity.PluginTypeId);
-            builder.Property(entity => entity.PluginTypeId).HasColumnName("plugin_type_id").HasMaxLength(100);
-            builder.Property(entity => entity.IntentId).HasColumnName("intent_id").IsRequired();
-            builder.Property(entity => entity.TurnId).HasColumnName("turn_id").IsRequired();
-            builder.Property(entity => entity.ReplicaId).HasColumnName("replica_id").HasMaxLength(100);
-            builder.Property(entity => entity.TargetVersion).HasColumnName("target_version").HasMaxLength(100).IsRequired();
-            builder.Property(entity => entity.ClaimedAtUtc).HasColumnName("claimed_at_utc");
-            builder.Property(entity => entity.ExpiresAtUtc).HasColumnName("expires_at_utc");
-            builder.Property(entity => entity.ReleasedAtUtc).HasColumnName("released_at_utc");
-            builder.Property(entity => entity.Outcome).HasColumnName("outcome").HasMaxLength(20);
-            builder.Property(entity => entity.OutcomeReason).HasColumnName("outcome_reason");
-            builder.Property(entity => entity.HaltedAtUtc).HasColumnName("halted_at_utc");
-            builder.Property(entity => entity.HaltedReason).HasColumnName("halted_reason");
-            builder.Property(entity => entity.HaltedReplicaId).HasColumnName("halted_replica_id").HasMaxLength(100);
-            builder.Property(entity => entity.HaltId).HasColumnName("halt_id");
-            builder.Property(entity => entity.HaltedFaults).HasColumnName("halted_faults").HasColumnType(JsonbColumnType);
-            builder.Property(entity => entity.Acknowledged)
-                .HasColumnName("acknowledged")
-                .HasColumnType(JsonbColumnType)
-                .HasDefaultValueSql("'{}'::jsonb")
-                .IsRequired();
-            builder.Property(entity => entity.InterruptedTurns)
-                .HasColumnName("interrupted_turns")
-                .HasDefaultValue(0)
-                .IsRequired();
-            builder.Property(entity => entity.RetriedAtUtc).HasColumnName("retried_at_utc");
-            builder.Property(entity => entity.RetriedBy).HasColumnName("retried_by").HasMaxLength(200);
-            builder.Property(entity => entity.GivenUpAtUtc).HasColumnName("given_up_at_utc");
-            builder.Property(entity => entity.GivenUpBy).HasColumnName("given_up_by").HasMaxLength(200);
         });
 
         modelBuilder.Entity<IntegrationStatus>(builder =>
@@ -1638,6 +1612,19 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<TriggerMark>(builder =>
+        {
+            builder.ToTable("trigger_marks", "automations");
+            builder.HasKey(entity => new { entity.TriggerId, entity.Subject });
+            builder.Property(entity => entity.TriggerId).HasColumnName("trigger_id");
+            builder.Property(entity => entity.Subject).HasColumnName("subject").HasMaxLength(TriggerMark.SubjectMaxLength);
+            builder.Property(entity => entity.AtUtc).HasColumnName("at_utc");
+            builder.HasOne<AutomationTrigger>()
+                .WithMany()
+                .HasForeignKey(entity => entity.TriggerId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<WebhookInvocation>(builder =>
         {
             builder.ToTable("webhook_invocations", "automations");
@@ -1650,7 +1637,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.StatusCode).IsRequired();
             builder.HasIndex(entity => new { entity.WebhookId, entity.Timestamp }).IsDescending(false, true);
             builder.IsHypertable(entity => entity.Timestamp)
-                .WithMigrateData(true);
+                .WithMigrateData(true)
+                .WithRetentionPolicy(dropAfter: "90 days");
         });
     }
 
@@ -1819,22 +1807,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.IsHypertable(entity => entity.StartedAt)
                 .WithMigrateData(true)
                 .WithRetentionPolicy(dropAfter: "62 days");
-        });
-
-        modelBuilder.Entity<IntegrationEventLog>(builder =>
-        {
-            builder.ToTable("integration_events", TelemetrySchema);
-            builder.HasKey(entity => new { entity.OccurredAtUtc, entity.Id });
-            builder.Property(entity => entity.OccurredAtUtc).IsRequired();
-            builder.Property(entity => entity.Severity).HasMaxLength(32).IsRequired();
-            builder.Property(entity => entity.EventCode).HasMaxLength(100).IsRequired();
-            builder.Property(entity => entity.PayloadSummary).HasMaxLength(500);
-            builder.Property(entity => entity.IntegrationKind).IsRequired(false);
-            builder.Property(entity => entity.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
-            builder.HasIndex(entity => new { entity.IntegrationKind, entity.OccurredAtUtc });
-            builder.HasIndex(entity => new { entity.PluginInstanceId, entity.OccurredAtUtc });
-            builder.IsHypertable(entity => entity.OccurredAtUtc)
-                .WithMigrateData(true);
         });
 
         ConfigureTelemetryAggregates(modelBuilder);
@@ -2170,29 +2142,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         });
     }
 
-    private static void ConfigureBootstrapSchema(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<BootStateEntity>(builder =>
-        {
-            builder.ToTable("boot_state", "bootstrap", t => t.HasCheckConstraint("CK_boot_state_singleton", "\"Singleton\" = true"));
-            builder.HasKey(entity => entity.Singleton);
-            builder.Property(entity => entity.Singleton).HasColumnName("Singleton").IsRequired();
-            builder.Property(entity => entity.ConsecutiveFailures).IsRequired().HasDefaultValue(0);
-            builder.Property(entity => entity.LastSuccessfulBootUtc);
-            builder.Property(entity => entity.LastFailureUtc);
-            builder.Property(entity => entity.LastFailureReason).HasMaxLength(500);
-
-            builder.HasData(new
-            {
-                Singleton = true,
-                ConsecutiveFailures = 0,
-                LastSuccessfulBootUtc = (DateTimeOffset?)null,
-                LastFailureUtc = (DateTimeOffset?)null,
-                LastFailureReason = (string?)null,
-            });
-        });
-    }
-
     private static void ConfigureObjectStorageSchema(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<ObjectStorageEntity>(builder =>
@@ -2223,42 +2172,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.UpdatedUtc)
                 .HasColumnName(UpdatedUtcColumn)
                 .IsRequired();
-        });
-    }
-
-    private static void ConfigureAppliedSnapshotSchema(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotVersionEntity>(builder =>
-        {
-            builder.ToTable("applied_snapshot_versions", "core");
-            builder.HasKey(entity => new { entity.Feature, entity.Version });
-
-            builder.Property(entity => entity.Feature).HasColumnName("feature").HasMaxLength(64);
-            builder.Property(entity => entity.Version).HasColumnName("version");
-            builder.Property(entity => entity.Sha).HasColumnName("sha").HasMaxLength(64).IsRequired();
-            builder.Property(entity => entity.Document).HasColumnName("document").HasColumnType(JsonbColumnType).IsRequired();
-            builder.Property(entity => entity.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).IsRequired();
-            builder.Property(entity => entity.SupersededAtUtc).HasColumnName("superseded_at_utc").IsRequired(false);
-            builder.HasIndex(entity => entity.SupersededAtUtc).HasDatabaseName("ix_applied_snapshot_versions_superseded_at_utc");
-        });
-
-        modelBuilder.Entity<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotHeadEntity>(builder =>
-        {
-            builder.ToTable("applied_snapshot_heads", "core");
-            builder.HasKey(entity => entity.Feature);
-
-            builder.Property(entity => entity.Feature).HasColumnName("feature").HasMaxLength(64);
-            builder.Property(entity => entity.ActiveVersion).HasColumnName("active_version").IsRequired(false);
-            builder.Property(entity => entity.LastVersion).HasColumnName("last_version").HasDefaultValue(0).IsRequired();
-            builder.Property(entity => entity.PendingSha).HasColumnName("pending_sha").HasMaxLength(64).IsRequired(false);
-            builder.Property(entity => entity.PendingCode).HasColumnName("pending_code").HasMaxLength(64).IsRequired(false);
-            builder.Property(entity => entity.PendingReason).HasColumnName("pending_reason").IsRequired(false);
-            builder.Property(entity => entity.PendingSinceUtc).HasColumnName("pending_since_utc").IsRequired(false);
-            builder.Property(entity => entity.EffectsDoneVersion).HasColumnName("effects_done_version").IsRequired(false);
-            builder.Property(entity => entity.EffectsError).HasColumnName("effects_error").IsRequired(false);
-            builder.Property(entity => entity.EffectsFailingSinceUtc).HasColumnName("effects_failing_since_utc").IsRequired(false);
-            builder.Property(entity => entity.ReleasedBy).HasColumnName("released_by").HasMaxLength(253).IsRequired(false);
-            builder.Property(entity => entity.ReleasedAtUtc).HasColumnName("released_at_utc").IsRequired(false);
         });
     }
 
@@ -2321,6 +2234,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasColumnType(JsonbColumnType)
                 .IsRequired();
             builder.Property(entity => entity.Status).HasColumnName("status").IsRequired();
+            builder.Property(entity => entity.RunId).HasColumnName("run_id").IsRequired(false);
             builder.Property(entity => entity.TotalObjects).HasColumnName("total_objects").IsRequired(false);
             builder.Property(entity => entity.CopiedObjects)
                 .HasColumnName("copied_objects")
@@ -2329,33 +2243,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Error).HasColumnName("error").IsRequired(false);
             builder.Property(entity => entity.StartedUtc).HasColumnName("started_utc").IsRequired();
             builder.Property(entity => entity.CompletedUtc).HasColumnName("completed_utc").IsRequired(false);
-        });
-
-        modelBuilder.Entity<ObjectStorageMigrationObjectEntity>(builder =>
-        {
-            builder.ToTable("object_storage_migration_objects", "core");
-            builder.HasKey(entity => new { entity.MigrationId, entity.Namespace, entity.Key });
-
-            builder.Property(entity => entity.MigrationId).HasColumnName("migration_id");
-            builder.Property(entity => entity.Namespace).HasColumnName("namespace").IsRequired();
-            builder.Property(entity => entity.Key).HasColumnName("key").IsRequired();
-            builder.Property(entity => entity.Sensitive)
-                .HasColumnName("sensitive")
-                .HasDefaultValue(false)
-                .IsRequired();
-            builder.Property(entity => entity.Size)
-                .HasColumnName("size")
-                .HasDefaultValue(0L)
-                .IsRequired();
-            builder.Property(entity => entity.Copied)
-                .HasColumnName("copied")
-                .HasDefaultValue(false)
-                .IsRequired();
-
-            builder.HasOne<ObjectStorageMigrationEntity>()
-                .WithMany()
-                .HasForeignKey(entity => entity.MigrationId)
-                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 

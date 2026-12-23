@@ -91,7 +91,7 @@ public sealed class WakerHelperReadTests
         services.AddScoped<IAuthorizationService>(provider =>
         {
             var scoped = provider.GetRequiredService<ReeveDbContext>();
-            return new AuthorizationService(scoped, HomeConfigs.Over(scoped), new TestClock(DateTimeOffset.UtcNow));
+            return new AuthorizationService(scoped, AccessViews.Over(scoped), HomeConfigs.Over(scoped), new TestClock(DateTimeOffset.UtcNow));
         });
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
@@ -190,7 +190,7 @@ public sealed class WakerHelperReadTests
             return Task.CompletedTask;
         });
         var feed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
-        await new ReeveWorkflowPredicateWakeFeed(feed, source, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance)
+        await new ReeveWorkflowPredicateWakeFeed(feed, source, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance)
             .StartAsync(CancellationToken.None);
 
         return new Wired(db, workflow, deviceId, engine, waker, feed, wakes, wakerResolver, runResolver, queries);

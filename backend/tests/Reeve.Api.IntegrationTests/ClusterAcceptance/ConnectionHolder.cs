@@ -3,12 +3,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
-using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.PluginAbstractions.Cluster;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
-internal sealed class ConnectionTenure(string replicaId, IPluginConnectionLease lease, long openedAt)
+internal sealed class ConnectionTenure(string replicaId, IClusterMutex mutex, long openedAt)
 {
     private long lost;
     private long closed;
@@ -16,7 +14,7 @@ internal sealed class ConnectionTenure(string replicaId, IPluginConnectionLease 
 
     public string ReplicaId { get; } = replicaId;
 
-    public IPluginConnectionLease Lease { get; } = lease;
+    public IClusterMutex Mutex { get; } = mutex;
 
     public long OpenedAt { get; } = openedAt;
 
@@ -58,9 +56,9 @@ internal sealed class ConnectionJournal
         return found!;
     }
 
-    internal ConnectionTenure Open(string replicaId, IPluginConnectionLease lease)
+    internal ConnectionTenure Open(string replicaId, IClusterMutex mutex)
     {
-        var tenure = new ConnectionTenure(replicaId, lease, Stopwatch.GetTimestamp());
+        var tenure = new ConnectionTenure(replicaId, mutex, Stopwatch.GetTimestamp());
         lock (sync)
         {
             tenures.Add(tenure);
@@ -78,30 +76,22 @@ internal sealed class ConnectionHolder : IAsyncDisposable
     private readonly Task loop;
     private int disposed;
 
-    private ConnectionHolder(IServiceProvider host, string pluginTypeId, Guid instanceId, string resourceId, TimeSpan closeTime, ConnectionJournal journal)
+    private ConnectionHolder(IServiceProvider host, string key, TimeSpan closeTime, ConnectionJournal journal)
     {
         ReplicaId = host.GetRequiredService<IOptions<ClusterOptions>>().Value.ReplicaId!;
-        var ownership = new PluginConnectionOwnership(
-            host.GetRequiredService<IClusterMutexProvider>(),
-            host.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCalls>(),
-            pluginTypeId,
-            instanceId);
-        Key = ownership.LockKey(resourceId);
-        loop = RunAsync(ownership, resourceId, closeTime, journal, stop.Token);
+        Key = key;
+        loop = RunAsync(host.GetRequiredService<IClusterMutexProvider>(), closeTime, journal, stop.Token);
     }
 
     public string ReplicaId { get; }
 
     public string Key { get; }
 
-    public static ConnectionHolder[] StartOn(IEnumerable<IServiceProvider> hosts, string resourceId, TimeSpan closeTime, ConnectionJournal journal)
-    {
-        var instanceId = Guid.NewGuid();
-        return [.. hosts.Select(host => new ConnectionHolder(host, "acceptance-connection", instanceId, resourceId, closeTime, journal))];
-    }
+    public static ConnectionHolder[] StartOn(IEnumerable<IServiceProvider> hosts, string key, TimeSpan closeTime, ConnectionJournal journal) =>
+        [.. hosts.Select(host => StartOn(host, key, closeTime, journal))];
 
-    public static ConnectionHolder StartOn(IServiceProvider host, Guid instanceId, string resourceId, TimeSpan closeTime, ConnectionJournal journal) =>
-        new(host, "acceptance-connection", instanceId, resourceId, closeTime, journal);
+    public static ConnectionHolder StartOn(IServiceProvider host, string key, TimeSpan closeTime, ConnectionJournal journal) =>
+        new(host, key, closeTime, journal);
 
     public async ValueTask DisposeAsync()
     {
@@ -115,29 +105,29 @@ internal sealed class ConnectionHolder : IAsyncDisposable
         stop.Dispose();
     }
 
-    private async Task RunAsync(PluginConnectionOwnership ownership, string resourceId, TimeSpan closeTime, ConnectionJournal journal, CancellationToken cancellation)
+    private async Task RunAsync(IClusterMutexProvider mutexes, TimeSpan closeTime, ConnectionJournal journal, CancellationToken cancellation)
     {
         await Task.Yield();
         while (!cancellation.IsCancellationRequested)
         {
-            IPluginConnectionLease? lease = null;
+            IClusterMutex? mutex = null;
             try
             {
-                lease = await ownership.TryAcquireAsync(resourceId, CancellationToken.None);
+                mutex = await mutexes.TryAcquireAsync(Key, CancellationToken.None);
             }
             catch (Exception)
             {
             }
 
-            if (lease is null)
+            if (mutex is null)
             {
                 await DelayQuietlyAsync(RetryInterval, cancellation);
                 continue;
             }
 
-            var tenure = journal.Open(ReplicaId, lease);
+            var tenure = journal.Open(ReplicaId, mutex);
             var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await using (lease.Lost.UnsafeRegister(_ => lost.TrySetResult(), null))
+            await using (mutex.Lost.UnsafeRegister(_ => lost.TrySetResult(), null))
             await using (cancellation.UnsafeRegister(_ => lost.TrySetResult(), null))
             {
                 await lost.Task;
@@ -148,7 +138,7 @@ internal sealed class ConnectionHolder : IAsyncDisposable
             tenure.Closed();
             try
             {
-                await lease.DisposeAsync();
+                await mutex.DisposeAsync();
             }
             catch (Exception)
             {

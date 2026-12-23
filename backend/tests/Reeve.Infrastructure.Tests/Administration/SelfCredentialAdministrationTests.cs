@@ -38,8 +38,7 @@ public sealed class SelfCredentialAdministrationTests : IAsyncDisposable
         return new AdministrationService(
             _dbContext, null!, null!, Substitute.For<IPasswordHasher>(), Substitute.For<IPasswordPolicyValidator>(),
             authorization, Substitute.For<ISessionStore>(), Substitute.For<IHubCredentialRevocationNotifier>(),
-            Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(),
-            Substitute.For<Reeve.Cluster.IChangeLog>(), null!, DeploymentCapabilities.All, Substitute.For<IAcknowledgedWriteFollowUp>(),
+            Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(), null!, DeploymentCapabilities.All,
             Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
     }
 

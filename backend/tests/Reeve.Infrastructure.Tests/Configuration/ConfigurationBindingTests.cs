@@ -8,7 +8,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Authentication.Sessions;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Secrets;
@@ -40,11 +40,8 @@ public sealed class ConfigurationBindingTests
 
     private static readonly Case[] Cases =
     [
-        Setting<CoordinationOptions>("Coordination:PeerGrace", "00:05:00", o => o.PeerGrace, TimeSpan.FromMinutes(5)),
-        Setting<RedisOptions>("Redis:SessionLifetimeDays", "7", o => o.SessionLifetimeDays, 7),
+        Setting<SessionOptions>("Sessions:LifetimeDays", "7", o => o.LifetimeDays, 7),
         Setting<RedisOptions>("Redis:ConnectionString", "127.0.0.1:2,connectTimeout=100", o => o.ConnectionString, "127.0.0.1:2,connectTimeout=100"),
-        Setting<RateLimitingStorageOptions>("RateLimiting:KeyPrefix", "rl-test", o => o.KeyPrefix, "rl-test"),
-        Setting<TriggerRunOptions>("Automations:TriggerRuns:MaxConcurrent", "7", o => o.MaxConcurrent, 7),
         Setting<PostgresOptions>("Database:CommandTimeoutSeconds", "45", o => o.CommandTimeoutSeconds, 45),
         Setting<JwtOptions>("Authentication:Jwt:Issuer", "issuer-test", o => o.Issuer, "issuer-test"),
         Setting<BootstrapAdminOptions>("BootstrapAdmin:InitialPassword", Password, o => o.InitialPassword, Password),
@@ -56,8 +53,6 @@ public sealed class ConfigurationBindingTests
         Setting<TelemetryIngestOptions>("TelemetryIngest:SourceTimeWindow", "00:03:00", o => o.SourceTimeWindow, TimeSpan.FromMinutes(3)),
         Setting<DeviceIngestOptions>("DeviceIngest:BatchWindow", "00:00:00.100", o => o.BatchWindow, TimeSpan.FromMilliseconds(100)),
         Setting<LoginLockoutOptions>("Auth:Lockout:MaxAttempts", "9", o => o.MaxAttempts, 9),
-        Setting<DatabaseStartupOptions>("Database:Startup:RunMigrationsOnStartup", "false", o => o.RunMigrationsOnStartup, false),
-        Setting<BootstrapOptions>("Bootstrap:MaxStartupSeconds", "90", o => o.MaxStartupSeconds, 90),
         Setting<OidcOptions>("Authentication:Oidc:CallbackBaseUrl", "https://reeve.example.test", o => o.CallbackBaseUrl, "https://reeve.example.test"),
         Setting<WorkflowOptions>("Workflow:MaxPayloadValueBytes", "1234", o => o.MaxPayloadValueBytes, 1234),
         Setting<WorkflowOptions>("Workflow:Retention:MaxVersionsPerWorkflow", "7", o => o.Retention.MaxVersionsPerWorkflow, 7),
@@ -68,8 +63,6 @@ public sealed class ConfigurationBindingTests
         Setting<AutomationFreshnessOptions>("Automations:Freshness:StaleTtlSeconds", "77", o => o.StaleTtl, TimeSpan.FromSeconds(77)),
         Setting<CameraMotionOptions>("CameraMotion:PtzQuietSeconds", "33", o => o.PtzQuietSeconds, 33),
         Setting<Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions>("Workloads:Gateway:HelloTimeoutSeconds", "11", o => o.HelloTimeout, TimeSpan.FromSeconds(11)),
-        Setting<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions>(
-            "Workloads:ObservationReplication:PerStreamBudgetBytes", "16777216", o => o.PerStreamBudgetBytes, 16L * 1024 * 1024),
         Setting<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOptions>("Workloads:OrphanSweep:MaxOrphansPerPass", "9", o => o.MaxOrphansPerPass, 9),
         Setting<CameraMediaOptions>("Cameras:Media:MaxViewersPerCamera", "6", o => o.MaxViewers, 6),
         Setting<CameraMediaPlaneOptions>("Cameras:MediaPlane:IngestCapacity", "9", o => o.IngestCapacity, 9),
@@ -79,8 +72,6 @@ public sealed class ConfigurationBindingTests
         Setting<BlueprintMarketplaceOptions>("Blueprints:Marketplace:KeepLastVersions", "9", o => o.KeepLastVersions, 9),
         Setting<WidgetGalleryOptions>("Widgets:GalleryPageSize", "12", o => o.GalleryPageSize, 12),
         Setting<HelpersOptions>("Helpers:MaxHelpers", "77", o => o.MaxHelpers, 77),
-        Setting<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollOptions>("Workloads:PluginRoll:TurnBudgetSeconds", "400", o => o.TurnBudget, TimeSpan.FromSeconds(400)),
-        Setting<AuthorizationCacheOptions>("Authorization:Cache:AccessContextTtl", "00:00:30", o => o.AccessContextTtl, TimeSpan.FromSeconds(30)),
         Setting<BabyMonitorOptions>("BabyMonitor:SessionTtlSeconds", "120", o => o.SessionTtlSeconds, 120),
         Setting<WebAuthnOptions>("Authentication:WebAuthn:RpName", "Reeve Test", o => o.RpName, "Reeve Test"),
         Setting<Reeve.Infrastructure.Workloads.HostBootstrap.GatewayEndpointOptions>("Workloads:GatewayEndpoint:BackendPort", "9090", o => o.BackendPort, 9090),
@@ -169,7 +160,7 @@ public sealed class ConfigurationBindingTests
     }
 
     [Theory]
-    [InlineData("Redis:SessionLifetimeDays", "999", "The field SessionLifetimeDays must be between 1 and 365.")]
+    [InlineData("Sessions:LifetimeDays", "999", "The field LifetimeDays must be between 1 and 365.")]
     [InlineData("Redis:StartupWaitSeconds", "601", "The field StartupWaitSeconds must be between 0 and 600.")]
     [InlineData("Authentication:Oidc:StateSigningKey", "too-short", "The field StateSigningKey must be a string or array type with a minimum length of '32'.")]
     [InlineData("BootstrapAdmin:Email", "not-an-address", "The Email field is not a valid e-mail address.")]
@@ -199,11 +190,11 @@ public sealed class ConfigurationBindingTests
     [Fact]
     public void A_malformed_value_is_refused_instead_of_replaced_by_the_default()
     {
-        using var provider = Provider(new Dictionary<string, string> { ["Redis:SessionLifetimeDays"] = "a-week" }, Source.Json);
+        using var provider = Provider(new Dictionary<string, string> { ["Sessions:LifetimeDays"] = "a-week" }, Source.Json);
 
-        var read = () => provider.GetRequiredService<IOptions<RedisOptions>>().Value;
+        var read = () => provider.GetRequiredService<IOptions<SessionOptions>>().Value;
 
-        read.Should().Throw<InvalidOperationException>().WithMessage("*SessionLifetimeDays*");
+        read.Should().Throw<InvalidOperationException>().WithMessage("*LifetimeDays*");
     }
 
     private static ServiceProvider Provider(
@@ -224,7 +215,6 @@ public sealed class ConfigurationBindingTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         return services.BuildServiceProvider();
     }

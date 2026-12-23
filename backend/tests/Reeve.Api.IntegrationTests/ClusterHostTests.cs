@@ -4,7 +4,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -22,10 +21,6 @@ public sealed class ClusterHostTests(ReeveApiFactory factory)
         var defaultUserId = TestAuthHandler.UserId;
         try
         {
-            var report = await factory.Services.GetRequiredService<HealthCheckService>()
-                .CheckHealthAsync(registration => registration.Name == ClusterReadiness.CheckName);
-            report.Entries[ClusterReadiness.CheckName].Data["phase"].Should().Be("Serving");
-
             using var client = factory.CreateClient();
             (await client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.OK);
 

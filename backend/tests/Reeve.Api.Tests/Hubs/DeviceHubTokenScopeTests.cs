@@ -28,14 +28,13 @@ public sealed class DeviceHubTokenScopeTests
     public async Task A_token_narrower_than_its_owner_is_aborted_quietly_and_joins_no_group(string because, string scopeJson)
     {
         Claim[] claims = [new(PatScopeClaims.TokenIdClaim, Guid.NewGuid().ToString()), new(PatScopeClaims.ScopeJsonClaim, scopeJson)];
-        var (hub, groups, connections) = Build(claims, PermissionCodes.DevicesView);
+        var (hub, groups) = Build(claims, PermissionCodes.DevicesView);
 
         var connect = () => hub.OnConnectedAsync();
 
         await connect.Should().NotThrowAsync(because);
         hub.Context.Received(1).Abort();
         groups.ReceivedCalls().Should().BeEmpty(because);
-        connections.ReceivedCalls().Should().BeEmpty(because);
     }
 
     [Theory]
@@ -46,7 +45,7 @@ public sealed class DeviceHubTokenScopeTests
         Claim[] claims = explicitScope
             ? [new(PatScopeClaims.TokenIdClaim, Guid.NewGuid().ToString()), new(PatScopeClaims.ScopeJsonClaim, PatScopeJson.Serialize(PatScope.FullAccess))]
             : [new(PatScopeClaims.TokenIdClaim, Guid.NewGuid().ToString())];
-        var (hub, groups, _) = Build(claims, PermissionCodes.DevicesView);
+        var (hub, groups) = Build(claims, PermissionCodes.DevicesView);
 
         await hub.OnConnectedAsync();
 
@@ -57,7 +56,7 @@ public sealed class DeviceHubTokenScopeTests
     [Fact]
     public async Task A_session_joins_its_device_and_baby_monitor_groups()
     {
-        var (hub, groups, _) = Build([]);
+        var (hub, groups) = Build([]);
 
         await hub.OnConnectedAsync();
 
@@ -69,11 +68,9 @@ public sealed class DeviceHubTokenScopeTests
         groups.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IGroupManager.AddToGroupAsync))
             .Select(call => (string)call.GetArguments()[1]!).ToArray();
 
-    private static (DeviceUpdatesHub Hub, IGroupManager Groups, IUserConnectionRegistry Connections) Build(Claim[] extraClaims, params string[] permissions)
+    private static (DeviceUpdatesHub Hub, IGroupManager Groups) Build(Claim[] extraClaims, params string[] permissions)
     {
-        var connections = Substitute.For<IUserConnectionRegistry>();
         var hub = new DeviceUpdatesHub(
-            connections,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceUpdatesHub>.Instance);
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, UserId.ToString()) };
         claims.AddRange(extraClaims);
@@ -85,6 +82,6 @@ public sealed class DeviceHubTokenScopeTests
         var groups = Substitute.For<IGroupManager>();
         hub.Context = context;
         hub.Groups = groups;
-        return (hub, groups, connections);
+        return (hub, groups);
     }
 }

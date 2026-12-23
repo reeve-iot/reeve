@@ -4,10 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authorization.Reconciling;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.Authorization.Reconciling;
@@ -31,7 +29,7 @@ public sealed class AccessStateLoaderTests
         await db.SaveChangesAsync();
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
+        var read = pass.Db;
         var rows = await AccessStateLoader.LoadAsync(read, CancellationToken.None);
 
         rows.Users.Should().Contain([(active.Id, UserStatus.Active), (disabled.Id, UserStatus.Disabled)]);
@@ -43,6 +41,25 @@ public sealed class AccessStateLoaderTests
     }
 
     [Fact]
+    public async Task Loads_scene_rules()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Loads_scene_rules)}-{Guid.NewGuid():N}");
+        var roleId = AddRole(db, "viewer", "scenes.control");
+        var user = AddUser(db, UserStatus.Active, roleId);
+        var scene = new Scene(Guid.NewGuid(), "Evening", null, null, null, true, user.Id, Now);
+        db.Scenes.Add(scene);
+        db.SceneAccessOverrides.Add(new SceneAccessOverride(user.Id, scene.Id, SceneAccessOverrideMode.Hidden, Now));
+        db.SceneAccessTimeWindows.Add(new SceneAccessTimeWindow(
+            Guid.NewGuid(), user.Id, scene.Id, DayOfWeek.Friday, new TimeOnly(18, 0), new TimeOnly(22, 0)));
+        await db.SaveChangesAsync();
+
+        var rows = await AccessStateLoader.LoadAsync(db, CancellationToken.None);
+
+        rows.SceneOverrides.Should().Contain((user.Id, scene.Id, SceneAccessOverrideMode.Hidden));
+        rows.SceneWindows.Should().Contain((user.Id, scene.Id, DayOfWeek.Friday, new TimeOnly(18, 0), new TimeOnly(22, 0)));
+    }
+
+    [Fact]
     public async Task Does_not_see_an_access_change_committed_after_the_snapshot()
     {
         await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Does_not_see_an_access_change_committed_after_the_snapshot)}-{Guid.NewGuid():N}");
@@ -51,7 +68,7 @@ public sealed class AccessStateLoaderTests
         await db.SaveChangesAsync();
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
+        var read = pass.Db;
         (await AccessStateLoader.LoadAsync(read, CancellationToken.None)).Users.Select(user => user.Id).Should().Contain(before.Id);
 
         var after = AddUser(db, UserStatus.Active, role);
@@ -72,7 +89,7 @@ public sealed class AccessStateLoaderTests
         await db.SaveChangesAsync();
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
+        var read = pass.Db;
         var rows = await AccessStateLoader.LoadAsync(read, CancellationToken.None);
 
         rows.Users.Should().Contain((bare.Id, UserStatus.Active));
@@ -126,45 +143,5 @@ public sealed class AccessStateLoaderTests
         var device = new LogicalDevice(Guid.NewGuid(), "Light", "Lamp", null, source, Now);
         db.LogicalDevices.Add(device);
         return device;
-    }
-
-    private sealed class SnapshotPass : IAsyncDisposable
-    {
-        private readonly NpgsqlConnection connection;
-        private readonly NpgsqlTransaction transaction;
-        private readonly ServiceProvider services = ReconcileTestServices.Create();
-
-        private SnapshotPass(NpgsqlConnection connection, NpgsqlTransaction transaction)
-        {
-            this.connection = connection;
-            this.transaction = transaction;
-            Context = new ReconcileContext(
-                AccessReconciler.Type, 0, 1, 1, true, null, null, transaction, _ => throw new NotSupportedException());
-        }
-
-        public ReconcileContext Context { get; }
-
-        public static async Task<SnapshotPass> BeginAsync(ReeveDbContext source)
-        {
-            var connection = new NpgsqlConnection(source.Database.GetConnectionString());
-            await connection.OpenAsync();
-            var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
-            await using (var readOnly = new NpgsqlCommand("SET TRANSACTION READ ONLY", connection, transaction))
-            {
-                await readOnly.ExecuteNonQueryAsync();
-            }
-
-            return new SnapshotPass(connection, transaction);
-        }
-
-        public ReeveDbContext CreateReadContext() =>
-            new ReconcileDbContextFactory(Options.Create(new ClusterOptions { ReconcileTimeout = TimeSpan.FromSeconds(30) }), services).Create(Context);
-
-        public async ValueTask DisposeAsync()
-        {
-            await transaction.DisposeAsync();
-            await connection.DisposeAsync();
-            await services.DisposeAsync();
-        }
     }
 }

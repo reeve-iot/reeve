@@ -29,7 +29,7 @@ and a length of at least 32 characters, and the initial password for presence on
 | `BootstrapAdmin:InitialPassword` | The first administrator. Flagged must-change, so the first sign-in issues a password-change token rather than a session |
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
 | `ConnectionStrings:ClusterStore` (optional) | Another database for the cluster store (the plugin pools' clusters and the backend cluster); without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
-| `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership, recovery and the workflow store. Required on every start, a single replica and `--migrate-only` included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
+| `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership and the workflow store. Required on every start, a single replica included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
 | An MQTT broker, if an integration needs one | Reeve ships none. Run your own (any MQTT 3.1.1 or 5 broker) and name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
 
 The cluster library checks every database connection it opens and refuses a non-zero
@@ -38,17 +38,21 @@ The cluster library checks every database connection it opens and refuses a non-
 joins. A server-level value counts too, and the application role is held to `statement_timeout` as
 well: its fenced and claim transactions refuse at begin.
 
+Reeve needs one writable PostgreSQL primary that every backend replica connects to. Standbys are for failover and for the
+optional read-only connection (`ConnectionStrings:ReplicaDatabase`). Multi-primary PostgreSQL is not supported, and
+neither is a proxy that sends reads of the main connection to a standby, such as Pgpool-II with load balancing.
+
 Everything else has a working default, but Redis must be reachable on every deployment, one replica
 included: the backend opens the connection eagerly and every authenticated request reads its session
 from it. The chart holds the backend pod in an init container until Redis answers `PING`, and Compose
 starts the backend after Redis's healthcheck passes. After a host reboot the Docker daemon restarts
 containers in no particular order, so the backend also retries Redis for `Redis:StartupWaitSeconds`
-(90 s by default) before it counts a failed boot, and PostgreSQL for `Database:StartupWaitSeconds`
-(90 s by default) before it exits without counting one. Once the database has answered, an error during
+(90 s by default) and PostgreSQL for `Database:StartupWaitSeconds`
+(90 s by default) before it exits with code 75. Once the database has answered, an error during
 start, such as losing the connection while the migration advisory lock is held, ends the process; the
 container restart policy or the pod brings it back.
 
-Above one replica Redis is also the coordination transport; see
+To run more than one replica, see
 [Running multiple replicas](running-multiple-replicas.md). Tracing is off until a collector endpoint is
 configured. The Kubernetes workload provider, the Matter bridge, the camera media plane, external
 secret providers and GitOps annotations are all off.
@@ -175,8 +179,7 @@ replicas are running refuses to change it.
   created under another layout keeps working, so the failure appears only on a from-nothing boot. The
   shipped file sets `PGDATA=/var/lib/postgresql/data/pgdata`.
 - **Raise `max_connections` together with the pools.** The shipped database runs with
-  `max_connections=100`. `Database:Pool:MaxSize` and `Database:ObjectStoragePool:MaxSize` both draw on
-  that one budget; raise all three together.
+  `max_connections=100`. `Database:Pool:MaxSize` draws on that budget; raise both together.
 
 ### The Docker socket
 
@@ -230,9 +233,7 @@ secrets:
 ```
 
 - The stack reads `deploy/secrets/postgres-password`, `jwt-signing-key`, `bootstrap-admin-password`,
-  `oidc-state-signing-key`, `redis-password` and `cluster-ask-key`. The last one authenticates the requests replicas
-  send each other through Redis; every backend reads the same file, and the upgrade that introduces it on a running
-  multi-replica stack is in [upgrading](upgrading.md#introducing-the-cluster-ask-key). The database password file is
+  `oidc-state-signing-key` and `redis-password`. The database password file is
   shared by PostgreSQL and the backend; the backend receives a non-secret connection string plus
   `Database__Password_FILE`. The script creates no pool token: Reeve generates each pool's token and keeps it
   ([plugin pools](plugin-pools.md#the-token-and-its-rotation)).
@@ -285,18 +286,16 @@ pools with the Manual provider ([plugin pools](plugin-pools.md#with-the-manual-p
 
 ### Stopping the stack
 
-The backend's `stop_grace_period` is 250 s, 10 s past `Hosting:ShutdownTimeoutSeconds` (240 s, set beside
-it). Docker's default of 10 s is shorter than the host's stop window, so a stack without it is killed
-part-way through stopping. A backend you add or a compose file you write keeps the pair together: a walk
-that starts saving at the host's deadline has to land before the container is killed.
+The backend stops within 45 s (`Hosting:ShutdownTimeoutSeconds`), and its `stop_grace_period` is 55 s. Docker's default of
+10 s is shorter than the host's stop window, so a stack without it is killed part-way through stopping. Set both on a
+backend you add or in a Compose file you write.
 
 ### Single-replica coordination costs
 
 A single-replica installation runs as a cluster like any other. The
 cluster library's lease, its unit kinds and its held mutexes run at every replica count: a single node
 starts its unit kinds one placement pass after it serves, grants no mutex before it serves or while it is
-fenced, and a PostgreSQL outage long enough to fence it stops its unit kinds. A plugin connection lease is
-therefore refused while the replica is not serving, and plugins retry. Read
+fenced, and a PostgreSQL outage long enough to fence it stops its unit kinds. Read
 [Running multiple replicas](running-multiple-replicas.md) before scaling out.
 
 ## Kubernetes and Helm
@@ -411,10 +410,9 @@ on the remote cluster, bound to the kubeconfig identity.
 
 ### Installed plugin artifacts
 
-Built-in plugins ship inside the image at `/app/plugins`. Marketplace installs go to `/var/lib/reeve/plugins`, an
-empty directory each backend pod gets for itself. At its start the backend fills it with the recorded installed set,
-reading the cluster's copy in object storage before the plugin's source. It depends on a source being reachable at start
-only for artifacts that copy cannot supply, and a missing source never blocks the boot.
+Installed plugins live in the cluster's object storage, and the database records what is installed. No plugin ships inside
+the image, and none needs a volume: a pod that starts with an empty disk offers every installed plugin
+([where an installed artifact lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)).
 
 ### Node preparation
 
@@ -789,8 +787,12 @@ unavailable, including CloudNativePG's own restart of it during an operator upgr
 - **No extra role for the application.** The library's synchronous-replication check reads only what every
   role may read; the application role needs no `pg_read_all_stats` and should not hold it.
 - **A failover is a short pause.** The library detects the promotion within about the renewal interval
-  plus its timeout, 6 s with the defaults, then fences and rejoins with a full load; the pause lasts until
-  that load ends.
+  plus its timeout, 6 s with the defaults, then fences and rejoins; the pause lasts until
+  it has rejoined.
+- **A network split can lose more than a crash.** When the primary's node is cut off from the other nodes but clients
+  still reach it, changes confirmed in about the first 10 seconds after the cut may be lost when the standby takes
+  over. This holds for asynchronous replication and for `dataDurability: preferred`, because the cut-off primary has
+  no healthy standby to wait for.
 
 A read replica for the read context is optional (`ConnectionStrings:ReplicaDatabase`, the `-ro` Service);
 see [Database](configuration.md#database).
@@ -927,7 +929,7 @@ the apply, and one that does not keep the previous release's digests makes rollb
 
 The Docker provider manages the one daemon its backend reaches and has no identity for that daemon, so a
 leader that moves to another machine would talk to another daemon and fork the containers and their gateway
-sessions: run it where every backend replica reaches the same daemon. Docker has no replicas, so a plugin pool on
+sessions: either every backend replica reaches the same Docker socket, or only one replica runs. Docker has no replicas, so a plugin pool on
 Docker runs one process. A remote daemon over the network is not supported; Podman works best-effort through its
 Docker-compatible socket.
 

@@ -1,9 +1,9 @@
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Workloads.HostSettings;
 
 namespace Reeve.Infrastructure.Workloads.HostBootstrap;
 
-public sealed class WorkloadGatewaySettingsReader(IWorkloadSettingsSnapshots source) : IWorkloadGatewaySettingsReader
+public sealed class WorkloadGatewaySettingsReader(IConfigView<WorkloadSettingsSnapshot> view) : IWorkloadGatewaySettingsReader
 {
-    public async Task<GatewaySettingsRow> ReadAsync(CancellationToken cancellationToken = default)
-        => (await source.SnapshotAsync(cancellationToken).ConfigureAwait(false)).Gateway;
+    public Task<GatewaySettingsRow> ReadAsync(CancellationToken cancellationToken = default) => Task.FromResult(view.Current.Gateway);
 }

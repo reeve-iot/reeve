@@ -12,6 +12,7 @@ using Reeve.Application.Workflows;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Triggers;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Blocks;
@@ -68,7 +69,6 @@ file sealed class RoomBlockFactory : IWorkflowBlockFactory
 public sealed class WorkflowServiceTests
 {
     private readonly ISystemClock _clock = Substitute.For<ISystemClock>();
-    private readonly TriggerPluginRegistry _triggerRegistry = new([], []);
     private readonly WorkflowBlockRegistry _blockRegistry = new([], [], true);
     private readonly WorkflowBlockRegistry _notifyBlockRegistry = new([new NotifyBlockFactory()], [], true);
     private readonly WorkflowBlockRegistry _deviceBlockRegistry = new([new DeviceBlockFactory(), new RoomBlockFactory()], [], true);
@@ -89,7 +89,7 @@ public sealed class WorkflowServiceTests
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _blockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, _triggerRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+            WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), DeploymentCapabilities.All);
     }
 
     private WorkflowService CreateServiceWithNotifyBlock(Reeve.Infrastructure.Persistence.ReeveDbContext db,
@@ -97,21 +97,21 @@ public sealed class WorkflowServiceTests
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, _triggerRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All);
     }
 
     private WorkflowService CreateServiceWithDeviceBlocks(Reeve.Infrastructure.Persistence.ReeveDbContext db)
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _deviceBlockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _deviceBlockRegistry), _clock, _deviceBlockRegistry, _triggerRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_deviceBlockRegistry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+            WorkflowContextForTests.CatalogOver(db, _deviceBlockRegistry), _clock, _deviceBlockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_deviceBlockRegistry, null), DeploymentCapabilities.All);
     }
 
     private WorkflowService CreateServiceWithBuiltInBlocks(Reeve.Infrastructure.Persistence.ReeveDbContext db)
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _builtInBlockRegistry, _clock),
-            WorkflowContextForTests.CatalogOver(db, _builtInBlockRegistry), _clock, _builtInBlockRegistry, _triggerRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_builtInBlockRegistry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+            WorkflowContextForTests.CatalogOver(db, _builtInBlockRegistry), _clock, _builtInBlockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_builtInBlockRegistry, null), DeploymentCapabilities.All);
     }
 
     [Fact]
@@ -498,16 +498,17 @@ public sealed class WorkflowServiceTests
         scope.ServiceProvider.Returns(provider);
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         scopeFactory.CreateScope().Returns(scope);
-        return new AutomationTriggerMatchGate(scopeFactory, new TriggerStateConditionRegistry([]), Reeve.Tests.Shared.TestTriggerSync.NoRemovedDevices, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
+        return new AutomationTriggerMatchGate(scopeFactory, new TriggerStateConditionRegistry([]), Reeve.Tests.Shared.TestMatchGate.NoRemovedDevices, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
     }
 
-    private static async Task<ArmedTriggerIdentity> ArmedAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid triggerId)
+    private static async Task<AutomationRunParameters?> AdmittedAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid automationId, Guid triggerId)
     {
+        var gate = GateOver(db);
         var trigger = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.Id == triggerId);
-        return new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson);
+        var fire = new AutomationFire(
+            automationId, triggerId, trigger.TriggerTypeId, trigger.ConfigurationJson, DateTimeOffset.UtcNow, null, null, null);
+        return await gate.AdmitRunAsync(fire, await gate.LoadAsync(automationId, CancellationToken.None), CancellationToken.None);
     }
-
-    private static readonly AutomationRunParameters NoRowHolds = new(Guid.NewGuid(), null, false);
 
     private static async Task<bool> IsEnabledAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid automationId) =>
         await db.Automations.AsNoTracking().Where(a => a.Id == automationId).Select(a => a.IsEnabled).SingleAsync();
@@ -529,7 +530,7 @@ public sealed class WorkflowServiceTests
         SameJson(published.DefinitionJson, NotifyDefinitionV2).Should().BeTrue();
         cascade.Should().BeNull();
         (await IsEnabledAsync(db, automationId)).Should().BeTrue();
-        (await GateOver(db).AdmitRunAsync(automationId, triggerId, await ArmedAsync(db, triggerId), NoRowHolds, CancellationToken.None)).Should().NotBeNull();
+        (await AdmittedAsync(db, automationId, triggerId)).Should().NotBeNull();
     }
 
     [Fact]
@@ -551,9 +552,9 @@ public sealed class WorkflowServiceTests
         cascade!.DisabledAutomations.Should().ContainSingle()
             .Which.Should().Match<DisabledAutomationInfo>(info => info.AutomationId == brokenId && info.Reason.Contains("'Target level' is now required"));
         (await IsEnabledAsync(db, brokenId)).Should().BeFalse();
-        (await GateOver(db).AdmitRunAsync(brokenId, brokenTriggerId, await ArmedAsync(db, brokenTriggerId), NoRowHolds, CancellationToken.None)).Should().BeNull();
+        (await AdmittedAsync(db, brokenId, brokenTriggerId)).Should().BeNull();
         (await IsEnabledAsync(db, fineId)).Should().BeTrue();
-        (await GateOver(db).AdmitRunAsync(fineId, fineTriggerId, await ArmedAsync(db, fineTriggerId), NoRowHolds, CancellationToken.None)).Should().NotBeNull();
+        (await AdmittedAsync(db, fineId, fineTriggerId)).Should().NotBeNull();
     }
 
     [Fact]
@@ -957,7 +958,7 @@ public sealed class WorkflowServiceTests
             [new IfElseBlockFactory(), new RoomBlockFactory()],
             [], true);
         var auditWriter = Substitute.For<IAuditWriter>();
-        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, registry), WorkflowContextForTests.CatalogOver(db, registry), _clock, registry, _triggerRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, registry), WorkflowContextForTests.CatalogOver(db, registry), _clock, registry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), DeploymentCapabilities.All);
 
         var blockTypes = await service.GetBlockTypesAsync(CancellationToken.None);
 
@@ -969,14 +970,14 @@ public sealed class WorkflowServiceTests
     }
 
     [Fact]
-    public async Task GetTriggerTypesAsync_returns_empty_when_no_triggers_registered()
+    public async Task GetTriggerTypesAsync_answers_every_built_in_trigger_type()
     {
-        var db = TestDbContextFactory.Create(nameof(GetTriggerTypesAsync_returns_empty_when_no_triggers_registered));
+        var db = TestDbContextFactory.Create(nameof(GetTriggerTypesAsync_answers_every_built_in_trigger_type));
         var service = CreateService(db);
 
         var result = await service.GetTriggerTypesAsync();
 
-        result.Should().BeEmpty();
+        result.Select(type => type.TriggerTypeId).Should().Equal(BuiltInTriggerTypeCatalogue.All.Select(type => type.Id));
     }
 
     private const string InParameter = "[{\"name\":\"in\",\"type\":\"String\"}]";

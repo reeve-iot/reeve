@@ -1,0 +1,53 @@
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Application.Devices.ModelChanges;
+using Reeve.Application.Devices.ModelFindings;
+using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Devices.MissingReferences;
+using Reeve.Infrastructure.Maintenance;
+
+namespace Reeve.Infrastructure.Devices.ModelChanges;
+
+public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintenanceStep
+{
+    private static readonly (string Name, Func<IServiceProvider, CancellationToken, Task> Run)[] FollowUps =
+    [
+        ("device alerts", (services, stop) =>
+            services.GetRequiredService<IDeviceModelAlerts>().ReconcileAsync(stop)),
+        ("stuck-collapse alerts", (services, stop) =>
+            services.GetRequiredService<ICollapseStuckAlerts>().ReconcileAsync(stop)),
+        ("automations that use removed devices", (services, stop) =>
+            services.GetRequiredService<RemovedDeviceAutomations>().StopAsync(null, new Dictionary<Guid, string>(), stop)),
+        ("removed-device reference alerts", (services, stop) =>
+            services.GetRequiredService<MissingReferenceAlerts>().ReconcileAsync(stop)),
+        ("kept-for-meters device alerts", (services, stop) =>
+            services.GetRequiredService<IDeviceKeptForMetersAlerts>().ReconcileAsync(stop)),
+        ("sun-trigger location alert", (services, stop) =>
+            services.GetRequiredService<SunTriggerLocationAlert>().ReconcileAsync(stop)),
+        ("C# Script plugin alert", (services, stop) =>
+            services.GetRequiredService<ScriptPluginAlert>().ReconcileAsync(stop)),
+    ];
+
+    public async Task<StepOutcome> RunAsync(CancellationToken stop)
+    {
+        var failed = new List<string>();
+        var failures = new List<Exception>();
+        foreach (var (name, run) in FollowUps)
+        {
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                await run(scope.ServiceProvider, stop).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (!stop.IsCancellationRequested)
+            {
+                failed.Add(name);
+                failures.Add(failure);
+            }
+        }
+
+        return failures.Count == 0
+            ? new StepOutcome.Done()
+            : throw new AggregateException($"These device follow-ups failed: {string.Join(", ", failed)}.", failures);
+    }
+}

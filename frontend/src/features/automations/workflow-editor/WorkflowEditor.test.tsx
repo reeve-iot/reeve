@@ -18,7 +18,7 @@ import { server } from '../../../test/server'
 import { SERVED_PORT_TYPE_VOCABULARY } from '../../../test/portTypeVocabulary'
 import { http, HttpResponse } from 'msw'
 import { api } from '../../../lib/api'
-import { ApiError, WriteRefusedError } from '../../../lib/http'
+import { ApiError } from '../../../lib/http'
 import { relayDeviceModelFindingsChanged } from '../../../lib/deviceFindingsEvents'
 import { buildUser } from '../../../test/fixtures'
 import { useAuthStore } from '../../auth/authStore'
@@ -1230,21 +1230,6 @@ describe('a retry repeats the refused request', () => {
     await vi.advanceTimersByTimeAsync(1500)
     expect(onSave).toHaveBeenCalledTimes(2)
     expect(screen.getByTestId('workflow-save-retry')).toBeInTheDocument()
-  })
-
-  it('never sends a write the cluster refused again by itself, and offers no Retry now', async () => {
-    fakeClock()
-    const user = setupUser()
-    const refused = new WriteRefusedError('That change may not have been saved. Refreshing.', 503, 'write_refused', {}, 1)
-    const onSave = vi.fn().mockRejectedValue(refused)
-    renderEditor(onSave)
-
-    await user.click(await screen.findByTestId('workflow-editor-save-button'))
-    expect(await screen.findByTestId('workflow-save-refusal')).toHaveAttribute('data-refusal', 'refused')
-    await vi.advanceTimersByTimeAsync(1500)
-
-    expect(onSave).toHaveBeenCalledTimes(1)
-    expect(screen.queryByTestId('workflow-save-retry')).not.toBeInTheDocument()
   })
 
   it('a 503 that stored the draft marks the sent text saved when nothing was edited since', async () => {

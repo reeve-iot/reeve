@@ -10,8 +10,8 @@ using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Automations.Seams;
-using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.IntegrationTests.Automations.Fires;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workflows;
 using Reeve.PluginAbstractions;
@@ -184,11 +184,6 @@ public sealed class WaitForTriggerLargePayloadTests
 
             await engine.ExecuteAsync(workflow.Id, fire: null, inputParameters: null);
 
-            var bounded = TriggerPayloadBounds.Apply(FirePayload(), out var dropped, out _);
-            dropped.Should().BeEmpty();
-            var wakeData = TriggerSyncRunner.BuildTriggerWakeData(
-                Guid.NewGuid(), bounded, DateTimeOffset.UtcNow, WorkflowOptions.DefaultMaxPayloadValueBytes);
-            JsonSerializer.Serialize(wakeData).Length.Should().BeGreaterThan(10_000, "the probe is a payload larger than 10 000 characters");
             var wakes = new List<WorkflowSuspensionWake>();
             using (source.Subscribe((wake, _) =>
                    {
@@ -196,10 +191,13 @@ public sealed class WaitForTriggerLargePayloadTests
                        return Task.CompletedTask;
                    }))
             {
-                (await source.WakeAndNameRunsWaitingForAsync(TriggerId, wakeData, CancellationToken.None)).Count.Should().Be(1);
+                await FiresForTests.FireAsync(db, scopeFactory, source, Guid.Parse(TriggerId), FirePayload());
             }
 
-            return new Harness(db, workflow.Id, waker, wakes.Single(), readerInputs, warnings);
+            var woken = wakes.Should().ContainSingle().Subject;
+            JsonSerializer.Serialize(woken.Data).Length.Should().BeGreaterThan(10_000, "the probe is a payload larger than 10 000 characters");
+
+            return new Harness(db, workflow.Id, waker, woken, readerInputs, warnings);
         }
     }
 

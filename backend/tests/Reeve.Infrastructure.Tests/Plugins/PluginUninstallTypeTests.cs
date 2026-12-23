@@ -31,16 +31,13 @@ public sealed class PluginUninstallTypeTests
     public async Task It_refuses_a_platform_owned_type_without_removing_anything(string requestedTypeId)
     {
         await using var db = ModelOnlyContext();
-        var artifactDeleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var service = CreateService(db, artifactDeleter);
+        var service = CreateService(db);
 
         var act = () => service.UninstallTypeAsync(Guid.NewGuid(), requestedTypeId, CancellationToken.None);
 
         await act.Should().ThrowAsync<PluginTypeNotFoundException>(
             "its seeded instance only makes the refusal a dead end: the operator is told to delete an instance "
             + "that the instance endpoint then reports as absent");
-        artifactDeleter.DidNotReceive().TryDeleteInstalledArtifact(Arg.Any<string>());
-
         db.ChangeTracker.Entries().Should().BeEmpty(
             "the platform owns this instance, so nothing about a refused uninstall may touch it");
     }
@@ -58,7 +55,7 @@ public sealed class PluginUninstallTypeTests
         });
         var (auditWriter, written) = RecordingAuditWriter();
         await using var db = EmptyInMemoryContext();
-        var service = CreateService(db, Substitute.For<IPluginInstalledArtifactDeleter>(), auditWriter, artifactStore, GrantingLocks());
+        var service = CreateService(db, auditWriter, artifactStore);
 
         await service.DeleteFreedArtifactObjectsAsync(
             Guid.NewGuid(),
@@ -79,7 +76,7 @@ public sealed class PluginUninstallTypeTests
             .Returns(Task.FromException<bool>(new OperationCanceledException("a storage client timeout")));
         var (auditWriter, written) = RecordingAuditWriter();
         await using var db = EmptyInMemoryContext();
-        var service = CreateService(db, Substitute.For<IPluginInstalledArtifactDeleter>(), auditWriter, artifactStore, GrantingLocks());
+        var service = CreateService(db, auditWriter, artifactStore);
 
         await service.DeleteFreedArtifactObjectsAsync(
             Guid.NewGuid(), [("sha256:faulted", Guid.NewGuid(), "acme.faulted")], deadline.Token);
@@ -96,15 +93,6 @@ public sealed class PluginUninstallTypeTests
         store.GetLastWrittenUtcAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(DateTimeOffset.UnixEpoch.AddHours(-1));
         return store;
-    }
-
-    private static Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider GrantingLocks()
-    {
-        var mutex = Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutex>();
-        mutex.Lost.Returns(CancellationToken.None);
-        var locks = Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>();
-        locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(mutex);
-        return locks;
     }
 
     private static (IAuditWriter Writer, List<(string Digest, string Reason, bool TokenCancelled)> Written) RecordingAuditWriter()
@@ -128,10 +116,8 @@ public sealed class PluginUninstallTypeTests
 
     private static PluginManagementService CreateService(
         ReeveDbContext db,
-        IPluginInstalledArtifactDeleter artifactDeleter,
         IAuditWriter? auditWriter = null,
-        IPluginArtifactStore? artifactStore = null,
-        Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider? locks = null)
+        IPluginArtifactStore? artifactStore = null)
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
@@ -143,6 +129,7 @@ public sealed class PluginUninstallTypeTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
+            Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>(),
             auditWriter ?? Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
                 db,
@@ -155,16 +142,13 @@ public sealed class PluginUninstallTypeTests
             Substitute.For<IWorkloadInstanceRepository>(),
             new WorkloadsDbContext(
                 new DbContextOptionsBuilder<WorkloadsDbContext>().UseNpgsql(ModelOnly).Options, new WorkloadsStoreOptions()),
-            artifactDeleter: artifactDeleter,
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: null,
-            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            artifactStore: artifactStore ?? Substitute.For<IPluginArtifactStore>(),
-            distributedLockProvider: locks ?? Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),             artifactStore: artifactStore ?? Substitute.For<IPluginArtifactStore>(),
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
     }
 

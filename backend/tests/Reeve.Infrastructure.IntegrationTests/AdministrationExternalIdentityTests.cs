@@ -68,7 +68,7 @@ public sealed class AdministrationExternalIdentityTests
         var link = new ExternalIdentityLink(Guid.NewGuid(), owner.Id, Issuer, "subject-1", "Authentik", clock.UtcNow);
         dbContext.ExternalIdentityLinks.Add(link);
         await dbContext.SaveChangesAsync();
-        var service = CreateService(dbContext, authorizationService: new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock));
+        var service = CreateService(dbContext, authorizationService: new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock));
 
         var act = () => service.UnlinkExternalIdentityAsync(actor.Id, owner.Id, link.Id);
 
@@ -84,7 +84,7 @@ public sealed class AdministrationExternalIdentityTests
         var actor = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
         var owner = await CreateUserAsync(dbContext, "owner", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
         var providerId = await ConfigureProviderAsync(dbContext);
-        var service = CreateService(dbContext, authorizationService: new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock));
+        var service = CreateService(dbContext, authorizationService: new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock));
 
         var act = () => service.LinkExternalIdentityAsync(actor.Id, owner.Id, new LinkExternalIdentityRequest(providerId, "subject-1"));
 
@@ -219,7 +219,7 @@ public sealed class AdministrationExternalIdentityTests
             Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(),
             new TestClock(DateTimeOffset.UtcNow),
             new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore),
-            new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp>(), NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
+            new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
     }
 
     private static async Task<User> CreateUserAsync(ReeveDbContext dbContext, string userName, Guid roleId, DateTimeOffset now)

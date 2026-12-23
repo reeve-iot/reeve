@@ -3,12 +3,9 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Api.Controllers;
-using Reeve.Api.Flows;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Repairs;
@@ -42,12 +39,7 @@ public sealed class AlertRepairFlowsControllerTests
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, UserId.ToString()) };
         claims.AddRange(permissions.Select(code => new Claim(AuthenticationConstants.PermissionsClaim, code)));
-        var router = new FlowSubmitRouter(
-            Substitute.For<IReplicaRequestRelay>(),
-            new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
-            Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()),
-            NullLogger<FlowSubmitRouter>.Instance);
-        return new AlertRepairFlowsController(query, orchestrator, router)
+        return new AlertRepairFlowsController(query, orchestrator)
         {
             ControllerContext = new ControllerContext
             {
@@ -74,7 +66,6 @@ public sealed class AlertRepairFlowsControllerTests
         var result = await Controller(PermissionCodes.SecretsBind).SubmitRepairFlow(FlowAlertId, FlowId, Submission(), CancellationToken.None);
 
         result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
-        await orchestrator.DidNotReceiveWithAnyArgs().GetPlacementAsync(default, default!, default);
         await orchestrator.DidNotReceiveWithAnyArgs().SubmitAsync(default, default!, default!, default!, default);
     }
 
@@ -140,6 +131,21 @@ public sealed class AlertRepairFlowsControllerTests
         (await controller.SubmitRepairFlow(FlowAlertId, "expired", Submission(), CancellationToken.None))
             .Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status410Gone);
         (await controller.SubmitRepairFlow(FlowAlertId, "foreign", Submission(), CancellationToken.None)).Should().BeOfType<NotFoundObjectResult>();
+    }
+
+    [Fact]
+    public async Task A_second_submit_while_the_step_runs_is_a_conflict_and_a_flow_that_ended_meanwhile_is_gone()
+    {
+        orchestrator.SubmitAsync(UserId, FlowId, "step", Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<CancellationToken>())
+            .Returns<RepairFlowSubmitResult>(_ => throw new RepairFlowBusyException(FlowId), _ => throw new RepairFlowNotFoundException(FlowId));
+        var controller = Controller(PermissionCodes.IntegrationsManage);
+
+        var busy = await controller.SubmitRepairFlow(FlowAlertId, FlowId, Submission(), CancellationToken.None);
+        var gone = await controller.SubmitRepairFlow(FlowAlertId, FlowId, Submission(), CancellationToken.None);
+
+        busy.Should().BeOfType<ConflictObjectResult>().Which.Value.Should().BeOfType<ProblemDetails>()
+            .Which.Detail.Should().Be("This step is already running.");
+        gone.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status410Gone);
     }
 
     [Fact]

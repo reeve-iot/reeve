@@ -81,18 +81,6 @@ public partial class ChangePasswordViewModel : ObservableObject
             CurrentPassword = string.Empty;
             await navigator.GoToHomeAsync();
         }
-        catch (WriteUnconfirmedException)
-        {
-            bootstrapPasswordFlowState.Clear();
-            CurrentPassword = string.Empty;
-            NewPassword = string.Empty;
-            ConfirmPassword = string.Empty;
-            await navigator.GoToLoginAsync();
-        }
-        catch (WriteRefusedException exception)
-        {
-            ErrorMessage = exception.Message;
-        }
         catch (ApiException exception)
         {
             ErrorMessage = exception.Message;

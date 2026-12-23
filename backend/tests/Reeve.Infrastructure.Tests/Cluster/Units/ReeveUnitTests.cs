@@ -14,10 +14,9 @@ public sealed class ReeveUnitTests
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 
     private readonly CountingTime time = new();
-    private readonly HeldUnitKinds held = new();
     private readonly RecordingUnit inner = new();
 
-    private ReeveUnit<RecordingUnit> Host() => new(inner, held, time, NullLogger<ReeveUnit<RecordingUnit>>.Instance);
+    private ReeveUnit<RecordingUnit> Host() => new(inner, time, NullLogger<ReeveUnit<RecordingUnit>>.Instance);
 
     private static Task UntilAsync(Func<bool> condition) =>
         CountingTime.UntilAsync(condition, "the condition was expected to hold within 30 seconds");
@@ -102,45 +101,7 @@ public sealed class ReeveUnitTests
     }
 
     [Fact]
-    public async Task The_held_kinds_follow_acquire_and_loss()
-    {
-        using var stop = new CancellationTokenSource();
-        var host = Host();
-        var context = new FakeContext(Kind);
-
-        held.Snapshot().Should().BeEmpty();
-        var run = host.OnAcquiredAsync(context, stop.Token);
-        await UntilAsync(() => inner.Starts == 1);
-        held.Snapshot().Should().Equal(Kind);
-
-        await stop.CancelAsync();
-        await host.OnLostAsync(context);
-        await run.WaitAsync(Limit);
-
-        held.Snapshot().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_key_whose_start_keeps_throwing_is_still_held_and_loss_releases_it()
-    {
-        inner.FailStarts = int.MaxValue;
-        using var stop = new CancellationTokenSource();
-        var host = Host();
-        var context = new FakeContext(Kind);
-
-        var run = host.OnAcquiredAsync(context, stop.Token);
-        await UntilAsync(() => inner.Starts == 1);
-        held.Snapshot().Should().Equal(Kind);
-
-        await stop.CancelAsync();
-        await host.OnLostAsync(context);
-        await run.WaitAsync(Limit);
-
-        held.Snapshot().Should().BeEmpty("the tenure is over although the unit never ran");
-    }
-
-    [Fact]
-    public async Task A_loss_that_runs_before_the_acquire_starts_nothing_and_leaves_no_held_kind()
+    public async Task A_loss_that_runs_before_the_acquire_starts_nothing()
     {
         using var stop = new CancellationTokenSource();
         var host = Host();
@@ -151,7 +112,6 @@ public sealed class ReeveUnitTests
         await host.OnAcquiredAsync(context, stop.Token).WaitAsync(Limit);
 
         inner.Starts.Should().Be(0);
-        held.Snapshot().Should().BeEmpty("the library starts the acquire with a cancelled token when the loss overtook it");
     }
 
     [Fact]
@@ -171,7 +131,6 @@ public sealed class ReeveUnitTests
         }
 
         inner.Stops.Should().Be(2);
-        held.Snapshot().Should().BeEmpty();
     }
 
     [Fact]
@@ -193,7 +152,6 @@ public sealed class ReeveUnitTests
         await run.WaitAsync(Limit);
 
         inner.Starts.Should().Be(0, "the stop already ran, so a start now would never be undone");
-        held.Snapshot().Should().BeEmpty();
     }
 
     [Fact]
@@ -216,7 +174,6 @@ public sealed class ReeveUnitTests
         await run.WaitAsync(Limit);
 
         inner.Events.Should().Equal("start", "stop");
-        held.Snapshot().Should().BeEmpty();
     }
 
     [Fact]

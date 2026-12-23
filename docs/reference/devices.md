@@ -168,7 +168,7 @@ Automation triggers do not read the label. They skip a change whose source times
 
 When a plugin instance is disabled or fails to start, Reeve records each of its sources as Offline and marks them as held by the host. Sources of the same device on another instance take over through failover. The next successful start returns held sources to Online without waiting for the driver. A source the driver reported on in the meantime keeps that report, one the driver had reported Offline stays Offline, and a Degraded one returns as Online. A stop of an enabled instance (reload, update, grant change) and a host shutdown record nothing. The failed start of an instance of a type with no pool assignment on one replica records nothing, because a peer may still run the instance.
 
-A plugin whose workload declares `health.mode: adapter-session` (Virtual Devices, Bluetooth, Matter) reaches its devices only through that session. When every session workload of an instance has been absent for the grace period, its sources become Offline and held by the host. The grace period is `Workloads:Gateway:InstallFenceMaxHoldSeconds` (120 s) plus the 30 s reconnect backoff cap plus `PresenceSweepSeconds` (30 s), 180 s by default. A clean stop reaches Offline within 210 s and a crash within 300 s of the last heartbeat. Faults reading presence postpone the mark and never write one.
+A plugin whose workload declares `health.mode: adapter-session` (Virtual Devices, Bluetooth, Matter) reaches its devices only through that session. When every session workload of an instance has been absent for the grace period, its sources become Offline and held by the host. The grace period is 90 s: the 30 s cap of the adapter's reconnect backoff plus two passes of the check, which runs every 30 s. It is not configurable. A clean stop reaches Offline within 120 s and a crash within 240 s of the last heartbeat. Faults reading presence postpone the mark and never write one.
 
 Only the driver lifts a session mark: the snapshot a sidecar sends on connect reports every device it knows, so a session plugin must report every known device there. A start while the session is up lifts only sources reported on since that session connected. A start while the session is absent or unreadable lifts nothing.
 
@@ -204,7 +204,7 @@ Realtime pushes (state, health, capabilities, discovery) never delay ingest. The
 
 ### Telemetry
 
-A sample that repeats the series' last stored value at the same or a later instant is skipped. A strictly older sample still appends, which is how backfill works. A row is recorded under the source's own observation time when that is within `TelemetryIngest:SourceTimeWindow` (2 minutes) of capture and not behind the series' last reading. Otherwise it is recorded under capture time. The row id is derived from source, metric, instant and value, so a reading delivered to several replicas, or replayed by a reconnect snapshot, is one row. See [Running multiple replicas](../operations/running-multiple-replicas.md).
+A sample that repeats the series' last stored value at the same or a later instant is skipped. The replica that receives the reports remembers that value, so the first sample after a restart is always stored. A strictly older sample still appends, which is how backfill works. A row is recorded under the source's own observation time when that is within `TelemetryIngest:SourceTimeWindow` (2 minutes) of capture and not behind the series' last reading. Otherwise it is recorded under capture time. The row id is derived from source, metric, instant and value, so a timed reading that is delivered twice, or replayed by a reconnect snapshot, is one row. See [Running multiple replicas](../operations/running-multiple-replicas.md).
 
 A delta-usage series (a utility meter's consumption) stores an equal reading only when the arriving message reported that key. A driver that does not set reported keys therefore merges equal consecutive deltas.
 
@@ -331,19 +331,18 @@ A re-home re-identifies every endpoint of the old device. A collapse into an exp
 |---|---|
 | `202` | A job was queued, or an open job for that source already exists and is returned. |
 | `404` | The source, or the job, is not visible to the caller or token scope. |
-| `422` | The plugin instance runs on this replica and does not support redescribe. |
+| `422` | The plugin instance is running and does not support redescribe. |
 
 The job has a `state` and a failure `reason`. Its `revalidation` is `pending` until the scan that follows the applied
 model event is `done`, and absent when no event was applied. The deadline is `DeviceModel:RedescribeCallTimeout` (2
-minutes), plus `Cluster:LeaseTtl`. A plugin instance this replica does not run is asked through a peer
-replica; a native instance runs only in its pool.
+minutes), plus 30 seconds. Every replica can run the job, because it asks the plugin instance in its pool.
 
 | Failure reason | Meaning |
 |---|---|
 | `not-supported`, `unreachable` | The plugin reported it cannot redescribe, or the device cannot be reached. |
 | `plugin-error` | The plugin call threw. |
-| `plugin-not-running` | No replica runs the plugin instance, or the source row is gone. |
-| `no-owner` | Peers exist but none owns the connection by the deadline. |
+| `plugin-not-running` | The plugin instance is not running, its pool was not connected until the deadline, or the source row is gone. |
+| `no-owner` | No replica finished the job before the deadline. |
 | `timeout` | The plugin call exceeded `DeviceModel:RedescribeCallTimeout`. |
 | `invalid-descriptor` | The result omits the device or carries an invalid descriptor. |
 | `apply-failed`, `registration-failed` | The result could not be applied or the device could not be registered. |

@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Time.Testing;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices.ModelFindings;
@@ -392,9 +391,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
     [Fact]
     public async Task GetAvailablePropertiesAsync_StopsListingADeviceHiddenElsewhere_OnTheNextStateRead()
     {
-        var time = new FakeTimeProvider();
-        var (service, deviceId) = await ArrangePropertySourceAsync(
-            time, new AuthorizationCacheOptions { AccessContextTtl = TimeSpan.FromSeconds(3) }, ("power", "W"));
+        var (service, deviceId) = await ArrangePropertySourceAsync(("power", "W"));
 
         (await service.GetAvailablePropertiesAsync(_userId)).Should().Contain(p => p.DeviceId == deviceId);
 
@@ -491,7 +488,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
             authorization.FilterDevicesWithinPatScopeAsync(principal, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
                 .Returns(call => Task.FromResult<IReadOnlySet<Guid>>(call.Arg<IReadOnlyCollection<Guid>>().Where(scope.Contains).ToHashSet()));
             return new UtilityMeterService(_dbContext, _clock,
-                TestAccessContexts.Create(_dbContext, new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()), authorization, accessor),
+                TestAccessContexts.Create(_dbContext, authorization, accessor),
                 _revalidator, _sourceGuard);
         }
 
@@ -506,22 +503,9 @@ public sealed class UtilityMeterServiceTests : IDisposable
         params (string Key, string? Unit)[] capabilities) =>
         ArrangePropertySourceAsync(_roomId, capabilities);
 
-    private Task<(UtilityMeterService Service, Guid DeviceId)> ArrangePropertySourceAsync(
-        Guid? roomId,
-        params (string Key, string? Unit)[] capabilities) =>
-        ArrangePropertySourceAsync(roomId, capabilities, time: null, accessOptions: null);
-
-    private Task<(UtilityMeterService Service, Guid DeviceId)> ArrangePropertySourceAsync(
-        TimeProvider time,
-        AuthorizationCacheOptions accessOptions,
-        params (string Key, string? Unit)[] capabilities) =>
-        ArrangePropertySourceAsync(_roomId, capabilities, time, accessOptions);
-
     private async Task<(UtilityMeterService Service, Guid DeviceId)> ArrangePropertySourceAsync(
         Guid? roomId,
-        (string Key, string? Unit)[] capabilities,
-        TimeProvider? time,
-        AuthorizationCacheOptions? accessOptions)
+        params (string Key, string? Unit)[] capabilities)
     {
         if (roomId.HasValue && !await _dbContext.Rooms.AnyAsync(r => r.Id == roomId.Value))
         {
@@ -543,7 +527,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
         var service = new UtilityMeterService(
             _dbContext,
             _clock,
-            TestAccessContexts.Create(_dbContext, authorizationService, time, accessOptions), _revalidator, _sourceGuard);
+            TestAccessContexts.Create(_dbContext, authorizationService), _revalidator, _sourceGuard);
 
         return (service, deviceId);
     }

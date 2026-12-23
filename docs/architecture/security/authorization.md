@@ -66,8 +66,8 @@ Consequences:
   for an existing code; that needs a migration.
 - A code that a migration (not the initializer) inserts must grant itself to the roles that need it,
   because the initializer then sees it as already present.
-- The seeder changes the database and purges no session; a live session picks the new grant up on its
-  next slide (see [authentication](authentication.md#the-session-is-read-on-every-request-only-the-slide-is-throttled)).
+- The seeder changes the database and purges no session; a live session has the new grant as soon as its
+  replica serves it (see [authentication](authentication.md#a-session-is-answered-from-memory-for-thirty-seconds)).
 - Missing defaults are not re-added on every boot, so a removal made in the role editor stays removed after a
   restart.
 
@@ -155,9 +155,9 @@ midnight: it grants from the start to midnight on its own day and from midnight 
 so a Monday 22:00–06:00 window grants Monday night and Tuesday morning, not Monday morning, and a Sunday
 window continues into Monday. The admin editor accepts such windows and marks their end as the next day. A
 household time zone the host cannot resolve, or no home row, puts every time-windowed device and scene
-outside its windows; access without windows is unaffected. The access check and the reconciler log an
+outside its windows; access without windows is unaffected. The access check and the load of the `access` state log an
 error naming the zone, at most once per zone every 15 minutes on each replica; the realtime and command
-paths decide from the `access` state the reconciler built, so its log covers them.
+paths decide from the loaded `access` state, so its log covers them.
 
 One evaluator is shared by the domain check, the database-side accessible-devices filter and the point
 check, so the list, the detail read and the command path can never disagree about who may act.
@@ -251,12 +251,11 @@ The presence device a member's reports create (a logical device holding their ho
 on the same pair. A user who holds neither sees no other member's presence device in any device read,
 history or push, as if it carried a `Hidden` override; their own presence device stays visible, and an
 explicit override on a presence device still decides for that user. The access state applies the rule to the
-access context and the device audience, and the authorization service's device filter and point check apply the
-same predicate, so device lists, history, alerts and room subscriptions follow it as well. The access state
-rebuilds asynchronously from change capture, so until that rebuild lands a new presence device has the default
-audience: reads through the access context and the push of a second report reach every active holder of `devices.view` or `devices.control`.
-Only the push of the report that creates the device is suppressed; the authorization service reads the
-database and applies the rule at once.
+access context, the device audience, the device filter and the point check, so device lists, history, alerts and
+room subscriptions follow it as well. The access state
+is reloaded after the report has committed, so until that load is done a new presence device has the default
+audience: reads and the push of a second report reach every active holder of `devices.view` or `devices.control`.
+Only the push of the report that creates the device is suppressed.
 
 Geofences are household data with no per-creator filter: `geofences.view` lists every geofence and
 `geofences.manage` changes or deletes any of them. Whoever may view geofences sees each one's centre and
@@ -271,14 +270,17 @@ latches; an automation that named one never fires again.
 
 ### The `access` state
 
-Reads, commands, camera, analytics and utility decide from the user's access context, and a realtime push
-goes to the audience of the device, both derived from the `access` state: the users with their status and
-role permission codes, their device overrides and time windows, and the home time zone
-([constraint](../constraints.md#access-data-is-read-from-the-access-state)). The state is rebuilt from
-PostgreSQL after any access change and replaces the previous one on every replica; a request or a hub
-invocation reads the state of its pinned generation, so a change acknowledged to its writer is visible on
-every serving replica from then on, and neither the context nor the audience is re-read from PostgreSQL per
-request.
+Permission checks, device and scene lists, reads, commands, camera, analytics, utility and the permissions of a session
+are decided by the `access` state, and a realtime push goes to the audience it holds for the device. The state holds
+the users with their status and role permission codes, their device and scene overrides and time
+windows, and the owners of presence devices
+([constraint](../constraints.md#access-data-is-read-from-the-access-state)). The state is reloaded from
+PostgreSQL after any access change and replaces the previous one on every replica, and none of it is re-read from
+PostgreSQL per request. A right that is taken away stops working at once on the replica that saved the change and within
+moments on the others; [the limits](../cluster.md#configuration-writes) are a replica the message does not reach and one
+that is cut off from the database, for as long as that lasts. Two questions still go
+to PostgreSQL, because they guard a write: which permissions an administrator may grant, and whether they may manage
+a given user.
 
 The audience of a device is the active users holding `devices.view` or `devices.control` through a role,
 without the users with a `Hidden` override on that device and with the active users with a `ViewOnly`
@@ -286,24 +288,20 @@ override. For a member's presence device the role holders are narrowed first to 
 `locations.view` or `home.manage`. A disabled or pending user is in no audience. Pushes do not apply time
 windows. A device that no override names, including one just created, reaches the default audience.
 
-The access context is cached per user and per token under a key that carries the state's version, so a
-changed state is never answered from an older context, and the token partition stops a narrow token from
-reusing or poisoning the owner's full-session context. The entry expires after
-`Authorization:Cache:AccessContextTtl` (5 s), which only limits how long a superseded version stays in
-memory; authorization caches measure elapsed time on a monotonic clock. A token request takes its
-permission codes from the token's claims only for the token's owner; for any other user they come from the
-state. A replica that does not serve a configuration generation refuses an access check with
-`ReplicaNotServingException` and sends no push, rather than answer from a state that may miss an
-acknowledged revocation.
+A token request takes its permission codes from the token's claims only for the token's owner; for any other user
+they come from the state. A user the state does not hold has no rights. The one exception is the grants of a session:
+for a user created an instant ago on another replica they are read once from the database. A replica that has not
+loaded the state refuses an access check with `ConfigurationNotLoadedException` and sends no push, rather than answer
+without it.
 
 ## Realtime hubs
 
 `AdminUpdatesHub` admits any signed-in user but adds the connection only to the groups of permissions it
 holds; alert pushes carry an id, and the client refetches its own filtered view. Membership is decided at
-connect and rechecked against PostgreSQL when an applied access change requests it and every 5 s, so a user
-who loses `integrations.manage` leaves the group at the next recheck, not at once. A PAT connection is
-bounded by the permission codes its claims carried at connect and is dropped once the token stops being
-live.
+connect and rechecked against the replica's access state in memory when it has loaded an access change and every
+60 s, so a user who loses `integrations.manage` leaves the group once the replica has loaded the change. A
+PAT connection is bounded by the permission codes its claims carried at connect and is closed once the token
+stops being live.
 
 On `DeviceUpdatesHub` a connection receives pushes for every device it may access and cannot narrow them
 ([delivery](../../reference/signalr.md#delivery)). Debugger hub commands
@@ -380,9 +378,10 @@ Last-used markers are written best-effort from a fresh scope.
 
 ## Rate limiting
 
-Every named policy counts through `IRateLimitStorage` in Redis, shared by every replica, so a budget never
-multiplies by the pod count. Replicas share a budget only when they share the Redis and the `RateLimiting:KeyPrefix` (default `ratelimit`).
-There is no in-process mode, so budgets survive restarts.
+Every named policy is ASP.NET Core's fixed-window limiter in the memory of the replica that answers. Limits
+therefore count per replica: N replicas together allow up to N times as many tries, and a restart starts every
+count at zero. The second factor and the password hash protect an account, not the budget; lower a limit if it
+is too generous for the number of replicas.
 
 | Policy | Partition | Budget |
 |---|---|---|
@@ -407,17 +406,15 @@ with no peer address share one bucket, so a missing address never escapes a limi
 every client shares one bucket per policy (see
 [forwarded headers](authentication.md#forwarded-headers-and-trusted-networks)).
 
-The fixed-window limiter needs storage that increments and arms the first-increment expiry atomically: one
-`MULTI`/`EXEC` of `INCR`, an expiry with `NX` (which keeps the window fixed and re-arms a counter that lost
-its expiry rather than locking the key out) and a TTL read for `Retry-After`. Returning a permit credits
-whichever window is running, never creates a counter, never goes below zero and never moves a window end.
-No covered policy queues, and the synchronous non-blocking acquire is unsupported and denies. A limiter for a
-key nobody has used for ten seconds is dropped from memory; its count lives in the storage, so dropping it
-loses nothing. While Redis does not answer, every named limit and the login gate fail closed.
+No named policy queues. The failed-login gate (`LoginAttemptGate`) counts in memory as well, because it needs what
+the limiter does not have: an attempt that succeeds gives its permit back. Returning a permit credits whichever
+window is running, never goes below zero and never moves a window end. The gate follows up to 10,000 addresses and
+accounts and forgets the oldest beyond that.
 
-Two limits are deliberately per replica. A global concurrency limiter sheds load with 429 and a
-`Retry-After` header, because it protects that replica's own database pool: size
-`RateLimiting:Concurrency:MaxConcurrentRequests` (80) around four times the pool. Health and metrics
+A global concurrency limiter protects the replica's own database pool: size
+`RateLimiting:Concurrency:MaxConcurrentRequests` (80) around four times the pool. Up to
+`RateLimiting:Concurrency:QueueLimit` (200) further requests wait their turn, which carries the burst of clients that
+reconnect after a restart; the next one gets 429 and a `Retry-After` header. Health and metrics
 endpoints are exempt so probes always answer, unless a `/health` request carries a credential. The long-lived
 connections are exempt too, because the limiter holds its permit until the response ends: every SignalR hub, the
 workload gateway, the camera `stream.ws`, `webrtc.ws`, `stream.mp4` and event clip routes, and the Matter-bridge
@@ -440,7 +437,7 @@ The set of endpoints reachable without authentication is closed and deliberate: 
 options and password sign-in, passkey login start and finish, the second-factor login step, the anonymous
 reset-link redeem, webhook triggers, the plugin OAuth callback, the public widget runtime, and
 provider-authenticated assistant endpoints. Each carries its own compensating control. `/health/details`
-answers anonymously with statuses only; the safe-mode reason, the unresolved secret reference count and check
+answers anonymously with statuses only; the unresolved secret reference count and check
 descriptions need `home.manage`. The anonymous identity-provider list returns only id and display name.
 
 Minimal-API endpoints and real-time hubs are not covered by the automated controller route check.

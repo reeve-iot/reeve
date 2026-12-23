@@ -79,16 +79,6 @@ public sealed class WorkloadToken
         RevokedAtUtc ??= revokedAtUtc;
     }
 
-    public bool IsNearExpiry(DateTimeOffset utcNow, TimeSpan window)
-    {
-        if (!IsActive(utcNow) || !ExpiresAtUtc.HasValue)
-        {
-            return false;
-        }
-
-        return ExpiresAtUtc.Value - utcNow <= window;
-    }
-
     private static string NormalizeRequired(string value, string paramName)
     {
         return string.IsNullOrWhiteSpace(value)

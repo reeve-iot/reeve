@@ -3,11 +3,9 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
-using Reeve.Cluster;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
@@ -19,9 +17,10 @@ public sealed class DeviceRediscoveryService(
     IDeviceModelJobStore jobs,
     ICurrentUserAccessor currentUser,
     IAuthorizationService authorization,
-    IOptions<DeviceModelOptions> modelOptions,
-    IOptions<ClusterOptions> cluster) : IDeviceRediscoveryService
+    IOptions<DeviceModelOptions> modelOptions) : IDeviceRediscoveryService
 {
+    private static readonly TimeSpan PickupAllowance = TimeSpan.FromSeconds(30);
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public async Task<RediscoveryJobResponse> StartAsync(Guid sourceId, RediscoverRequest request, CancellationToken cancellationToken)
@@ -48,8 +47,7 @@ public sealed class DeviceRediscoveryService(
         return await CanSeeAsync(userId, read.Job.DeviceId, cancellationToken).ConfigureAwait(false) ? ToResponse(read) : null;
     }
 
-    private TimeSpan Deadline() => modelOptions.Value.RedescribeCallTimeout
-        + cluster.Value.LeaseTtl;
+    private TimeSpan Deadline() => modelOptions.Value.RedescribeCallTimeout + PickupAllowance;
 
     private async Task<Guid> RequirePermissionAsync(string code, CancellationToken cancellationToken)
     {

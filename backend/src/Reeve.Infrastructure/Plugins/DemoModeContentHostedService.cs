@@ -3,23 +3,22 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Locks;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData.DemoContent;
+using Reeve.Infrastructure.Plugins.DemoContent;
 
 namespace Reeve.Infrastructure.Plugins;
 
 public sealed partial class DemoModeContentHostedService(
     IServiceScopeFactory scopeFactory,
-    IBootLockProvider bootLocks,
+    IBackendCluster cluster,
+    TimeProvider time,
     IOptions<DemoModeOptions> demoModeOptions,
     ILogger<DemoModeContentHostedService> logger) : BackgroundService
 {
-    private const int MaxAttempts = 12;
-    private const string LeaderLockKey = "DemoContentSeed_Leader";
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -28,81 +27,56 @@ public sealed partial class DemoModeContentHostedService(
             return;
         }
 
-        for (var attempt = 1; attempt <= MaxAttempts && !stoppingToken.IsCancellationRequested; attempt++)
+        try
         {
-            try
+            while (!await TryStartAsync(stoppingToken))
             {
-                await using var leaderLock = await bootLocks.TryAcquireAsync(LeaderLockKey, stoppingToken);
-                if (leaderLock is null)
-                {
-                    logger.LogTrace("Demo-mode seed lock held by another replica; will retry.");
-                }
-                else if (await TrySeedAsync(stoppingToken))
-                {
-                    return;
-                }
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Demo-mode content seeding attempt {Attempt}/{Max} failed.", attempt, MaxAttempts);
-            }
-
-            try
-            {
-                await Task.Delay(RetryDelay, stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
+                await Task.Delay(RetryDelay, time, stoppingToken);
             }
         }
-
-        logger.LogWarning("Demo-mode content was not seeded after {Max} attempts (virtual-devices unavailable?).", MaxAttempts);
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
     }
 
-    private async Task<bool> TrySeedAsync(CancellationToken cancellationToken)
+    private async Task<bool> TryStartAsync(CancellationToken cancellationToken)
     {
-        using var scope = scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-
-        var demoHomeExists = await dbContext.Homes.AnyAsync(h => h.Id == DemoSeed.DemoIds.DemoHomeId, cancellationToken);
-        var demoUserExists = await dbContext.Users.AnyAsync(u => u.Id == DemoSeed.DemoIds.DemoUserId, cancellationToken);
-        if (!demoHomeExists || !demoUserExists)
+        try
         {
-            return false;
-        }
+            var grain = cluster.Grains.GetGrain<IDemoContentGrain>(IDemoContentGrain.Home);
+            var latest = await grain.GetLatestAsync().WaitAsync(cancellationToken);
+            if (latest?.State != DemoContentRunState.Succeeded)
+            {
+                var run = await grain.StartAsync(await ReadTargetAsync(cancellationToken)).WaitAsync(cancellationToken);
+                LogStarted(logger, run.RunId);
+            }
 
-        var adminId = await dbContext.Users
-            .Where(u => u.IsBuiltInAdministrator)
-            .Select(u => u.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-        var workflowOwnerId = adminId == Guid.Empty ? DemoSeed.DemoIds.DemoUserId : adminId;
-
-        var seeder = scope.ServiceProvider.GetRequiredService<IDemoContentSeeder>();
-        var target = new DemoContentTarget(
-            HomeId: DemoSeed.DemoIds.DemoHomeId,
-            OwnerUserId: DemoSeed.DemoIds.DemoUserId,
-            WorkflowOwnerUserId: workflowOwnerId,
-            ManageFavorites: true);
-
-        var result = await seeder.SeedAsync(target, cancellationToken);
-        if (result.Outcome == DemoSeedOutcome.Seeded)
-        {
-            LogDemoModeContentSeededDevices(logger, result.DeviceCount);
             return true;
         }
-
-        LogDemoModeContentNotReady(logger, result.Outcome);
-        return false;
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogNotStarted(logger, exception, RetryDelay);
+            return false;
+        }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Demo-mode content seeded ({DeviceCount} devices).")]
-    private static partial void LogDemoModeContentSeededDevices(ILogger logger, int deviceCount);
+    private async Task<DemoContentTarget> ReadTargetAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var administratorId = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Users
+            .Where(user => user.IsBuiltInAdministrator)
+            .Select(user => (Guid?)user.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        return new DemoContentTarget(
+            HomeId: DemoSeed.DemoIds.DemoHomeId,
+            OwnerUserId: DemoSeed.DemoIds.DemoUserId,
+            WorkflowOwnerUserId: administratorId ?? DemoSeed.DemoIds.DemoUserId,
+            ManageFavorites: true);
+    }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Demo-mode content seeding not ready yet ({Outcome}); will retry.")]
-    private static partial void LogDemoModeContentNotReady(ILogger logger, DemoSeedOutcome outcome);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Demo mode started the demo-content run {RunId}.")]
+    private static partial void LogStarted(ILogger logger, Guid runId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Demo mode could not start its demo-content run; it tries again in {Delay}.")]
+    private static partial void LogNotStarted(ILogger logger, Exception exception, TimeSpan delay);
 }

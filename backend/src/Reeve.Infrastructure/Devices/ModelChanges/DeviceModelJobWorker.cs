@@ -5,8 +5,6 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
@@ -14,16 +12,13 @@ public sealed class DeviceModelJobWorker(
     IServiceScopeFactory scopeFactory,
     IDeviceModelJobSignal signal,
     IOptions<DeviceModelOptions> options,
-    ILogger<DeviceModelJobWorker> logger,
-    ReplicaEligibility eligibility,
-    IReplicaPhase phase) : BackgroundService
+    ILogger<DeviceModelJobWorker> logger) : BackgroundService
 {
     private static readonly TimeSpan ClusterPoll = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan MaxErrorBackoff = TimeSpan.FromSeconds(30);
     private static readonly string HostPrefix = Environment.MachineName + ":";
     private readonly string workerId = $"{HostPrefix}{Environment.ProcessId}:{Guid.NewGuid():N}";
     internal TimeSpan PollInterval { get; init; } = ClusterPoll;
-    private readonly ReplicaEligibility _eligibility = eligibility;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -53,12 +48,10 @@ public sealed class DeviceModelJobWorker(
 
     private async Task WaitForWorkAsync(CancellationToken stoppingToken)
     {
-        var next = IsServing ? await NextWakeDelayAsync(stoppingToken).ConfigureAwait(false) : null;
+        var next = await NextWakeDelayAsync(stoppingToken).ConfigureAwait(false);
         var timeout = next is null ? PollInterval : TimeSpan.FromTicks(Math.Min(next.Value.Ticks, PollInterval.Ticks));
         await signal.WaitAsync(timeout, stoppingToken).ConfigureAwait(false);
     }
-
-    private bool IsServing => _eligibility.IsEligible && phase.Current == ReplicaPhase.Serving;
 
     private TimeSpan ErrorBackoff(int consecutiveFailures)
     {
@@ -78,7 +71,6 @@ public sealed class DeviceModelJobWorker(
 
     internal async Task<bool> RunOneAsync(CancellationToken cancellationToken)
     {
-        if (!IsServing) return false;
         using var scope = scopeFactory.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<IDeviceModelJobStore>();
         await store.FailExpiredRedescribeAsync(cancellationToken).ConfigureAwait(false);

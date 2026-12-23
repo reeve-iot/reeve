@@ -4,42 +4,24 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Security;
-using Reeve.Infrastructure.Security.Reconciling;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Configuration.Features;
 
 public sealed class FeatureConfigTests
 {
-    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
-    private readonly IClusterScopeAccessor scopes = Substitute.For<IClusterScopeAccessor>();
-
-    public FeatureConfigTests()
-    {
-        scopes.Current.Returns(Substitute.For<IClusterScope>());
-    }
-
     [Fact]
-    public void A_read_answers_the_snapshot_of_the_pinned_generation()
+    public void A_read_answers_the_loaded_snapshot()
     {
         var snapshot = new EgressAllowlistSnapshot([], [], new HashSet<IPAddress>());
-        var generation = Substitute.For<IGeneration>();
-        generation.Get<EgressAllowlistSnapshot>(EgressReconciler.Type).Returns(snapshot);
-        generations.TryPin().Returns(generation);
 
-        Egress().TryGet().Should().BeSameAs(snapshot);
+        Egress(snapshot).TryGet().Should().BeSameAs(snapshot);
     }
 
     [Fact]
-    public void A_read_answers_null_on_a_replica_that_does_not_serve()
-    {
-        generations.TryPin().Returns((IGeneration?)null);
-
-        Egress().TryGet().Should().BeNull();
-    }
+    public void A_read_before_the_first_load_answers_null() => Egress().TryGet().Should().BeNull();
 
     [Fact]
     public void A_database_backed_feature_is_writable()
@@ -103,12 +85,10 @@ public sealed class FeatureConfigTests
         config.Invoking(c => c.TryGet()).Should().NotThrow();
     }
 
-    private IFeatureConfig<EgressAllowlistSnapshot> Egress()
+    private static IFeatureConfig<EgressAllowlistSnapshot> Egress(EgressAllowlistSnapshot? loaded = null)
     {
         var services = new ServiceCollection();
-        services.AddSingleton(scopes);
-        services.AddSingleton(generations);
-        services.AddConfigView<EgressAllowlistSnapshot>(EgressReconciler.Type);
+        services.AddSingleton<IConfigView<EgressAllowlistSnapshot>>(new SettableConfigView<EgressAllowlistSnapshot>(loaded));
         services.AddFeatureConfig<EgressAllowlistSnapshot>(FeatureKeys.Egress);
         return services.BuildServiceProvider().GetRequiredService<IFeatureConfig<EgressAllowlistSnapshot>>();
     }

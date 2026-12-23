@@ -41,17 +41,17 @@ internal sealed class PluginInstanceGrain(
         migrants.Remove(this.GetGrainId());
         leaving = lifecycle.RunningBuild switch
         {
-            { } running => new InstanceCarry.Running(running.Build, running.Generation),
+            { } running => new InstanceCarry.Running(running),
             null => new InstanceCarry.Idle(),
         };
         await lifecycle.StopAsync().ConfigureAwait(true);
     }
 
-    public async Task<InstanceState> Start(InstanceBuild build, long generation) => Keep(await lifecycle.StartAsync(build, generation).ConfigureAwait(true));
+    public async Task<InstanceState> Start(InstanceBuild build) => Keep(await lifecycle.StartAsync(build).ConfigureAwait(true));
 
     public async Task<InstanceState> Stop() => Release(await lifecycle.StopAsync().ConfigureAwait(true));
 
-    public async Task<InstanceState> Reload(InstanceBuild build, long generation) => Keep(await lifecycle.ReloadAsync(build, generation).ConfigureAwait(true));
+    public async Task<InstanceState> Reload(InstanceBuild build) => Keep(await lifecycle.ReloadAsync(build).ConfigureAwait(true));
 
     public void OnDehydrate(IDehydrationContext context) => InstanceCarryContext.Write(context, leaving);
 
@@ -72,7 +72,7 @@ internal sealed class PluginInstanceGrain(
     {
         startTimer?.Dispose();
         startTimer = null;
-        Keep(await lifecycle.StartAsync(running.Build, running.Generation).ConfigureAwait(true));
+        Keep(await lifecycle.StartAsync(running.Build).ConfigureAwait(true));
     }
 
     private InstanceState Keep(InstanceState state)

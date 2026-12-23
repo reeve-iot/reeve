@@ -10,6 +10,7 @@ internal sealed class ScriptedStorageCaller : IPoolCaller
     private readonly List<string> targets = [];
     private readonly List<(string Target, object? Request)> requests = [];
     private readonly List<(string Target, TimeSpan? Deadline)> deadlines = [];
+    private readonly List<PoolRoute?> routes = [];
     private readonly Dictionary<string, Queue<object>> scripts = [];
     private readonly ConcurrentDictionary<string, TaskCompletionSource> entered = new();
     private readonly TaskCompletionSource closeSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -30,6 +31,17 @@ internal sealed class ScriptedStorageCaller : IPoolCaller
         lock (gate)
         {
             return deadlines.Where(entry => entry.Target == target).Select(entry => entry.Deadline).ToList();
+        }
+    }
+
+    public IReadOnlyList<PoolRoute?> Routes
+    {
+        get
+        {
+            lock (gate)
+            {
+                return routes.ToList();
+            }
         }
     }
 
@@ -84,6 +96,7 @@ internal sealed class ScriptedStorageCaller : IPoolCaller
             targets.Add(target);
             requests.Add((target, request));
             deadlines.Add((target, options.Deadline));
+            routes.Add(options.Route);
             if (scripts.TryGetValue(target, out var queue) && queue.Count > 0)
             {
                 answer = queue.Dequeue();

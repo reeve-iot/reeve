@@ -16,31 +16,22 @@ namespace Reeve.Mobile.Tests;
 
 public sealed class DeviceDetailViewModelTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Write_outcome_shows_notice_and_rereads_device(bool unconfirmed)
+    [Fact]
+    public async Task A_failed_command_shows_its_message()
     {
         var id = Guid.NewGuid();
-        var reads = 0;
         var api = new FakeReeveApiClient
         {
-            DeviceHandler = (deviceId, _) => { reads++; return Task.FromResult(TestData.CreateDeviceDetail(deviceId, canControl: true)); },
+            DeviceHandler = (deviceId, _) => Task.FromResult(TestData.CreateDeviceDetail(deviceId, canControl: true)),
             HistoryHandler = (deviceId, _, _) => Task.FromResult(TestData.CreateHistory(deviceId)),
-            SendCanonicalCommandHandler = (_, _, _) =>
-            {
-                if (unconfirmed) throw new WriteUnconfirmedException();
-                throw new WriteRefusedException();
-            }
+            SendCanonicalCommandHandler = (_, _, _) => throw new ApiException(503, "The server is busy.")
         };
         var sut = new DeviceDetailViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
         await sut.LoadAsync(id);
-        var initialReads = reads;
 
         await sut.PressCapabilityAsync("light.brightness", DeviceCommandValue.Number("light.brightness", 75));
 
-        sut.StatusMessage.Should().NotBeNullOrWhiteSpace();
-        reads.Should().BeGreaterThan(initialReads);
+        sut.StatusMessage.Should().Be("The server is busy.");
     }
 
     [Fact]
@@ -1234,26 +1225,6 @@ public sealed class DeviceDetailViewModelTests
     }
 
     [Fact]
-    public async Task Favourite_toggle_handles_an_unconfirmed_result_and_adopts_the_reread()
-    {
-        var deviceId = Guid.NewGuid();
-        var favourites = new RecordingFavouritesService { Outcome = new WriteUnconfirmedException() };
-        var sut = BuildSut(new FakeReeveApiClient
-        {
-            DeviceHandler = (id, _) => Task.FromResult(TestData.CreateDeviceDetail(id, canControl: true)),
-        }, favourites: favourites);
-        await sut.LoadAsync(deviceId);
-        var readsBeforeWrite = favourites.ReadCalls;
-
-        var act = async () => await sut.AddFavouriteCommand.ExecuteAsync(null);
-        await act.Should().NotThrowAsync();
-
-        sut.IsFavourite.Should().BeTrue();
-        sut.StatusMessage.Should().NotBeNullOrWhiteSpace();
-        favourites.ReadCalls.Should().BeGreaterThan(readsBeforeWrite);
-    }
-
-    [Fact]
     public async Task TurnAllOff_turns_every_on_gang_off_and_shows_the_change_strip_with_the_toggled_count()
     {
         var commands = new List<DeviceCommand>();
@@ -1860,21 +1831,13 @@ internal sealed class RecordingFavouritesService : IFavouritesService
 
     public int RemoveCalls { get; private set; }
 
-    public int ReadCalls { get; private set; }
-
-    public Exception? Outcome { get; set; }
-
-    public Task<IReadOnlyList<Guid>> GetAsync(CancellationToken ct = default)
-    {
-        ReadCalls++;
-        return Task.FromResult<IReadOnlyList<Guid>>(ids.ToList());
-    }
+    public Task<IReadOnlyList<Guid>> GetAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Guid>>(ids.ToList());
 
     public Task<FavouriteWriteResult> AddAsync(Guid deviceId, CancellationToken ct = default)
     {
         AddCalls++;
         ids.Add(deviceId);
-        if (Outcome is { } exception) throw exception;
         return Task.FromResult(new FavouriteWriteResult(ids.ToList(), true));
     }
 

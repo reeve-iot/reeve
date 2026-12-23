@@ -41,6 +41,7 @@ public readonly record struct WorkloadCommandAwaitOutcome(
 {
     public static readonly WorkloadCommandAwaitOutcome NoSession = new(WorkloadCommandAwaitStatus.NoSession, null);
     public static readonly WorkloadCommandAwaitOutcome SendFailed = new(WorkloadCommandAwaitStatus.SendFailed, null);
+    public static readonly WorkloadCommandAwaitOutcome Sent = new(WorkloadCommandAwaitStatus.Completed, null);
     public static readonly WorkloadCommandAwaitOutcome Timeout = new(WorkloadCommandAwaitStatus.Timeout, null);
 
     public static WorkloadCommandAwaitOutcome Completed(AdapterCommandResponse response) =>
@@ -63,10 +64,6 @@ public interface IWorkloadSessionRegistry
 
     ValueTask<WorkloadSessionInfo> RegisterAsync(IWorkloadSessionHandle handle, CancellationToken cancellationToken = default);
 
-    ValueTask FlushPendingCommandsAsync(Guid instanceId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-
-    ValueTask TouchAsync(Guid instanceId, Guid sessionId, DateTimeOffset activityUtc, CancellationToken cancellationToken = default);
-
     ValueTask<bool> RemoveAsync(Guid instanceId, Guid sessionId, CancellationToken cancellationToken = default);
 
     ValueTask<WorkloadCommandDispatch> SendCommandAsync(Guid instanceId, AdapterCommand command, CancellationToken cancellationToken = default);
@@ -75,17 +72,4 @@ public interface IWorkloadSessionRegistry
         Guid instanceId, AdapterCommand command, TimeSpan timeout, CancellationToken cancellationToken = default);
 
     ValueTask<bool> SendFrameAsync(Guid instanceId, SessionEnvelope envelope, CancellationToken cancellationToken = default);
-
-    ValueTask<WorkloadSessionLocality> GetLocalityAsync(Guid instanceId, CancellationToken cancellationToken = default);
-}
-
-public enum WorkloadSessionLocality
-{
-    Unknown = 0,
-
-    NoSession,
-
-    Local,
-
-    Remote,
 }

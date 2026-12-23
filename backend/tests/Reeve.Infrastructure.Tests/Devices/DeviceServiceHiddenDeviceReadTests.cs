@@ -2,7 +2,6 @@ using System.Diagnostics.Metrics;
 using System.Security.Claims;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -100,7 +99,7 @@ public sealed class DeviceServiceHiddenDeviceReadTests : IDisposable
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var authorization = new AuthorizationService(db, HomeConfigs.Over(db), clock);
+        var authorization = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
         return new DeviceService(
             db,
             clock,
@@ -110,7 +109,7 @@ public sealed class DeviceServiceHiddenDeviceReadTests : IDisposable
             Substitute.For<IAuditWriter>(),
             authorizationService: authorization,
             currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(db, new MemoryCache(new MemoryCacheOptions()), scope, accessor),
+            accessContexts: TestAccessContexts.Create(db, scope, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
             sessionLoss: new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance));

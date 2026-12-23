@@ -8,9 +8,11 @@ using Orleans.Runtime;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.PluginAbstractions;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -23,6 +25,9 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
     private readonly ServiceProvider services;
     private readonly FakeTimeProvider clock = new(Now);
     private readonly IPoolMembership membership = Substitute.For<IPoolMembership>();
+    private readonly PooledProxies proxies = new(
+        new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
+        () => throw new InvalidOperationException(), new FixedPluginConfig(), TimeProvider.System);
 
     public PoolAlertFactsReaderTests()
     {
@@ -88,7 +93,7 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
         await membership.DidNotReceiveWithAnyArgs().ReadAllAsync(default!, default);
     }
 
-    private PoolAlertFactsReader Reader() => new(services.GetRequiredService<IServiceScopeFactory>(), membership, clock);
+    private PoolAlertFactsReader Reader() => new(services.GetRequiredService<IServiceScopeFactory>(), membership, proxies, clock);
 
     private static PluginPool PoolWithReplicas(string id, int replicas)
     {

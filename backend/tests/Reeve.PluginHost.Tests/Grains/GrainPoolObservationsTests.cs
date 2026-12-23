@@ -76,7 +76,7 @@ public sealed class GrainPoolObservationsTests
 
         public Task ReleaseType(string pluginTypeId) => throw new NotSupportedException();
 
-        public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation, long generation) => throw new NotSupportedException();
+        public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation) => throw new NotSupportedException();
 
         public Task<CallResult> Describe(TypeDescribe request) => throw new NotSupportedException();
 

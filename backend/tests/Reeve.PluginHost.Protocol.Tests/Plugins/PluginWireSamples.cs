@@ -29,18 +29,6 @@ internal static class PluginWireSamples
             true, true, true, "workflow");
     }
 
-    private static TriggerTypeDescriptor Trigger() =>
-        new(
-            "reeve.demo.trigger", "Trigger", "A trigger",
-            [
-                new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, "localhost", "The host"),
-                new PluginConfigField("mode", "Mode", PluginConfigFieldType.Select, false, false, "a", null)
-                {
-                    Options = [new PluginConfigFieldOption("a", "Alpha")],
-                },
-            ],
-            [new TriggerPayloadFieldDescriptor("deviceId", "String", "The device")]);
-
     public static Dictionary<string, (object Value, JsonTypeInfo Info)> Entries()
     {
         var entries = new Dictionary<string, (object, JsonTypeInfo)>();
@@ -51,7 +39,7 @@ internal static class PluginWireSamples
         var descriptor = new PluginTypeDescriptor("reeve.demo", new PluginFactoryDescriptor(
             "Demo", "A demo plugin", PluginCategory.InputOutput,
             [new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, "localhost", "The host")],
-            [], ["network"], ["Light"], ["*.example.com"], true), new PluginPartsDescriptor([Block()], [Trigger()], [new AlertSubscriberDescriptor("Demo.AlertSubscriber")]));
+            [], ["network"], ["Light"], ["*.example.com"], true), new PluginPartsDescriptor([Block()], [new AlertSubscriberDescriptor("Demo.AlertSubscriber")]));
         var fan = new FanDevice(InstanceId, "src", "Fan", true, At, true) { ReportedKeys = new HashSet<string> { "isOn" } };
         var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
 
@@ -64,7 +52,7 @@ internal static class PluginWireSamples
         Add("populated", new PluginFileChunk([1, 2, 3], true), json.PluginFileChunk);
         Add("populated", descriptor, json.PluginTypeDescriptor);
         Add("populated", PluginDeclarations.Of(descriptor), PluginDeclarationJsonContext.Default.PluginDeclaration);
-        Add("blocks-only", new PluginTypeDescriptor("reeve.demo", null, new PluginPartsDescriptor([Block()], [], [])), json.PluginTypeDescriptor);
+        Add("blocks-only", new PluginTypeDescriptor("reeve.demo", null, new PluginPartsDescriptor([Block()], [])), json.PluginTypeDescriptor);
         Add("populated", new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null), json.ScopeGrant);
         Add("fetched", new ScopeGrant("reeve.demo", "lib/net11.0/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, "digest"), json.ScopeGrant);
         Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), json.CreateInstanceRequest);
@@ -88,10 +76,9 @@ internal static class PluginWireSamples
         Add("populated", new ActionFlowEntry("pair", "Pair", "camera"), json.ActionFlowEntry);
         Add("populated", new MenuFailure(MenuFailure.Views, "TimeoutException"), json.MenuFailure);
         Add("populated", new InstanceRef(InstanceId), json.InstanceRef);
-        Add("populated", new InstanceSpecRequest(InstanceId, "reeve.demo", 4, "ab12", null, null), json.InstanceSpecRequest);
-        Add("not-exported", new InstanceSpecRequest(InstanceId, "reeve.demo", 4, "ab12", null, new DescribeRefusal("type_not_found", "The assembly exports no plugin type 'reeve.demo'.")), json.InstanceSpecRequest);
-        Add("populated", new InstanceSpecResponse(new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), "replica-a"), json.InstanceSpecResponse);
-        Add("populated", new InstanceReleaseRequest(InstanceId, Guid.NewGuid()), json.InstanceReleaseRequest);
+        Add("populated", new InstanceSpecRequest(InstanceId, "reeve.demo", "ab12", null, null), json.InstanceSpecRequest);
+        Add("not-exported", new InstanceSpecRequest(InstanceId, "reeve.demo", "ab12", null, new DescribeRefusal("type_not_found", "The assembly exports no plugin type 'reeve.demo'.")), json.InstanceSpecRequest);
+        Add("populated", new InstanceSpecResponse(new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null))), json.InstanceSpecResponse);
         Add("populated", new OpenScopeRequest(InstanceId, Guid.NewGuid(), new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), json.OpenScopeRequest);
         Add("populated", new ScopeRef(InstanceId), json.ScopeRef);
         Add("populated", new TypeReleaseRequest("reeve.demo"), json.TypeReleaseRequest);

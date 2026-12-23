@@ -128,7 +128,7 @@ As environment variables they are `Cameras__MediaPlane__<Setting>`.
 | Setting | Default | Effect |
 |---|---|---|
 | `ViewerStunUrls__<n>` | none | The STUN servers a viewer's browser is given, so a viewer outside the home can learn its own public address. The chart sets them from `cameras.viewerStunUrls`, Compose from `CAMERAS_VIEWER_STUN_URL_0` and `_1`. Each entry must be exactly `stun:host` or `stun:host:port`: an entry that is not is dropped with a warning at start naming its index and never its value, and the valid ones stay. An empty entry is skipped without a warning. With no valid entry no servers are sent, viewer candidates are not forwarded and nothing is recorded |
-| `IngestAddress` | none | Where the plane reaches **this replica** to pull a camera it cannot dial. The chart sets the pod's own address, because a negotiation lives on the replica that answered and is ended there; Compose sets the backend service. A replica that serves ingest advertises it in its `media-plane` cluster status section, and another replica leaves a camera path pulled from a running replica's address alone ([replicas share one path](../architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)). Without it the replica serves no ingest, and a camera with no address of its own keeps the transport it had |
+| `IngestAddress` | none | Where the plane reaches **this replica** to pull a camera it cannot dial. The chart sets the pod's own address, because a negotiation lives on the replica that answered and is ended there; Compose sets the backend service. A replica that serves ingest carries it in its [status report](alerts.md#replica-status-reports), and another replica leaves a camera path pulled from a running replica's address alone ([replicas share one path](../architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)). Without it the replica serves no ingest, and a camera with no address of its own keeps the transport it had |
 | `PathReadyWait` | `00:00:04` | How long a viewer waits for a held-open camera path to start carrying its camera before the URL is handed out. Zero turns the wait off. Above 8 seconds it is refused at start |
 | `IngestCandidateGrace` | `00:00:00.750` | How long to keep collecting candidates after the answer, for a camera that never says it has sent its last; the plane takes none later |
 | `IngestCapacity` | `32` | How many cameras one replica holds negotiations for at once. Each is an encoder on a device, so a plane that stops tearing them down costs one camera rather than every camera; a camera already held may always renegotiate, which replaces its session rather than adding one |
@@ -358,12 +358,12 @@ viewer a reconnect. Registration never changes the hold, or the second viewer of
 A path is registered when a viewer first opens that camera, and nothing in deleting a camera, removing a plugin
 instance or re-keying a device source reaches the plane. The sweep closes that: it reads every path the plane holds,
 works out which ones this backend would register for the device sources that still exist, and deletes the rest. It
-runs on the one replica that owns the `media-plane-path-sweep` kind, and a plane that is not deployed is never asked
+is the maintenance step `media-paths`, which runs once in the home, and a plane that is not deployed is never asked
 anything.
 
-It runs hourly, and as soon as the owning replica applies a switch change; a switch made on another replica reaches
-the owner over the cluster bus. While it has something outstanding (a path it had to skip because a viewer was
-reading it, or a plane that did not answer) it runs once a minute, since nothing signals a reader leaving. The sweep
+It runs every five minutes, which is also how long a switch change can wait for it. While it has something
+outstanding (a path it had to skip because a viewer was reading it, or a plane that did not say whether one is) it
+runs once a minute, since nothing signals a reader leaving. The sweep
 reads the plane before the cameras, so a camera that appears in between owns any path it finds. A database read
 failure abandons the sweep.
 

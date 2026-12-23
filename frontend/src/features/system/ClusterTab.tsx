@@ -1,220 +1,151 @@
-import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useId, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, AlertTitle, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Paper, Skeleton, Stack, Typography,
+  Alert, AlertTitle, Box, Button, Chip, Collapse, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Paper, Skeleton, Stack, Typography,
 } from '@mui/material'
 import type { Alert as AlertDto } from '../../contracts/alertContracts'
-import { RecoveryErrorCodes } from '../../contracts/recoveryContracts'
-import type { RecoveryStatusResponse, SystemStatusReplica } from '../../contracts/generated/ops'
+import { systemReplicasDetailSchema, type SystemReplica } from '../../contracts/generated/ops'
 import { apiClient } from '../../lib/api'
-import { ApiError } from '../../lib/http'
+import { formatTimestamp } from '../../lib/formatDate'
 import { queryKeys } from '../../lib/queryKeys'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { useAuthStore, useIsCapabilityOn } from '../auth/authStore'
-import { alertsOfReplica, unclaimedByReplicas } from './alertClaims'
 import { AlertRows, AlertsLink } from './AlertRows'
+import { BackgroundWorkBox } from './BackgroundWorkBox'
 import { ClusterLogs } from './ClusterLogs'
+import { detailOf } from './detailOf'
 import { LoadFailure } from './LoadFailure'
-import { NativeAlertMarks } from './NativeAlertMarks'
-import { inSafeMode, noStatusReport, replicaFailure, replicaRefusal } from './replicaFacts'
-import { SafeModePlugins } from './SafeModePlugins'
+import { replicaErrorMessage } from './replicaErrors'
 import { useAreaAlerts } from './useBoxAlerts'
 import { useSystemStatus } from './useSystemStatus'
 
 const EMPTY_PERMISSIONS: readonly string[] = []
+const REFRESH_MS = 10_000
 
-type Pending = { kind: 'restart' | 'remove'; replicaId: string; safeMode: boolean; failing: boolean }
-
-const isRunning = (replica: SystemStatusReplica) => replica.bootState === 'Running'
-
-function StateChip({ replica, nextBootSafeMode }: { replica: SystemStatusReplica; nextBootSafeMode: boolean }) {
-  if (replica.safeMode) return <Chip size="small" color="error" label="Safe mode" />
-  if (nextBootSafeMode) return <Chip size="small" color="warning" label="Safe mode on next boot" />
-  const color = replica.bootState === 'Failed' ? 'error' : replica.bootState === 'Refused' ? 'warning' : replica.bootState === 'Running' ? 'success' : 'default'
-  return <Chip size="small" variant="outlined" color={color} label={replica.bootState} />
-}
-
-interface ReplicaItemProps {
-  replica: SystemStatusReplica
-  alerts: readonly AlertDto[]
-  threshold: number
-  nextBootSafeMode: boolean
+interface ReplicaCardProps {
+  replica: SystemReplica
+  alone: boolean
   busy: boolean
   restartAllowed: boolean
-  onAct: (pending: Pending) => void
+  onRestart: () => void
 }
 
-function ReplicaItem({ replica, alerts, threshold, nextBootSafeMode, busy, restartAllowed, onAct }: ReplicaItemProps) {
-  const safeMode = replica.safeMode === true
-  const failure = replicaFailure(replica, threshold)
-  const refusal = replicaRefusal(replica)
-  const noReport = noStatusReport(replica)
+function ReplicaCard({ replica, alone, busy, restartAllowed, onRestart }: ReplicaCardProps) {
+  const [logsOpen, setLogsOpen] = useState(false)
+  const logsId = useId()
   return (
-    <Stack
-      component="li"
-      data-testid={`replica-${replica.replicaId}`}
-      sx={{ gap: 1, p: { xs: 1.5, sm: 2 }, borderTop: 1, borderColor: 'divider', '&:first-of-type': { borderTop: 0 } }}
-    >
-      <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', columnGap: 1.25, rowGap: 0.5 }}>
-        <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{replica.replicaId}</Typography>
-        <StateChip replica={replica} nextBootSafeMode={nextBootSafeMode} />
-        <NativeAlertMarks alerts={alertsOfReplica(alerts, replica)} boxId="cluster" />
-        {replica.buildVersion ? <Typography variant="body2" color="textSecondary">build {replica.buildVersion}</Typography> : null}
-      </Stack>
-      {safeMode && replica.safeModeReason ? (
-        <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{replica.safeModeReason}</Typography>
-      ) : null}
-      {failure ? (
-        <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }} data-testid={`failure-${replica.replicaId}`}>
-          {failure.headline}{failure.reason ? `: ${failure.reason}` : ''}
+    <Paper component="li" variant="outlined" data-testid={`replica-${replica.replicaId}`} sx={{ p: { xs: 1.5, sm: 2 } }}>
+      <Stack sx={{ gap: 1 }}>
+        <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', columnGap: 1.25, rowGap: 0.5 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{replica.replicaId}</Typography>
+          {replica.isCurrent && !alone ? <Chip size="small" variant="outlined" label="this one" /> : null}
+          {replica.answered ? null : <Chip size="small" color="warning" label="Did not answer" />}
+        </Stack>
+        <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>
+          build {replica.build} · {replica.address} · started {formatTimestamp(replica.startedAtUtc, { variant: 'absolute' })}
         </Typography>
-      ) : null}
-      {refusal ? (
-        <Typography variant="body2" color="warningText" sx={{ overflowWrap: 'anywhere' }} data-testid={`refusal-${replica.replicaId}`}>{refusal}</Typography>
-      ) : null}
-      {noReport ? <Typography variant="body2" color="warningText">{noReport}</Typography> : null}
-      {replica.heldUnitKinds?.length ? (
-        <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }} data-testid={`units-${replica.replicaId}`}>
-          Runs {replica.heldUnitKinds.join(', ')}
-        </Typography>
-      ) : null}
-      <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-        {isRunning(replica) ? (
+        <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+          <Button size="small" variant="outlined" aria-expanded={logsOpen} aria-controls={logsId} onClick={() => setLogsOpen(!logsOpen)}>Logs</Button>
           <Button
             size="small"
             variant="outlined"
             color="warning"
             disabled={busy || !restartAllowed}
             title={restartAllowed ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-            onClick={() => onAct({ kind: 'restart', replicaId: replica.replicaId, safeMode, failing: false })}
+            onClick={onRestart}
           >
-            {safeMode ? 'Exit safe mode and restart' : 'Restart'}
+            Restart
           </Button>
-        ) : (
-          <Button size="small" variant="outlined" disabled={busy} onClick={() => onAct({ kind: 'remove', replicaId: replica.replicaId, safeMode, failing: replica.consecutiveFailures > 0 })}>
-            Remove from list
-          </Button>
-        )}
+        </Stack>
       </Stack>
-    </Stack>
+      <Box id={logsId}>
+        <Collapse in={logsOpen} unmountOnExit>
+          <Box sx={{ pt: 1.5 }}><ClusterLogs replicaId={replica.replicaId} /></Box>
+        </Collapse>
+      </Box>
+    </Paper>
   )
 }
 
-function ConfirmDialog({ open, pending, busy, onCancel, onConfirm }: { open: boolean; pending: Pending | null; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
-  const restart = pending?.kind === 'restart'
-  const title = restart ? (pending.safeMode ? 'Exit safe mode and restart?' : 'Restart replica?') : 'Remove replica from the list?'
+function RestartDialog({ open, replicaId, onCancel, onConfirm }: { open: boolean; replicaId: string; onCancel: () => void; onConfirm: () => void }) {
   return (
     <Dialog open={open} onClose={onCancel} fullWidth maxWidth="xs">
-      <DialogTitle>{title}</DialogTitle>
+      <DialogTitle>Restart replica?</DialogTitle>
       <DialogContent>
         <DialogContentText data-testid="cluster-confirm-text">
-          {restart ? (
-            <>
-              This shuts down replica <strong style={{ overflowWrap: 'anywhere' }}>{pending?.replicaId}</strong>{pending?.safeMode ? ' (it is in safe mode)' : ''} immediately and resets its
-              failed-boot counter. The orchestrator relaunches it under its restart policy.
-            </>
-          ) : (
-            <>
-              This forgets the boot history of <strong style={{ overflowWrap: 'anywhere' }}>{pending?.replicaId}</strong>
-              {pending?.failing ? ', including its count of failed boots, which resets to zero' : ''}. It does not stop anything; a replica that is running is refused.
-            </>
-          )}
+          This shuts down replica <strong style={{ overflowWrap: 'anywhere' }}>{replicaId}</strong> immediately. The orchestrator relaunches it under its
+          restart policy.
         </DialogContentText>
       </DialogContent>
       <DialogActions>
         <Button onClick={onCancel}>Cancel</Button>
-        <Button variant="contained" color={restart ? 'warning' : 'primary'} disabled={busy} onClick={onConfirm} data-testid="cluster-confirm-button">
-          {restart ? (pending.safeMode ? 'Exit safe mode and restart' : 'Restart') : 'Remove from list'}
-        </Button>
+        <Button variant="contained" color="warning" onClick={onConfirm} data-testid="cluster-confirm-button">Restart</Button>
       </DialogActions>
     </Dialog>
   )
 }
 
-function ReplicasBox({ replicas, alerts, recovery }: { replicas: readonly SystemStatusReplica[]; alerts: readonly AlertDto[]; recovery: RecoveryStatusResponse | undefined }) {
+function Replicas({ replicas }: { replicas: readonly SystemReplica[] }) {
   const queryClient = useQueryClient()
-  const [pending, setPending] = useState<Pending | null>(null)
-  const [open, setOpen] = useState(false)
-  const [restarted, setRestarted] = useState<string | null>(null)
+  const [target, setTarget] = useState('')
+  const [confirming, setConfirming] = useState(false)
   const hostOperationsOn = useIsCapabilityOn('hostOperations')
   const refresh = () => { void queryClient.invalidateQueries({ queryKey: queryKeys.systemStatus }) }
-
   const restart = useMutation({
-    mutationFn: (replicaId: string) => apiClient.recovery.requestRestart(replicaId),
-    onSuccess: (response) => {
-      setRestarted(response?.targetReplicaId ?? '')
-      refresh()
-    },
-    onError: (error: unknown) => {
-      const code = error instanceof ApiError ? error.errorCode : undefined
-      if (code === RecoveryErrorCodes.ReplicaNotRunning || code === RecoveryErrorCodes.ReplicaNoAnswer) refresh()
-    },
+    mutationFn: (replicaId: string) => apiClient.system.restartReplica(replicaId),
+    onSuccess: refresh,
+    onError: refresh,
   })
-  const remove = useMutation({
-    mutationFn: (replicaId: string) => apiClient.system.removeReplica(replicaId),
-    onSettled: refresh,
-  })
-
-  const busy = restart.isPending || remove.isPending
-  const confirm = () => {
-    if (!pending) return
-    setOpen(false)
-    restart.reset()
-    remove.reset()
-    setRestarted(null)
-    if (pending.kind === 'restart') restart.mutate(pending.replicaId)
-    else remove.mutate(pending.replicaId)
-  }
-  const failure = restart.error ?? remove.error
-  const atThreshold = new Set((recovery?.replicas ?? []).filter((row) => row.atAutoEngageThreshold).map((row) => row.replicaId))
+  const differentBuilds = new Set(replicas.map((replica) => replica.build)).size > 1
 
   return (
-    <Paper variant="outlined" component="section" aria-labelledby="cluster-replicas-heading" sx={{ overflow: 'hidden' }}>
-      <Typography id="cluster-replicas-heading" variant="subtitle1" component="h3" sx={{ fontWeight: 700, px: { xs: 1.5, sm: 2 }, pt: 1.5, pb: 1 }}>
-        Replicas
-      </Typography>
-      {hostOperationsOn ? null : <CapabilitySwitchedOffNotice sx={{ mx: { xs: 1.5, sm: 2 }, mb: 1 }} />}
-      {restarted !== null ? (
-        <Alert severity="info" sx={{ mx: { xs: 1.5, sm: 2 }, mb: 1 }} data-testid="restart-acknowledged">
+    <Stack spacing={1.5}>
+      {hostOperationsOn ? null : <CapabilitySwitchedOffNotice />}
+      {differentBuilds ? <Alert severity="info">Replicas run different builds; an upgrade is under way.</Alert> : null}
+      {restart.data ? (
+        <Alert severity="info" data-testid="restart-acknowledged">
           <AlertTitle>Restart requested</AlertTitle>
-          Replica <strong>{restarted}</strong> confirmed the request and is shutting down. Its orchestrator relaunches it.
+          Replica <strong>{restart.data.replicaId}</strong> confirmed the request and is shutting down. Its orchestrator relaunches it.
         </Alert>
       ) : null}
-      {failure ? (
-        <Alert severity="error" sx={{ mx: { xs: 1.5, sm: 2 }, mb: 1 }} data-testid="cluster-action-error">{failure instanceof Error ? failure.message : 'The request failed.'}</Alert>
+      {restart.error ? (
+        <Alert severity="error" data-testid="cluster-action-error">
+          <AlertTitle>Replica {restart.variables}</AlertTitle>
+          {replicaErrorMessage(restart.error)}
+        </Alert>
       ) : null}
-      {replicas.length === 0 ? (
-        <Typography color="textSecondary" sx={{ px: { xs: 1.5, sm: 2 }, pb: 2 }}>No replicas are known yet.</Typography>
-      ) : (
-        <Box component="ul" aria-label="Replicas" sx={{ listStyle: 'none', m: 0, p: 0, borderTop: 1, borderColor: 'divider' }}>
+      {replicas.length === 0 ? <Typography color="textSecondary">No replicas are known yet.</Typography> : (
+        <Stack component="ul" aria-label="Replicas" sx={{ listStyle: 'none', m: 0, p: 0, gap: 1.5 }}>
           {replicas.map((replica) => (
-            <ReplicaItem
+            <ReplicaCard
               key={replica.replicaId}
               replica={replica}
-              alerts={alerts}
-              threshold={recovery?.autoEngageThreshold ?? 0}
-              nextBootSafeMode={atThreshold.has(replica.replicaId) && replica.safeMode !== true}
-              busy={busy}
+              alone={replicas.length === 1}
+              busy={restart.isPending}
               restartAllowed={hostOperationsOn}
-              onAct={(next) => { setPending(next); setOpen(true) }}
+              onRestart={() => { setTarget(replica.replicaId); setConfirming(true) }}
             />
           ))}
-        </Box>
+        </Stack>
       )}
-      <ConfirmDialog open={open} pending={pending} busy={busy} onCancel={() => setOpen(false)} onConfirm={confirm} />
-    </Paper>
+      <RestartDialog
+        open={confirming}
+        replicaId={target}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => { setConfirming(false); restart.mutate(target) }}
+      />
+    </Stack>
   )
 }
 
-function ClusterAlerts({ alerts, replicas, failure, onRetry }: { alerts: readonly AlertDto[]; replicas: readonly SystemStatusReplica[]; failure: Error | null; onRetry: () => void }) {
+function ClusterAlerts({ alerts, failure, onRetry }: { alerts: readonly AlertDto[]; failure: Error | null; onRetry: () => void }) {
   if (failure) return <LoadFailure what="The alerts" error={failure} onRetry={onRetry} />
-  const unclaimed = unclaimedByReplicas(alerts, replicas)
-  if (unclaimed.length === 0) return null
+  if (alerts.length === 0) return null
   return (
     <Paper variant="outlined" component="section" aria-labelledby="cluster-alerts-heading" sx={{ p: { xs: 1.5, sm: 2 } }}>
       <Typography id="cluster-alerts-heading" variant="subtitle1" component="h3" sx={{ fontWeight: 700, pb: 1 }}>Alerts</Typography>
       <Stack spacing={1}>
-        <AlertRows alerts={unclaimed} />
+        <AlertRows alerts={alerts} />
         <AlertsLink boxId="cluster" />
       </Stack>
     </Paper>
@@ -231,51 +162,25 @@ function Loading() {
 
 export function ClusterTab() {
   const permissions = useAuthStore((state) => state.user?.permissions ?? EMPTY_PERMISSIONS)
-  const status = useSystemStatus()
-  const recovery = useQuery({
-    queryKey: queryKeys.recovery.status,
-    queryFn: ({ signal }) => apiClient.recovery.getStatus(signal),
-    enabled: permissions.includes('home.manage'),
-    retry: false,
-  })
-  const box = status.data?.boxes.find((candidate) => candidate.id === 'cluster')
+  const status = useSystemStatus(REFRESH_MS)
   const alerts = useAreaAlerts('Cluster', permissions.includes('home.manage'))
-  const detail = box?.detail && 'replicas' in box.detail ? box.detail : null
+  const box = status.data?.boxes.find((candidate) => candidate.id === 'cluster')
+  const detail = box ? detailOf(box, systemReplicasDetailSchema) : null
 
   if (!permissions.includes('home.manage')) {
     return <Alert severity="info" data-testid="cluster-denied">Cluster details need the permission to manage the home.</Alert>
   }
-  const alertsCard = <ClusterAlerts alerts={alerts.data?.items ?? []} replicas={detail?.replicas ?? []} failure={alerts.error} onRetry={() => void alerts.refetch()} />
-  if (status.error) {
-    return (
-      <Stack spacing={2.5}>
-        {alertsCard}
-        <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => void status.refetch()}>Retry</Button>}>
-          The cluster state could not be loaded: {status.error.message}
-        </Alert>
-      </Stack>
-    )
-  }
-  if (status.isLoading || !status.data) return <Loading />
-  if (!box) return <Alert severity="info" data-testid="cluster-denied">Your account cannot see the cluster.</Alert>
-  if (!detail) {
-    return (
-      <Stack spacing={2.5}>
-        {alertsCard}
-        <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => void status.refetch()}>Retry</Button>}>
-          {box.fact}
-        </Alert>
-      </Stack>
-    )
-  }
-
-  const safeModeActive = detail.replicas.some((replica) => replica.safeMode === true) || inSafeMode(recovery.data)
+  if (!status.data && !status.error) return <Loading />
+  if (status.data && !box) return <Alert severity="info" data-testid="cluster-denied">Your account cannot see the cluster.</Alert>
   return (
     <Stack spacing={2.5}>
-      {alertsCard}
-      <ReplicasBox replicas={detail.replicas} alerts={alerts.data?.items ?? []} recovery={recovery.data} />
-      <ClusterLogs replicas={detail.replicas.filter(isRunning)} />
-      {safeModeActive ? <SafeModePlugins /> : null}
+      <ClusterAlerts alerts={alerts.data?.items ?? []} failure={alerts.error} onRetry={() => void alerts.refetch()} />
+      {detail ? <Replicas replicas={detail.replicas} /> : (
+        <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => void status.refetch()}>Retry</Button>}>
+          {box ? box.fact : `The cluster state could not be loaded: ${status.error?.message}`}
+        </Alert>
+      )}
+      <BackgroundWorkBox />
     </Stack>
   )
 }

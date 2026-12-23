@@ -10,7 +10,7 @@ in [Architecture](../architecture/README.md).
 | Deciding what to set; what an option, env var or Helm value means; what its default does | [Configuration](configuration.md) |
 | Installing and tuning the Helm chart: database, Redis, secrets, ingress, shutdown timings | [Helm chart settings](helm-values.md) |
 | Declaring settings in files instead of the admin panel, and switching operations off | [Managed configuration](managed-configuration.md) |
-| Workload gateway, orchestrator and plugin roll settings | [Workloads configuration](workloads-configuration.md) |
+| Workload gateway and orchestrator settings | [Workloads configuration](workloads-configuration.md) |
 | Moving stored credentials to Vault or OpenBao | [Secrets](secrets.md) |
 | Running more than one backend replica | [Running multiple replicas](running-multiple-replicas.md) |
 | Exposing devices to Apple, Google, Alexa or Home Assistant | [Matter bridge](matter-bridge.md) |
@@ -28,7 +28,7 @@ in [Architecture](../architecture/README.md).
 | Backend | The whole application. Stateless; scales horizontally | Everything, until it restarts |
 | Frontend | Static single-page application served by nginx, which proxies the API | The browser client |
 | PostgreSQL with TimescaleDB | The only persistent store: devices, users, automations, integration metadata, the audit trail, all time-series history | Everything. This is the backup surface |
-| Redis | Sessions, cache, queues, cross-replica coordination | A restart and re-authentication. No data |
+| Redis | The workflow engine's restart and debugger signals | A restart. No data |
 | MQTT broker | Only MQTT plugins (Zigbee2MQTT, Home Assistant MQTT discovery, Frigate detections, the discovery host). Sidecar workloads never use it | Those integrations, until it returns |
 | Workloads | Plugin-declared sidecar containers under the Kubernetes, Docker or manual provider | The integrations that need a pinned radio or a heavy runtime |
 | [Matter bridge](matter-bridge.md) | Optional sidecar exposing Reeve devices over Matter | Ecosystem control; its fabric volume is backup-worthy |
@@ -55,4 +55,4 @@ tooling you already run.
 - **Install a native plugin only from a publisher you would trust to run any program on the host.** Nothing
   sandboxes a native plugin; network policy and an egress firewall are the only containment. See
   [Plugin trust](../architecture/security/plugin-trust.md).
-- **Alert on `/health/details`, not on readiness.** Readiness covers PostgreSQL, safe mode and the replica's cluster state; Redis and the read replica never fail it.
+- **Alert on `/health/details`, not on readiness.** Readiness says that the replica has started and serves; PostgreSQL, Redis and the read replica never fail it.

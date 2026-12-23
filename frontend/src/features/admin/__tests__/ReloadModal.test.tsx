@@ -27,9 +27,7 @@ function buildInstance(overrides: Partial<PluginInstanceResponse> = {}): PluginI
     replicaId: RELOAD_REPLICA_ID,
     createdAtUtc: new Date('2025-01-01').toISOString() as unknown as Date,
     config: {},
-    updateAvailable: false,
     loadedAssemblySha256: null,
-    pendingAssemblySha256: null,
     ...overrides,
   })
 }
@@ -131,7 +129,7 @@ describe('PluginReloadModal — confirmation gate', () => {
       </Wrapper>,
     )
 
-    await screen.findByText(/Loaded SHA:/i)
+    await screen.findByText(/Devices that will be transiently offline/i)
 
     const checkbox = screen.getByRole('checkbox', { name: /acknowledge-devices-offline|I understand/i })
     await user.click(checkbox)
@@ -163,7 +161,7 @@ describe('PluginReloadModal — polling state machine', () => {
       </Wrapper>,
     )
 
-    await screen.findByText(/Loaded SHA:/i)
+    await screen.findByText(/Devices that will be transiently offline/i)
 
     const checkbox = screen.getByRole('checkbox', { name: /acknowledge-devices-offline|I understand/i })
     await user.click(checkbox)
@@ -207,7 +205,7 @@ describe('PluginReloadModal — polling terminal states', () => {
       </Wrapper>,
     )
 
-    await screen.findByText(/Loaded SHA:/i)
+    await screen.findByText(/Devices that will be transiently offline/i)
 
     const checkbox = screen.getByRole('checkbox', {
       name: /acknowledge-devices-offline|I understand/i,

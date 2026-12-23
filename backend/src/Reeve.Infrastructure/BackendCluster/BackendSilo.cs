@@ -9,6 +9,7 @@ using Orleans;
 using Orleans.Configuration;
 using Orleans.Hosting;
 using Orleans.Runtime;
+using Orleans.Serialization;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Grains.PoolCluster;
@@ -25,7 +26,7 @@ internal sealed partial class BackendSilo : IAsyncDisposable
 
     public static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(30);
 
-    public static readonly TimeSpan MembershipTablePeriod = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(3);
 
     private readonly IHost host;
     private readonly BackendSiloPlan plan;
@@ -55,7 +56,7 @@ internal sealed partial class BackendSilo : IAsyncDisposable
         }
         catch
         {
-            await StopQuietlyAsync(host, plan, logger).ConfigureAwait(false);
+            await StopQuietlyAsync(host, plan, logger, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
 
@@ -74,7 +75,9 @@ internal sealed partial class BackendSilo : IAsyncDisposable
         return builder.Build();
     }
 
-    public ValueTask DisposeAsync() => new(StopQuietlyAsync(host, plan, logger));
+    public Task StopAsync(CancellationToken cancellationToken) => StopQuietlyAsync(host, plan, logger, cancellationToken);
+
+    public ValueTask DisposeAsync() => new(StopAsync(CancellationToken.None));
 
     private static void Configure(ISiloBuilder silo, BackendSiloPlan plan, ILoggerFactory loggers)
     {
@@ -92,11 +95,8 @@ internal sealed partial class BackendSilo : IAsyncDisposable
             options.GatewayPort = 0;
             options.SiloListeningEndpoint = new IPEndPoint(listenOn, plan.SiloPort);
         });
-        silo.Configure<ClusterMembershipOptions>(options =>
-        {
-            options.IAmAliveTablePublishTimeout = MembershipTablePeriod;
-            options.TableRefreshTimeout = MembershipTablePeriod;
-        });
+        silo.Configure<ClusterMembershipOptions>(SiloMembership.Apply);
+        silo.Configure<ExceptionSerializationOptions>(options => options.SupportedNamespacePrefixes.Add(nameof(Npgsql)));
         silo.UseAdoNetClustering(options =>
         {
             options.Invariant = AdoNetInvariant;
@@ -130,26 +130,24 @@ internal sealed partial class BackendSilo : IAsyncDisposable
         grainAssemblies.Contains(grainClass.Assembly)
         || grainClass.Assembly == OrleansRuntime;
 
-    private static async Task StopQuietlyAsync(IHost? host, BackendSiloPlan plan, ILogger logger)
+    private static async Task StopQuietlyAsync(IHost? host, BackendSiloPlan plan, ILogger logger, CancellationToken cancellationToken)
     {
         try
         {
-            using var budget = new CancellationTokenSource(StopBudget);
-            if (host is not null)
+            if (host is not null && !await BoundedHostStop.StopAsync(host, StopBudget, StopGrace, cancellationToken).ConfigureAwait(false))
             {
-                await host.StopAsync(budget.Token).ConfigureAwait(false);
+                LogStopAbandoned(logger);
+                return;
             }
         }
         catch (Exception exception)
         {
             LogStopFailed(logger, exception.Message);
         }
-        finally
-        {
-            host?.Dispose();
-            plan.Certificate.Dispose();
-            plan.Ca.Dispose();
-        }
+
+        host?.Dispose();
+        plan.Certificate.Dispose();
+        plan.Ca.Dispose();
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The Orleans silo {SiloName} of the backend cluster is active and advertises {Address} with the silo port {SiloPort}.")]
@@ -157,4 +155,7 @@ internal sealed partial class BackendSilo : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The Orleans silo of the backend cluster did not stop cleanly: {Reason}")]
     private static partial void LogStopFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The Orleans silo of the backend cluster did not stop in time and is left behind; the other replicas declare it dead.")]
+    private static partial void LogStopAbandoned(ILogger logger);
 }

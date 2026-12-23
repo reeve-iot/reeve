@@ -6,10 +6,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Microsoft.Extensions.Logging.Abstractions;
-using Reeve.Application.Abstractions;
 using Microsoft.Extensions.Options;
 using Amazon.S3.Model;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.ObjectStorage;
@@ -17,7 +15,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.PluginAbstractions;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Tests.Security;
 
@@ -88,10 +85,9 @@ public sealed class HostTlsWiringTests
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         return new DefaultSubFacadeWiring(
             scopeFactory,
-            Substitute.For<IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, hostTlsTrust: trust, tlsRejections: CertificateRejectionAlertReporter.None,
                 allowlistProvider: TestEgressAllowlistProvider.FromOptions(new TestAllowlist
                 {
@@ -100,9 +96,7 @@ public sealed class HostTlsWiringTests
             ssrfOptions,
             trust,
             NullLoggerFactory.Instance,
-            Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
-            Reeve.Infrastructure.Workloads.Gateway.Observation.NoWorkloadObservationViews.Instance,
             new Reeve.Infrastructure.Security.OpenEgressAlerts(),
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()));
     }

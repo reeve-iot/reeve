@@ -26,12 +26,10 @@ public sealed class DeviceExposureAnnouncerTests
         await alerts.Received(1).DeviceExposureChangedAsync(announcement, Arg.Any<CancellationToken>());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_change_that_breaks_no_endpoint_raises_nothing(bool bridgeOnly)
+    [Fact]
+    public async Task A_change_that_breaks_no_endpoint_raises_nothing()
     {
-        var announcement = bridgeOnly ? DeviceExposureAnnouncement.BridgeOnly(DeviceId) : new(DeviceId, "Hall", Added, false);
+        var announcement = new DeviceExposureAnnouncement(DeviceId, "Hall", Added, false);
 
         await Announcer().AnnounceAsync(announcement, CancellationToken.None);
 

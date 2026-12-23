@@ -3,7 +3,6 @@ using Android.Content;
 using Android.Service.Controls;
 using Android.Service.Controls.Actions;
 using Android.Service.Controls.Templates;
-using Android.Widget;
 using Java.Util.Functions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Mobile.Core.Abstractions;
@@ -186,17 +185,7 @@ public class ReeveControlsProviderService : ControlsProviderService
             return SystemControlResponse.ChallengeAck;
         }
 
-        try
-        {
-            await ApiClient.SendCanonicalCommandAsync(deviceId, result.Command).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            await WriteOutcomeHandler.TryHandleAsync(exception,
-                message => MainThread.BeginInvokeOnMainThread(() => Toast.MakeText(this, message, ToastLength.Long)?.Show()),
-                () => { Feed.RereadAfterCommand(); return Task.CompletedTask; });
-            return SystemControlResponse.Ok;
-        }
+        await ApiClient.SendCanonicalCommandAsync(deviceId, result.Command).ConfigureAwait(false);
         Feed.RereadAfterCommand();
         return SystemControlResponse.Ok;
     }

@@ -157,8 +157,8 @@ commissioned is healthy, awaiting commissioning. The integration status on that 
 `GET api/integrations`) of an enabled bridge is `ConfiguredNotChecked`, shown as Configured (not checked),
 with no last-successful-check time, because saving the settings does not contact the bridge; a disabled
 bridge is Not configured. On a multi-replica backend, saved settings and identity
-changes apply on the replica holding the Matter link when the `matter_bridge` configuration generation
-reaches it, and at the latest at its 30-second configuration pass.
+changes apply on the replica holding the Matter link when that replica has reloaded
+them, and at the latest at its 30-second configuration pass.
 
 The page shows two panels. **Readiness checks** are what the backend evaluates, and a fail there gates
 discovery: the bridge has an identity to act as, and some backend replica holds the single-owner link.
@@ -347,7 +347,7 @@ because Matter requires distinct descriptions. Floor maps are not modelled.
 keeps its token. Only the shown name follows the label: the area id and the mapping of a controller's
 selection stay on the token, so renaming never repoints a stored selection or automation. A name equal to
 another area's shown name is dropped for every area that would share it, and so is a name over 128 bytes.
-A change reaches the bridge through the change log like an exposure change, and a changed name rebuilds the
+A change reaches the bridge like an exposure change, and a changed name rebuilds the
 vacuum's endpoint under the same endpoint number. While the vacuum is offline the bridge keeps its stored
 shape and applies new names when it is back. A label for an area the device does not report is ignored.
 
@@ -407,27 +407,24 @@ bridge, bridge identity and exposed set.
 
 ## How commands behave across replicas
 
-Commissioning, rotation and fabric removal run on the replica that owns the bridge link; another replica
-asks the owner, and a non-owner never answers 200 for something it did not do. The answers mean:
+The bridge link runs on the replica the bridge is connected to. Commissioning, rotation and fabric removal run there;
+another replica asks it, and never answers 200 for something that was not confirmed. The answers mean:
 
 | Answer | Meaning |
 |---|---|
 | 200 | The bridge reported the result. For a window, the response carries the new code |
-| 503 | No replica holds the link, or the owning replica was busy, and nothing was sent. Retry; nothing can apply twice |
-| 504 | The request reached the owner and no confirmation came back in time; it may or may not have applied. For a window, the page hides the code: press the button again and use only a code from an answer that succeeded. For an unpair, the Ecosystems tab reloads; if the fabric is still listed, unpair again |
-| 400 | No live session: enable the bridge first |
+| 400 | The bridge is not connected, or the replica that held its connection has stopped. Nothing was sent. Check that the integration is enabled and the bridge's container runs; it reconnects by itself, then retry |
+| 503 | This replica does not know yet where the bridge is connected, and nothing was sent. Retry; nothing can apply twice |
+| 504 | No confirmation came back in time; the action may or may not have applied. For a window, the page hides the code: press the button again and use only a code from an answer that succeeded. For an unpair, the Ecosystems tab reloads; if the fabric is still listed, unpair again |
 
-**The Matter bridge link** holds the tenure itself: a command the bridge forwards from a controller has no idempotency
-key, so the link checks ownership immediately before each canonical command it sends and each scene it activates.
-Once the stop has begun nothing is sent or answered, however long the link takes to close; the bridge never resends a
-command, so one refused there is dropped. A fence or a drain ends the tenure; for a moment after a fence the old link
-can still be open while it refuses to send, as a peer builds its own. Peers reach the holder over the library's keyed
-ask to `matter-bridge-link`.
+When the replica that holds the connection stops, the bridge connects to another one and the link starts there. A
+command a controller sends in between is lost; the bridge never resends it. The readiness list names the replica the
+bridge is connected to.
 
 | Area | Effect behind round-robin |
 |---|---|
-| Matter bridge state | The link owner sends exposed-device state for devices with an active source on link start or session open, heals database differences on bus reconnect, probes at most every 45 s, and resends every exposed device within 90 s of a bridge reconnect on any replica and at the latest 10 min 45 s after its previous resend, which bounds a state frame lost on the last hop. Publishers filter through their cached exposure set |
-| Matter button presses | A press ingested on a replica that does not hold the link is forwarded to the holder and dropped if it waited 3 s in the forward queue; it is lost while no holder is known, while the holder moves and while Redis is down. `reeve_matter_bridge_button_presses_total{outcome}` counts the outcomes |
+| Matter bridge state | The link sends exposed-device state for devices with an active source on link start or session open, heals database differences when a replica appears, probes at most every 45 s, and resends every exposed device within 90 s of a bridge reconnect on any replica and at the latest 10 min 45 s after its previous resend, which bounds a state frame lost on the last hop. The other replicas publish the state changes they see, and the link drops those of devices that are not exposed |
+| Matter button presses | A press seen by a replica the bridge is not connected to is published to the one it is connected to. It is lost while the bridge is connecting to another replica and when the two replicas cannot reach each other. `reeve_matter_bridge_button_presses_total{outcome}` counts the outcomes |
 
 ## Settings reference
 

@@ -154,7 +154,7 @@ a single file, so its layer must be the entry assembly and nothing else (the hos
 
 A `reeve-build-v1:` signature and a signature over the entry assembly alone read `VerificationFailed`. A manifest
 whose `signature` (top level, or on a build) is an Ed25519 signature is refused before it is parsed, with the reason
-`signature_retired`, at install, restore, catalogue and load, whatever `Plugins:RequireSignature` says. Such a release was signed before the SDK split and is not re-signed in place: the publisher releases it again, built on the SDK and packed with a current `reeve-plugindev pack`.
+`signature_retired`, at install and at load, whatever `Plugins:RequireSignature` says. Such a release was signed before the SDK split and is not re-signed in place: the publisher releases it again, built on the SDK and packed with a current `reeve-plugindev pack`.
 
 A verified build whose `minSdkVersion` is below, or in another major than, the `Reeve.PluginAbstractions` version its
 signed `deps.json` names is refused at install and at load as `sdk_floor_below_build`.
@@ -308,24 +308,22 @@ acknowledgement ever weakens an earlier check.
 
 Hardening applied on the way in: the artifact is streamed and hashed in one pass with a size cap
 enforced as it goes; a manifest over one megabyte is rejected before it is parsed; `dllAssetName` must match a strict
-filename pattern with no path separators; tar extraction is path-containment checked and size-capped,
-skips debug symbols, and unlinks an existing file before rewrite so overwriting a loaded assembly
-does not fail with a sharing violation; and the artifact must be a genuine managed assembly (PE
-header plus CLR metadata), checked at install and defensively again at load.
+filename pattern with no path separators; tar extraction is path-containment checked and size-capped and
+skips debug symbols; and the artifact must be a genuine managed assembly (PE
+header plus CLR metadata).
 
 The asset download host is checked against the provider allowlist before any request is made, and again by the
 HTTP client that performs the download.
 
-The validated manifest is persisted next to the artifact, and the backend resolves the entry assembly from its
+The validated manifest is stored on the installation record, and the backend resolves the entry assembly from its
 `dllAssetName`, never from a filename glob.
 
 The backend builds a native type from the manifest's `declared` section and loads no assembly to do so. Before the first
 use of the type in a pool, the pool describes the assembly in its fetched copy of the build, which holds no manifest,
 and the backend compares the answer with the section: an assembly that exports no plugin of the manifest's type id is
 refused `type_not_found`, one that differs anywhere is refused `declaration_mismatch` naming the member path, and either
-refusal is audited as `plugin.load.rejected`. A hand-edited on-disk manifest is obeyed as far as it matches its
-assembly, which is inside the trust model; a swapped artifact is caught by
-that comparison in a pool that has not described it.
+refusal is audited as `plugin.load.rejected`. An install asks the pool before it records anything
+([one operation per install](plugin-installs.md#one-operation-per-install)).
 
 ### One artefact, several builds
 
@@ -345,42 +343,23 @@ and the manifest declares `builds[]`, each `{targetFramework, sha256, minSdkVers
 is read as a list of one (its framework is read from the assembly), so every check below applies to
 both.
 
-Install, restore and re-pull extract the layer into a **staging directory**, `.staging/` at the top of the
-install root, never into the version directory. It shares the version directories' filesystem, which is what
-makes the move below a rename, and every reader of the install root (manifest scans, the manifest cache, the
-`Reeve.Plugins.*.dll` convention glob) skips it, so no loader, pruner or orphan report ever sees a layer that
-is still being judged. All three arms then run the same checks: the entry of every build exists and is a
+An install extracts the layer into a staging directory of its own and checks it there: the entry of every build exists and is a
 managed assembly (a flat manifest is a list of one), its `TargetFrameworkAttribute` equals the declared
 framework, its SHA-256 equals the declared `sha256`,
 and its signature verifies to the same status and key as every other build. A
-`reeve-plugin.json` anywhere below the layer's top is refused; and no
-reader of the install root offers a manifest that lies inside another manifest's directory, so one planted
-in a plugin's own subtree is never a second plugin the boot pin could pick. Any mismatch refuses the whole release. A refusal deletes the staging directory and never touches the version
-directory, so a refused same-version reinstall leaves the live files unchanged. Only a layer that passed every check (and, for an
-install, stored its artefact) moves into the version directory: a new version by renaming the staging
-directory, atomically, never by copying a tree. A same-version reinstall cannot rename the directory (a live
-load context reads files from it by path), so its old files move aside under `.staging/`, the layer's move
-in and the manifest goes last; the directory then holds exactly the new layer (empty old subdirectories are
-removed), and a failure on the way puts the old set back. If putting a file back fails too, the error is
-reported with the first and the set kept aside under `.staging/`. A `.staging` segment anywhere below a scanned root is skipped, so an install root nested in
-the bundled root is covered too. A staging directory a crash left behind is ignored by every
-reader and removed by the next install once a day old.
-
-Every version directory holds a `.artifact-sha256` file naming the digest of the artefact it was written from. A
-replica reuses a directory already on disk only when that file matches the digest of the installation record; a
-mismatch or a missing file makes it fetch the artefact again, from object storage first and the repository
-otherwise, so a same-version reinstall with other bytes reaches every replica. A directory without the marker is marked and kept when its manifest is the installed one.
+`reeve-plugin.json` anywhere below the layer's top is refused, so one planted
+in a plugin's own subtree is never a second plugin. Any mismatch refuses the whole release, and the installed version
+stays as it is.
 
 The stored artefact of a list is always the layer. The same-version code-change anomaly compares the
-layer digest for a list (it covers every build) and the entry hash for a flat manifest, against the
-version directory being replaced when the installation record is at that version; adding or
-dropping a build between versions is not an anomaly. The signature revalidation sweep checks each build's
-signature over the bytes on disk, so a build replaced after install records `VerificationFailed`.
+layer digest for a list (it covers every build) and the entry hash for a flat manifest; adding or
+dropping a build between versions is not an anomaly. When the trusted keys change, each installed build's
+signature is checked again.
 
 The GitHub and GitLab channels download one assembly and cannot carry a list: a manifest from them that
 declares `builds` is skipped at sync and refused at install as `invalid_build`.
 
-Which build loads is decided at load time on every boot, registration, reload and start, not at install; see [which
+Which build loads is decided each time a replica registers the type, not at install; see [which
 entry file loads](plugins.md#which-entry-file-loads). The declaration the install gate judges is the manifest's own, and
 the gate loads no assembly.
 
@@ -459,7 +438,7 @@ it to the new repository, and any park it held is cleared, because its anomalies
 repository's release, and the old repository's installation record and grant are deleted in the same save, so a late
 update commit for the old repository does not re-point the subscription. Switching back to that repository later is
 a new grant, so it asks for consent again. An install of a type that has instances has to name the instance it updates, or it is refused
-with `instance_not_named` (see [what an install request means](plugin-installs.md)).
+with `instance_not_named` (see [what an install request means](plugin-installs.md#what-an-install-request-means)).
 
 Any anomaly makes the install return a conflict with `requires_confirmation` and the full list. The
 operator re-calls with acknowledgements bound to that exact release, and the server re-verifies hash
@@ -520,34 +499,27 @@ they are not read as that administrator's own action; the sweep's own rows carry
 
 ## Sync, rate limits and removal
 
-The periodic sync is the `plugin-repository-sync` unit kind, which one replica owns: it walks every enabled repository,
-index-owned ones included, every `Plugins:SyncIntervalHours`, and runs the auto-update sweep after each walk. An OCI tag
-whose manifest digest is the one the owner's previous walk recorded is checked with one manifest `HEAD` and keeps its
-release row; only a new or re-pushed tag is fetched again. The memory of walked digests lives in that replica's
-process, so a new owner, a restart or a manual sync on another replica walks every tag once.
-Background sync takes a per-repository cluster mutex (`plugin-repo-sync:{id}`) and auto-update runs inside it, so replicas
-never double-sync or double-install one repository while different repositories proceed in parallel.
-A background trigger (the periodic job, a resource index fanning out) skips a repository whose mutex is held. An operator's
-manual sync never skips: it polls for the mutex until the holder finishes, runs its own pass, and answers only after that pass
-completes, bounded by the request's ten-minute timeout, so the releases read that follows is current. A replica that is
-draining or fenced refuses it at once (`503 replica_not_serving`), and a sync walk whose mutex is lost before it saves answers `409 install_in_progress`; a loss during the auto-update walk after the save
-leaves the rest to the next tick and the sync answers success.
-Every plugin operation lock (sync, install, update start, retention, the broadcaster's apply) is a cluster mutex, which a
-replica that is not serving, draining or fenced does not hold: a pass checks the mutex's `Lost` token between its steps and
-stops at the next one, and drops the changes it had tracked but not saved. A walk that stops before its single save leaves
-nothing and is redone by the next trigger; an install that stops before its record commits answers `409 install_in_progress`
-and is retried. An install never stops after its record committed, neither on a lost lock nor on a client that disconnects
-or a proxy that cuts the request: the tail (parameters, consent re-judge, hot load, audit,
-install count, the auto-update bookkeeping) runs to the end, also while the backend stops, where only the host's shutdown
-budget (`Hosting:ShutdownTimeoutSeconds`) and the orchestrator's kill deadline bound it, because nothing would redo it. A rolling deploy abandons the
-passes of the draining replica this way.
+The periodic sync is the maintenance step `catalogue`. Once a minute it looks for enabled repositories and indexes that
+are due and syncs them one after the other, indexes first. A repository is due when it was never synced, six hours after
+a success, and 5, 10, 20 minutes and so on, up to six hours, after failures in a row. A restart starts the retries at
+5 minutes again. Every plugin repository sync ends with the auto-update sweep of that repository. An OCI tag
+whose manifest digest is the one the previous walk recorded is checked with one manifest `HEAD` and keeps its
+release row; only a new or re-pushed tag is fetched again. The memory of walked digests lives in the process of the
+replica that runs the repository's sync, so a restart or a sync that runs on another replica walks every tag once.
+One grain per repository runs every sync of it, the periodic one, a manual one and one a resource index starts, and
+auto-update runs inside it, so replicas never double-sync or double-install one repository while different repositories
+proceed in parallel ([cluster](../architecture/cluster.md#one-grain-syncs-a-repository)). A sync asked for while another
+one of the repository runs waits, runs its own pass and answers after it, so the releases read that follows is current.
+A sync that takes longer than ten minutes ends and is recorded as failed. A manual sync whose call lasts that long
+answers `202`; the repository row shows how it ended.
+An install takes no cluster lock: its open [operation](plugin-installs.md#one-operation-per-install) refuses a second one of
+the type with `409 install_in_progress`.
 A release that fails manifest validation is skipped and logged — one poisoned release must never abort a whole sync or a
 whole index materialization. A release signed before the SDK split
 (`signature_retired`) is logged at Warning only when it is installed, is the target of a pending update or is the
 newest release the repository offers (the newest stable release, or the newest prerelease when none is stable; on an OCI
 repository only the tags its owning index offers count); the other such tags are logged at Debug, because updating the
-installed plugin leaves nothing to act on. The signing-key revalidation applies the same rule to the version
-directories it skips. That holds for a manifest over one megabyte and for a `declared` section the install
+installed plugin leaves nothing to act on. The same holds for a manifest over one megabyte and for a `declared` section the install
 refuses as `invalid_declaration`: the sync checks the size before it parses, logs the release and records nothing about
 it on the repository, so the repository's last sync error does not name it. An OCI tag whose manifest was rejected is
 remembered in process memory by its manifest digest; later syncs skip it, without a pull or a warning, until the tag is
@@ -580,56 +552,23 @@ existing releases, is silent. `plugin.signature.verified` / `unsigned` / `reject
 verification found a different status than the one stored, in either direction. A successful peer call and a routine OAuth token
 refresh are not audited; a refused, failed or cancelled peer call is. A token refresh writes a row only when
 it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or clears that flag
-(`plugin.oauth.reauth_cleared`); failures inside the retry budget write nothing. Browsing the marketplace is not audited either.
+(`plugin.oauth.reauth_cleared`); any other failure writes nothing. Browsing the marketplace is not audited either.
 
 ## Install failure reasons
 
-| Reason | Meaning |
-|---|---|
-| `repository_not_found` | The targeted repository does not exist. |
-| `release_not_found` | No cached release with that version. |
-| `invalid_manifest` | Strict validation failed — a missing field, malformed JSON, an unknown permission code, a `minSdkVersion` that is not a version, or a `minSdkVersion` beside `minBackendVersion` or a `compatibility` block. |
-| `sdk_floor_missing` | The release declares no `minSdkVersion`: it was built before the SDK split. Update the plugin to a release built on SDK 1.4.0 or later; upgrading Reeve does not cure it, and the compatibility warning mode does not admit it. |
-| `sdk_too_old` | The release's `minSdkVersion` is above the SDK this Reeve provides, in the same major. Upgrade Reeve to a release that provides the SDK. The compatibility warning mode installs anyway. |
-| `sdk_major_mismatch` | The release was built for another SDK major than this Reeve provides. Upgrading Reeve cures it only when the release's major is the higher one; otherwise install a release built for the SDK this Reeve provides. The compatibility warning mode does not admit it. |
-| `sdk_floor_below_build` | The release's verified signature covers a `deps.json` that names a `Reeve.PluginAbstractions` above the declared `minSdkVersion`, or in another major. The publisher repacks it. |
-| `signature_retired` | The manifest carries an Ed25519 signature (top level or on a build): the release was signed before the SDK split with an algorithm Reeve no longer accepts. Update the plugin to a release signed with ML-DSA-65. |
-| `invalid_build` | A `builds` list is malformed or one of its builds fails verification. Malformed: declared beside a top-level `sha256`, `signature`, `minSdkVersion`, `minBackendVersion` or `compatibility`; empty; a framework that is not `netN.0` (N below 1000); two builds of one framework; some builds signed and others not; an unknown or malformed build field; on a GitHub or GitLab release. Failing: a missing build directory or entry, a non-managed entry, a framework attribute that differs from the declared framework, a SHA-256 that differs from the claim, builds that verify to different statuses or keys, or a `reeve-plugin.json` below the layer's top. The detail names the build; the whole install is refused and nothing reaches the version directory (422). A flat manifest's entry hash mismatch uses the same reason. |
-| `target_framework_unsupported` | The native entry assembly targets a .NET major newer than the host's runtime, or, for a list, no build targets a major the runtime can run. The extracted file is deleted, `plugin.install.failed` is audited and the request answers 422; the compatibility warning mode does not admit it. A host upgrade is the remedy. |
-| `padded_plugin_type_id` | `pluginTypeId` was declared with leading or trailing whitespace. Storage trims it, so admitting it would file the plugin under a different identity. Readers still parse such a manifest — only the install refuses. |
-| `non_canonical_plugin_type_id` | `pluginTypeId` has an upper-case letter. A plugin type id is lower case, and the host compares it exactly everywhere; the detail names the lower-case form to declare. |
-| `reserved_storage_namespace` | `pluginTypeId` contains `:` or is `.` or `..`. The type id is the plugin's object-storage namespace, and `:` belongs to the host's `core:` namespaces |
-| `invalid_asset_name` | The entry assembly name has path separators or fails the filename pattern. |
-| `invalid_sha256` | The hash field is not 64 lowercase hex characters. |
-| `declaration_missing` | A native manifest has no `declared` section: the plugin was packed before the declaration existed. The detail says to update it to a release packed with Reeve.PluginDev 1.3.0 or later. The install is refused and audited (422); a sync skips the release and an auto-update never picks it. |
-| `nothing_declared` | The `declared` section has no factory and no part (no block, trigger or alert subscriber), so the plugin would contribute nothing. |
-| `block_declaration_refused` | The `declared` section names a workflow block this host's workflow library refuses. The detail names the block ids and, per block, the category of the refusal (a port name shared by an input and an output, a text missing or over its bound, a shape the workflow library refuses), never the text or names of the declaration. |
-| `untrusted_host` | The download host is outside the provider allowlist. |
-| `sha256_mismatch` | The streamed artifact hash did not match the claim. |
-| `invalid_assembly` | The file is not a real managed assembly. |
-| `asset_too_large` | The artifact exceeds `Plugins:MaxAssetSizeBytes`. |
-| `artifact_too_large` | The artifact exceeds the active object-storage backend's per-object cap — a **different** setting from the asset cap above. See [where an installed artifact lives](plugin-installs.md#where-an-installed-artifact-lives). |
-| `artifact_digest_mismatch` | The downloaded bytes do not hash to the digest the release declared, so the cluster's copy could not be stored under it. |
-| `artifact_not_stored` | The cluster's copy was written and did not read back. The install is refused rather than recorded. |
-| `artifact_store_migrating` | An object-storage backend migration is blocking writes. The only transient reason in this table: it answers 503, and the same request succeeds once the migration finishes. |
-| `manifest_too_large` | The manifest exceeds one megabyte (1 MiB of UTF-8). The install and update gate and the syncs check it before they parse; a sync skips such a release and an OCI sync stops reading the config blob at the cap. |
-| `invalid_declaration` | The manifest's `declared` section cannot be read or fails the checks the backend runs on a plugin factory: it is not valid for this build's schema, a list or text is over its bound, or a described value is refused (an unknown permission, a duplicate configuration field, hosts without the host-scoped permission). A trigger type or alert subscriber the backend refuses (a text over its bound, a name declared twice) is refused under the same reason. The detail names the member or the check that failed (for a trigger type or alert subscriber: the part and the check, never a declared value). The install is refused and audited (422); a sync skips the release. |
-| `signature_required` | Signatures are required and the artifact is unsigned or failed verification. |
-| `rate_limited` | The upstream provider returned a rate-limit response outside the retry budget. |
-| `no_plugin_pool` | No plugin pool exists. Every install and update is refused until a pool exists. |
-| `install_pool_required` | A native type with no placement was installed while no pool is the default and the request named none. |
-| `install_pool_differs` | The request named a pool other than the one the native type already runs in. |
-| `install_pool_unknown` | The pool the request named does not exist. |
-| `plugin_directory_not_writable` | The replica's plugin folder cannot be written. The detail names the folder and the setting to change. |
+Every code an install, an update or an approval can be refused with, its HTTP status and what to do is in
+[why an install is refused](plugin-installs.md#why-an-install-is-refused).
 
-The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `host_builds_mixed`, `plugin_directory_not_writable`, `instance_deleted`, `no_plugin_pool`, `install_pool_required` and `install_pool_differs` answer 409. `instance_not_named` answers 400. `host_membership_unconfirmed` and `artifact_store_migrating` answer 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
+A repository sync has codes of its own for its answer: a manual sync answers 404 for `repository_not_found` and
+422 for every other reason, such as `rate_limited` (the provider limits requests: configure a token for it, or wait) and
+`sync_error` (the text says why).
 
 ## What an operator will meet
 
 | Symptom | Cause | Do |
 |---|---|---|
 | A plugin installs and never starts | The assembly exports no plugin of the manifest's type id (`type_not_found`), does not match the manifest's `declared` section (`declaration_mismatch`), or is not a real managed assembly | Read the instance error and the `plugin.load.rejected` audit; the publisher fixes the manifest or the build |
-| A plugin disappears after a restart, or works on one replica only | Artifacts are per-replica storage, and reload and hot-registration are per-replica | Boot self-heal restores it from the cluster's stored copy or, failing that, from the source, reading the installation record rather than the grant, so it works with zero instances; roll the deployment to converge plugin code globally. See [three independent states](plugin-installs.md#three-independent-states) and [where an installed artifact lives](plugin-installs.md#where-an-installed-artifact-lives) |
+| A plugin works on one replica only | The replicas run different builds of Reeve, and one of them refuses the installed version | Read the reason in that replica's log, and finish the rollout of the backend. See [three independent states](plugin-installs.md#three-independent-states) and [where an installed artifact lives](plugin-installs.md#where-an-installed-artifact-lives) |
 | A newly published plugin never appears | An index refresh returned "not modified", or one bad entry failed the whole materialization pass | Re-pointing an index URL keeps the old validator and can produce a false "unchanged" |
 | Every release of a repository reports verification failed | The wrong public key was pinned | Verify a real release offline against the **manifest's** hash before pinning |
 | A previously verified plugin drops to unsigned after a key change | Setting or clearing a key revalidates that repository immediately | Deliberate — a stale verified status would raise a false critical on the next update |
@@ -638,7 +577,6 @@ The reason also sets the HTTP status of an install. `release_not_found` and `rep
 | A plugin refuses to load after a host upgrade | Its `minSdkVersion` is in another SDK major than this Reeve provides, or it has none (`sdk_major_mismatch`, `sdk_floor_missing`), or its manifest carries an Ed25519 signature (`signature_retired`) | For the SDK codes the audit names the SDK this Reeve provides (and the floor, when the plugin has one), and `signature_retired` says the release carries a signature Reeve no longer accepts; the publisher ships a release built on that SDK, and switching enforcement to warn does not admit it |
 | A newly published plugin refuses to install, with a message that it needs a newer Reeve SDK | It was built against a newer SDK package than this Reeve provides (`sdk_too_old`) | Upgrade Reeve to a release that provides the SDK, or ask the publisher for a release built against an older SDK |
 | A repository sync fails with a rate-limit reason | The anonymous upstream quota is exhausted | Configure a token for that provider, or wait |
-| An "update available" badge that will not clear | It compares the on-disk artifact hash against the loaded one | It clears after a successful reload; for a sidecar-bearing update it also clears when the update reaches its terminal phase |
 | A plugin's sidecar is never created and the workload awaits consent | The grant does not carry the deployment permission | Re-grant it, or the publisher must declare it |
 | A plugin's outbound calls fail with a denial | The target host is outside the granted allowlist | Widen the grant within what the manifest requested; the denial is listed on the egress dashboard and raises the `egress.denied` alert |
 | A plugin cannot reach a service on the local network | The host is not in its grant, the address is always closed (loopback, link-local, carrier-grade NAT, multicast), or `Plugins:Egress:LanOnlyThroughOwnerAddresses` is on and the name is fixed in the manifest | Grant the host; for an always-closed address list an exact `IpAddress` entry of the egress allowlist; under the tightening take the address from configuration or add the host as a `PrivateHost` entry of the egress allowlist |

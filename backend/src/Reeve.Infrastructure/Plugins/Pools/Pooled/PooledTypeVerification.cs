@@ -2,10 +2,11 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Auditing;
+using Reeve.Application.Common;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
-using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -15,9 +16,9 @@ using Reeve.PluginPackaging.Declarations;
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed record PooledTypeSource(
-    string PluginTypeId, string? Version, string AssemblyPath, string AssemblySha256, PluginDeclaration Declared);
+    string PluginTypeId, string? Version, PluginBuildRef Build, string AssemblySha256, PluginDeclaration Declared);
 
-internal sealed record PooledTypeRefusal(string PoolId, string PluginTypeId, string? Version, string AssemblyPath, string Code, string Problem);
+internal sealed record PooledTypeRefusal(string PoolId, string PluginTypeId, string? Version, PluginBuildRef Build, string Code, string Problem);
 
 internal interface IPooledTypeVerification
 {
@@ -25,7 +26,7 @@ internal interface IPooledTypeVerification
 
     void Forget(string pluginTypeId);
 
-    bool IsVerifying(PoolReplicaId replicaId, string pluginTypeId) => false;
+    IReadOnlyList<PluginBuildRef> CandidatesOf(string pluginTypeId, PoolReplicaId replicaId) => [];
 
     event Action<PooledTypeRefusal>? Refused;
 }
@@ -42,7 +43,7 @@ internal interface IPooledTypeJudge
 internal sealed class PooledTypeVerification(
     TimeProvider timeProvider,
     PoolFailures failures,
-    IPluginFileLists lists,
+    IPluginBuilds builds,
     Func<PluginRuntimeRecords> records,
     IServiceScopeFactory scopeFactory,
     Func<GrainPoolCallers> callers,
@@ -81,7 +82,7 @@ internal sealed class PooledTypeVerification(
     private readonly Lock sync = new();
     private readonly Dictionary<string, Dictionary<string, Task>> verdicts = [];
     private readonly Dictionary<string, PooledTypeRefusal> refusals = new(StringComparer.Ordinal);
-    private readonly Dictionary<(PoolReplicaId Replica, string TypeKey), int> describing = [];
+    private readonly List<(PoolReplicaId Replica, string TypeKey, PluginBuildRef Build)> describing = [];
     private readonly ConditionalWeakTable<PluginDeclaration, string> canonicalForms = new();
 
     public event Action<PooledTypeRefusal>? Refused;
@@ -131,7 +132,7 @@ internal sealed class PooledTypeVerification(
             poolId,
             source.PluginTypeId,
             source.Version,
-            source.AssemblyPath,
+            source.Build,
             PluginCallCodes.DeclarationMismatch,
             PooledCallFailures.RefusedInPool(
                 NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference), poolId));
@@ -154,7 +155,7 @@ internal sealed class PooledTypeVerification(
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(refused);
         var refusal = new PooledTypeRefusal(
-            poolId, source.PluginTypeId, source.Version, source.AssemblyPath, refused.Code,
+            poolId, source.PluginTypeId, source.Version, source.Build, refused.Code,
             PooledCallFailures.RefusedInPool(PoolCallLimits.CutMessage(refused.Message), poolId));
         bool raised;
         lock (sync)
@@ -172,11 +173,11 @@ internal sealed class PooledTypeVerification(
 
     public bool IsBetweenBuilds(string poolId) => callers().For(poolId).Builds is not PoolBuildSpread.Uniform;
 
-    public bool IsVerifying(PoolReplicaId replicaId, string pluginTypeId)
+    public IReadOnlyList<PluginBuildRef> CandidatesOf(string pluginTypeId, PoolReplicaId replicaId)
     {
         lock (sync)
         {
-            return describing.ContainsKey((replicaId, pluginTypeId.ToLowerInvariant()));
+            return [.. describing.Where(open => open.Replica == replicaId && open.TypeKey == pluginTypeId.ToLowerInvariant()).Select(open => open.Build)];
         }
     }
 
@@ -220,7 +221,7 @@ internal sealed class PooledTypeVerification(
                     poolId,
                     source.PluginTypeId,
                     source.Version,
-                    source.AssemblyPath,
+                    source.Build,
                     PluginCallCodes.DeclarationMismatch,
                     PooledCallFailures.RefusedInPool(
                         NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference), poolId));
@@ -229,7 +230,7 @@ internal sealed class PooledTypeVerification(
         catch (PooledPluginCallException exception) when (JudgingCodes.Contains(exception.Code) && !IsBetweenBuilds(poolId))
         {
             refusal = new PooledTypeRefusal(
-                poolId, source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code,
+                poolId, source.PluginTypeId, source.Version, source.Build, exception.Code,
                 PooledCallFailures.RefusedInPool(PoolCallLimits.CutMessage(exception.Message), poolId));
         }
         catch (PooledPluginCallException exception) when (JudgingCodes.Contains(exception.Code))
@@ -270,10 +271,10 @@ internal sealed class PooledTypeVerification(
 
     private async Task<PluginTypeDescriptor> DescribeAsync(string poolId, PooledTypeSource source)
     {
-        var open = (PoolHostObservers.IdOf(backendReplicaId, poolId), source.PluginTypeId.ToLowerInvariant());
+        var open = (PoolHostObservers.IdOf(backendReplicaId, poolId), source.PluginTypeId.ToLowerInvariant(), source.Build);
         lock (sync)
         {
-            describing[open] = describing.GetValueOrDefault(open) + 1;
+            describing.Add(open);
         }
 
         try
@@ -284,14 +285,7 @@ internal sealed class PooledTypeVerification(
         {
             lock (sync)
             {
-                if (describing[open] == 1)
-                {
-                    describing.Remove(open);
-                }
-                else
-                {
-                    describing[open]--;
-                }
+                describing.Remove(open);
             }
         }
     }
@@ -308,7 +302,7 @@ internal sealed class PooledTypeVerification(
         try
         {
             await AwaitRegistrationAsync(poolId, source.PluginTypeId, budget.Token).ConfigureAwait(false);
-            var list = await lists.OfAsync(source.AssemblyPath, budget.Token).ConfigureAwait(false);
+            var list = (await builds.OpenAsync(source.Build, budget.Token).ConfigureAwait(false)).Files;
             return await caller.DescribeAsync(
                 new TypeDescribe(source.PluginTypeId, list.EntryPath, list.Digest, backendReplicaId), DescribeBudget, budget.Token).ConfigureAwait(false);
         }
@@ -369,7 +363,7 @@ internal sealed class PooledTypeVerification(
     {
         logger.LogError(
             "The plugin type '{PluginTypeId}' is refused ({Code}): {Problem}",
-            refusal.PluginTypeId, refusal.Code, refusal.Problem);
+            LogValue.Safe(refusal.PluginTypeId), refusal.Code, LogValue.Safe(refusal.Problem));
         try
         {
             records().RecordOccurrence(

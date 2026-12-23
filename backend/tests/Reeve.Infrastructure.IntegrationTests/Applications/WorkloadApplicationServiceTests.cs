@@ -14,7 +14,6 @@ using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Applications;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Consent;
@@ -53,7 +52,6 @@ public sealed class WorkloadApplicationServiceTests
     private readonly IDeploymentCapabilities capabilities = Substitute.For<IDeploymentCapabilities>();
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
     private readonly IWorkloadInstallPreviewService preview = Substitute.For<IWorkloadInstallPreviewService>();
-    private readonly IClusterMutexProvider mutexes = Substitute.For<IClusterMutexProvider>();
     private readonly IWorkloadUpdateInitiator updates = Substitute.For<IWorkloadUpdateInitiator, IWorkloadUpdateCohortInitiator>();
     private readonly IActiveWorkloadIntentProvider activeIntents = Substitute.For<IActiveWorkloadIntentProvider>();
     private readonly IWorkloadUpdateIntentRepository intents = Substitute.For<IWorkloadUpdateIntentRepository>();
@@ -63,8 +61,6 @@ public sealed class WorkloadApplicationServiceTests
     {
         clock.UtcNow.Returns(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
         capabilities.IsOn(Arg.Any<CapabilitySwitch>()).Returns(true);
-        mutexes.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Substitute.For<IClusterMutex>());
         workloadInstances.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<WorkloadInstance>());
         workloadInstances.ListByStateAsync(Arg.Any<WorkloadInstanceState>(), Arg.Any<CancellationToken>())
@@ -137,53 +133,84 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task A_singleton_deploy_is_refused_while_another_deploy_of_its_type_holds_the_admission()
+    public async Task Two_simultaneous_deploys_of_a_single_type_leave_one_owner_and_one_set_of_workloads()
     {
-        await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_is_refused_while_another_deploy_of_its_type_holds_the_admission));
-        mutexes.TryAcquireAsync($"application-deploy:{TypeId}", Arg.Any<CancellationToken>()).Returns((IClusterMutex?)null);
-
-        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
-
-        (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
-            .Which.Code.Should().Be(ApplicationRefusedException.Busy);
-        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_singleton_deploy_releases_its_admission_once_it_is_done()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_releases_its_admission_once_it_is_done));
-        var admission = Substitute.For<IClusterMutex>();
-        mutexes.TryAcquireAsync($"application-deploy:{TypeId}", Arg.Any<CancellationToken>()).Returns(admission);
-
-        await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
-
-        await admission.Received(1).DisposeAsync();
-    }
-
-    [Fact]
-    public async Task A_singleton_deploy_that_finds_another_owner_recorded_while_it_materialized_records_none()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_that_finds_another_owner_recorded_while_it_materialized_records_none));
-        var winner = Guid.NewGuid();
-        lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
+        var name = nameof(Two_simultaneous_deploys_of_a_single_type_leave_one_owner_and_one_set_of_workloads);
+        await using var here = TestDbContextFactory.Create(name);
+        await using var there = TestDbContextFactory.Create(name, ensureFresh: false, ensureCreated: false);
+        var bothPassedTheFirstCheck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var arrived = 0;
+        pins.PinsAsync(Arg.Any<IReadOnlyDictionary<string, IReadOnlyList<string>>>(), Arg.Any<CancellationToken>())
             .Returns(async _ =>
             {
-                db.WorkloadApplications.Add(new Reeve.Domain.Applications.WorkloadApplication(
-                    winner, TypeId, "Matter bridge",
-                    new Reeve.Domain.Workloads.ConsentedDeploymentProfile(
-                        new Dictionary<string, WorkloadPrivilegeRequirements>()),
-                    null, clock.UtcNow));
-                await db.SaveChangesAsync();
+                if (Interlocked.Increment(ref arrived) == 2)
+                {
+                    bothPassedTheFirstCheck.SetResult();
+                }
+
+                await bothPassedTheFirstCheck.Task;
+                return (IReadOnlyDictionary<string, WorkloadAttachmentPin>)new Dictionary<string, WorkloadAttachmentPin>();
+            });
+
+        var deploys = new[] { here, there }
+            .Select(db => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None))
+            .ToArray();
+        await Task.WhenAll(deploys).ContinueWith(_ => { }, TaskScheduler.Default);
+
+        var deployed = deploys.Should().ContainSingle(deploy => deploy.IsCompletedSuccessfully).Which.Result;
+        deploys.Single(deploy => deploy.IsFaulted).Exception!.InnerException.Should().BeOfType<ApplicationRefusedException>()
+            .Which.Code.Should().Be(ApplicationRefusedException.Invalid);
+        await lifecycle.Received(1).MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
+        (await here.WorkloadApplications.AsNoTracking().SingleAsync()).Id.Should().Be(deployed.Id);
+    }
+
+    [Fact]
+    public async Task A_deploy_records_the_owner_before_the_workloads_exist()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_deploy_records_the_owner_before_the_workloads_exist));
+        var owned = false;
+        lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var id = call.Arg<WorkloadGroupInstall>().GroupInstanceId;
+                owned = await db.WorkloadApplications.AsNoTracking().AnyAsync(application => application.Id == id);
                 return WorkloadMaterializeResult.Materialized;
             });
 
-        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
 
-        (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
-            .Which.Code.Should().Be(ApplicationRefusedException.Invalid);
-        (await db.WorkloadApplications.AsNoTracking().Select(application => application.Id).ToListAsync())
-            .Should().Equal(winner);
+        owned.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_deploy_whose_caller_left_while_the_workloads_were_written_leaves_no_owner()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_deploy_whose_caller_left_while_the_workloads_were_written_leaves_no_owner));
+        using var request = new CancellationTokenSource();
+        lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
+            .Returns<WorkloadMaterializeResult>(_ =>
+            {
+                request.Cancel();
+                throw new OperationCanceledException(request.Token);
+            });
+
+        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), request.Token);
+
+        await deploy.Should().ThrowAsync<OperationCanceledException>();
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_application_without_workloads_is_listed_and_removed()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_application_without_workloads_is_listed_and_removed));
+        var deployed = await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+
+        var listed = await Service(db).ListAsync(CancellationToken.None);
+        await Service(db).RemoveAsync(ActorId, deployed.Id, purgeData: false, CancellationToken.None);
+
+        listed.Should().ContainSingle().Which.Workloads.Should().BeEmpty();
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -536,49 +563,6 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task A_plugin_pool_deploy_whose_admission_lapses_before_it_materializes_deploys_nothing()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_deploy_whose_admission_lapses_before_it_materializes_deploys_nothing));
-        RequireTheTypeOf(PluginPoolApplication.TypeId);
-        var applicationId = await PoolRowAsync(db);
-        using var lease = new CancellationTokenSource();
-        var admission = Substitute.For<IClusterMutex>();
-        admission.Lost.Returns(lease.Token);
-        mutexes.TryAcquireAsync($"application-change:{applicationId}", Arg.Any<CancellationToken>()).Returns(admission);
-        pins.PinsAsync(Arg.Any<IReadOnlyDictionary<string, IReadOnlyList<string>>>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                await lease.CancelAsync();
-                return (IReadOnlyDictionary<string, WorkloadAttachmentPin>)new Dictionary<string, WorkloadAttachmentPin>();
-            });
-
-        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
-
-        var refusal = (await deploy.Should().ThrowAsync<ApplicationRefusedException>()).Which;
-        refusal.Code.Should().Be(ApplicationRefusedException.Busy);
-        refusal.Message.Should().Contain("nothing was deployed");
-        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
-        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_plugin_pool_removal_whose_admission_lapsed_keeps_the_pool()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_removal_whose_admission_lapsed_keeps_the_pool));
-        var applicationId = Guid.NewGuid();
-        var lapsed = Substitute.For<IClusterMutex>();
-        lapsed.Lost.Returns(new CancellationToken(canceled: true));
-        mutexes.TryAcquireAsync($"application-change:{applicationId}", Arg.Any<CancellationToken>()).Returns(lapsed);
-        var poolRemoved = false;
-
-        var remove = () => Service(db).RemovePluginPoolAsync(
-            ActorId, applicationId, _ => { poolRemoved = true; return Task.CompletedTask; }, CancellationToken.None);
-
-        (await remove.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
-        poolRemoved.Should().BeFalse();
-    }
-
-    [Fact]
     public async Task Removing_a_plugin_pool_runs_the_step_before_the_teardown_and_never_when_the_change_is_refused()
     {
         await using var db = TestDbContextFactory.Create(nameof(Removing_a_plugin_pool_runs_the_step_before_the_teardown_and_never_when_the_change_is_refused));
@@ -593,14 +577,14 @@ public sealed class WorkloadApplicationServiceTests
                 steps.Add("teardown");
                 return Task.CompletedTask;
             });
-        mutexes.TryAcquireAsync($"application-change:{applicationId}", Arg.Any<CancellationToken>()).Returns((IClusterMutex?)null);
+        activeIntents.GetActiveIntentIdAsync(applicationId, Arg.Any<CancellationToken>()).Returns(Guid.NewGuid());
 
         var refused = () => Service(db).RemovePluginPoolAsync(
             ActorId, applicationId, _ => Task.CompletedTask, CancellationToken.None, _ => { steps.Add("step"); return Task.CompletedTask; });
         (await refused.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
         steps.Should().BeEmpty();
 
-        mutexes.TryAcquireAsync($"application-change:{applicationId}", Arg.Any<CancellationToken>()).Returns(Substitute.For<IClusterMutex>());
+        activeIntents.GetActiveIntentIdAsync(applicationId, Arg.Any<CancellationToken>()).Returns((Guid?)null);
         await Service(db).RemovePluginPoolAsync(
             ActorId, applicationId, _ => Task.CompletedTask, CancellationToken.None, _ => { steps.Add("step"); return Task.CompletedTask; });
 
@@ -879,19 +863,6 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task An_update_is_refused_while_another_change_to_the_application_holds_its_admission()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(An_update_is_refused_while_another_change_to_the_application_holds_its_admission));
-        var application = await SeedRunningAsync(db, RunningVersion);
-        mutexes.TryAcquireAsync($"application-change:{application.Id}", Arg.Any<CancellationToken>()).Returns((IClusterMutex?)null);
-
-        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
-
-        (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
-        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task An_update_into_a_privilege_the_recorded_consent_does_not_cover_is_refused_while_privileged_installs_are_switched_off()
     {
         await using var db = TestDbContextFactory.Create(nameof(An_update_into_a_privilege_the_recorded_consent_does_not_cover_is_refused_while_privileged_installs_are_switched_off));
@@ -960,19 +931,41 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task An_update_while_another_runs_is_refused_as_busy_and_records_no_consent()
+    public async Task An_update_asked_for_while_one_runs_is_refused_as_busy_and_records_no_consent()
     {
-        await using var db = TestDbContextFactory.Create(nameof(An_update_while_another_runs_is_refused_as_busy_and_records_no_consent));
-        var application = await SeedRunningAsync(db, RunningVersion, consent: new ConsentedDeploymentProfile(
-            new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)));
-        updates.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
-            .Returns(WorkloadUpdateInitiationResult.AlreadyInProgress(Guid.NewGuid()));
+        await using var db = TestDbContextFactory.Create(nameof(An_update_asked_for_while_one_runs_is_refused_as_busy_and_records_no_consent));
+        var (application, _, next) = await RunningWithANewDeviceAsync(db);
+        activeIntents.GetActiveIntentIdAsync(application.Id, Arg.Any<CancellationToken>()).Returns(Guid.NewGuid());
 
         var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
 
         (await update.Should().ThrowAsync<ApplicationRefusedException>())
             .Which.Code.Should().Be(ApplicationRefusedException.Busy);
-        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).ConsentedProfile.Workloads.Should().BeEmpty();
+        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).ConsentedProfile.Workloads["matter-bridge"]
+            .Covers(next, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_update_another_replica_started_first_keeps_the_consent_it_needs()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_another_replica_started_first_keeps_the_consent_it_needs));
+        var (application, _, next) = await RunningWithANewDeviceAsync(db);
+        Guid? active = null;
+        activeIntents.GetActiveIntentIdAsync(application.Id, Arg.Any<CancellationToken>()).Returns(_ => active);
+        updates.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                active = Guid.NewGuid();
+                return WorkloadUpdateInitiationResult.AlreadyInProgress(active.Value);
+            });
+
+        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+
+        (await update.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).ConsentedProfile.Workloads["matter-bridge"]
+            .Covers(next, out _).Should().BeTrue();
     }
 
     [Fact]
@@ -1052,84 +1045,25 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task A_change_whose_admission_lapsed_before_it_was_written_changes_nothing()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_change_whose_admission_lapsed_before_it_was_written_changes_nothing));
-        var application = await SeedRunningAsync(db, RunningVersion);
-        var lapsed = Substitute.For<IClusterMutex>();
-        lapsed.Lost.Returns(new CancellationToken(canceled: true));
-        mutexes.TryAcquireAsync($"application-change:{application.Id}", Arg.Any<CancellationToken>()).Returns(lapsed);
-
-        var stop = () => Service(db).SetEnabledAsync(ActorId, application.Id, false, CancellationToken.None);
-        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
-
-        (await stop.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
-        (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
-        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).IsEnabled.Should().BeTrue();
-        (await db.WorkloadApplicationReleases.AsNoTracking().CountAsync()).Should().Be(0);
-        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task An_update_whose_admission_lapses_after_its_consent_is_recorded_starts_nothing_and_keeps_that_consent()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(An_update_whose_admission_lapses_after_its_consent_is_recorded_starts_nothing_and_keeps_that_consent));
-        var (application, _, next) = await RunningWithANewDeviceAsync(db);
-        using var lease = new CancellationTokenSource();
-        var admission = Substitute.For<IClusterMutex>();
-        admission.Lost.Returns(lease.Token);
-        mutexes.TryAcquireAsync($"application-change:{application.Id}", Arg.Any<CancellationToken>()).Returns(admission);
-        pins.PinsAsync(Arg.Any<IReadOnlyDictionary<string, IReadOnlyList<string>>>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                await lease.CancelAsync();
-                return (IReadOnlyDictionary<string, WorkloadAttachmentPin>)new Dictionary<string, WorkloadAttachmentPin>();
-            });
-
-        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
-
-        var refusal = (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which;
-        refusal.Code.Should().Be(ApplicationRefusedException.Busy);
-        refusal.Message.Should().Contain("no update was started");
-        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
-        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).ConsentedProfile.Workloads["matter-bridge"]
-            .Covers(next, out _).Should().BeTrue();
-    }
-
-    [Fact]
     public async Task An_update_whose_start_fails_reports_that_failure_even_when_settling_its_consent_fails_too()
     {
         await using var db = TestDbContextFactory.Create(nameof(An_update_whose_start_fails_reports_that_failure_even_when_settling_its_consent_fails_too));
         var (application, _, _) = await RunningWithANewDeviceAsync(db);
+        var failed = false;
         updates.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromException<WorkloadUpdateInitiationResult>(new TimeoutException("the library timed out")));
+            .Returns(_ =>
+            {
+                failed = true;
+                return Task.FromException<WorkloadUpdateInitiationResult>(new TimeoutException("the library timed out"));
+            });
         activeIntents.GetActiveIntentIdAsync(application.Id, Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromException<Guid?>(new InvalidOperationException("the intents could not be read")));
+            .Returns(_ => failed
+                ? Task.FromException<Guid?>(new InvalidOperationException("the intents could not be read"))
+                : Task.FromResult<Guid?>(null));
 
         var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
 
         (await update.Should().ThrowAsync<TimeoutException>()).Which.Message.Should().Be("the library timed out");
-    }
-
-    [Fact]
-    public async Task A_removal_whose_admission_lapses_during_the_teardown_keeps_the_application_and_says_the_teardown_began()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_removal_whose_admission_lapses_during_the_teardown_keeps_the_application_and_says_the_teardown_began));
-        var application = await SeedRunningAsync(db, RunningVersion);
-        using var lease = new CancellationTokenSource();
-        var admission = Substitute.For<IClusterMutex>();
-        admission.Lost.Returns(lease.Token);
-        mutexes.TryAcquireAsync($"application-change:{application.Id}", Arg.Any<CancellationToken>()).Returns(admission);
-        lifecycle.BeginUninstallAsync(application.Id, WorkloadRetention.RetainAll, Arg.Any<CancellationToken>())
-            .Returns(_ => lease.CancelAsync());
-        workloadInstances.ListByPluginInstanceAsync(application.Id, Arg.Any<CancellationToken>()).Returns([]);
-
-        var remove = () => Service(db).RemoveAsync(ActorId, application.Id, purgeData: false, CancellationToken.None);
-
-        var refusal = (await remove.Should().ThrowAsync<ApplicationRefusedException>()).Which;
-        refusal.Code.Should().Be(ApplicationRefusedException.Busy);
-        refusal.Message.Should().Contain("being torn down");
-        (await db.WorkloadApplications.AsNoTracking().CountAsync()).Should().Be(1);
     }
 
     private const string PoolWorkloadId = "plugin-pool";
@@ -1317,6 +1251,42 @@ public sealed class WorkloadApplicationServiceTests
         refused.Message.Should().Contain("incomplete");
         (await db.WorkloadApplications.AsNoTracking().ToListAsync())
             .Should().OnlyContain(application => application.ConsentedProfile.Workloads.Count == 0);
+    }
+
+    [Fact]
+    public async Task A_pools_cohort_another_replica_started_first_keeps_the_consent_it_needs()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pools_cohort_another_replica_started_first_keeps_the_consent_it_needs));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion, consent: new ConsentedDeploymentProfile(
+            new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)));
+        Guid? active = null;
+        activeIntents.GetActiveIntentIdAsync(garage.Id, Arg.Any<CancellationToken>()).Returns(_ => active);
+        Cohorts.InitiateCohortAsync(Arg.Any<WorkloadUpdateCohortInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                active = Guid.NewGuid();
+                return new WorkloadUpdateCohortInitiationResult { Outcome = WorkloadUpdateInitiationOutcome.AlreadyInProgress };
+            });
+
+        var update = () => Service(db).UpdatePluginPoolsAsync(ActorId, Reviewed(garage), CancellationToken.None);
+
+        (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).ConsentedProfile.Workloads.Should().ContainKey(PoolWorkloadId);
+    }
+
+    [Fact]
+    public async Task A_pool_whose_workloads_were_never_created_does_not_hold_up_the_update_of_the_others()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_whose_workloads_were_never_created_does_not_hold_up_the_update_of_the_others));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion);
+        var attic = await SeedPoolAsync(db, "attic", RunningVersion);
+        workloadInstances.ListByPluginInstanceAsync(attic.Id, Arg.Any<CancellationToken>()).Returns([]);
+        ConsentPreviews(ok: true);
+
+        var previewed = await Service(db).PreviewPluginPoolsUpdateAsync(CancellationToken.None);
+
+        previewed!.Automatic.Should().BeTrue();
+        previewed.Pools.Should().ContainSingle().Which.ApplicationId.Should().Be(garage.Id);
     }
 
     [Fact]
@@ -1574,52 +1544,6 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task A_pool_replica_change_that_lost_its_admission_writes_no_parameters_and_records_nothing()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_pool_replica_change_that_lost_its_admission_writes_no_parameters_and_records_nothing));
-        var application = await SeedPoolAsync(db, "garage", Version);
-        PoolRows(application.Id, new Dictionary<string, string?>());
-        var admission = Substitute.For<IClusterMutex>();
-        admission.Lost.Returns(new CancellationToken(canceled: true));
-        mutexes.TryAcquireAsync($"application-change:{application.Id}", Arg.Any<CancellationToken>()).Returns(admission);
-        var recorded = false;
-
-        var change = () => Service(db).SetPluginPoolReplicasAsync(
-            ActorId, application.Id, 3, _ => { recorded = true; return Task.CompletedTask; }, CancellationToken.None);
-
-        (await change.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
-        await lifecycle.DidNotReceiveWithAnyArgs().SetParametersAsync(default, default!, default);
-        recorded.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_pool_replica_change_that_loses_its_admission_after_the_parameters_records_nothing()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_pool_replica_change_that_loses_its_admission_after_the_parameters_records_nothing));
-        var application = await SeedPoolAsync(db, "garage", Version);
-        PoolRows(application.Id, new Dictionary<string, string?>());
-        using var lost = new CancellationTokenSource();
-        var admission = Substitute.For<IClusterMutex>();
-        admission.Lost.Returns(lost.Token);
-        mutexes.TryAcquireAsync($"application-change:{application.Id}", Arg.Any<CancellationToken>()).Returns(admission);
-        lifecycle.SetParametersAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string?>>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                lost.Cancel();
-                return Task.CompletedTask;
-            });
-        var recorded = false;
-
-        var change = () => Service(db).SetPluginPoolReplicasAsync(
-            ActorId, application.Id, 3, _ => { recorded = true; return Task.CompletedTask; }, CancellationToken.None);
-
-        var refused = (await change.Should().ThrowAsync<ApplicationRefusedException>()).Which;
-        refused.Code.Should().Be(ApplicationRefusedException.Busy);
-        refused.Message.Should().Contain("after its workloads were given the new count").And.Contain("the pool's row was not updated");
-        recorded.Should().BeFalse();
-    }
-
-    [Fact]
     public async Task A_pool_bound_to_a_provider_that_runs_replicas_is_offered_them_while_another_provider_is_effective()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_pool_bound_to_a_provider_that_runs_replicas_is_offered_them_while_another_provider_is_effective));
@@ -1694,7 +1618,6 @@ public sealed class WorkloadApplicationServiceTests
             providers,
             pins,
             enforcer,
-            mutexes,
             authorization ?? Substitute.For<IAuthorizationService>(),
             capabilities,
             Substitute.For<IAuditWriter>(),

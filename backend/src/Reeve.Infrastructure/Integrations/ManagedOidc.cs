@@ -90,7 +90,7 @@ public static class ManagedOidc
             {
                 foreach (var provider in config.Providers.Where(provider => provider.ClientSecret is not null))
                     secrets.Register($"managed-oidc:{provider.Id:D}:{SecretSuffix}", provider.ClientSecret!);
-                foreach (var address in OidcReconciler.ChangedAddresses(previous, config))
+                foreach (var address in SignInConfigGroup.ChangedAddresses(previous, config))
                     OidcBackchannelClient.ForgetConfiguration(cache, address);
                 previous = config;
                 localLogin.Changed(config);

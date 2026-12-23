@@ -59,7 +59,7 @@ public sealed class PredicateWakeSourceTests
             ["thermostat.humidity"] = null,
         };
 
-        var published = await source.WakeRunsWaitingOnPropertiesAsync(Device, report, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, CancellationToken.None);
+        var published = await source.WakeRunsWaitingOnPropertiesAsync(Device, report, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         published.Should().Be(1);
         wakes.Should().ContainSingle();
@@ -91,7 +91,7 @@ public sealed class PredicateWakeSourceTests
         var (source, wakes) = Listening(store);
 
         var published = await source.WakeRunsWaitingOnPropertiesAsync(
-            Device, Report(Key, new(CapabilityKind.Number, Number: 22)), Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, CancellationToken.None);
+            Device, Report(Key, new(CapabilityKind.Number, Number: 22)), Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         published.Should().Be(3, "each page held one row, fewer than asked, and only the cursor back at Start ends the scan");
         wakes.Select(wake => wake.SuspensionId).Should().Equal(rows.Select(row => (Guid?)row.SuspensionId));
@@ -125,7 +125,7 @@ public sealed class PredicateWakeSourceTests
         var row = ParkedOn(Device, key);
         var (source, wakes) = Listening(new KeyedStore(pageRows: 10, row));
 
-        await source.WakeRunsWaitingOnPropertiesAsync(Device, Report(key, held), Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, CancellationToken.None);
+        await source.WakeRunsWaitingOnPropertiesAsync(Device, Report(key, held), Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         var wake = wakes.Should().ContainSingle().Subject;
         wake.SuspensionId.Should().Be(row.SuspensionId);
@@ -158,7 +158,7 @@ public sealed class PredicateWakeSourceTests
             ? Report("thermostat.mode", new(CapabilityKind.Enum, Text: "heat"))
             : Report(Key, held);
 
-        var published = await source.WakeRunsWaitingOnPropertiesAsync(Device, report, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, CancellationToken.None);
+        var published = await source.WakeRunsWaitingOnPropertiesAsync(Device, report, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         published.Should().Be(0, why);
         wakes.Should().BeEmpty(why);
@@ -174,7 +174,7 @@ public sealed class PredicateWakeSourceTests
         var (source, wakes) = Listening(store);
 
         await source.WakeRunsWaitingOnPropertiesAsync(
-            Device, Report(Key, new(CapabilityKind.Number, Number: 19)), Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, CancellationToken.None);
+            Device, Report(Key, new(CapabilityKind.Number, Number: 19)), Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         wakes.Select(wake => wake.SuspensionId).Should().Equal(onThisKey.SuspensionId);
         store.Calls.Select(call => call.Key).Should().NotBeEmpty().And.OnlyContain(key => key == DeviceKey(Device));
@@ -186,7 +186,7 @@ public sealed class PredicateWakeSourceTests
         var store = new KeyedStore(pageRows: 10, ParkedOn(Device, Key));
         var (source, wakes) = Listening(store);
         var feed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
-        var hosted = new ReeveWorkflowPredicateWakeFeed(feed, source, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance);
+        var hosted = new ReeveWorkflowPredicateWakeFeed(feed, source, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance);
         var report = Report(Key, new(CapabilityKind.Number, Number: 23));
 
         await hosted.StartAsync(CancellationToken.None);
@@ -206,7 +206,7 @@ public sealed class PredicateWakeSourceTests
         var warnings = new List<string>();
         var hosted = new ReeveWorkflowPredicateWakeFeed(
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            source, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, new WarningLogger(warnings));
+            source, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, new WarningLogger(warnings));
 
         var handling = () => hosted.OnStateAsync(
             Snapshot(Device), Report(Key, new(CapabilityKind.Number, Number: 23)), new(Guid.NewGuid(), 1), CancellationToken.None);

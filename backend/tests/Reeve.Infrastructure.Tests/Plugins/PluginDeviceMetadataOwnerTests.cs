@@ -35,8 +35,9 @@ public sealed class PluginDeviceMetadataOwnerTests
         }
 
         var deviceId = Guid.NewGuid();
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("sensor-1", new OwnedDevice(ownerOverride ?? instanceId, deviceId, "sensor"));
+        var owned = new FakeDeviceView();
+        var index = owned.Index;
+        owned.Own("sensor-1", new OwnedDevice(ownerOverride ?? instanceId, deviceId, "sensor"));
         var metadata = new InfrastructurePluginDeviceMetadata(
             instanceId, PluginDeviceTypeScope.AllTypes, index, provider.GetRequiredService<IServiceScopeFactory>(), hostView: false);
         return new World(metadata, store, instanceId, deviceId, provider);

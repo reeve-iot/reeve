@@ -6,12 +6,10 @@ using NSubstitute;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -44,7 +42,7 @@ public sealed class DeviceRediscoveryServiceTests
         await rig.Service.StartAsync(rig.SourceId, new RediscoverRequest(), CancellationToken.None);
 
         await rig.Store.Received(1).EnqueueRedescribeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>(),
-            TimeSpan.FromSeconds(45 + 20), Arg.Any<CancellationToken>());
+            TimeSpan.FromSeconds(45 + 30), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -264,8 +262,7 @@ public sealed class DeviceRediscoveryServiceTests
             Store.ReadWithRevalidationAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((DeviceModelJobRead?)null);
             Apply();
             Service = new DeviceRediscoveryService(sources, plugins, Store, currentUser, authorization,
-                Options.Create(new DeviceModelOptions { RedescribeCallTimeout = TimeSpan.FromSeconds(45) }),
-                Options.Create(new ClusterOptions { LeaseTtl = TimeSpan.FromSeconds(20) }));
+                Options.Create(new DeviceModelOptions { RedescribeCallTimeout = TimeSpan.FromSeconds(45) }));
         }
 
         public Guid SourceId { get; } = Guid.NewGuid();

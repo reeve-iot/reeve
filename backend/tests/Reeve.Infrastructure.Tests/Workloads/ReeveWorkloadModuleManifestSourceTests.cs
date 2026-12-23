@@ -1,50 +1,32 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads;
+using Reeve.Tests.Shared.Fakes;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Workloads;
 
-public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
+public sealed class ReeveWorkloadModuleManifestSourceTests
 {
     private const string ModuleId = "acme.zwave";
     private const string WorkloadId = "zwave-adapter";
 
-    private readonly string root = Path.Combine(Path.GetTempPath(), "reeve-manifest-src-" + Guid.NewGuid().ToString("N"));
-
-    public void Dispose()
-    {
-        try
-        {
-            if (Directory.Exists(root))
-            {
-                Directory.Delete(root, recursive: true);
-            }
-        }
-        catch
-        {
-        }
-    }
-
     [Fact]
-    public async Task The_highest_declaration_on_disk_is_the_candidate()
+    public async Task The_installed_declaration_is_the_candidate()
     {
-        WriteVersionDir("1.0.0", marker: false);
-        WriteVersionDir("2.0.0", marker: true);
+        InstallVersion("2.0.0", marker: true);
 
         var read = await Source().GetAvailableAsync(ModuleId);
 
-        HasMarker(read.HighestAvailable).Should().BeTrue("2.0.0 is on disk and is the higher declaration");
+        HasMarker(read.HighestAvailable).Should().BeTrue();
         read.Refused.Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_refused_on_disk_declaration_sets_the_refusal_bit_and_offers_no_candidate()
+    public async Task A_refused_installed_declaration_sets_the_refusal_bit_and_offers_no_candidate()
     {
-        WriteRefusedVersionDir("1.0.0");
+        InstallRefusedVersion("1.0.0");
 
         var read = await Source().GetAvailableAsync(ModuleId);
 
@@ -63,49 +45,31 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task An_exact_version_is_read_off_its_own_directory()
+    public async Task The_installed_version_is_read_off_its_row()
     {
-        WriteVersionDir("1.0.0", marker: false);
-        WriteVersionDir("2.0.0", marker: true);
+        var repositoryId = InstallVersion("2.0.0", marker: true);
 
-
-        var read = await Source().GetAtVersionAsync(Guid.NewGuid().ToString("D"), ModuleId, "2.0.0");
+        var read = await Source().GetAtVersionAsync(repositoryId.ToString("D"), ModuleId, "2.0.0");
 
         HasMarker(read.Manifest).Should().BeTrue();
         read.Refused.Should().BeFalse();
+        releases.Reads.Should().Be(0);
     }
 
     [Fact]
-    public async Task An_exact_version_is_read_off_the_directory_of_the_repository_asked_for()
+    public async Task A_version_of_another_repository_is_not_answered_from_the_installed_row()
     {
-        var withMarker = Guid.NewGuid();
-        var withoutMarker = Guid.NewGuid();
-        WriteVersionDir("1.0.0", marker: true, repositoryId: withMarker);
-        WriteVersionDir("1.0.0", marker: false, repositoryId: withoutMarker);
+        InstallVersion("2.0.0", marker: true);
+        var other = SeedRelease("2.0.0", ManifestJson("2.0.0", marker: false));
 
-        HasMarker((await Source().GetAtVersionAsync(withMarker.ToString("D"), ModuleId, "1.0.0")).Manifest).Should().BeTrue();
-        HasMarker((await Source().GetAtVersionAsync(withoutMarker.ToString("D"), ModuleId, "1.0.0")).Manifest).Should().BeFalse();
+        var read = await Source().GetAtVersionAsync(other.ToString("D"), ModuleId, "2.0.0");
+
+        read.Manifest.Should().NotBeNull();
+        HasMarker(read.Manifest).Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_refused_deployment_is_judged_on_the_directory_of_the_repository_asked_for_only()
-    {
-        var refusedRepository = Guid.NewGuid();
-        var validRepository = Guid.NewGuid();
-        WriteRefusedVersionDir("1.0.0", refusedRepository);
-        WriteVersionDir("1.0.0", marker: true, repositoryId: validRepository);
-
-        var refused = await Source().GetAtVersionAsync(refusedRepository.ToString("D"), ModuleId, "1.0.0");
-        var valid = await Source().GetAtVersionAsync(validRepository.ToString("D"), ModuleId, "1.0.0");
-
-        refused.Manifest.Should().BeNull();
-        refused.Refused.Should().BeTrue();
-        HasMarker(valid.Manifest).Should().BeTrue();
-        valid.Refused.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_version_with_no_directory_is_read_off_the_release_table()
+    public async Task A_version_that_is_not_installed_is_read_off_the_release_table()
     {
         var repositoryId = SeedRelease("2.0.0", ManifestJson("2.0.0", marker: true));
 
@@ -116,12 +80,11 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_refused_directory_reads_as_UNREADABLE_and_never_as_absent()
+    public async Task A_refused_installed_version_reads_as_UNREADABLE_and_never_as_absent()
     {
-        WriteRefusedVersionDir("1.0.0");
+        var repositoryId = InstallRefusedVersion("1.0.0");
 
-
-        var read = await Source().GetAtVersionAsync(Guid.NewGuid().ToString("D"), ModuleId, "1.0.0");
+        var read = await Source().GetAtVersionAsync(repositoryId.ToString("D"), ModuleId, "1.0.0");
 
         read.Manifest.Should().BeNull();
         read.Refused.Should().BeTrue();
@@ -157,68 +120,6 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
 
         read.Manifest.Should().BeNull();
         read.Refused.Should().BeFalse("nothing declares this version — that is not the same fact as a refusal");
-    }
-
-    [Fact]
-    public async Task A_read_of_a_root_nothing_has_touched_parses_nothing()
-    {
-        WriteVersionDir("1.0.0", marker: false);
-        var parses = new List<string>();
-        var cache = CountingCache(parses);
-        await SettleAsync(cache);
-        parses.Clear();
-
-        await Source(cache: cache).GetAvailableAsync(ModuleId);
-
-        parses.Should().BeEmpty("nothing on disk changed, and the stamp has held still");
-    }
-
-    [Fact]
-    public async Task A_higher_version_that_lands_on_disk_after_a_read_is_served_on_the_next_one()
-    {
-        WriteVersionDir("1.0.0", marker: false);
-        var cache = WarmCache();
-        var source = await SettleAsync(cache);
-
-        HasMarker((await source.GetAvailableAsync(ModuleId)).HighestAvailable).Should().BeFalse();
-
-        WriteVersionDir("2.0.0", marker: true);
-
-        HasMarker((await source.GetAvailableAsync(ModuleId)).HighestAvailable).Should().BeTrue(
-            "the upgrade is on disk, and nothing told this replica about it");
-    }
-
-    [Fact]
-    public async Task A_declaration_rewritten_in_place_is_served_on_the_next_read()
-    {
-        WriteVersionDir("1.0.0", marker: false);
-        var cache = WarmCache();
-        var source = await SettleAsync(cache);
-
-        HasMarker((await source.GetAvailableAsync(ModuleId)).HighestAvailable).Should().BeFalse();
-
-        WriteVersionDir("1.0.0", marker: true);
-
-        HasMarker((await source.GetAvailableAsync(ModuleId)).HighestAvailable).Should().BeTrue(
-            "the declaration under that version changed, and the version number did not");
-    }
-
-    [Fact]
-    public async Task A_version_whose_directory_is_removed_after_a_read_stops_being_served()
-    {
-        WriteVersionDir("1.0.0", marker: false);
-        var cache = WarmCache();
-        var source = await SettleAsync(cache);
-
-        (await source.GetAtVersionAsync(Guid.NewGuid().ToString("D"), ModuleId, "1.0.0")).Manifest
-            .Should().NotBeNull();
-
-        Directory.Delete(Path.Combine(root, ModuleId + "-1.0.0"), recursive: true);
-
-        var read = await source.GetAtVersionAsync(Guid.NewGuid().ToString("D"), ModuleId, "1.0.0");
-
-        read.Manifest.Should().BeNull();
-        read.Refused.Should().BeFalse();
     }
 
     [Fact]
@@ -280,13 +181,10 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
 
     private readonly WorkloadManifestParseMemo memo = new();
 
-    private ReeveWorkloadModuleManifestSource Source(InstalledPluginManifestCache? cache = null)
-        => new(
-            releases,
-            Options.Create(new PluginsOptions { PluginsDirectory = root }),
-            cache ?? new InstalledPluginManifestCache(),
-            memo,
-            NullLogger<ReeveWorkloadModuleManifestSource>.Instance);
+    private readonly FakePluginInstallationRecords installations = new();
+
+    private ReeveWorkloadModuleManifestSource Source() =>
+        new(releases, installations, memo, NullLogger<ReeveWorkloadModuleManifestSource>.Instance);
 
     private Guid SeedRelease(string version, string manifestJson)
     {
@@ -299,52 +197,22 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
         => manifest?.Workloads.Any(workload =>
             workload.Parameters.Any(parameter => parameter.Name == "markerParam")) == true;
 
-    private readonly AdvanceableClock clock = new(DateTimeOffset.UnixEpoch);
-
-    private InstalledPluginManifestCache CountingCache(List<string> parses)
-        => new(
-            directory =>
-            {
-                parses.Add(directory);
-                return InstalledPluginManifest.TryRead(directory);
-            },
-            clock);
-
-    private InstalledPluginManifestCache WarmCache() => new(InstalledPluginManifest.TryRead, clock);
-
-    private async Task<ReeveWorkloadModuleManifestSource> SettleAsync(InstalledPluginManifestCache cache)
+    private Guid Install(string version, string manifestJson)
     {
-        await Source(cache: cache).GetAvailableAsync(ModuleId);
-        clock.Advance(TimeSpan.FromSeconds(5));
-        var source = Source(cache: cache);
-        await source.GetAvailableAsync(ModuleId);
-        return source;
+        var row = installations.Add(ModuleId, version);
+        row.SetArtifactSnapshot(new string('a', 64), manifestJson);
+        return row.RepositoryId;
     }
 
-    private void WriteVersionDir(string version, bool marker, Guid? repositoryId = null)
-    {
-        var dir = repositoryId is { } repository
-            ? Path.Combine(root, repository.ToString("D"), version)
-            : Path.Combine(root, ModuleId + "-" + version);
-        Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), ManifestJson(version, marker));
-    }
+    private Guid InstallVersion(string version, bool marker) => Install(version, ManifestJson(version, marker));
 
-    private void WriteRefusedVersionDir(string version, Guid? repositoryId = null)
+    private Guid InstallRefusedVersion(string version) => Install(version, JsonSerializer.Serialize(new
     {
-        var dir = repositoryId is { } repository
-            ? Path.Combine(root, repository.ToString("D"), version)
-            : Path.Combine(root, ModuleId + "-" + version);
-        Directory.CreateDirectory(dir);
-        var manifest = JsonSerializer.Serialize(new
-        {
-            pluginTypeId = ModuleId,
-            dllAssetName = "Acme.Zwave.dll",
-            version,
-            deployment = new { schemaVersion = 1, workloads = new[] { new { id = "" } } },
-        });
-        File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), manifest);
-    }
+        pluginTypeId = ModuleId,
+        dllAssetName = "Acme.Zwave.dll",
+        version,
+        deployment = new { schemaVersion = 1, workloads = new[] { new { id = "" } } },
+    }));
 
     private static string ManifestJson(string version, bool marker) => JsonSerializer.Serialize(new
     {

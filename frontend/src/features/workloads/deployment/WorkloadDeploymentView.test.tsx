@@ -136,8 +136,6 @@ function stubInstance(overrides: { manifestJson?: string | null } = {}) {
     config: { LOG_LEVEL: 'info', devicePath: '/dev/ttyUSB0' },
     installedVersion: null,
     healthReplicaId: null,
-    updateAvailable: false,
-    restartReason: null,
     hostUpgradeReason: null,
     artifactRejectedReason: null,
     manifestJson: 'manifestJson' in overrides ? (overrides.manifestJson ?? null) : DEPLOYMENT_MANIFEST_JSON,

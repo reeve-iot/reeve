@@ -1,14 +1,14 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Contracts.Applications;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Applications;
-using Reeve.Infrastructure.Cluster.OwnedUnits;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Applications;
 
@@ -20,6 +20,8 @@ public sealed class PluginPoolFollowerTests
 
     private readonly IWorkloadApplicationService applications = Substitute.For<IWorkloadApplicationService>();
     private readonly IPluginSystemUserResolver systemUsers = Substitute.For<IPluginSystemUserResolver>();
+
+    private readonly FakeBackendReplicas replicas = new();
 
     public PluginPoolFollowerTests()
     {
@@ -91,27 +93,31 @@ public sealed class PluginPoolFollowerTests
     }
 
     [Fact]
-    public async Task The_unit_follows_the_build_when_it_starts_and_again_every_minute()
+    public async Task Nothing_is_started_while_replicas_run_different_builds()
     {
-        var time = new FakeTimeProvider();
-        var rounds = new SemaphoreSlim(0);
-        PreviewReturns(null);
-        applications.ListAsync(Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            rounds.Release();
-            return Task.FromResult<IReadOnlyList<ApplicationDto>>([Pool(GarageId)]);
-        });
-        var unit = new PluginPoolFollowerOwnedUnit(Follower(), time, NullLogger<PluginPoolFollowerOwnedUnit>.Instance);
-        var ct = TestContext.Current.CancellationToken;
+        PreviewReturns(Preview(automatic: true));
+        replicas.Active = [replicas.Self, new ReplicaInfo("replica-2", "another build", "127.0.0.2", DateTimeOffset.UnixEpoch)];
 
-        await unit.StartAsync(ct);
-        await rounds.WaitAsync(ct);
-        rounds.CurrentCount.Should().Be(0);
-        time.Advance(PluginPoolFollowerOwnedUnit.Interval);
-        await rounds.WaitAsync(ct);
-        await unit.StopAsync(ct);
+        var split = await Follower().FollowAsync(TestContext.Current.CancellationToken);
 
-        await applications.Received(2).ListAsync(Arg.Any<CancellationToken>());
+        split.Should().Be(PluginPoolFollowOutcome.BuildsDiffer);
+        applications.ReceivedCalls().Should().BeEmpty();
+
+        replicas.Active = [replicas.Self, new ReplicaInfo("replica-2", replicas.Self.Build, "127.0.0.2", DateTimeOffset.UnixEpoch)];
+
+        (await Follower().FollowAsync(TestContext.Current.CancellationToken)).Should().Be(PluginPoolFollowOutcome.Started);
+    }
+
+    [Fact]
+    public async Task An_update_that_is_refused_is_left_to_the_next_round()
+    {
+        PreviewReturns(Preview(automatic: true));
+        applications.UpdatePluginPoolsAsync(default, default!, default)
+            .ReturnsForAnyArgs(Task.FromException<Guid?>(new ApplicationRefusedException(ApplicationRefusedException.Busy, "An update runs.")));
+
+        var outcome = await Follower().FollowAsync(TestContext.Current.CancellationToken);
+
+        outcome.Should().Be(PluginPoolFollowOutcome.Refused);
     }
 
     private PluginPoolFollower Follower()
@@ -119,6 +125,7 @@ public sealed class PluginPoolFollowerTests
         var services = new ServiceCollection();
         services.AddScoped(_ => applications);
         return new PluginPoolFollower(
+            replicas,
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             systemUsers,
             NullLogger<PluginPoolFollower>.Instance);

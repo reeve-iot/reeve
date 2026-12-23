@@ -62,23 +62,9 @@ public sealed record PhysicalDeviceDetailResponse(
     CapabilityAvailabilityDescriptor? AvailabilityDescriptor,
     IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? CanonicalState)
 {
-    /// <summary>How fresh this replica's view of each workload instance of this source's plugin is. Null when the
-    /// caller may not see workload diagnostics.</summary>
-    public IReadOnlyCollection<WorkloadObservationDiagnosticsResponse>? WorkloadObservation { get; init; }
-
     /// <summary>Whether this source's plugin runs here and implements re-description; the view offers Rediscover only when true.</summary>
     public bool SupportsRedescribe { get; init; }
 }
-
-/// <summary>What this replica holds of one workload instance's observations. <see cref="Availability"/> is
-/// Unavailable, Local or Replicated; Unavailable is also what an instance with replication off reports.</summary>
-public sealed record WorkloadObservationDiagnosticsResponse(
-    Guid WorkloadInstanceId,
-    string WorkloadId,
-    string Availability,
-    bool Complete,
-    long? BehindOwnerMs,
-    bool OwnerPaused);
 
 /// <summary>Result of removing one physical device. <see cref="RemovedLogicalDeviceId"/> is non-null only when
 /// the removed source was the last one — a logical device with zero sources is not representable.</summary>

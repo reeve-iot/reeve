@@ -8,20 +8,16 @@ namespace Reeve.Infrastructure.Automations.Seams;
 
 public sealed class ReeveWorkflowEditorTransaction(
     ReeveDbContext hostDb,
-    WorkflowDbContext workflowDb,
-    IWorkflowWriteLog log) : IWorkflowEditorTransaction
+    WorkflowDbContext workflowDb) : IWorkflowEditorTransaction
 {
     public bool JoinsAnotherTransaction => JoinsAnother(hostDb, workflowDb);
 
     internal static bool JoinsAnother(ReeveDbContext hostDb, WorkflowDbContext workflowDb) =>
         hostDb.Database.CurrentTransaction is not null || workflowDb.Database.CurrentTransaction is not null;
 
-    public Task<IWorkflowEditorTransactionScope> BeginAsync(CancellationToken cancellationToken = default) =>
-        BeginAsync(workflowId: null, cancellationToken);
-
     public async Task<IWorkflowEditorTransactionScope> BeginAsync(WorkflowWriteIntent intent, CancellationToken cancellationToken = default)
     {
-        var scope = await BeginAsync(intent.WorkflowId, cancellationToken).ConfigureAwait(false);
+        var scope = await BeginAsync(cancellationToken).ConfigureAwait(false);
         if (WorkflowFolderMetadata.FolderOf(intent.HostMetadata) is not { } folder)
             return scope;
 
@@ -38,7 +34,7 @@ public sealed class ReeveWorkflowEditorTransaction(
         return scope;
     }
 
-    private async Task<IWorkflowEditorTransactionScope> BeginAsync(Guid? workflowId, CancellationToken cancellationToken)
+    public async Task<IWorkflowEditorTransactionScope> BeginAsync(CancellationToken cancellationToken = default)
     {
         var outer = hostDb.Database.CurrentTransaction;
         if (outer is null)
@@ -47,7 +43,7 @@ public sealed class ReeveWorkflowEditorTransaction(
                 return JoinedScope.Instance;
 
             return new OwnedScope(
-                workflowDb, await workflowDb.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false), log, workflowId);
+                workflowDb, await workflowDb.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false));
         }
 
         var hostConnection = hostDb.Database.GetDbConnection();
@@ -60,7 +56,7 @@ public sealed class ReeveWorkflowEditorTransaction(
 
             await workflowDb.Database.UseTransactionAsync(outer.GetDbTransaction(), cancellationToken)
                 .ConfigureAwait(false);
-            return new EnlistedScope(workflowDb, outer, log, workflowId);
+            return new EnlistedScope(workflowDb);
         }
 
         var workflowConnectionString = workflowDb.Database.GetConnectionString();
@@ -78,7 +74,7 @@ public sealed class ReeveWorkflowEditorTransaction(
             throw;
         }
 
-        return new BorrowedScope(workflowDb, workflowConnectionString, outer, log, workflowId);
+        return new BorrowedScope(workflowDb, workflowConnectionString);
     }
 
     private static async Task LeaveOuterTransactionAsync(WorkflowDbContext context)
@@ -99,14 +95,13 @@ public sealed class ReeveWorkflowEditorTransaction(
         context.Database.SetConnectionString(connectionString);
     }
 
-    private sealed class OwnedScope(WorkflowDbContext context, IDbContextTransaction transaction, IWorkflowWriteLog log, Guid? workflowId)
+    private sealed class OwnedScope(WorkflowDbContext context, IDbContextTransaction transaction)
         : IWorkflowEditorTransactionScope
     {
         private bool committed;
 
         public async Task CommitAsync(CancellationToken cancellationToken = default)
         {
-            await log.AppendBeforeCommitAsync(transaction, workflowId, cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             committed = true;
         }
@@ -120,14 +115,10 @@ public sealed class ReeveWorkflowEditorTransaction(
         }
     }
 
-    private sealed class BorrowedScope(WorkflowDbContext context, string? originalConnectionString, IDbContextTransaction outer, IWorkflowWriteLog log, Guid? workflowId)
+    private sealed class BorrowedScope(WorkflowDbContext context, string? originalConnectionString)
         : IWorkflowEditorTransactionScope
     {
-        public Task CommitAsync(CancellationToken cancellationToken = default)
-        {
-            log.Defer(outer, workflowId);
-            return Task.CompletedTask;
-        }
+        public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public async ValueTask DisposeAsync()
         {
@@ -144,13 +135,9 @@ public sealed class ReeveWorkflowEditorTransaction(
         }
     }
 
-    private sealed class EnlistedScope(WorkflowDbContext context, IDbContextTransaction outer, IWorkflowWriteLog log, Guid? workflowId) : IWorkflowEditorTransactionScope
+    private sealed class EnlistedScope(WorkflowDbContext context) : IWorkflowEditorTransactionScope
     {
-        public Task CommitAsync(CancellationToken cancellationToken = default)
-        {
-            log.Defer(outer, workflowId);
-            return Task.CompletedTask;
-        }
+        public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public async ValueTask DisposeAsync()
         {

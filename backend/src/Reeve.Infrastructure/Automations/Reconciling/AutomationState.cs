@@ -6,7 +6,7 @@ namespace Reeve.Infrastructure.Automations.Reconciling;
 public sealed class AutomationState
 {
     private AutomationState(
-        FrozenDictionary<Guid, AutomationRecord> automations, ImmutableArray<TriggerSyncRow> enabledTriggers)
+        FrozenDictionary<Guid, AutomationRecord> automations, ImmutableArray<EnabledTrigger> enabledTriggers)
     {
         Automations = automations;
         EnabledTriggers = enabledTriggers;
@@ -14,7 +14,7 @@ public sealed class AutomationState
 
     internal FrozenDictionary<Guid, AutomationRecord> Automations { get; }
 
-    internal ImmutableArray<TriggerSyncRow> EnabledTriggers { get; }
+    internal ImmutableArray<EnabledTrigger> EnabledTriggers { get; }
 
     internal static AutomationState Build(IReadOnlyList<AutomationRow> automations, IReadOnlyList<TriggerRow> triggers)
     {
@@ -25,9 +25,8 @@ public sealed class AutomationState
             .Where(record => record.Row.IsEnabled)
             .SelectMany(record => record.Triggers
                 .Where(trigger => trigger.IsEnabled)
-                .Select(trigger => new TriggerSyncRow(
+                .Select(trigger => new EnabledTrigger(
                     trigger.Id, trigger.AutomationId, trigger.TriggerTypeId, trigger.ConfigurationJson,
-                    record.Row.WorkflowId, record.Row.InputParametersJson, record.Row.IsDebugMode,
                     record.Row.CreatedByUserId)))
             .ToImmutableArray();
         return new AutomationState(records, enabled);

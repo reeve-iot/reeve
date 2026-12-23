@@ -5,32 +5,26 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Abstractions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Egress;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Plugins.Pools;
-using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
-using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
-using StackExchange.Redis;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Plugins;
 
 internal sealed class DefaultSubFacadeWiring(
     IServiceScopeFactory scopeFactory,
-    IConnectionMultiplexer redis,
     IDeviceStateFeed deviceStateFeed,
     ITypedDeviceStateFeed typedDeviceStateFeed,
     IPluginDeviceOwnershipIndex ownershipIndex,
@@ -38,13 +32,12 @@ internal sealed class DefaultSubFacadeWiring(
     IOptions<SsrfGuardOptions> ssrfOptions,
     IHostTlsTrust hostTlsTrust,
     ILoggerFactory loggerFactory,
-    IClusterMutexProvider mutexes,
-    Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCalls holderCalls,
     Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry workloadSessionRegistry,
-    Reeve.Infrastructure.Workloads.Gateway.Observation.IWorkloadObservationViews observationViews,
     OpenEgressAlerts openEgressAlerts,
     IOptions<PluginEgressOptions> egressOptions) : ISubFacadeWiring
 {
+    private readonly PluginCacheExpiry _cacheExpiry = new(TimeProvider.System);
+
     private readonly Lazy<IOutputPluginsByType?> _outputPlugins = new(() =>
     {
         using var scope = scopeFactory.CreateScope();
@@ -108,7 +101,7 @@ internal sealed class DefaultSubFacadeWiring(
                     break;
                 }
                 case PluginPermissions.Cache:
-                    bag[typeof(IPluginDistributedCache)] = new PluginDistributedCache(redis, context.InstanceId);
+                    bag[typeof(IPluginDistributedCache)] = new PluginDistributedCache(scopeFactory, _cacheExpiry, context.InstanceId);
                     break;
                 case PluginPermissions.Storage:
                     bag[typeof(IObjectStorageAccess)] = new ScopedObjectStorageAccess(scopeFactory, context.PluginTypeId);
@@ -166,12 +159,13 @@ internal sealed class DefaultSubFacadeWiring(
                         instanceId,
                         new ScopeResolvingWorkloadInstanceRepository(scopeFactory),
                         workloadSessionRegistry);
-                    bag[typeof(IWorkloadObservationView)] = observationViews.For(instanceId);
+                    bag[typeof(IWorkloadObservationView)] = new WorkloadObservationView(
+                        instanceId,
+                        new ScopeResolvingWorkloadInstanceRepository(scopeFactory),
+                        workloadSessionRegistry);
                     break;
             }
         }
-
-        bag[typeof(IPluginConnectionOwnership)] = new PluginConnectionOwnership(mutexes, holderCalls, context.PluginTypeId, context.InstanceId);
 
         bag[typeof(IWorkloadEndpointResolver)] = new WorkloadEndpointResolver(
             instanceId, new ScopeResolvingWorkloadInstanceRepository(scopeFactory));
@@ -373,20 +367,6 @@ internal sealed class ScopedPushDeviceAccess(IServiceScopeFactory scopeFactory) 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await db.UserPushDevices.Where(d => d.Id == deviceId).ExecuteDeleteAsync(ct);
-    }
-}
-
-internal sealed class ScopedOAuthClientTokenAccess(IServiceScopeFactory scopeFactory, string ownerPluginTypeId) : IOAuthClientTokenAccess
-{
-    public async Task<OAuthClientTokenSet?> GetAsync(Guid pluginInstanceId, CancellationToken ct)
-    {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var ownsInstance = await db.PluginInstances.AsNoTracking()
-            .AnyAsync(i => i.Id == pluginInstanceId && i.PluginTypeId == ownerPluginTypeId, ct);
-        if (!ownsInstance) return null;
-        var store = scope.ServiceProvider.GetRequiredService<IPluginOAuthClientTokenStore>();
-        return await store.GetAsync(pluginInstanceId, ct);
     }
 }
 

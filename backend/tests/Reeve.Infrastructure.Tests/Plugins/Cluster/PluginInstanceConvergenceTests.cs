@@ -2,7 +2,6 @@ using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -19,11 +18,9 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
 {
     private const string Type = "acme.driver";
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
     private readonly FakePluginConfigView _store = new();
     private readonly FakeRefusals _refusals = new();
-    private readonly TimerLog _time = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
         new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
@@ -37,14 +34,8 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
 
     public void Dispose() => _stopping.Dispose();
 
-    private PluginInstanceConvergence Convergence()
-    {
-        var lifetime = Substitute.For<IHostApplicationLifetime>();
-        lifetime.ApplicationStopping.Returns(_stopping.Token);
-        return new PluginInstanceConvergence(
-            _refusals, _records, Options.Create(new PluginsOptions()), _time,
-            NullLogger<PluginInstanceConvergence>.Instance, lifetime);
-    }
+    private PluginInstanceConvergence Convergence() =>
+        new(_refusals, _records, NullLogger<PluginInstanceConvergence>.Instance);
 
     private PluginRuntimeRecords Records()
     {
@@ -54,15 +45,14 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), identity, membership,
+            _registry, identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 
     private PluginConfig Publish(params (Guid Id, bool Enabled)[] rows) =>
         _store.Publish(PluginInstanceState.Build(rows.Select(row => (row.Id, Type, row.Enabled, 1L)), null));
 
-    private Task Run(PluginConfig generation, bool membershipChanged = false, CancellationToken? superseded = null) =>
-        Convergence().RunAsync(generation, membershipChanged, superseded ?? CancellationToken.None);
+    private Task<bool> Run(PluginConfig config) => Convergence().RunAsync(config, CancellationToken.None).WaitAsync(Bound);
 
     [Fact]
     public async Task The_rows_of_the_generation_decide_which_instances_stand_refused()
@@ -70,7 +60,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         var enabled = Guid.NewGuid();
         var disabled = Guid.NewGuid();
 
-        await Run(Publish((enabled, true), (disabled, false))).WaitAsync(Bound);
+        await Run(Publish((enabled, true), (disabled, false)));
 
         _refusals.Settled.Should().ContainSingle().Which.ToDictionary(row => row.Key, row => row.Value.IsEnabled)
             .Should().Equal(new Dictionary<Guid, bool> { [enabled] = true, [disabled] = false });
@@ -86,62 +76,30 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         run.IsCompleted.Should().BeFalse();
 
         _records.MarkBootFinished();
-        await run.WaitAsync(Bound);
+        await run;
 
         _refusals.Settled.Should().ContainSingle();
     }
 
-    [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 0)]
-    public async Task A_change_of_membership_tells_the_targetable_cache(bool membershipChanged, int signals)
-    {
-        var seen = 0;
-        _records.TargetableMayHaveChanged += () => seen++;
-
-        await Run(Publish(), membershipChanged).WaitAsync(Bound);
-
-        seen.Should().Be(signals);
-    }
-
     [Fact]
-    public async Task A_walk_that_failed_runs_again_after_the_retry_delay()
+    public async Task A_pass_that_failed_leaves_the_work_unfinished_until_the_next_run()
     {
         _refusals.ThrowOnce = true;
+        var config = Publish((Guid.NewGuid(), true));
 
-        var run = Run(Publish((Guid.NewGuid(), true)));
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        run.IsCompleted.Should().BeFalse("the walk waits out the delay before it tries again");
-        _time.Advance(RetryDelay);
-        await run.WaitAsync(Bound);
+        (await Run(config)).Should().BeFalse();
+        (await Run(config)).Should().BeTrue();
 
-        _refusals.Attempts.Should().Be(2);
         _refusals.Settled.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task A_generation_that_is_superseded_while_it_waits_to_retry_asks_for_nothing_more()
-    {
-        _refusals.ThrowOnce = true;
-        using var superseded = new CancellationTokenSource();
-
-        var run = Run(Publish((Guid.NewGuid(), true)), superseded: superseded.Token);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        await superseded.CancelAsync();
-        await run.WaitAsync(Bound);
-
-        _refusals.Attempts.Should().Be(1, "a newer generation walks every row again");
     }
 
     private sealed class FakeRefusals : IPluginInstanceRefusals
     {
         public List<IReadOnlyDictionary<Guid, PluginInstanceRowState>> Settled { get; } = [];
         public bool ThrowOnce { get; set; }
-        public int Attempts { get; private set; }
 
         public Task SettleAsync(IReadOnlyDictionary<Guid, PluginInstanceRowState> rows, CancellationToken cancellationToken)
         {
-            Attempts++;
             if (ThrowOnce)
             {
                 ThrowOnce = false;

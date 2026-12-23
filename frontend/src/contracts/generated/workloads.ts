@@ -50,50 +50,6 @@ export const nodeBoundVolumeResponseSchema = z.object({
 })
 export type NodeBoundVolumeResponse = z.infer<typeof nodeBoundVolumeResponseSchema>
 
-export const pluginRollFaultSchema = z.object({
-  key: z.string(),
-  replicaId: z.string(),
-  latestSequence: z.number().int(),
-  count: z.number().int(),
-  reason: z.string(),
-})
-export type PluginRollFault = z.infer<typeof pluginRollFaultSchema>
-
-export const pluginRollResponseSchema = z.object({
-  intentId: guidSchema,
-  pluginTypeId: z.string(),
-  targetVersion: z.string(),
-  turnId: guidSchema,
-  replicaId: z.string().nullable(),
-  outcome: z.string().nullable(),
-  outcomeReason: z.string().nullable(),
-  live: z.boolean(),
-  released: z.boolean(),
-  fenceBoundUtc: z.iso.datetime({ offset: true }).nullable(),
-  halted: z.boolean(),
-  haltId: guidSchema.nullable(),
-  haltedReplicaId: z.string().nullable(),
-  haltedReason: z.string().nullable(),
-  faults: z.array(pluginRollFaultSchema),
-  retriedAtUtc: z.iso.datetime({ offset: true }).nullable(),
-  givenUp: z.boolean(),
-  givenUpBy: z.string().nullable(),
-  givenUpAtUtc: z.iso.datetime({ offset: true }).nullable(),
-})
-export type PluginRollResponse = z.infer<typeof pluginRollResponseSchema>
-
-export const pluginRollActionResponseSchema = z.object({
-  intentId: guidSchema,
-  message: z.string(),
-  roll: pluginRollResponseSchema.nullable(),
-})
-export type PluginRollActionResponse = z.infer<typeof pluginRollActionResponseSchema>
-
-export const pluginRollRetryRequestSchema = z.object({
-  haltId: guidSchema,
-})
-export type PluginRollRetryRequest = z.infer<typeof pluginRollRetryRequestSchema>
-
 export const registryMirrorSchema = z.object({
   matchRegistry: z.string(),
   mirrorRegistry: z.string(),
@@ -471,13 +427,6 @@ export const workloadLogsResponseSchema = z.object({
 })
 export type WorkloadLogsResponse = z.infer<typeof workloadLogsResponseSchema>
 
-export const workloadManagedActiveVersionSchema = z.object({
-  version: z.number().int(),
-  sha: z.string(),
-  activatedAtUtc: z.iso.datetime({ offset: true }),
-})
-export type WorkloadManagedActiveVersion = z.infer<typeof workloadManagedActiveVersionSchema>
-
 export const workloadManagedPendingSchema = z.object({
   code: z.string(),
   reason: z.string(),
@@ -487,11 +436,7 @@ export type WorkloadManagedPending = z.infer<typeof workloadManagedPendingSchema
 
 export const workloadManagedFeatureStateSchema = z.object({
   feature: z.string(),
-  declaredSha: z.string().nullable(),
-  declarationError: z.string().nullable(),
-  active: workloadManagedActiveVersionSchema.nullable(),
   pending: workloadManagedPendingSchema.nullable(),
-  notServedReason: z.string().nullable(),
 })
 export type WorkloadManagedFeatureState = z.infer<typeof workloadManagedFeatureStateSchema>
 

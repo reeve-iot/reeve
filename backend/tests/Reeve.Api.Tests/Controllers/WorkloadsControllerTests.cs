@@ -17,7 +17,6 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;

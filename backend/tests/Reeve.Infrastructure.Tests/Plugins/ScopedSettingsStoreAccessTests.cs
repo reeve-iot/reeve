@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Persistence;
@@ -245,18 +244,15 @@ public sealed class ScopedSettingsStoreAccessTests
         var logs = Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance;
         return new DefaultSubFacadeWiring(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            NSubstitute.Substitute.For<StackExchange.Redis.IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(Microsoft.Extensions.Logging.Abstractions.NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(Microsoft.Extensions.Logging.Abstractions.NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             new SsrfGuard(ssrfOptions,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<SsrfGuard>.Instance,
                 HostTlsTrust.None, CertificateRejectionAlertReporter.None),
             ssrfOptions, HostTlsTrust.None,
             logs,
-            NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             NSubstitute.Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
-            NSubstitute.Substitute.For<Reeve.Infrastructure.Workloads.Gateway.Observation.IWorkloadObservationViews>(),
             new OpenEgressAlerts(),
             Microsoft.Extensions.Options.Options.Create(new PluginEgressOptions()));
     }

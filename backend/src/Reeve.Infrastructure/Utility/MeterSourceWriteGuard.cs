@@ -1,9 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Utility;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Utility;
 
@@ -12,7 +10,7 @@ internal interface IMeterSourceWriteGuard
     Task WriteAsync(Guid sourceDeviceId, Func<Task> write, CancellationToken cancellationToken);
 }
 
-internal sealed class PluginDeletionMeterSourceGuard(ReeveDbContext dbContext, Lazy<IClusterSlots> slots) : IMeterSourceWriteGuard
+internal sealed class PluginDeletionMeterSourceGuard(ReeveDbContext dbContext) : IMeterSourceWriteGuard
 {
     public async Task WriteAsync(Guid sourceDeviceId, Func<Task> write, CancellationToken cancellationToken)
     {
@@ -38,21 +36,7 @@ internal sealed class PluginDeletionMeterSourceGuard(ReeveDbContext dbContext, L
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        var beingDeleted = new List<string>();
-        foreach (var instance in instances)
-        {
-            if (instance.IsDeleting)
-            {
-                beingDeleted.Add(instance.DisplayName);
-                continue;
-            }
-            if (instance.DeletionHolder is not { } holder) return;
-            var holders = await slots.Value.ReadHoldersAsync(PluginInstallLocks.UpdateStartLockKey(instance.PluginTypeId), cancellationToken);
-            if (!holders.Any(live => live.Id == holder)) return;
-            beingDeleted.Add(instance.DisplayName);
-        }
-
-        if (instances.Count == feeding.Count)
-            throw new UtilityMeterSourceBeingDeletedException(deviceId, beingDeleted);
+        if (instances.Count == feeding.Count && instances.All(instance => instance.IsDeleting))
+            throw new UtilityMeterSourceBeingDeletedException(deviceId, [.. instances.Select(instance => instance.DisplayName)]);
     }
 }

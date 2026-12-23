@@ -103,8 +103,7 @@ public sealed class ApplicationTimeProviderTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         configure?.Invoke(services);
         return services.BuildServiceProvider();
     }

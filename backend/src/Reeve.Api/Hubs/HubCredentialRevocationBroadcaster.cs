@@ -9,6 +9,8 @@ public sealed class HubCredentialRevocationNotifier(IClusterBus bus, CredentialC
         PublishAsync(HubRevocationHint.ForCredential(kind, credentialIdOrRawSessionId), cancellationToken);
     public Task RevokeCredentialsAsync(HubCredentialKind kind, IReadOnlyCollection<string> credentialIdsOrRawSessionIds, CancellationToken cancellationToken = default) =>
         PublishAsync(HubRevocationHint.ForCredentials(kind, credentialIdsOrRawSessionIds), cancellationToken);
+    public Task RevokeSessionAsync(string sessionKey, CancellationToken cancellationToken = default) =>
+        PublishAsync(new HubRevocationHint(HubCredentialKind.Session, sessionKey, null), cancellationToken);
     public Task RevokeUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
         PublishAsync(new HubRevocationHint(null, null, userId), cancellationToken);
     private async Task PublishAsync(HubRevocationHint hint, CancellationToken ct)

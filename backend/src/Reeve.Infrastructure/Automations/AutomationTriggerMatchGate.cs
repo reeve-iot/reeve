@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
@@ -18,26 +19,18 @@ public sealed partial class AutomationTriggerMatchGate(
     public Task<OwnerDeviceAnswer> OwnerMayViewFiringDeviceAsync(Guid workflowId, Guid deviceId) =>
         ownerDeviceView.OwnerMayViewAsync(workflowId, deviceId);
 
-    public async Task<AutomationRunParameters?> AdmitRunAsync(
+    internal Task<AutomationRunParameters?> AdmitRunAsync(
+        AutomationFire fire, AutomationMatchSubject? subject, CancellationToken cancellationToken) =>
+        DecideAsync(
+            subject, fire.AutomationId, fire.TriggerId, new ArmedTriggerIdentity(fire.TriggerTypeId, fire.ConfigurationJson), cancellationToken);
+
+    private async Task<AutomationRunParameters?> DecideAsync(
+        AutomationMatchSubject? subject,
         Guid automationId,
         Guid firingTriggerId,
         ArmedTriggerIdentity armedWith,
-        AutomationRunParameters lastKnown,
         CancellationToken cancellationToken)
     {
-        MatchSubject? subject;
-        try
-        {
-            subject = await LoadAsync(automationId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex,
-                "Could not read the trigger match mode for automation {AutomationId}; the run starts as if the mode were Any.",
-                automationId);
-            return lastKnown;
-        }
-
         var firing = subject?.Triggers.FirstOrDefault(trigger => trigger.Id == firingTriggerId);
         if (subject is not { AutomationEnabled: true } || firing is not { IsEnabled: true })
         {
@@ -117,11 +110,11 @@ public sealed partial class AutomationTriggerMatchGate(
 
     private async Task<IReadOnlyDictionary<Guid, string>> SiblingsOnDevicesTheOwnerMayNotViewAsync(
         Guid workflowId,
-        IReadOnlyCollection<TriggerRow> siblings,
+        IReadOnlyCollection<AutomationTriggerRow> siblings,
         CancellationToken cancellationToken)
     {
         var onDevices = siblings
-            .Where(sibling => TriggerSyncRunner.IsDeviceBoundTriggerType(sibling.TriggerTypeId))
+            .Where(sibling => BuiltInTriggerTypes.IsDeviceBound(sibling.TriggerTypeId))
             .Select(sibling => (sibling.Id, Device: TriggerDeviceReference.Read(sibling.ConfigurationJson)))
             .Where(sibling => sibling.Device is not null)
             .Select(sibling => (sibling.Id, Device: sibling.Device!.Value))
@@ -153,7 +146,7 @@ public sealed partial class AutomationTriggerMatchGate(
     }
 
     private async Task<(bool Satisfied, string Reason)> EvaluateAsync(
-        TriggerRow sibling,
+        AutomationTriggerRow sibling,
         CancellationToken cancellationToken)
     {
         var condition = conditions.Find(sibling.TriggerTypeId);
@@ -164,7 +157,7 @@ public sealed partial class AutomationTriggerMatchGate(
 
         try
         {
-            var config = TriggerSyncRunner.ParseTriggerConfiguration(sibling.ConfigurationJson);
+            var config = TriggerConfiguration.Parse(sibling.ConfigurationJson);
             var satisfied = await condition.IsSatisfiedAsync(config, cancellationToken).ConfigureAwait(false);
             return satisfied switch
             {
@@ -193,7 +186,7 @@ public sealed partial class AutomationTriggerMatchGate(
         }
     }
 
-    private async Task<MatchSubject?> LoadAsync(Guid automationId, CancellationToken cancellationToken)
+    internal async Task<AutomationMatchSubject?> LoadAsync(Guid automationId, CancellationToken cancellationToken)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -201,7 +194,7 @@ public sealed partial class AutomationTriggerMatchGate(
         return await db.Automations
             .AsNoTracking()
             .Where(automation => automation.Id == automationId)
-            .Select(automation => new MatchSubject(
+            .Select(automation => new AutomationMatchSubject(
                 automation.IsEnabled,
                 automation.WorkflowId,
                 automation.InputParametersJson,
@@ -209,28 +202,11 @@ public sealed partial class AutomationTriggerMatchGate(
                 automation.TriggerMatchMode,
                 automation.CreatedByUserId,
                 automation.Triggers
-                    .Select(trigger => new TriggerRow(
+                    .Select(trigger => new AutomationTriggerRow(
                         trigger.Id, trigger.IsEnabled, trigger.TriggerTypeId, trigger.ConfigurationJson))
                     .ToList()))
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
-    }
-
-    private sealed record MatchSubject(
-        bool AutomationEnabled,
-        Guid WorkflowId,
-        string? InputParametersJson,
-        bool IsDebugMode,
-        AutomationTriggerMatchMode MatchMode,
-        Guid OwnerUserId,
-        List<TriggerRow> Triggers)
-    {
-        public AutomationRunParameters RunParameters => new(WorkflowId, InputParametersJson, IsDebugMode);
-    }
-
-    private sealed record TriggerRow(Guid Id, bool IsEnabled, string TriggerTypeId, string ConfigurationJson)
-    {
-        public ArmedTriggerIdentity Identity => new(TriggerTypeId, ConfigurationJson);
     }
 
     private sealed record WakeSubject(bool Enabled, string TriggerTypeId, string ConfigurationJson);
@@ -238,7 +214,7 @@ public sealed partial class AutomationTriggerMatchGate(
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: it or its trigger {FiringTriggerId} was disabled or deleted after the trigger fired.")]
     private static partial void LogTriggerDisabledOrDeleted(ILogger logger, Guid automationId, Guid firingTriggerId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired under a type or configuration it no longer has; it is re-armed with the current one.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired under a type or configuration it no longer has.")]
     private static partial void LogTriggerConfigurationChanged(ILogger logger, Guid automationId, Guid firingTriggerId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: it uses a device that was removed, so it was stopped.")]

@@ -68,7 +68,7 @@ feature read at start only (see below).
 
 | Situation | What happens |
 |---|---|
-| A managed section is invalid at start | The host stops with exit code 78 and one log line naming the setting and the reason. This does not count toward safe mode |
+| A managed section is invalid at start | The host stops with exit code 78 and one log line naming the setting and the reason |
 | A section read live is invalid after start (bad value, section removed, half-written file) | The replica keeps the last valid configuration, never falls back to the database, and raises the `configuration.invalid` alert for the feature |
 | One entry of a change is invalid | The whole change is refused. Nothing of it applies. The alert clears when the section is valid again |
 | A file cannot be parsed | One `configuration.invalid` alert under the feature name `files` names the file |
@@ -120,7 +120,7 @@ file, a dropped ConfigMap key, a directory that was not mounted), the feature re
 
 | Feature | What the rows hold after the hand-back |
 |---|---|
-| Workload providers and orchestrator | A copy of the applied version (see [applied snapshots](#applied-snapshots)) |
+| Workload providers and orchestrator | The declared values, as ordinary rows (see [declared workload settings](#declared-workload-settings)) |
 | Resource indexes | The declared indexes, as ordinary rows |
 | Every other feature | What the panel had saved before the section was declared. The declared values are not kept |
 
@@ -151,7 +151,7 @@ The sections below say what each hand-back needs.
 | `CustomRepositories` | No adding, editing, removing or syncing a repository that has no owning index. No setting or clearing a plugin repository's signing key. No writing a repository credential. Routes: `POST` and `DELETE api/plugins/repositories`, `api/widgets/repositories` and `api/blueprints/repositories`, `PUT api/plugins/repositories/{id}/signing-key`, `api/repository-credentials` | Lists, details and release lists. Sync of index repositories, by the host or by hand |
 | `WorkloadOperations` | No changing a workload's resources, volume size or parameters. No relocating, switching to manual or observe-only. No approving references, purging retained volumes or deleting orphans. No rotating or revoking workload tokens. No revealing the live token in an artifact. No pausing reconciliation for all workloads. Routes: `PUT api/workloads/{id}/resources`, `PUT api/workloads/{id}/parameters`, `POST api/workloads/{id}/relocate/execute`, `POST api/workloads/{id}/rotate-token`, `POST api/workloads/{id}/artifacts/reveal`, `PUT api/integrations/workload-orchestrator/reconciliation-paused` | Lists, logs, restart, pause and resume of one workload, scan, redeploy, the relocate plan, marking a retained volume handled. Applying `Managed:*` settings and the reconciler |
 | `AccountSelfService` | A user cannot change how their own account signs in: password, authenticator app, backup codes, passkeys. They cannot sign out all other sessions. Routes: `POST api/users/me/password`, `DELETE api/users/me/2fa`, `api/users/me/2fa/webauthn/*`, `POST api/auth/logout/all` | Signing in by password, passkey or OIDC. Signing out one session. Two-factor verification. Reading 2FA status. The forced password change of a bootstrap account. Admin user routes. Personal access tokens |
-| `HostOperations` | No restarting a replica and no changing where objects are stored. Routes: `POST api/admin/recovery/restart`, `POST api/admin/storage/switch`, `POST api/admin/storage/migration/abort`, `POST api/admin/storage/purge-old-backend` | Recovery status, plugin list, storage state, migration status. Adding, editing and removing a storage provider (locked only by `Managed:ObjectStorage`). Enabling a plugin on the recovery page is governed by `PluginInstall` |
+| `HostOperations` | No restarting a replica and no changing where objects are stored. Routes: `POST api/system/replicas/{id}/restart`, `POST api/admin/storage/switch`, `POST api/admin/storage/migration/abort`, `POST api/admin/storage/purge-old-backend` | System status, storage state, migration status. Adding, editing and removing a storage provider (locked only by `Managed:ObjectStorage`). |
 | `PrivilegedInstall` | No consenting to a workload spec that widens beyond the baseline (see below). Covers plugin installs and approved auto-updates that need such consent, application deploys and updates that need it, workload parameter edits, `POST api/workloads/consent/{pluginTypeId}`, force adoption and running device discovery with `acknowledged: true` | The consent preview, consent already given, non-privileged consent. `PluginInstall` is checked as well on an install |
 | `PersonalAccessTokens` | No creating a personal access token (`POST api/users/me/tokens`) | Listing and revoking one's own tokens. Existing tokens keep working. Workload tokens (see `WorkloadOperations`) |
 | `UserManagement` | An administrator cannot create, edit or delete users or roles, assign roles, link external identities, change device or scene access, clear another user's credentials or revoke their tokens. It applies to the write routes under `api/admin/users` and `api/admin/roles`, the administrator's own account included | Lists and details. A user revoking their own tokens. The bootstrap administrator. Demo-content seeding. OIDC provisioning and role sync (locked only by `Managed:Oidc`) |
@@ -332,15 +332,15 @@ token on it is sent only to the index and its child repositories.
 While `Managed:Indexes` is present:
 
 - A managed index keeps its database row. The row id is derived from the `Key`, so every replica agrees on it.
-- The job that syncs indexes writes the declared settings into the rows before it syncs.
+- The maintenance step that syncs indexes writes the declared settings into the rows before it syncs.
 - Rows of indexes the section does not declare are ignored: their entries are not offered, the panel does not list them, and their repositories are disabled.
-- When a declared index has the URL of such a row, for example the official index, the sync job moves that row's repositories to the declared index.
+- When a declared index has the URL of such a row, for example the official index, the step moves that row's repositories to the declared index.
 - The official index is not seeded on the first start.
 - The index API refuses to add, change or delete an index.
 - Editing or disabling a widget or blueprint repository that an index owns is refused, and so is deleting a plugin, widget or blueprint repository that a declared index owns.
 - Syncing an index by hand and the repository credentials stay available.
 
-Adding or removing an index in the section applies without a restart. The sync job runs again within the poll interval.
+Adding, removing or changing an index in the section applies without a restart. The step syncs the declared indexes within a minute of the reload.
 
 To hand the indexes back, remove the section and restart.
 
@@ -482,37 +482,28 @@ as its `Key`. Check the fingerprint shown there against the Trusted keys page be
 ### How a change applies
 
 - Every replica reads the lists from its own copy of the directory on every verification. A key added to `Revoked` or removed from `Trusted` takes effect within the poll interval, with no restart.
-- A change also revalidates the signature of every installed plugin. The replica that holds the `trusted-keys-revalidation` job compares a hash of the effective lists with the one it last revalidated against, at start and every 30 seconds.
+- A change also revalidates the signature of every installed plugin. The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) compares a hash of the effective lists with the one of its last check every 15 seconds.
 - A declared change leaves no audit entry. Each replica logs it and raises `configuration.invalid` for a rejected one.
 - An invalid change is refused as a whole, a revocation included. Every replica keeps trusting what it trusted before until the file is valid.
 - After a key compromise, fix the file, then check that the `trusted-keys` alert has cleared on every replica. A revocation in a file that is still invalid is not in force.
-- A key written in the panel, while the lists are still the panel's, wakes the job on every replica. The Verified badge follows within seconds, or within 30 seconds when the wake is lost. A revoke is in force for verification and the plugin loader at once.
-- When a pass fails, the job tries again after 30 seconds, then after twice as long each time up to 15 minutes. It runs a changed list at once.
+- After a key is written in the panel, while the lists are still the panel's, the Verified badge follows within 15 seconds. A revoke is in force for verification and the plugin loader at once.
+- A check that fails runs again after 15 seconds. An installed plugin whose files cannot be opened keeps its badge and is checked again after 15 minutes, or at once when the lists change.
 
 Removing the section and restarting returns the feature to the panel's keys, which were left as they were. The first pass
 after that revalidates against them. A key that is active there and was revoked only in the file verifies again, and a
 section lost to a failed mount does the same. Revoke a compromised key in the panel too before you declare the section.
 
-## Applied snapshots
+## Declared workload settings
 
-The two workload features are applied as versioned snapshots instead of being read live. Every replica reads and checks its own copy of the declaration. The fleet applies a version only when all running replicas report the same declaration, shown in the system status as the SHA-256 of its canonical form.
+The two workload features are not read live by each replica. One instance in the home writes the declaration into the
+ordinary workload settings, and every replica serves those. It does so when it starts and every 60 seconds, from the
+files of the replica it runs on, and only when the declaration differs from what is stored.
 
-- Until then the last applied version keeps serving. The system status shows what is waiting and why.
-- A replica that has no report yet, declares a different SHA, cannot resolve a reference or refuses its declaration holds the change, and the reason names it.
-- After 15 minutes with the same reason, `configuration.pending` is raised. It clears when the version applies, and when the declaration changes. A changed declaration starts a new 15-minute period.
-- Roll a changed declaration to every replica and wait. Do not expect one replica to apply it first. A refused change is fixed in the declaration or in the cause the reason names, and the next pass applies it.
-- An inline secret is protected with the data-protection key ring when the applying replica activates the version. A pass that cannot protect it fails and the next one tries again.
+- A declaration that is invalid, names a secret that does not resolve, or is judged unsafe now is not written. The stored settings stay in force and `configuration.pending` names the reason. It is tried again every 60 seconds, and the alert clears when it is written.
+- Give every replica the same files. While they differ, the replica that runs the writer decides, and that can move when a replica stops.
+- Secrets, also those declared as `X_FILE` or `X_REF`, are stored encrypted in the settings. A value rotated behind a file or reference is written by a later pass and needs no restart.
 
-The SHA covers inline secret values, and everyone who may read the system status can read it. They can hash a guess and compare, so a weak inline secret can be found offline.
-Declare a secret as `X_REF` or `X_FILE` instead. The SHA then covers the reference, and rotating the value does not change the declaration.
+### Handing the workload settings back
 
-### Handing a snapshot feature back
-
-Removing a section from a restarted replica hands the feature back to the panel. The first replica to boot without the section copies the applied version into the feature's own rows.
-
-- Inline secrets are copied as they are.
-- Secrets that were references or files are resolved into the rows if they still resolve. They are left unset when the secret, its file or its reference is gone. A file that is missing or unreadable counts as gone. Check the feature's secrets in the panel afterwards.
-- If a secret source does not answer in time (Vault unavailable or slow, a file read that fails with an I/O error), the hand-back is refused instead of writing the secret as unset. The applied version stays active, the replica reports `configuration.invalid` naming the fields, and the panel's edits answer `409 feature_managed`. While either workload feature is held this way, writes of both workload features are refused, naming the held one. Restart the replica once the source answers.
-- Until the hand-back commits, a replica without the section keeps serving the applied version and follows the versions the fleet activates. While that replica is alive and has not joined, the rest of the fleet does not apply the declaration again. If it dies in the middle of the roll, the fleet may apply the old declaration again until the next replica without the section boots and hands the feature back.
-
-See [upgrading](upgrading.md#rolling-a-release-back) for rolling back while a workload feature is managed.
+Remove the section and restart every replica. The settings hold what was declared last, secrets included, and are editable
+in the panel. A replica that still has the section can overwrite an edit until it is restarted too.

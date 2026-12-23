@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -7,41 +8,33 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 public sealed class PooledCameraAcrossReplicasTests(ClusterAcceptanceFactory factory)
 {
     [Fact]
-    public async Task A_viewer_on_the_replica_that_did_not_issue_the_binding_of_the_camera_instance_gets_the_relay_and_the_signals_of_the_plugin_reach_that_replica()
+    public async Task A_viewer_on_either_replica_gets_the_relay_and_the_signals_of_the_plugin_reach_the_replica_of_the_viewer()
     {
-        await RunAsync("pooled-camera-other-replica", async (rig, instanceId, deviceId) =>
+        await RunAsync("pooled-camera", async (rig, _, deviceId) =>
         {
-            await rig.HomeOnAsync(rig.C, instanceId);
-            var bound = PoolHostBounds.Rest;
+            foreach (var replica in new[] { rig.B, rig.C })
+            {
+                await ExchangeSignalsAsync(replica, deviceId);
+            }
 
-            using var socket = await PoolHostArrangement.Within(PoolHostViewerSocket.ConnectAsync(rig.B, deviceId, bound), bound, "the signalling socket at the replica that did not issue the binding opens");
-            var announced = await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the socket announces the ice servers");
-            var fromPlugin = await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the signal the plugin raised while it opened reaches the socket at the viewer's replica");
-            await socket.SendAsync("""{"type":"offer","sdp":"v=0 from the viewer"}""", bound);
-            var answer = await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the answer of the plugin to the viewer message reaches the socket");
-
-            announced.GetProperty("type").GetString().Should().Be("ice-servers");
-            fromPlugin.GetProperty("type").GetString().Should().Be("candidate");
-            answer.GetProperty("type").GetString().Should().Be("answer");
-            answer.GetProperty("sdp").GetString().Should().Be("fixture-answer");
-            rig.Probe.Lines().Should().Contain(line => line.StartsWith("webrtc-signal:inside:Offer|", StringComparison.Ordinal), "the viewer message reached the plugin");
+            rig.Probe.Lines().Count(line => line.StartsWith("webrtc-signal:inside:Offer|", StringComparison.Ordinal))
+                .Should().Be(2, "the message of each viewer reached the plugin");
         });
     }
 
-    [Fact]
-    public async Task A_viewer_on_the_replica_that_issued_the_binding_of_the_camera_instance_still_gets_the_relay()
+    private static async Task ExchangeSignalsAsync(FencedReplica replica, Guid deviceId)
     {
-        await RunAsync("pooled-camera-issuing-replica", async (rig, instanceId, deviceId) =>
-        {
-            await rig.HomeOnAsync(rig.C, instanceId);
-            var bound = PoolHostBounds.Rest;
+        var bound = PoolHostBounds.Rest;
+        using var socket = await PoolHostArrangement.Within(PoolHostViewerSocket.ConnectAsync(replica, deviceId, bound), bound, "the signalling socket opens");
+        var announced = await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the socket announces the ice servers");
+        var fromPlugin = await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the signal the plugin raised while it opened reaches the socket at the viewer's replica");
+        await socket.SendAsync("""{"type":"offer","sdp":"v=0 from the viewer"}""", bound);
+        var answer = await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the answer of the plugin to the viewer message reaches the socket");
 
-            using var socket = await PoolHostArrangement.Within(PoolHostViewerSocket.ConnectAsync(rig.C, deviceId, bound), bound, "the signalling socket at the issuing replica opens");
-            await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the socket announces the ice servers");
-            var fromPlugin = await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the signal the plugin raised while it opened reaches the socket");
-
-            fromPlugin.GetProperty("type").GetString().Should().Be("candidate");
-        });
+        announced.GetProperty("type").GetString().Should().Be("ice-servers");
+        fromPlugin.GetProperty("type").GetString().Should().Be("candidate");
+        answer.GetProperty("type").GetString().Should().Be("answer");
+        answer.GetProperty("sdp").GetString().Should().Be("fixture-answer");
     }
 
     private async Task RunAsync(string name, Func<PoolHostArrangement, Guid, Guid, Task> history)

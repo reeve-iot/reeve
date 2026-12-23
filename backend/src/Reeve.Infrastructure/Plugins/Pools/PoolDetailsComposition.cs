@@ -4,7 +4,7 @@ using Orleans;
 using Orleans.Runtime;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Cluster.ReplicaStatus;
+using Reeve.Infrastructure.BackendCluster.Fleet;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.PoolCluster;
@@ -98,9 +98,9 @@ public static class PoolDetailsComposition
             instance.Enabled,
             state is null ? null : InstanceStateOf(state),
             health?.Status.ToString(),
-            ReeveStatusSection.Truncate(health?.Message),
+            ReplicaReportBuilder.Truncate(health?.Message),
             fault?.Code,
-            ReeveStatusSection.Truncate(fault?.Message),
+            ReplicaReportBuilder.Truncate(fault?.Message),
             replicaKey,
             observed?.Failures?.Count,
             observed?.Failures?.NextStartAt);

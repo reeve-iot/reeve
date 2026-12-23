@@ -5,9 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
@@ -15,7 +13,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -47,16 +44,13 @@ public sealed class DeviceMetadataHostViewTests
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         var wiring = new DefaultSubFacadeWiring(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            Substitute.For<IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             OwnershipOfTheSeededDevice(),
             new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None),
             ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance,
-            Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
-            Substitute.For<Reeve.Infrastructure.Workloads.Gateway.Observation.IWorkloadObservationViews>(),
             new OpenEgressAlerts(),
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()));
         var context = new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, instanceId, true, RepositoryId: Guid.NewGuid(),
@@ -67,8 +61,9 @@ public sealed class DeviceMetadataHostViewTests
 
     private static PluginDeviceOwnershipIndex OwnershipOfTheSeededDevice()
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("lamp-1", new OwnedDevice(PluginInstance, DeviceId, "light"));
+        var owned = new FakeDeviceView();
+        var index = owned.Index;
+        owned.Own("lamp-1", new OwnedDevice(PluginInstance, DeviceId, "light"));
         return index;
     }
 

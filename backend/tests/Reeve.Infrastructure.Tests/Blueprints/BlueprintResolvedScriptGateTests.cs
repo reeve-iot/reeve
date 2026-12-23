@@ -61,9 +61,9 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
         clock: Substitute.For<ISystemClock>(), httpClientFactory: null!,
         bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,
         authorizationService: MayScript(), hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
-        blockedEgressRecorder: null!, scopeFactory: null!, changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
+        blockedEgressRecorder: null!, scopeFactory: null!,
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All,
-        blockRegistry: Blocks(), syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+        blockRegistry: Blocks(), repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
 
     private BlueprintRepositoryService ServiceThatRenders()
     {
@@ -71,10 +71,10 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
         var blocks = Blocks();
         var workflows = new WorkflowService(
             db, db.WorkflowStore(), WorkflowContextForTests.EditorInHostTransactionFor(db, blocks, clock),
-            WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, new TriggerPluginRegistry([], []),
+            WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks,
             Substitute.For<IAuditWriter>(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), Substitute.For<Reeve.Cluster.IChangeLog>(),
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),
             DeploymentCapabilities.All);
         return new(
             db: db, workflowDb: db.WorkflowStore(), modelRevalidator: null!, workflowTransaction: null!, workflowService: workflows,
@@ -82,9 +82,9 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
             clock: clock, httpClientFactory: null!,
             bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,
             authorizationService: MayScript(), hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
-            blockedEgressRecorder: null!, scopeFactory: null!, changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
+            blockedEgressRecorder: null!, scopeFactory: null!,
             indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All,
-            blockRegistry: blocks, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            blockRegistry: blocks, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
     }
 
     private async Task<Guid> InstalledAsync(Guid userId, string bindingsJson)

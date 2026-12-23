@@ -7,6 +7,8 @@ namespace PluginForPool;
 
 public sealed class DeviceFacadeActions : IFixtureFacadeActions
 {
+    private static readonly TimeSpan ReportBound = TimeSpan.FromMinutes(10);
+
     public IReadOnlyDictionary<string, FixtureFacadeAction> Actions { get; } = new Dictionary<string, FixtureFacadeAction>
     {
         ["devices.has-read"] = context => Task.FromResult<object?>(context.Host.TryGet<IDeviceReadAccess>() is not null),
@@ -61,6 +63,16 @@ public sealed class DeviceFacadeActions : IFixtureFacadeActions
             await Control(context).SetRawPropertiesAsync(context.Device, context.ArgJson<Dictionary<string, JsonElement>>(), context.Token),
         ["devices.contribute"] = async context =>
             await context.Host.TryGet<IDeviceEventContribution>()!.ContributeEventAsync(context.Device, context.ArgJson<DeviceEventOccurredEvent>(), context.Observed, context.Token),
+        ["devices.report-when"] = context =>
+        {
+            context.Background.Start(async token =>
+            {
+                await Task.Run(() => FixtureGates.WaitForFile(context.Config["report-gate"], ReportBound, token), token);
+                await context.Host.DeviceEvents.DeviceStateChangedAsync(context.Config["report-device"], """{"late":true}""", token);
+                context.Probe("late-reported");
+            });
+            return Task.FromResult<object?>("waiting");
+        },
         ["devices.feed"] = context =>
         {
             Read(context).StateFeed.Subscribe((_, _) => Task.CompletedTask);

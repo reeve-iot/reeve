@@ -5,10 +5,13 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Api.Hubs;
 using Reeve.Application.Authentication;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Authorization;
+using Reeve.Infrastructure.Authorization.Reconciling;
 
 namespace Reeve.Api.Tests.Hubs;
 
@@ -18,16 +21,13 @@ public sealed class CredentialTrackingHubFilterTests
     public async Task Connect_records_session_and_disconnect_removes_it()
     {
         var registry = new CredentialConnectionRegistry();
-        var clock = new ManualTimeProvider();
-        clock.Advance(TimeSpan.FromHours(7));
-        var filter = new CredentialTrackingHubFilter(registry, clock, NullLogger<CredentialTrackingHubFilter>.Instance);
+        var filter = new CredentialTrackingHubFilter(registry, NullLogger<CredentialTrackingHubFilter>.Instance);
         var userId = Guid.NewGuid();
         var context = LifetimeContext("session-connection", new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, userId.ToString()), new Claim(CredentialTrackingHubFilter.SessionIdClaim, "cookie-secret")], "test")));
 
         await filter.OnConnectedAsync(context, _ => Task.CompletedTask);
-        registry.Snapshot().Should().ContainSingle().Which.Should().Match<(string ConnectionId, HubCredential Credential, string? SessionStoreId)>(entry => entry.Credential == new HubCredential(userId, HubCredentialKind.Session, SessionCredentialFingerprint.Create("cookie-secret")) && entry.SessionStoreId == "cookie-secret");
-        registry.LastVerifiedAt("session-connection").Should().Be(clock.GetUtcNow());
+        registry.Snapshot().Should().ContainSingle().Which.Should().Be(("session-connection", new HubCredential(userId, HubCredentialKind.Session, SessionCredentialFingerprint.Create("cookie-secret"))));
         await filter.OnDisconnectedAsync(context, null, (_, _) => Task.CompletedTask);
         registry.ConnectionCount.Should().Be(0);
     }
@@ -36,7 +36,7 @@ public sealed class CredentialTrackingHubFilterTests
     public async Task Connect_records_pat_and_failed_next_removes_the_entry()
     {
         var registry = new CredentialConnectionRegistry();
-        var filter = new CredentialTrackingHubFilter(registry, TimeProvider.System, NullLogger<CredentialTrackingHubFilter>.Instance);
+        var filter = new CredentialTrackingHubFilter(registry, NullLogger<CredentialTrackingHubFilter>.Instance);
         var userId = Guid.NewGuid();
         var patId = Guid.NewGuid();
         var context = LifetimeContext("pat-connection", new ClaimsPrincipal(new ClaimsIdentity(
@@ -55,7 +55,7 @@ public sealed class CredentialTrackingHubFilterTests
     public async Task Unauthenticated_or_unrecognised_principal_is_not_added()
     {
         var registry = new CredentialConnectionRegistry();
-        var filter = new CredentialTrackingHubFilter(registry, TimeProvider.System, NullLogger<CredentialTrackingHubFilter>.Instance);
+        var filter = new CredentialTrackingHubFilter(registry, NullLogger<CredentialTrackingHubFilter>.Instance);
         await filter.OnConnectedAsync(LifetimeContext("unknown", new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())], "future-scheme"))), _ => Task.CompletedTask);
         registry.ConnectionCount.Should().Be(0);
@@ -77,7 +77,7 @@ public sealed class CredentialTrackingHubFilterTests
     {
         var clock = new AdvancingTimeProvider();
         var registry = new CredentialConnectionRegistry();
-        registry.Add("pat", new HubCredential(Guid.NewGuid(), HubCredentialKind.PersonalAccessToken, Guid.NewGuid().ToString()), () => { }, clock.GetUtcNow());
+        registry.Add("pat", new HubCredential(Guid.NewGuid(), HubCredentialKind.PersonalAccessToken, Guid.NewGuid().ToString()), () => { });
         var source = new TickStateSource();
         var services = new ServiceCollection();
         services.AddLogging();
@@ -86,6 +86,9 @@ public sealed class CredentialTrackingHubFilterTests
         services.AddSingleton<IHubCredentialStateSource>(source);
         services.Configure<HubCredentialRevalidationOptions>(options => options.Interval = TimeSpan.FromSeconds(30));
         services.AddScoped<HubCredentialRevalidationService>();
+        services.AddSingleton<AdminConnectionRegistry>();
+        services.AddSingleton(Substitute.For<IConfigView<AccessState>>());
+        services.AddSingleton<SocketAccessRecheckService>();
         services.AddSingleton<HubCredentialRevalidationHostedService>();
         using var provider = services.BuildServiceProvider();
         var hosted = provider.GetRequiredService<HubCredentialRevalidationHostedService>();
@@ -128,13 +131,11 @@ public sealed class CredentialTrackingHubFilterTests
         public int ReadCount { get; private set; }
         public TaskCompletionSource FirstTick { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource TwoTicks { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Task<SessionReadResult> ReadSessionsAsync(IReadOnlyCollection<string> fingerprints, CancellationToken cancellationToken) =>
-            Task.FromResult(new SessionReadResult(new Dictionary<string, StoredSession>(), new HashSet<string>()));
-        public Task<IReadOnlyDictionary<string, CredentialAuthorityVerdict>> ReadDatabaseAsync(IReadOnlyList<(string ConnectionId, HubCredential Credential)> connections, CancellationToken cancellationToken)
+        public Task<IReadOnlySet<HubCredential>> ReadLiveAsync(IReadOnlyCollection<HubCredential> credentials, CancellationToken cancellationToken)
         {
             if (++ReadCount == 1) FirstTick.TrySetResult();
             if (ReadCount >= 2) TwoTicks.TrySetResult();
-            return Task.FromResult<IReadOnlyDictionary<string, CredentialAuthorityVerdict>>(connections.ToDictionary(x => x.ConnectionId, _ => CredentialAuthorityVerdict.Valid));
+            return Task.FromResult<IReadOnlySet<HubCredential>>(credentials.ToHashSet());
         }
     }
 

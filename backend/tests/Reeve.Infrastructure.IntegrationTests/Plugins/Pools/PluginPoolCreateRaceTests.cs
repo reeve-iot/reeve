@@ -16,7 +16,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Discovery.Matchers;
-using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -30,7 +29,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>
+public sealed class PluginPoolCreateRaceTests(PluginPoolWorld world) : IClassFixture<PluginPoolWorld>
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);

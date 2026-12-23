@@ -235,17 +235,15 @@ and a viewer's requests (snapshot, stream info, fMP4, signalling) reach whicheve
 the path on every disagreement would close the live source each time a viewer's requests alternate. So a replica that
 finds the path pulled from another replica's ingest leaves it there while that replica runs:
 
-- Every replica that serves ingest advertises its `IngestAddress` in a `media-plane` section of the cluster status
-  registry. A held address counts as a peer's when it is the source that address would build for this camera and the
-  member advertising it reads as running by `ReplicaRunning`. The decision reads the roster in PostgreSQL and never asks
-  the peer.
+- Every replica that serves ingest carries its `IngestAddress` in its status report. A held address counts as a peer's
+  when it is the source that address would build for this camera and an active replica reports it
+  ([replica status](cluster.md#replica-status-and-alerting)).
 - Two replicas adding the path at once settle the same way: the one the plane refuses with "path already exists"
   keeps the registration that won.
-- A path whose address no running member advertises is replaced with the reaching replica's own: the replica that
-  registered it is draining, its lease ended, it restarted at another pod address, or it serves no ingest. A build that
-  does not write the section reads as such, so while a roll mixes it with this one the two can still trade the path.
+- A path whose address no active replica reports is replaced with the reaching replica's own: the replica that
+  registered it has stopped or died, did not answer, restarted at another pod address, or serves no ingest.
 - A camera that now declares an address of its own replaces a peer's ingest path like any changed address.
-- A roster that cannot be read within its bound counts no peer, and the replica takes the path, as a single replica
+- A fleet that cannot be read counts no peer, and the replica takes the path, as a single replica
   does.
 
 ## Remote viewers reach the plane through STUN first
@@ -447,8 +445,8 @@ still route, which cannot say whether a viewer slot came free, but not healing a
 - The backend carries no media. `CameraSignal` holds SDP and candidate strings; there is no byte
   channel and no URL a plugin could hand back for the host to read frames from. A plugin that must
   terminate a session publishes fMP4 through `ICameraMediaSource`.
-- A viewer is a viewer. A negotiation takes a slot from the same per-camera budget as a stream, renewed
-  and released on the same terms.
+- A viewer is a viewer. A negotiation takes a slot from the same per-camera budget as a stream and
+  holds it as long as its socket is open.
 - The camera's own budget is the binding one. The host gates on `MaxViewers`; a camera gates on its
   encoders, and the reference Matter hardware reports one. That limit is invisible here, so the plugin
   refuses with a reason naming the device rather than letting the host's larger number promise something

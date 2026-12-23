@@ -3,7 +3,7 @@ using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Devices;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 
@@ -12,7 +12,6 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 internal sealed partial class MatterBridgeButtonPressDelivery
 {
     private readonly Func<bool> pressesOpen;
-    private readonly Func<bool> isOwner;
     private readonly DomainMetrics metrics;
     private readonly MatterBridgeStateDelivery delivery;
     private readonly MatterBridgeLinkSender sender;
@@ -22,7 +21,6 @@ internal sealed partial class MatterBridgeButtonPressDelivery
 
     internal MatterBridgeButtonPressDelivery(
         Func<bool> pressesOpen,
-        Func<bool> isOwner,
         Func<TimeProvider> time,
         DomainMetrics metrics,
         MatterBridgeStateDelivery delivery,
@@ -31,7 +29,6 @@ internal sealed partial class MatterBridgeButtonPressDelivery
         ILogger logger)
     {
         this.pressesOpen = pressesOpen;
-        this.isOwner = isOwner;
         this.metrics = metrics;
         this.delivery = delivery;
         this.sender = sender;
@@ -44,7 +41,7 @@ internal sealed partial class MatterBridgeButtonPressDelivery
     {
         if (!pressesOpen() || snapshot.Payload.ButtonIndex is not int buttonIndex) return Task.CompletedTask;
         return DeliverPressAsync(snapshot.LogicalDeviceId, buttonIndex, snapshot.OccurredAtUtc,
-            () => FireDedupKey.ForEventFire(snapshot), Guid.Empty, ct);
+            () => DeviceEventKey.OfPress(snapshot), Guid.Empty, ct);
     }
 
     internal Task OnForwardedPressAsync(MatterBridgeButtonPress press, CancellationToken ct) =>
@@ -56,8 +53,6 @@ internal sealed partial class MatterBridgeButtonPressDelivery
         Guid deviceId, int buttonIndex, DateTimeOffset occurredAtUtc, Func<string> dedupKey, Guid origin, CancellationToken ct)
     {
         if (!delivery.ExposedVisibleDevices.TryGetValue(deviceId, out var type) || type != DeviceType.SceneController) return;
-
-        if (!isOwner()) return;
 
         if (!pressDedup.Value.Admit(dedupKey(), origin))
         {

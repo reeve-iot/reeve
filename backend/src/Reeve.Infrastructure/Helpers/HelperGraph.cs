@@ -40,11 +40,13 @@ public sealed class HelperGraph
         cycleMembers = Cycles.SelectMany(cycle => cycle.HelperIds).ToFrozenSet();
         ClockDependents = helpers.Helpers.Values.Where(helper => helper.DependencyKeys.Any(key => key.StartsWith("now:", StringComparison.Ordinal)))
             .Select(helper => helper.Id).ToFrozenSet();
+        Dependents = helpers.Helpers.Values.Where(helper => helper.DependencyKeys.Any()).Select(helper => helper.Id).ToFrozenSet();
         HelperIds = helpers.Helpers.Keys.ToFrozenSet();
     }
 
     private FrozenSet<Guid> HelperIds { get; }
     internal FrozenSet<Guid> ClockDependents { get; }
+    internal FrozenSet<Guid> Dependents { get; }
     internal IReadOnlyList<HelperCycleComponent> Cycles { get; }
     internal FrozenSet<Guid> DependentsOfDevice(Guid id) => byDevice.GetValueOrDefault(id) ?? FrozenSet<Guid>.Empty;
     internal FrozenSet<Guid> DependentsOfDeviceName(string name) => byDeviceName.GetValueOrDefault(name) ?? FrozenSet<Guid>.Empty;

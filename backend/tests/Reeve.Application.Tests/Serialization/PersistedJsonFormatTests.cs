@@ -3,8 +3,6 @@ using AwesomeAssertions;
 using Reeve.Application.Blueprints;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Devices.ModelChanges;
-using Reeve.Application.Plugins.ConfigFlow;
-using Reeve.PluginAbstractions.Configuration;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Application.Tests.Serialization;
@@ -138,51 +136,6 @@ public sealed class PersistedJsonFormatTests
     public void An_exposure_annotation_that_does_not_fit_reads_as_empty(string json)
     {
         ExposureAnnotationJson.Deserialize(json).Should().BeSameAs(ExposureAnnotation.Empty);
-    }
-
-    private static readonly ConfigFlowEndTarget Target = new(
-        "flow-1", Guid.Parse("11111111-2222-3333-4444-555555555555"), "matter", true, Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), "commission");
-
-    [Fact]
-    public void A_flow_end_envelope_is_written_with_camel_case_names_and_enum_names_as_declared()
-    {
-        var json = ConfigFlowEndRelay.Write(Target, ConfigFlowEndReason.TimedOut);
-
-        json.Should().Be(
-            """{"target":{"flowId":"flow-1","userId":"11111111-2222-3333-4444-555555555555","pluginTypeId":"matter","isActionFlow":true,"actionInstanceId":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","actionId":"commission"},"reason":"TimedOut"}""");
-        ConfigFlowEndRelay.Read(json).Should().Be((Target, ConfigFlowEndReason.TimedOut));
-    }
-
-    [Fact]
-    public void A_flow_end_envelope_without_an_action_is_written_with_its_nulls()
-    {
-        var target = Target with { IsActionFlow = false, ActionInstanceId = null, ActionId = null };
-
-        var json = ConfigFlowEndRelay.Write(target, ConfigFlowEndReason.Aborted);
-
-        json.Should().Be(
-            """{"target":{"flowId":"flow-1","userId":"11111111-2222-3333-4444-555555555555","pluginTypeId":"matter","isActionFlow":false,"actionInstanceId":null,"actionId":null},"reason":"Aborted"}""");
-        ConfigFlowEndRelay.Read(json).Target.Should().Be(target);
-    }
-
-    [Fact]
-    public void A_flow_end_envelope_is_read_with_names_in_any_casing_and_enums_as_names_or_numbers()
-    {
-        ConfigFlowEndRelay.Read("""{"TARGET":{"FlowId":"f","userid":"11111111-2222-3333-4444-555555555555","PLUGINTYPEID":"p","isActionFlow":false},"reason":"EXPIRED"}""")
-            .Should().Be((new ConfigFlowEndTarget("f", Guid.Parse("11111111-2222-3333-4444-555555555555"), "p", false, null, null), ConfigFlowEndReason.Expired));
-        ConfigFlowEndRelay.Read("""{"target":{"flowId":"f"},"reason":3}""").Reason.Should().Be(ConfigFlowEndReason.Failed);
-    }
-
-    [Theory]
-    [InlineData("null")]
-    [InlineData("""{"target":{},"reason":"Nonsense"}""")]
-    [InlineData("""{"target":[],"reason":"Aborted"}""")]
-    [InlineData("not json")]
-    public void A_flow_end_envelope_that_does_not_fit_is_refused(string json)
-    {
-        var act = () => ConfigFlowEndRelay.Read(json);
-
-        act.Should().Throw<JsonException>();
     }
 
     [Fact]

@@ -13,6 +13,7 @@ using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Application.Dashboard;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Application.Household;
 using Reeve.Application.Locations;
 using Reeve.Application.Plugins;
@@ -26,7 +27,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Core;
@@ -61,12 +61,24 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
     private const string RedisRetryAfterSeconds = "5";
 
+    private const string DatabaseUnavailableCode = "database_unavailable";
+
+    private const string DatabaseUnavailableDetail = "The database is not answering. Try again in a moment.";
+
+    private const string DatabaseRetryAfterSeconds = "5";
+
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,
         CancellationToken cancellationToken)
     {
         var (statusCode, title) = MapException(exception);
+
+        var isDatabaseOutage = statusCode == StatusCodes.Status500InternalServerError && DatabaseContention.IsDatabaseOutage(exception);
+        if (isDatabaseOutage)
+        {
+            (statusCode, title) = (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle);
+        }
 
         var isBclUnauthorized = exception is UnauthorizedAccessException && !IsDomainOriginated(exception);
 
@@ -80,7 +92,15 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
         var isRedisOutage = IsRedisOutage(exception);
 
-        LogHandled(httpContext, exception, statusCode, isRedisOutage, isBclUnauthorized);
+        if (isDatabaseOutage)
+        {
+            logger.LogWarning(exception, "The database does not answer; {Method} {Path} answered 503.",
+                LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.ToString()));
+        }
+        else
+        {
+            LogHandled(httpContext, exception, statusCode, isRedisOutage, isBclUnauthorized);
+        }
 
         var problem = new ProblemDetails
         {
@@ -91,6 +111,13 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         };
         problem.Extensions["traceId"] = httpContext.TraceIdentifier;
         AddErrorExtensions(problem, exception);
+
+        if (isDatabaseOutage)
+        {
+            problem.Detail = DatabaseUnavailableDetail;
+            problem.Extensions[ErrorCodeKey] = DatabaseUnavailableCode;
+            httpContext.Response.Headers.RetryAfter = DatabaseRetryAfterSeconds;
+        }
 
         AddCompilationMembers(problem, httpContext, exception);
 
@@ -108,6 +135,11 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         if (exception is WorkflowHostStartingException)
         {
             httpContext.Response.Headers.RetryAfter = WorkflowHostStartingException.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (exception is WebhookUnavailableException)
+        {
+            httpContext.Response.Headers.RetryAfter = WebhookUnavailableException.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 
@@ -150,7 +182,8 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         bool isRawPostgresException, bool isClientDataDbUpdate, bool isConcurrencyConflict)
     {
         if (CompilationDetail(exception) is { } compilationDetail) return compilationDetail;
-        if (exception is PluginOperationUnconfirmedException or PluginPoolUnreachableException or WorkflowHostStartingException) return exception.Message;
+        if (exception is PluginOperationUnconfirmedException or PluginPoolUnreachableException or WorkflowHostStartingException
+            or ConfigurationNotLoadedException or WebhookUnavailableException) return exception.Message;
         if (statusCode >= 500 || isBclUnauthorized) return null;
         if (isPermissionDenied) return GenericForbiddenDetail;
         if (isRawPostgresException || isClientDataDbUpdate) return "The request contained a value that could not be processed.";
@@ -199,13 +232,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         {
             problem.Extensions[ErrorCodeKey] = FeatureManagedException.ErrorCode;
             problem.Extensions["feature"] = managed.Feature;
-        }
-
-        if (exception is ManagedWorkloadSettingsNotServedException notServed)
-        {
-            problem.Extensions[ErrorCodeKey] = ManagedWorkloadSettingsNotServedException.ErrorCode;
-            problem.Extensions["feature"] = notServed.Feature;
-            problem.Extensions["reason"] = notServed.Reason;
         }
 
         if (exception is WorkloadConsentRenewalRefusedException renewalRefused)
@@ -380,7 +406,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
             FeatureManagedException => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkloadProviderSwitchPendingException => (StatusCodes.Status409Conflict, ConflictTitle),
-            ManagedWorkloadSettingsNotServedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             CapabilitySwitchedOffException => (StatusCodes.Status409Conflict, ConflictTitle),
             HomeNotConfiguredException => (StatusCodes.Status409Conflict, ConflictTitle),
             DuplicateResourceException => (StatusCodes.Status409Conflict, ConflictTitle),
@@ -411,7 +436,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             LoginAddressBlockedException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
             TotpRateLimitedException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
             TotpLockedException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
-            ConfigFlowCapExceededException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
             CameraViewerLimitExceededException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
             CameraEventMediaLimitExceededException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
 
@@ -419,6 +443,8 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             ObjectStorageUnavailableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginTypeNotLoadedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginPoolUnreachableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            ConfigurationNotLoadedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            WebhookUnavailableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             WorkflowHostStartingException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginOperationUnconfirmedException => (StatusCodes.Status504GatewayTimeout, GatewayTimeoutTitle),
             WorkflowCompilationUnansweredException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),

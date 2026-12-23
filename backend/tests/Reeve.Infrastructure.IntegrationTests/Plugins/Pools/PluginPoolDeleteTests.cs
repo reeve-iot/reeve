@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools;
 using Xunit;
@@ -12,7 +11,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginPoolDeleteTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>
+public sealed class PluginPoolDeleteTests(PluginPoolWorld world) : IClassFixture<PluginPoolWorld>
 {
     private static readonly DateTimeOffset Moment = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
 
@@ -28,7 +27,7 @@ public sealed class PluginPoolDeleteTests(ClusterCaptureWorld world) : IClassFix
             var pool = new PluginPool(poolId, "Held", "hash", Moment);
             pool.MakeDefault();
             db.PluginPools.Add(pool);
-            db.PluginInstallations.Add(new PluginInstallation(world.GrantRepositoryId, typeId, "1.0.0", world.UserId, Moment));
+            db.PluginInstallations.Add(new PluginInstallation(world.RepositoryId, typeId, "1.0.0", world.UserId, Moment));
             db.PluginPoolAssignments.Add(new PluginPoolAssignment(typeId, poolId, Moment));
             await db.SaveChangesAsync();
 

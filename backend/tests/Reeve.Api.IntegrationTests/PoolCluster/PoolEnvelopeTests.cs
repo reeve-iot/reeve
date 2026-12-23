@@ -84,13 +84,11 @@ public sealed class PoolEnvelopeTests : IClassFixture<PoolClusterHost>
         var replica = Services.GetRequiredService<IReplicaIdentity>().ReplicaId;
         var registry = connected.Client.GetGrain<IHostRegistryGrain>(pool.Id);
 
-        var home = await registry.Home(replica).WaitAsync(HangGuard);
-        var any = await registry.Any().WaitAsync(HangGuard);
+        var live = await registry.Live().WaitAsync(HangGuard);
 
-        home.Should().NotBeNull();
-        any.Should().NotBeNull();
+        var registered = live.Replicas.Should().ContainSingle(candidate => candidate.ReplicaId == replica).Subject;
         var payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new PluginFilesListRequest("fixture.plugin", new string('0', 64)), PoolPluginJson.Default.PluginFilesListRequest);
-        var answer = await home!.HostCall(new HostCall(null, PluginFilesTargets.List, payload, TimeSpan.FromSeconds(30), replica), CancellationToken.None).WaitAsync(HangGuard);
+        var answer = await registered.Observer.HostCall(new HostCall(null, PluginFilesTargets.List, payload, TimeSpan.FromSeconds(30), replica), CancellationToken.None).WaitAsync(HangGuard);
         answer.Should().BeOfType<CallResult.Failed>();
     }
 

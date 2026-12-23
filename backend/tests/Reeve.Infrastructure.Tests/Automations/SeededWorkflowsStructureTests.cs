@@ -43,7 +43,7 @@ public sealed class SeededWorkflowsStructureTests
     public async Task Every_seeded_workflow_has_single_start_reachable_and_no_join_collision()
     {
         await using var ctx = NewInMemoryContext();
-        var builder = new DemoContentBuilder(ctx, ctx.WorkflowStore(), WorkflowContextForTests.TransactionFor(ctx), new FixedClock(), draftPublisher: null!, new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(DemoBlocks(), null), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), NSubstitute.Substitute.For<Reeve.Application.Automations.IAutomationService>(), NullLogger<DemoContentBuilder>.Instance, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+        var builder = new DemoContentBuilder(ctx, ctx.WorkflowStore(), WorkflowContextForTests.TransactionFor(ctx), new FixedClock(), draftPublisher: null!, new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(DemoBlocks(), null), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), NSubstitute.Substitute.For<Reeve.Application.Automations.IAutomationService>(), NullLogger<DemoContentBuilder>.Instance);
         await builder.SeedWorkflowLibraryForStructureTestAsync(TestTarget(), CancellationToken.None);
 
         var defs = await ctx.WorkflowStore().WorkflowVersions
@@ -93,7 +93,7 @@ public sealed class SeededWorkflowsStructureTests
     public async Task Every_seeded_workflow_compiles_as_publish_would_compile_it_callees_first()
     {
         await using var ctx = NewInMemoryContext();
-        var builder = new DemoContentBuilder(ctx, ctx.WorkflowStore(), WorkflowContextForTests.TransactionFor(ctx), new FixedClock(), draftPublisher: null!, new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(DemoBlocks(), null), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), NSubstitute.Substitute.For<Reeve.Application.Automations.IAutomationService>(), NullLogger<DemoContentBuilder>.Instance, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+        var builder = new DemoContentBuilder(ctx, ctx.WorkflowStore(), WorkflowContextForTests.TransactionFor(ctx), new FixedClock(), draftPublisher: null!, new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(DemoBlocks(), null), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), NSubstitute.Substitute.For<Reeve.Application.Automations.IAutomationService>(), NullLogger<DemoContentBuilder>.Instance);
         await builder.SeedWorkflowLibraryForStructureTestAsync(TestTarget(), CancellationToken.None);
         var store = ctx.WorkflowStore();
         var workflows = await store.Workflows.Include(w => w.DraftVersion).ToDictionaryAsync(w => w.Id);
@@ -145,7 +145,7 @@ public sealed class SeededWorkflowsStructureTests
         var types = SimulatorDevices.ToDictionary(
             d => inventory[d.SourceId], d => Enum.TryParse<DeviceType>(d.Type, ignoreCase: true, out var t) ? t : DeviceType.Unknown);
         await using var ctx = NewInMemoryContext();
-        var builder = new DemoContentBuilder(ctx, ctx.WorkflowStore(), WorkflowContextForTests.TransactionFor(ctx), new FixedClock(), draftPublisher: null!, new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(DemoBlocks(), null), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), NSubstitute.Substitute.For<Reeve.Application.Automations.IAutomationService>(), NullLogger<DemoContentBuilder>.Instance, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+        var builder = new DemoContentBuilder(ctx, ctx.WorkflowStore(), WorkflowContextForTests.TransactionFor(ctx), new FixedClock(), draftPublisher: null!, new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(DemoBlocks(), null), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), NSubstitute.Substitute.For<Reeve.Application.Automations.IAutomationService>(), NullLogger<DemoContentBuilder>.Instance);
         await builder.SeedWorkflowLibraryForStructureTestAsync(TestTarget(), CancellationToken.None, inventory);
         var drafts = await ctx.WorkflowStore().Workflows.Include(w => w.DraftVersion).ToDictionaryAsync(w => w.Id, w => w.DraftVersion!.InputParametersJson!);
         var automations = await ctx.Automations.ToListAsync();

@@ -15,7 +15,6 @@ using Reeve.Contracts.Applications;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.Infrastructure.Plugins.Pools.External;
@@ -361,7 +360,7 @@ public sealed partial class PluginPoolService(
         }
         catch (OperationCanceledException) when (bound.Expired)
         {
-            throw PoolRequestRefusals.PoolDeleteTimedOut(row.Id, deleteLimit.Span);
+            throw PoolRequestRefusals.PoolDeleteTimedOut(row.Id, PoolDeleteLimit.Span);
         }
     }
 
@@ -576,15 +575,13 @@ public sealed partial class PluginPoolService(
                 .Select(assignment => new { assignment.PluginTypeId, assignment.PoolId })
                 .ToListAsync(cancellationToken))
             .ToDictionary(assignment => PluginTypeState.Fold(assignment.PluginTypeId), assignment => assignment.PoolId, StringComparer.Ordinal);
-        var state = pluginConfig.TryGet()?.Types;
-        var pooled = PluginTypeState.OfferedFactories(pluginRegistry, state)
+        var pooled = pluginRegistry.GetAll()
             .OfType<PooledPluginFactory>()
             .ToDictionary(factory => PluginTypeState.Fold(factory.PluginTypeId), StringComparer.Ordinal);
 
         var partsOnly = partsPlacement.Types()
             .Where(type => pluginRegistry.FindRegistered(type.PluginTypeId) is null
-                && pluginRegistry.IsInstanceless(type.PluginTypeId)
-                && PartsOnlyOffers(state?.Types.GetValueOrDefault(PluginTypeState.Fold(type.PluginTypeId)), type))
+                && pluginRegistry.IsInstanceless(type.PluginTypeId))
             .ToDictionary(type => PluginTypeState.Fold(type.PluginTypeId), type => type.PluginTypeId, StringComparer.Ordinal);
 
         var typeIds = pooled.Values.Select(factory => factory.PluginTypeId).ToList();
@@ -818,24 +815,14 @@ public sealed partial class PluginPoolService(
             throw new PluginTypeNotFoundException(pluginTypeId ?? string.Empty);
         }
 
-        var entry = pluginConfig.TryGet()?.Types.Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));
         var registered = pluginRegistry.FindRegistered(pluginTypeId);
-        var partsOnly = PartsOnlyTypeOf(pluginTypeId);
-        if (PluginTypeState.Uninstalled(entry) || (entry is null && registered is null && partsOnly is null))
+        if (registered is null)
         {
-            throw new PluginTypeNotFoundException(pluginTypeId.Trim());
-        }
-
-        if (registered is null && partsOnly is not null)
-        {
-            return PartsOnlyOffers(entry, partsOnly)
+            return PartsOnlyTypeOf(pluginTypeId) is { } partsOnly
                 ? (partsOnly.PluginTypeId, null)
-                : throw PoolAssignmentRefusals.TypeNotOffered(pluginTypeId.Trim(), entry!.InstalledVersion!);
-        }
-
-        if (registered is null || !PluginTypeState.Offers(entry, registered))
-        {
-            throw PoolAssignmentRefusals.TypeNotOffered(pluginTypeId.Trim(), entry!.InstalledVersion!);
+                : throw (pluginConfig.TryGet()?.Types.Find(pluginTypeId) is { } entry
+                    ? PoolAssignmentRefusals.TypeNotOffered(pluginTypeId.Trim(), entry.InstalledVersion)
+                    : new PluginTypeNotFoundException(pluginTypeId.Trim()));
         }
 
         var factory = registered.Factory as PooledPluginFactory
@@ -847,10 +834,6 @@ public sealed partial class PluginPoolService(
         pluginRegistry.FindRegistered(pluginTypeId) is null && pluginRegistry.IsInstanceless(pluginTypeId)
             ? partsPlacement.Types().FirstOrDefault(type => string.Equals(type.PluginTypeId, pluginTypeId.Trim(), StringComparison.OrdinalIgnoreCase))
             : null;
-
-    private static bool PartsOnlyOffers(PluginTypeEntry? entry, PooledPartsType type) =>
-        entry is null
-        || (entry.IsInstalled && (type.Version is null || string.Equals(type.Version, entry.InstalledVersion, StringComparison.Ordinal)));
 
     private static async Task VerifyAsync(
         Func<CancellationToken, Task> verify, string pluginTypeId, string poolId, CancellationToken cancellationToken)

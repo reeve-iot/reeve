@@ -191,7 +191,7 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
             Reeve.Infrastructure.DependencyInjection.ServiceCollectionExtensions.AddDeviceModelGate(services);
             services.AddGateAnnouncementFakes();
             services.AddSingleton<ISystemClock>(Clock);
-            services.AddSingleton(Substitute.For<ITelemetryLastValueStore>());
+            services.AddSingleton<TelemetryLastValues>();
             services.AddSingleton(Runtime);
             services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
             services.AddSingleton(_gate);
@@ -204,7 +204,7 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
                 Clock,
                 new FakeClusterBus(),
                 new DeviceIngestViewPending(),
-                new InstalledDeviceState());
+                new FakeDeviceView());
             services.AddSingleton(_views);
             _provider = services.BuildServiceProvider();
 

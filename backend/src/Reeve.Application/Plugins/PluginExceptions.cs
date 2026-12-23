@@ -8,7 +8,7 @@ public sealed class PluginTypeNotRunnableHereException(string pluginTypeId) : Pl
 public sealed class PluginTypeNotLoadedException : Exception
 {
     public PluginTypeNotLoadedException(string pluginTypeId)
-        : base($"Plugin type '{pluginTypeId}' is installed but not loaded on this replica yet. Retry shortly; if it persists, restart this replica.")
+        : base($"Plugin type '{pluginTypeId}' is installed but not loaded on this replica. The replica's log names the reason.")
     {
     }
 }
@@ -50,11 +50,13 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 
     public const string InstallPoolUnknownReason = "install_pool_unknown";
 
+    public const string InstallPoolNotAnsweringReason = "install_pool_not_answering";
+
+    public const string InstallTimedOutReason = "install_timed_out";
+
     public const string InstanceDeletedReason = "instance_deleted";
 
     public const string InstanceNotNamedReason = "instance_not_named";
-
-    public const string ReplicaNotServingReason = "replica_not_serving";
 
     public const string PluginDirectoryNotWritableReason = "plugin_directory_not_writable";
 

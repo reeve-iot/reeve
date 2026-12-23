@@ -66,8 +66,8 @@ A live stream (the fMP4 WebSocket, the progressive MP4, the WebRTC signalling re
 media stream) is checked once when it opens, and then registered in the replica's credential index with an
 abort, as a hub connection is ([live revocation](security/authentication.md#live-signalr-revocation)). A
 revocation hint for the viewer's session or user aborts it on whichever replica serves it; a change to the
-viewer's override or time windows on a camera publishes a user hint once the write is acknowledged (every
-serving replica has applied it), so the viewer's open streams end and a reopen is checked against the new access. When the viewer's access to the camera rests on
+viewer's override or time windows on a camera publishes a user hint once the change is saved,
+so the viewer's open streams end and a reopen is checked against the access the replica holds then. When the viewer's access to the camera rests on
 a time window, the stream is aborted when the window closes, as computed at open in the home time zone.
 Event clips and stills are bounded and are not tracked.
 
@@ -90,14 +90,11 @@ after a slot frees.
 
 ### A long stream holds a viewer slot; a snapshot takes none
 
-A stream holds and renews a viewer slot for as long as the viewer watches, and releases it on the disconnect
-path; the release runs in a `finally` and must never fault. A clean close frame, a deadline or host stop all
-return the slot promptly. A renewal after expiry reclaims within the budget or refuses. Refusal ends an HTTP
-stream by ending its body, since no status can be sent after streaming starts; the media WebSocket sends close
-status 1008 with reason `viewer limit` under a two-second deadline, then cancels the stream; WebRTC queues an
-`end` with reason `viewer limit` and the relay cancels the session if it cannot be sent within two seconds. A
-snapshot never takes a slot, or a poll would lock a camera out of its own preview: a poll gets a deadline, a
-stream does not.
+A stream holds a viewer slot for as long as its response is open. The slot is registered for disposal with the
+response, so every way a response can end gives it back: a disconnect, a clean close frame, a deadline, a host
+stop or an exception. The limit is decided once, before the camera is dialled, and a viewer who was admitted is
+never evicted. A snapshot never takes a slot, or a poll would lock a camera out of its own preview: a poll gets
+a deadline, a stream does not.
 
 ### A closed privacy shutter withholds the still
 
@@ -182,21 +179,19 @@ A failed still frame is not a transport failure and never spends the transport's
 
 ## Viewer slots and admission
 
-### Viewer budgets are held slots on PostgreSQL, and the gate degrades open
+### Viewer budgets are counted in the memory of each replica
 
-Viewer budgets are the cluster library's held slots on PostgreSQL, judged on the database clock: three viewers
-per camera by default (`Cameras:Media:MaxViewersPerCamera`). A slot is the viewer's socket on one replica; it
-lives 30 seconds, a live viewer renews it every 10, and a crashed replica's slots free within the slot
-lifetime. The gate admits on an unknown commit or a database error, while a replica that is not serving refuses.
-A caller told it holds a slot must renew and release it; no caller releases a slot it was never told it holds.
-The general rule is
-[Postgres arbitrates ownership, liveness and held slots](constraints.md#postgres-arbitrates-ownership-windows-are-redis-claims).
+A replica admits three viewers per camera by default (`Cameras:Media:MaxViewersPerCamera`) and counts them in
+memory. A slot is an open response of that process, so it needs no renewal and no expiry: a crashed replica's
+viewers are gone with it, and the count starts at zero after a restart. Replicas do not know each other's viewers, so
+three replicas together admit three times the limit. The limit protects a camera and the household network from an
+accidental pile-up of open pages; it is not an exact quota, and that is not worth a database write per viewer.
 
-### Event media has a budget of its own, and the two never share a key
+### Event media has a budget of its own
 
 The event routes take no viewer slot: a link opened from a notification must not be able to evict a live
 viewer or lock the household out of its live view. They draw on a separate per-camera budget, four by default
-(`Cameras:Media:MaxEventMediaPerCamera`), under its own key. The API-wide concurrency limiter does not count
+(`Cameras:Media:MaxEventMediaPerCamera`), counted apart. The API-wide concurrency limiter does not count
 camera media: it holds a permit until the response ends, so a live socket or stream, or a sixty-second clip, would
 hold one for its whole duration and an ordinary household's viewers would answer 429 to every other request on the
 API. The viewer and event-media budgets are what bound camera media.
@@ -204,8 +199,8 @@ A non-positive setting of either budget falls back to its default rather than lo
 
 ### A negotiation is a viewer like any other
 
-A WebRTC negotiation takes a slot from the same per-camera budget as a stream, renewed and released on the same
-terms. A camera that only negotiates is still served, and the plugin alone decides its transport. The camera's
+A WebRTC negotiation takes a slot from the same per-camera budget as a stream and holds it as long as its socket is
+open. A camera that only negotiates is still served, and the plugin alone decides its transport. The camera's
 own encoder budget is invisible to this gate and is the plugin's to enforce.
 
 ### A camera with no transport is explained only by a deployment fact
@@ -386,7 +381,8 @@ the owner through its event sink, any other plugin through the event contributio
 For a camera whose own plugin reports `camera.motion` as state, the host's ingest sends the same heartbeats while
 that source's accepted state says true, with one repeater per source. A repeat reads the camera from the device's
 cached ingest view and looks the source up in the database only when that view no longer lists it, so a source moved
-to another device repeats onto that device and a deleted device ends the repeater. One motion gate takes every
+to another device repeats onto that device and a deleted device ends the repeater. Each repeat also reads the stored
+state, so it ends when another replica stored that the motion is over or that the source is offline. One motion gate takes every
 heartbeat to the camera's motion grain, which ends the motion stretch 6 seconds after the last heartbeat from any
 source (two lost repeats). A counted stretch is announced by two host-published device events,
 `camera.motionStarted` and `camera.motionStopped`, carrying the stretch id, so the feed, the "Camera — motion"
@@ -449,7 +445,7 @@ its own event rather than a richer object detection, because recognition resolve
 canonical-only and has no Matter counterpart.
 
 Detection and plate events carry the camera's own event id, which builds the links to that detection's snapshot and
-clip and tells two detections apart in the fire-dedup key. Two dedicated camera trigger types read these events; the
+clip and tells two detections apart. Two dedicated camera trigger types read these events; the
 generic device-event trigger's picker keeps its scene-controller filter, which every existing button automation
 depends on, so it is not widened to cameras. Detection projection runs before deduplication, or a message refused as a
 false positive consumes the tracked object's identity and swallows the corrected follow-up.
@@ -578,8 +574,7 @@ reads as a fault.
 
 ## Measured constraints
 
-- Concurrent viewers per camera default to three; event media to four, under its own key. Slots expire 30 seconds
-  after the last renewal and a live viewer renews every 10.
+- Concurrent viewers per camera and replica default to three; event media to four, counted apart.
 - An event clip has an end-to-end deadline of sixty seconds; an event snapshot shares the live snapshot's five. The
   proxy's connect timeout is five seconds.
 - A camera socket lags by roughly 0.8 seconds at the live edge; it speeds up by 8% above 0.8 seconds behind and seeks

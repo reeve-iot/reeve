@@ -23,43 +23,45 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         ["Cluster:RejoinBackoff"] = "00:00:05",
     };
 
+    private static readonly IReadOnlyDictionary<string, string> RejoinAfterTheRunEnded = new Dictionary<string, string>
+    {
+        ["Cluster:RejoinBackoff"] = "00:01:00",
+    };
+
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
 
     public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
 
     [Fact]
     [Trait("History", "FencedSingleRun")]
-    public async Task A_fenced_hosts_Single_run_stops_dispatching_at_step_4_and_ends_at_its_next_beat_while_a_peer_takes_over()
+    public async Task A_fenced_hosts_Single_run_ends_at_its_next_beat_while_a_peer_takes_over()
     {
         await factory.ResetDatabaseAsync();
         await factory.PeersAsync();
         await factory.AssertAllServingAsync(ServingBound);
         await AcceptanceSupport.AdministratorAsync(factory, "fenced-run");
-        var instance = await factory.CreatePluginInstanceAsync("virtual-devices", "Dispatch target");
-        await factory.RunPluginInstanceAsync(instance, factory.Hosts);
+        var replica = await factory.StartReplicaAsync("fenced-run", settings: RejoinAfterTheRunEnded);
         var cluster = factory.Services.GetRequiredService<IOptions<ClusterOptions>>().Value;
 
         var slack = cluster.RenewTimeout;
         var beat = HeldWorkflow.HeartbeatOf(factory.Services);
         var stepsBound = beat + RunJournal.CancelTime + RunJournal.TickInterval + slack;
-        var held = await HeldWorkflow.CreateAsync(factory, dispatchTo: instance);
+        var held = await HeldWorkflow.CreateAsync(factory);
         Exception? failure = null;
         try
         {
-            _ = held.TriggerOnEach(factory.Hosts);
-            var old = await held.Journal.FirstAsync(_ => true, "one host runs the Single workflow");
-            var holder = FenceSteps.HostOf(factory, old.ReplicaId);
-            await Waits.UntilAsync(() => old.Dispatches.Count > 0, "the run dispatches while its host serves");
+            var holder = replica.Services;
+            _ = held.TriggerOn(holder);
+            var old = await held.Journal.FirstAsync(run => run.ReplicaId == replica.ReplicaId, "the replica runs the Single workflow");
+            await Waits.UntilAsync(() => old.Ticks.Count > 0, "the run steps while its host serves");
             var oldLock = factory.Mutexes.Of(held.BudgetKey).Single(tenure => tenure.ReplicaId == old.ReplicaId);
             var step0 = FenceSteps.LeavesServingAsync(holder);
-            var step4 = FenceSteps.DispatchClosesAsync(holder);
 
             var others = () => (IReadOnlyList<IServiceProvider>)[.. factory.Hosts.Where(host => host != holder)];
             var peerRun = held.TriggerUntilAsync(
                 others, run => run.ReplicaId != old.ReplicaId, "a peer runs the workflow", factory.AckTimeout + cluster.RenewTimeout + stepsBound + Overrun);
-            await factory.StallFenceAsync(holder);
+            await ClusterAcceptanceFactory.FenceAsync(holder);
             var fencedAt = await step0;
-            var dispatchClosedAt = await step4.WaitAsync(Overrun);
             await Waits.UntilAsync(() => oldLock.LostAt is not null, "the run's lock fired Lost");
             Stopwatch.GetElapsedTime(fencedAt, oldLock.LostAt!.Value).Duration().Should().BeLessThanOrEqualTo(
                 slack, "the lock reads Lost at step 0, on the same phase change");
@@ -70,16 +72,14 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
             old.CancelledAt.Should().NotBeNull("the beat's re-acquire is refused, and that cancels the run");
             var lastStep = old.Ticks[^1];
             Stopwatch.GetElapsedTime(fencedAt, lastStep).Should().BeLessThanOrEqualTo(
-                stepsBound, "a Single run's non-dispatch steps go on until its next heartbeat, plus the step in flight");
-            old.Dispatches.Should().NotBeEmpty().And.OnlyContain(at => at < dispatchClosedAt, "a fenced host dispatches nothing from step 4");
+                stepsBound, "a Single run's steps go on until its next heartbeat, plus the step in flight");
 
             var next = await peerRun;
             Stopwatch.GetElapsedTime(fencedAt, next.EnteredAt).Should().BeGreaterThan(
                 -slack, "a peer's run that entered before step 0, by more than a stamp's latency, ran beside the unfenced one");
             Stopwatch.GetElapsedTime(next.EnteredAt, lastStep).Should().BeLessThanOrEqualTo(
-                stepsBound, "the two runs' non-dispatch steps overlap by at most the heartbeat and the cancel time");
+                stepsBound, "the two runs' steps overlap by at most the heartbeat and the cancel time");
 
-            ClusterAcceptanceFactory.FaultsOf(holder).ClearAll();
             await ReplicaPhases.WaitForPhaseAsync(holder, ReplicaPhase.Serving, ReadmissionBound);
             await HeldWorkflow.WaitDecidedAsync(held.TriggerOn(holder), Overrun);
             held.Journal.Runs.Where(run => run.ReplicaId == old.ReplicaId).Should().ContainSingle(
@@ -94,6 +94,7 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         {
             await held.EndAsync(Overrun);
             held.Dispose();
+            await factory.StopReplicaAsync(replica);
             await factory.RestoreFleetAsync(failure);
         }
     }

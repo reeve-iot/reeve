@@ -85,9 +85,5 @@ internal sealed class WorkloadsArea : ContractArea
             .Response<Host.WorkloadUpdateIntentDetailResponse>()
             .Response<WorkloadUpdateEvidenceResponse>()
             .Response<WorkloadUpdateAbandonResponse>();
-
-        area.Response<Host.PluginRollResponse>()
-            .Response<Host.PluginRollActionResponse>()
-            .Request<Host.PluginRollRetryRequest>();
     }
 }

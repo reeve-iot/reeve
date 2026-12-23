@@ -41,6 +41,22 @@ internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> chang
         return result;
     }
 
+    public void SaveChangesFailed(DbContextErrorEventData eventData) => PublishInBackground(Saved(eventData.Context));
+
+    public Task SaveChangesFailedAsync(DbContextErrorEventData eventData, CancellationToken cancellationToken = default)
+    {
+        SaveChangesFailed(eventData);
+        return Task.CompletedTask;
+    }
+
+    public void SaveChangesCanceled(DbContextEventData eventData) => PublishInBackground(Saved(eventData.Context));
+
+    public Task SaveChangesCanceledAsync(DbContextEventData eventData, CancellationToken cancellationToken = default)
+    {
+        SaveChangesCanceled(eventData);
+        return Task.CompletedTask;
+    }
+
     public int NonQueryExecuted(DbCommand command, CommandExecutedEventData eventData, int result)
     {
         PublishInBackground(AfterCommit(command.Transaction, WrittenBy(command, eventData)));
@@ -179,6 +195,6 @@ internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> chang
 
     private static readonly IReadOnlySet<ConfigGroup> None = new HashSet<ConfigGroup>();
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The change of the configuration group {Group} was saved but not announced; it is read again within a minute.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The change of the configuration group {Group} was saved but not announced; a replica applies it with the next change of the group.")]
     private static partial void LogPublishFailed(ILogger logger, Exception exception, ConfigGroup group);
 }

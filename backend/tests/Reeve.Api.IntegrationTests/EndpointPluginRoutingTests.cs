@@ -139,12 +139,10 @@ public sealed class EndpointPluginRoutingTests : IDisposable
         public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public Task StopInstanceAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
-        public Task RestartInstanceAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public Task ReloadPluginInstanceAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public bool IsInstanceRunning(Guid instanceId) => false;
         public IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId) => [];
         public IInputPlugin? GetInputPlugin(Guid instanceId) => null;
-        public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
         public IOutputPlugin? GetOutputPlugin(Guid instanceId) => null;
         public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() => Array.Empty<(Guid, IOutputPlugin)>();
         public IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances() => [];
@@ -153,14 +151,11 @@ public sealed class EndpointPluginRoutingTests : IDisposable
         public PluginRuntimeHealthSnapshot GetHealthSnapshot(Guid instanceId) => throw new NotSupportedException();
         public string? GetPluginTypeId(Guid instanceId) => null;
         public Task<string?> GetPluginTypeIdAsync(Guid instanceId, CancellationToken ct = default) => Task.FromResult<string?>(null);
-        public void MarkRequiresRestart(Guid instanceId, string? reason) { }
-        public string? GetRequiresRestart(Guid instanceId) => null;
         public void MarkHostUpgradeRequired(Guid instanceId, string? reason) { }
         public string? GetHostUpgradeRequired(Guid instanceId) => null;
         public void MarkArtifactRejected(Guid instanceId, string? reason) { }
         public string? GetArtifactRejected(Guid instanceId) => null;
         public void ClearRemedy(Guid instanceId) { }
         public IReevePlugin? GetPlugin(Guid instanceId) => null;
-        public PluginIncarnation? GetPluginIncarnation(Guid instanceId) => null;
     }
 }

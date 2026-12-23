@@ -13,39 +13,25 @@ public sealed class TriggerConfigProtector
     internal const string ProtectedPrefix = "enc:";
 
     private readonly IDataProtector protector;
-    private readonly Func<TriggerPluginRegistry> registry;
     private readonly ILogger<TriggerConfigProtector> logger;
     private readonly IKnownSecretRegistry knownSecrets;
 
-    internal TriggerConfigProtector(
-        IDataProtectionProvider dataProtectionProvider,
-        TriggerPluginRegistry registry,
-        ILogger<TriggerConfigProtector> logger,
-        IKnownSecretRegistry knownSecrets)
-        : this(dataProtectionProvider, () => registry, logger, knownSecrets)
-    {
-    }
-
     public TriggerConfigProtector(
         IDataProtectionProvider dataProtectionProvider,
-        Func<TriggerPluginRegistry> registry,
         ILogger<TriggerConfigProtector> logger,
         IKnownSecretRegistry knownSecrets)
     {
         ArgumentNullException.ThrowIfNull(dataProtectionProvider);
         protector = dataProtectionProvider.CreateProtector(KeyDerivationPurpose);
-        this.registry = registry;
         this.logger = logger;
         this.knownSecrets = knownSecrets;
     }
 
-    public IReadOnlyCollection<string> SensitiveFieldNames(string triggerTypeId)
-    {
-        var factory = registry().Find(triggerTypeId);
-        return factory is null
-            ? []
-            : factory.ConfigurationSchema.Where(f => f.Sensitive).Select(f => f.Name).ToArray();
-    }
+    public IReadOnlyCollection<string> SensitiveFieldNames(string triggerTypeId) =>
+        BuiltInTriggerTypeCatalogue.Find(triggerTypeId)?.ConfigurationSchema
+            .Where(f => f.Sensitive)
+            .Select(f => f.Name)
+            .ToArray() ?? [];
 
     internal string ProtectNew(string triggerTypeId, string configurationJson)
     {

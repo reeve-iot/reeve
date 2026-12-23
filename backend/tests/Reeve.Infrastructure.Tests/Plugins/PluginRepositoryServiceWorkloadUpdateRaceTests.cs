@@ -20,7 +20,6 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Domain.Network;
 using Reeve.Workloads.Abstractions.Update;
 using Xunit;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -39,7 +38,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     private readonly IWorkloadUpdateInitiator initiator = Substitute.For<IWorkloadUpdateInitiator>();
     private readonly IWorkloadInstanceRepository rows = Substitute.For<IWorkloadInstanceRepository>();
     private readonly IActivePluginUpdates activeUpdates = Substitute.For<IActivePluginUpdates>();
-    private readonly IClusterMutexProvider locks = Substitute.For<IClusterMutexProvider>();
     private readonly Guid repositoryId = Guid.NewGuid();
     private readonly Guid instanceId = Guid.NewGuid();
 
@@ -53,8 +51,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         initiator.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(WorkloadUpdateInitiationResult.Started(Guid.NewGuid())));
-        locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IClusterMutex?>(Substitute.For<IClusterMutex>()));
         rows.ListByPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
                 [WorkloadInstance.Create(Guid.NewGuid(), instanceId, PluginTypeId, "agent", At)]));
@@ -65,7 +61,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     [Fact]
     public async Task An_update_to_a_version_a_peer_committed_after_the_baseline_was_read_stages_no_second_intent()
     {
-        PeerCommitsWhileThisInstallWaitsForTheLock();
+        CommitInstalledVersionFromAnotherReplica(Candidate);
 
         var staging = await InitiateAsync();
 
@@ -74,25 +70,9 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     }
 
     [Fact]
-    public async Task An_update_whose_start_lock_was_lost_stages_nothing_and_asks_for_a_retry()
-    {
-        var lost = Substitute.For<IClusterMutex>();
-        lost.Lost.Returns(new CancellationToken(true));
-        locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IClusterMutex?>(lost));
-
-        var act = () => InitiateAsync();
-
-        (await act.Should().ThrowAsync<PluginInstallFailedException>())
-            .Which.Reason.Should().Be(PluginInstallFailedException.InstallInProgressReason, "a retry on a serving replica starts it");
-        await initiator.DidNotReceiveWithAnyArgs().InitiateAsync(default!, default);
-        await lost.Received(1).DisposeAsync();
-    }
-
-    [Fact]
     public async Task A_peer_commit_with_the_update_still_running_is_answered_by_the_initiator_so_parameters_are_compared()
     {
-        PeerCommitsWhileThisInstallWaitsForTheLock();
+        CommitInstalledVersionFromAnotherReplica(Candidate);
         var running = Guid.NewGuid();
         activeUpdates.ForInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(running);
         activeUpdates.TargetVersionAsync(running, Arg.Any<CancellationToken>()).Returns(Candidate);
@@ -108,7 +88,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     [Fact]
     public async Task A_peer_commit_that_has_finished_does_not_swallow_parameters_the_operator_sent()
     {
-        PeerCommitsWhileThisInstallWaitsForTheLock();
+        CommitInstalledVersionFromAnotherReplica(Candidate);
 
         var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5541" });
 
@@ -119,7 +99,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     [Fact]
     public async Task A_peer_commit_that_has_finished_does_not_swallow_adopted_resources_either()
     {
-        PeerCommitsWhileThisInstallWaitsForTheLock();
+        CommitInstalledVersionFromAnotherReplica(Candidate);
 
         var staging = await InitiateAsync(adopted: ["data"]);
 
@@ -195,7 +175,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     [Fact]
     public async Task Parameters_the_workloads_already_hold_are_not_an_edit_after_the_version_landed()
     {
-        PeerCommitsWhileThisInstallWaitsForTheLock();
+        CommitInstalledVersionFromAnotherReplica(Candidate);
         HoldParameters(new Dictionary<string, string> { ["port"] = "5540", ["token"] = "s3cret", ["unrelated"] = "x" });
 
         var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5540", ["token"] = "***" });
@@ -206,7 +186,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     [Fact]
     public async Task A_changed_parameter_after_the_version_landed_is_not_swallowed()
     {
-        PeerCommitsWhileThisInstallWaitsForTheLock();
+        CommitInstalledVersionFromAnotherReplica(Candidate);
         HoldParameters(new Dictionary<string, string> { ["port"] = "5540" });
 
         var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5541" });
@@ -217,7 +197,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     [Fact]
     public async Task A_parameter_no_workload_holds_is_not_swallowed()
     {
-        PeerCommitsWhileThisInstallWaitsForTheLock();
+        CommitInstalledVersionFromAnotherReplica(Candidate);
         HoldParameters(new Dictionary<string, string> { ["port"] = "5540" });
 
         var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5540", ["existingClaim.data"] = "pvc-1" });
@@ -238,15 +218,14 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     }
 
     [Fact]
-    public void A_running_update_refusal_says_what_to_do_when_the_roll_is_halted_and_not_that_a_halted_roll_finishes()
+    public void A_running_update_refusal_names_the_running_target_and_says_to_wait_or_abandon_it()
     {
         var staging = new UpdateStaging(
             UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, RunningTarget: "4.2.0");
 
         var message = PluginWorkloadUpdateStager.RefusalFor(staging, PluginTypeId, Candidate)!.Message;
 
-        message.Should().Contain("once it finishes").And.Contain("halted").And.Contain("retried or given up first")
-            .And.EndWith("and the update has to end after that.");
+        message.Should().Contain("4.2.0").And.Contain("once it finishes").And.Contain("or abandon it");
     }
 
     [Fact]
@@ -266,13 +245,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
             .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([row]));
     }
 
-    private void PeerCommitsWhileThisInstallWaitsForTheLock()
-        => locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            CommitInstalledVersionFromAnotherReplica(Candidate);
-            return Task.FromResult<IClusterMutex?>(Substitute.For<IClusterMutex>());
-        });
-
     private Task<UpdateStaging> InitiateAsync(
         IReadOnlyDictionary<string, string?>? parameters = null, IReadOnlyList<string>? adopted = null)
         => Repository().WorkloadUpdates.InitiateWorkloadUpdateAsync(
@@ -280,7 +252,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
             new JudgedWorkloadUpdate(
                 new WorkloadWritePrecondition { RequirementsFingerprint = "fp", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
                 new Dictionary<string, WorkloadPrivilegeRequirements>()),
-            parameters, adopted, isAutoUpdate: false, [instanceId], default);
+            parameters, adopted, [instanceId], default);
 
     private void CommitInstalledVersionFromAnotherReplica(string version)
     {
@@ -291,7 +263,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
     private PluginRepositoryService Repository()
     {
-        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = Path.GetTempPath() });
+        var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["registry.example"] }));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
         var clock = Substitute.For<ISystemClock>();
@@ -306,7 +278,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            locks,
             pluginsOptions,
             clock,
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -314,8 +285,8 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
             Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>(),
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             initiator,
@@ -333,14 +304,12 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
             activeUpdates: activeUpdates,
-            typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }
 }

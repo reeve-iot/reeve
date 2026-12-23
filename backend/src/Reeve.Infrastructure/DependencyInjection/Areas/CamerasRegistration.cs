@@ -31,7 +31,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Cameras.ICameraMediaAccess, Reeve.Infrastructure.Cameras.CameraMediaAccess>();
         services.AddScoped<Reeve.Infrastructure.Cameras.CameraMediaOriginResolver>();
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestPeers>();
-        services.AddClusterStatusSection<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestStatusSection>();
         services.AddScoped<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraPaths>();
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraCodecs>();
         services.AddScoped<Reeve.Infrastructure.Cameras.ICameraTransportObstacles,
@@ -60,7 +59,6 @@ public static partial class ServiceCollectionExtensions
         Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneRegistration.AddMediaPlaneClients(services);
         services.AddScoped<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlanePathSweep,
             Reeve.Infrastructure.Cameras.MediaPlane.MediaPlanePathReconciler>();
-        services.AddReeveJob<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlanePathSweepJob>(Reeve.Infrastructure.Cameras.MediaPlane.MediaPlanePathSweepJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
 
         services.AddScoped<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestNegotiator>(sp =>
             new Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestNegotiator(
@@ -104,6 +102,6 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterCameraViewerSlots(IServiceCollection services)
     {
-        services.AddSingleton<Reeve.Infrastructure.Cameras.ICameraViewerSlotGate, Reeve.Infrastructure.Cameras.ClusterCameraViewerSlotGate>();
+        services.AddSingleton<Reeve.Infrastructure.Cameras.ICameraViewerSlotGate, Reeve.Infrastructure.Cameras.CameraViewerSlotGate>();
     }
 }

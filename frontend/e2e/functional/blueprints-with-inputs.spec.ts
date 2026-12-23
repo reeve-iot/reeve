@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { RUN_ID } from '../support/env'
 import { json, newApiContext, waitFor } from '../support/api'
-import { loginThroughUi, switchToAdvancedView } from '../support/ui'
+import { loginThroughUi, openBlueprintDetails, switchToAdvancedView } from '../support/ui'
 import { resetDatabase } from '../support/seed'
 import { skipWithoutAdminPassword } from '../support/prerequisites'
 
@@ -218,7 +218,7 @@ test.describe('Suite: Blueprints with Input Selectors', () => {
       await expect(
         page.getByText(`Blueprint ${suffix}`),
       ).toBeVisible({ timeout: 10_000 })
-      await page.getByRole('button', { name: 'Details' }).first().click()
+      await openBlueprintDetails(page, `Blueprint ${suffix}`)
 
       const installBtn = page.getByRole('button', { name: 'Install' })
       await expect(installBtn).toBeVisible()

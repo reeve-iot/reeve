@@ -16,8 +16,6 @@ public sealed partial class BabyMonitorSoundIngest(
     IBackendCluster cluster,
     ILogger<BabyMonitorSoundIngest> logger) : IBabyMonitorListeningIngest
 {
-    public const string ListeningEventType = "camera.listening";
-
     public async Task OnEventAsync(DeviceEventSnapshot snapshot, CancellationToken ct)
     {
         if (!string.Equals(snapshot.EventType, DeviceEventTypeTokens.CameraSoundDetected, StringComparison.Ordinal)

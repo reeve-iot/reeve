@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
+import { queryKeys } from '../../lib/queryKeys'
 import { buildUser } from '../../test/fixtures'
 import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
@@ -13,9 +14,9 @@ const OPERATOR = ['integrations.manage', 'home.manage']
 
 beforeAll(async () => {
   seedAdvancedHost()
-  serveCluster([healthy], 'Attention')
+  serveCluster([current], 'Attention')
   server.use(http.get('/api/alerts', ({ request }) => HttpResponse.json(alertPage(new URL(request.url).searchParams.get('box') === 'Cluster'
-    ? [wireAlert({ kind: 'cluster.start_refused', box: 'Cluster', severity: 'Warning', lifecycle: 'Event', message: 'Replica reeve-1 refused to start.' })]
+    ? [wireAlert({ kind: 'cluster.test', box: 'Cluster', severity: 'Warning', lifecycle: 'Event', message: 'Something in the cluster needs a look.' })]
     : []))))
   await warmUpRoute(
     { path: '/app/system/cluster', user: buildUser(OPERATOR, ['Operator']) },
@@ -38,11 +39,8 @@ afterEach(() => {
   resetViewModeStore()
 })
 
-const healthy = wireReplica({ replicaId: 'reeve-0' })
-const safeMode = wireReplica({ replicaId: 'reeve-1', safeMode: true, safeModeReason: 'plugin load failed twice' })
-const stopped = wireReplica({ replicaId: 'reeve-2', bootState: 'Stopped', reportedAtUtc: null, expectedToReport: false, buildVersion: '5.3.0' })
-const silent = wireReplica({ replicaId: 'reeve-3', bootState: 'Stopped', reportedAtUtc: null, lastSeenLiveUtc: '2026-05-22T09:30:00Z' })
-const runningSilent = wireReplica({ replicaId: 'reeve-4', reportedAtUtc: null, lastSeenLiveUtc: '2026-05-22T09:30:00Z' })
+const current = wireReplica({ replicaId: 'reeve-0', isCurrent: true })
+const sibling = wireReplica({ replicaId: 'reeve-1', address: '10.0.0.11' })
 
 function serveCluster(replicas: Record<string, unknown>[], state: 'Ok' | 'Attention' = 'Ok') {
   server.use(http.get('/api/system/status', () => HttpResponse.json(statusResponse({
@@ -63,22 +61,22 @@ function gate() {
 const row = (id: string) => screen.findByTestId(`replica-${id}`)
 
 describe('Cluster tab · alerts', () => {
-  it('shows an alert no replica row carries, above the replicas that are still listed', async () => {
-    serveCluster([healthy], 'Attention')
+  it('shows an open alert of the cluster above the replicas', async () => {
+    serveCluster([current], 'Attention')
     server.use(http.get('/api/alerts', ({ request }) => HttpResponse.json(alertPage(new URL(request.url).searchParams.get('box') === 'Cluster'
-      ? [wireAlert({ kind: 'cluster.start_refused', box: 'Cluster', severity: 'Warning', lifecycle: 'Event', message: 'Replica reeve-1 refused to start.' })]
+      ? [wireAlert({ kind: 'cluster.test', box: 'Cluster', severity: 'Warning', lifecycle: 'Event', message: 'Something in the cluster needs a look.' })]
       : []))))
 
     await open()
 
     const alerts = await screen.findByRole('region', { name: 'Alerts' })
-    expect(within(alerts).getByText(/refused to start/)).toBeInTheDocument()
+    expect(within(alerts).getByText(/needs a look/)).toBeInTheDocument()
     expect(within(alerts).getByRole('link', { name: 'Alerts' })).toHaveAttribute('href', '/app/system/alerts?box=Cluster')
     expect(await row('reeve-0')).toBeInTheDocument()
   })
 
   it('shows no alerts section when the cluster has no open alert', async () => {
-    serveCluster([healthy])
+    serveCluster([current])
 
     await open()
 
@@ -87,7 +85,7 @@ describe('Cluster tab · alerts', () => {
   })
 
   it('says the alerts could not be read, and still lists the replicas', async () => {
-    serveCluster([healthy], 'Attention')
+    serveCluster([current], 'Attention')
     server.use(http.get('/api/alerts', () => HttpResponse.json({ title: 'Down' }, { status: 500 })))
 
     await open()
@@ -98,52 +96,79 @@ describe('Cluster tab · alerts', () => {
 })
 
 describe('Cluster tab · replicas', () => {
-  it('lists every replica with its state, build and safe-mode reason', async () => {
-    serveCluster([healthy, safeMode, stopped, silent, runningSilent], 'Attention')
+  it('shows one replica as a single card without telling it apart from others', async () => {
+    serveCluster([current])
 
     await open()
 
-    const ok = await row('reeve-0')
-    expect(ok).toHaveTextContent('Running')
-    expect(ok).toHaveTextContent('build 5.4.1')
-    expect(await row('reeve-1')).toHaveTextContent('Safe mode')
-    expect(await row('reeve-1')).toHaveTextContent('plugin load failed twice')
-    expect(await row('reeve-3')).toHaveTextContent(/no status report since May 2[12]/)
-    expect(await row('reeve-4')).toHaveTextContent('no status report')
-    expect(await row('reeve-4')).not.toHaveTextContent('no status report since')
-    expect(await row('reeve-2')).toHaveTextContent('Stopped')
-    expect(await row('reeve-2')).not.toHaveTextContent('no status report')
+    const card = await row('reeve-0')
+    expect(card).toHaveTextContent(/build 5\.4\.1 · 10\.0\.0\.10 · started May 2[12]/)
+    expect(card).not.toHaveTextContent('this one')
+    expect(card).not.toHaveTextContent('Did not answer')
+    expect(screen.getAllByTestId(/^replica-/)).toHaveLength(1)
+    expect(screen.queryByText(/different builds/)).not.toBeInTheDocument()
   })
 
-  it('lists the unit kinds each replica holds, and a kind that shows on two replicas at once', async () => {
-    serveCluster([
-      wireReplica({ replicaId: 'reeve-0', heldUnitKinds: ['trigger-host', 'oauth-token-refresh'] }),
-      wireReplica({ replicaId: 'reeve-1', heldUnitKinds: ['trigger-host'] }),
-      wireReplica({ replicaId: 'reeve-2', heldUnitKinds: [] }),
-      wireReplica({ replicaId: 'reeve-3' }),
-    ])
+  it('marks the replica that serves the page and the one that did not answer', async () => {
+    serveCluster([current, { ...sibling, answered: false }], 'Attention')
 
     await open()
 
-    expect(await row('reeve-0')).toHaveTextContent('Runs trigger-host, oauth-token-refresh')
-    expect(await row('reeve-1')).toHaveTextContent('Runs trigger-host')
-    expect(within(await row('reeve-2')).queryByTestId('units-reeve-2')).not.toBeInTheDocument()
-    expect(within(await row('reeve-3')).queryByTestId('units-reeve-3')).not.toBeInTheDocument()
+    expect(await row('reeve-0')).toHaveTextContent('this one')
+    expect(await row('reeve-0')).not.toHaveTextContent('Did not answer')
+    expect(await row('reeve-1')).toHaveTextContent('Did not answer')
+    expect(await row('reeve-1')).not.toHaveTextContent('this one')
+    expect(within(await row('reeve-1')).getByRole('button', { name: 'Restart' })).toBeEnabled()
   })
 
-  it('offers Restart on a running replica and Remove from list on one that is not running', async () => {
-    serveCluster([healthy, stopped])
+  it('says an upgrade is under way while the builds differ', async () => {
+    serveCluster([current, { ...sibling, build: '5.5.0' }])
 
     await open()
 
-    expect(within(await row('reeve-0')).getByRole('button', { name: 'Restart' })).toBeInTheDocument()
-    expect(within(await row('reeve-0')).queryByRole('button', { name: /remove/i })).not.toBeInTheDocument()
-    expect(within(await row('reeve-2')).getByRole('button', { name: 'Remove from list' })).toBeInTheDocument()
-    expect(within(await row('reeve-2')).queryByRole('button', { name: /restart/i })).not.toBeInTheDocument()
+    expect(await screen.findByText('Replicas run different builds; an upgrade is under way.')).toBeInTheDocument()
+    expect(await row('reeve-1')).toHaveTextContent('build 5.5.0')
+  })
+
+  it('says nothing about builds while they agree', async () => {
+    serveCluster([current, sibling])
+
+    await open()
+
+    await row('reeve-1')
+    expect(screen.queryByText(/different builds/)).not.toBeInTheDocument()
+  })
+
+  it('shows a replica that joins while the tab stays open', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      serveCluster([current])
+      await open()
+      await row('reeve-0')
+
+      serveCluster([current, sibling])
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+
+      expect(await row('reeve-1')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the replicas on screen when a refresh fails', async () => {
+    serveCluster([current])
+    await open()
+    await row('reeve-0')
+
+    server.use(http.get('/api/system/status', () => HttpResponse.json({ title: 'Down' }, { status: 500 })))
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.systemStatus }) })
+
+    expect(await screen.findByText(/system status could not be loaded/i)).toBeInTheDocument()
+    expect(screen.getByTestId('replica-reeve-0')).toBeInTheDocument()
   })
 
   it('keeps the replicas visible and disables Restart with the notice while host operations is off', async () => {
-    serveCluster([healthy, stopped])
+    serveCluster([current])
 
     await renderApp({
       path: '/app/system/cluster',
@@ -152,33 +177,32 @@ describe('Cluster tab · replicas', () => {
 
     expect(await screen.findByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
     expect(within(await row('reeve-0')).getByRole('button', { name: 'Restart' })).toBeDisabled()
-    expect(within(await row('reeve-2')).getByRole('button', { name: 'Remove from list' })).toBeEnabled()
   })
 
-  it('restarts the replica of the row after a confirmation, and says which replica answered', async () => {
+  it('restarts the replica of the card after a confirmation, and says which replica answered', async () => {
     const user = setupUser()
-    let body: unknown = null
-    serveCluster([healthy, safeMode], 'Attention')
-    server.use(http.post('/api/admin/recovery/restart', async ({ request }) => {
-      body = await request.json()
-      return HttpResponse.json({ targetReplicaId: 'reeve-1', isCurrentReplica: false }, { status: 202 })
+    const asked: unknown[] = []
+    serveCluster([current, sibling])
+    server.use(http.post('/api/system/replicas/:id/restart', async ({ params, request }) => {
+      asked.push({ id: params.id, body: await request.json() })
+      return HttpResponse.json({ replicaId: 'reeve-1', isCurrent: false }, { status: 202 })
     }))
 
     await open()
-    await user.click(within(await row('reeve-1')).getByRole('button', { name: 'Exit safe mode and restart' }))
-    expect(body).toBeNull()
+    await user.click(within(await row('reeve-1')).getByRole('button', { name: 'Restart' }))
+    expect(asked).toEqual([])
     expect(screen.getByTestId('cluster-confirm-text')).toHaveTextContent('reeve-1')
     await user.click(screen.getByTestId('cluster-confirm-button'))
 
     expect(await screen.findByTestId('restart-acknowledged')).toHaveTextContent('reeve-1')
-    expect(body).toEqual({ confirm: true, replicaId: 'reeve-1' })
+    expect(asked).toEqual([{ id: 'reeve-1', body: { confirm: true } }])
   })
 
   it('restarts nothing when the confirmation is cancelled', async () => {
     const user = setupUser()
     let called = false
-    serveCluster([healthy])
-    server.use(http.post('/api/admin/recovery/restart', () => { called = true; return HttpResponse.json({}, { status: 202 }) }))
+    serveCluster([current])
+    server.use(http.post('/api/system/replicas/:id/restart', () => { called = true; return HttpResponse.json({}, { status: 202 }) }))
 
     await open()
     await user.click(within(await row('reeve-0')).getByRole('button', { name: 'Restart' }))
@@ -189,53 +213,27 @@ describe('Cluster tab · replicas', () => {
     expect(screen.queryByTestId('restart-acknowledged')).not.toBeInTheDocument()
   })
 
-  it('shows the refusal when a restart fails', async () => {
+  it.each([
+    { status: 404, errorCode: 'REPLICA_NOT_RUNNING', message: 'This replica is no longer running.' },
+    { status: 503, errorCode: 'REPLICA_NO_ANSWER', message: 'It did not answer. It may already be restarting.' },
+    { status: 500, errorCode: undefined, message: 'Boom' },
+  ])('says why a restart failed with $status $errorCode and reads the replicas again', async ({ status, errorCode, message }) => {
     const user = setupUser()
-    serveCluster([healthy])
-    server.use(http.post('/api/admin/recovery/restart', () => HttpResponse.json({ title: 'Replica took the request and did not answer.' }, { status: 504 })))
+    serveCluster([current, sibling])
+    server.use(http.post('/api/system/replicas/:id/restart', () => {
+      serveCluster([current])
+      return HttpResponse.json({ title: 'Boom', status, errorCode }, { status })
+    }))
 
     await open()
-    await user.click(within(await row('reeve-0')).getByRole('button', { name: 'Restart' }))
+    await user.click(within(await row('reeve-1')).getByRole('button', { name: 'Restart' }))
     await user.click(screen.getByTestId('cluster-confirm-button'))
 
-    expect(await screen.findByTestId('cluster-action-error')).toHaveTextContent('did not answer')
+    const error = await screen.findByTestId('cluster-action-error')
+    expect(error).toHaveTextContent('Replica reeve-1')
+    expect(error).toHaveTextContent(message)
     expect(screen.queryByTestId('restart-acknowledged')).not.toBeInTheDocument()
-  })
-
-  it('removes a stopped replica from the list after a confirmation and reloads the list', async () => {
-    const user = setupUser()
-    let removed: string | null = null
-    let replicas = [healthy, stopped]
-    server.use(
-      http.get('/api/system/status', () => HttpResponse.json(statusResponse({ boxes: [wireBox('cluster', 'Ok', `${replicas.length} replicas`, { replicas })] }))),
-      http.delete('/api/system/replicas/:id', ({ params }) => {
-        removed = String(params.id)
-        replicas = [healthy]
-        return new HttpResponse(null, { status: 204 })
-      }),
-    )
-
-    await open()
-    await user.click(within(await row('reeve-2')).getByRole('button', { name: 'Remove from list' }))
-    expect(removed).toBeNull()
-    await user.click(screen.getByTestId('cluster-confirm-button'))
-
-    await waitFor(() => expect(screen.queryByTestId('replica-reeve-2')).not.toBeInTheDocument())
-    expect(removed).toBe('reeve-2')
-    expect(screen.getByTestId('replica-reeve-0')).toBeInTheDocument()
-  })
-
-  it('keeps the replica and says why when the server refuses the removal', async () => {
-    const user = setupUser()
-    serveCluster([healthy, stopped])
-    server.use(http.delete('/api/system/replicas/:id', () => HttpResponse.json({ title: 'A replica that is live in cluster membership cannot be removed.' }, { status: 409 })))
-
-    await open()
-    await user.click(within(await row('reeve-2')).getByRole('button', { name: 'Remove from list' }))
-    await user.click(screen.getByTestId('cluster-confirm-button'))
-
-    expect(await screen.findByTestId('cluster-action-error')).toHaveTextContent('live in cluster membership')
-    expect(screen.getByTestId('replica-reeve-2')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByTestId('replica-reeve-1')).not.toBeInTheDocument())
   })
 
   it('says no replica is known rather than showing an empty table', async () => {
@@ -252,7 +250,7 @@ describe('Cluster tab · states and permissions', () => {
     const status = gate()
     server.use(http.get('/api/system/status', async () => {
       await status.open
-      return HttpResponse.json(statusResponse({ boxes: [wireBox('cluster', 'Ok', '1 replicas', { replicas: [healthy] })] }))
+      return HttpResponse.json(statusResponse({ boxes: [wireBox('cluster', 'Ok', '1 replicas', { replicas: [current] })] }))
     }))
 
     await open()
@@ -270,7 +268,7 @@ describe('Cluster tab · states and permissions', () => {
 
     const alert = (await screen.findAllByText(/cluster state could not be loaded/i))[0].closest('[role="alert"]') as HTMLElement
     expect(screen.queryByText(/no replicas are known/i)).not.toBeInTheDocument()
-    serveCluster([healthy])
+    serveCluster([current])
     await user.click(within(alert).getByRole('button', { name: 'Retry' }))
     expect(await row('reeve-0')).toBeInTheDocument()
   })
@@ -293,11 +291,11 @@ describe('Cluster tab · states and permissions', () => {
 
     expect(await screen.findByTestId('cluster-denied')).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Cluster' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /restart|remove/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /restart/i })).not.toBeInTheDocument()
   })
 
   it('shows the Cluster tab to a viewer with home.manage', async () => {
-    serveCluster([healthy])
+    serveCluster([current])
 
     await open()
 
@@ -305,7 +303,7 @@ describe('Cluster tab · states and permissions', () => {
   })
 
   it('has no Recovery entry in the nav', async () => {
-    serveCluster([healthy])
+    serveCluster([current])
 
     await open()
 
@@ -316,41 +314,44 @@ describe('Cluster tab · states and permissions', () => {
 })
 
 describe('Cluster tab · logs', () => {
-  const lines = (text: string) => ({
-    replicaId: 'reeve-1', truncated: false,
+  const lines = (text: string, replicaId = 'reeve-0') => ({
+    replicaId, truncated: false,
     lines: [{ timestampUtc: '2026-05-22T10:00:00Z', level: 'Information', message: text, exception: null }],
   })
+  const logsButton = async (id: string) => within(await row(id)).getByRole('button', { name: 'Logs' })
 
-  it('reads nothing until the box is opened, then shows the replica in safe mode first', async () => {
+  it('reads nothing until the logs of a card are opened, and then only those of that replica', async () => {
     const user = setupUser()
     const asked: string[] = []
-    serveCluster([healthy, safeMode], 'Attention')
-    server.use(http.get('/api/system/replicas/:id/logs', ({ params }) => { asked.push(String(params.id)); return HttpResponse.json(lines('Booting')) }))
+    serveCluster([current, sibling])
+    server.use(http.get('/api/system/replicas/:id/logs', ({ params }) => {
+      asked.push(String(params.id))
+      return HttpResponse.json(lines('Booting', String(params.id)))
+    }))
 
     await open()
-    await row('reeve-1')
+    const button = await logsButton('reeve-1')
     expect(asked).toEqual([])
-    await user.click(screen.getByRole('button', { name: 'Logs' }))
+    await user.click(button)
 
-    expect(await screen.findByText(/Booting/)).toBeInTheDocument()
+    expect(await within(await row('reeve-1')).findByText(/Booting/)).toBeInTheDocument()
+    expect(within(await row('reeve-0')).queryByText(/Booting/)).not.toBeInTheDocument()
     expect(asked).toEqual(['reeve-1'])
-    expect(screen.getByText(/from replica reeve-1/)).toBeInTheDocument()
   })
 
   it('shows the notice instead of the log, and reads nothing, while diagnostic logs is off', async () => {
     const user = setupUser()
     let calls = 0
-    serveCluster([healthy, safeMode], 'Attention')
+    serveCluster([current])
     server.use(http.get('/api/system/replicas/:id/logs', () => { calls += 1; return HttpResponse.json(lines('Booting')) }))
 
     await renderApp({
       path: '/app/system/cluster',
       user: buildUser(OPERATOR, ['Operator'], { matterBridge: true, managedFeatures: [], diagnosticLogs: false }),
     })
-    await row('reeve-1')
-    await user.click(screen.getByRole('button', { name: 'Logs' }))
+    await user.click(await logsButton('reeve-0'))
 
-    expect(await within(screen.getByTestId('cluster-logs')).findByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
+    expect(await within(await row('reeve-0')).findByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
     expect(screen.queryByTestId('cluster-logs-lines')).not.toBeInTheDocument()
     expect(screen.queryByTestId('cluster-logs-error')).not.toBeInTheDocument()
     expect(calls).toBe(0)
@@ -360,11 +361,11 @@ describe('Cluster tab · logs', () => {
     const user = setupUser()
     let version = 'first'
     let calls = 0
-    serveCluster([safeMode], 'Attention')
+    serveCluster([current])
     server.use(http.get('/api/system/replicas/:id/logs', () => { calls += 1; return HttpResponse.json(lines(version)) }))
 
     await open()
-    await user.click(await screen.findByRole('button', { name: 'Logs' }))
+    await user.click(await logsButton('reeve-0'))
     expect(await screen.findByText(/first/)).toBeInTheDocument()
     version = 'second'
     await user.click(screen.getByRole('button', { name: 'Refresh' }))
@@ -373,14 +374,14 @@ describe('Cluster tab · logs', () => {
     expect(calls).toBe(2)
   })
 
-  it('reads again when the box is closed and opened again', async () => {
+  it('reads again when the logs are closed and opened again', async () => {
     const user = setupUser()
     let calls = 0
-    serveCluster([healthy])
-    server.use(http.get('/api/system/replicas/:id/logs', () => { calls += 1; return HttpResponse.json({ ...lines('hello'), replicaId: 'reeve-0' }) }))
+    serveCluster([current])
+    server.use(http.get('/api/system/replicas/:id/logs', () => { calls += 1; return HttpResponse.json(lines('hello')) }))
 
     await open()
-    const toggle = await screen.findByRole('button', { name: 'Logs' })
+    const toggle = await logsButton('reeve-0')
     await user.click(toggle)
     await screen.findByText(/hello/)
     await user.click(toggle)
@@ -388,252 +389,46 @@ describe('Cluster tab · logs', () => {
     await user.click(toggle)
 
     await screen.findByText(/hello/)
-    expect(calls).toBe(2)
+    await waitFor(() => expect(calls).toBe(2))
   })
 
-  it('reads the replica the operator picks', async () => {
+  it.each([
+    { status: 503, body: { title: 'x', errorCode: 'REPLICA_NO_ANSWER' }, message: 'It did not answer. It may already be restarting.' },
+    { status: 500, body: { title: 'The log buffer is broken.' }, message: 'The log buffer is broken.' },
+  ])('says the logs could not be read rather than that there are none ($status)', async ({ status, body, message }) => {
     const user = setupUser()
-    const asked: string[] = []
-    serveCluster([healthy, wireReplica({ replicaId: 'reeve-3' })])
-    server.use(http.get('/api/system/replicas/:id/logs', ({ params }) => {
-      asked.push(String(params.id))
-      return HttpResponse.json({ ...lines('hello'), replicaId: String(params.id) })
-    }))
+    serveCluster([current])
+    server.use(http.get('/api/system/replicas/:id/logs', () => HttpResponse.json(body, { status })))
 
     await open()
-    await user.click(await screen.findByRole('button', { name: 'Logs' }))
-    await screen.findByText(/from replica reeve-0/)
-    await user.click(screen.getByRole('combobox', { name: 'Replica' }))
-    await user.click(await screen.findByRole('option', { name: 'reeve-3' }))
+    await user.click(await logsButton('reeve-0'))
 
-    expect(await screen.findByText(/from replica reeve-3/)).toBeInTheDocument()
-    expect(asked).toEqual(['reeve-0', 'reeve-3'])
-  })
-
-  it('says the logs could not be read rather than that there are none', async () => {
-    const user = setupUser()
-    serveCluster([healthy])
-    server.use(http.get('/api/system/replicas/:id/logs', () => HttpResponse.json({ title: 'Replica log relay is unavailable.' }, { status: 503 })))
-
-    await open()
-    await user.click(await screen.findByRole('button', { name: 'Logs' }))
-
-    expect(await screen.findByTestId('cluster-logs-error')).toHaveTextContent('relay is unavailable')
+    expect(await screen.findByTestId('cluster-logs-error')).toHaveTextContent(message)
     expect(screen.queryByText(/no log entries/i)).not.toBeInTheDocument()
   })
 
   it('says so when the buffer is empty', async () => {
     const user = setupUser()
-    serveCluster([healthy])
+    serveCluster([current])
     server.use(http.get('/api/system/replicas/:id/logs', () => HttpResponse.json({ replicaId: 'reeve-0', lines: [], truncated: false })))
 
     await open()
-    await user.click(await screen.findByRole('button', { name: 'Logs' }))
+    await user.click(await logsButton('reeve-0'))
 
     expect(await screen.findByText(/no log entries captured/i)).toBeInTheDocument()
   })
-
-  it('has no replica to read when none is running', async () => {
-    const user = setupUser()
-    serveCluster([stopped])
-
-    await open()
-    await user.click(await screen.findByRole('button', { name: 'Logs' }))
-
-    expect(await screen.findByText(/no replica is running/i)).toBeInTheDocument()
-  })
 })
 
-describe('Cluster tab · safe-mode plugin toggles', () => {
-  const plugins = [
-    { id: '11111111-1111-4111-8111-111111111111', pluginTypeId: 'reeve.mqtt', displayName: 'Garage MQTT', isEnabled: true },
-    { id: '22222222-2222-4222-8222-222222222222', pluginTypeId: 'reeve.hue', displayName: 'Hue bridge', isEnabled: false },
-  ]
-
-  it('is absent while no replica is in safe mode', async () => {
-    let asked = false
-    serveCluster([healthy])
-    server.use(http.get('/api/admin/recovery/plugins', () => { asked = true; return HttpResponse.json(plugins) }))
-
-    await open()
-    await row('reeve-0')
-
-    expect(screen.queryByRole('heading', { name: 'Plugin instances' })).not.toBeInTheDocument()
-    expect(asked).toBe(false)
-  })
-
-  it('lists the instances while a replica is in safe mode and flips the one toggled', async () => {
-    const user = setupUser()
-    let toggled: string | null = null
-    serveCluster([healthy, safeMode], 'Attention')
-    server.use(
-      http.get('/api/admin/recovery/plugins', () => HttpResponse.json(plugins)),
-      http.post('/api/admin/recovery/plugins/:id/toggle', ({ params }) => {
-        toggled = String(params.id)
-        plugins[0] = { ...plugins[0], isEnabled: false }
-        return HttpResponse.json({ id: params.id, isEnabled: false })
-      }),
-    )
-
-    await open()
-    const toggle = await screen.findByLabelText('Toggle Garage MQTT')
-    expect(toggle).toBeChecked()
-    expect(screen.getByLabelText('Toggle Hue bridge')).not.toBeChecked()
-    await user.click(toggle)
-
-    await waitFor(() => expect(screen.getByLabelText('Toggle Garage MQTT')).not.toBeChecked())
-    expect(toggled).toBe(plugins[0].id)
-  })
-
-  it('says the instances could not be loaded rather than that none exist', async () => {
-    serveCluster([safeMode], 'Attention')
-    server.use(http.get('/api/admin/recovery/plugins', () => HttpResponse.json({ title: 'Boom' }, { status: 500 })))
-
-    await open()
-
-    expect(await screen.findByText(/plugin instances could not be loaded/i)).toBeInTheDocument()
-    expect(screen.queryByText(/no plugin instances/i)).not.toBeInTheDocument()
-  })
-
-  it('says so when no instance is configured', async () => {
-    serveCluster([safeMode], 'Attention')
-    server.use(http.get('/api/admin/recovery/plugins', () => HttpResponse.json([])))
-
-    await open()
-
-    expect(await screen.findByText(/no plugin instances are configured/i)).toBeInTheDocument()
-  })
-})
-
-describe('Cluster tab · failure facts', () => {
-  const failedAt = new Date(Date.now() - 2 * 3600_000).toISOString()
-
-  it('names the last boot failure of a replica in safe mode whose failure count was reset', async () => {
-    serveCluster([wireReplica({
-      replicaId: 'reeve-1', safeMode: true, consecutiveFailures: 0, safeModeReason: 'Auto-engaged after 2 consecutive boot failures',
-      lastFailureUtc: failedAt, lastFailureReason: 'Plugin reeve.hue threw on load',
-    })], 'Attention')
-
-    await open()
-
-    const failure = await screen.findByTestId('failure-reeve-1')
-    expect(failure).toHaveTextContent('Plugin reeve.hue threw on load')
-    expect(failure).toHaveTextContent(/last boot failure [A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}/i)
-    expect(await row('reeve-1')).toHaveTextContent('Auto-engaged after 2 consecutive boot failures')
-  })
-
-  it('counts the failed boots of a replica that is failing', async () => {
-    serveCluster([wireReplica({
-      replicaId: 'reeve-2', bootState: 'Failed', consecutiveFailures: 3, lastFailureUtc: failedAt, lastFailureReason: 'Database unreachable',
-    })], 'Attention')
-
-    await open()
-
-    expect(await screen.findByTestId('failure-reeve-2')).toHaveTextContent(/3 failed boots, last failure [A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}: Database unreachable/)
-  })
-
-  it('does not show an old failure on a healthy running replica as a problem', async () => {
-    serveCluster([wireReplica({ replicaId: 'reeve-0', consecutiveFailures: 0, lastFailureUtc: '2026-01-01T00:00:00Z', lastFailureReason: 'Database unreachable' })])
-
-    await open()
-
-    expect(await row('reeve-0')).toBeInTheDocument()
-    expect(screen.queryByTestId('failure-reeve-0')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Database unreachable/)).not.toBeInTheDocument()
-  })
-
-  it.each(['Starting', 'Stopped'])('does not show an old failure on a %s replica', async (bootState) => {
-    serveCluster([wireReplica({ replicaId: 'reeve-0', bootState, consecutiveFailures: 0, lastFailureUtc: '2026-01-01T00:00:00Z', lastFailureReason: 'Database unreachable' })])
-
-    await open()
-
-    expect(await row('reeve-0')).toBeInTheDocument()
-    expect(screen.queryByTestId('failure-reeve-0')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Database unreachable/)).not.toBeInTheDocument()
-  })
-
-  it('applies the same rule to the replica rows of the Overview', async () => {
-    serveCluster([
-      wireReplica({ replicaId: 'reeve-0', lastFailureUtc: '2026-01-01T00:00:00Z', lastFailureReason: 'Old failure' }),
-      wireReplica({ replicaId: 'reeve-1', safeMode: true, lastFailureUtc: failedAt, lastFailureReason: 'Plugin reeve.hue threw on load' }),
-    ], 'Attention')
+describe('Cluster box on the Overview', () => {
+  it('lists the replicas, says which did not answer and links to the Cluster tab', async () => {
+    serveCluster([current, { ...sibling, answered: false }], 'Attention')
 
     await renderApp({ path: '/app/system', user: buildUser(OPERATOR, ['Operator']) })
 
     const cluster = await screen.findByTestId('box-cluster')
-    expect(await within(cluster).findByText(/Plugin reeve.hue threw on load/)).toBeInTheDocument()
-    expect(within(cluster).queryByText(/Old failure/)).not.toBeInTheDocument()
-    expect(within(cluster).getByRole('link', { name: 'Manage replicas' })).toHaveAttribute('href', '/app/system/cluster')
-  })
-
-  it('warns before removing a failing replica that its count of failed boots resets', async () => {
-    const user = setupUser()
-    serveCluster([healthy, wireReplica({ replicaId: 'reeve-2', bootState: 'Failed', consecutiveFailures: 3, lastFailureUtc: failedAt, lastFailureReason: 'x' })], 'Attention')
-
-    await open()
-    await user.click(within(await row('reeve-2')).getByRole('button', { name: 'Remove from list' }))
-
-    expect(screen.getByTestId('cluster-confirm-text')).toHaveTextContent(/count of failed boots, which resets to zero/)
-  })
-})
-
-describe('Cluster tab · a replica the start-up window refused', () => {
-  const refusedAt = new Date(Date.now() - 2 * 60_000).toISOString()
-  const refused = wireReplica({
-    replicaId: 'reeve-1', bootState: 'Refused', reportedAtUtc: null, consecutiveFailures: 2, lastFailureUtc: refusedAt,
-    lastFailureReason: '[window] Replica reeve-0 runs 7.0.0 (active)', refusalReason: 'Replica reeve-0 runs 7.0.0 (active)',
-  })
-
-  it('names the refusal and its reason instead of a failed-boot count', async () => {
-    serveCluster([healthy, refused], 'Attention')
-
-    await open()
-
-    const line = await screen.findByTestId('refusal-reeve-1')
-    expect(line).toHaveTextContent(/Refused to start [A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}: Replica reeve-0 runs 7\.0\.0 \(active\)/)
-    expect(line).not.toHaveTextContent('[window]')
-    expect(screen.queryByTestId('failure-reeve-1')).not.toBeInTheDocument()
-    expect(within(await row('reeve-1')).getByRole('button', { name: 'Remove from list' })).toBeInTheDocument()
-  })
-
-  it('marks the refusal alert on the replica row rather than listing it again', async () => {
-    serveCluster([healthy, refused], 'Attention')
-    server.use(http.get('/api/alerts', ({ request }) => HttpResponse.json(alertPage(new URL(request.url).searchParams.get('box') === 'Cluster'
-      ? [wireAlert({ kind: 'cluster.start_refused', box: 'Cluster', severity: 'Warning', parameters: { replica: 'reeve-1' }, message: 'Replica reeve-1 was refused at start-up: x.' })]
-      : []))))
-
-    await open()
-
-    await screen.findByTestId('refusal-reeve-1')
-    expect(screen.queryByRole('region', { name: 'Alerts' })).not.toBeInTheDocument()
-  })
-
-  it('shows the refusal on the Overview too', async () => {
-    serveCluster([healthy, refused], 'Attention')
-
-    await renderApp({ path: '/app/system', user: buildUser(OPERATOR, ['Operator']) })
-
-    const cluster = await screen.findByTestId('box-cluster')
-    expect(await within(cluster).findByText(/Refused to start .*Replica reeve-0 runs 7\.0\.0/)).toBeInTheDocument()
-  })
-})
-
-describe('Cluster tab · agrees with the safe-mode banner', () => {
-  it('shows the plugin switches and a next-boot chip for a replica the banner counts as in safe mode', async () => {
-    serveCluster([healthy], 'Ok')
-    server.use(
-      http.get('/api/admin/recovery/status', () => HttpResponse.json({
-        safeMode: false, reason: null, consecutiveFailures: 2, lastSuccessfulBootUtc: null, lastFailureUtc: null, lastFailureReason: null,
-        replicaId: 'reeve-0', autoEngageThreshold: 2,
-        replicas: [{ replicaId: 'reeve-0', isCurrent: true, consecutiveFailures: 2, atAutoEngageThreshold: true, lastSuccessfulBootUtc: null, lastFailureUtc: null, lastFailureReason: null, safeMode: false }],
-      })),
-      http.get('/api/admin/recovery/plugins', () => HttpResponse.json([{ id: '33333333-3333-4333-8333-333333333333', pluginTypeId: 'reeve.x', displayName: 'Plugin X', isEnabled: true }])),
-    )
-
-    await open()
-
-    expect(await screen.findByLabelText('Toggle Plugin X')).toBeInTheDocument()
-    expect(await row('reeve-0')).toHaveTextContent('Safe mode on next boot')
+    const items = await within(cluster).findAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual(['reeve-0build 5.4.1', 'reeve-1build 5.4.1Did not answer'])
+    expect(within(cluster).getByRole('link', { name: 'Open Cluster' })).toHaveAttribute('href', '/app/system/cluster')
   })
 })
 

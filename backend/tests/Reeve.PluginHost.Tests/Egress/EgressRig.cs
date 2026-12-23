@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Egress;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -12,7 +13,7 @@ internal sealed class EgressRig : IAsyncDisposable
     public const string Username = "instance-user";
     public const string Password = "instance-password";
 
-    public EgressRig(Func<SocksConnection, SocksAnswer> decide, long maxResponseContentBufferBytes = 1_048_576, int connectTimeoutMs = 5000, System.Net.IPEndPoint? proxyAddress = null, string? proxyHost = null, Func<SocketsHttpHandler, HttpMessageHandler>? transport = null)
+    public EgressRig(Func<SocksConnection, SocksAnswer> decide, long maxResponseContentBufferBytes = 1_048_576, int connectTimeoutMs = 5000, System.Net.IPEndPoint? proxyAddress = null, string? proxyHost = null, Func<SocketsHttpHandler, HttpMessageHandler>? transport = null, IHostReplicas? replicas = null)
     {
         Socks = new RecordingSocksServer(decide);
         Settings = new PoolEgressSettings(proxyHost ?? proxyAddress?.Address.ToString() ?? "127.0.0.1", proxyAddress?.Port ?? Socks.Port, Username, Password, connectTimeoutMs, maxResponseContentBufferBytes);
@@ -20,7 +21,7 @@ internal sealed class EgressRig : IAsyncDisposable
         Logger = Logs.CreateLogger("plugin");
         Trust = new PoolTlsTrust(InstanceId, Calls, Logger);
         Reports = new PoolTlsReports(InstanceId, Calls, Time, Logger);
-        Egress = new PoolHttpEgress(InstanceId, Settings, Calls, Logger, Trust, Reports, Time, transport: transport ?? PoolHttpEgress.SocketsTransport);
+        Egress = new PoolHttpEgress(InstanceId, Settings, Calls, replicas ?? NoHostReplicas.Instance, Logger, Trust, Reports, Time, transport: transport ?? PoolHttpEgress.SocketsTransport);
     }
 
     public Guid InstanceId { get; } = Guid.NewGuid();

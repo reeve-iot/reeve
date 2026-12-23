@@ -18,11 +18,8 @@ internal sealed class UtilityMeterService(
     ISystemClock clock,
     DeviceAccessContextProvider accessContexts,
     IDeviceModelRevalidator modelRevalidator,
-    IMeterSourceWriteGuard sourceWriteGuard,
-    ReeveReadDbContext? readDbContext = null) : IUtilityMeterService
+    IMeterSourceWriteGuard sourceWriteGuard) : IUtilityMeterService
 {
-    private readonly ReeveDbContext readDbContext = readDbContext ?? dbContext;
-
     private static readonly HashSet<string> KnownBooleanKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "state", "contact", "occupancy", "presence", "water_leak", "smoke", "gas", "carbon_monoxide",
@@ -31,7 +28,7 @@ internal sealed class UtilityMeterService(
 
     public async Task<IReadOnlyCollection<UtilityMeterResponse>> GetMetersAsync(Guid userId, CancellationToken ct = default)
     {
-        var meters = await readDbContext.UtilityMeters
+        var meters = await dbContext.UtilityMeters
             .AsNoTracking()
             .Include(m => m.Location)
             .OrderBy(m => m.Name)
@@ -43,7 +40,7 @@ internal sealed class UtilityMeterService(
 
     public async Task<UtilityMeterResponse> GetMeterAsync(Guid userId, Guid meterId, CancellationToken ct = default)
     {
-        var meter = await readDbContext.UtilityMeters
+        var meter = await dbContext.UtilityMeters
             .AsNoTracking()
             .Include(m => m.Location)
             .FirstOrDefaultAsync(m => m.Id == meterId, ct)
@@ -176,7 +173,7 @@ internal sealed class UtilityMeterService(
     {
         var accessContext = await accessContexts.GetAsync(userId, ct);
 
-        IQueryable<LogicalDevice> deviceQuery = readDbContext.LogicalDevices
+        IQueryable<LogicalDevice> deviceQuery = dbContext.LogicalDevices
             .AsNoTracking()
             .Include(d => d.Capabilities)
             .Include(d => d.Room);
@@ -225,7 +222,7 @@ internal sealed class UtilityMeterService(
 
     public async Task<MainMeterDevicesResponse> GetMainMeterDevicesAsync(Guid userId, CancellationToken ct = default)
     {
-        var electricity = await readDbContext.UtilityMeters
+        var electricity = await dbContext.UtilityMeters
             .AsNoTracking()
             .Where(m => m.UtilityType == Domain.Entities.UtilityType.Electricity)
             .Select(m => new MainMeters.Node(m.Id, m.ParentMeterId, m.IncludeInCalculations, m.SourceDeviceId, m.SourceProperty))
@@ -262,7 +259,7 @@ internal sealed class UtilityMeterService(
     }
 
     private async Task<IReadOnlySet<Guid>> UnavailableSourceDevicesAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken ct) =>
-        deviceIds.Count == 0 ? new HashSet<Guid>() : (await readDbContext.LogicalDevices.AsNoTracking()
+        deviceIds.Count == 0 ? new HashSet<Guid>() : (await dbContext.LogicalDevices.AsNoTracking()
             .Where(device => deviceIds.Contains(device.Id) && device.Sources.All(source => source.Health == SourceHealth.Offline))
             .Select(device => device.Id)
             .ToListAsync(ct)).ToHashSet();

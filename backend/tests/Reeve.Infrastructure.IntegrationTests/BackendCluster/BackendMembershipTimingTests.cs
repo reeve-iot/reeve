@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
+using Orleans.Configuration;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Tests.Plugins;
 using Xunit;
@@ -29,6 +32,17 @@ public sealed class BackendMembershipTimingTests(ITestOutputHelper output)
         output.WriteLine($"Active after {elapsed.Elapsed.TotalSeconds:F1} s");
         (await cluster.ActiveSiloNamesAsync()).Should().Contain(silo.Name);
         elapsed.Elapsed.Should().BeLessThan(RejoinLimit);
+    }
+
+    [Fact]
+    public async Task A_silo_votes_out_a_silent_peer_on_its_own_probes_alone()
+    {
+        await using var cluster = await BackendTestCluster.StartAsync(1, Production);
+
+        var membership = cluster.Silos[0].Services.GetRequiredService<IOptions<ClusterMembershipOptions>>().Value;
+
+        membership.EnableIndirectProbes.Should().BeFalse();
+        membership.EnableConnectionLivenessCheck.Should().BeFalse();
     }
 
     [Fact]

@@ -3,16 +3,12 @@ using Reeve.Cluster;
 
 namespace Reeve.Infrastructure.Cluster.Units;
 
-public abstract class OwnedUnitHost(HeldUnitKinds held, TimeProvider time, ILogger logger) : IOwnedUnit
+public abstract class OwnedUnitHost(TimeProvider time, ILogger logger) : IOwnedUnit
 {
     internal static readonly TimeSpan InitialBackoff = TimeSpan.FromSeconds(1);
     internal static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
 
     private readonly SemaphoreSlim gate = new(1, 1);
-
-    internal TimeProvider Time => time;
-
-    internal ILogger Logger => logger;
 
     internal static TimeSpan NextBackoff(TimeSpan backoff) =>
         TimeSpan.FromTicks(Math.Min(backoff.Ticks * 2, MaxBackoff.Ticks));
@@ -51,7 +47,6 @@ public abstract class OwnedUnitHost(HeldUnitKinds held, TimeProvider time, ILogg
         await gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            held.Remove(context.Kind);
             await StopCoreAsync().ConfigureAwait(false);
         }
         finally
@@ -70,7 +65,6 @@ public abstract class OwnedUnitHost(HeldUnitKinds held, TimeProvider time, ILogg
                 return true;
             }
 
-            held.Add(context.Kind);
             await StartCoreAsync(context, stop).ConfigureAwait(false);
             return true;
         }

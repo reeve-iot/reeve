@@ -126,11 +126,11 @@ internal sealed class ScriptedGrain(Func<CancellationToken, Task<CallResult>> ca
         return call(cancellationToken);
     }
 
-    public Task<InstanceState> Start(InstanceBuild build, long generation) => throw new NotSupportedException();
+    public Task<InstanceState> Start(InstanceBuild build) => throw new NotSupportedException();
 
     public Task<InstanceState> Stop() => throw new NotSupportedException();
 
-    public Task<InstanceState> Reload(InstanceBuild build, long generation) => throw new NotSupportedException();
+    public Task<InstanceState> Reload(InstanceBuild build) => throw new NotSupportedException();
 
     public Task<InstanceHealth> Health() => throw new NotSupportedException();
 

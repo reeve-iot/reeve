@@ -243,8 +243,8 @@ public sealed class AlertDeliveryOutboxStoreTests
         var instanceIds = Enumerable.Range(0, count).Select(_ => oneSink ? shared : Guid.NewGuid()).ToArray();
         foreach (var instanceId in instanceIds) db.SeedPluginInstance(instanceId);
         var request = new AlertRaiseRequest(
-            AlertFingerprint.Create(AlertKindCatalog.All["cluster.safe_mode"], new Dictionary<string, string?> { ["replica"] = "outbox-test" }),
-            IssueSeverity.Critical, new AlertPayload("outbox test", null, null, null, null), T0);
+            AlertFingerprint.Create(AlertKindCatalog.All["configuration.invalid"], new Dictionary<string, string?> { ["feature"] = "egress", ["replica"] = "outbox-test" }),
+            IssueSeverity.Error, new AlertPayload("outbox test", null, null, null, null), T0);
         var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
         await registry.RaiseAsync(request);
         var alertId = await db.AlertRows.Where(x => x.Fingerprint == request.Fingerprint.Hash).Select(x => x.Id).SingleAsync();
@@ -253,7 +253,7 @@ public sealed class AlertDeliveryOutboxStoreTests
             AlertId = alertId,
             Fingerprint = request.Fingerprint.Hash,
             Occurrence = index + 1,
-            Severity = IssueSeverity.Critical,
+            Severity = IssueSeverity.Error,
             SinkInstanceId = instanceId,
             Title = $"title-{index}",
             Message = "message",

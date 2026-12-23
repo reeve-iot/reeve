@@ -30,7 +30,7 @@ artifacts/
 *.nupkg
 *.snupkg
 
-# Safe-mode recovery override, generated per instance at runtime
+# Local configuration override, read at start when present
 appsettings.override.json
 /deploy/secrets/*
 !/deploy/secrets/.gitignore

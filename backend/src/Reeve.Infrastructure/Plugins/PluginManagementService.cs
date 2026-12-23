@@ -3,7 +3,6 @@ using System.Text.Json;
 using Reeve.PluginPackaging.Hosts;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -31,7 +30,9 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Application.Secrets;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -42,6 +43,7 @@ public sealed partial class PluginManagementService(
     PluginRegistry pluginRegistry,
     Reeve.Application.Secrets.ISecretProviderRegistry secretProviderRegistry,
     IPluginInstanceManager pluginInstanceManager,
+    IPluginOperations operations,
     IAuditWriter auditWriter,
     IntegrationSettingsStore settingsStore,
     IAuthorizationService authorizationService,
@@ -53,37 +55,28 @@ public sealed partial class PluginManagementService(
     IActivePluginUpdates activeUpdates,
     Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? consentEnforcer,
     Reeve.Infrastructure.Cluster.IReplicaIdentity replicaIdentity,
-    IDeviceHistorySweepSignal historySweep,
     Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts deviceAlerts,
     Reeve.Workloads.Core.WorkloadParameterSecretCodec workloadParameterSecretCodec,
-    Reeve.Cluster.IChangeLog changeLog,
-    PluginTypeActivationGate activationGate,
     IPluginArtifactStore artifactStore,
-    Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider distributedLockProvider,
+    IPluginTypeView pluginTypes,
     IPluginHealthView pluginHealthView,
     Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
-    Runtime.PluginRuntimeRecords runtimeRecords,
     IDeploymentCapabilities capabilities,
     Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
-    IPluginInstalledArtifactDeleter? artifactDeleter = null,
     ILogger<PluginManagementService>? logger = null,
     Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle = null,
     Reeve.Workloads.Abstractions.IWorkloadDeploymentContextSource? workloadDeploymentContextSource = null,
     IInstalledPluginTypeResolver? typeResolver = null,
     Microsoft.Extensions.Options.IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions = null,
-    IConfigView<PluginConfig>? pluginConfig = null,
-    Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
     NativeBlockRetirements? blockRetirements = null,
-    PluginInstanceCacheJanitor? cacheJanitor = null,
-    IPluginInstanceLifecycleWriter? lifecycleWriter = null,
-    Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null)
+    IPluginInstanceLifecycleWriter? lifecycleWriter = null)
     : IPluginManagementService
 {
     private const string PluginInstanceEntityType = "PluginInstance";
 
     private readonly ILogger<PluginManagementService> logger = logger ?? NullLogger<PluginManagementService>.Instance;
 
-    private readonly IPluginInstanceLifecycleWriter lifecycleWriter = lifecycleWriter ?? new PluginInstanceLifecycleWriter(dbContext, changeLog);
+    private readonly IPluginInstanceLifecycleWriter lifecycleWriter = lifecycleWriter ?? new PluginInstanceLifecycleWriter(dbContext);
 
     private static readonly TimeSpan ArtifactRetentionGracePeriod = TimeSpan.FromMinutes(5);
 
@@ -92,7 +85,9 @@ public sealed partial class PluginManagementService(
     private const string ArtifactDeleteFailedReason = "artifact_delete_failed";
     private const string ReclaimDeadlinePassedReason = "reclaim_deadline_passed";
 
-    private const string InstallLockHeldReason = "install_lock_held";
+    private const string UninstallFailedReason = "uninstall_failed";
+
+    private static readonly TimeSpan UninstallDeadline = TimeSpan.FromMinutes(10);
 
     private bool RequiresReferences => secretReferenceOptions?.CurrentValue.RequireReferences == true
         && secretProviderRegistry.Providers.Count > 0;
@@ -101,8 +96,7 @@ public sealed partial class PluginManagementService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
-        var pluginTypeState = pluginConfig?.TryGet()?.Types;
-        var factories = PluginTypeState.OfferedFactories(pluginRegistry, pluginTypeState).ToArray();
+        var factories = pluginRegistry.GetAll();
 
         var instanceSummaries = await dbContext.PluginInstances
             .GroupBy(pi => pi.PluginTypeId)
@@ -129,7 +123,7 @@ public sealed partial class PluginManagementService(
             var verified = IsVerified(installations, factory.PluginTypeId, trustedKeys);
 
             var (grantRepositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
-                dbContext, factory.PluginTypeId, PluginRequestedPermissionsResolver.FromFactory(factory), ct);
+                dbContext, factory.PluginTypeId, PluginRequestedPermissionsResolver.WithoutInstallation(factory), ct);
             var requiredCodes = new HashSet<string>(requested.RequiredCodes, StringComparer.Ordinal);
 
             responses.Add(new PluginTypeResponse(
@@ -348,7 +342,7 @@ public sealed partial class PluginManagementService(
         var factory = pluginRegistry.Find(instance.PluginTypeId);
         var (repositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
             dbContext, instance.PluginTypeId,
-            factory is null ? null : PluginRequestedPermissionsResolver.FromFactory(factory), ct);
+            factory is null ? null : PluginRequestedPermissionsResolver.WithoutInstallation(factory), ct);
         if (!PluginConfigHostToken.AnyIn(requested.Hosts))
             return [];
 
@@ -369,7 +363,7 @@ public sealed partial class PluginManagementService(
     {
         var (_, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
             dbContext, pluginTypeId,
-            factory is null ? null : PluginRequestedPermissionsResolver.FromFactory(factory), ct);
+            factory is null ? null : PluginRequestedPermissionsResolver.WithoutInstallation(factory), ct);
         return requested.Hosts;
     }
 
@@ -465,12 +459,13 @@ public sealed partial class PluginManagementService(
             createCandidates = await BuildCreateCandidatesAsync(actorUserId, request, createDeployment, ct);
         }
 
-        await using var updateStart = await AcquireInstanceCreateLockAsync(factory.PluginTypeId, ct).ConfigureAwait(false);
+        if (await IsOperationOpenAsync(factory.PluginTypeId, ct).ConfigureAwait(false))
+            throw PluginUpdateInProgressException.OperationOpenForPluginType(factory.PluginTypeId);
         await RefuseInstanceDuringOpenCohortAsync(factory.PluginTypeId, ct).ConfigureAwait(false);
         await RefuseParametersBeyondConsentAsync(factory.PluginTypeId, request.DeploymentParameters, createDeployment, ct).ConfigureAwait(false);
 
         var (grantRepositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
-            dbContext, request.PluginTypeId, PluginRequestedPermissionsResolver.FromFactory(factory), ct);
+            dbContext, request.PluginTypeId, PluginRequestedPermissionsResolver.WithoutInstallation(factory), ct);
         var config = PluginConfigRequiredFields.WithDeclaredDefaults(factory.ConfigurationSchema, request.Config, blankIsMissing: false,
             PluginConfigHostFields.ReadBy(requested.Hosts));
 
@@ -766,8 +761,6 @@ public sealed partial class PluginManagementService(
                 await dbContext.SaveChangesAsync(token);
                 await PluginInstanceConfigRevision.AdvanceAsync(dbContext, instanceId, token);
             }, ct);
-            await changeLog.AppendAsync(
-                transaction.GetDbTransaction(), [new Reeve.Cluster.ChangeEntry("plugin_instance", instanceId.ToString())], ct);
             await transaction.CommitAsync(ct);
         }
         await dbContext.Entry(instance).ReloadAsync(ct);
@@ -801,42 +794,30 @@ public sealed partial class PluginManagementService(
 
         var instance = await RequireManageableInstanceAsync(instanceId, ct);
 
-        await using var updateStart = await HoldUpdateStartAsync(instance, ct);
+        if (await IsOperationOpenAsync(instance.PluginTypeId, ct))
+            throw PluginUpdateInProgressException.OperationOpenForInstance(instanceId);
         if (await activeUpdates.ForInstanceAsync(instanceId, ct) is { } intentId)
         {
             throw PluginUpdateInProgressException.ForInstance(instanceId, intentId);
         }
 
-        var priorMark = instance.DeletionHolder;
-        await lifecycleWriter.MarkDeletionAsync(instanceId, updateStart.Token, ct);
+        await BeginDeletingAsync(instance, ct);
         try
         {
-            await RefuseWhenMetersReadFromDevicesOfAsync(instance, ct);
-            await BeginDeletingAsync(instanceId, updateStart.Token, ct);
-        }
-        catch
-        {
-            await ClearDeletionMarkAsync(instanceId, updateStart.Token, priorMark);
-            throw;
-        }
-        try
-        {
-            await DeleteMarkedInstanceAsync(actorUserId, instance, updateStart.Lost, ct);
+            await FinishDeletingAsync(actorUserId, instance, ct);
         }
         catch (Exception exception)
         {
-            var rowRemains = await RecordUnfinishedDeleteAsync(instanceId, exception, updateStart.Token);
-            if (!rowRemains || exception is OperationCanceledException or PluginWorkloadTeardownNotConfirmedException or PluginInstanceFeedsUtilityMetersException or PluginInstallFailedException)
+            var rowRemains = await RecordUnfinishedDeleteAsync(instanceId, exception);
+            if (!rowRemains || exception is OperationCanceledException or PluginWorkloadTeardownNotConfirmedException or PluginInstanceFeedsUtilityMetersException)
                 throw;
             throw new PluginInstanceDeleteUnfinishedException(instanceId, exception);
         }
     }
 
-    private async Task DeleteMarkedInstanceAsync(
-        Guid actorUserId, PluginInstance instance, CancellationToken markLost, CancellationToken ct)
+    private async Task FinishDeletingAsync(Guid actorUserId, PluginInstance instance, CancellationToken ct)
     {
         var instanceId = instance.Id;
-        PluginOperationAbandonedException.ThrowIfLost("stopping the plugin instance for its delete", markLost);
 
         await pluginInstanceManager.StopInstanceAsync(instanceId, ct);
 
@@ -850,7 +831,7 @@ public sealed partial class PluginManagementService(
             for (var attempt = 0; ; attempt++)
             {
                 progress.Locked = false;
-                await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, changeLog,
+                await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext,
                     () => RemoveInstanceRowsAsync(instance, progress, afterTeardown), afterTeardown);
                 if (progress.Locked) break;
                 if (attempt >= 4) throw new InvalidOperationException($"Plugin instance {instanceId} kept gaining device sources while its deletion was locking.");
@@ -882,13 +863,10 @@ public sealed partial class PluginManagementService(
         if (progress.RemovedAnyDevice)
         {
             await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, afterTeardown);
-            historySweep.Request();
         }
 
         await deviceAlerts.SyncDevicesAsync(progress.RemovedDeviceIds, afterTeardown);
         await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
-        if (cacheJanitor is not null)
-            await cacheJanitor.ForgetInstanceAsync(instanceId, afterTeardown);
         await auditWriter.WriteAsync(
             new ApplicationAuditEntry(actorUserId, "plugin.uninstalled", PluginInstanceEntityType, instanceId), afterTeardown);
     }
@@ -904,7 +882,7 @@ public sealed partial class PluginManagementService(
         internal bool ModelRemovalRecorded { get; set; }
     }
 
-    private async Task<IReadOnlyCollection<Reeve.Cluster.ChangeEntry>> RemoveInstanceRowsAsync(
+    private async Task RemoveInstanceRowsAsync(
         PluginInstance instance, InstanceDeleteProgress progress, CancellationToken afterTeardown)
     {
         var instanceId = instance.Id;
@@ -916,7 +894,7 @@ public sealed partial class PluginManagementService(
         foreach (var deviceId in deviceIds.Order())
             await dbContext.Database.ExecuteSqlAsync(
                 $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR UPDATE", afterTeardown);
-        if (!(await InstanceSourceIdsAsync(instanceId, afterTeardown)).All(lockedSourceIds.Contains)) return [];
+        if (!(await InstanceSourceIdsAsync(instanceId, afterTeardown)).All(lockedSourceIds.Contains)) return;
         progress.Locked = true;
         await RefuseWhenMetersReadFromDevicesOfAsync(instance, afterTeardown);
 
@@ -937,9 +915,10 @@ public sealed partial class PluginManagementService(
             dbContext.IntegrationStatuses.Remove(integrationStatus);
         }
 
-        var releasedExposure = await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(dbContext, instanceId, progress.RemovedDeviceIds, systemClock.UtcNow, afterTeardown);
+        await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(dbContext, instanceId, progress.RemovedDeviceIds, systemClock.UtcNow, afterTeardown);
 
         await AlertDeliverySinks.ForgetAsync(dbContext, instanceId, systemClock.UtcNow, afterTeardown);
+        await dbContext.PluginCacheEntries.Where(entry => entry.InstanceId == instanceId).ExecuteDeleteAsync(afterTeardown);
         dbContext.PluginInstances.Remove(instance);
 
         var otherInstancesOfType = await dbContext.PluginInstances
@@ -957,7 +936,6 @@ public sealed partial class PluginManagementService(
         }
 
         await dbContext.SaveChangesAsync(afterTeardown);
-        return [.. releasedExposure.Select(id => new Reeve.Cluster.ChangeEntry("matter_bridge", id.ToString()))];
     }
 
     private async Task RemoveInstanceSourcesFromDeviceAsync(
@@ -1007,34 +985,22 @@ public sealed partial class PluginManagementService(
         }
     }
 
-    private async Task ClearDeletionMarkAsync(Guid instanceId, string holder, string? priorMark)
-    {
-        try
+    private Task BeginDeletingAsync(PluginInstance instance, CancellationToken ct) =>
+        LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, async () =>
         {
-            await lifecycleWriter.ClearDeletionMarkAsync(instanceId, holder, priorMark, CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(exception,
-                "The deletion mark of plugin instance {InstanceId} could not be cleared; it lapses with the update-start mutex of the delete.",
-                instanceId);
-        }
-    }
+            if (!await lifecycleWriter.BeginDeletingAsync(instance.Id, systemClock.UtcNow, ct))
+                throw new PluginInstanceNotFoundException(instance.Id);
+            await RefuseWhenMetersReadFromDevicesOfAsync(instance, ct);
+        }, ct);
 
-    private async Task BeginDeletingAsync(Guid instanceId, string holder, CancellationToken ct)
-    {
-        if (!await lifecycleWriter.BeginDeletingAsync(instanceId, holder, systemClock.UtcNow, ct))
-            throw new PluginInstanceNotFoundException(instanceId);
-    }
-
-    private async Task<bool> RecordUnfinishedDeleteAsync(Guid instanceId, Exception exception, string holder)
+    private async Task<bool> RecordUnfinishedDeleteAsync(Guid instanceId, Exception exception)
     {
         var rowRemains = true;
         var cause = exception is OperationCanceledException ? "The delete was cancelled before it finished." : exception.Message;
         try
         {
             dbContext.ChangeTracker.Clear();
-            rowRemains = await lifecycleWriter.RecordDeletionCauseAsync(instanceId, cause, holder, systemClock.UtcNow, CancellationToken.None);
+            rowRemains = await lifecycleWriter.RecordDeletionCauseAsync(instanceId, cause, systemClock.UtcNow, CancellationToken.None);
         }
         catch (Exception recordFault)
         {
@@ -1061,11 +1027,9 @@ public sealed partial class PluginManagementService(
             throw new PluginInstanceFeedsUtilityMetersException(instance.Id, instance.DisplayName, meters);
     }
 
-    private async Task<Reeve.Infrastructure.Cluster.Mutex.IClusterMutex> HoldUpdateStartAsync(PluginInstance instance, CancellationToken ct)
-    {
-        return await distributedLockProvider.TryAcquireAsync(PluginInstallLocks.UpdateStartLockKey(instance.PluginTypeId), ct)
-            ?? throw PluginUpdateInProgressException.UpdateStartHeldForInstance(instance.Id);
-    }
+    private async Task<bool> IsOperationOpenAsync(string pluginTypeId, CancellationToken ct) =>
+        (await operations.OpenAsync(ct).ConfigureAwait(false))
+            .Any(operation => string.Equals(operation.PluginTypeId, pluginTypeId, StringComparison.Ordinal));
 
     internal const int TeardownConfirmAttempts = 3;
 
@@ -1149,65 +1113,73 @@ public sealed partial class PluginManagementService(
             throw new PluginTypeNotFoundException(pluginTypeId);
         }
 
-        var freedArtifacts = await FreedArtifactsAsync(installations, ct);
+        using var deadline = new CancellationTokenSource(UninstallDeadline);
+        var installed = PluginInstallationPrecedence.Pick(installations, pluginTypeId) ?? installations[0];
+        var operation = await operations.BeginAsync(
+            new PluginOperationStart(
+                PluginOperationKind.Uninstall, pluginTypeId, installed.RepositoryId, installed.InstalledVersion, null, actorUserId),
+            deadline.Token);
 
+        Task<Runtime.BlockRetirementOutcome>? retirement;
+        try
+        {
+            var freedArtifacts = await FreedArtifactsAsync(installations, deadline.Token);
+            await RemoveTypeRowsAsync(actorUserId, pluginTypeId, installations, deadline.Token);
+            await pluginTypes.RefreshAsync(deadline.Token);
+            retirement = pluginRegistry.IsLoaded(pluginTypeId) || pluginRegistry.IsInstanceless(pluginTypeId) ? null : blockRetirements?.Begin(pluginTypeId);
+            await ReclaimFreedArtifactsAsync(actorUserId, pluginTypeId, freedArtifacts, deadline.Token);
+            await operations.DoneAsync(operation.Id, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            await FailOperationAsync(operation, exception);
+            throw;
+        }
+
+        return retirement is null
+            ? new PluginUninstallResponse("none", [])
+            : UninstallAnswer(await retirement.WaitAsync(ct));
+    }
+
+    private async Task FailOperationAsync(PluginOperation operation, Exception exception)
+    {
+        try
+        {
+            await operations.FailAsync(
+                operation.Id, (exception as PluginInstallFailedException)?.Reason ?? UninstallFailedReason, exception.Message, CancellationToken.None);
+        }
+        catch (Exception fault)
+        {
+            logger.LogError(fault, "The failed uninstall of plugin type '{PluginTypeId}' could not be recorded.", LogValue.Safe(operation.PluginTypeId));
+        }
+    }
+
+    private async Task RemoveTypeRowsAsync(
+        Guid actorUserId, string pluginTypeId, IReadOnlyCollection<PluginInstallation> installations, CancellationToken ct)
+    {
         dbContext.PluginInstallations.RemoveRange(installations);
-        var hasTombstone = await dbContext.PluginUninstallTombstones
-            .AnyAsync(tombstone => tombstone.TypeId == pluginTypeId, ct);
-        if (!hasTombstone)
-        {
-            dbContext.PluginUninstallTombstones.Add(
-                new PluginUninstallTombstone(pluginTypeId));
-        }
-
-        var allGrants = await dbContext.PluginGrants.ToListAsync(ct);
-        var grants = DeploymentGrantPrecedence.Order(allGrants, pluginTypeId);
-        if (grants.Count > 0)
-        {
-            dbContext.PluginGrants.RemoveRange(grants);
-        }
-
-        var poolAssignments = await dbContext.PluginPoolAssignments
-            .Where(a => a.PluginTypeId == pluginTypeId)
-            .ToListAsync(ct);
-        if (poolAssignments.Count > 0)
-        {
-            dbContext.PluginPoolAssignments.RemoveRange(poolAssignments);
-        }
-
-        var subscriptions = await dbContext.PluginAutoUpdateSubscriptions
-            .Where(s => s.PluginTypeId == pluginTypeId)
-            .ToListAsync(ct);
-        if (subscriptions.Count > 0)
-        {
-            dbContext.PluginAutoUpdateSubscriptions.RemoveRange(subscriptions);
-        }
-
+        dbContext.PluginGrants.RemoveRange(
+            DeploymentGrantPrecedence.Order(await dbContext.PluginGrants.ToListAsync(ct), pluginTypeId));
+        dbContext.PluginPoolAssignments.RemoveRange(
+            await dbContext.PluginPoolAssignments.Where(a => a.PluginTypeId == pluginTypeId).ToListAsync(ct));
+        dbContext.PluginAutoUpdateSubscriptions.RemoveRange(
+            await dbContext.PluginAutoUpdateSubscriptions.Where(s => s.PluginTypeId == pluginTypeId).ToListAsync(ct));
         await consentStore.RemoveAsync(pluginTypeId, ct);
         dbContext.AuditEntries.Add(Auditing.AuditWriter.Entity(
             new ApplicationAuditEntry(actorUserId, TypeUninstalledAuditEvent, "PluginInstallation", null, new { pluginTypeId = pluginTypeId }),
             systemClock.UtcNow));
         await dbContext.SaveChangesAsync(ct);
+    }
 
-        Task<Runtime.BlockRetirementOutcome>? retirement = null;
-        using (await activationGate.EnterAsync(pluginTypeId, CancellationToken.None))
-        {
-            artifactDeleter?.TryDeleteInstalledArtifact(pluginTypeId);
-
-            pluginRegistry.Unregister(pluginTypeId);
-            pluginRegistry.ClearInstanceless(pluginTypeId);
-            pooledTypeRelease?.Release(pluginTypeId);
-            retirement = blockRetirements?.Begin(pluginTypeId);
-
-            runtimeRecords.ForgetPartSwaps(pluginTypeId);
-            if (alertSubscribers is not null)
-                await alertSubscribers.WithdrawOwnedAsync(pluginTypeId);
-        }
-
+    private async Task ReclaimFreedArtifactsAsync(
+        Guid actorUserId,
+        string pluginTypeId,
+        IReadOnlyCollection<(string Digest, Guid RepositoryId, string PluginTypeId)> freedArtifacts,
+        CancellationToken ct)
+    {
         try
         {
-            using var reclaimDeadline = new CancellationTokenSource(PluginRetentionHold.DetachedReclaimDeadline);
-            await DeleteFreedArtifactObjectsAsync(actorUserId, freedArtifacts, reclaimDeadline.Token);
+            await DeleteFreedArtifactObjectsAsync(actorUserId, freedArtifacts, ct);
         }
         catch (Exception ex)
         {
@@ -1215,10 +1187,6 @@ public sealed partial class PluginManagementService(
                 "Reclaiming the stored artifacts of uninstalled plugin type '{PluginTypeId}' failed; the objects stay in storage.",
                 LogValue.Safe(pluginTypeId));
         }
-
-        return retirement is null
-            ? new PluginUninstallResponse("none", [])
-            : UninstallAnswer(await retirement.WaitAsync(ct));
     }
 
     private static PluginUninstallResponse UninstallAnswer(Runtime.BlockRetirementOutcome outcome) =>
@@ -1287,13 +1255,12 @@ public sealed partial class PluginManagementService(
         IReadOnlyCollection<(string Digest, Guid RepositoryId, string PluginTypeId)> freedArtifacts,
         CancellationToken ct)
     {
-        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var freed = freedArtifacts.ToList();
         for (var i = 0; i < freed.Count; i++)
         {
             try
             {
-                await ReclaimFreedArtifactAsync(actorUserId, freed[i].Digest, freed[i].RepositoryId, freed[i].PluginTypeId, elapsed, ct);
+                await ReclaimFreedArtifactAsync(actorUserId, freed[i].Digest, freed[i].PluginTypeId, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -1310,45 +1277,16 @@ public sealed partial class PluginManagementService(
     }
 
     private async Task ReclaimFreedArtifactAsync(
-        Guid actorUserId, string digest, Guid repositoryId, string pluginTypeId,
-        System.Diagnostics.Stopwatch elapsed, CancellationToken ct)
+        Guid actorUserId, string digest, string pluginTypeId, CancellationToken ct)
     {
-        if (await dbContext.PluginInstallations.AnyAsync(i => i.ArtifactSha256 == digest, ct))
-        {
-            return;
-        }
-
         var lastWrittenUtc = await artifactStore.GetLastWrittenUtcAsync(digest, ct);
         if (lastWrittenUtc is null || systemClock.UtcNow - lastWrittenUtc.Value < ArtifactRetentionGracePeriod)
         {
             return;
         }
 
-        await using var installLock = await PluginRetentionHold.AcquireAsync(
-            distributedLockProvider,
-            PluginInstallLocks.InstallLockKey(repositoryId, pluginTypeId),
-            elapsed,
-            PluginRetentionHold.BudgetOf(pluginsOptions.CurrentValue),
-            logger,
-            ct);
-
-        if (installLock is null)
-        {
-            logger.LogWarning(
-                "Plugin uninstall: the install lock of '{PluginTypeId}' stayed taken, so the stored artifact {ArtifactSha256} stays in storage.",
-                pluginTypeId, digest);
-            await RecordRetainedArtifactAsync(actorUserId, pluginTypeId, digest, InstallLockHeldReason);
-            return;
-        }
-
         if (await dbContext.PluginInstallations.AnyAsync(i => i.ArtifactSha256 == digest, ct))
         {
-            return;
-        }
-
-        if (installLock.Lost.IsCancellationRequested)
-        {
-            await RecordRetainedArtifactAsync(actorUserId, pluginTypeId, digest, InstallLockHeldReason);
             return;
         }
 
@@ -1457,32 +1395,18 @@ public sealed partial class PluginManagementService(
         var replicaId = replicaIdentity.ReplicaId;
         var reloadedAtUtc = systemClock.UtcNow;
 
-        var assemblyPath = (pluginRegistry.Find(pluginTypeId) as PooledPluginFactory)?.AssemblyPath;
-        var fromSha = LoadedShaOf(instanceId);
-        var toSha = assemblyPath is not null
-            ? await PluginAssemblyShaHasher.TryComputeAsync(assemblyPath, ct)
-            : null;
-
         await auditWriter.WriteAsync(new ApplicationAuditEntry(
             actorUserId,
             "plugin.reload.requested",
             PluginInstanceEntityType,
             instanceId,
-            new
-            {
-                instanceId,
-                assemblyPath,
-                fromSha,
-                toSha,
-                fromVersion = (string?)null,
-                toVersion = (string?)null,
-                initiatedBy = actorUserId,
-            }), ct);
+            new { instanceId, version = RegisteredVersion(pluginTypeId), initiatedBy = actorUserId }), ct);
 
         var stopwatch = Stopwatch.StartNew();
 
         try
         {
+            await pluginTypes.RefreshAsync(ct);
             await pluginInstanceManager.ReloadPluginInstanceAsync(instanceId, ct);
         }
         catch (PluginInstanceNotRunningException)
@@ -1530,28 +1454,29 @@ public sealed partial class PluginManagementService(
                 $"Plugin instance '{instanceId}' was disabled or removed before it could be reloaded; nothing was reloaded.");
         }
 
-        var newSha = LoadedShaOf(instanceId);
         await auditWriter.WriteAsync(new ApplicationAuditEntry(
             actorUserId,
             "plugin.reload.completed",
             PluginInstanceEntityType,
             instanceId,
-            new { instanceId, durationMs = stopwatch.ElapsedMilliseconds, newSha }), ct);
+            new { instanceId, version = RegisteredVersion(pluginTypeId), durationMs = stopwatch.ElapsedMilliseconds }), ct);
 
         return new PluginReloadResponse(
             instanceId,
             pluginTypeId,
             replicaId,
             reloadedAtUtc,
-            PluginReloadMessages.MultiReplicaNote,
+            "The plugin instance was reloaded.",
             systemClock.UtcNow);
     }
+
+    private string? RegisteredVersion(string pluginTypeId) => pluginRegistry.FindRegistered(pluginTypeId)?.Version;
 
     public async Task<PluginReloadPreviewResponse> GetReloadPreviewAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
-        var instance = await RequireManageableInstanceAsync(instanceId, ct);
+        await EnsureManageableInstanceExistsAsync(instanceId, ct);
 
         string? fromVersion = null;
         string? toVersion = null;
@@ -1561,11 +1486,8 @@ public sealed partial class PluginManagementService(
             .Select(d => new AffectedDeviceDto(d.Id, d.FriendlyName))
             .ToListAsync(ct);
 
-        return new PluginReloadPreviewResponse(true, LoadedShaOf(instanceId), null, fromVersion, toVersion, affectedDevices);
+        return new PluginReloadPreviewResponse(LoadedShaOf(instanceId), fromVersion, toVersion, affectedDevices);
     }
-
-    private string? LoadedShaOf(Guid instanceId) =>
-        (pluginInstanceManager.GetPlugin(instanceId) as Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance)?.LoadedSha;
 
     private async Task<PluginInstallation?> FindInstallationAsync(string pluginTypeId, CancellationToken ct)
         => PluginInstallationPrecedence.Pick(
@@ -1573,6 +1495,8 @@ public sealed partial class PluginManagementService(
 
     private async Task<ComposedPluginHealth> ReadHealthAsync(PluginInstance instance, CancellationToken ct) =>
         (await pluginHealthView.ReadAsync([instance], ct))[instance.Id];
+
+    private string? LoadedShaOf(Guid instanceId) => (pluginInstanceManager.GetPlugin(instanceId) as GrainPooledInstance)?.LoadedSha;
 
     private PluginInstanceResponse MapInstanceResponse(
         PluginInstance instance,
@@ -1585,7 +1509,6 @@ public sealed partial class PluginManagementService(
         var factory = pluginRegistry.Find(instance.PluginTypeId);
 
         var snapshot = pluginInstanceManager.GetHealthSnapshot(instance.Id);
-        var restartReason = pluginInstanceManager.GetRequiresRestart(instance.Id);
         var hostUpgradeReason = pluginInstanceManager.GetHostUpgradeRequired(instance.Id);
         var artifactRejectedReason = pluginInstanceManager.GetArtifactRejected(instance.Id);
 
@@ -1602,11 +1525,7 @@ public sealed partial class PluginManagementService(
             config,
             (PluginSignatureStatusDto)(int)(installation?.SignatureStatus ?? SignatureStatus.Unknown),
             LoadedShaOf(instance.Id),
-            null,
-            false,
             BuildInstanceActions(instance.Id),
-            RequiresRestart: restartReason is not null,
-            RestartReason: restartReason,
             Views: BuildInstanceViews(instance.Id),
             ManifestJson: manifestJson,
             InstalledVersion: installation?.InstalledVersion,
@@ -1643,14 +1562,6 @@ public sealed partial class PluginManagementService(
         {
             throw PluginUpdateInProgressException.ForPluginType(pluginTypeId, activeMember.Id);
         }
-    }
-
-    private async Task<Reeve.Infrastructure.Cluster.Mutex.IClusterMutex> AcquireInstanceCreateLockAsync(string pluginTypeId, CancellationToken cancellationToken)
-    {
-        return await distributedLockProvider.TryAcquireAsync(
-                PluginInstallLocks.UpdateStartLockKey(pluginTypeId), cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw PluginUpdateInProgressException.UpdateStartHeldForPluginType(pluginTypeId);
     }
 
     private PluginViewDescriptorDto[]? BuildInstanceViews(Guid instanceId)

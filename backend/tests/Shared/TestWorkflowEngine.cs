@@ -278,10 +278,9 @@ internal static class TestWorkflowEngine
             DurableSleepBlockTypeIds = ["WaitForDuration"],
             SleepPollInterval = TimeSpan.FromSeconds(workflowOptions.Value.Engine.CancellationPollSeconds),
             ResolveTimeZone = (services, cancellationToken) =>
-                Task.FromResult(ReeveHomeTimeZone.Resolve(new Reeve.Infrastructure.Household.Reconciling.HomeConfigProvider(), NullLogger.Instance)),
+                Task.FromResult(ReeveHomeTimeZone.Resolve(HomeConfigs.Provider(), NullLogger.Instance)),
             DefaultContainerTimeoutSeconds = workflowOptions.Value.Engine.ContainerTimeoutSeconds,
             RetryOnlyIdempotentBlocks = workflowOptions.Value.Engine.RetryOnlyIdempotentBlocks,
-            FireDedupWindow = TimeSpan.FromSeconds(workflowOptions.Value.Engine.FireDedupWindowSeconds),
             TimeZone = new ReeveWorkflow.EntityFrameworkCore.WorkflowHostDefaultsOptions().TimeZone,
             RestartCancelChannel = Reeve.Application.Abstractions.ClusterChannels.WorkflowRestartCancel,
             ParkSleepWhenAtLeast = workflowOptions.Value.Engine.DurableSleepParkWhenAtLeastSeconds is { } parkSeconds

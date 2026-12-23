@@ -34,17 +34,15 @@ afterEach(() => {
 
 const ALL_PERMISSIONS = [...SYSTEM_VIEW_PERMISSIONS, 'workloads.approve']
 const WALK = BOX_IDS.flatMap((id) => (['Attention', 'Unavailable'] as const)
-  .filter((state) => id !== 'roll' || state === 'Attention')
   .map((state) => ({ id, state, area: boxInfo(id).area })))
-const kindUnder = (id: string) => (id === 'roll' ? 'workload.rollback_failed' : 'test.filed_under_box')
 
 describe('Alerts a tab badge counts', () => {
   it.each(WALK)('shows an alert filed under the $id box once when the box is $state', async ({ id, state, area }) => {
     const tab = SYSTEM_TABS.find((candidate) => candidate.area === area)!
     const message = `Alert filed under ${id} while ${state}.`
-    const alert = wireAlert({ kind: kindUnder(id), box: area, severity: 'Warning', lifecycle: 'Event', message })
+    const alert = wireAlert({ kind: 'test.filed_under_box', box: area, severity: 'Warning', lifecycle: 'Event', message })
     const boxes = [
-      ...(id === 'roll' ? [] : [wireBox(id, state, state === 'Attention' ? '1 item needs attention' : 'Reports are unavailable')]),
+      wireBox(id, state, state === 'Attention' ? '1 item needs attention' : 'Reports are unavailable'),
       ...(area === 'Cluster' && id !== 'cluster' ? [wireBox('cluster', 'Ok', '1 replicas', { replicas: [wireReplica()] })] : []),
     ]
     server.use(filedAlerts([{ boxId: id, alert }]), http.get('/api/system/status', () => HttpResponse.json(statusResponse({ boxes }))))
@@ -71,14 +69,6 @@ const NATIVE_ALERT = '55555555-5555-4555-8555-555555555555'
 const SECURITY = ['secrets.bind', 'integrations.manage', 'egress.view', 'home.manage']
 const PLUGINS = ['integrations.manage', 'workloads.approve']
 const NATIVE_LINES = [
-  {
-    name: 'a replica in safe mode', path: 'cluster', permissions: ['home.manage'], box: 'cluster', kind: 'cluster.safe_mode', parameters: { replica: 'reeve-1' },
-    detail: (present: boolean) => ({ replicas: [wireReplica({ replicaId: 'reeve-1', safeMode: present, safeModeReason: present ? 'plugin load failed twice' : null })] }),
-  },
-  {
-    name: 'a replica failing to boot', path: 'cluster', permissions: ['home.manage'], box: 'cluster', kind: 'cluster.boot_failing', parameters: { replica: 'reeve-1' },
-    detail: (present: boolean) => ({ replicas: [wireReplica({ replicaId: 'reeve-1', consecutiveFailures: present ? 3 : 0, lastFailureReason: present ? 'plugin load failed' : null, lastFailureUtc: present ? '2026-05-22T10:00:00Z' : null })] }),
-  },
   {
     name: 'an unhealthy secret provider', path: 'security', permissions: SECURITY, box: 'secrets', kind: 'secrets.provider_unhealthy', parameters: { providerId: 'vault' },
     detail: (present: boolean) => ({

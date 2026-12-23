@@ -28,7 +28,7 @@ public sealed class HealthAlertsGrainTests : IHealthAlertCheck
         await using var cluster = await BackendTestCluster.StartAsync(1, services =>
         {
             services.AddSingleton(new ReplicaStatusAlertReconciler(
-                Substitute.For<IReplicaRosterReader>(), Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
+                Substitute.For<IFleetReports>(), Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
                 Substitute.For<IOpenAlertReader>(), Substitute.For<IPoolAlertFacts>(), Substitute.For<ISystemClock>(),
                 NullLogger<ReplicaStatusAlertReconciler>.Instance));
             services.AddBackendSiloService<ReplicaStatusAlertReconciler>();

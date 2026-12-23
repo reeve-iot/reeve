@@ -9,7 +9,6 @@ public static class StatusBoxCatalog
         ["plugins"] = AlertBox.PluginsAndWorkloads,
         ["workloads"] = AlertBox.PluginsAndWorkloads,
         ["gateway"] = AlertBox.PluginsAndWorkloads,
-        ["roll"] = AlertBox.PluginsAndWorkloads,
         ["version"] = AlertBox.PluginsAndWorkloads,
         ["automations"] = AlertBox.AutomationsAndDevices,
         ["devices"] = AlertBox.AutomationsAndDevices,

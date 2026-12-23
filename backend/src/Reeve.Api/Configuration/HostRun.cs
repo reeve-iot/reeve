@@ -2,33 +2,23 @@ namespace Reeve.Api.Configuration;
 
 internal static class HostRun
 {
-    public static async Task<Exception?> RunAsync(IHost host)
+    public static async Task RunAsync(IHost host, TextWriter error)
     {
-        var applicationStarted = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStarted;
+        var stopRequested = false;
+        await using var owned = (IAsyncDisposable)host;
+        host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping
+            .Register(() => stopRequested = !HasFaultedService(host.Services));
         try
         {
-            try
-            {
-                await host.StartAsync();
-                await host.WaitForShutdownAsync();
-            }
-            finally
-            {
-                if (host is IAsyncDisposable asyncDisposable)
-                {
-                    await asyncDisposable.DisposeAsync();
-                }
-                else
-                {
-                    host.Dispose();
-                }
-            }
+            await host.StartAsync();
+            await host.WaitForShutdownAsync();
         }
-        catch (Exception ex) when (applicationStarted.IsCancellationRequested)
+        catch (Exception exception) when (stopRequested)
         {
-            return ex;
+            error.WriteLine($"[stop] {exception.GetType().Name}: {exception.Message.ReplaceLineEndings(" ")}");
         }
-
-        return null;
     }
+
+    private static bool HasFaultedService(IServiceProvider services) =>
+        services.GetServices<IHostedService>().OfType<BackgroundService>().Any(service => service.ExecuteTask is { IsFaulted: true });
 }

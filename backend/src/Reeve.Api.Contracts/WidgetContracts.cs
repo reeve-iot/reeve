@@ -96,7 +96,7 @@ public sealed record WidgetUpdateAvailableDto(
     string InstalledVersion,
     string LatestVersion);
 
-/// <summary>Temporary in-memory preview session DTO. Never persisted.</summary>
+/// <summary>Temporary preview session of one user. No installation row is written.</summary>
 public sealed record WidgetPreviewSessionDto(
     Guid SessionId,
     Guid UserId,

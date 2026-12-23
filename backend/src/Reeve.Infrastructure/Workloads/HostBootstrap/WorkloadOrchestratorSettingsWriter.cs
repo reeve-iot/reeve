@@ -1,8 +1,6 @@
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using Reeve.Application.Configuration;
 using Reeve.Contracts.Workloads;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Workloads.HostSettings;
 using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.Abstractions;
@@ -31,10 +29,7 @@ public sealed class WorkloadOrchestratorSettingsWriter(
     ICompiledProviderCatalog providerCatalog,
     IWorkloadOrchestratorSettingsJudge judge,
     IWorkloadOrchestratorSettingsService settingsService,
-    IWorkloadSettingsRefresh refresh,
-    IWorkloadOrchestratorSettingsChanges changes,
     IManagedWorkloadSettings managed,
-    ILogger<WorkloadOrchestratorSettingsWriter> logger,
     IDeploymentCapabilities capabilities) : IWorkloadOrchestratorSettingsWriter
 {
     public async Task<WorkloadOrchestratorSettingsResponse> UpdateAsync(
@@ -67,34 +62,20 @@ public sealed class WorkloadOrchestratorSettingsWriter(
     private async Task ApplyAsync(
         Func<WorkloadOrchestratorSettings, WorkloadOrchestratorSettings> change, bool judged, CancellationToken cancellationToken)
     {
-        try
+        await using var write = await writeScope.BeginAsync(cancellationToken).ConfigureAwait(false);
+        var stored = await store.LoadAsync(cancellationToken).ConfigureAwait(false) ?? WorkloadSettingsDefaults.Initial();
+        var proposed = change(stored);
+        if (judged)
         {
-            await using var write = await writeScope.BeginAsync(cancellationToken).ConfigureAwait(false);
-            var stored = await store.LoadAsync(cancellationToken).ConfigureAwait(false) ?? WorkloadSettingsDefaults.Initial();
-            var proposed = change(stored);
-            if (judged)
-            {
-                await refresh.RefreshAsync(cancellationToken).ConfigureAwait(false);
-                var judgedDocument = AnyManaged
-                    ? ManagedWorkloadWrites.Judged(proposed, await managed.ServedAsync(cancellationToken).ConfigureAwait(false), managed)
-                    : proposed;
-                WorkloadSettingsRefusal.ThrowIfRefused(
-                    await judge.JudgeAsync(judgedDocument, new WorkloadSettingsHostFacts(), cancellationToken).ConfigureAwait(false),
-                    managed.ProvidersManaged ? judgedDocument.ConfiguredProviders : null);
-            }
+            var judgedDocument = ManagedWorkloadWrites.Judged(proposed, stored, managed);
+            WorkloadSettingsRefusal.ThrowIfRefused(
+                await judge.JudgeAsync(judgedDocument, new WorkloadSettingsHostFacts(), cancellationToken).ConfigureAwait(false),
+                judgedDocument.ConfiguredProviders);
+        }
 
-            await store.SaveAsync(proposed, ManagedWorkloadWrites.Writable(managed), cancellationToken).ConfigureAwait(false);
-            await write.CommitAsync(appendChangeEntry: true, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            await PublishAsync().ConfigureAwait(false);
-        }
+        await store.SaveAsync(proposed, ManagedWorkloadWrites.Writable(managed), cancellationToken).ConfigureAwait(false);
+        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
-
-    private bool AnyManaged =>
-        managed.ProvidersManaged || managed.OrchestratorManaged
-        || managed.HeldBySnapshot(FeatureKeys.WorkloadProviders) || managed.HeldBySnapshot(FeatureKeys.WorkloadOrchestrator);
 
     public async Task<bool> SeedIfNeverSavedAsync(
         WorkloadOrchestratorSettings settings, CancellationToken cancellationToken = default)
@@ -111,24 +92,9 @@ public sealed class WorkloadOrchestratorSettingsWriter(
                     .ConfigureAwait(false);
             }
 
-            await write.CommitAsync(appendChangeEntry: seeded, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (seeded)
-        {
-            await PublishAsync().ConfigureAwait(false);
+            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         return seeded;
     }
-
-    private Task PublishAsync() => WorkloadSettingsChangePublisher.PublishAsync(
-        async token =>
-        {
-            await refresh.RefreshAsync(token).ConfigureAwait(false);
-            await changes.ChangedAsync(token).ConfigureAwait(false);
-        },
-        logger,
-        "Publishing the workload settings change failed; the next refresh or change entry brings every replica current.",
-        TimeProvider.System);
 }

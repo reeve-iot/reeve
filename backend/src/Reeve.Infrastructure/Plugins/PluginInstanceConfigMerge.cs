@@ -22,24 +22,27 @@ internal sealed class PluginInstanceConfigMerge(
     PluginRegistry? pluginRegistry,
     IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions)
 {
-    public async Task SaveAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    public async Task<CommittedPluginGrant> SaveAsync(
+        PluginInstallAttempt attempt, Func<CancellationToken, Task<CommittedPluginGrant>> commit, CancellationToken cancellationToken)
     {
         if (attempt.TargetInstance is not { } targetInstance || attempt.Request.Config is not { Count: > 0 } submittedConfig)
         {
-            await db.SaveChangesAsync(cancellationToken);
-            return;
+            return await commit(cancellationToken);
         }
 
         IReadOnlyCollection<Reeve.PluginAbstractions.PluginConfigField> targetSchema = pluginRegistry?.Find(targetInstance.PluginTypeId)?.ConfigurationSchema ?? [];
         IReadOnlyDictionary<string, string>? priorConfig = null;
         IReadOnlyDictionary<string, string>? configToStore = null;
+        CommittedPluginGrant? committed = null;
         await configWriteCoordinator.ExecuteAsync(targetInstance.Id, async (persistedNames, ct) =>
         {
             priorConfig = await rawSettingsReader.GetRawInstanceConfigAsync(targetInstance.Id, ct);
             configToStore = await MergeAsync(
                 attempt.ActorUserId, targetInstance.Id, submittedConfig, priorConfig, targetSchema, persistedNames, ct);
+            committed = await commit(ct);
         }, cancellationToken);
-        await AuditBindingChangesAsync(attempt.ActorUserId, targetInstance.Id, priorConfig!, configToStore!, cancellationToken);
+        await AuditBindingChangesAsync(attempt.ActorUserId, targetInstance.Id, priorConfig!, configToStore!, CancellationToken.None);
+        return committed!;
     }
 
     private async Task<IReadOnlyDictionary<string, string>> MergeAsync(

@@ -26,8 +26,7 @@ public sealed class SsrfGuard(
 
     private readonly SsrfGuardOptions _options = options.Value;
 
-    private readonly IEgressAllowlistProvider _allowlist =
-        allowlistProvider ?? new EgressAllowlistProvider();
+    private EgressAllowlistSnapshot Allowlist => allowlistProvider?.Current ?? EgressAllowlistSnapshot.Empty;
 
     private static readonly HashSet<string> AllowedSchemes = new(StringComparer.OrdinalIgnoreCase) { "http", "https" };
 
@@ -54,7 +53,7 @@ public sealed class SsrfGuard(
                 SsrfBlockReason.EmbeddedCredentials, uri.Host, uri.Port, resolvedIp: null,
                 "URLs with embedded credentials are not allowed.");
 
-        var snapshot = _allowlist.Current;
+        var snapshot = Allowlist;
         if (snapshot.RestrictsHosts && !snapshot.AllowedHostPatterns.Any(p => p.Matches(uri.Host, uri.Port)))
             throw new SsrfBlockedException(
                 SsrfBlockReason.HostNotAllowlisted, uri.Host, uri.Port, resolvedIp: null,
@@ -63,7 +62,7 @@ public sealed class SsrfGuard(
 
     public bool IsHostAllowed(string host)
     {
-        var snapshot = _allowlist.Current;
+        var snapshot = Allowlist;
         return snapshot.AllowedHostPatterns.Any(p => p.MatchesHost(host))
             || snapshot.AllowedPrivateHostPatterns.Any(p => p.MatchesHost(host))
             || _repositoryHostPolicy.IsFirstPartyEgressHost(host);
@@ -72,7 +71,7 @@ public sealed class SsrfGuard(
     public bool IsBlockedAddress(IPAddress address)
     {
         var normalized = EgressAddresses.Normalize(address);
-        if (_allowlist.Current.AllowedAddresses.Contains(normalized))
+        if (Allowlist.AllowedAddresses.Contains(normalized))
             return false;
 
         return EgressAddresses.Classify(normalized) != EgressAddressClass.Public;
@@ -85,7 +84,7 @@ public sealed class SsrfGuard(
 
         var normalized = EgressAddresses.Normalize(address);
         return EgressAddresses.Classify(normalized) is EgressAddressClass.CloudMetadata or EgressAddressClass.LinkLocal
-            && !_allowlist.Current.AllowedAddresses.Contains(normalized);
+            && !Allowlist.AllowedAddresses.Contains(normalized);
     }
 
     public bool IsConnectBlocked(IPAddress address, bool operatorHostEscape, bool privateNetworkOpen)
@@ -98,7 +97,7 @@ public sealed class SsrfGuard(
     {
         ArgumentNullException.ThrowIfNull(policy);
         var normalized = EgressAddresses.Normalize(address);
-        var snapshot = _allowlist.Current;
+        var snapshot = Allowlist;
         if (snapshot.AllowedAddresses.Contains(normalized))
             return false;
 

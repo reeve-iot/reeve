@@ -8,6 +8,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Operations;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -16,14 +17,12 @@ internal sealed class PluginReleaseInstaller(
     IAuthorizationService authorizationService,
     IAuditWriter auditWriter,
     ILogger<PluginRepositoryService> logger,
-    PluginTypeActivationGate typeActivationGate,
     IDeploymentCapabilities capabilities,
-    IPluginVersionPruner? versionPruner,
     IPluginArtifactRetention? artifactRetention,
-    PluginsOptions options,
-    IPluginInstallGate installGate,
+    IPluginOperations operations,
+    PluginPoolCheck poolCheck,
+    TimeProvider time,
     PluginArtifactDownloader downloader,
-    PluginInstallLocks locks,
     PluginInstallAdmission admission,
     PluginArtifactStaging staging,
     PluginInstanceConfigMerge configMerge,
@@ -32,15 +31,21 @@ internal sealed class PluginReleaseInstaller(
     PluginInstallActivation activation,
     PluginInstallCounts installCounts)
 {
+    internal static readonly TimeSpan Deadline = TimeSpan.FromMinutes(10);
+
+    private const string RequiresConfirmationReason = "requires_confirmation";
+
+    private const string InstallFailedReason = "install_failed";
+
     public Task<InstallPluginFromRepositoryResponse> InstallAsync(
         Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor,
         CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Installing or updating a plugin type is refused.");
-        return InstallWithLockAsync(actorUserId, repositoryId, request, isAutoUpdate: false, cancellationToken, caller);
+        return InstallReleaseAsync(actorUserId, repositoryId, request, isAutoUpdate: false, cancellationToken, caller);
     }
 
-    internal async Task<InstallPluginFromRepositoryResponse> InstallWithLockAsync(
+    internal async Task<InstallPluginFromRepositoryResponse> InstallReleaseAsync(
         Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, bool isAutoUpdate, CancellationToken cancellationToken,
         CapabilityCaller caller = CapabilityCaller.Actor)
     {
@@ -51,100 +56,99 @@ internal sealed class PluginReleaseInstaller(
         if (string.IsNullOrWhiteSpace(request.Version))
             throw new ArgumentException("version is required.", nameof(request));
 
-        InstallPluginFromRepositoryResponse response;
-        IReadOnlyList<PluginInstallation>? recordsBefore = null;
-        await using (var installLock = await locks.AcquireInstallLockAsync(repositoryId, request.Version, isAutoUpdate, cancellationToken))
+        var attempt = await admission.OpenAsync(actorUserId, repositoryId, request, isAutoUpdate, caller, cancellationToken);
+        using var deadline = new CancellationTokenSource(Deadline, time);
+        attempt.OperationId = (await BeginAsync(attempt, deadline.Token)).Id;
+        try
         {
-            if (versionPruner is not null || artifactRetention is not null)
+            var response = await RunAsync(attempt, deadline.Token);
+            if (response.WorkloadUpdateIntentId is { } intentId)
             {
-                recordsBefore = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
+                await operations.AwaitContainersAsync(attempt.OperationId, intentId, CancellationToken.None);
+                return response;
             }
 
-            response = await InstallInternalAsync(
-                actorUserId, repositoryId, request, isAutoUpdate, installLock.Lost, cancellationToken, caller);
+            await RetainAsync(attempt, response);
+            await operations.DoneAsync(attempt.OperationId, CancellationToken.None);
+            return response;
         }
-
-        RetentionTask = StartRetention(versionPruner, artifactRetention, logger, repositoryId, response, recordsBefore);
-
-        return response;
+        catch (OperationCanceledException exception) when (deadline.IsCancellationRequested)
+        {
+            var overran = new PluginInstallFailedException(
+                PluginInstallFailedException.InstallTimedOutReason,
+                "The install did not finish within 10 minutes and was stopped. Nothing was changed. Try again.",
+                exception);
+            await CloseFailedAsync(attempt, overran);
+            throw overran;
+        }
+        catch (Exception exception)
+        {
+            await CloseFailedAsync(attempt, exception);
+            throw;
+        }
     }
 
-    internal Task RetentionTask { get; private set; } = Task.CompletedTask;
-
-    internal static string? ReplacedByInPlaceUpdate(
-        InstallPluginFromRepositoryResponse response, IReadOnlyList<PluginInstallation>? recordsBefore)
+    private async Task<PluginOperation> BeginAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
-        if (recordsBefore is null
-            || response.WorkloadUpdateIntentId is not null
+        var typeId = attempt.Manifest.PluginTypeId;
+        var installed = PluginInstallationPrecedence.Pick(
+            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), typeId);
+        return await operations.BeginAsync(
+            new PluginOperationStart(
+                installed is null ? PluginOperationKind.Install : PluginOperationKind.Update,
+                typeId, attempt.Repo.Id, installed?.InstalledVersion, attempt.Release.Version, attempt.ActorUserId),
+            cancellationToken);
+    }
+
+    private async Task CloseFailedAsync(PluginInstallAttempt attempt, Exception exception)
+    {
+        var reason = exception switch
+        {
+            PluginInstallFailedException failed => failed.Reason,
+            PluginInstallRequiresConfirmationException => RequiresConfirmationReason,
+            _ => InstallFailedReason,
+        };
+        try
+        {
+            await operations.FailAsync(attempt.OperationId, reason, exception.Message, CancellationToken.None);
+        }
+        catch (PluginOperationEndedException)
+        {
+        }
+        catch (Exception fault)
+        {
+            logger.LogError(fault, "The failed install of plugin type '{PluginTypeId}' could not be recorded.", attempt.Manifest.PluginTypeId);
+        }
+    }
+
+    private async Task RetainAsync(PluginInstallAttempt attempt, InstallPluginFromRepositoryResponse response)
+    {
+        if (string.IsNullOrWhiteSpace(attempt.VersionBefore)
             || response.HostUpgradeReason is not null
             || response.ArtifactRejectedReason is not null)
         {
-            return null;
+            return;
         }
 
-        var replaced = PluginInstallationPrecedence.Pick(recordsBefore, response.PluginTypeId)?.InstalledVersion;
-        return string.IsNullOrWhiteSpace(replaced) ? null : replaced;
+        var (repositoryId, typeId, version) = (attempt.Repo.Id, response.PluginTypeId, response.Version);
+        if (artifactRetention is not null)
+            await artifactRetention.ReclaimAsync(repositoryId, typeId, version, attempt.VersionBefore, CancellationToken.None);
     }
 
-    internal static Task StartRetention(
-        IPluginVersionPruner? pruner,
-        IPluginArtifactRetention? retention,
-        ILogger logger,
-        Guid repositoryId,
-        InstallPluginFromRepositoryResponse response,
-        IReadOnlyList<PluginInstallation>? recordsBefore)
+    private async Task<InstallPluginFromRepositoryResponse> RunAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
-        if (ReplacedByInPlaceUpdate(response, recordsBefore) is not { } replaced)
-        {
-            return Task.CompletedTask;
-        }
-
-        return Task.Run(async () =>
-        {
-            try
-            {
-                if (pruner is not null)
-                {
-                    await pruner.PruneAsync(repositoryId, response.PluginTypeId, response.Version, replaced, CancellationToken.None);
-                }
-
-                if (retention is not null)
-                {
-                    await retention.ReclaimAsync(repositoryId, response.PluginTypeId, response.Version, replaced, CancellationToken.None);
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Plugin retention after the update of '{PluginTypeId}' to {Version} failed.", response.PluginTypeId, response.Version);
-            }
-        });
-    }
-
-    private async Task<InstallPluginFromRepositoryResponse> InstallInternalAsync(
-        Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, bool isAutoUpdate,
-        CancellationToken installLockLost, CancellationToken cancellationToken, CapabilityCaller caller = CapabilityCaller.Actor)
-    {
-        var attempt = await admission.AdmitAsync(actorUserId, repositoryId, request, isAutoUpdate, caller, installLockLost, cancellationToken);
+        await admission.AdmitAsync(attempt, cancellationToken);
         var (repo, release, manifest) = (attempt.Repo, attempt.Release, attempt.Manifest);
 
-        PluginOperationAbandonedException.ThrowIfLost("its download", installLockLost);
-
-        using var exclusiveActivation = attempt.InterceptForWorkloadUpdate
-            ? null
-            : await typeActivationGate.EnterAsync(manifest.PluginTypeId, cancellationToken).ConfigureAwait(false);
-        using var inFlightInstall = await installGate.EnterAsync(manifest.PluginTypeId, cancellationToken).ConfigureAwait(false);
-        using var layerStaging = await CreateLayerStagingAsync(attempt, cancellationToken);
+        using var layerStaging = await AuditRefusalAsync(attempt, () => Task.FromResult(PluginLayerStaging.Create(Path.GetTempPath())));
 
         var staged = await staging.StageAsync(attempt, layerStaging, cancellationToken);
-        await configMerge.SaveAsync(attempt, cancellationToken);
+        await AuditRefusalAsync(attempt, () => downloader.PutInstalledArtifactAsync(release, staged.StagedPath, staged.OciLayerBlob, cancellationToken));
+        await operations.EnterPoolAsync(attempt.OperationId, cancellationToken);
+        await AuditRefusalAsync(attempt, () => poolCheck.EnsureAcceptedAsync(attempt, cancellationToken));
 
-        PluginOperationAbandonedException.ThrowIfLost("committing its record", installLockLost);
-
-        await PutInstalledArtifactAsync(attempt, staged, cancellationToken);
-        layerStaging.Promote(attempt.TargetDir);
-        PluginInstalledArtifacts.TrySetRestrictivePosixPermissions(attempt.TargetDir, logger);
-
-        var committed = await grantCommit.CommitAsync(attempt, staged.Signature, cancellationToken);
+        var committed = await configMerge.SaveAsync(
+            attempt, token => grantCommit.CommitAsync(attempt, staged.Signature, token), cancellationToken);
 
         cancellationToken = CancellationToken.None;
 
@@ -153,7 +157,7 @@ internal sealed class PluginReleaseInstaller(
         if (attempt.InterceptForWorkloadUpdate)
             return await workloadUpdate.StageAsync(attempt, committed, cancellationToken);
 
-        var hotLoad = await activation.ActivateAsync(attempt, cancellationToken);
+        var refusal = await activation.ActivateAsync(attempt, cancellationToken);
 
         await installCounts.TryIncrementInstallCountAsync(repo.Id, release.Version, cancellationToken);
 
@@ -163,41 +167,32 @@ internal sealed class PluginReleaseInstaller(
                 repo.Slug,
                 release.Version,
                 manifest.PluginTypeId,
-                assemblyPath = attempt.TargetPath,
             }),
             cancellationToken);
 
-        var (requiresRestart, hostUpgradeReason, artifactRejectedReason) = PluginHotActivation.ResponseFields(hotLoad);
         return attempt.Response(
-            requiresRestart: requiresRestart,
-            hostUpgradeReason: hostUpgradeReason,
-            artifactRejectedReason: artifactRejectedReason);
+            hostUpgradeReason: refusal is { UpgradeHostCures: true } ? refusal.Problem : null,
+            artifactRejectedReason: refusal is { UpgradeHostCures: false } ? refusal.Problem : null);
     }
 
-    private async Task<PluginLayerStaging> CreateLayerStagingAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    private Task AuditRefusalAsync(PluginInstallAttempt attempt, Func<Task> step) =>
+        AuditRefusalAsync(attempt, async () =>
+        {
+            await step();
+            return true;
+        });
+
+    private async Task<T> AuditRefusalAsync<T>(PluginInstallAttempt attempt, Func<Task<T>> step)
     {
         try
         {
-            return PluginLayerStaging.Create(PluginLayerStaging.ResolveRoot(options));
-        }
-        catch (PluginInstallFailedException ex)
-        {
-            await auditWriter.WriteAsync(attempt.Failed(attempt.Refusal(ex.Reason)), cancellationToken);
-            throw;
-        }
-    }
-
-    private async Task PutInstalledArtifactAsync(PluginInstallAttempt attempt, StagedPluginArtifact staged, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await downloader.PutInstalledArtifactAsync(attempt.Release, staged.StagedPath, staged.OciLayerBlob, cancellationToken);
+            return await step();
         }
         catch (PluginInstallFailedException ex)
         {
             await auditWriter.WriteAsync(
                 attempt.Failed(new { attempt.Repo.Slug, attempt.Release.Version, reason = ex.Reason }),
-                cancellationToken);
+                CancellationToken.None);
             throw;
         }
     }

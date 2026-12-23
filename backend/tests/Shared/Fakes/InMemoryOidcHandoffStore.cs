@@ -1,4 +1,6 @@
+using System.Buffers.Text;
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
 using Reeve.Infrastructure.Authentication;
@@ -24,7 +26,7 @@ public sealed class InMemoryOidcHandoffStore(ISystemClock systemClock) : IOidcHa
             }
         }
 
-        var token = RedisOidcHandoffStore.CreateToken();
+        var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         entries[token] = new StoredHandoff(ticket, now.Add(OidcHandoffDefaults.Ttl));
         return Task.FromResult(token);
     }

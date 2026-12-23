@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.Application.Generations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -7,17 +8,13 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
-using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Discovery.Matchers;
-using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Onboarding;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -25,7 +22,6 @@ using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
-using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
@@ -34,7 +30,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>, IAsyncDisposable
+public sealed class PluginPoolAssignmentRaceTests(PluginPoolWorld world) : IClassFixture<PluginPoolWorld>, IAsyncDisposable
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
@@ -42,7 +38,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
     private static readonly PluginDeclaration Declaration = new(
         PluginDeclarationSchema.Current,
         new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], true),
-        new PluginPartsDescriptor([], [], []));
+        new PluginPartsDescriptor([], []));
 
     private readonly ConnectedPoolClients clients = new();
     private readonly string assemblyPath = Path.GetTempFileName();
@@ -70,7 +66,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         using var bothReadTheRow = new Barrier(2);
 
         IReadOnlyList<string?> outcomes = [];
-        var entries = await world.CapturedAsync(async _ =>
+        var announced = await world.AnnouncedAsync(async _ =>
         {
             outcomes = await Task.WhenAll(
                 AssignAsync(actor, typeId, first, new MeetingClock(bothReadTheRow)),
@@ -78,7 +74,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         });
 
         AssertOneRefusedAsChanged(outcomes);
-        entries.Where(entry => entry.Key == typeId).Should().HaveCount(1, "only the request that was answered wrote");
+        announced.Distinct().Should().Equal([ConfigGroup.Plugins], "the refused save may announce too");
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var row = await db.PluginPoolAssignments.AsNoTracking().SingleAsync(a => a.PluginTypeId == typeId);
@@ -260,8 +256,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         view.Unload();
         var factory = new PooledPluginFactories(
                 InertTypeVerification.Instance,
-                new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
-                InertFileLists.Instance,
+                TestPluginBuilds.Over(InertFileLists.Instance),
                 new FixedPoolAssignments(),
                 new PoolFailures(),
                 new PooledBindings(),
@@ -272,7 +267,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
                 new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions())),
                 new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
                 new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true))
-            .Create(typeId, "1.0.0", assemblyPath, Declaration);
+            .Create(typeId, "1.0.0", new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory(assemblyPath), Declaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [typeId] = factory },
             new DiscoveryMatcherIndex([]));
@@ -280,7 +275,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
             db, Substitute.For<IAuthorizationService>(), clock ?? fixedClock, registry, view, DeploymentCapabilities.All,
             Substitute.For<IPoolPlacements>(), new PoolFailures(), new FixedPartsPlacement(),
             Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), new PoolTokenProtector(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>(), () => clients,
-            new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System),
+            new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(TimeProvider.System),
             Substitute.For<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(), TimeProvider.System, new Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.Supervision.IPoolSupervisors>(), new Reeve.Infrastructure.Plugins.Pools.Supervision.PoolEnsureSignal(), Reeve.Tests.Shared.NoPoolClients.RuntimeReader(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>.Instance);
     }
 

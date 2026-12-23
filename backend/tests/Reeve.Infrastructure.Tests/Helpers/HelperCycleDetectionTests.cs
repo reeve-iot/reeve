@@ -323,7 +323,7 @@ public sealed class HelperCycleDetectionTests
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new TestClock(Now),
             Options.Create(new HelpersOptions()),
-            new InlineConfigActionRunner(), graph.View, new ServingReplicaPhase(),
+            graph.Graphs,
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
 
         await worker.ProcessRequestForTestAsync(
@@ -340,8 +340,8 @@ public sealed class HelperCycleDetectionTests
             db.HelperExpressionDependencies.Remove(edge);
             await db.SaveChangesAsync();
         }
-        HelperWorkerTestGraphs.Publish(graph.Store,
-            (a, "a", []), (b, "b", ["helper:a"]), (outside, "outside", ["helper:a"]));
+        graph.Helpers.Publish(HelperWorkerTestGraphs.StateOf(
+            (a, "a", []), (b, "b", ["helper:a"]), (outside, "outside", ["helper:a"])));
         await worker.ProcessRequestForTestAsync(
             new HelperEvaluationRequest(a, "cycle-broken", Now), CancellationToken.None);
         worker.GetEvaluationsForHelper(a).Should().Be(1);
@@ -383,14 +383,14 @@ public sealed class HelperCycleDetectionTests
         var worker = new HelperEvaluationWorker(
             queue, services.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-            new TestClock(Now), Options.Create(new HelpersOptions()), new InlineConfigActionRunner(), graph.View, new ServingReplicaPhase(),
+            new TestClock(Now), Options.Create(new HelpersOptions()), graph.Graphs,
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
 
         for (var tick = 0; tick < 25; tick++)
             await worker.ProcessRequestForTestAsync(new HelperEvaluationRequest(ids[0], "busy", Now), CancellationToken.None);
 
         worker.GetEvaluationsForHelper(ids[0]).Should().Be(25);
-        var current = graph.View.TryGet();
+        var current = graph.Graphs.TryGet();
         current.Should().NotBeNull();
         ids.Should().NotBeEmpty().And.OnlyContain(id => !current!.IsCycleMember(id));
     }

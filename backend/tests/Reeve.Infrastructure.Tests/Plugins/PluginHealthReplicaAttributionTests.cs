@@ -18,11 +18,10 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Xunit;
 using Reeve.Workloads.Testing;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 
@@ -34,8 +33,8 @@ public sealed class PluginHealthReplicaAttributionTests
 
     private readonly IWorkloadInstanceRepository workloads = Substitute.For<IWorkloadInstanceRepository>();
     private readonly IAdapterSessionPresence sessions = Substitute.For<IAdapterSessionPresence>();
-    private readonly IWorkloadPresenceStore presence = Substitute.For<IWorkloadPresenceStore>();
-    private readonly Dictionary<string, ReplicaStatusReport> published = new(StringComparer.Ordinal);
+    private readonly IWorkloadSessionRegistry registry = Substitute.For<IWorkloadSessionRegistry>();
+    private readonly FixedFleetReports fleet = new();
 
     [Fact]
     public async Task Two_replicas_return_the_same_status_and_message_and_each_its_own_live_report_beside_it()
@@ -101,13 +100,14 @@ public sealed class PluginHealthReplicaAttributionTests
         workloads.ListByPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns([row]);
         workloads.ListAllAsync(Arg.Any<CancellationToken>()).Returns([row]);
         sessions.ReadRowsAsync(Arg.Any<IReadOnlyList<WorkloadInstance>>(), Arg.Any<CancellationToken>()).Returns(new AdapterSessionRead(reading, [row]));
-        presence.TryGetAsync(row.Id, Arg.Any<CancellationToken>()).Returns(owner is null ? null
-            : new WorkloadPresenceEntry(row.Id, owner, Guid.NewGuid(), "spec", "1.0", null, "1", "1", Now, Now, 15));
+        registry.LocateAsync(row.Id, Arg.Any<CancellationToken>()).Returns(owner is null
+            ? new AdapterSessionLocation.Nowhere()
+            : new AdapterSessionLocation.At(owner));
     }
 
     private void Publish(string replicaId, Guid instanceId, string message) =>
-        published[replicaId] = new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
-            PluginHealth: [new PluginInstanceHealthStatus(instanceId, nameof(PluginHealthStatus.Healthy), message)]);
+        fleet.Set(new ReplicaStatusReport(replicaId, "8.2.3", Now, true, [], [], true, [], null, null, Now,
+            PluginHealth: [new PluginInstanceHealthStatus(instanceId, nameof(PluginHealthStatus.Healthy), message)]));
 
     private static ReeveDbContext CreateDbContext(string name) =>
         new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(name).Options);
@@ -130,11 +130,7 @@ public sealed class PluginHealthReplicaAttributionTests
             .Returns(new PluginRuntimeHealthSnapshot(health.Status, health.Message, null, 0, null, null, null));
 
         IReplicaIdentity identity = new ReplicaIdentity(replicaId);
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => ReplicaRoster.Compose(replicaId, [],
-            published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
-            new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
-        var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, roster, workloads, sessions, presence, TimeProvider.System,
+        var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, fleet, workloads, sessions, registry, TimeProvider.System,
             new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), () => new Reeve.Tests.Shared.NoPoolClients()), new Reeve.Infrastructure.Plugins.Pools.PoolFailures(), NullLogger<PluginHealthView>.Instance);
 
         var clock = Substitute.For<ISystemClock>();
@@ -147,6 +143,7 @@ public sealed class PluginHealthReplicaAttributionTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instanceManager,
+            Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>(),
             Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
                 db,
@@ -161,12 +158,10 @@ public sealed class PluginHealthReplicaAttributionTests
             replicaIdentity: identity,
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
-            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: view,
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(instanceManager));
     }
 

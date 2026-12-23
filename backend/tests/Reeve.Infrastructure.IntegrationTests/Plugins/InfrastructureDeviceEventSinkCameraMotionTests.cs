@@ -17,15 +17,12 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
-using Reeve.Infrastructure.Tests.Cluster;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkCameraMotionTests
 {
-    public InfrastructureDeviceEventSinkCameraMotionTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
     private const string Cam = "cam-1";
     private const string Barrier = "cam-barrier";
@@ -120,6 +117,29 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
 
         await h.ReportAsync(Cam, motion: true, observed: At.AddSeconds(5));
         h.BeatsFor(h.CamId).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_end_reported_to_another_replica_ends_the_repeater_at_the_next_tick(bool offline)
+    {
+        await using var h = await Harness.CreateAsync();
+        await h.ReportAsync(Cam, motion: true, observed: At);
+        h.ClearBeats();
+
+        if (offline)
+        {
+            await h.MarkOfflineBehindTheSinksBackAsync();
+        }
+        else
+        {
+            await h.ReportOnAnotherSinkAsync(Cam, motion: false, observed: At.AddSeconds(1));
+        }
+
+        await h.SettleAsync();
+
+        h.BeatsFor(h.CamId).Should().BeEmpty();
     }
 
     [Fact]
@@ -501,14 +521,13 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
             services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
             services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
-            services.AddSingleton<IDeviceHistorySweepSignal>(new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()));
             services.AddSingleton(Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
             services.AddScoped<IPluginDeviceRuntimeService>(sp =>
                 new CountingRuntime(ActivatorUtilities.CreateInstance<PluginDeviceRuntimeService>(sp), lookups, lookedUp, lookupArrived, () => Interlocked.Exchange(ref beforeHealthWrite, null)));
             services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
             services.AddSingleton<ICameraMotionGate>(gate);
             services.AddSingleton<ICameraPtzQuietWindow>(window);
-            TelemetryRedisTestSupport.RegisterStore(services, Clock);
+            services.AddSingleton<TelemetryLastValues>();
             provider = services.BuildServiceProvider();
 
             Sink = NewSink(pluginTypeId);
@@ -535,7 +554,17 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
 
         public async Task ReportAsync(string source, bool? motion, DateTimeOffset observed, double? pan = null)
         {
-            var sink = source == Barrier && barrierSink is not null ? barrierSink : Sink;
+            await ReportOnAsync(source == Barrier && barrierSink is not null ? barrierSink : Sink, source, motion, observed, pan);
+        }
+
+        public async Task ReportOnAnotherSinkAsync(string source, bool? motion, DateTimeOffset observed)
+        {
+            await using var other = NewSink(pluginTypeId: null);
+            await ReportOnAsync(other, source, motion, observed);
+        }
+
+        private static async Task ReportOnAsync(InfrastructureDeviceEventSink sink, string source, bool? motion, DateTimeOffset observed, double? pan = null)
+        {
             var state = new CameraDevice(Guid.NewGuid(), source, "Camera", Online: true, LastUpdateUtc: observed, Motion: motion, Pan: pan);
             await sink.DeviceStateChangedAsync(source, state, rawVendorPayload: null, CancellationToken.None);
             await sink.WaitForSinkFlushAsync();

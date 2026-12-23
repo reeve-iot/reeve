@@ -154,59 +154,6 @@ export const onboardingStatusResponseSchema = z.object({
 })
 export type OnboardingStatusResponse = z.infer<typeof onboardingStatusResponseSchema>
 
-export const recoveryLogEntrySchema = z.object({
-  timestampUtc: z.iso.datetime({ offset: true }),
-  level: z.string(),
-  message: z.string(),
-  exception: z.string().nullable(),
-})
-export type RecoveryLogEntry = z.infer<typeof recoveryLogEntrySchema>
-
-export const recoveryPluginRowSchema = z.object({
-  id: guidSchema,
-  pluginTypeId: z.string(),
-  displayName: z.string(),
-  isEnabled: z.boolean(),
-})
-export type RecoveryPluginRow = z.infer<typeof recoveryPluginRowSchema>
-
-export const recoveryPluginToggleResponseSchema = z.object({
-  id: guidSchema,
-  isEnabled: z.boolean(),
-})
-export type RecoveryPluginToggleResponse = z.infer<typeof recoveryPluginToggleResponseSchema>
-
-export const recoveryReplicaStatusSchema = z.object({
-  replicaId: z.string(),
-  isCurrent: z.boolean(),
-  consecutiveFailures: z.number().int(),
-  atAutoEngageThreshold: z.boolean(),
-  lastSuccessfulBootUtc: z.iso.datetime({ offset: true }).nullable(),
-  lastFailureUtc: z.iso.datetime({ offset: true }).nullable(),
-  lastFailureReason: z.string().nullable(),
-  safeMode: z.boolean().nullable().optional(),
-})
-export type RecoveryReplicaStatus = z.infer<typeof recoveryReplicaStatusSchema>
-
-export const recoveryRestartResponseSchema = z.object({
-  targetReplicaId: z.string(),
-  isCurrentReplica: z.boolean(),
-})
-export type RecoveryRestartResponse = z.infer<typeof recoveryRestartResponseSchema>
-
-export const recoveryStatusResponseSchema = z.object({
-  safeMode: z.boolean(),
-  reason: z.string().nullable(),
-  consecutiveFailures: z.number().int(),
-  lastSuccessfulBootUtc: z.iso.datetime({ offset: true }).nullable(),
-  lastFailureUtc: z.iso.datetime({ offset: true }).nullable(),
-  lastFailureReason: z.string().nullable(),
-  replicaId: z.string(),
-  autoEngageThreshold: z.number().int(),
-  replicas: z.array(recoveryReplicaStatusSchema),
-})
-export type RecoveryStatusResponse = z.infer<typeof recoveryStatusResponseSchema>
-
 export const repairFlowStartResponseSchema = z.object({
   flowId: z.string(),
   step: configFlowStepSchema,
@@ -231,56 +178,20 @@ export const repairFlowSubmitResponseSchema = z.object({
 })
 export type RepairFlowSubmitResponse = z.infer<typeof repairFlowSubmitResponseSchema>
 
-export const restartConfirmRequestSchema = z.object({
-  confirm: z.boolean(),
-  replicaId: z.string().max(200).nullable().optional(),
+export const systemBackgroundWorkStepSchema = z.object({
+  name: z.string(),
+  running: z.boolean(),
+  lastSuccessAtUtc: z.iso.datetime({ offset: true }).nullable(),
+  failingSinceUtc: z.iso.datetime({ offset: true }).nullable(),
+  lastError: z.string().nullable(),
+  nextDueAtUtc: z.iso.datetime({ offset: true }).nullable(),
 })
-export type RestartConfirmRequest = z.infer<typeof restartConfirmRequestSchema>
+export type SystemBackgroundWorkStep = z.infer<typeof systemBackgroundWorkStepSchema>
 
-export const systemAppliedSnapshotActiveSchema = z.object({
-  version: z.number().int(),
-  sha: z.string(),
-  activatedAtUtc: z.iso.datetime({ offset: true }),
+export const systemBackgroundWorkResponseSchema = z.object({
+  steps: z.array(systemBackgroundWorkStepSchema),
 })
-export type SystemAppliedSnapshotActive = z.infer<typeof systemAppliedSnapshotActiveSchema>
-
-export const systemAppliedSnapshotPendingSchema = z.object({
-  sha: z.string(),
-  code: z.string(),
-  reason: z.string(),
-  sinceUtc: z.iso.datetime({ offset: true }),
-})
-export type SystemAppliedSnapshotPending = z.infer<typeof systemAppliedSnapshotPendingSchema>
-
-export const systemAppliedSnapshotEffectsSchema = z.object({
-  error: z.string(),
-  failingSinceUtc: z.iso.datetime({ offset: true }),
-})
-export type SystemAppliedSnapshotEffects = z.infer<typeof systemAppliedSnapshotEffectsSchema>
-
-export const systemAppliedSnapshotReleasedSchema = z.object({
-  replicaId: z.string(),
-  atUtc: z.iso.datetime({ offset: true }),
-})
-export type SystemAppliedSnapshotReleased = z.infer<typeof systemAppliedSnapshotReleasedSchema>
-
-export const systemAppliedSnapshotReplicaSchema = z.object({
-  replicaId: z.string(),
-  declaredSha: z.string().nullable(),
-  error: z.string().nullable(),
-})
-export type SystemAppliedSnapshotReplica = z.infer<typeof systemAppliedSnapshotReplicaSchema>
-
-export const systemAppliedSnapshotSchema = z.object({
-  feature: z.string(),
-  declaredSha: z.string().nullable(),
-  active: systemAppliedSnapshotActiveSchema.nullable(),
-  pending: systemAppliedSnapshotPendingSchema.nullable(),
-  effects: systemAppliedSnapshotEffectsSchema.nullable(),
-  released: systemAppliedSnapshotReleasedSchema.nullable(),
-  replicas: z.array(systemAppliedSnapshotReplicaSchema),
-})
-export type SystemAppliedSnapshot = z.infer<typeof systemAppliedSnapshotSchema>
+export type SystemBackgroundWorkResponse = z.infer<typeof systemBackgroundWorkResponseSchema>
 
 export const systemCapabilitiesSchema = z.object({
   cSharpScripting: z.boolean(),
@@ -314,28 +225,6 @@ export const systemCertificatesDetailSchema = z.object({
   certificates: z.array(systemCertificateSchema),
 })
 export type SystemCertificatesDetail = z.infer<typeof systemCertificatesDetailSchema>
-
-export const systemStatusReplicaSchema = z.object({
-  replicaId: z.string(),
-  bootState: z.string(),
-  consecutiveFailures: z.number().int(),
-  lastFailureUtc: z.iso.datetime({ offset: true }).nullable(),
-  lastFailureReason: z.string().nullable(),
-  buildVersion: z.string().nullable(),
-  safeMode: z.boolean().nullable(),
-  safeModeReason: z.string().nullable(),
-  reportedAtUtc: z.iso.datetime({ offset: true }).nullable(),
-  expectedToReport: z.boolean().optional(),
-  lastSeenLiveUtc: z.iso.datetime({ offset: true }).nullable().optional(),
-  heldUnitKinds: z.array(z.string()).nullable().optional(),
-  refusalReason: z.string().nullable().optional(),
-})
-export type SystemStatusReplica = z.infer<typeof systemStatusReplicaSchema>
-
-export const systemClusterDetailSchema = z.object({
-  replicas: z.array(systemStatusReplicaSchema),
-})
-export type SystemClusterDetail = z.infer<typeof systemClusterDetailSchema>
 
 export const systemConfigurationErrorSchema = z.object({
   feature: z.string(),
@@ -481,7 +370,6 @@ export const systemStatusResponseSchema = z.object({
   capabilities: systemCapabilitiesSchema.nullable().optional(),
   capabilitiesAfterRestart: systemCapabilitiesSchema.nullable().optional(),
   configurationError: systemConfigurationErrorSchema.nullable().optional(),
-  appliedSnapshots: z.array(systemAppliedSnapshotSchema).nullable().optional(),
 })
 export type SystemStatusResponse = z.infer<typeof systemStatusResponseSchema>
 

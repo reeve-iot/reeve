@@ -23,9 +23,11 @@ internal sealed partial class BackendReplicas(BackendSiloName self, ILogger<Back
 
     public SiloAddress? AddressOf(string replicaId) => view.AddressOf(replicaId);
 
+    public void Identify(SiloAddress own) => view = new View(Describe(own, self), own, view.Others);
+
     public Task FollowAsync(SiloAddress own, IClusterMembershipService membership, CancellationToken cancellationToken)
     {
-        view = new View(Describe(own, self), own, view.Others);
+        Identify(own);
         Apply(own, membership.CurrentSnapshot);
         return FollowUpdatesAsync(own, membership, cancellationToken);
     }

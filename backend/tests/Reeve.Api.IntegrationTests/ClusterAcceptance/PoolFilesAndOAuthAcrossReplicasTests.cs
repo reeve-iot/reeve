@@ -46,7 +46,9 @@ public sealed class PoolFilesAndOAuthAcrossReplicasTests(ClusterAcceptanceFactor
             var directory = PoolFileDirectory.Resolve(pool.Id, Path.Combine(Path.GetTempPath(), "reeve-pool-files-it-" + Guid.NewGuid().ToString("N")));
             directory.Prepare();
             var clock = TimeProvider.System;
-            var caller = new GatedPoolCaller(new ObserverHostCaller(new RegistryHostObservers(connected.Client, pool.Id), new BindingHomes(), clock, "silo-test"), clock);
+            var homes = new BindingHomes();
+            using var replicas = new HostReplicas(new RegistryHostObservers(connected.Client, pool.Id), homes, clock, NullLogger.Instance);
+            var caller = new GatedPoolCaller(new ObserverHostCaller(replicas, homes, clock, "silo-test"), clock);
             await using var files = new PoolPluginFiles(directory, caller, clock, NullLogger.Instance);
 
             var fetched = await files.EnsureAsync(PoolHostArrangement.PluginTypeId, build.FilesDigest, guard.Token);

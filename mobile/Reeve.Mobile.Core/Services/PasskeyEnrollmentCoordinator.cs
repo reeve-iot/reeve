@@ -26,8 +26,6 @@ public sealed record PasskeyEnrollmentResult(
     public string? Message => PasskeyEnrollmentCopy.For(Status, ErrorCode);
 
     public IReadOnlyList<string> BackupCodes { get; init; } = [];
-
-    public bool CodesNotShown { get; init; }
 }
 
 public static class PasskeyEnrollmentCopy
@@ -174,10 +172,6 @@ public sealed class PasskeyEnrollmentCoordinator(
             {
                 BackupCodes = finished.BackupCodes ?? [],
             };
-        }
-        catch (WriteUnconfirmedException)
-        {
-            return new PasskeyEnrollmentResult(PasskeyEnrollmentStatus.Enrolled, null, null) { CodesNotShown = true };
         }
         catch (ApiException exception)
         {

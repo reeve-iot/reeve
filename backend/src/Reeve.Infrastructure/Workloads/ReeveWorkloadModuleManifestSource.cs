@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Reeve.Application.Common;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
@@ -13,33 +12,24 @@ namespace Reeve.Infrastructure.Workloads;
 
 public sealed class ReeveWorkloadModuleManifestSource(
     IPluginReleaseManifests releaseManifests,
-    IOptions<PluginsOptions> pluginsOptions,
-    InstalledPluginManifestCache manifestCache,
+    IPluginInstallationRecords installations,
     WorkloadManifestParseMemo parseMemo,
     ILogger<ReeveWorkloadModuleManifestSource> logger) : IWorkloadGroupManifestSource
 {
-    private readonly IReadOnlyList<string> pluginRoots = PluginRepositoryService.ResolveLoadRoots(pluginsOptions.Value);
-
-    public Task<AvailableGroupManifestRead> GetAvailableAsync(
+    public async Task<AvailableGroupManifestRead> GetAvailableAsync(
         string groupId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(groupId))
         {
-            return Task.FromResult(AvailableGroupManifestRead.Nothing);
+            return AvailableGroupManifestRead.Nothing;
         }
 
-        var onDisk = ScanFor(groupId);
-        var candidates = onDisk
-            .Where(manifest => manifest.Deployment is not null)
-            .OrderByDescending(manifest => manifest.Version, Comparer<string?>.Create(InstalledPluginFiles.CompareInstalledVersions))
-            .ThenByDescending(manifest => manifest.DirectoryPath, StringComparer.Ordinal)
-            .ToList();
-
-        return Task.FromResult(new AvailableGroupManifestRead
+        var manifest = ManifestOf(await InstalledAsync(groupId, cancellationToken).ConfigureAwait(false));
+        return new AvailableGroupManifestRead
         {
-            HighestAvailable = candidates.Count == 0 ? null : candidates[0].Deployment,
-            Refused = onDisk.Exists(manifest => manifest.DeploymentErrors is { Count: > 0 }),
-        });
+            HighestAvailable = manifest?.Deployment,
+            Refused = manifest?.DeploymentErrors is { Count: > 0 },
+        };
     }
 
     public async Task<GroupManifestRead> GetAtVersionAsync(
@@ -52,11 +42,12 @@ public sealed class ReeveWorkloadModuleManifestSource(
 
         var repositoryId = Guid.TryParse(sourceKey, out var parsed) ? parsed : Guid.Empty;
 
-        var fromDisk = OnDisk(groupId, version, repositoryId);
-        if (fromDisk.Manifest is not null)
+        var fromInstallation = FromInstallation(
+            await InstalledAsync(groupId, cancellationToken).ConfigureAwait(false), version, repositoryId);
+        if (fromInstallation.Manifest is not null)
         {
             parseMemo.ForgetRelease(repositoryId, version);
-            return fromDisk;
+            return fromInstallation;
         }
 
         var fromDb = await FromReleasesAsync(repositoryId, version, cancellationToken).ConfigureAwait(false);
@@ -65,26 +56,39 @@ public sealed class ReeveWorkloadModuleManifestSource(
             return fromDb;
         }
 
-        return fromDisk.Refused || fromDb.Refused ? GroupManifestRead.Unreadable : GroupManifestRead.Absent;
+        return fromInstallation.Refused || fromDb.Refused ? GroupManifestRead.Unreadable : GroupManifestRead.Absent;
     }
 
-    private GroupManifestRead OnDisk(string moduleId, string version, Guid repositoryId)
+    private async Task<PluginInstallation?> InstalledAsync(string moduleId, CancellationToken cancellationToken) =>
+        PluginInstallationPrecedence.Pick(await installations.ReadAllAsync(cancellationToken).ConfigureAwait(false), moduleId);
+
+    private static InstalledPluginManifest? ManifestOf(PluginInstallation? installation) =>
+        installation?.ArtifactManifestJson is { } manifestJson ? InstalledPluginManifest.TryParse(manifestJson) : null;
+
+    private GroupManifestRead FromInstallation(PluginInstallation? installation, string version, Guid repositoryId)
     {
-        var picked = InstalledManifestSelection.Pick(ScanFor(moduleId), version, repositoryId == Guid.Empty ? null : repositoryId, null).Winner;
-        if (picked?.Deployment is not null)
+        if (installation is null
+            || !string.Equals(installation.InstalledVersion, version, StringComparison.Ordinal)
+            || (repositoryId != Guid.Empty && installation.RepositoryId != repositoryId))
         {
-            return new GroupManifestRead(picked.Deployment, Refused: false);
+            return GroupManifestRead.Absent;
         }
 
-        if (picked?.DeploymentErrors is not { Count: > 0 })
+        var manifest = ManifestOf(installation);
+        if (manifest?.Deployment is { } deployment)
+        {
+            return new GroupManifestRead(deployment, Refused: false);
+        }
+
+        if (manifest?.DeploymentErrors is not { Count: > 0 })
         {
             return GroupManifestRead.Absent;
         }
 
         logger.LogWarning(
-            "On-disk manifest for module '{ModuleId}' version {Version} declares a deployment this build "
+            "The installed manifest of module '{ModuleId}' version {Version} declares a deployment this build "
             + "refuses; its update axes will fail closed until the module is re-published.",
-            LogValue.Safe(moduleId), LogValue.Safe(version));
+            LogValue.Safe(installation.PluginTypeId), LogValue.Safe(version));
         return GroupManifestRead.Unreadable;
     }
 
@@ -120,10 +124,4 @@ public sealed class ReeveWorkloadModuleManifestSource(
                 return GroupManifestRead.Absent;
         }
     }
-
-    private List<InstalledPluginManifest> ScanFor(string moduleId)
-        => pluginRoots
-            .SelectMany(root => manifestCache.ScanInstallRoot(root))
-            .Where(manifest => manifest.PluginTypeId.Equals(moduleId, StringComparison.OrdinalIgnoreCase))
-            .ToList();
 }

@@ -7,9 +7,7 @@ import { detailOf } from './detailOf'
 import { BoxesSkeleton, BoxStack, SystemTab, type BoxEntry } from './BoxStack'
 import { isProblemBox } from './boxCatalog'
 import { useBoxAlerts } from './useBoxAlerts'
-import { useRollEntry } from './useRollEntry'
 import { GatewayBody, PluginsBody, WorkloadsBody } from './PluginsWorkloadsBodies'
-import { usePluginsBoxFact } from './usePluginNames'
 import { useSystemStatus } from './useSystemStatus'
 
 const BOX_IDS = ['plugins', 'workloads', 'gateway', 'version'] as const
@@ -17,7 +15,6 @@ const BOX_IDS = ['plugins', 'workloads', 'gateway', 'version'] as const
 type BodyAlerts = readonly Alert[] | undefined
 
 interface EntryContext {
-  withUpdates: (box: SystemStatusBox) => SystemStatusBox
   canDecide: boolean
   pluginAlerts: BodyAlerts
   workloadAlerts: BodyAlerts
@@ -27,7 +24,6 @@ function pluginsEntry(found: SystemStatusBox, context: EntryContext): BoxEntry {
   const entry: BoxEntry = { box: found }
   const detail = detailOf(found, systemPluginsDetailSchema)
   if (detail && (detail.faults.length > 0 || detail.waitingForSecrets.length > 0 || (detail.unhealthy ?? []).length > 0)) entry.body = <PluginsBody detail={detail} alerts={context.pluginAlerts} />
-  entry.box = context.withUpdates(found)
   entry.alerts = { skip: (alert) => unclaimedByPlugins([alert], detail).length === 0 }
   return entry
 }
@@ -56,8 +52,6 @@ function entryOf(id: (typeof BOX_IDS)[number], found: SystemStatusBox, context: 
 
 function Content() {
   const status = useSystemStatus()
-  const roll = useRollEntry()
-  const withUpdates = usePluginsBoxFact()
   const pluginsBox = status.data?.boxes.find((item) => item.id === 'plugins')
   const workloadsBox = status.data?.boxes.find((item) => item.id === 'workloads')
   const pluginAlerts = useBoxAlerts('plugins', !!pluginsBox && isProblemBox(pluginsBox)).data?.items
@@ -70,9 +64,8 @@ function Content() {
   for (const id of BOX_IDS) {
     const found = status.data.boxes.find((box) => box.id === id)
     if (!found) continue
-    entries.push(entryOf(id, found, { withUpdates, canDecide, pluginAlerts, workloadAlerts }))
+    entries.push(entryOf(id, found, { canDecide, pluginAlerts, workloadAlerts }))
   }
-  entries.push(roll)
   return <BoxStack entries={entries} />
 }
 

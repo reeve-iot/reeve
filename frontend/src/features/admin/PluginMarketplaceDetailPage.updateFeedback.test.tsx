@@ -114,7 +114,7 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
     vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false } as never)
+      .mockResolvedValue({} as never)
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
     const updateButtons = await screen.findAllByTestId('user-update-btn')
@@ -132,7 +132,7 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     const installs: unknown[] = []
     server.use(http.post('*/api/plugins/repositories/:repositoryId/install', async ({ request }) => {
       installs.push(await request.json())
-      return HttpResponse.json({ requiresRestart: false })
+      return HttpResponse.json({})
     }))
     return installs
   }
@@ -188,7 +188,7 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     expect(await screen.findByTestId('plugin-update-running')).toBeInTheDocument()
     expect(screen.getByTestId('user-update-btn')).toBeDisabled()
 
-    resolveInstall({ requiresRestart: false, artifactRejectedReason: null })
+    resolveInstall({ artifactRejectedReason: null })
   })
 
   it('confirms completion with the new version and refreshes without a reload', async () => {
@@ -196,7 +196,7 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
     vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
     vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
@@ -209,12 +209,11 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     })
   })
 
-  it('does not confirm success, nor advise a restart, when the backend is too old for the new version', async () => {
+  it('does not confirm success when the backend is too old for the new version', async () => {
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
     vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
     vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
-      requiresRestart: false,
       hostUpgradeReason: 'Manifest requires backend >= 2.39.0; running host is 2.37.1.',
       artifactRejectedReason: null,
     } as never)
@@ -225,18 +224,15 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     const alert = await screen.findByTestId('plugin-update-host-upgrade')
     expect(alert).toHaveTextContent('2.39.0')
     expect(alert).toHaveTextContent('2.37.1')
-    expect(alert).toHaveTextContent(/restarting the service will not help/i)
 
     expect(screen.queryByTestId('plugin-update-done')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('install-requires-restart-snackbar')).not.toBeInTheDocument()
   })
 
-  it('shows the rejection instead of the restart snackbar', async () => {
+  it('shows why the artifact was rejected', async () => {
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
     vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
     vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
-      requiresRestart: true,
       artifactRejectedReason: 'echo_mismatch',
     } as never)
 
@@ -246,7 +242,6 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     const alert = await screen.findByTestId('plugin-update-artifact-rejected')
     expect(alert).toHaveTextContent('echo_mismatch')
     expect(alert).toHaveTextContent(/install a different version, or remove the conflict it names/i)
-    expect(screen.queryByTestId('install-requires-restart-snackbar')).not.toBeInTheDocument()
   })
 
   it('withholds the Updated confirmation for a refused artifact', async () => {
@@ -254,7 +249,6 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
     vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
     vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
-      requiresRestart: true,
       artifactRejectedReason: 'echo_mismatch',
     } as never)
 
@@ -270,8 +264,8 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
     vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
     vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValueOnce({ requiresRestart: true, artifactRejectedReason: 'echo_mismatch' } as never)
-      .mockResolvedValueOnce({ requiresRestart: false, artifactRejectedReason: null } as never)
+      .mockResolvedValueOnce({ artifactRejectedReason: 'echo_mismatch' } as never)
+      .mockResolvedValueOnce({ artifactRejectedReason: null } as never)
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
     await userEvent.click(await screen.findByTestId('user-update-btn'))

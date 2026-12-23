@@ -12,7 +12,7 @@ internal sealed class ScriptedObservations : IPoolObservations
     private PoolObserved observed = Of([]);
 
     public static PoolObserved Of(IReadOnlyList<ObservedInstance> instances) =>
-        new(1, "build-1", instances, new ObservationStamp(Guid.Empty, 1, 1));
+        new("build-1", instances, new ObservationStamp(Guid.Empty, 1, 1));
 
     public static ObservedInstance Running(Guid instanceId, string pluginTypeId, params string[] contracts) =>
         Running(instanceId, pluginTypeId, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), contracts);

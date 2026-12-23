@@ -32,7 +32,7 @@ version every plugin manifest declares, and the plugin index.
 |---|---|---|
 | reeve | platform | the backend, the clients, the Matter bridge, the deployment artefacts |
 | [reeve-sdk](https://github.com/reeve-iot/reeve-sdk) | library (NuGet, npm) | the plugin SDK: the ABI packages a plugin compiles against, the adapter and discovery protocols, the packaging contract, the `reeve-plugindev` tool, the plugin template, the test kit; one version line, which a manifest's `minSdkVersion` names |
-| [reeve-cluster](https://github.com/reeve-iot/reeve-cluster) | library (NuGet) | single-replica semantics over 1..N replicas on one PostgreSQL: membership, placed units, held slots, the change log ([cluster](cluster.md)) |
+| [reeve-cluster](https://github.com/reeve-iot/reeve-cluster) | library (NuGet) | single-replica semantics over 1..N replicas on one PostgreSQL: membership, placed units, held slots ([cluster](cluster.md)) |
 | [reeve-workloads](https://github.com/reeve-iot/reeve-workloads) | library (NuGet) | the workload engine: manifest grammar, providers, reconciler ([workloads](workloads.md)) |
 | [reeve-workflow](https://github.com/reeve-iot/reeve-workflow) | library (NuGet, npm) | the workflow engine and the graph editor ([automation](automation.md)) |
 | [reeve-pipeline](https://github.com/reeve-iot/reeve-pipeline) | library (NuGet) | ordered stages with compensation, walked from a durable journal (the plugin update pipeline) |
@@ -107,8 +107,8 @@ through the single access evaluator ([authorization](security/authorization.md))
 each assignment against the target's availability descriptor; an absent capability, an out-of-range number or a token
 outside the instance's set is refused server-side. The command goes to the logical device's active source, and the
 plugin encodes it onto the vendor wire. When the owning instance runs in a pool, the command is
-a call on the instance in its pool, and when an adapter's session is on another replica it is a durable row and that replica is
-nudged to deliver it ([cluster](cluster.md)). The device's new value arrives separately, over the reading path. The only
+a call on the instance in its pool, and when an adapter's session is on another replica it is one request to
+that replica ([cluster](cluster.md)). The device's new value arrives separately, over the reading path. The only
 other way to write is the untranslated raw-property escape hatch.
 
 When several sources of one logical device declare the same capability, the device's capability is controllable if
@@ -117,7 +117,7 @@ priority (the lowest priority number, ties broken by source id), whichever sourc
 
 ### Where plugins attach
 
-A plugin is a driver plus whatever it chooses to contribute: devices, trigger types, workflow blocks, discovery
+A plugin is a driver plus whatever it chooses to contribute: devices, workflow blocks, discovery
 matchers, configuration flows and server-driven views. It is installed from an OCI registry behind the publisher index,
 verified by content, and run as a .NET assembly in a collectible load context of a pool process. What it declares
 it needs is a set of permission codes the operator grants. A plugin contributes no code to either client. Detail: [plugins](plugins.md), [plugin
@@ -138,8 +138,7 @@ and heavy native runtimes run there; a protocol that is only a network socket st
 
 PostgreSQL with TimescaleDB holds everything durable: relational tables and hypertables for telemetry and
 event series, with the schema applied at boot. Redis is mandatory and holds only
-state that is safe to lose or rebuild: sessions, caches, flows, rate-limit counters, coordination claims and
-the real-time backplane. Blob-shaped state goes to a namespaced object store backed by the database, a
+state that is safe to lose or rebuild: caches, short-lived state and coordination claims. Blob-shaped state goes to a namespaced object store backed by the database, a
 filesystem or an S3-compatible endpoint. An optional read replica serves reporting-shaped reads, never
 security-sensitive ones. Detail: [data](data.md).
 
@@ -149,9 +148,8 @@ Each client holds one hub connection, opened without negotiation, so any replica
 affinity is needed. Replicas are
 interchangeable: nothing correctness-critical lives in one replica's memory, PostgreSQL arbitrates ownership
 and liveness, the cluster library places work that must run once, and Redis carries only lossy hints. Configuration-derived state is
-rebuilt from the cluster change log into generations, and a configuration write is answered once every
-serving replica has applied it. Builds overlap during a rolling upgrade inside a window; anything else is a
-full stop. Detail: [cluster](cluster.md).
+reloaded from the database on every replica after a write has committed. A release with a migration needs every replica
+stopped; builds overlap only while a release without one replaces the replicas. Detail: [cluster](cluster.md).
 
 ## Principles
 
@@ -195,11 +193,11 @@ Each produces a system that looks healthy and is wrong, with no error to follow:
 
 | Page | Covers |
 |---|---|
-| [constraints.md](constraints.md) | the rule catalogue: layering, plugins, devices, data, concurrency, rolling upgrades, host composition, testing |
+| [constraints.md](constraints.md) | the rule catalogue: layering, plugins, devices, data, concurrency, upgrades, host composition, testing |
 | [device-model.md](device-model.md) | the canonical vocabulary, physical and logical layers, sources and merging, availability, state, model changes |
 | [device-drivers.md](device-drivers.md) | the driver contract: what a plugin must do to expose a device |
 | [plugins.md](plugins.md) | the plugin host: pools, install convergence, grants, distribution, flows, health |
-| [workloads.md](workloads.md) | the workload abstraction, providers, consent, updates, the gateway session, observation replication |
+| [workloads.md](workloads.md) | the workload abstraction, providers, consent, updates, the gateway session |
 | [applications.md](applications.md) | workload groups Reeve deploys itself, such as the Matter bridge: types, deploying, consent, enforcement |
 | [integrations.md](integrations.md) | integration topology, the session plane, discovery, Bluetooth; the Matter bridge is in [reference](../reference/matter-bridge.md) |
 | [camera-media.md](camera-media.md) | cameras, the media proxy contract, transports; the shared media plane is in [reference](../reference/media-plane.md) |
@@ -207,8 +205,7 @@ Each produces a system that looks healthy and is wrong, with no error to follow:
 | [baby-monitor.md](baby-monitor.md) | the baby monitor: alarms, sessions, delivery |
 | [automation.md](automation.md) | workflows, triggers, runs, helpers, scenes, utility metering, blueprints |
 | [data.md](data.md) | persistence, time series, retention, object storage, alerts and system status |
-| [cluster.md](cluster.md) | active-active replicas: ownership, the hint bus, fencing, safe mode, the plugin roll |
-| [applied-snapshots.md](applied-snapshots.md) | declared configuration stored as immutable versions, served by a reconciler, with secrets protected per field |
+| [cluster.md](cluster.md) | active-active replicas: ownership, background work, the hint bus, fencing, start and stop |
 | [clients.md](clients.md) | the web application and the Android companion |
 | [security/](security/authentication.md) | [authentication](security/authentication.md), [authorization](security/authorization.md), [network egress](security/network-egress.md), [plugin trust](security/plugin-trust.md), [secrets and audit](security/secrets-and-audit.md), [known limitations](security/known-limitations.md) |
 | [glossary.md](glossary.md) | the vocabulary, and what separates the confusable terms |

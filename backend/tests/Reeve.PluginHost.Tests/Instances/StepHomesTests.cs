@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Reeve.PluginHost.Envelope;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
@@ -130,7 +131,7 @@ public sealed class StepHomesTests
         using var loan = homes.Lend(binding, "r1", "i1");
         var lost = homes.LostOfBinding(binding);
 
-        homes.Settle(new Dictionary<string, string> { ["r2"] = "i2" });
+        homes.Settle(new LiveReplicas(true, [new LiveReplica("r2", "i2", null, null!)]));
 
         lost.IsCancellationRequested.Should().BeTrue();
         homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
@@ -143,7 +144,7 @@ public sealed class StepHomesTests
         var binding = Guid.NewGuid();
         using var loan = homes.Lend(binding, "r1", "i1");
 
-        homes.Settle(new Dictionary<string, string> { ["r2"] = "i2" });
+        homes.Settle(new LiveReplicas(true, [new LiveReplica("r2", "i2", null, null!)]));
 
         homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
     }

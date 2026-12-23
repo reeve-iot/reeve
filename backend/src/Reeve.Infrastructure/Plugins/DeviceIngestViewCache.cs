@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Persistence;
 
@@ -12,8 +13,6 @@ public sealed record DeviceIngestViewInvalidation(
     [property: JsonPropertyName("logicalDeviceIds")] Guid[] LogicalDeviceIds,
     [property: JsonPropertyName("sourceIds")] Guid[] SourceIds,
     [property: JsonPropertyName("all")] bool All = false);
-
-internal readonly record struct SourceLookupToken(long Epoch, long Build);
 
 public sealed class DeviceIngestViewCache : IDisposable
 {
@@ -27,28 +26,26 @@ public sealed class DeviceIngestViewCache : IDisposable
     private readonly ISystemClock _clock;
     private readonly IClusterBus _clusterBus;
     private readonly DeviceIngestViewPending _pending;
-    private readonly InstalledDeviceState _installed;
+    private readonly IConfigView<DeviceState> _devices;
     private readonly IDisposable _subscription;
 
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
-    private readonly ConcurrentDictionary<string, UnknownSource> _unknownSources = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _unknownSources = new(StringComparer.Ordinal);
     private readonly System.Threading.Lock _sourceLookupGate = new();
 
     private long _epoch;
     private long _sourceLookupEpoch;
     private long _nextSweepTicks;
 
-    private readonly record struct Entry(DeviceIngestView View, DateTimeOffset ExpiresAtUtc, long Version);
-
-    private readonly record struct UnknownSource(DateTimeOffset ExpiresAtUtc, long Build);
+    private readonly record struct Entry(DeviceIngestView View, DateTimeOffset ExpiresAtUtc, DeviceRecord? Device);
 
     public DeviceIngestViewCache(
         IServiceScopeFactory scopeFactory,
         ISystemClock clock,
         IClusterBus clusterBus,
         DeviceIngestViewPending pending,
-        InstalledDeviceState installed)
-        : this((id, ct) => LoadInScopeAsync(scopeFactory, id, ct), clock, clusterBus, pending, installed)
+        IConfigView<DeviceState> devices)
+        : this((id, ct) => LoadInScopeAsync(scopeFactory, id, ct), clock, clusterBus, pending, devices)
     {
     }
 
@@ -57,13 +54,13 @@ public sealed class DeviceIngestViewCache : IDisposable
         ISystemClock clock,
         IClusterBus clusterBus,
         DeviceIngestViewPending pending,
-        InstalledDeviceState installed)
+        IConfigView<DeviceState> devices)
     {
         _load = load;
         _clock = clock;
         _clusterBus = clusterBus;
         _pending = pending;
-        _installed = installed;
+        _devices = devices;
 
         _subscription = clusterBus.Subscribe<DeviceIngestViewInvalidation>(
             ClusterChannels.DeviceIngestViewChanged,
@@ -86,6 +83,7 @@ public sealed class DeviceIngestViewCache : IDisposable
                 InvalidateAll();
                 return Task.CompletedTask;
             });
+        devices.Changed += ForgetUnknownSources;
     }
 
     internal int Count => _entries.Count;
@@ -93,26 +91,26 @@ public sealed class DeviceIngestViewCache : IDisposable
     internal bool IsUnknownSource(Guid instanceId, string externalId)
     {
         var key = SourceLookupKey(instanceId, externalId);
-        if (_unknownSources.TryGetValue(key, out var unknown))
+        if (_unknownSources.TryGetValue(key, out var expiresAtUtc))
         {
-            if (unknown.ExpiresAtUtc > _clock.UtcNow && unknown.Build == _installed.Build)
+            if (expiresAtUtc > _clock.UtcNow)
             {
                 return true;
             }
 
-            _unknownSources.TryRemove(KeyValuePair.Create(key, unknown));
+            _unknownSources.TryRemove(KeyValuePair.Create(key, expiresAtUtc));
         }
 
         return false;
     }
 
-    internal SourceLookupToken LookupToken => new(Interlocked.Read(ref _sourceLookupEpoch), _installed.Build);
+    internal long LookupToken => Interlocked.Read(ref _sourceLookupEpoch);
 
-    internal void RememberUnknownSource(Guid instanceId, string externalId, SourceLookupToken token)
+    internal void RememberUnknownSource(Guid instanceId, string externalId, long token)
     {
         lock (_sourceLookupGate)
         {
-            if (token.Epoch != Interlocked.Read(ref _sourceLookupEpoch))
+            if (token != Interlocked.Read(ref _sourceLookupEpoch))
             {
                 return;
             }
@@ -121,7 +119,7 @@ public sealed class DeviceIngestViewCache : IDisposable
             {
                 foreach (var pair in _unknownSources)
                 {
-                    if (pair.Value.ExpiresAtUtc <= _clock.UtcNow)
+                    if (pair.Value <= _clock.UtcNow)
                     {
                         _unknownSources.TryRemove(pair);
                     }
@@ -130,7 +128,7 @@ public sealed class DeviceIngestViewCache : IDisposable
 
             if (_unknownSources.Count < MaxNegativeEntries)
             {
-                _unknownSources[SourceLookupKey(instanceId, externalId)] = new UnknownSource(_clock.UtcNow + NegativeTtl, token.Build);
+                _unknownSources[SourceLookupKey(instanceId, externalId)] = _clock.UtcNow + NegativeTtl;
             }
         }
     }
@@ -151,7 +149,7 @@ public sealed class DeviceIngestViewCache : IDisposable
     {
         if (_entries.TryGetValue(logicalDeviceId, out var entry)
             && entry.ExpiresAtUtc > _clock.UtcNow
-            && entry.Version == _installed.VersionOf(logicalDeviceId))
+            && ReferenceEquals(entry.Device, KnownDevice(logicalDeviceId)))
         {
             return new ValueTask<DeviceIngestView?>(entry.View);
         }
@@ -206,7 +204,7 @@ public sealed class DeviceIngestViewCache : IDisposable
     private async Task<DeviceIngestView?> LoadAsync(Guid logicalDeviceId, CancellationToken cancellationToken)
     {
         var epoch = Interlocked.Read(ref _epoch);
-        var version = _installed.VersionOf(logicalDeviceId);
+        var device = KnownDevice(logicalDeviceId);
         var view = await _load(logicalDeviceId, cancellationToken).ConfigureAwait(false);
         if (view is null)
         {
@@ -221,7 +219,7 @@ public sealed class DeviceIngestViewCache : IDisposable
             return view;
         }
 
-        var entry = new Entry(view, now + BackstopTtl, version);
+        var entry = new Entry(view, now + BackstopTtl, device);
         _entries[logicalDeviceId] = entry;
         if (Interlocked.Read(ref _epoch) != epoch)
         {
@@ -279,12 +277,20 @@ public sealed class DeviceIngestViewCache : IDisposable
     {
         Interlocked.Increment(ref _epoch);
         _entries.Clear();
+        ForgetUnknownSources();
+    }
+
+    private void ForgetUnknownSources()
+    {
         lock (_sourceLookupGate)
         {
             Interlocked.Increment(ref _sourceLookupEpoch);
             _unknownSources.Clear();
         }
     }
+
+    private DeviceRecord? KnownDevice(Guid logicalDeviceId) =>
+        _devices.TryGet() is { } state && state.TryGetRecord(logicalDeviceId, out var device) ? device : null;
 
     private static async Task<DeviceIngestView?> LoadInScopeAsync(
         IServiceScopeFactory scopeFactory,
@@ -296,5 +302,9 @@ public sealed class DeviceIngestViewCache : IDisposable
         return await DeviceIngestView.LoadAsync(dbContext, logicalDeviceId, cancellationToken).ConfigureAwait(false);
     }
 
-    public void Dispose() => _subscription.Dispose();
+    public void Dispose()
+    {
+        _devices.Changed -= ForgetUnknownSources;
+        _subscription.Dispose();
+    }
 }

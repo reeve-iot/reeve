@@ -109,18 +109,18 @@ public class ViewerNegotiationRecorderTests
     [Fact]
     public async Task A_record_made_inside_a_scope_is_written_outside_that_scope()
     {
-        var scopes = new AmbientClusterScopes();
+        var scopes = new AmbientContext();
         var scopeAtWrite = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var store = Substitute.For<IViewerNegotiationStore>();
         store.AddAsync(Arg.Any<ViewerNegotiationRecord>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                scopeAtWrite.TrySetResult(scopes.Current is not null);
+                scopeAtWrite.TrySetResult(scopes.Entered);
                 return Task.CompletedTask;
             });
         using var harness = Over(store);
 
-        using (scopes.BeginUnitOfWork())
+        using (scopes.Enter())
         {
             harness.Recorder.Record(Connected);
         }

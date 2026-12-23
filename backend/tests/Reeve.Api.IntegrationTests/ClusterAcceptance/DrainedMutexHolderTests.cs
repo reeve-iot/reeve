@@ -4,9 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Mutex;
-using Reeve.Infrastructure.Workloads;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -25,7 +22,7 @@ public sealed class DrainedMutexHolderTests(ClusterAcceptanceFactory factory) : 
     public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
 
     [Fact]
-    public async Task A_draining_hosts_connection_run_and_leadership_fire_Lost_at_drain_start_and_A_acquires_each_only_after_its_release()
+    public async Task A_draining_hosts_connection_and_run_fire_Lost_at_drain_start_and_A_acquires_each_only_after_its_release()
     {
         await factory.ResetDatabaseAsync();
         await factory.PeersAsync();
@@ -34,11 +31,7 @@ public sealed class DrainedMutexHolderTests(ClusterAcceptanceFactory factory) : 
         FencedReplica? replica = null;
         HeldWorkflow? held = null;
         var holders = new List<ConnectionHolder>();
-        IWorkloadLeadership? leadership = null;
-        Task<IWorkloadLeadership>? peerLeadership = null;
         Task? drain = null;
-        Task? resignation = null;
-        var stopContending = new CancellationTokenSource();
         Exception? failure = null;
         try
         {
@@ -53,28 +46,17 @@ public sealed class DrainedMutexHolderTests(ClusterAcceptanceFactory factory) : 
             _ = held.TriggerOn(replica.Services);
             var run = await held.Journal.FirstAsync(candidate => candidate.ReplicaId == drained, "the history replica runs the workflow");
             var connections = new ConnectionJournal();
-            var instanceId = Guid.NewGuid();
-            var resource = $"bridge-{Guid.NewGuid():N}";
-            holders.Add(ConnectionHolder.StartOn(replica.Services, instanceId, resource, StopTime, connections));
+            var bridge = $"bridge-{Guid.NewGuid():N}";
+            holders.Add(ConnectionHolder.StartOn(replica.Services, bridge, StopTime, connections));
             await connections.FirstAsync(tenure => tenure.ReplicaId == drained, "the history replica connects");
-            holders.Add(ConnectionHolder.StartOn(factory.Services, instanceId, resource, StopTime, connections));
-            leadership = await ElectionOf(replica.Services).TryAcquireAsync(CancellationToken.None);
-            leadership.Should().NotBeNull("nothing else leads the engine in the fleet");
-            var leading = leadership!;
-            resignation = Task.Run(async () =>
-            {
-                await LostAsync(leading.Lost);
-                await Task.Delay(StopTime);
-                await leading.DisposeAsync();
-            });
-            peerLeadership = ContendAsync(factory.Services, stopContending.Token);
+            holders.Add(ConnectionHolder.StartOn(factory.Services, bridge, StopTime, connections));
 
             var drainStart = Stopwatch.GetTimestamp();
             drain = replica.DrainAsync(CancellationToken.None);
             var peerRun = held.TriggerUntilAsync(
                 () => [factory.Services], candidate => candidate.ReplicaId != drained, "A runs the workflow", beat + RunJournal.CancelTime + Overrun);
 
-            foreach (var key in new[] { held.BudgetKey, holders[0].Key, WorkloadLeaderElection.Key })
+            foreach (var key in new[] { held.BudgetKey, holders[0].Key })
             {
                 var old = factory.Mutexes.Of(key).First(tenure => tenure.ReplicaId == drained);
                 await Waits.UntilAsync(() => old.LostAt is not null, $"{key} fired Lost on the draining host", Overrun);
@@ -94,7 +76,6 @@ public sealed class DrainedMutexHolderTests(ClusterAcceptanceFactory factory) : 
             run.CancelledAt.Should().NotBeNull("the beat's re-acquire on a draining host is refused, which ends the run");
             Stopwatch.GetElapsedTime(drainStart, run.ExitedAt!.Value).Should().BeLessThanOrEqualTo(
                 beat + RunJournal.CancelTime + RunJournal.TickInterval + slack, "the run ends at its next heartbeat after drain start");
-            (await peerLeadership.WaitAsync(Overrun)).Lost.IsCancellationRequested.Should().BeFalse("A leads now");
         }
         catch (Exception exception)
         {
@@ -103,15 +84,9 @@ public sealed class DrainedMutexHolderTests(ClusterAcceptanceFactory factory) : 
         }
         finally
         {
-            await stopContending.CancelAsync();
             foreach (var holder in holders)
             {
                 await holder.DisposeAsync();
-            }
-
-            if (peerLeadership is not null)
-            {
-                await QuietlyAsync(DisposeLeadershipAsync(peerLeadership));
             }
 
             if (held is not null)
@@ -126,36 +101,8 @@ public sealed class DrainedMutexHolderTests(ClusterAcceptanceFactory factory) : 
                 await factory.StopReplicaAsync(replica);
             }
 
-            await QuietlyAsync(resignation);
-
-            stopContending.Dispose();
             await factory.RestoreFleetAsync(failure);
         }
-    }
-
-    private static IWorkloadLeaderElection ElectionOf(IServiceProvider host) =>
-        new WorkloadLeaderElection(host.GetRequiredService<IClusterMutexProvider>());
-
-    private static async Task<IWorkloadLeadership> ContendAsync(IServiceProvider host, CancellationToken stop)
-    {
-        while (true)
-        {
-            if (await ElectionOf(host).TryAcquireAsync(CancellationToken.None) is { } leads)
-            {
-                return leads;
-            }
-
-            await Task.Delay(ConnectionHolder.RetryInterval, stop);
-        }
-    }
-
-    private static async Task DisposeLeadershipAsync(Task<IWorkloadLeadership> leadership) => await (await leadership).DisposeAsync();
-
-    private static async Task LostAsync(CancellationToken lost)
-    {
-        var fired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var registration = lost.UnsafeRegister(_ => fired.TrySetResult(), null);
-        await fired.Task;
     }
 
     private static async Task QuietlyAsync(Task? task)

@@ -1,23 +1,29 @@
-# Plugin installs and the artifact store
+# Plugin installs
 
-How a plugin type is registered, installed, updated, stored on disk and recovered. The plugin model is in [plugins](plugins.md).
+How a plugin type is installed, updated and removed, what a person sees while that runs, why an install can be refused,
+and where the plugin's files are. The plugin model is in [plugins](plugins.md), packaging and signing in [plugin
+distribution](plugin-distribution.md).
 
 ## Three independent states
 
 A plugin type is in three separate states, and they can disagree:
 
-- Registered: loaded in this replica's plugin registry, from a disk scan. This is per replica and ignores the
-  database.
-- Installed: cluster-wide and durable, in `integration.plugin_installations`. It survives having zero instances.
+- Installed: cluster-wide and durable, a row in `integration.plugin_installations`. It survives having zero instances.
+- Offered: what each replica makes of that row. A replica judges the manifest stored on the row and offers the type, or
+  refuses it with a reason ([every replica reads its plugin types from the installation
+  records](../architecture/plugins.md#every-replica-reads-its-plugin-types-from-the-installation-records)). It needs no
+  file of the plugin for that.
 - Instances: the configured rows in `plugin_instances`, zero or more per type.
 
-Installing a plugin creates no instance. Install adds the type (the artifact on disk, the installation record and
-the permission grant) and stops there. The operator adds instances afterwards from Integrations, and a type can stay
+Installing a plugin creates no instance. Install adds the type (the stored artifact, the installation record and the
+permission grant) and stops there. The operator adds instances afterwards from Integrations, and a type can stay
 installed with zero of them indefinitely. The install dialogs create the first instance themselves, as a second call
-after the install commits, so the two steps can fail independently. An install that succeeds followed by a create
-that fails leaves the plugin installed without an instance, and the dialog reports exactly that.
+after the install commits, so the two steps can fail independently. An install that succeeds followed by a create that
+fails leaves the plugin installed without an instance, and the dialog reports exactly that.
 
-What an install request means (`POST /api/plugins/repositories/{id}/install`):
+### What an install request means
+
+`POST /api/plugins/repositories/{id}/install` requires `integrations.manage`:
 
 | The type | The request | Result |
 |---|---|---|
@@ -26,597 +32,538 @@ What an install request means (`POST /api/plugins/repositories/{id}/install`):
 | has instances | names no instance | refused with `instance_not_named` (400), whatever else the request carries |
 | any | names an instance of another type, or none that exists | refused with `instance_not_found` |
 
-A new instance of an installed type is made through create-instance, never through install. Auto-update
-names the type's oldest instance, and so does its approval, except for a release with a deployment: that
-approval names the instance the type's workload update review picks, which is the oldest instance holding
-workloads, or the oldest instance when none holds any.
+A new instance of an installed type is made through create-instance, never through install. Auto-update names the type's
+oldest instance, and so does its approval, except for a release with a deployment: that approval names the instance the
+type's workload update review picks, which is the oldest instance holding workloads, or the oldest instance when none
+holds any.
 
-Configuration defaults are applied by the server. The dialogs render the manifest's
-`configSchema`, which a plugin may omit, while the create validates against the loaded factory's
-schema — which only the server has. A required field the request leaves out is filled with the
-factory's declared default before validation; a value sent blank is the operator's and is still
-refused, and an update is never filled, because it replaces a configuration the client already holds.
+The optional `poolId` names the pool a type is placed in when it has no placement; without it the default pool takes the
+type. A type that already runs in a pool keeps it.
 
-After a factory registers on install, update, replica activation or boot, the host best-effort migrates
-the type's stored settings, including disabled instances. A later activation or boot retries rows a failed
-pass could not migrate. Before creating an instance, the host also performs a blocking per-instance
-migration: it locks the instance and settings rows, verifies ciphertext before commit, and records the
-sensitive names for stale replicas. A failure leaves that instance stopped and faulted; its pool's
-supervisor retries the start. Sensitivity comes from the factory schema, so a field collected only by a configuration
-flow must also be declared there. An already-running older factory keeps its in-memory configuration
-until reload; the newer factory protects stored settings before its next create.
+### Instances and their configuration
+
+Configuration defaults are applied by the server. The dialogs render the manifest's `configSchema`, which a plugin may
+omit, while the create validates against the loaded factory's schema, which only the server has. A required field the
+request leaves out is filled with the factory's declared default before validation; a value sent blank is the operator's
+and is still refused, and an update is never filled, because it replaces a configuration the client already holds.
+
+After a replica registers a version, it best-effort migrates the type's stored settings, including those of disabled
+instances. A later registration or boot retries rows a failed pass could not migrate. Before creating an instance, the
+host also performs a blocking per-instance migration: it locks the instance and settings rows, verifies ciphertext
+before commit, and records the sensitive names for stale replicas. A failure leaves that instance stopped and faulted;
+its pool's supervisor
+retries the start. Sensitivity comes from the factory schema, so a field collected only by a configuration
+flow must also be declared there. An already-running older factory keeps its in-memory configuration until reload; the
+newer factory protects stored settings before its next create.
 
 Deployment parameters come only from the caller. The wizard's create carries the parameters its Parameters step
-collected. Integrations → Add instance sends none, so an instance added there resolves the author's defaults. When
-the install recorded consent for another posture (Matter installed on an operator network, say), the consent
-enforcer refuses that instance's workloads until they are covered.
+collected. Integrations → Add instance sends none, so an instance added there resolves the author's defaults. When the
+install recorded consent for another posture (Matter installed on an operator network, say), the consent enforcer
+refuses that instance's workloads until they are covered.
 
-A deployment-bearing plugin deploys no workloads until its first instance exists. Workloads belong to an instance
-and are created with it, not with the install. Installing such a plugin therefore starts no container, and the
-wizard's Deploy step streams the workloads of the instance it just created.
+A deployment-bearing plugin deploys no workloads until its first instance exists. Workloads belong to an instance and
+are created with it, not with the install. Installing such a plugin therefore starts no container, and the wizard's
+Deploy step streams the workloads of the instance it just created.
 
-Deleting the last instance of a native plugin does not uninstall it: the installation record stays,
-so the marketplace keeps reporting it as installed at its version instead of offering "Install"
-again, and so do the grant and the recorded consent, so the next instance deploys without asking
-again. Only a type with no installation record loses them with its last instance. Bundled plugins carry no
-installation record, because they ship in the image.
+Deleting the last instance of a plugin does not uninstall it: the installation record stays, so the marketplace keeps
+reporting it as installed at its version instead of offering "Install" again, and so do the grant and the recorded
+consent, so the next instance deploys without asking again. Only a type with no installation record, a development
+build, loses them with its last instance.
 
-Removing a type is its own operation: `DELETE /api/plugins/types/{pluginTypeId}`, which requires
-`integrations.manage`. It removes the type, never the things instances own, so it is refused while
-any instance exists: a conflict carrying `reason: "instances_exist"` and the names of the instances
-that block it. There is no cascade, because deleting an instance hard-deletes the logical devices
-it owns along with their history, scenes and telemetry, and that destruction stays behind the
-explicit per-instance delete, where the operator is told what it costs. A type with no installation
-record to remove is reported absent — never installed, bundled with the image, or the platform-owned
-`system` type, which is answered here exactly as it is hidden from the instance list.
+## One operation per install
 
-Otherwise the type goes cluster-wide. The installation record, the permission grant and the recorded
-consent are deleted, the on-disk artifact is deleted, the cluster's stored copy of that artifact is
-deleted once no record still names it (see [what an uninstall reclaims](#what-an-uninstall-reclaims)),
-the type is evicted from this replica's registries, and an uninstall event fans out to the peers, which
-delete and evict their own copies.
-Re-installing afterwards asks for consent again, because the grant went with the uninstall. The artifact is
-deleted before the eviction, here and on every peer, because the load roots are scanned without the database at
-boot and an eviction that left the files behind would be undone by the next restart. Only the install root is
-deleted from, never the bundled image directory. A type that also ships in the image stays hidden after its
-uninstall until it is reinstalled. The marketplace detail page of an installed plugin offers the action, and renders the refusal
-as the list of instances to delete first rather than as an error.
+Every install, update and uninstall is one row in `integration.plugin_operations`. A type has at most one open
+operation. A second one answers 409 `install_in_progress`, naming the time the first one began, and creating or deleting
+an instance of the type answers 409 as well. Other types are not affected. The five latest ended operations of a type
+are kept. `GET /api/plugins/operations` answers the latest operation of each type.
 
-Uninstalling a native plugin cannot promise its code has stopped. The backend asks its pool to release the type's
-load context and does not wait for the answer. The pool retires the context when its last scope closes, and a plugin
-that left a static, a thread or a subscribed handler behind keeps that context alive. Where it cannot unload, the
-assembly stays loaded in the pool process — records gone, artifact gone, registry entry gone, code still running —
-until the pool process ends. The removal itself is durable across a restart on every replica that deleted the
-artifact: with no installation record, boot self-heal re-pulls nothing and the boot scan finds nothing to register. It
-is the running pool process that may still be holding the plugin, so restart the pool, every replica of it, when
-a native plugin has to actually stop, which also empties the files directories where the pool keeps what it fetched.
+A request for a repository, release, manifest or type id that cannot be installed at all is refused before an operation
+exists. Every later refusal is recorded on the operation as `Failed`, with the reason code and the text the caller gets.
 
-### Auto-update and permissions are addressed by the type
+| Phase | What happens |
+|---|---|
+| `Installing` | The checks of the request and the release, the download with its hash, signature and declaration checks, and the put into object storage. An uninstall stays in this phase until it ends |
+| `CheckingInPool` | The pool the type runs in, or is placed in, describes the new build, and the answer is compared with the manifest's declaration |
+| `UpdatingContainers` | Only for an update of a plugin whose instances have containers: the workload update runs ([updates that change containers](#updates-that-change-containers)) |
+| `Done` | The version is installed |
+| `Failed` | The operation ended with a reason; the version before it stays installed |
 
-Both are properties of the artifact, so both are addressed by the plugin type and are readable and
-writable while the type has no instance at all:
+A build the pool refuses fails the operation with the pool's code and text. A pool that does not answer fails an update,
+and lets a first install continue. A release whose manifest names no build for this runtime is not asked about.
 
-- `GET`/`POST /api/plugins/types/{pluginTypeId}/auto-update`, plus `/approve` and `/reject`.
-  `PluginAutoUpdateSubscription` carries `PluginTypeId` and is unique on it — two instances
-  of one type cannot sit on different versions, so there is one subscription and one decision per type.
-  `/approve` and `/reject` take `{ "version": "<parked version>" }`: the version the caller reviewed. When
-  another version is parked by then (a sync pass re-parked a newer release, or a second tab decided first),
-  the call is refused with 409 `pending_version_changed` and nothing is installed or skipped, so a decision
-  never applies to a version whose changes were not shown.
-- `GET`/`PUT /api/plugins/types/{pluginTypeId}/permissions`. The grant is keyed on
-  `(repositoryId, pluginTypeId)`; the route takes the type id.
+After the check, one database commit writes the submitted settings, the grant, the pool placement, the consent and the
+installation record. Until then nothing has changed, and an operation that was closed in the meantime makes the commit
+fail (`operation_ended`). The steps before the commit have 10 minutes and do not stop when the browser goes away. After
+the commit nothing stops the rest: this replica refreshes its types, judges the installed version and cleans up [older
+versions](#version-retention).
 
-The subscription does not end with the last instance. Only an uninstall retires it, and that is where it is
-deleted. The sync pass also evaluates a type that has no instance.
+What the install answers when this backend cannot offer the version it just installed is in [the table of an install's
+outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
 
-The type is what the operator's own tooling should use too: a permissions read for an id nothing on this
-host knows — no release declaring it, no registered factory, no installation record, no instance — is a
-404 rather than a panel showing an empty requested set, which would read as "this plugin asks for
-nothing".
+### What a person sees
 
-An installed plugin's grant identity and requested set come from its installation record. Release rows go
-with their repository and can be yanked; the record outlives both. A type with a record runs under that record's
-repository, asking for what the installed version's manifest asked for (the record's snapshot, else its own
-version's release row when there is no snapshot; the factory's declared set when neither is readable), so the operator's
-narrowed grant clamps it whatever became of the catalogue. A type with no record that this host loads (a hand-placed drop
-in the image directory) is bundled: it requests what its loaded build declares, and a stored bundled grant row, when there
-is one, still clamps that. A catalogue release that declares the same type id never takes it over, so a later sync neither
-withdraws its grant nor hands it the grant of another repository. A type with no record that nothing loads, or that was
-uninstalled while its code is still loaded, takes its identity and requested set from the release that declares it, which
-is what the permissions panel shows before an install; with no such release it requests nothing.
-The start-time compatibility judgement and the update feasibility gate read the same snapshot.
+The plugin's card, the cards of its instances and its marketplace page show the operation and read it again every 3
+seconds while it is open, so every browser and every replica shows the same state.
+
+| State | Text |
+|---|---|
+| `Installing` | "Installing 1.3.0", or "Uninstalling" |
+| `CheckingInPool` | "The pool checks the build" |
+| `UpdatingContainers` | "Updating the containers", with the link *View the update* |
+| `Failed` | "Installing 1.3.0 failed: …" or "Uninstalling failed: …", with the reason. It stays until the next operation of the type |
+| `Done` | Nothing; the new version is shown |
+
+While an operation is open, the install, update, version and uninstall buttons of the type are disabled with the title
+"An install, update or removal of this plugin is running."
+
+### An interrupted operation
+
+An operation belongs to the replica that began it. When that replica stops or crashes before the operation ends, the
+[plugin upkeep](#the-plugin-upkeep) closes it as failed with the code `interrupted`: "The server restarted during this
+operation. Nothing is half installed. Start it again." That takes about half a minute after the cluster drops the
+replica, or after the replica runs again. Nothing is resumed, because the version is written in one commit: either it is
+installed or the previous one still is. An update that had reached its containers is not interrupted: another replica
+goes on with it.
+
+An interrupted uninstall says "If the plugin is still listed, uninstall it again." When the uninstall had already removed
+the records, the type is gone from the list and only its stored artifact can stay behind in object storage.
+
+## Updates that change containers
+
+An update of a plugin whose instances have containers does not install the version at once. The install stages a
+workload update, the operation moves to `UpdatingContainers`, and the request answers 201 with the id of the update
+(`workloadUpdateIntentId`). The [workload update](../architecture/workloads.md#updates) replaces the containers, waits
+for their health, and then commits the version. From that commit on there is no way back; every replica loads the
+version from the database by itself. The operation is `Done` when the update has ended.
+
+An update that does not get that far puts the previous version back, and the operation fails:
+
+| Code | What happened |
+|---|---|
+| `update_rolled_back` | The new containers did not become healthy. The version before the update runs again |
+| `update_rollback_failed` | The new containers failed and the previous ones could not be put back. Open the update's page and repair the deployment |
+| `update_abandoned` | An operator abandoned the update |
+
+When more than one instance of the type has containers, one update covers all of them. The selected instance is first
+and receives the submitted parameters; the others keep their stored parameters. The instances are updated and checked
+one after the other, and the plugin's version commits only after every one has passed. Abandoning before that rolls all
+of them back. The update's page shows a waiting instance's `stage.params` detail, and its confirmation says the whole
+group is rolled back. No new instance of the type can be created meanwhile.
+
+### What an install answers while an update may be running
+
+The answer is decided from the recorded version of the requested repository, the running workload update and its target,
+and whether the request carries deployment parameters or adopted resources. A request that arrives while the operation
+itself is open answers `install_in_progress` before any of this.
+
+| Recorded version (this repository) | Running workload update | Request | Answer |
+|---|---|---|---|
+| not the requested one | none | any | a new update is staged |
+| any | one, to the requested version | parameters equal | the request joins it and returns its id |
+| any | one, to the requested version | parameters differ | refused, `update_already_in_progress` (422) |
+| any | one, to another version | any | refused, `install_in_progress` (409): try again once it has ended |
+| the requested one | none | the version alone, or parameters the workloads already hold | 201 with no update id; nothing is staged |
+| the requested one | none | other parameters, or adopted resources | refused, `install_in_progress` (409): the retry applies them in place |
+| the requested one, but from another repository | none | any | a new update is staged (a source switch, which the operator acknowledges as `source_repository_changed` first) |
+
+### How the signature verdict survives a container update
+
+The version commits later than the install, and from whichever replica leads the workloads by then. That replica
+verified nothing, so it has no verdict of its own to record.
+
+The install that downloads and verifies the artifact therefore stages its verdict on the installation record against the
+exact version it describes (`StagedSignatureVersion`). The commit adopts it only when it lands on that version, and
+records `Unknown` otherwise. A verdict is never carried across a version move.
+
+The verdict is more than a badge. The update anomaly detector reads it as the previous install's signature state, so a
+record stuck at `Unknown` would disable the critical `signature_dropped` and `signing_key_changed` anomalies for the
+plugins that take this path.
+
+### A staged update holds its grant until it commits
+
+An update that changes containers writes the new grant when it stages the workload update, because the update's consent
+checks read it, but the version moves only at the commit. The grant row therefore keeps a restore point
+(`update_restore_point_json`) next to the grant: the installed version it was taken under, the version being staged,
+when it was staged, the grant and the consented deployment profile in force before it, and what the staging wrote. While
+the installed version is unchanged, a new staging keeps the grant from before the first staging as the one to restore,
+and moves the staging time, so only updates of the new attempt are judged. Reading the grant of the installed release
+(an approve, an unattended auto-update) takes that prior grant while a restore point is pending, not the staged one.
+
+A restore point applies only while the version it was taken under is still the installed one and the staged version is
+not; any other installed version drops it. It is settled in one of these ways:
+
+- Committed. The commit records the version on the grant and drops the restore point; the new grant stays.
+- Never started. When the install wrote the grant but no update was started, the install puts the grant and the previous
+  restore point back before it returns, and audits `plugin.permissions.restored` with outcome `not_staged`.
+- Ended without committing. The [plugin upkeep](#the-plugin-upkeep) looks at every restore point every 15 seconds. While
+  any workload update of the type is open, the restore point waits. After an update that was rolled back, abandoned or
+  whose rollback failed, the grant from before the update comes back, audited as `plugin.permissions.restored` with the
+  outcome, and the workload consent is enforced again. A restore point with no update found is restored the same way,
+  with outcome `NotObserved`: when the upkeep ends the operation that staged it, or after an hour when no operation of
+  the type is open.
+
+The settle locks the grant row and decides on what it reads under the lock. When the grant no longer holds what the
+staging wrote, the restore point is dropped and the grant kept; an owner's edit drops the restore point outright. The
+consented deployment profile of an update of a single instance goes back on the same condition: only while it is still
+what the staging wrote.
+
+A rolled-back approved auto-update is restored like any other. The next pass retries the release from the restored grant
+and parks it again for the same anomalies, so it needs a new approval.
+
+## Auto-update and permissions belong to the type
+
+Both are properties of the artifact, so both are addressed by the plugin type and are readable and writable while the
+type has no instance at all:
+
+- `GET`/`POST /api/plugins/types/{pluginTypeId}/auto-update`, plus `/approve` and `/reject`. Two instances of one type
+  cannot sit on different versions, so there is one subscription and one decision per type. `/approve` and `/reject`
+  take `{ "version": "<parked version>" }`: the version the caller reviewed. When another version is parked by then (a
+  sync pass parked a newer release, or a second tab decided first), the call is refused with 409
+  `pending_version_changed` and nothing is installed or skipped, so a decision never applies to a version whose changes
+  were not shown.
+- `GET`/`PUT /api/plugins/types/{pluginTypeId}/permissions`. The grant is keyed on `(repositoryId, pluginTypeId)`; the
+  route takes the type id.
+
+The subscription does not end with the last instance; only an uninstall deletes it. The sync pass also evaluates a type
+that has no instance.
+
+A permissions read for an id nothing on this host knows (no release declaring it, no registered factory, no installation
+record, no instance) is a 404 rather than a panel showing an empty requested set, which would read as "this plugin asks
+for nothing".
+
+An installed plugin's grant identity and requested set come from its installation record. Release rows go with their
+repository and can be yanked; the record outlives both. A type with a record runs under that record's repository, asking
+for what the installed version's manifest asked for (the record's snapshot, else its own version's release row when
+there is no snapshot; the factory's declared set when neither is readable), so the operator's narrowed grant clamps it
+whatever became of the catalogue. A type with no record that this host offers is a development build: it requests what
+its loaded build declares, and a stored grant row of a development build, when there is one, still clamps that. A
+catalogue release that declares the same type id never takes it over, so a later sync neither withdraws its grant nor
+hands it the grant of another repository. A type with no record that this host does not offer takes its identity and
+requested set from the release that declares it, which is what the permissions panel shows before an install; with no
+such release it requests nothing. The start-time and reload-time compatibility judgements and the update feasibility
+gate read the same snapshot.
 
 Approving a parked update for a type with no instance requires `workloads.approve` when the candidate declares a
 deployment. The escalation diff the approve consults is addressed by instance, and an approve records the consented
-deployment profile, so a diff that cannot be computed is never treated as an all-clear. A candidate with no
-deployment section cannot escalate host privileges and needs only `integrations.manage`.
+deployment profile, so a diff that cannot be computed is never treated as an all-clear. A candidate with no deployment
+section cannot escalate host privileges and needs only `integrations.manage`.
 
-### What an install request answers while an update of that type may be running
+### How an automatic update runs
 
-An install of a deployment-bearing update stages a durable intent, and the version commits mid-roll while
-the intent stays active. The 201 carries no outcome and the install does not judge the code in the pool: a release
-the pool refuses halts the roll at its first turn, after the workload has moved and the version is committed. The
-operator gives that update up and installs the previous version (see
-[a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses)). Under the type's
-update-start lock the answer is decided from the recorded version of the requested repository, the active intent and its
-target, and whether the request carries deployment parameters or adopted resources:
+The sweep runs after each repository sync ([sync](plugin-distribution.md#sync-rate-limits-and-removal)) and installs
+through the same operation as a person. Which releases it takes and which it parks is in [plugin
+distribution](plugin-distribution.md#auto-update-parks-rather-than-installing-an-anomaly).
 
-| Recorded version (this repository) | Active intent | Request | Answer |
-|---|---|---|---|
-| not the requested one | none | any | a new intent is staged |
-| any | one, rolling to the requested version | parameters equal | the request joins it and returns its id |
-| any | one, rolling to the requested version | parameters differ | refused, `update_already_in_progress` (422) |
-| any | one, rolling to another version | any | refused as an install in progress (409): retry once it finishes; when its roll is halted, the roll is retried or given up first, and the update has to end after that |
-| the requested one | none | the version alone, or parameters the workloads already hold | 201 with no intent id; nothing is staged |
-| the requested one | none | other parameters, or adopted resources | refused as an install in progress (409): the retry applies them in place |
-| the requested one, but from another repository | none | any | a new intent is staged (a source switch, which the operator acknowledges as `source_repository_changed` first) |
+It waits when the type is busy. An open operation of the type, an install that answers `install_in_progress` and a
+plugin pool that does not answer (`install_pool_not_answering`) are logged with the reason; nothing is audited, no
+attempt is counted, nothing is parked, and the next pass tries again. Any other failure writes a failed
+`plugin.autoupdate.applied` audit row.
 
-The baseline is read before the lock and the version commits without it, so a few milliseconds remain
-between this read and the initiator's own check; the intent a peer finishes inside them stages a no-op.
+It also waits while a workload update of the type is open. It judges the newest phase start among the open updates:
+while that lies within the time a healthy phase is expected to take (the larger of the workload library's health-gate
+budget and its rollback timeout), it waits quietly. Past it the update is stalled: every pass logs a warning and writes
+a failed audit row (`update_stalled`), and takes no candidate behind it. The time is only a threshold for the report,
+not a point at which the update ends. It is compared on the sweeping replica's clock, so a clock skew moves the warning
+by the skew.
 
-The unattended auto-update sweep never reaches that refusal for a type with an open update. It reads every
-open intent of the type (a cohort has one per member) and judges the newest phase start among them: a member
-waiting its turn, or waiting at the commit barrier, keeps an old stamp while another member moves. While the
-newest start is within the time a healthy phase is expected to take, the sweep waits quietly at information
-level. That time is the larger of the roll's turn budget for each active silo of the backend cluster and the orchestrator's sidecar and health-gate timeouts. Past it the update is stalled: every pass logs a
-warning and writes a failed `plugin.autoupdate.applied` audit row (`update_stalled`), and takes no candidate
-behind it. A candidate equal to the version already rolling is not waited behind; the install joins it.
-
-A staged rollout is an attempt, not an application. The decision unit is a plugin type and a version, not one workload
-intent: an update fans out to one intent per instance, an approve starts rollouts the sweep never staged, and an
-operator's abandon is about the version. When the install returns an intent, the sweep records the attempt on the
-subscription (`AutoUpdateAttemptVersion`, `AutoUpdateAttempts`, `AutoUpdateAttemptStartedUtc`, taken before the install call),
-saves it at once, and moves neither the applied version nor the baseline: the commit moves both through the installation
-record, as any install does. An approve that stages a rollout begins the same attempt, with a fresh budget. The workload
-library has no completion callback, and a host stage can only run after the version commit, so a rollback at the health
-gate is never seen by one. The next pass reads `IActivePluginUpdates.RolloutOutcomeAsync`, which adds up every update of the
-type's instances to that version that had not finished before the attempt began, whoever started it, and settles the attempt;
-a rollout that stops progressing is reported as `update_stalled` on every pass.
-
-The instances settle together. Any running instance keeps the rollout running; then a failed rollback outweighs an
-operator's abandon, which outweighs a rollback; and the rollout took only when every instance committed, so one instance
-committed and another rolled back is a rollback.
+An update that changes containers is counted as an attempt when it is staged, and as applied only when its version
+commits. The sweep saves the attempt on the subscription (`AutoUpdateAttemptVersion`, `AutoUpdateAttempts`,
+`AutoUpdateAttemptStartedUtc`) before the install call, and a later pass reads how every update of the type's instances
+to that version ended, whoever started it. An approve begins the same attempt with a fresh budget. The instances settle
+together: a running one keeps the attempt open; then a failed rollback outweighs an operator's abandon, which outweighs
+a rollback; and the update took only when every instance committed.
 
 | Outcome | What the sweep does |
 |---|---|
-| Committed (every instance) | `plugin.autoupdate.applied` with `success: true` and the replaced version as `oldVersion`; the record is reset |
-| Rolled back by the health gate (any instance) | `success: false`, reason `update_rolled_back`; the candidate is staged again on a later pass until `Plugins:AutoUpdateMaxAttempts` (default 3) rollouts of it are spent. When another instance had already committed, the baseline has reached the version: the failure is audited once, the record is reset and the version is not retried |
-| Rollback failed (`update_rollback_failed`) | the whole budget is spent at once; this includes an abandon pressed during a rollback, which gives up on the rollback and leaves the deployment unrestored, and an abandon whose own rollback then fails |
-| Budget spent | the candidate is parked in the pending-approval fields with that anomaly code, announced once; the sweep then skips it silently |
-| Abandoned by an operator, on any instance, of a rollout from any source, and its rollback finished | a decision, not a failure: the baseline moves past the version without installing it (`plugin.autoupdate.abandoned`; a park or attempts for another version stay) and it is not retried |
-| Failure for a version the baseline already reached | audited, record reset, nothing parked |
+| Committed (every instance) | `plugin.autoupdate.applied` with `success: true` and the replaced version as `oldVersion`; the attempt is cleared |
+| Rolled back by the health gate (any instance) | `success: false`, reason `update_rolled_back`; the candidate is staged again on a later pass until `Plugins:AutoUpdateMaxAttempts` (default 3) attempts at it are spent. When another instance had already committed, the baseline has reached the version: the failure is audited once, the attempt is cleared and the version is not retried |
+| Rollback failed (`update_rollback_failed`) | the whole budget is spent at once; this includes an abandon pressed during a rollback, which leaves the deployment unrestored, and an abandon whose own rollback then fails |
+| Budget spent | the candidate is parked for approval with that code, announced once; the sweep then skips it silently |
+| Abandoned by an operator, on any instance, whoever started the update, and its rollback finished | a decision, not a failure: the baseline moves past the version without installing it (`plugin.autoupdate.abandoned`; a park or attempts for another version stay) and it is not retried |
+| Failure for a version the baseline already reached | audited, the attempt cleared, nothing parked |
 | Refused by the workload library before it starts (`workload_update_refused`, for example a disabled or consent-held instance of the type) | the candidate is parked with that code and the library's reason, announced once; the sweep then skips it until it is approved, rejected or superseded |
 
 A candidate of a type that has workloads is judged by the workload update review before anything is staged: when the
 review holds it back, it is parked with the review's reasons (refreshed when a later pass finds different ones) and the
-sweep stages nothing, writes no grant and counts no install for it; it goes ahead on the first pass the review clears it.
+sweep stages nothing, writes no grant and counts no install for it; it goes ahead on the first pass the review clears
+it.
 
-Once an abandon is durable, the abandon endpoint tells the subscription whether it requested a rollback, which the library's
-result says; giving up on a rollback or ending the walk where it stood is not a request. The subscription then awaits that
-version's rollout and the sweep declines it when the rollback has finished, so a rollback that fails is parked, never declined.
-The endpoint answers success even when that write fails; an attempt the sweep already awaits is settled the same way, and the sweep recognises the abandon by the library's reason text. Repeating it changes nothing.
+The abandon endpoint tells the subscription whether the abandon requested a rollback. The subscription then waits for
+that rollback and declines the version when it has finished, so a rollback that fails is parked, never declined. The
+endpoint answers success even when that write fails; the sweep recognises the abandon by the library's reason text.
+Repeating it changes nothing.
 
-One rule decides exhaustion: spent attempts are always parked. Whoever finds a version with a spent budget and no park,
-for instance after a mode change cleared the park, creates the park again with one audit, so a version is never skipped
-without the operator being told. A newer candidate has its own budget and retires the older park; approve or reject also
-resets it. An install that fails before staging is not counted, but a rollout the install had already started is adopted
-so that a repeating fault cannot stage a new one on every pass. An operator's in-flight update to the same version is
-part of the attempt, so a candidate that joins it counts it. A fault while settling one subscription skips only that subscription for the pass.
+Spent attempts are always parked. Whoever finds a version with a spent budget and no park, for instance after a mode
+change cleared the park, creates the park again with one audit, so a version is never skipped without the operator being
+told. A newer candidate has its own budget and retires the older park; approve or reject also resets it. An install that
+fails before staging is not counted, but an update the install had already started is adopted so that a repeating fault
+cannot stage a new one on every pass. A fault while settling one subscription skips only that subscription for the pass.
 
-The walk does not bound every phase: parameter staging, operator redeploy, the commit barrier and the plugin
-roll's wait for the fleet have no timer, so the expected time is a reporting threshold, not a point at which
-the walk gives up. The stage journal is not consulted, and the comparison uses the sweeping replica's clock
-against the leader's stamps, so clock skew moves the warning by the skew.
+## Why an install is refused
 
-When more than one instance of the type has workload rows, an intercepted type update stages one update
-cohort covering every workload-bearing instance. The selected instance is first and receives the submitted
-parameters; the others keep their stored parameters. Members apply and pass their health gates sequentially,
-and the shared plugin version commits only after every member passes. The host refuses a new instance of the
-type while the cohort is open, and refuses to start a cohort while any replica is on a build that cannot walk
-cohorts safely. Abandoning before the version commit rolls back all cohort members. The update view shows a
-waiting member's `stage.params` Working detail, and its confirmation says the whole cohort will be rolled back.
+Each refusal carries a stable code on the problem document's `errorCode` (`reason` carries the same value). An operation
+shows the same code and text. A refused install changes nothing: the version before it stays installed.
 
-A halted roll never finishes, and an update at its roll cannot be abandoned, so while a roll is halted every refusal
-above that says to wait or retry once the update finishes holds until the roll is retried or given up, and after
-that until the update ends: a Retry lets the walk go on, and a give-up ends the update at the walk's next call.
+### The state of the installation
 
-### How the signature verdict survives an orchestrated update
+`approve` and `reject` of a parked auto-update use the same codes and statuses.
 
-A deployment-bearing update is routed through the workload update orchestrator, which commits the
-version at swap time — later than the install, and from whichever replica leads that reconcile. That
-replica downloaded nothing and verified nothing, so it has no verdict of its own to record, and the
-commit must not write `Unknown` over a verdict the install measured.
-
-The install that does download and verify the artifact therefore stages its verdict on the
-installation record against the exact version it describes (`StagedSignatureVersion`). The commit
-adopts that staging only when it lands on that version, and records `Unknown` otherwise. A verdict is
-never carried across a version move: the staging is keyed on the version it was computed for, is spent
-when adopted, and a verdict the caller supplies always wins over a staged one.
-
-The orchestrated path is therefore as strict as the in-place one, which records the install-time verdict. The
-record's verdict describes the artifact on disk, not whatever the process currently has loaded, and the
-re-verification when an instance starts is the tamper backstop for both paths.
-
-The verdict is more than a badge. The update anomaly detector reads it as the previous install's signature state,
-so a record stuck at `Unknown` would disable the Critical `signature_dropped` and `signing_key_changed` anomalies
-for the plugins that take this path (the ones running sidecars). The signature revalidation sweeps run only on
-operator key management (adding, updating or revoking a trusted signing key), never on a plugin update.
-
-### A staged update holds its grant until it commits
-
-A deployment-bearing update writes the new grant when it stages the workload rollout, because the rollout's
-consent checks read it, but the version moves only at the commit. The grant row therefore keeps a restore point
-(`update_restore_point_json`) next to the grant: the installed version it was taken under, the version being
-staged, when it was staged, the grant in force before it, and the grant the staging wrote. While the installed
-version is unchanged, a new staging (the same version resubmitted, or another version before the first one
-settled) keeps the grant from before the first staging as the one to restore, and moves the staging time, so only
-rollouts of the new attempt are judged. Reading the grant of the installed
-release (an approve, an unattended auto-update) takes that prior grant while a restore point is pending, not the
-staged one.
-
-A restore point applies only while the version it was taken under is still the installed one and the staged
-version is not; any other installed version drops it, whichever build moved the version. It is settled in one of
-these ways:
-
-- Committed. The commit records the version on the grant and drops the restore point; the new grant stays.
-- Never started. When the install wrote the grant but returns no rollout (the update was refused, the version
-  turned out to be installed already, the judgement found nothing to stage) or throws after the grant write, and
-  no rollout of that version exists since the staging, the install puts the grant and the previous restore point
-  back before it returns, and audits `plugin.permissions.restored` with outcome `not_staged`. When a rollout did
-  start (the failure came after it, or another cohort member's intent runs), the restore point stays for the
-  settle. A lost install lock is the exception: another install may own the grant by then, so it is left alone.
-- Ended without committing. The workload library has no completion callback, so the cluster job
-  `plugin-grant-restore` settles every restore point every 15 seconds, on one replica, independent of repository
-  syncs. While any rollout of the plugin type is open, whatever its version, the restore point waits. Otherwise a
-  rollout that was rolled back, abandoned or whose rollback failed gets the grant from before the update
-  back, audited as `plugin.permissions.restored` with the outcome, and the workload consent is enforced again. A
-  restore point with no rollout found for an hour is restored the same way, with outcome `NotObserved`. A rollout
-  still running is left for a later pass. A replica in safe mode does not run the job.
-
-The settle locks the grant row (`FOR UPDATE`) and decides on what it reads under the lock, so an owner edit or a
-staging that commits first is what it judges. When the grant no longer holds what the staging wrote, the restore point is dropped and the grant kept; an owner edit drops the restore point
-outright. The consented deployment profile the staging recorded is not restored with the grant.
-
-A rolled-back approved auto-update is restored like any other. The next pass retries the release from the
-restored grant and parks it again for the same anomalies, so it needs a new approval.
-
-## Where an installed artifact lives
-
-An installed artifact has two homes: the per-replica plugins directory it is loaded from, and one
-cluster-wide copy in object storage. A replica with empty local storage reads the stored copy before it goes back
-to the plugin's repository.
-
-That copy lives in the `core:plugin-artifacts` namespace under the key `sha256/<64 lowercase hex>`. The
-key is the content's own digest, so identical bytes deduplicate onto one object and anything fetched by
-a key can be re-hashed and checked against the key it came from. A write hashes the content against
-that digest, refuses anything over the active object-storage backend's per-object cap, and then reads
-the object's metadata back — a write that reports success and stored nothing is treated as a failure.
-It runs in a dependency-injection scope of its own, so storing an artifact can never commit database
-work its caller had staged and not yet saved.
-
-The artifact is stored before the install is recorded. A `PluginInstallation` record exists only if its artifact
-is in object storage, so a failed put or a failed read-back leaves no record and no install.
-
-### Artifact and install refusals
-
-Each carries a stable code on the problem document's `errorCode` (`reason` carries the same value), on `POST /api/plugins/repositories/{id}/install` and on the auto-update approve and reject
-endpoints.
-
-| `errorCode` | HTTP | What happened | What to do |
+| Code | HTTP | Meaning | What to do |
 |---|---|---|---|
-| `artifact_too_large` | 422 | The artifact is larger than the active object-storage backend's per-object cap | Raise that backend's cap, or switch to a backend with a larger one — see the two caps below |
-| `artifact_digest_mismatch` | 422 | The bytes handed to the store do not hash to the digest the release declared | Install again. This compares only the downloaded bytes against the key they would be stored under; it says nothing about whether the backend keeps them intact |
-| `artifact_not_stored` | 422 | The write returned successfully, but reading the object back found nothing, or the wrong size | Check the object-storage backend's health, then install again |
-| `artifact_store_migrating` | 503 | An object-storage backend migration is running, and a migration blocks writes for as long as it runs | Wait for the migration to finish, then install again. Nothing is wrong with the plugin |
-| `host_builds_mixed` | 409 | A workload update was requested while live replicas report different host builds | Wait for the host rollout to finish, then install again |
-| `plugin_directory_not_writable` | 409 | The plugin folder of the replica that served the request, named in the detail, cannot be written; nothing was downloaded or installed | The detail carries the system's own error. On a full volume, free or add space. If no writable volume is mounted there with Docker Compose, mount a volume the application user can write and name its folder in `Plugins__CustomPluginsDirectory`. Then install again |
-| `host_membership_unconfirmed` | 503 | Live membership does not contain this replica, so install safety cannot be confirmed | Check cluster membership and retry after this replica appears |
-| `no_plugin_pool` | 409 | No plugin pool exists, so no plugin can be installed or updated | Deploy a pool in Settings > Plugins > Pools and make it the default, then install again |
-| `install_pool_required` | 409 | A native type with no placement was installed and no pool is the default, and the request names none | Name a pool in `poolId`, or make a pool the default in Settings > Plugins > Pools |
-| `install_pool_differs` | 409 | The request names a pool other than the one the native type already runs in | Leave `poolId` out: an update keeps the pool of the type. Move the type in Settings > Plugins > Pools |
-| `install_pool_unknown` | 422 | The pool the request names does not exist | Name an existing pool, or create it first |
+| `repository_not_found`, `release_not_found` | 404 | The repository does not exist, or it lists no release of that version | Sync the repository and choose a listed version |
+| `install_in_progress` | 409 | An install, update or uninstall of the type is running. Also: another install of the type committed first, the instances of the type changed while the update was prepared, the running update has another target, or an update just finished and the submitted parameters were not applied | Wait until it ends, then install again |
+| `operation_ended` | 409 | The operation was closed while it ran, for example after a restart of the backend | Read the installed version, then install again if it did not change |
+| `install_timed_out` | 503 | "The install did not finish within 10 minutes and was stopped. Nothing was changed. Try again." | Check the plugin's repository and object storage, then install again |
+| `plugin_directory_not_writable` | 409 | The replica that served the request cannot write to its temporary directory, which the detail names together with the system's error. Nothing was installed | Free space on the disk that holds the directory, or make it writable for the user the backend runs as, then install again |
+| `install_pool_not_answering` | 503 | "The plugin pool does not answer. Nothing was changed. Try again." Only an update ends this way | Check the pool in Settings > Plugins > Pools, then install again |
+| `no_plugin_pool` | 409 | No plugin pool exists | Deploy a pool in Settings > Plugins > Pools and make it the default, then install again |
+| `install_pool_required` | 409 | The type has no placement, no pool is the default, and the request names none | Name a pool, or make one the default |
+| `install_pool_differs` | 409 | The request names a pool other than the one the type runs in | Leave the pool out: an update keeps it. Move the type in Settings > Plugins > Pools |
+| `install_pool_unknown` | 422 | The pool the request names does not exist, or was deleted while the install ran | Name an existing pool |
+| `requires_confirmation` | 409 | The release differs from the installed one in a way that needs a person's decision; the answer lists the [anomalies](plugin-distribution.md#update) | Review them, then install again with the acknowledgement |
+| `instance_not_named` | 400 | The type has instances and the request names none | Name the instance to update |
+| `instance_not_found` | 422 | The named instance does not exist or is of another type | Name an instance of the type |
+| `instance_deleted` | 409 | The instance was deleted while its update was prepared | Nothing, or install for another instance |
+| `plugin_config_field_invalid` | 400 | A submitted setting is not valid | Correct the named field |
+| `required_permissions_missing` | 422 | The grant withholds permissions the plugin requires; the answer lists them (`missingRequiredCodes`) | Grant them |
+| `install_failed` | 500, or the status of the error itself | An error that has no code of its own, such as a download the provider answered with an error. Only the operation carries this code | Read the text and the backend's log |
+| `uninstall_failed` | 500, or the status of the error itself | An uninstall ended with an error that has no code of its own. Only the operation carries this code | Read the text, then uninstall again |
+| `interrupted` | none | [The replica that ran the operation went away](#an-interrupted-operation). Only the operation carries it | Start it again |
 
-For plugin code calling `IObjectStorage`, `ObjectStorageMigrationInProgressException` and
-`ObjectStorageUnavailableException` are transient. Retry the operation with backoff; the migration refusal
-clears when the switch finishes, and storage availability can recover when pool capacity returns.
-The pool refusals above (`no_plugin_pool`, `install_pool_required`, `install_pool_differs`, `install_pool_unknown`) apply to
-an install and to an update, manual or automatic, and are decided before anything is installed. The request's optional
-`poolId` names the pool a type is placed in when it has no placement; without it the default pool takes the type.
-A type that already runs in a pool keeps it. The artifact-installation errors above are separate from workload update refusals: `host_builds_mixed`
-and `host_membership_unconfirmed` refuse before installation begins because the host state is
-uncertain or unconfigured.
+Only for `approve` and `reject`:
+
+| Code | HTTP | Meaning | What to do |
+|---|---|---|---|
+| `subscription_not_found` | 404 | The type has no auto-update subscription | Choose an auto-update mode first |
+| `nothing_pending` | 409 | No version is parked | Nothing |
+| `pending_version_changed` | 409 | Another version is parked now | Review that version, then decide |
+| `new_required_parameters` | 422 | The version needs a configuration value that an approval cannot supply | Update from the update dialog |
+| `approval_outdated` | 422 | The version requires a permission that the grant no longer holds and the approval did not list | Grant it on the permissions page, or update by hand |
+| `device_types_need_choice` | 422 | The plugin's device types cannot be carried over | Update by hand and choose the device types |
+
+### Containers of the plugin
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `workload_consent_required` | The deployment asks for host privileges and the request does not acknowledge them | Accept the deployment consent in the install dialog |
+| `workload_privilege_determination_failed` | The deployment's privileges could not be worked out, so the install is refused | Read the backend's log |
+| `workload_parameter_value_invalid` | A deployment parameter's value is not valid | Correct the named parameter |
+| `workload_network_attachment_refused` | The network a container asks for cannot be attached | Read the text, then choose another network |
+| `workload_deployment_infeasible` | The workload provider cannot run the deployment | Read the text; change the provider's settings or the parameters |
+| `secret_binding_requires_operator` | An automatic update would change which secrets the containers use | Install the version by hand, with the permission `secrets.bind` |
+| `update_already_in_progress` | An update of the type is running with other parameters, or without the named instance | Wait until it ends, or abandon it before its version commits |
+| `workload_update_refused` | The workload library does not start the update, for example because an instance is disabled or its consent is held | Read the text |
+
+These answer 422.
+
+### The release and its files
+
+These answer 422, except `artifact_store_migrating` (503). A repository sync skips a release it can already see to be
+refused.
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `manifest_too_large` | The manifest exceeds 1 MiB. The install, the update and the syncs check it before they parse | The publisher makes it smaller |
+| `invalid_manifest` | Strict validation failed: a missing field, malformed JSON, an unknown permission code, invalid `hosts`, a `minSdkVersion` that is not a version, or one beside `minBackendVersion` or a `compatibility` block | The publisher fixes the manifest |
+| `declaration_missing` | The manifest has no `declared` section: the plugin was packed before it existed | Update to a release packed with Reeve.PluginDev 1.3.0 or later |
+| `invalid_declaration` | The `declared` section cannot be read or fails the checks the backend runs on a plugin factory or an alert subscriber. The detail names the member or the check, never a declared value | The publisher fixes the declaration |
+| `nothing_declared` | The `declared` section has no factory, no block and no alert subscriber, so the plugin would contribute nothing | The publisher fixes the declaration |
+| `block_declaration_refused` | The `declared` section names a workflow block this host's workflow library refuses. The detail names the block ids and the category of each refusal | The publisher fixes the block |
+| `padded_plugin_type_id`, `non_canonical_plugin_type_id` | The type id has leading or trailing whitespace, or an upper-case letter | The publisher declares the lower-case, trimmed id |
+| `reserved_plugin_type_id`, `unroutable_plugin_type_id`, `reserved_storage_namespace` | The type id is reserved for the platform, contains `/`, or contains `:` or is `.` or `..` | The publisher chooses another id |
+| `sdk_too_old` | The release's `minSdkVersion` is above the SDK this Reeve provides, in the same major | Upgrade Reeve. The compatibility warning mode installs it anyway |
+| `sdk_major_mismatch` | The release was built for another SDK major | Upgrade Reeve when the release's major is the higher one; otherwise install a release built for this SDK |
+| `sdk_floor_missing` | The release declares no `minSdkVersion`: it was built before the SDK split | Update to a release built on SDK 1.4.0 or later |
+| `sdk_floor_below_build` | The verified signature covers a `deps.json` that names a `Reeve.PluginAbstractions` above the declared `minSdkVersion`, or in another major | The publisher packs it again |
+| `target_framework_unsupported` | The entry assembly targets a .NET major newer than the host's runtime, or no build of the list targets one the runtime can run. The compatibility warning mode does not admit it | Upgrade Reeve |
+| `signature_retired` | The manifest carries an Ed25519 signature, which Reeve no longer accepts | Update to a release signed with ML-DSA-65 |
+| `signature_required` | `Plugins:RequireSignature` is on and the artifact is unsigned or failed verification | Install a signed release, or trust its key |
+| `invalid_build` | A `builds` list is malformed or one of its builds fails verification. Malformed: declared beside a top-level `sha256`, `signature`, `minSdkVersion`, `minBackendVersion` or `compatibility`; empty; a framework that is not `netN.0` (N below 1000); two builds of one framework; some builds signed and others not; an unknown or malformed build field; on a GitHub or GitLab release. Failing: a missing build directory or entry, an entry that is not managed, a framework attribute or a SHA-256 that differs from the claim, builds that verify to different statuses or keys, or a `reeve-plugin.json` below the layer's top. A flat manifest's entry hash mismatch uses the same code. The detail names the build | The publisher packs the release again |
+| `invalid_asset_name`, `invalid_sha256` | The entry assembly's name has path separators or fails the filename pattern; a hash is not 64 lower-case hex characters | The publisher fixes the manifest |
+| `untrusted_host` | The download host is outside the allowlist | Add the host to `Repositories:AllowedHosts` |
+| `oci_pull_failed` | The registry did not deliver the artifact | Check the registry and its credential |
+| `sha256_mismatch`, `artifact_digest_mismatch` | The downloaded bytes do not hash to the digest the release declares | Install again; if it stays, the publisher's release is inconsistent |
+| `invalid_artifact`, `entrypoint_missing`, `invalid_assembly` | The layer cannot be extracted, lacks the declared entry assembly, or that file is not a managed assembly | The publisher packs the release again |
+| `asset_too_large`, `artifact_too_large` | The artifact is larger than one of [two size caps](#two-size-caps-and-they-are-not-the-same-setting) | Raise the cap the code names |
+| `artifact_not_stored` | Object storage reported success, but reading the object back found nothing or the wrong size | Check the object storage backend, then install again |
+| `artifact_store_migrating` | An object storage migration blocks writes for as long as it runs | Wait for it to finish, then install again |
+
+### The pool refuses the build
+
+The pool's own code and text answer with 422. The version before it goes on running.
+
+| Code | Meaning |
+|---|---|
+| `type_not_found` | The assembly exports no plugin of the manifest's type id |
+| `declaration_mismatch` | The assembly differs from the manifest's declaration; the text names the member |
+| `assembly_not_loadable`, `preflight_host_type_missing` | The assembly or one it needs cannot be loaded, or it uses a type this host does not provide |
+| `factory_failed`, `plugin_failed` | The plugin's own code failed while it was described |
+| `response_too_large`, `malformed_response` | The description cannot be used |
+| `plugin_files_unreadable` | The backend cannot read the build's files; the text says what is wrong |
+
+All but the last need another release from the publisher.
 
 ### Two size caps, and they are not the same setting
 
-An oversized artifact refuses under one of two codes. They name different settings, and acting on the
-wrong one changes a number that cannot help.
+An oversized artifact refuses under one of two codes. They name different settings, and acting on the wrong one changes
+a number that cannot help.
 
 | Code | Cap it names | Where it is configured | Default |
 |---|---|---|---|
-| `artifact_too_large` | The active object-storage backend's per-object cap | Runtime settings, category `object_storage`, key `backend_caps` — one JSON object keyed by backend name | `db` 50 MB, `fs` and `s3` 5 GB |
+| `artifact_too_large` | The active object-storage backend's per-object cap | Runtime settings, category `object_storage`, key `backend_caps`: one JSON object keyed by backend name | `db` 50 MB, `fs` and `s3` 5 GB |
 | `asset_too_large` | The plugin asset cap | `Plugins:MaxAssetSizeBytes` | 50 MB |
 
-A GitHub or GitLab install is measured against both and reports whichever cap actually bound, a tie
-reporting `asset_too_large`. An OCI install is measured against the object-storage cap alone — that cap
-replaces the OCI client's own 256 MB — and so reports `artifact_too_large`. The default active backend
-is `db` and both caps are then 50 MB, so the same situation reports different codes on different providers.
+A GitHub or GitLab install is measured against both and reports whichever cap actually bound, a tie reporting
+`asset_too_large`. An OCI install is measured against the object-storage cap alone, which replaces the OCI client's own
+256 MB, and so reports `artifact_too_large`. The default active backend is `db` and both caps are then 50 MB, so the
+same situation reports different codes on different providers.
 
-An OCI install refuses on the declared `Content-Length` before the body is read, and hard-stops
-mid-stream if the header understated the size. The streaming providers are handed a stream with no
-declared length, so a running total is the only check available to them.
+An OCI install refuses on the declared `Content-Length` before the body is read, and hard-stops mid-stream if the header
+understated the size. The streaming providers are handed a stream with no declared length, so a running total is the
+only check available to them.
 
-A manifest is capped separately, `PluginManifestLimits.MaxManifestBytes` (1 MiB of UTF-8, not configurable). The
-install and update gate, both syncs and `reeve-plugindev pack` check it before they parse, and a manifest over it is
-refused as `manifest_too_large` (a sync skips the release). The OCI client stops reading the config blob at the same
-cap, as the GitHub and GitLab downloads stop reading the manifest.
+## The plugin upkeep
+
+One [home singleton](../architecture/constraints.md#exactly-one-in-the-home-is-a-home-singleton) runs the upkeep of the
+installed plugins, on one replica at a time. Each piece of work is logged and repeated on its own when it fails, and is
+cut off after two minutes.
+
+| Work | Every | What it does |
+|---|---|---|
+| Plugin operations | 15 seconds | Ends the open operations that no replica ends anymore, and settles the restore points of staged updates |
+| Consents after updates | 15 seconds | Enforces the workload consent of a type once after each update that ended within the last hour |
+| Installed signatures | 15 seconds | Checks the installed builds again when the trusted or revoked keys differ from those of the last check |
+| Held consents | Minute | Retries the workload consent of held plugin instances |
+| Plugin pools | Minute | Starts the pools' update when it widens nothing ([updating the pools](../operations/plugin-pools.md#updating-the-pools)) |
+
+An open operation ends in one of these ways:
+
+- **Its replica is gone or restarted.** The replica that began it is not among the active ones, or runs since a later
+  time than the operation, at two looks in a row. A staged grant goes back and the operation fails with the code
+  `interrupted`. The type can be installed again at once. An operation of a replica that still runs is left to that
+  replica.
+- **It waits for its containers.** When the containers' update ended, the operation is done, or it fails with the
+  update's own detail and the code `update_rolled_back`, `update_rollback_failed` or `update_abandoned`. When no update
+  of the containers exists, it ends as `interrupted`.
+
+The signature check opens each installed build and records the new verdict on its installation. A build that cannot be
+opened keeps its verdict, is named in the log and is checked again after 15 minutes; a changed list of keys is checked
+at once.
+
+## Where an installed artifact lives
+
+The cluster keeps one copy of each installed artifact, in object storage. No plugin needs a volume of its own.
+
+The copy lives in the `core:plugin-artifacts` namespace under the key `sha256/<64 lowercase hex>`. The key is the
+content's own digest, so identical bytes share one object and anything read by a key can be checked against it. A write
+hashes the content against that digest, refuses anything over the active backend's per-object cap, and then reads the
+object's metadata back: a write that reports success and stored nothing is a failure. The artifact is stored before the
+install is recorded, so a failed write leaves no record and no install.
+
+A replica that has to read a build, to serve its files to a pool, to compare it with its declaration or to check its
+signature, unpacks the stored artifact into a directory of its own below the system's temporary directory
+(`reeve-plugin-builds-*`). It is a cache: a build nobody opens for a day is dropped, the directory goes when the backend
+stops, and deleting it costs one more unpack.
+
+When object storage has no copy, or one that does not hash to its digest, the replica downloads the recorded release
+again, checks it and puts the object back. That works only while the repository still exists and still lists that
+version with that digest. Otherwise the build's files are not available, and its instances cannot start: "The files of
+the plugin '…' … are not available: … Install the plugin again if this stays."
+
+The replica that serves an install downloads and checks the release in a directory of its own below the system's
+temporary directory (`reeve-plugin-install-*`), which goes when the install ends, whether it succeeds or not. The
+temporary directory is the only place the backend writes plugin files to, so it needs no volume for them and can run on a
+read-only root filesystem.
 
 ### The record names its own artifact
 
-`PluginInstallation` carries two nullable columns, `ArtifactSha256` and `ArtifactManifestJson`. Together they are
-the whole address: the digest is the object key, and the manifest says which entry asset to load, under which
-loader, after the release row is gone.
+`PluginInstallation` carries the digest (`ArtifactSha256`) and the manifest (`ArtifactManifestJson`) of what was
+installed. The digest is the object's key, and the manifest says which entry assembly to load after the release row is
+gone. A record without them is refused as `not_stored`: "… Install the plugin again."
 
-The digest cannot be read out of the manifest. `PluginRepositoryRelease.Sha256` holds the manifest's
-own declared `sha256` on the GitHub and GitLab sync arms, which names the entry asset — but on the OCI
-arm it holds the *layer blob's* digest, which appears nowhere in the manifest. Every plugin in the
-official index arrives over OCI, so the column on the record is the only place that digest is written
-down.
+The digest cannot be read out of the manifest: for a GitHub or GitLab release the manifest's `sha256` names the entry
+assembly, but an OCI artifact is addressed by its *layer's* digest, which appears nowhere in the manifest.
 
-A sync never rewrites an installed release. When a repository republishes a version that is
-installed (or that a staged update is moving to) with a different manifest or artifact digest, the sync
-keeps the release row as it was and logs a warning (once per version and digest on each replica, at debug level after that); a version nobody runs takes the new content. The
-workloads of an installed version render from that row on a replica without the on-disk copy, so a
-rewritten row would change what they run without the update gate asking for consent.
+Removing a repository does not strand what it installed. Its release rows go and the installation records stay, so every
+replica goes on with the stored object and the manifest on the record.
 
-A version move the workload orchestrator commits against a release row that is
-missing (never synced, or beyond the per-repository release cap the sync walk stops at) or whose `Sha256` is not a digest is refused and
-writes nothing. The plugin roll then waits with `the pin could not be committed: Module '…' version … has no release
-with an artifact digest …` until the repository's release row is back (sync the repository), or until the roll is
-given up; a given-up roll leaves the pin uncommitted and the fleet on the previous version.
+A sync never rewrites an installed release. When a repository republishes a version that is installed (or that a staged
+update is moving to) with a different manifest or digest, the sync keeps the release row as it was and logs a warning
+(once per version and digest on each replica, at debug level after that); a version nobody runs takes the new content.
 
-A replica that has to re-pull an installed version from its repository, because its own copy is gone and the store
-has none, first compares the digest the release row names now with the one the record names. When they differ it
-pulls nothing: it logs the refusal as an error, a hot install records `installed_digest_changed` as the type's fault
-on that replica. A replica with no copy has the plugin unloaded until the version is installed again; one that holds an older copy keeps it.
+A container update whose release row is missing when the version commits, or whose row holds no digest, writes nothing.
+The update reports it as its `walkFault` (`Plugin '…' version … has no release with an artifact digest …`) and tries
+again until the row is back (sync the repository) or the update is abandoned; an abandoned update leaves every replica
+on the previous version.
 
-### Filling the store
+## Uninstall
 
-One single-owner pass, the `plugin-artifact-store` unit kind the cluster library places, runs when the unit is assigned and
-every six hours after. It is idempotent: a converged cluster costs one query
-and one metadata read per installed plugin. It never writes an installation record; it stores an artifact for a
-record that names a digest.
+`DELETE /api/plugins/types/{pluginTypeId}` requires `integrations.manage`. The marketplace detail page of an installed
+plugin offers it.
 
-The pass gives the cluster a copy of every artifact a record names and no backend holds.
-The bytes come from this replica's own disk when the artifact **is** the entry asset — which the
-recorded digest equalling the manifest's own identifies, the streaming arm's case — and from the
-repository otherwise, through the same verified download an install performs, into a staging directory
-that is deleted again. It never writes into the install root: a loaded plugin is running from those
-files. An OCI artifact is the layer blob and cannot be rebuilt from the directory it extracted to, so
-for an OCI plugin whose repository has been deleted there is no source and no copy is possible.
+| Answer | When |
+|---|---|
+| 409, `reason: "instances_exist"` with the names of the instances | The type still has instances. There is no cascade, because deleting an instance deletes the logical devices it owns with their history, scenes and telemetry, and that stays behind the explicit delete of each instance |
+| 409, `reason: "install_in_progress"` | Another operation of the type is open |
+| 404 | No installation record: the type was never installed, is a development build, or is the platform's own `system` type |
+| 204, or 200 with the outcome of the type's workflow blocks for a caller that sends `Prefer: return=representation` | The type is removed |
 
-The put happens under the install lock for that plugin identity, after re-reading that a record still
-names the digest — uninstall commits its record removal *before* it reclaims the object, so a put
-decided earlier would leave an object nothing reclaims again. The download runs outside
-that lock: retention waits for the same key, and holding it across a download would make an
-uninstall's reclaim wait for the download.
+The uninstall deletes the installation record, the permission grant, the recorded consent, the pool placement and the
+auto-update subscription in one commit. From then on the type is gone. This replica withdraws it before it answers, and
+every other replica with its next refresh. The uninstall then deletes the stored artifacts and ends the operation,
+within 10 minutes in all. Installing the type again asks for consent again.
 
-The signature gate does not run in this pass, and nothing is loaded from what it stores. The bytes
-are hashed against the digest the record names — on the streaming arm twice, since the download verifies
-that digest too — and every read of a stored copy re-runs the gate before anything is registered. A
-release row that no longer names the recorded digest is skipped rather than stored, so the pass cannot
-introduce bytes the install did not verify.
+The type's workflow blocks go once no live run uses them, and stay until the replica restarts when a run still does ([an
+uninstall retires a native plugin's
+blocks](../architecture/plugins.md#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)). Its
+discovery matchers go at once. No new alert reaches its alert subscribers, and each is disposed once the deliveries in
+progress end, waited for at most 30 seconds.
+
+An uninstall cannot promise that the plugin's code has stopped. The backend asks the pool to release the type's load
+context and does not wait for the answer. The pool retires the context when its last scope closes, and a plugin that
+left a static, a thread or a subscribed handler behind keeps it alive until the pool process ends. Restart the pool's
+container when a plugin has to actually stop, which also empties the directory where the pool keeps the files it
+fetched.
 
 ### What an uninstall reclaims
 
-Uninstalling a type deletes every stored object of that type: the digests its records named and those of its releases
-in their repositories, so nothing kept for rollback outlives the type. An object stays while another `PluginInstallation`
-row or another plugin's release names its digest, and the uninstall re-checks the records under the same install lock
-the install path takes for that plugin identity, immediately before each delete. This runs last, after the eviction and
-the fan-out, on a token the request cannot cancel, which gives up after 10 minutes. The lock is polled for up to `Plugins:RetentionLockWaitSeconds`,
-since a retention pass of the same identity holds it briefly; if it stays taken, the object stays in storage, a Warning
-says so and an audit entry names it. Two records sharing a digest — the deduplication case — keep the object alive. An
-object written within the last **5 minutes** is left alone: an object no record names is exactly the
-shape of an install that stored its artifact and then failed before committing.
+The uninstall deletes every stored object of the type: the digests its records named and those of its releases in their
+repositories, so nothing kept for a rollback outlives the type. An object stays while another installation or another
+plugin's release names its digest, and the records are read again immediately before each delete. An object written
+within the last 5 minutes is left alone: an object no record names is also what an install looks like between its write
+to the store and its commit.
 
-During an object-storage backend migration the uninstall completes rather than refusing. The
-records are already committed by that point, so refusing would report a finished removal as broken for
-as long as the migration runs. The object is left behind and an audit entry
-`plugin.type.artifact_retained` records `pluginTypeId`, `artifactSha256` and a reason —
-`artifact_store_migrating`, `install_lock_held` when the install lock stayed taken for the whole wait,
-`reclaim_deadline_passed` for each object the uninstall had not yet examined when its 10 minutes ran out (one still
-named by another record is among them, and stays), or
-`artifact_delete_failed` for any other storage fault.
+During an object-storage migration the uninstall completes and the object stays. An audit entry
+`plugin.type.artifact_retained` records `pluginTypeId`, `artifactSha256` and a reason: `artifact_store_migrating`,
+`reclaim_deadline_passed` for each object the uninstall had not yet examined when its 10 minutes ran out, or
+`artifact_delete_failed` for any other storage fault. A retained object is not looked at again; the digest in the audit
+entry is the only handle an operator has left on it.
 
-A retained object is never reclaimed afterwards. Uninstall is retention's only trigger, and the record
-that named the digest is gone, so nothing looks at that object again. The digest in the audit entry is
-the only handle an operator has left on it, and there is no tooling that takes one.
+## Version retention
 
-### Version retention
+An update keeps the artifacts of three versions: its **target**, the **version it replaced**, and the **highest stored
+version below the replaced one**. It deletes the stored artifacts of the rest. With 1.0.0, 1.1.0 and 1.2.0 stored, an
+update from 1.2.0 to 1.3.0 removes 1.0.0. A downgrade follows the same rule, so it can never remove its target or the
+version it replaced; a first install and a reinstall of the installed version delete nothing.
 
-An install or an update writes a new `<repositoryId>/<version>/` directory beside the old ones, and nothing
-else removes it. Retention does, once an update has taken effect and not before: an update keeps its **target**, the
-**version it replaced**, and the **highest version on disk below the replaced one that is not the target**, and deletes the
-rest. With 1.0.0, 1.1.0 and 1.2.0 installed, an update to 1.3.0 removes 1.0.0 and keeps 1.1.0, 1.2.0 and 1.3.0.
-A downgrade follows the same rule, so it can never remove its target or the version it replaced; a first install, a
-reinstall of the installed version and a type with fewer than three versions delete nothing. A directory whose name is
-not a version is never deleted.
+The deletion runs after the version has committed, once per update, and stops after 2 minutes. It deletes nothing while
+an operation or an update of the type to another version is open. An object stays when an installation record, a kept
+version, or a release of another repository or type names its digest. A version whose release row left the repository's
+history is not reclaimed until the type is uninstalled. Reclaiming needs no other replica's word, because no running
+code reads a stored object, and a replica that restarts reads the version its record names.
 
-Each replica owns its plugin install root and prunes only that root. Only this process writes it: an install, the
-apply of an install from the plugin_type generation and a roll turn's apply run under the type's in-process install gate, so the disk
-pass needs no knowledge of other replicas. The uninstall's directory delete runs without the gate, after the record is
-gone, and the boot re-pull finishes before any pass can start; neither changes what a pass decides.
+## When a backend starts
 
-A disk pass runs once per completed update per replica, and it waits for the writers of its own root:
+A replica reads the installation records before it starts anything that needs a plugin type. A start that cannot read
+them fails, like one with an unreadable database. It needs no file of a plugin for that. To run a development build,
+keep it below `Plugins:PluginsDirectory` ([which entry file loads](plugins.md#which-entry-file-loads)).
 
-1. It waits for the sweep side of the type's in-process install gate, polled for up to `Plugins:RetentionLockWaitSeconds`
-   (120). A pass still blocked when that runs out logs a Warning and deletes nothing; a skip is never silent. Waiting,
-   not skipping, is what keeps one update's pass from being lost to an install of the same type. No cluster lock is taken.
-2. It reads the installation record and the open update only once it holds the gate. A pass acts only when the record
-   names the target and no update to another version is open; an unreadable record or update state deletes nothing.
-3. It skips every version directory that this process still uses, and logs that it kept it with the text `a running
-   plugin, an open scope or a registered type still uses it`. A version directory is in use when it holds (or, for a
-   build loaded from `<version>/<framework>/`, holds below it) the assembly of a running instance, of a registered
-   pooled type, of the current owner of a pooled type's workflow blocks, triggers and alert subscribers, or of an open
-   scope. A scope holds its directory from the moment it opens until it is closed or the pool process that ran it is
-   lost. This replica's registry is what protects the running code of this replica, whatever versions the
-   records named before.
+The pools' supervisors start the instances when a serving replica sends them the set. An instance that cannot start at the
+installed version reads *Faulted* with the failure's reason, and the supervisor tries it again with back-off. The start
+pass of a replica only records why an enabled instance cannot run in a pool.
 
-- The install root, after this replica has finished its own update. Each replica prunes its own root at the end
-  of its roll turn (an update with a workload walk), after its generation's apply of an install, or after an in-place
-  install it served itself, detached from the request; an update that needs a restart counts, as its record is committed
-  and the replaced version is kept. Only the directories under the record's repository whose manifest names the type are
-  considered, so a type that moved to another repository leaves the old repository's directories until it is uninstalled.
-- The shared object store, once per update. The roll stage reclaims after every live replica reports the target,
-  detached so that the walk and its group gate never wait for it; an in-place install reclaims right after its record
-  commits, also detached. The store is shared, so this pass takes the cluster-wide install lock of the type's identity
-  and then its update-start lock, polled for up to `Plugins:RetentionLockWaitSeconds` altogether; a pass still blocked
-  logs a Warning and deletes nothing. A pass gives up after 10 minutes, so a storage endpoint that stops answering
-  does not keep the locks. The slow scan of the store (one request per release) runs before the locks; the
-  locks are held only for the decision and the deletes, which are decided again from rows read under them, so an
-  instance create or delete and an auto-update are delayed by a few reads, not by the scan. No peer is asked: no running
-  code reads a stored object, and a replica that restarts downloads the version its record names, which the record
-  protects. An artifact's digest comes from the release row of the version, so a version whose release row was pruned
-  from the repository's history is not reclaimed. The rule is applied to the versions that still have a stored object,
-  and an object is deleted only when no installation record, no kept version and no release row of another repository
-  or type names its digest.
-
-Directories already on disk are not swept at boot. A plugin's old directories stay until its next update, which
-then cuts its history down to three in one pass. The version a replica replaced is the one it ran before the update, so a replica that boots straight onto the
-target, or runs nothing before, prunes nothing.
-
-## Recovery and boot behaviour
-
-Safe mode engages automatically after repeated failed boots, or from a startup flag. It skips all plugin loading,
-repository sync and workflow execution, so the host comes up with no plugins and the operator
-can disable the offending one from the Cluster tab of System status. The health endpoint reports safe mode and its
-reason. Safe mode cannot be toggled at runtime.
-
-Once a replica first serves, the boot pass records why an enabled instance cannot run in a pool and finishes; it starts no
-instance. The pools' supervisors start the instances when a serving replica sends them the set. The startup watchdog and
-`Hosting:StartupTimeoutSeconds` cover the hosted services' `StartAsync`, not the artifact restore or the instance starts, which begin after it.
-
-Installed artifacts live on per-replica storage, so a fresh replica starts empty. Boot self-heal
-restores every installed artifact at the head of the boot pass, after the hosted services have started and
-before any instance starts; the scan at start leaves a type whose
-pinned version is not on disk yet to that pass, which records the type as not loaded only when the restore did not
-bring the pinned version (or the records cannot be read again). That pass looks only at those types and at types the
-scan did not find on disk, so a type the scan already judged is not judged twice. It reads the cluster's stored copy first and falls
-back to the plugin's repository only when there is no usable object — no object at all, unreadable
-bytes, bytes that do not hash to the key they were asked for, a copy that does not yield the declared
-entry asset, or a record naming no digest or no usable manifest. A repository fall-back re-populates
-the object on its way out, so the next replica does not pay the same download. A peer receiving an
-install applied from the plugin_type generation takes the same path. If neither source can produce the
-artifact, that plugin stays absent (fail-open) until one of them can.
-
-Removing a repository does not strand what it installed. Deleting a repository removes its release rows and leaves
-the installation records (`PluginInstallation.RepositoryId` carries no foreign key). A replica that reboots
-afterwards rebuilds the plugin from the stored object and the manifest on the record, which is all that is left
-describing what to load.
-
-Reading a stored copy does not skip verification. Every read re-hashes the bytes against the digest
-the record names; a mismatch sends the
-replica back to the repository. While the repository row exists the same signature gate runs as on any
-re-pull, resolved against the same key set — it is the repository row that decides which keys may
-verify, so nothing about the object path relaxes it. With the repository gone, no key set can be
-resolved at all and no signature can be checked now: the artifact is admitted only if the verdict this cluster recorded for those exact bytes at
-install time was `Verified`; otherwise the file just written is deleted and the load is refused with
-`signature_required`. That stand-in reads a recorded verdict rather than re-verifying, so a signing key
-revoked since the install is not reflected in it.
-
-Installs and uninstalls reach every replica through the plugin_type generation, described under
-[Cross-replica convergence](plugins.md#cross-replica-convergence). Creating, deleting, enabling or disabling an instance
-is still fanned out to peers; a peer applies the instance row it reads, not the message. A create on a replica that has not loaded an
-installed type yet applies the install there first and answers 503 if the
-type is still not registered after `Plugins:TypeCatchUpTimeout`, or 404 at once when that activation
-finished without registering it. The 404 classification uses a registry mark keyed by the installed
-version. Boot-seeded and hot registration-only types carry
-the version they were observed at. A mark from an older version cannot make a newly installed version
-look absent, so a replica that declined the new native registration reports the type as not runnable
-here instead. A native decline leaves the existing mark alone; a successful factory registration
-clears it. The catch-up and the generation's apply of one type take the same gate, so the second finds the type registered
-and does nothing. Neither activates a type that has an open update: during a rolling update a replica not yet rolled keeps
-serving the version registered there, and one with no version registered answers 503 `PLUGIN_TYPE_NOT_LOADED`, so the new
-version arrives only with the replica's own turn. Starting, resuming and submitting a config or
-options flow resolve the type the same way: a type still not loaded answers 503 `PLUGIN_TYPE_NOT_LOADED`
-and leaves the flow as it was, and a replica takes over a flow whose owner has gone only once it has
-loaded the flow's type. These resolutions wait for the boot start pass to finish after a replica first serves (at most 30 seconds per instance), bounded also by the request's cancellation, so a request in that window waits for it. Reload, hot-registration and the three install markers — *Requires restart*,
-*Rejected* and *Backend too old* — are **per-replica**. A peer's activation writes no *Requires restart* and no
-*Rejected* marker; a start or reload on any replica can write *Backend too old*. Roll the deployment to converge
-plugin code globally.
-
-The type catalog and the permissions panel use the serving request's pinned `plugin_type` state: an uninstalled type is
-hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from
-the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type the
-pinned state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. An
-uninstall unregisters the trigger types of a type, and the trigger host stops every trigger of
-them that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on
-each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each
-replaced facade is disposed once the deliveries in progress end, waited for at most 30 seconds.
-
-Of the parts a hot native install swaps, this build writes one that answers after restart for alert subscribers alone.
-Workflow blocks reach the installed version without a restart when the replica swaps them live: it builds them from the
-declaration of the installed manifest, and when every call of the activation answered at that version with no host
-failure it writes the new block set after those calls and records the blocks at the installed version. A changed or
-dropped block needs no restart. A call that did not succeed or left an instance at another version fails the activation,
-and the replica's log carries `blocks not swapped: <reason>`. What the install reads and what an instance's badge shows
-after an activation is stated once, in [the table of an install's
-outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
-Alert subscribers reach the installed version the same way, after the same calls: the alert bus swaps each of the
-plugin's slots in place, adds a slot for a new type and withdraws a dropped type's slot, and records the kind at the
-installed version; a subscriber that cannot be built or activated leaves every slot of the plugin until the next boot,
-and the restart reason ends with `(alert subscribers after restart: <reason>)`. A native artifact whose assembly or a
-dependency of it the pool cannot load is registered from its manifest like any other. Its first use describes the
-assembly in the pool, which answers with a judging code such as `assembly_not_loadable`, and the type is refused with
-that code and text and recorded as the type's registration occurrence ([first-use
-verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). An update that meets that
-refusal is refused with the refusal's text. What the install reads is in [the table of an install's
-outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
-A start or reload that fails at the installed version can leave no install marker (see
-[the table of an install's
-outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)).
-The instance's health reads *Faulted* with the failure's reason, and the pool's supervisor retries the
-start with back-off. A peer applying an install applied from the generation writes no *Requires
-restart* and no *Rejected* marker, and points at the instance's health on that replica with a warning when an activation
-that ran did not succeed; one that never ran only logs.
-
-A type with no installation record is refused and its files are removed. When `Plugins:CustomPluginsDirectory`
-separates the install root from the image's own directory, the boot scan loads nothing for a type that has directories
-in the install root and no installation record, and the boot deletes those directories. The
-boot never falls back to the highest version on disk for such a type. This clears an uninstall that a replica
-missed, a crash between an install's files and its record, and a hand-copied development drop:
-install a development build through the repository path, or keep it in the image directory. Nothing else writes this
-replica's root while it boots, so the record read the boot already took decides, and the boot waits for no lock. Four things stop it:
-
-- the record table could not be read when the boot starts: the boot fails, like an unreadable database, and loads
-  nothing. The loader's read fails it while the plugin registry is built;
-- the directory is not at `<root>/<repositoryId>/<version>`: it stays and is not loaded, and the orphan report names it;
-- a bundled plugin, which ships in the image directory and carries no record by design, is never judged this way;
-- when the install root is the image directory itself, nothing says which copy is bundled, so nothing is refused.
-
-A `Reeve.Plugins.*.dll` without a manifest is not a typed install and is left to the orphan report.
-`PluginOrphanArtifactBootReporter` continues to name unaccounted-for directories without deleting them.
-
-An uninstall tombstone is positive evidence. The operator uninstall writes a normalized type id
-to `core.plugin_uninstall_tombstones` in the same save that removes its installation rows. Every path
-that writes an installation record clears that type's tombstone in the same save. A replica's recovery
-pass considers only a loaded registration whose manifest is under the reportable install root and
-whose type has a tombstone but no installation row. The plugin_type generation hands every such type to the sweep, and
-the sweep re-reads the tombstone under the locks before it deletes. A failed read changes nothing. If the install root
-is also the bundled root, the sweep is disabled.
-
-The timestamp cutoff comes from the tombstone. The sweep compares both the install directory and manifest mtimes with
-that database timestamp, and logs when it preserves a newer artifact. Replica filesystem clocks are expected to stay
-close to PostgreSQL through NTP; if a filesystem clock runs ahead, a recently installed artifact can be preserved for
-operator review rather than removed. A copied development drop is judged by its mtimes: tools that preserve old
-timestamps can make a post-uninstall copy look older than the tombstone and eligible for removal.
-
-The sweep evicts factory-bearing types and registration-only types (found by their instanceless marker). A removal that meets a local install or a busy lock is retried, as is one that
-fails. Two cases are not retried and log a warning: a directory newer than the uninstall (a re-pull that began before it and
-landed after it, or a clock ahead of PostgreSQL), and a replica whose install root is missing or is the bundled root. For
-both, remove the artifact directory by hand and restart the replica.
-
-The origin replica can crash mid-uninstall. The records and the tombstone commit before the artifact is deleted: a
-process killed between the two leaves the rows gone cluster-wide and the artifact on the origin's disk. The retry does not
-help, because there is no installation record left to remove: `DELETE` answers 404. Every replica's generation still
-carries the tombstone, so each removes its own artifact and registration; the origin does so at its next boot.
-
+What reaches the other replicas after an install, an uninstall or a change of an instance is under [cross-replica
+convergence](plugins.md#cross-replica-convergence). A create or a flow that names a type the replica does not know reads
+the installation records once and then answers: 404 when there is no record. A type whose record this replica refuses
+answers a flow with 503 `PLUGIN_TYPE_NOT_LOADED` and leaves the flow as it was. The two install markers, *Rejected* and
+*Backend too old*, are kept per replica.

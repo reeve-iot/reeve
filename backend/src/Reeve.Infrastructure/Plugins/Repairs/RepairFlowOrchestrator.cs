@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,7 +8,10 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Common;
 using Reeve.Application.Repairs;
+using Reeve.Contracts.Serialization;
 using Reeve.Domain.Alerts;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Dialogs;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.Infrastructure.Plugins.Flows;
@@ -24,8 +28,7 @@ public sealed partial class RepairFlowOrchestrator(
     IServiceScopeFactory scopeFactory,
     ISystemClock clock,
     ILogger<RepairFlowOrchestrator> logger,
-    IRepairFlowSessionStore store,
-    IReplicaRequestRelay replicaRelay,
+    IBackendCluster cluster,
     IDataProtectionProvider dataProtectionProvider,
     IKnownSecretRegistry knownSecrets) : IRepairFlowOrchestrator
 {
@@ -33,7 +36,13 @@ public sealed partial class RepairFlowOrchestrator(
 
     private const string ClientValueUnsupportedMessage = "Repair flows do not support client-value steps.";
 
-    internal static readonly TimeSpan SubmitTimeout = TimeSpan.FromMinutes(3);
+    private const string DialogKind = "repair";
+
+    private static readonly TimeSpan SubmitTimeout = TimeSpan.FromMinutes(3);
+
+    private static readonly TimeSpan TurnBound = SubmitTimeout + TimeSpan.FromSeconds(10);
+
+    private static readonly TimeSpan SessionLifetime = TimeSpan.FromMinutes(15);
 
     public async Task<RepairFlowStartResult> StartAsync(Guid userId, Guid issueId, CancellationToken cancellationToken)
     {
@@ -83,19 +92,10 @@ public sealed partial class RepairFlowOrchestrator(
             CurrentStepId = startStep.Id,
             PriorStepAnswers = new Dictionary<string, Dictionary<string, object?>>(StringComparer.Ordinal),
             SensitiveFieldsByStep = SensitiveFieldsOf(startStep),
-            LastTouchedAtUtc = clock.UtcNow,
-            Owner = replicaRelay.Local,
         };
-        await store.CreateAsync(session, cancellationToken);
+        await DialogOf(flowId).Open(new DialogOpening(DialogKind, userId, Write(session), SessionLifetime));
 
-        LogRepairFlowStarted(
-            logger,
-            flowId,
-            issueId,
-            pluginInstance.PluginTypeId,
-            issuePluginInstanceId,
-            userId,
-            replicaRelay.Local.ReplicaId);
+        LogRepairFlowStarted(logger, flowId, issueId, pluginInstance.PluginTypeId, issuePluginInstanceId, userId);
 
         return new RepairFlowStartResult(flowId, startStep);
     }
@@ -107,7 +107,27 @@ public sealed partial class RepairFlowOrchestrator(
         IReadOnlyDictionary<string, object?> answers,
         CancellationToken cancellationToken)
     {
-        var session = await LoadAndValidateAsync(userId, flowId, cancellationToken);
+        var dialog = DialogOf(flowId);
+        var turn = await dialog.Begin(userId, TurnBound);
+        RefuseUnlessGranted(turn.Access, flowId);
+        try
+        {
+            return await RunStepAsync(dialog, turn, stepId, answers, cancellationToken);
+        }
+        finally
+        {
+            await dialog.Release(turn.TurnId);
+        }
+    }
+
+    private async Task<RepairFlowSubmitResult> RunStepAsync(
+        IDialogGrain dialog,
+        DialogTurn turn,
+        string stepId,
+        IReadOnlyDictionary<string, object?> answers,
+        CancellationToken cancellationToken)
+    {
+        var session = Read(turn.StateJson);
 
         if (!string.Equals(session.CurrentStepId, stepId, StringComparison.Ordinal))
         {
@@ -132,7 +152,7 @@ public sealed partial class RepairFlowOrchestrator(
         }
         catch (InvalidOperationException)
         {
-            await store.RemoveAsync(session.FlowId, cancellationToken);
+            await EndAsync(dialog, session.FlowId);
             return new RepairFlowSubmitResult.Error("The repair flow's saved answers can no longer be read. Please start it again.");
         }
 
@@ -160,7 +180,7 @@ public sealed partial class RepairFlowOrchestrator(
         catch (Exception ex)
         {
             logger.LogError(ex, "Repair flow {FlowId} SubmitAsync threw for step {StepId}.", LogValue.Safe(session.FlowId), LogValue.Safe(stepId));
-            await store.RemoveAsOwnerAsync(session.FlowId, replicaRelay.Local, cancellationToken);
+            await EndAsync(dialog, session.FlowId);
             return new RepairFlowSubmitResult.Error("An internal error occurred. Please try again.");
         }
         finally
@@ -173,7 +193,7 @@ public sealed partial class RepairFlowOrchestrator(
 
         if (answer.Lookup != FlowLookup.Found)
         {
-            await store.RemoveAsync(session.FlowId, cancellationToken);
+            await EndAsync(dialog, session.FlowId);
             return new RepairFlowSubmitResult.Error(answer.Lookup == FlowLookup.UnknownFlow
                 ? "Repair flow is no longer registered."
                 : "Plugin no longer supports repair flows.");
@@ -186,25 +206,23 @@ public sealed partial class RepairFlowOrchestrator(
                 logger.LogWarning(
                     "Repair flow {RepairFlowId} of plugin {PluginTypeId} returned a client-value step, which repair flows refuse; the flow ended.",
                     session.RepairFlowId, session.PluginTypeId);
-                await store.RemoveAsOwnerAsync(session.FlowId, replicaRelay.Local, cancellationToken);
+                await EndAsync(dialog, session.FlowId);
                 return new RepairFlowSubmitResult.Error(ClientValueUnsupportedMessage);
 
             case ConfigFlowResult.NextStep next:
                 session.PriorStepAnswers[stepId] = answerProtector.EncryptAnswers(answers, SensitiveFieldsFor(session, stepId));
-                var sensitiveFields = new Dictionary<string, HashSet<string>>(
-                    session.SensitiveFieldsByStep ?? [], StringComparer.Ordinal);
                 if (FlowAnswerProtector.SecretFieldNames(next.Step) is { } nextSecrets)
                 {
-                    sensitiveFields[next.Step.Id] = nextSecrets;
+                    session.SensitiveFieldsByStep[next.Step.Id] = nextSecrets;
                 }
-                await store.SetAsync(
-                    session with { CurrentStepId = next.Step.Id, SensitiveFieldsByStep = sensitiveFields, LastTouchedAtUtc = clock.UtcNow },
-                    replicaRelay.Local,
-                    cancellationToken);
+                if (!await dialog.Save(turn.TurnId, Write(session with { CurrentStepId = next.Step.Id })))
+                {
+                    throw new RepairFlowNotFoundException(session.FlowId);
+                }
                 return new RepairFlowSubmitResult.NextStep(next.Step);
 
             case ConfigFlowResult.Finish:
-                await store.RemoveAsOwnerAsync(session.FlowId, replicaRelay.Local, cancellationToken);
+                await EndAsync(dialog, session.FlowId);
                 using (var auditScope = scopeFactory.CreateScope())
                 {
                     await ClearIssueAsync(auditScope.ServiceProvider, session, cancellationToken);
@@ -226,19 +244,17 @@ public sealed partial class RepairFlowOrchestrator(
                 return new RepairFlowSubmitResult.Done();
 
             case ConfigFlowResult.Retry retry:
-                await store.SetAsync(session with { LastTouchedAtUtc = clock.UtcNow }, replicaRelay.Local, cancellationToken);
                 return new RepairFlowSubmitResult.Retry(retry.Message);
 
             case ConfigFlowResult.Error error:
-                await store.RemoveAsOwnerAsync(session.FlowId, replicaRelay.Local, cancellationToken);
+                await EndAsync(dialog, session.FlowId);
                 return new RepairFlowSubmitResult.Error(error.Message);
 
             case ConfigFlowResult.Poll poll:
-                await store.SetAsync(session with { LastTouchedAtUtc = clock.UtcNow }, replicaRelay.Local, cancellationToken);
                 return new RepairFlowSubmitResult.Poll(poll.StepId, poll.IntervalMs);
 
             default:
-                await store.RemoveAsOwnerAsync(session.FlowId, replicaRelay.Local, cancellationToken);
+                await EndAsync(dialog, session.FlowId);
                 return new RepairFlowSubmitResult.Error("Unsupported result type.");
         }
     }
@@ -249,7 +265,7 @@ public sealed partial class RepairFlowOrchestrator(
             : new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
     private static HashSet<string> SensitiveFieldsFor(RepairFlowSession session, string stepId) =>
-        session.SensitiveFieldsByStep?.TryGetValue(stepId, out var names) == true ? names : [];
+        session.SensitiveFieldsByStep.TryGetValue(stepId, out var names) ? names : [];
 
     private async Task ClearIssueAsync(IServiceProvider services, RepairFlowSession session, CancellationToken cancellationToken)
     {
@@ -267,45 +283,48 @@ public sealed partial class RepairFlowOrchestrator(
         }
     }
 
-    public async Task<FlowPlacement> GetPlacementAsync(Guid userId, string flowId, CancellationToken cancellationToken)
+    public async Task<Guid> GetIssueIdAsync(Guid userId, string flowId, CancellationToken cancellationToken)
     {
-        var session = await LoadAndValidateAsync(userId, flowId, cancellationToken);
-        return new FlowPlacement(session.Owner, SubmitTimeout, flows.IsPooled(session.PluginTypeId));
-    }
-
-    public async Task<Guid> GetIssueIdAsync(Guid userId, string flowId, CancellationToken cancellationToken) =>
-        (await LoadAndValidateAsync(userId, flowId, cancellationToken)).IssueId;
-
-    public async Task<bool> TryAdoptAsync(string flowId, ReplicaProcess? from, CancellationToken cancellationToken)
-    {
-        var local = replicaRelay.Local;
-        var change = await store.ChangeOwnerAsync(flowId, from, local, cancellationToken);
-        if (change == FlowOwnerChange.Changed && logger.IsEnabled(LogLevel.Information))
-        {
-            var loggedFlowId = LogValue.Safe(flowId);
-            var previousOwner = from?.ReplicaId ?? "no recorded owner";
-            LogRepairFlowAdopted(logger, loggedFlowId, local.ReplicaId, previousOwner);
-        }
-
-        return change != FlowOwnerChange.OwnedByAnother;
+        var view = await DialogOf(flowId).Peek(userId);
+        RefuseUnlessGranted(view.Access, flowId);
+        return Read(view.StateJson).IssueId;
     }
 
     public async Task AbortAsync(Guid userId, string flowId, CancellationToken cancellationToken)
     {
-        var session = await LoadAndValidateAsync(userId, flowId, cancellationToken);
-        await store.RemoveAsync(session.FlowId, cancellationToken);
+        var dialog = DialogOf(flowId);
+        RefuseUnlessGranted((await dialog.Peek(userId)).Access, flowId);
+        await EndAsync(dialog, flowId);
     }
 
-    private async Task<RepairFlowSession> LoadAndValidateAsync(Guid userId, string flowId, CancellationToken cancellationToken)
+    private IDialogGrain DialogOf(string flowId) => cluster.Grains.GetGrain<IDialogGrain>(flowId);
+
+    private static void RefuseUnlessGranted(DialogAccess access, string flowId)
     {
-        var session = await store.GetAsync(flowId, cancellationToken)
-            ?? throw new RepairFlowNotFoundException(flowId);
-        if (session.UserId != userId)
+        switch (access)
         {
-            throw new RepairFlowAccessDeniedException(flowId);
+            case DialogAccess.Gone:
+                throw new RepairFlowNotFoundException(flowId);
+            case DialogAccess.NotYours:
+                throw new RepairFlowAccessDeniedException(flowId);
+            case DialogAccess.Busy:
+                throw new RepairFlowBusyException(flowId);
         }
-        return session;
     }
+
+    private static async Task EndAsync(IDialogGrain dialog, string flowId)
+    {
+        if (await dialog.End() is null)
+        {
+            throw new RepairFlowNotFoundException(flowId);
+        }
+    }
+
+    private static string Write(RepairFlowSession session) =>
+        JsonSerializer.Serialize(session, JsonSerializerOptionsDefaults.CanonicalWire);
+
+    private static RepairFlowSession Read(string stateJson) =>
+        JsonSerializer.Deserialize<RepairFlowSession>(stateJson, JsonSerializerOptionsDefaults.CanonicalWire)!;
 
     private static string GenerateFlowId()
     {
@@ -317,11 +336,8 @@ public sealed partial class RepairFlowOrchestrator(
             .TrimEnd('=');
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Repair flow {FlowId} started for issue {IssueId} (plugin {PluginTypeId}, instance {PluginInstanceId}) by user {UserId} on replica {ReplicaId}.")]
-    private static partial void LogRepairFlowStarted(ILogger logger, string flowId, Guid issueId, string pluginTypeId, Guid pluginInstanceId, Guid userId, string replicaId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Repair flow {FlowId} adopted by {ReplicaId} from {PreviousOwner}.")]
-    private static partial void LogRepairFlowAdopted(ILogger logger, string flowId, string replicaId, string previousOwner);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Repair flow {FlowId} started for issue {IssueId} (plugin {PluginTypeId}, instance {PluginInstanceId}) by user {UserId}.")]
+    private static partial void LogRepairFlowStarted(ILogger logger, string flowId, Guid issueId, string pluginTypeId, Guid pluginInstanceId, Guid userId);
 }
 
 public interface IRepairFlowHostServicesFactory

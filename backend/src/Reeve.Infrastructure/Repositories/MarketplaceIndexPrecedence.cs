@@ -25,7 +25,7 @@ public static class MarketplaceIndexPrecedence
         var standaloneList = standalone.ToList();
         var ids = standaloneList.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
 
-        var enabled = (indexes.TryGet() ?? throw new ReplicaNotServingException()).Indexes
+        var enabled = (indexes.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Indexes))).Indexes
             .Where(i => i.Enabled)
             .ToDictionary(i => i.Id);
         var enabledIds = enabled.Keys.ToList();

@@ -36,54 +36,23 @@ public sealed partial record InstalledPluginManifest(
     [GeneratedRegex(@"^[A-Za-z0-9._-]+\.dll$")]
     private static partial Regex DllAssetNameRegex { get; }
 
-    public static InstalledPluginManifest? TryReadOwning(string assemblyPath, IEnumerable<string> roots)
-    {
-        var assemblyDirectory = Path.GetDirectoryName(Path.GetFullPath(assemblyPath));
-        if (assemblyDirectory is null)
-            return null;
-
-        foreach (var root in roots.Select(Path.GetFullPath))
-        {
-            var relative = Path.GetRelativePath(root, assemblyDirectory);
-            if (IsOutsideRoot(relative))
-                continue;
-            if (PluginLayerStaging.IsStaging(root, assemblyDirectory))
-                continue;
-
-            var carrier = FindManifestCarrier(root, relative);
-            if (carrier is not null)
-                return TryRead(carrier);
-        }
-
-        return null;
-    }
-
-    private static bool IsOutsideRoot(string relative) =>
-        relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(relative);
-
-    private static string? FindManifestCarrier(string root, string relative)
-    {
-        var directory = root;
-        var segments = relative == "." ? Array.Empty<string>() : relative.Split(Path.DirectorySeparatorChar);
-        for (var depth = 0; ; depth++)
-        {
-            if (File.Exists(Path.Combine(directory, FileName)))
-                return directory;
-            if (depth == segments.Length)
-                return null;
-            directory = Path.Combine(directory, segments[depth]);
-        }
-    }
-
     public static InstalledPluginManifest? TryRead(string directory)
     {
         var path = Path.Combine(directory, FileName);
-        if (!File.Exists(path))
-            return null;
-
         try
         {
-            var rawManifestJson = File.ReadAllText(path);
+            return File.Exists(path) ? TryParse(File.ReadAllText(path), directory) : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public static InstalledPluginManifest? TryParse(string rawManifestJson, string directory = "")
+    {
+        try
+        {
             using var doc = JsonDocument.Parse(rawManifestJson);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
@@ -211,36 +180,14 @@ public sealed partial record InstalledPluginManifest(
             required.Add(code);
     }
 
-    public static IReadOnlyList<string> FindConventionAssemblies(
-        string root, IEnumerable<string> manifestDirectories, string? separateInstallRoot)
-    {
-        var owners = manifestDirectories.Select(Path.GetFullPath).ToArray();
-        var install = separateInstallRoot is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(separateInstallRoot));
-        return [.. Directory.GetFiles(root, "Reeve.Plugins.*.dll", SearchOption.AllDirectories)
-            .Where(file => !PluginLayerStaging.IsStaging(root, file))
-            .Where(file =>
-            {
-                var directory = Path.GetDirectoryName(Path.GetFullPath(file))!;
-                return !owners.Any(owner => IsSameOrBelow(directory, owner))
-                    && (install is null || !IsSameOrBelow(directory, install));
-            })];
-    }
-
-    private static bool IsSameOrBelow(string directory, string container) =>
-        directory.Equals(container, StringComparison.Ordinal)
-        || directory.StartsWith(container + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-
-    public static IReadOnlyList<InstalledPluginManifest> ScanInstallRoot(
+    public static IReadOnlyList<InstalledPluginManifest> ScanDirectory(
         string root, Action<string>? onInvalidManifest = null)
     {
         if (!Directory.Exists(root))
             return [];
 
         var result = new List<InstalledPluginManifest>();
-        var found = Directory.GetFiles(root, FileName, SearchOption.AllDirectories)
-            .Where(path => !PluginLayerStaging.IsStaging(root, path))
-            .ToList();
-        foreach (var manifestPath in WithoutNested(found))
+        foreach (var manifestPath in WithoutNested(Directory.GetFiles(root, FileName, SearchOption.AllDirectories)))
         {
             var manifest = TryRead(Path.GetDirectoryName(manifestPath)!);
             if (manifest is null)

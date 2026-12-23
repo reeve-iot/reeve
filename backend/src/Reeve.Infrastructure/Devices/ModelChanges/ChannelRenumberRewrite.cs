@@ -12,7 +12,7 @@ namespace Reeve.Infrastructure.Devices.ModelChanges;
 
 internal sealed record ChannelRewriteRecord(string ObjectType, Guid ObjectId, string OldReference, string NewReference);
 
-internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRewriter drafts, ILogger logger, ModelChangeEntries appends)
+internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRewriter drafts, ILogger logger)
 {
     private const string AutomationObjectType = "automation";
     public const string AuditEventType = "device.channel.rewritten";
@@ -72,10 +72,9 @@ internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRe
                 trigger.TriggerTypeId.Equals("DeviceEvent", StringComparison.OrdinalIgnoreCase), deviceId, plan);
             if (rewrite is null) continue;
             var json = rewrite.ConfigurationJson;
-            var written = await db.AutomationTriggers.Where(item => item.Id == trigger.Id).AppendedToChangeLog()
+            var written = await db.AutomationTriggers.Where(item => item.Id == trigger.Id)
                 .ExecuteUpdateAsync(update => update.SetProperty(item => item.ConfigurationJson, json), cancellationToken).ConfigureAwait(false);
             if (written == 0) continue;
-            appends.Automation(trigger.AutomationId);
             if (rewrite.NewKey is not null)
                 records.Add(new(AutomationObjectType, trigger.AutomationId, $"trigger:{trigger.Id}:{rewrite.OldKey}", $"trigger:{trigger.Id}:{rewrite.NewKey}"));
             if (rewrite.NewButton is { } newButton)

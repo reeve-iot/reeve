@@ -5,7 +5,7 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain;
@@ -38,10 +38,10 @@ public interface IPluginHealthView
 public sealed partial class PluginHealthView(
     IPluginFaultSnapshot plugins,
     IReplicaIdentity replica,
-    IReplicaRosterReader roster,
+    IFleetReports fleetReports,
     IWorkloadInstanceRepository workloads,
     IAdapterSessionPresence sessions,
-    IWorkloadPresenceStore presence,
+    IWorkloadSessionRegistry registry,
     TimeProvider time,
     PoolAbsenceRule poolAbsence,
     PoolFailures poolFailures,
@@ -61,7 +61,7 @@ public sealed partial class PluginHealthView(
         if (enabled.Length == 0)
             return result;
 
-        var read = await ReadRosterAsync(cancellationToken).ConfigureAwait(false);
+        var read = await ReadFleetAsync(cancellationToken).ConfigureAwait(false);
         var live = read is null;
         var published = read is null
             ? await ReadLiveReportAsync(enabled, cancellationToken).ConfigureAwait(false)
@@ -90,12 +90,11 @@ public sealed partial class PluginHealthView(
         return result;
     }
 
-    private static HashSet<string> PoolsLostOnEveryReplica(ReplicaRoster read)
+    private static HashSet<string> PoolsLostOnEveryReplica(Fleet read)
     {
-        var serving = read.Reports.Values.Where(report => !report.SafeMode).ToArray();
-        if (serving.Length == 0)
+        if (read.Reports.Count == 0)
             return [];
-        return serving
+        return read.Reports.Values
             .Select(report => (report.PoolClientFaults ?? []).Where(fault => fault.Reach() == PoolClientReach.NotConnected).Select(fault => fault.PoolId).ToHashSet(StringComparer.Ordinal))
             .Aggregate((common, next) => { common.IntersectWith(next); return common; });
     }
@@ -133,22 +132,22 @@ public sealed partial class PluginHealthView(
         return reports;
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>> PublishedHealthOf(ReplicaRoster read) =>
+    private static IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>> PublishedHealthOf(Fleet read) =>
         read.Reports.Values.Where(report => report.PluginHealth is not null)
             .ToDictionary(report => report.ReplicaId, report => report.PluginHealth!, StringComparer.Ordinal);
 
-    private static Dictionary<string, DateTimeOffset> ReportTimesOf(ReplicaRoster read) =>
+    private static Dictionary<string, DateTimeOffset> ReportTimesOf(Fleet read) =>
         read.Reports.Values.ToDictionary(report => report.ReplicaId, report => report.ReportedAtUtc, StringComparer.Ordinal);
 
-    private async Task<ReplicaRoster?> ReadRosterAsync(CancellationToken cancellationToken)
+    private async Task<Fleet?> ReadFleetAsync(CancellationToken cancellationToken)
     {
         try
         {
-            return await roster.ReadAsync(cancellationToken).ConfigureAwait(false);
+            return await fleetReports.ReadAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "The replicas' published plugin health could not be read; this replica answers with its own report.");
+            logger.LogWarning(exception, "The plugin health of the replicas could not be read; this replica answers with its own report.");
             return null;
         }
     }
@@ -171,17 +170,15 @@ public sealed partial class PluginHealthView(
 
     private async Task<string?> OwnerAsync(IReadOnlyList<WorkloadInstance> rows, CancellationToken cancellationToken)
     {
-        try
+        foreach (var row in rows)
         {
-            foreach (var row in rows)
+            switch (await registry.LocateAsync(row.Id, cancellationToken).ConfigureAwait(false))
             {
-                if (await presence.TryGetAsync(row.Id, cancellationToken).ConfigureAwait(false) is { } entry)
-                    return entry.ReplicaId;
+                case AdapterSessionLocation.Here:
+                    return replica.ReplicaId;
+                case AdapterSessionLocation.At holder:
+                    return holder.ReplicaId;
             }
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogDebug(exception, "The session owner of a plugin instance's workloads could not be read.");
         }
 
         return null;

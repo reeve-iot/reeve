@@ -91,7 +91,7 @@ not worked around. Rules that keep it that way:
   diagnostic, which leaves it at its default whatever the configuration says. A property whose accessor validates the
   value declares that in `set`.
 - A call the generator cannot see, such as `Get<T>()` on a type parameter, reports SYSLIB1104. A generic helper takes the
-  concrete binder from its caller (`ManagedFeatureBinding` takes `bind`, `AddAppliedSnapshotFeature` takes `bind`).
+  concrete binder from its caller (`ManagedFeatureBinding` takes `bind`).
 - Annotation rules are checked by a generated validator, never by `ValidateDataAnnotations()`: declare
   `[OptionsValidator] public sealed partial class XAnnotationsValidator : IValidateOptions<X>;` beside the options type
   and register it with `ValidateAnnotations<X, XAnnotationsValidator>(X.SectionName)`. A nested options object needs
@@ -202,6 +202,7 @@ tiers verify it. See the [testing rules](e2e-testing.md#testing-rules).
 ## Analyzer configuration
 
 Analyzer severities come from the root `.editorconfig`, which does not set `TreatWarningsAsErrors`.
+`backend/Directory.Build.props` makes one compiler warning an error: CS4014, a call that nobody awaits.
 
 - Test code: the root `.editorconfig` switches off the rules whose findings are noise in tests (CA1861, CA1859,
   CA2027, CA2012, CA1869, CA2241, CA2219, xUnit1042, xUnit1044 and xUnit1045) for the test projects under

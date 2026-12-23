@@ -426,7 +426,7 @@ public sealed class BabyMonitorRuntimeTests
 
         rig.Player.Plays.Should().HaveCount(1, "a re-ring of a heard episode never sounds");
         rig.Notifier.AlarmPosts.Should().ContainSingle().Which.Alert.Should().BeTrue("only the first ring alerts and a quiet notice does not re-post the same content");
-        rig.Notifier.Infos.Should().ContainSingle(info => info.Title == BabyMonitorCopy.Notice(NoticeKind.Unanswered, profile.Name, null).Title);
+        rig.Notifier.Infos.Should().ContainSingle(info => info.Title == BabyMonitorCopy.Notice(NoticeKind.Unanswered, profile.Name).Title);
     }
 
     [Fact]
