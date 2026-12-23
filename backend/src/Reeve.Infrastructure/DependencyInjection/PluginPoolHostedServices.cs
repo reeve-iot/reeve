@@ -10,12 +10,20 @@ internal static class PluginPoolHostedServices
     internal static IServiceCollection AddPooledInstances(this IServiceCollection services)
     {
         services.AddSingleton<PooledBindings>();
-        services.AddSingleton<HostEndpoints>();
-        services.AddSingleton<IOpenScopePaths>(sp => sp.GetRequiredService<GrainTypeScopes>());
+        services.AddSingleton(sp => new HostEndpoints(
+            sp.GetRequiredService<PooledBindings>(),
+            sp.GetRequiredService<IPooledInstanceHosts>(),
+            replicaId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.PoolHostObservers>().PoolOf(replicaId),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<HostEndpoints>>()));
+        services.AddSingleton<IPooledInstanceFacts, GenerationInstanceFacts>();
+        services.AddSingleton<IPooledInstanceAssembly>(sp => new ManagerInstanceAssembly(
+            () => sp.GetRequiredService<PluginInstanceManager>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ManagerInstanceAssembly>>()));
+        services.AddSingleton<PooledInstanceHosts>();
+        services.AddSingleton<IPooledInstanceHosts>(sp => sp.GetRequiredService<PooledInstanceHosts>());
         services.AddSingleton<ITypeScopes>(sp => sp.GetRequiredService<GrainTypeScopes>());
         services.AddSingleton(sp => new GrainTypeScopes(
-            sp.GetRequiredService<PluginAssemblyHashes>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Builds.IPluginBuilds>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.GrainPoolCallers>(),
             sp.GetRequiredService<PooledBindings>(),

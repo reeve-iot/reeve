@@ -9,6 +9,8 @@ using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Auditing;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
@@ -20,23 +22,28 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 {
     private const string ProbeSubsystem = "admin-probe";
     private const string ProbeKey = "probe";
+    private const string AbortError = "Stopped by a person.";
+    private const string AbortAuditAction = "storage.migration.aborted";
     private static readonly byte[] ProbePayload = Encoding.UTF8.GetBytes("ok");
 
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly MigrationStatusCache _statusCache;
+    private readonly ObjectStorageStateFollower _follower;
+    private readonly IBackendCluster _cluster;
     private readonly IDeploymentCapabilities _capabilities;
     private readonly ILogger<ObjectStorageAdministrationService> _logger;
     private readonly TimeProvider _timeProvider;
 
     public ObjectStorageAdministrationService(
         IServiceScopeFactory scopeFactory,
-        MigrationStatusCache statusCache,
+        ObjectStorageStateFollower follower,
+        IBackendCluster cluster,
         IDeploymentCapabilities capabilities,
         ILogger<ObjectStorageAdministrationService> logger,
         TimeProvider? timeProvider = null)
     {
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
-        _statusCache = statusCache ?? throw new ArgumentNullException(nameof(statusCache));
+        _follower = follower ?? throw new ArgumentNullException(nameof(follower));
+        _cluster = cluster ?? throw new ArgumentNullException(nameof(cluster));
         _capabilities = capabilities ?? throw new ArgumentNullException(nameof(capabilities));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -49,8 +56,7 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         var state = await ObjectStorageAuthority.ReadAsync(db, ct).ConfigureAwait(false);
         var providers = await LoadProvidersAsync(scope.ServiceProvider, db, ct).ConfigureAwait(false);
-        var probe = await ProbeAsync(
-            scope.ServiceProvider.GetRequiredService<IObjectStorageProvider>(), db, ct).ConfigureAwait(false);
+        var probe = await ProbeAsync(scope.ServiceProvider.GetRequiredService<IObjectStorageProvider>(), ct).ConfigureAwait(false);
 
         return new ObjectStorageBackendStateDto(
             ActiveBackend: state.ActiveBackend,
@@ -249,19 +255,23 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
             ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
-        scope.ServiceProvider.GetService<BackendCapReader>()?.Invalidate();
-
-        _statusCache.UpdateMigrationStatus(id, ObjectStorageMigrationStatus.Pending);
-
-        var hostedService = scope.ServiceProvider
-            .GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<ObjectStorageMigrationHostedService>()
-            .FirstOrDefault();
-        hostedService?.Trigger();
-
+        await _follower.AnnounceAsync().ConfigureAwait(false);
         LogBackendSwitchInitiated(_logger, source, target.Name, id);
+        await AskForRunAsync(id).ConfigureAwait(false);
 
         return new SwitchBackendResult(id, ObjectStorageMigrationStatus.Pending);
+    }
+
+    private async Task AskForRunAsync(Guid switchId)
+    {
+        try
+        {
+            await _cluster.Grains.GetGrain<IMaintenanceGrain>(0).StartNowAsync(StorageSwitchStep.Name).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogRunNotAsked(_logger, exception, switchId);
+        }
     }
 
     private static async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> BeginExclusiveAsync(
@@ -460,7 +470,7 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
         await ProviderLocationLedger.WriteIfChangedAsync(
             lockDb, recorded, ProviderLocationLedger.Reconciled(purged, recorded, context.Find), now, ct).ConfigureAwait(false);
         await ProviderLocationLedger.UpsertAsync(
-            lockDb, MigrationStatusCache.PurgedMigrationKey, System.Text.Json.JsonSerializer.Serialize(latestId.ToString()), now, ct)
+            lockDb, ObjectStorageStateCache.PurgedMigrationKey, System.Text.Json.JsonSerializer.Serialize(latestId.ToString()), now, ct)
             .ConfigureAwait(false);
         await lockTx.CommitAsync(ct).ConfigureAwait(false);
 
@@ -487,13 +497,13 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
             var now = _timeProvider.GetUtcNow();
             var aborted = latest is null
                 ? 0
-                : await ObjectStorageMigrationAbort.MarkAbortedAsync(db, latest.Id, now, ct).ConfigureAwait(false);
+                : await MarkAbortedAsync(db, latest.Id, now, ct).ConfigureAwait(false);
             Refuse(aborted == 0 ? ProviderRefusal.NothingToAbort : null, string.Empty);
 
             db.AuditEntries.Add(AuditWriter.Entity(
                 new AuditEntry(
                     actorUserId,
-                    ObjectStorageMigrationAbort.AuditAction,
+                    AbortAuditAction,
                     "ObjectStorageMigration",
                     latest!.Id,
                     new { Source = latest.SourceBackend, Target = latest.TargetBackend }),
@@ -501,7 +511,7 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
 
-            _statusCache.UpdateMigrationStatus(latest.Id, ObjectStorageMigrationStatus.Failed);
+            await _follower.AnnounceAsync().ConfigureAwait(false);
             _logger.LogWarning(
                 "Migration {MigrationId} ({Source} -> {Target}) aborted by user {UserId}.",
                 latest.Id, latest.SourceBackend, latest.TargetBackend, actorUserId);
@@ -510,8 +520,16 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
         return await GetMigrationStateAsync(ct).ConfigureAwait(false);
     }
 
-    internal static async Task<BackendHealthProbeResult> ProbeAsync(
-        IObjectStorageProvider provider, ReeveDbContext db, CancellationToken ct)
+    private static Task<int> MarkAbortedAsync(ReeveDbContext db, Guid migrationId, DateTimeOffset now, CancellationToken ct) =>
+        db.ObjectStorageMigrations
+            .Where(m => m.Id == migrationId
+                     && (m.Status == ObjectStorageMigrationStatus.Pending || m.Status == ObjectStorageMigrationStatus.Copying))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Failed)
+                .SetProperty(m => m.Error, AbortError)
+                .SetProperty(m => m.CompletedUtc, (DateTimeOffset?)now), ct);
+
+    internal static async Task<BackendHealthProbeResult> ProbeAsync(IObjectStorageProvider provider, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
         try
@@ -532,25 +550,26 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
             await storage.DeleteAsync(ProbeKey, ct).ConfigureAwait(false);
             return new BackendHealthProbeResult(true, null, sw.ElapsedMilliseconds);
         }
+        catch (ObjectStorageMigrationInProgressException)
+        {
+            return await ProbeReadAsync(provider, sw, ct).ConfigureAwait(false);
+        }
         catch (Exception ex)
         {
-            if (ActiveMigrationRefusals.IsActive(ex))
-            {
-                var current = await ObjectStorageAuthority.ReadAsync(db, ct).ConfigureAwait(false);
-                if (current.IsMigrationActive)
-                {
-                    try
-                    {
-                        await provider.ForCore(ProbeSubsystem).GetMetadataAsync(ProbeKey, ct).ConfigureAwait(false);
-                        return new BackendHealthProbeResult(true, null, sw.ElapsedMilliseconds);
-                    }
-                    catch (Exception readException)
-                    {
-                        return new BackendHealthProbeResult(false, readException.Message, sw.ElapsedMilliseconds);
-                    }
-                }
-            }
+            return new BackendHealthProbeResult(false, ex.Message, sw.ElapsedMilliseconds);
+        }
+    }
 
+    private static async Task<BackendHealthProbeResult> ProbeReadAsync(
+        IObjectStorageProvider provider, Stopwatch sw, CancellationToken ct)
+    {
+        try
+        {
+            await provider.ForCore(ProbeSubsystem).GetMetadataAsync(ProbeKey, ct).ConfigureAwait(false);
+            return new BackendHealthProbeResult(true, null, sw.ElapsedMilliseconds);
+        }
+        catch (Exception ex)
+        {
             return new BackendHealthProbeResult(false, ex.Message, sw.ElapsedMilliseconds);
         }
     }
@@ -566,6 +585,9 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Backend switch initiated: {Source} -> {Target}, migration {MigrationId}.")]
     private static partial void LogBackendSwitchInitiated(ILogger logger, string source, string target, Guid migrationId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The run of the object-storage switch {MigrationId} could not be asked for. The switch is saved, and the maintenance step takes it up within a minute once a replica runs it.")]
+    private static partial void LogRunNotAsked(ILogger logger, Exception exception, Guid migrationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Purged {Count} objects from backend '{Backend}' after migration {MigrationId}.")]
     private static partial void LogBackendPurged(ILogger logger, long count, string backend, Guid migrationId);

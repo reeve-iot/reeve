@@ -20,17 +20,6 @@ using Reeve.Application.ReplicaStatus;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public abstract record PluginInstalledAssemblyResolution
-{
-    private PluginInstalledAssemblyResolution() { }
-    public sealed record Found(string Path) : PluginInstalledAssemblyResolution
-    {
-        public UnmetSdkFloor? UnmetFloor { get; init; }
-    }
-    public sealed record Refused(Reeve.Application.Versioning.PluginEntry.Refused Reason) : PluginInstalledAssemblyResolution;
-    public sealed record Missing : PluginInstalledAssemblyResolution;
-}
-
 public sealed partial class PluginInstanceManager(
     PluginRegistry pluginRegistry,
     InfrastructureDeviceStateFeed deviceStateFeed,
@@ -45,17 +34,19 @@ public sealed partial class PluginInstanceManager(
     ILogger<PluginInstanceManager> logger,
     IPluginInstanceRowStore instanceRows,
     TimeProvider timeProvider,
-    Reeve.Infrastructure.Cluster.ReplicaEligibility eligibility,
     Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard generationGuard,
     PluginRuntimeRecords runtimeRecords,
-    IPluginAssemblyPaths assemblyPaths,
-    Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes pooledTypes,
-    Reeve.Infrastructure.Plugins.Pools.IPooledCopyRule poolHostRule,
     Func<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins> remotePlugins,
     Reeve.Infrastructure.Plugins.Pools.Supervision.IPooledInstances pooledInstances,
     ISystemAlertBus? systemAlertBus = null,
     IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginPools, IPluginFaultSnapshot, IPluginInstanceRefusals
 {
+    private enum InstallRemedy
+    {
+        UpgradeHost,
+        ReplaceArtifact,
+    }
+
     internal const string PluginInstanceEntityType = "PluginInstance";
 
     internal static readonly TimeSpan DrainCaptureBudget = TimeSpan.FromSeconds(5);
@@ -66,12 +57,13 @@ public sealed partial class PluginInstanceManager(
     private readonly SecretReferenceWaitTracker secretWaits = new();
     private readonly ConcurrentDictionary<Guid, byte> refusedInstances = new();
 
-    private readonly ConcurrentDictionary<Guid, (ActivationRemedy Remedy, string? Reason)> remedies = new();
+    private readonly ConcurrentDictionary<Guid, (InstallRemedy Remedy, string? Reason)> remedies = new();
 
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> lastStartedAtUtc = new();
     private readonly ConcurrentDictionary<Guid, int> restartCounts = new();
     private readonly ConcurrentDictionary<Guid, Reeve.Infrastructure.Plugins.Pools.Supervision.SupervisorState> supervisorStates = new();
 
+    internal PluginRegistry Registry => pluginRegistry;
     internal PluginRuntimeRecords RuntimeRecords => runtimeRecords;
     internal IServiceScopeFactory ScopeFactory => serviceScopeFactory;
     internal ISystemClock Clock => systemClock;
@@ -193,107 +185,8 @@ public sealed partial class PluginInstanceManager(
 
     public bool IsSupervised(Guid instanceId) => pooledInstances.Owns(instanceId);
 
-    internal Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection SelectNativeType(
-        Guid instanceId, string pluginTypeId, string assemblyPath)
-    {
-        var selection = pooledTypes.FactoryAt(pluginTypeId, assemblyPath);
-        if (selection is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused refusal)
-        {
-            logger.LogError(
-                "Plugin instance {InstanceId} ({PluginTypeId}) NOT started ({Code}): {Problem}",
-                instanceId, pluginTypeId, refusal.Code, refusal.Problem);
-        }
-
-        return selection;
-    }
-
-    internal async Task<(Guid RepositoryId, PluginManifestPermissions Requested, bool Provisional)> ResolveRequestedAsync(
-        PluginManifestPermissions builtInRequested, string pluginTypeId, bool logFailure, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var scope = serviceScopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var resolved = await PluginRequestedPermissionsResolver
-                .ResolveAsync(db, pluginTypeId, builtInRequested, cancellationToken)
-                .ConfigureAwait(false);
-            return (resolved.RepositoryId, resolved.Requested, false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            if (logFailure)
-            {
-                logger.LogWarning(ex,
-                    "Could not resolve marketplace requested-set for '{PluginTypeId}'; starting with an empty grant.",
-                    pluginTypeId);
-            }
-            return (Reeve.Domain.Entities.PluginGrant.BundledRepositoryId, PluginManifestPermissions.Empty, true);
-        }
-    }
-
-    internal PluginAssemblyPathSelection ResolveAssemblyPathAndPin(string pluginTypeId) => assemblyPaths.Resolve(pluginTypeId);
-
-    internal static (string Code, string Reason) DescribeEntryRefusal(Reeve.Application.Versioning.PluginEntry.Refused refusal) =>
-        (refusal.Reason, refusal.Describe());
-
-    internal static PluginInstalledAssemblyResolution ResolveInstalledAssemblyPath(
-        IReadOnlyList<string> pluginRoots, string pluginTypeId, string? targetVersion, ILogger logger,
-        Reeve.Application.Versioning.IHostRuntimeVersion host, Guid? installationId = null, string? refusalRoot = null)
-    {
-        var candidates = new List<InstalledPluginManifest>();
-        foreach (var pluginsPath in InstalledPluginFiles.ExistingRoots(pluginRoots))
-        {
-            foreach (var manifest in InstalledPluginManifest.ScanInstallRoot(pluginsPath, invalidManifestPath => logger.LogWarning(
-                "Ignoring malformed plugin manifest at '{Path}' while resolving '{PluginTypeId}'.",
-                invalidManifestPath, pluginTypeId)))
-            {
-                if (manifest.PluginTypeId.Equals(pluginTypeId, StringComparison.OrdinalIgnoreCase))
-                    candidates.Add(manifest);
-            }
-        }
-
-        var choice = InstalledManifestSelection.Choose(candidates, targetVersion, installationId, refusalRoot, m => m.ResolveEntry(host));
-        switch (choice.Outcome)
-        {
-            case InstalledManifestOutcome.Chosen:
-            {
-                var chosen = (Reeve.Application.Versioning.PluginEntry.Resolved)choice.Entry!;
-                return new PluginInstalledAssemblyResolution.Found(chosen.EntryPath) { UnmetFloor = chosen.UnmetFloor is { } unmet ? new UnmetSdkFloor(unmet, host.SdkVersion) : null };
-            }
-            case InstalledManifestOutcome.EntryRefused:
-                return new PluginInstalledAssemblyResolution.Refused((Reeve.Application.Versioning.PluginEntry.Refused)choice.Entry!);
-            case InstalledManifestOutcome.EntryDllMissing:
-            case InstalledManifestOutcome.NotManagedAssembly:
-                logger.LogWarning(
-                    "The installed assembly of plugin '{PluginTypeId}' in '{Directory}' is refused ({Code}); no other directory is used in its place.",
-                    pluginTypeId, choice.Winner!.DirectoryPath, choice.Code);
-                break;
-            case InstalledManifestOutcome.PinnedVersionMissing:
-                logger.LogWarning(
-                    "Part 1: pinned installed version '{TargetVersion}' for plugin '{PluginTypeId}' matched no on-disk install directory in any plugin root; the current assembly remains selected.",
-                    targetVersion, pluginTypeId);
-                break;
-        }
-
-        return new PluginInstalledAssemblyResolution.Missing();
-    }
-
-    internal string NotLoadedText(string pluginTypeId)
-    {
-        var latest = runtimeRecords.Read(pluginTypeId).Occurrences
-            .Where(occurrence => occurrence.Key.Subject is FaultSubject.Registration)
-            .MaxBy(occurrence => occurrence.LatestSequence);
-        return latest is null ? $"Plugin type '{pluginTypeId}' is not loaded." : Catalogue.NativePluginRefusals.ProblemOf(latest.LatestReason);
-    }
-
-    internal async Task ResumeWorkloadIngestionAsync(Guid instanceId, bool resync)
-    {
-        await WorkloadIngestion.TryActivateAsync(instanceId).ConfigureAwait(false);
-        if (resync)
-        {
-            await RequestSessionResyncAsync(instanceId).ConfigureAwait(false);
-        }
-    }
+    internal string NotLoadedText(string pluginTypeId) =>
+        pluginRegistry.RefusalOf(pluginTypeId)?.Problem ?? $"Plugin type '{pluginTypeId}' is not loaded.";
 
     internal async Task RequestSessionResyncAsync(Guid instanceId)
     {
@@ -313,8 +206,6 @@ public sealed partial class PluginInstanceManager(
     }
 
     public IInputPlugin? GetInputPlugin(Guid instanceId) => RemoteCapability<IInputPlugin>(instanceId);
-
-    public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
 
     public bool IsInstanceRunning(Guid instanceId) => pooledInstances.IsRunning(instanceId);
 
@@ -419,11 +310,6 @@ public sealed partial class PluginInstanceManager(
 
     public IReevePlugin? GetPlugin(Guid instanceId) => RemoteOf(instanceId)?.Plugin;
 
-    public PluginIncarnation? GetPluginIncarnation(Guid instanceId) =>
-        RemoteOf(instanceId)?.Plugin is { } plugin
-            ? new PluginIncarnation(plugin, (plugin as Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance)?.Incarnation ?? 0)
-            : null;
-
     public IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId) =>
         RemoteInstances()
             .Where(remote => remote.HttpEndpoints && string.Equals(remote.PluginTypeId, pluginTypeId, StringComparison.Ordinal))
@@ -451,24 +337,20 @@ public sealed partial class PluginInstanceManager(
             SecretWaitReason: waiting?.Reason);
     }
 
-    public void MarkRequiresRestart(Guid instanceId, string? reason)
-        => remedies[instanceId] = (ActivationRemedy.Restart, reason);
-
-    public string? GetRequiresRestart(Guid instanceId) => ReasonOf(instanceId, ActivationRemedy.Restart);
 
     public void MarkHostUpgradeRequired(Guid instanceId, string? reason)
-        => remedies[instanceId] = (ActivationRemedy.UpgradeHost, reason);
+        => remedies[instanceId] = (InstallRemedy.UpgradeHost, reason);
 
-    public string? GetHostUpgradeRequired(Guid instanceId) => ReasonOf(instanceId, ActivationRemedy.UpgradeHost);
+    public string? GetHostUpgradeRequired(Guid instanceId) => ReasonOf(instanceId, InstallRemedy.UpgradeHost);
 
     public void MarkArtifactRejected(Guid instanceId, string? reason)
-        => remedies[instanceId] = (ActivationRemedy.ReplaceArtifact, reason);
+        => remedies[instanceId] = (InstallRemedy.ReplaceArtifact, reason);
 
-    public string? GetArtifactRejected(Guid instanceId) => ReasonOf(instanceId, ActivationRemedy.ReplaceArtifact);
+    public string? GetArtifactRejected(Guid instanceId) => ReasonOf(instanceId, InstallRemedy.ReplaceArtifact);
 
     public void ClearRemedy(Guid instanceId) => remedies.TryRemove(instanceId, out _);
 
-    private string? ReasonOf(Guid instanceId, ActivationRemedy remedy) =>
+    private string? ReasonOf(Guid instanceId, InstallRemedy remedy) =>
         remedies.TryGetValue(instanceId, out var slot) && slot.Remedy == remedy ? slot.Reason : null;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block provider) and has no runnable instance; skipping start.")]

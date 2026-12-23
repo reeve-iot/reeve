@@ -5,6 +5,8 @@ using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Security;
 
+public sealed record EgressRow(Guid Id, EgressAllowlistEntryKind Kind, string Pattern);
+
 public sealed record ConfiguredEgressEntry(EgressAllowlistEntryKind Kind, string Pattern, string? Note);
 
 public sealed record EgressAllowlistSnapshot(
@@ -18,7 +20,7 @@ public sealed record EgressAllowlistSnapshot(
 
     public bool RestrictsHosts { get; init; } = AllowedHostPatterns.Count > 0;
 
-    public static EgressAllowlistSnapshot Build(IReadOnlyList<EgressAllowlistEntry> enabledRows, ILogger logger)
+    public static EgressAllowlistSnapshot Build(IReadOnlyList<EgressRow> enabledRows, ILogger logger)
     {
         var hosts = new List<SsrfHostPattern>();
         var privateHosts = new List<SsrfHostPattern>();

@@ -43,6 +43,7 @@ interface PluginVersionsSectionProps {
   sourceSwitchFrom?: string | null
   latestVersion: string | null
   canManage: boolean
+  blockedTitle?: string
   onInstalled?: (response: InstallPluginFromRepositoryResponse) => void
 }
 
@@ -56,6 +57,7 @@ export function PluginVersionsSection({
   sourceSwitchFrom = null,
   latestVersion,
   canManage,
+  blockedTitle,
   onInstalled,
 }: PluginVersionsSectionProps) {
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
@@ -186,10 +188,10 @@ export function PluginVersionsSection({
                           size="small"
                           variant={action.kind === 'rollback' ? 'outlined' : 'contained'}
                           color={action.kind === 'rollback' ? 'warning' : 'primary'}
-                          disabled={action.disabled || !canManage || poolList.installBlocked}
+                          disabled={action.disabled || !canManage || poolList.installBlocked || blockedTitle !== undefined}
                           onClick={() => handleActionClick(release)}
                           data-testid={`version-action-${release.version}`}
-                          title={canManage ? poolList.installBlockedReason : pluginInstallOn ? 'Requires the integrations.manage permission' : CAPABILITY_SWITCHED_OFF_TITLE}
+                          title={canManage ? (poolList.installBlockedReason ?? blockedTitle) : pluginInstallOn ? 'Requires the integrations.manage permission' : CAPABILITY_SWITCHED_OFF_TITLE}
                         >
                           {action.label}
                         </Button>

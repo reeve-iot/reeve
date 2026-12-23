@@ -9,6 +9,7 @@ using NSubstitute.ExceptionExtensions;
 using Reeve.Application;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Application.Household;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
@@ -16,6 +17,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Household;
 using Reeve.Infrastructure.IntegrationTests.Automations;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -31,7 +33,7 @@ public sealed class HouseholdServiceTests
         ICurrentUserAccessor? caller = null)
     {
         authService ??= Substitute.For<IAuthorizationService>().SeeingEveryDevice();
-        return new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(), caller ?? TestDeviceAccess.SessionCaller());
+        return new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), caller ?? TestDeviceAccess.SessionCaller());
     }
 
     private static HouseholdService CreateServiceWithNotifier(
@@ -43,24 +45,25 @@ public sealed class HouseholdServiceTests
     {
         authService ??= Substitute.For<IAuthorizationService>().SeeingEveryDevice();
         return new HouseholdService(
-            dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(), TestDeviceAccess.SessionCaller(), null, notifier,
+            dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), notifier,
             freshness is null ? null : Options.Create(freshness));
     }
 
     [Fact]
-    public async Task Home_settings_and_location_writes_announce_the_home_aggregate_with_their_save()
+    public async Task Home_settings_and_location_writes_announce_the_home_with_their_save()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(Home_settings_and_location_writes_announce_the_home_aggregate_with_their_save));
+        var changes = Substitute.For<IConfigChanges>();
+        using var dbContext = WatchedDbContext.Create(nameof(Home_settings_and_location_writes_announce_the_home_with_their_save), changes);
         dbContext.SeedHome(SeedIds.HomeId);
-        var writer = HomeConfigs.Writer();
+        changes.ClearReceivedCalls();
         var service = new HouseholdService(
             dbContext, Substitute.For<IAuthorizationService>(), new TestClock(DateTimeOffset.UtcNow),
-            Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), writer, TestDeviceAccess.SessionCaller());
+            Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller());
 
         await service.UpdateHomeSettingsAsync(Guid.NewGuid(), new UpdateHomeSettingsRequest("Europe/Warsaw", 52.2, 21.0, 150));
         await service.UpdateHomeLocationAsync(Guid.NewGuid(), new UpdateHomeLocationRequest(40.7, -74.0, 80));
 
-        writer.Entries.Select(entry => entry.AggregateType).Should().Equal("home", "home");
+        await changes.Received(2).PublishAsync(ConfigGroup.Home, Arg.Any<CancellationToken>());
         HomeConfigs.Read(dbContext).Should().BeEquivalentTo(new Reeve.Application.Configuration.HomeConfig(
             "Primary Home", 40.7, -74.0, 80, "Europe/Warsaw", null, null));
     }
@@ -70,14 +73,13 @@ public sealed class HouseholdServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(A_managed_home_is_answered_from_the_declared_record_and_refuses_both_writes));
         dbContext.SeedHome(SeedIds.HomeId);
-        var writer = HomeConfigs.Writer();
         var declared = new Reeve.Application.Configuration.HomeConfig("Cabin", 52.2, 21.0, 250, "America/New_York", "en-US", "USD");
         var authorization = Substitute.For<IAuthorizationService>();
         authorization.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns((IReadOnlyCollection<string>)[Reeve.Domain.Permissions.PermissionCodes.HomeManage]);
         var service = new HouseholdService(
             dbContext, authorization, new TestClock(DateTimeOffset.UtcNow),
-            Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Managed(declared), writer, TestDeviceAccess.SessionCaller());
+            Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Managed(declared), TestDeviceAccess.SessionCaller());
 
         var home = await service.GetHomeAsync(Guid.NewGuid());
         var settings = () => service.UpdateHomeSettingsAsync(Guid.NewGuid(), new UpdateHomeSettingsRequest("Europe/Warsaw", 1, 2, 150));
@@ -88,7 +90,6 @@ public sealed class HouseholdServiceTests
             .Should().Be(("Cabin", 52.2, 21.0, 250d, "America/New_York", "en-US", "USD"));
         await settings.Should().ThrowAsync<Reeve.Application.Configuration.FeatureManagedException>();
         await location.Should().ThrowAsync<Reeve.Application.Configuration.FeatureManagedException>();
-        writer.Entries.Should().BeEmpty();
     }
 
     [Fact]

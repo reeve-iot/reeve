@@ -61,25 +61,23 @@ services:
       retries: 5
 
   backend:
-    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password]
     build:
       context: ..
       dockerfile: backend/Dockerfile
     restart: unless-stopped
-    stop_grace_period: 250s
+    stop_grace_period: 55s
     deploy:
       resources:
         limits:
           memory: 1G
     environment:
       ASPNETCORE_URLS: http://+:8080
-      Hosting__ShutdownTimeoutSeconds: "240"
+      Hosting__ShutdownTimeoutSeconds: "45"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
       Redis__Password_FILE: /run/secrets/redis_password
-      Cluster__Redis__AskAuthenticationKey_FILE: /run/secrets/cluster_ask_key
-      Cluster__Redis__AcceptUnauthenticatedAsks: ${CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS:-false}
       Tls__TrustedCaCertificates: ${TLS_TRUSTED_CA_CERTIFICATES:-}
       Authentication__Jwt__SigningKey_FILE: /run/secrets/jwt_signing_key
       Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
@@ -92,6 +90,7 @@ services:
       AUTHENTICATION__OIDC__CALLBACKBASEURL: ${AUTHENTICATION__OIDC__CALLBACKBASEURL:-http://localhost:5173}
       AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA: ${AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA:-false}
       AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA: ${AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA:-false}
+      Authentication__Oidc__AdministratorPasswordSignIn: ${AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN:-false}
       ForwardedHeaders__Enabled: "true"
       ForwardedHeaders__TrustedNetworks: ${TRUST_SUBNETS:-}
       REPLICA_ID: ${REPLICA_ID:-reeve-backend}
@@ -117,14 +116,11 @@ services:
       Analytics__RoutingThresholdDays: ${ANALYTICS__ROUTINGTHRESHOLDDAYS:-7}
       CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
-      Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
       Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
       Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
       Plugins__Pools__EgressProxy__AdvertisedHost: backend
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
-    volumes:
-      - reeve-plugins:/var/lib/reeve/plugins
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
       interval: 10s
@@ -167,7 +163,6 @@ services:
 volumes:
   postgres-data:
   redis-data:
-  reeve-plugins:
 
 secrets:
   postgres_password:
@@ -180,5 +175,3 @@ secrets:
     file: ./secrets/oidc-state-signing-key
   redis_password:
     file: ./secrets/redis-password
-  cluster_ask_key:
-    file: ./secrets/cluster-ask-key

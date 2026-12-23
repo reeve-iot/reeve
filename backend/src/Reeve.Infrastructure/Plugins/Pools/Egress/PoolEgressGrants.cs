@@ -141,8 +141,26 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
     private const int PasswordBytesLength = 32;
 
     private readonly ConcurrentDictionary<PooledBinding, PoolEgressGrant> grants = new();
+    private readonly ConcurrentDictionary<PooledBinding, PoolEgressGrant> instances = new();
 
-    internal int Count => grants.Count;
+    internal int Count => grants.Count + instances.Count;
+
+    public PoolEgressGrant? OfInstance(PooledBinding binding)
+    {
+        if (binding.HostServices.TryGet<PluginEgressGate>() is not { } gate)
+        {
+            return null;
+        }
+
+        var grant = instances.GetOrAdd(binding, _ => new PoolEgressGrant(binding.SubjectId, gate, [], [], logger));
+        if (binding.Ended.IsCancellationRequested)
+        {
+            Close(binding);
+            return null;
+        }
+
+        return grant;
+    }
 
     public PoolEgressCredentials? Open(PooledBinding binding)
     {
@@ -167,7 +185,7 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
 
     public void Close(PooledBinding binding)
     {
-        if (grants.TryRemove(binding, out var grant))
+        if (grants.TryRemove(binding, out var grant) || instances.TryRemove(binding, out grant))
         {
             grant.Close();
         }

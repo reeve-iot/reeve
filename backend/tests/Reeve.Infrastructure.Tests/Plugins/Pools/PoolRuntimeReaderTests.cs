@@ -19,7 +19,7 @@ public sealed class PoolRuntimeReaderTests
     private readonly IPoolSupervisors supervisors = Substitute.For<IPoolSupervisors>();
     private readonly IPoolActivations activations = Substitute.For<IPoolActivations>();
     private readonly IPoolClientRoster roster = Substitute.For<IPoolClientRoster>();
-    private readonly PoolObserved observed = new(1, "1.0.0", [], new ObservationStamp(Guid.NewGuid(), 1, 1));
+    private readonly PoolObserved observed = new("1.0.0", [], new ObservationStamp(Guid.NewGuid(), 1, 1));
     private readonly Dictionary<Guid, IReadOnlyList<SiloAddress>> placed = [];
 
     public PoolRuntimeReaderTests()

@@ -274,11 +274,11 @@ public sealed class HostCallsTests
 
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, new PoolRoute.Binding(BindingId)));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, new PoolRoute.Instance(InstanceId)));
     }
 
     [Fact]
-    public async Task An_instance_host_call_has_the_instance_as_owner_and_its_binding_as_lane()
+    public async Task An_instance_host_call_has_the_instance_as_owner_as_lane_and_as_route_and_names_no_binding()
     {
         var caller = new ScriptedCaller(null);
         var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
@@ -288,8 +288,8 @@ public sealed class HostCallsTests
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
         caller.Options.Take(2).Should().OnlyContain(options =>
-            options.Owner == PoolOwners.Instance(InstanceId) && options.Binding == BindingId && options.Lane == PoolOwners.Lane(BindingId) && options.Lane != PoolOwners.Instance(InstanceId));
-        caller.Options[2].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, new PoolRoute.Binding(BindingId)));
+            options.Owner == PoolOwners.Instance(InstanceId) && options.Route == new PoolRoute.Instance(InstanceId) && options.Binding == null && options.Lane == PoolOwners.Lane(InstanceId) && options.Lane != PoolOwners.Instance(InstanceId));
+        caller.Options[2].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, new PoolRoute.Instance(InstanceId)));
     }
 
     [Fact]
@@ -332,19 +332,29 @@ public sealed class HostCallsTests
     }
 
     [Fact]
-    public async Task Every_host_call_carries_the_binding()
+    public async Task Every_host_call_of_a_scope_carries_its_binding_and_every_one_of_an_instance_names_the_instance()
+    {
+        var ofScope = await RoutesOfEveryCallAsync(TestIdentity.OfType("Vendor.Thing", BindingId));
+        var ofInstance = await RoutesOfEveryCallAsync(TestIdentity.Of(InstanceId, BindingId));
+
+        ofScope.Should().HaveCount(7).And.OnlyContain(route => route == new PoolRoute.Binding(BindingId));
+        ofInstance.Should().HaveCount(7).And.OnlyContain(route => route == new PoolRoute.Instance(InstanceId));
+    }
+
+    [Fact]
+    public async Task Only_an_ordered_call_of_an_instance_that_says_so_may_be_repeated()
     {
         var caller = new ScriptedCaller(null);
         var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
+        var scoped = new HostCalls(TestIdentity.OfType("Vendor.Thing", BindingId), caller);
 
+        await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, mayRepeat: true);
+        await calls.OrderedAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None, mayRepeat: true);
         await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
-        await calls.OrderedAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
-        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
-        await calls.CallAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
-        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, callClass: PoolCallClass.Urgent);
-        calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
+        await scoped.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, mayRepeat: true);
 
-        caller.Options.Should().HaveCount(6).And.OnlyContain(options => options.Binding == BindingId);
+        caller.Options.Select(options => options.Route).Should().Equal(
+            new PoolRoute.Instance(InstanceId, true), new PoolRoute.Instance(InstanceId, true), new PoolRoute.Instance(InstanceId), new PoolRoute.Binding(BindingId));
     }
 
     [Fact]
@@ -438,7 +448,7 @@ public sealed class HostCallsTests
     }
 
     [Fact]
-    public async Task A_call_goes_where_its_route_says_and_to_the_binding_of_the_caller_without_one()
+    public async Task A_call_goes_where_its_route_says_and_by_the_instance_of_the_caller_without_one()
     {
         var caller = new ScriptedCaller(null);
         var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
@@ -446,7 +456,7 @@ public sealed class HostCallsTests
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, route: new PoolRoute.Replica("replica-a"));
 
-        caller.Options.Select(options => options.Route).Should().Equal(new PoolRoute.Binding(BindingId), new PoolRoute.Replica("replica-a"));
+        caller.Options.Select(options => options.Route).Should().Equal(new PoolRoute.Instance(InstanceId), new PoolRoute.Replica("replica-a"));
     }
 
     private static readonly HashSet<string> BackendToPoolOnlyCodes =
@@ -477,6 +487,22 @@ public sealed class HostCallsTests
     ];
 
     private static JsonTypeInfo<PoolEmpty> Empty => PoolProtocolJson.Default.PoolEmpty;
+
+    private static async Task<IReadOnlyList<PoolRoute?>> RoutesOfEveryCallAsync(HostCallIdentity identity)
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(identity, caller);
+
+        await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.OrderedAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.CallAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, callClass: PoolCallClass.Urgent);
+        await calls.UnboundedAsync(Target, new PoolEmpty(), Empty, Empty, "work", CancellationToken.None);
+        calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
+
+        return [.. caller.Options.Select(options => options.Route)];
+    }
 
     private static HostCalls Failing(string code, string message, params (string Key, string Value)[] data) =>
         new(TestIdentity.Of(InstanceId, BindingId), new ScriptedCaller(new PoolCallException(code, message, data.ToDictionary(pair => pair.Key, pair => pair.Value))));

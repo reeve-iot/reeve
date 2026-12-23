@@ -5,14 +5,16 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using NSubstitute;
 using Reeve.Application.Configuration;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.ObjectStorage;
-using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
+using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Infrastructure.IntegrationTests.ObjectStorage;
@@ -22,57 +24,64 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
     internal const string Subsystem = "switch-test";
     internal const string Namespace = "core:" + Subsystem;
 
-    private readonly string[] _pools;
+    private readonly string _pool;
 
-    private ObjectStorageReplica(ServiceProvider services, ObjectStorageHold hold, string[] pools)
+    private ObjectStorageReplica(IServiceProvider services, ObjectStorageHold hold, string replicaId, string pool)
     {
         Services = services;
         Hold = hold;
-        _pools = pools;
+        ReplicaId = replicaId;
+        _pool = pool;
     }
 
-    public ServiceProvider Services { get; }
+    public IServiceProvider Services { get; }
+    public string ReplicaId { get; }
     public ObjectStorageHold Hold { get; }
     public ObjectStorageMigrationEngine Engine => Services.GetRequiredService<ObjectStorageMigrationEngine>();
-    public MigrationStatusCache Cache => Services.GetRequiredService<MigrationStatusCache>();
+    public ObjectStorageStateCache States => Services.GetRequiredService<ObjectStorageStateCache>();
+    public FakeClusterBus Bus => Services.GetRequiredService<FakeClusterBus>();
+    public StorageSwitchTime Time => Services.GetRequiredService<StorageSwitchTime>();
+    public StorageSwitchPeers Peers => Services.GetRequiredService<StorageSwitchPeers>();
+    public IBackendCluster Cluster => Services.GetRequiredService<IBackendCluster>();
     public FilesystemObjectStorageBackend Fs => Services.GetRequiredService<FilesystemObjectStorageBackend>();
 
     public static ObjectStorageReplica Build(
-        ReeveDbContext db, string fsRoot, int? mainPoolSize = null, TimeSpan? sharedWaitTimeout = null,
-        IObjectStorageConnectionRecovery? connectionRecovery = null, bool databaseBackedCaps = false, bool managed = true)
+        ReeveDbContext db, string fsRoot, bool databaseBackedCaps = false, bool managed = true)
     {
         if (!managed)
         {
             SeedStoredFilesystemProvider(db, fsRoot);
         }
 
-        var hold = new ObjectStorageHold();
-        var services = new ServiceCollection();
-        services.AddLogging();
         var name = "replica-" + Guid.NewGuid().ToString("N");
         var main = new NpgsqlConnectionStringBuilder(db.Database.GetConnectionString())
         {
             Pooling = true,
             ApplicationName = name,
         };
-        if (mainPoolSize is { } size)
-        {
-            main.MaxPoolSize = size;
-            main.Timeout = 3;
-        }
+        var hold = new ObjectStorageHold();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        AddStorage(services, main.ConnectionString, fsRoot, hold, databaseBackedCaps, managed);
+        services.AddStorageSwitch(name);
+        services.AddScoped<StorageSwitchStep>();
+        services.AddSingleton(Substitute.For<IBackendCluster>());
+        return new ObjectStorageReplica(services.BuildServiceProvider(), hold, name, main.ConnectionString);
+    }
 
-        var gate = new NpgsqlConnectionStringBuilder(db.Database.GetConnectionString())
-        {
-            Pooling = true,
-            ApplicationName = name + "-object-storage",
-        }.ConnectionString;
-        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(main.ConnectionString));
-        services.AddDbContextFactory<ObjectStorageGateDbContext>(o => o.UseNpgsql(gate));
-        if (sharedWaitTimeout is { } wait)
-        {
-            services.Configure<ObjectStorageGateOptions>(o => o.SharedWaitTimeout = wait);
-        }
+    public static ObjectStorageReplica Of(IServiceProvider services, string replicaId) =>
+        new(services, services.GetRequiredService<ObjectStorageHold>(), replicaId, string.Empty);
 
+    public static void AddStorage(
+        IServiceCollection services,
+        string connectionString,
+        string fsRoot,
+        ObjectStorageHold hold,
+        bool databaseBackedCaps = false,
+        bool managed = true)
+    {
+        services.AddSingleton(hold);
+        services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(connectionString));
         services.AddSingleton(TestDbContextFactory.DataProtectionProvider);
         services.AddSingleton<ObjectStorageEncryptor>();
         services.AddSingleton(sp => databaseBackedCaps
@@ -87,7 +96,7 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
         services.AddSingleton(_ => new FilesystemBackendConfigReader(fsRoot));
         services.AddSingleton(_ =>
         {
-            var catalog = new ObjectStorageProviderCatalog();
+            var catalog = new ObjectStorageProviderCatalog(new SettableConfigView<ObjectStorageConfig>(), ManagedFeatureSet.None);
             catalog.Install(new ObjectStorageConfig([
                 ObjectStorageProviderDefinition.BuiltInDatabase,
                 new ObjectStorageProviderDefinition { Name = "fs", Kind = ObjectStorageProviderKind.Filesystem, RootPath = fsRoot },
@@ -100,26 +109,15 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
             sp.GetRequiredService<BackendCapReader>(),
             NullLogger<FilesystemObjectStorageBackend>.Instance));
         services.AddKeyedSingleton<IObjectStorageBackend>("fs", (sp, _) => sp.GetRequiredService<FilesystemObjectStorageBackend>());
-        services.AddSingleton<MigrationStatusCache>();
-        services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(
-            sp, sp.GetRequiredService<MigrationStatusCache>(), new[] { "db", "fs" }));
+        services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(sp));
         services.AddSingleton<IObjectStorageBackendCapProvider>(sp =>
             new RegisteredBackendCapProvider(sp.GetRequiredService<BackendCapReader>(), new[] { "db", "fs" }));
-        if (connectionRecovery is not null)
-        {
-            services.AddSingleton(connectionRecovery);
-        }
-
-        services.AddScoped<IObjectStorageGate>(sp => ActivatorUtilities.CreateInstance<ObjectStorageGate>(sp));
         services.AddScoped<IObjectStorageProvider, ObjectStorageProvider>();
-        services.AddSingleton<IMigrationFence, PlainMigrationFence>();
-        services.AddSingleton<ObjectStorageMigrationEngine>();
         var feature = Substitute.For<IFeatureConfig<ObjectStorageConfig>>();
         feature.IsManaged.Returns(managed);
         services.AddSingleton(feature);
         services.AddSingleton<IDeploymentCapabilities>(DeploymentCapabilities.All);
         services.AddScoped<IObjectStorageAdministrationService, ObjectStorageAdministrationService>();
-        return new ObjectStorageReplica(services.BuildServiceProvider(), hold, [main.ConnectionString, gate]);
     }
 
     private static void SeedStoredFilesystemProvider(ReeveDbContext db, string fsRoot)
@@ -150,7 +148,7 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
         Status = status,
         CopiedObjects = 0,
         StartedUtc = DateTimeOffset.UtcNow,
-        CompletedUtc = ObjectStorageMigrationStatus.IsTerminal(status) ? DateTimeOffset.UtcNow : null,
+        CompletedUtc = ObjectStorageMigrationStatus.IsNonTerminal(status) ? null : DateTimeOffset.UtcNow,
     };
 
     public async Task PutAsync(string key, byte[] bytes, string subsystem = Subsystem)
@@ -171,14 +169,24 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
         await Fs.WriteAsync(Namespace, key, source, bytes.Length, sensitive: false, CancellationToken.None);
     }
 
-    public Task<Guid> StartSwitchToFsAsync(string fsRoot) => StartSwitchAsync("fs");
-
     public async Task<Guid> StartSwitchAsync(string target)
     {
         using var scope = Services.CreateScope();
         var result = await scope.ServiceProvider.GetRequiredService<IObjectStorageAdministrationService>()
             .StartSwitchAsync(new SwitchBackendRequest(target, MigrateExistingData: true));
         return result.MigrationId;
+    }
+
+    public async Task<StepOutcome> RunStepAsync(CancellationToken stop = default)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<StorageSwitchStep>().RunAsync(stop);
+    }
+
+    public async Task AbortAsync()
+    {
+        using var scope = Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IObjectStorageAdministrationService>().AbortMigrationAsync(Guid.NewGuid());
     }
 
     public async Task<long> PurgeAsync()
@@ -193,11 +201,13 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
         return await scope.ServiceProvider.GetRequiredService<IObjectStorageAdministrationService>().GetBackendStateAsync();
     }
 
-    public async Task<string> StatusAsync(Guid id)
+    public async Task<string> StatusAsync(Guid id) => (await RowAsync(id)).Status;
+
+    public async Task<ObjectStorageMigrationEntity> RowAsync(Guid id)
     {
         using var scope = Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ObjectStorageMigrations
-            .AsNoTracking().Where(m => m.Id == id).Select(m => m.Status).SingleAsync();
+            .AsNoTracking().SingleAsync(m => m.Id == id);
     }
 
     public async Task<Guid> InsertMigrationAsync(string status, string? activeBackendAfter = null)
@@ -210,80 +220,45 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
         if (activeBackendAfter is not null)
         {
             await scope.ServiceProvider.GetRequiredService<IRuntimeSettingsStore>().SetAsync(
-                MigrationStatusCache.RuntimeSettingsCategory, MigrationStatusCache.ActiveBackendKey,
+                ObjectStorageStateCache.RuntimeSettingsCategory, ObjectStorageStateCache.ActiveBackendKey,
                 activeBackendAfter, sensitive: false);
         }
 
         return row.Id;
     }
 
-    public async Task<int> TerminateGateHoldersAsync()
-    {
-        using var scope = Services.CreateScope();
-        var killer = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await killer.Database.SqlQueryRaw<int>(
-            "SELECT count(pg_terminate_backend(h.pid))::int AS \"Value\" FROM (SELECT l.pid FROM pg_locks l " +
-            "WHERE l.locktype = 'advisory' AND l.granted AND l.pid <> pg_backend_pid() " +
-            "AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) " +
-            $"AND l.classid::bigint = ((hashtextextended('{ObjectStorageAuthority.GateLockName}', 0) >> 32) & 4294967295) " +
-            $"AND l.objid::bigint = (hashtextextended('{ObjectStorageAuthority.GateLockName}', 0) & 4294967295) " +
-            "OFFSET 0) h")
-            .SingleAsync();
-    }
-
     public async ValueTask DisposeAsync()
     {
         Hold.Release();
-        await Services.DisposeAsync();
-        foreach (var pool in _pools)
-        {
-            await using var pooled = new NpgsqlConnection(pool);
-            NpgsqlConnection.ClearPool(pooled);
-        }
+        await ((ServiceProvider)Services).DisposeAsync();
+        await using var pooled = new NpgsqlConnection(_pool);
+        NpgsqlConnection.ClearPool(pooled);
     }
 
-    private sealed class HeldBackend : IDatabaseResidentObjectStorageBackend
+    private sealed class HeldBackend(IObjectStorageBackend inner, ObjectStorageHold hold) : IObjectStorageBackend
     {
-        private readonly IObjectStorageBackend _inner;
-        private readonly DatabaseObjectStorageBackend _unbound;
-        private readonly ObjectStorageHold _hold;
-
-        public HeldBackend(DatabaseObjectStorageBackend inner, ObjectStorageHold hold)
-            : this(inner, inner, hold)
-        {
-        }
-
-        private HeldBackend(IObjectStorageBackend inner, DatabaseObjectStorageBackend unbound, ObjectStorageHold hold)
-        {
-            _inner = inner;
-            _unbound = unbound;
-            _hold = hold;
-        }
-
-        public string Name => _inner.Name;
-        public long MaxObjectSizeBytes => _inner.MaxObjectSizeBytes;
-
-        public IObjectStorageBackend BindTo(ReeveDbContext db) => new HeldBackend(_unbound.BindTo(db), _unbound, _hold);
+        public string Name => inner.Name;
+        public long MaxObjectSizeBytes => inner.MaxObjectSizeBytes;
 
         public Task<ObjectMetadata?> GetMetadataAsync(string ns, string key, CancellationToken ct) =>
-            _inner.GetMetadataAsync(ns, key, ct);
+            inner.GetMetadataAsync(ns, key, ct);
 
         public async Task<Stream?> OpenReadAsync(string ns, string key, CancellationToken ct)
         {
-            await _hold.PassAsync(isWrite: false);
-            return await _inner.OpenReadAsync(ns, key, ct);
+            await hold.PassAsync(isWrite: false);
+            return await inner.OpenReadAsync(ns, key, ct);
         }
 
         public async Task WriteAsync(string ns, string key, Stream data, long? size, bool sensitive, CancellationToken ct)
         {
-            await _hold.PassAsync(isWrite: true);
-            await _inner.WriteAsync(ns, key, data, size, sensitive, ct);
+            await hold.PassAsync(isWrite: true);
+            await inner.WriteAsync(ns, key, data, size, sensitive, ct);
         }
 
-        public Task<bool> DeleteAsync(string ns, string key, CancellationToken ct) => _inner.DeleteAsync(ns, key, ct);
+        public Task<bool> DeleteAsync(string ns, string key, CancellationToken ct) => inner.DeleteAsync(ns, key, ct);
 
         public IAsyncEnumerable<(string Namespace, string Key, long Size, bool Sensitive)> EnumerateAsync(
-            string? ns = null, CancellationToken ct = default) => _inner.EnumerateAsync(ns, ct);
+            string? ns = null, CancellationToken ct = default) => inner.EnumerateAsync(ns, ct);
     }
 }
 
@@ -292,6 +267,7 @@ internal sealed class ObjectStorageHold
     private readonly object _sync = new();
     private TaskCompletionSource? _release;
     private bool _writes;
+    private int _passing;
 
     private TaskCompletionSource _entered = NewSource();
 
@@ -299,7 +275,7 @@ internal sealed class ObjectStorageHold
 
     public void ArmWrites() => Arm(writes: true);
 
-    public void ArmReads() => Arm(writes: false);
+    public void ArmReads(int passing = 0) => Arm(writes: false, passing);
 
     public void Release()
     {
@@ -320,6 +296,11 @@ internal sealed class ObjectStorageHold
                 return Task.CompletedTask;
             }
 
+            if (_passing-- > 0)
+            {
+                return Task.CompletedTask;
+            }
+
             release = _release;
             _entered.TrySetResult();
         }
@@ -327,11 +308,12 @@ internal sealed class ObjectStorageHold
         return release.Task;
     }
 
-    private void Arm(bool writes)
+    private void Arm(bool writes, int passing = 0)
     {
         lock (_sync)
         {
             _writes = writes;
+            _passing = passing;
             _release = NewSource();
             _entered = NewSource();
         }

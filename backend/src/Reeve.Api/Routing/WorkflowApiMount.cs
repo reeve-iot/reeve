@@ -12,18 +12,15 @@ public static class WorkflowApiMount
     public static RouteGroupBuilder MapReeveWorkflowApi(this IEndpointRouteBuilder endpoints) =>
         endpoints.MapWorkflowApi("/api/workflows")
             .KeepReevesImportValidationShape()
-            .AcknowledgeWrites()
             .RequireAuthorization(PermissionCodes.AutomationsManage);
 
     public static RouteGroupBuilder MapReeveWorkflowBlockApi(this IEndpointRouteBuilder endpoints) =>
         endpoints.MapWorkflowBlockApi("/api/workflow-blocks")
-            .AcknowledgeWrites()
             .RequireAuthorization(AuthorizationPolicies.AccessToken);
 
     public static RouteGroupBuilder MapReeveWorkflowExpressionApi(this IEndpointRouteBuilder endpoints) =>
         endpoints.MapWorkflowExpressionApi("/api/expressions")
             .AddEndpointFilter<ExpressionScopeHygieneFilter>()
-            .AcknowledgeWrites()
             .RequireAuthorization(PermissionCodes.AutomationsManage);
 
     public static IEndpointConventionBuilder MapReeveWorkflowPortTypesApi(this IEndpointRouteBuilder endpoints) =>

@@ -193,9 +193,9 @@ describe('PluginUninstallDialog', () => {
       await userEvent.click(confirmButton())
 
       const answer = await screen.findByTestId('uninstall-answer')
-      expect(answer).toHaveTextContent(/stay until the restart/i)
+      expect(answer).toHaveTextContent(/stay for now/i)
       expect(answer).toHaveTextContent(/one live run still uses them/i)
-      expect(answer).toHaveTextContent(/new starts of workflows that use them are refused until the restart/i)
+      expect(answer).toHaveTextContent(/new starts of workflows that use them are refused/i)
       expect(screen.getByRole('link', { name: 'Morning' })).toHaveAttribute('href', `/app/admin/workflows/executions/${RUN_ID}`)
       const all = screen.getByRole('link', { name: /every live run that uses this plugin/i }).getAttribute('href') ?? ''
       expect(new URLSearchParams(all.split('?')[1]).get('pluginTypeId')).toBe('acme-agent')
@@ -231,7 +231,7 @@ describe('PluginUninstallDialog', () => {
 
     it.each([
       ['removed', /blocks were removed: no live run used them/i],
-      ['none', /no native workflow blocks/i],
+      ['none', /no workflow blocks to remove/i],
       ['ended', /ended before it settled: the type was installed again/i],
     ])('reports a %s answer and waits for the operator to close it', async (blocks, text) => {
       answerWith({ blocks, runs: [], reason: blocks === 'ended' ? 'the type was installed again' : null })

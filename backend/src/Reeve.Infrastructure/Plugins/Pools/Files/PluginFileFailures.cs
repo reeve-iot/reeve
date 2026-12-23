@@ -28,5 +28,8 @@ internal static class PluginFileFailures
         new(PluginFilesCodes.NotOffered, "The plugin build is not one this replica serves to this pool.");
 
     public static PoolCallException UnreadableForPool(string pathInBuild) =>
-        new(PluginFilesCodes.Unreadable, FileCannotBeRead(pathInBuild).Message);
+        UnreadableForPool(FileCannotBeRead(pathInBuild));
+
+    public static PoolCallException UnreadableForPool(PluginFilesUnreadableException failure) =>
+        new(PluginFilesCodes.Unreadable, failure.Message);
 }

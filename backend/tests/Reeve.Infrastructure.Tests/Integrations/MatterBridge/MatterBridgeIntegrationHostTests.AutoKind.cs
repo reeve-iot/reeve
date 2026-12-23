@@ -7,7 +7,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using IDeviceAccessChangeSource = Reeve.Application.Devices.IDeviceAccessChangeSource;
 using Reeve.Application.Integrations;
 using Reeve.Cluster;
 using Reeve.Contracts;

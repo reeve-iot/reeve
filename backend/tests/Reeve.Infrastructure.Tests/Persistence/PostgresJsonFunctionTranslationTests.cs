@@ -32,7 +32,7 @@ public sealed class PostgresJsonFunctionTranslationTests
         var (db, captured) = Context();
         await using var _ = db;
 
-        await RehomeCarry.StripAsync(db, DeviceId, DateTimeOffset.UnixEpoch, new ModelChangeEntries(), CancellationToken.None);
+        await RehomeCarry.StripAsync(db, DeviceId, DateTimeOffset.UnixEpoch, CancellationToken.None);
 
         var sql = captured.Single();
         sql.Should().StartWith("UPDATE integration.device_cloud_exposure");
@@ -45,7 +45,7 @@ public sealed class PostgresJsonFunctionTranslationTests
         var (db, captured) = Context();
         await using var _ = db;
 
-        await RehomeCarry.DeleteEmptyAsync(db, DeviceId, new ModelChangeEntries(), CancellationToken.None);
+        await RehomeCarry.DeleteEmptyAsync(db, DeviceId, CancellationToken.None);
 
         captured.Single().Should().StartWith("DELETE FROM integration.device_cloud_exposure");
     }

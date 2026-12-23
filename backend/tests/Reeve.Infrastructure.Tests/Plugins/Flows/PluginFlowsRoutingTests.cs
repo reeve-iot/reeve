@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -48,9 +49,9 @@ public sealed class PluginFlowsRoutingTests
         var declared = new PluginDeclaration(
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Routed", "A routed type", PluginCategory.InputOutput, [], [], [], [], [], true),
-            new PluginPartsDescriptor([], [], []));
+            new PluginPartsDescriptor([], []));
         var factory = PooledFactories.FactoriesOver(new PooledBindings(), TimeProvider.System)
-            .Create(TypeId, version, InstalledPath, declared);
+            .Create(TypeId, version, new PluginBuildRef.InDirectory(InstalledPath), declared);
         registry.Register(factory, version);
         return factory;
     }
@@ -66,7 +67,7 @@ public sealed class PluginFlowsRoutingTests
         await start.Should().ThrowAsync<ReachedThePool>();
         await scopes.Received(1).OpenAsync(
             Arg.Is<PooledScopeRequest>(request =>
-                request.PluginTypeId == TypeId && request.AssemblyPath == InstalledPath && request.SubjectId == subject
+                request.PluginTypeId == TypeId && request.Build == new PluginBuildRef.InDirectory(InstalledPath) && request.SubjectId == subject
                 && request.Version == "2.1.0" && ReferenceEquals(request.Declared, registered.Declared)),
             Arg.Any<CancellationToken>());
     }
@@ -83,7 +84,7 @@ public sealed class PluginFlowsRoutingTests
         await start.Should().ThrowAsync<ReachedThePool>();
         await submit.Should().ThrowAsync<ReachedThePool>();
         await scopes.Received(2).OpenAsync(
-            Arg.Is<PooledScopeRequest>(request => request.AssemblyPath == InstalledPath && request.SubjectId == instanceId),
+            Arg.Is<PooledScopeRequest>(request => request.Build == new PluginBuildRef.InDirectory(InstalledPath) && request.SubjectId == instanceId),
             Arg.Any<CancellationToken>());
     }
 

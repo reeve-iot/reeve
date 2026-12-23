@@ -9,9 +9,9 @@ public sealed class BabyMonitorCopyTests
 
     [Theory]
     [MemberData(nameof(NoticeKinds))]
-    public void Every_machine_notice_has_a_title_and_names_the_profile_or_the_person(NoticeKind kind)
+    public void Every_machine_notice_has_a_title_and_names_the_profile_where_it_matters(NoticeKind kind)
     {
-        var text = BabyMonitorCopy.Notice(kind, "Nursery", "Jamie");
+        var text = BabyMonitorCopy.Notice(kind, "Nursery");
 
         text.Title.Should().NotBeNullOrWhiteSpace();
         if (kind is NoticeKind.Revoked or NoticeKind.ProfileChanged or NoticeKind.MotionStuck)

@@ -1,15 +1,15 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Automations;
 using Reeve.Application.Common;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
@@ -17,117 +17,109 @@ namespace Reeve.Infrastructure.Automations.Triggers;
 public sealed partial class WebhookTriggerService(
     ILogger<WebhookTriggerService> logger,
     IServiceScopeFactory scopeFactory,
-    IHostApplicationLifetime appLifetime) : IWebhookTriggerService
+    IAutomationFires fires) : IWebhookTriggerService
 {
-    private const string WebhookTriggerTypeId = "Webhook";
-
-    private readonly ConcurrentDictionary<string, (Guid OwnerUserId, string? Secret, Func<CancellationToken, Task> Callback)> _webhooks = new();
-
-    private int _backgroundRuns;
-
-    internal int BackgroundRunsForTests => Volatile.Read(ref _backgroundRuns);
-
-    public void RegisterWebhook(string webhookId, Guid ownerUserId, string? secret, Func<CancellationToken, Task> callback)
+    public async Task<Guid?> TriggerWebhookAsync(string webhookId, string? secret, string? body, IReadOnlyDictionary<string, string>? headers, string? sourceIp, CancellationToken cancellationToken = default)
     {
-        _webhooks.AddOrUpdate(webhookId,
-            (ownerUserId, secret, callback),
-            (key, _) =>
-            {
-                logger.LogWarning("Webhook {WebhookId} already registered; overwriting existing callback.", LogValue.Safe(key));
-                return (ownerUserId, secret, callback);
-            });
-    }
-
-    public void UnregisterWebhook(string webhookId)
-    {
-        _webhooks.TryRemove(webhookId, out _);
-    }
-
-    public Task<Guid?> TriggerWebhookAsync(string webhookId, string? secret, string? body, IReadOnlyDictionary<string, string>? headers, string? sourceIp, CancellationToken cancellationToken = default) =>
-        DispatchAsync(webhookId, secret, replayOwnerUserId: null, body, headers, sourceIp, cancellationToken);
-
-    private async Task<Guid?> DispatchAsync(string webhookId, string? secret, Guid? replayOwnerUserId, string? body, IReadOnlyDictionary<string, string>? headers, string? sourceIp, CancellationToken cancellationToken)
-    {
-        if (_webhooks.TryGetValue(webhookId, out var entry))
+        var target = await FindAsync(webhookId, cancellationToken);
+        if (target is null)
         {
-            if (replayOwnerUserId is { } owner && owner != entry.OwnerUserId)
-                return null;
-
-            return await ValidateAndDispatchAsync(webhookId, entry.OwnerUserId, replayOwnerUserId.HasValue ? null : entry.Secret, secret, body, headers, sourceIp, entry.Callback, cancellationToken);
+            LogNotFound(webhookId);
+            return null;
         }
 
-        var resolved = await ResolveWebhookFromStoreAsync(webhookId, cancellationToken);
-        if (resolved is { } target && (replayOwnerUserId is null || replayOwnerUserId == target.OwnerUserId))
-        {
-            return await ValidateAndDispatchAsync(
-                webhookId, target.OwnerUserId, replayOwnerUserId.HasValue ? null : target.Secret, secret, body, headers, sourceIp,
-                _ => FireNotArmedHere(target), cancellationToken);
-        }
-
-        logger.LogWarning("Webhook {WebhookId} not found or not active.", LogValue.Safe(webhookId));
-        return null;
-    }
-
-    private async Task<Guid?> ValidateAndDispatchAsync(
-        string webhookId,
-        Guid ownerUserId,
-        string? expectedSecret,
-        string? providedSecret,
-        string? body,
-        IReadOnlyDictionary<string, string>? headers,
-        string? sourceIp,
-        Func<CancellationToken, Task> callback,
-        CancellationToken cancellationToken)
-    {
-        if (!SecretsMatch(expectedSecret, providedSecret))
+        if (!SecretsMatch(target.Secret, secret))
         {
             logger.LogWarning("Webhook {WebhookId} was called from {SourceIp} with a missing or wrong secret; the call was refused and not stored.",
                 LogValue.Safe(webhookId), LogValue.Safe(sourceIp));
             return null;
         }
 
-        if (logger.IsEnabled(LogLevel.Information))
+        return await StoreAndStartAsync(
+            target, webhookId, headers is null ? null : JsonSerializer.Serialize(headers), body, sourceIp, cancellationToken);
+    }
+
+    private async Task<WebhookTriggerTarget?> FindAsync(string webhookId, CancellationToken cancellationToken)
+    {
+        try
         {
-            var safeWebhookId = LogValue.Safe(webhookId);
-            LogWebhookAccepted(logger, safeWebhookId);
+            return await ResolveWebhookFromStoreAsync(webhookId, cancellationToken);
         }
-        var invocationId = await LogInvocationAsync(ownerUserId, webhookId, headers, body, sourceIp, 202, null, cancellationToken);
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Webhook {WebhookId} could not be looked up; the caller was told to call again.", LogValue.Safe(webhookId));
+            throw new WebhookUnavailableException(ex);
+        }
+    }
 
-        var backgroundToken = appLifetime.ApplicationStopping;
-        Interlocked.Increment(ref _backgroundRuns);
-        _ = Task.Run(
-            async () =>
-            {
-                try
-                {
-                    await callback(backgroundToken);
-                }
-                catch (OperationCanceledException) when (backgroundToken.IsCancellationRequested)
-                {
-                }
-                catch (Exception ex) when (OfflineTargetRunFailure.Of(ex) is { } offline)
-                {
-                    logger.LogWarning("Background execution of webhook {WebhookId} failed at node {NodeId}: {Reason}",
-                        LogValue.Safe(webhookId), offline.NodeId, offline.Message);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Background execution of webhook {WebhookId} failed.", LogValue.Safe(webhookId));
-                }
-            },
-            backgroundToken).ContinueWith(
-                static (_, state) => Interlocked.Decrement(ref ((WebhookTriggerService)state!)._backgroundRuns),
-                this, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    private void LogNotFound(string webhookId) =>
+        logger.LogWarning("Webhook {WebhookId} not found or not active.", LogValue.Safe(webhookId));
 
-        return invocationId;
+    private async Task<Guid> StoreAndStartAsync(
+        WebhookTriggerTarget target, string webhookId, string? headersJson, string? body, string? sourceIp, CancellationToken cancellationToken)
+    {
+        var invocation = new WebhookInvocation(
+            Guid.NewGuid(), target.OwnerUserId, webhookId, DateTimeOffset.UtcNow, headersJson, body, sourceIp,
+            StatusCodes.Status202Accepted, executionLogId: null);
+        await StoreAsync(invocation, cancellationToken);
+
+        try
+        {
+            var result = await fires.FireAsync(
+                new AutomationFire(
+                    target.AutomationId, target.TriggerId, target.TriggerTypeId, target.ConfigurationJson, invocation.Timestamp,
+                    Payload: null, FiringDeviceId: null, Interval: null),
+                CancellationToken.None);
+            LogCallHandled(logger, LogValue.Safe(webhookId), result);
+            return invocation.Id;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Webhook {WebhookId} could not start its automation; the caller was told to call again.", LogValue.Safe(webhookId));
+            await MarkFailedAsync(invocation.Id);
+            throw new WebhookUnavailableException(ex);
+        }
+    }
+
+    private async Task StoreAsync(WebhookInvocation invocation, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            dbContext.WebhookInvocations.Add(invocation);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "A call of webhook {WebhookId} could not be stored; the caller was told to call again.", LogValue.Safe(invocation.WebhookId));
+            throw new WebhookUnavailableException(ex);
+        }
+    }
+
+    private async Task MarkFailedAsync(Guid invocationId)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().WebhookInvocations
+                .Where(invocation => invocation.Id == invocationId)
+                .ExecuteUpdateAsync(
+                    row => row.SetProperty(invocation => invocation.StatusCode, StatusCodes.Status503ServiceUnavailable),
+                    CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Webhook invocation {InvocationId} stays marked as accepted, although its automation did not start.", invocationId);
+        }
     }
 
     private sealed record WebhookTriggerTarget(
         Guid AutomationId,
         Guid TriggerId,
         Guid OwnerUserId,
-        ArmedTriggerIdentity Identity,
-        AutomationRunParameters RunParameters,
+        string TriggerTypeId,
+        string ConfigurationJson,
         string? Secret);
 
     private async Task<WebhookTriggerTarget?> ResolveWebhookFromStoreAsync(string webhookId, CancellationToken cancellationToken)
@@ -139,7 +131,7 @@ public sealed partial class WebhookTriggerService(
         var candidates = await dbContext.AutomationTriggers
             .AsNoTracking()
             .Include(t => t.Automation)
-            .Where(t => t.TriggerTypeId == WebhookTriggerTypeId && t.IsEnabled && t.Automation.IsEnabled)
+            .Where(t => t.TriggerTypeId == BuiltInTriggerTypes.Webhook && t.IsEnabled && t.Automation.IsEnabled)
             .ToListAsync(cancellationToken);
 
         foreach (var trigger in candidates)
@@ -155,22 +147,13 @@ public sealed partial class WebhookTriggerService(
                     trigger.AutomationId,
                     trigger.Id,
                     trigger.Automation.CreatedByUserId,
-                    new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson),
-                    new AutomationRunParameters(
-                        trigger.Automation.WorkflowId, trigger.Automation.InputParametersJson, trigger.Automation.IsDebugMode),
+                    trigger.TriggerTypeId,
+                    trigger.ConfigurationJson,
                     secret);
             }
         }
 
         return null;
-    }
-
-    private Task FireNotArmedHere(WebhookTriggerTarget target)
-    {
-        using var scope = scopeFactory.CreateScope();
-        scope.ServiceProvider.GetRequiredService<TriggerSyncRunner>()
-            .TryEnqueueFireNotArmedHere(target.AutomationId, target.TriggerId, target.Identity, target.RunParameters);
-        return Task.CompletedTask;
     }
 
     private static Dictionary<string, string> ParseConfig(string? configurationJson)
@@ -231,42 +214,15 @@ public sealed partial class WebhookTriggerService(
             return false;
         }
 
-        var headers = invocation.HeadersJson != null
-            ? JsonSerializer.Deserialize<Dictionary<string, string>>(invocation.HeadersJson)
-            : null;
-
-        return await DispatchAsync(invocation.WebhookId, secret: null, replayOwnerUserId: ownerUserId, invocation.BodyJson, headers, invocation.SourceIp, cancellationToken) is not null;
-    }
-
-    private async Task<Guid> LogInvocationAsync(Guid ownerUserId, string webhookId, IReadOnlyDictionary<string, string>? headers, string? body, string? sourceIp, int statusCode, Guid? executionLogId, CancellationToken cancellationToken)
-    {
-        var invocationId = Guid.NewGuid();
-        try
+        var target = await FindAsync(webhookId, cancellationToken);
+        if (target is null || target.OwnerUserId != ownerUserId)
         {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-
-            var headersJson = headers != null ? JsonSerializer.Serialize(headers) : null;
-            var invocation = new WebhookInvocation(
-                invocationId,
-                ownerUserId,
-                webhookId,
-                DateTimeOffset.UtcNow,
-                headersJson,
-                body,
-                sourceIp,
-                statusCode,
-                executionLogId);
-
-            dbContext.WebhookInvocations.Add(invocation);
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Failed to log webhook invocation for {WebhookId}.", LogValue.Safe(webhookId));
+            LogNotFound(webhookId);
+            return false;
         }
 
-        return invocationId;
+        await StoreAndStartAsync(target, webhookId, invocation.HeadersJson, invocation.BodyJson, invocation.SourceIp, cancellationToken);
+        return true;
     }
 
     private static bool SecretsMatch(string? expected, string? actual)
@@ -283,6 +239,6 @@ public sealed partial class WebhookTriggerService(
         return CryptographicOperations.FixedTimeEquals(expectedHash, actualHash);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Webhook {WebhookId} accepted; dispatching workflow in the background.")]
-    private static partial void LogWebhookAccepted(ILogger logger, string? webhookId);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Webhook {WebhookId} was called; its automation: {Result}.")]
+    private static partial void LogCallHandled(ILogger logger, string? webhookId, AutomationFireResult result);
 }

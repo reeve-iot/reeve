@@ -3,7 +3,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -173,7 +172,7 @@ public sealed class VacuumSelectAreasCommandTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
 
-        var deviceAuthz = new AuthorizationService(db, HomeConfigs.Over(db), clock);
+        var deviceAuthz = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
         var service = new DeviceService(
             db,
@@ -184,7 +183,7 @@ public sealed class VacuumSelectAreasCommandTests
             Substitute.For<IAuditWriter>(),
             authorizationService: deviceAuthz,
             currentUserAccessor: deviceAccessor,
-            accessContexts: TestAccessContexts.Create(db, Substitute.For<IMemoryCache>(), deviceAuthz, deviceAccessor),
+            accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
 

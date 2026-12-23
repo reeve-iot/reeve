@@ -2,12 +2,9 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Devices.ModelFindings;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.Contracts;
 using Reeve.Contracts.Serialization;
@@ -28,7 +25,6 @@ public sealed partial class WorkflowBundleService(
     WorkflowDraftPublisher draftPublisher,
     IDeviceModelRevalidator modelRevalidator,
     ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets secrets,
-    IChangeLog changeLog,
     Reeve.Application.Configuration.IDeploymentCapabilities capabilities,
     Reeve.Application.Scenes.ISceneService sceneService) : IWorkflowBundleService
 {
@@ -297,7 +293,6 @@ public sealed partial class WorkflowBundleService(
 
         await using (var tx = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            var handover = ConfigWrite.Adopt(tx);
             using (BundleImportedWorkflows.Begin(sourceIds, copiesBySourceId.Values))
             {
                 foreach (var slug in CalleesFirst(importRequest.Manifest, importRequest.Workflows, sourceIdsBySlug))
@@ -340,7 +335,6 @@ public sealed partial class WorkflowBundleService(
             }
 
             await db.SaveChangesAsync(cancellationToken);
-            await handover.AppendAsync(changeLog, cancellationToken);
             await tx.CommitAsync(cancellationToken);
         }
 

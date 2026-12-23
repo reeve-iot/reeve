@@ -10,12 +10,14 @@ using Microsoft.IdentityModel.Tokens;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
 using Reeve.Application.Authorization;
+using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.RateLimiting;
 using Reeve.Infrastructure.Security;
 using StackExchange.Redis;
 
@@ -23,43 +25,27 @@ namespace Reeve.Infrastructure.DependencyInjection;
 
 public static partial class ServiceCollectionExtensions
 {
-    private static void RegisterCredentialProtection(IServiceCollection services, IConfiguration configuration)
+    private static void RegisterCredentialProtection(IServiceCollection services)
     {
-        services.TryAddSingleton<IHubCredentialRevocationNotifier, Reeve.Infrastructure.Authentication.ClusterHubCredentialRevocationNotifier>();
         services.AddDataProtection()
             .PersistKeysToDbContext<ReeveDbContext>();
         services.AddDataProtectionKekEncryptor();
         services.AddMemoryCache();
 
-        services.AddAuthorizationCaches(configuration);
+        services.AddSingleton<DeviceViewerSnapshotProvider>();
+        services.AddSingleton<IDeviceViewerSnapshotProvider>(sp => sp.GetRequiredService<DeviceViewerSnapshotProvider>());
+        services.AddSingleton<DeviceAccessChangeSource>();
+        services.AddSingleton<IDeviceAccessChangeSource>(sp => sp.GetRequiredService<DeviceAccessChangeSource>());
+        services.AddScoped<DeviceAccessContextProvider>();
     }
 
-    private static void RegisterSessions(IServiceCollection services)
+    private static void RegisterOidcSettings(IServiceCollection services)
     {
-        services.AddScoped<RedisSessionStore>();
-        services.AddScoped<ISessionStore>(sp => new Reeve.Infrastructure.Authentication.AlertSignInSessionStore(
-            sp.GetRequiredService<RedisSessionStore>(),
-            sp.GetRequiredService<Reeve.Application.Alerts.IAlertSignInStateStore>(),
-            sp.GetRequiredService<Reeve.Application.Abstractions.ISystemClock>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Authentication.AlertSignInSessionStore>>()));
-        services.AddSingleton<SessionSlideThrottle>();
-        services.AddScoped<IUserGrantSource, DatabaseUserGrantSource>();
-        services.AddSingleton<OidcRoleSyncGate>();
         services.AddScoped<Reeve.Application.Configuration.IOidcSettingsReader, OidcSettingsReader>();
         services.AddSingleton(sp => new OidcSettingsResolver(
             sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<IntegrationSettingsStore>>(),
             sp.GetRequiredService<Reeve.Application.Abstractions.IKnownSecretRegistry>()));
-    }
-
-    private static void RegisterRateLimits(IServiceCollection services, IConfiguration configuration)
-    {
-        services
-            .AddOptions<RateLimitingStorageOptions>()
-            .Bind(configuration.GetSection(RateLimitingStorageOptions.SectionName))
-            .ValidateAnnotations<RateLimitingStorageOptions, RateLimitingStorageOptionsAnnotationsValidator>(RateLimitingStorageOptions.SectionName)
-            .ValidateOnStart();
-        services.AddDistributedRateLimitStorage();
     }
 
     private static void RegisterSignInOptions(IServiceCollection services, IConfiguration configuration)
@@ -167,11 +153,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Application.Authorization.IPatScopeFilter, Reeve.Infrastructure.Authorization.PatScopeFilter>();
         services.AddScoped<ITotpService, TotpService>();
         services.AddScoped<IBackupCodeService, BackupCodeService>();
-        services.AddSingleton<ITotpResetTokenService, RedisTotpResetTokenService>();
         services.AddSingleton<TotpSecretEncryptor>();
-
-        services.AddSingleton<ITotpChallengeStore, RedisTotpChallengeStore>();
-        services.AddSingleton<IStepUpTokenStore, RedisStepUpTokenStore>();
 
         services.AddScoped<IStepUpService, StepUpService>();
 
@@ -184,8 +166,6 @@ public static partial class ServiceCollectionExtensions
             .AddOptions<WebAuthnOptions>()
             .Bind(configuration.GetSection(WebAuthnOptions.SectionName))
             .ValidateOnStart();
-        services.AddSingleton<IWebAuthnChallengeStore, RedisWebAuthnChallengeStore>();
-        services.AddSingleton<IOidcHandoffStore, RedisOidcHandoffStore>();
 
         services.AddScoped<IWebAuthnService, WebAuthnService>();
         services.AddScoped<IAuthorizationService, AuthorizationService>();

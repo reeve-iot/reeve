@@ -60,35 +60,12 @@ public sealed class ActionFlowRunnerViewModelTests
     }
 
     [Fact]
-    public async Task A_refused_submit_returns_to_the_step_and_the_next_submit_is_the_ordinary_one()
-    {
-        FlowStartsWith(Step("info", "InfoMessage", "Confirm action", ""));
-        SubmitsThrowThenReturn([new WriteRefusedException()]);
-        var vm = Runner();
-
-        var run = vm.RunAsync(Entry());
-        await WhenAsync(vm, ActionFlowPhase.Info);
-        vm.ContinueCommand.Execute(null);
-        await WhenNoticeAsync(vm, ActionFlowRunnerViewModel.StepNotSubmitted);
-
-        vm.Phase.Should().Be(ActionFlowPhase.Info);
-        api.Aborts.Should().BeEmpty();
-        await ContinueUntilSubmittedAsync(vm, api, 2);
-        await run;
-
-        vm.Phase.Should().Be(ActionFlowPhase.Done);
-        api.Aborts.Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData(ConfigFlowErrorCodes.FlowOwnerBusy)]
-    [InlineData(ConfigFlowErrorCodes.PluginTypeNotLoaded)]
-    public async Task A_submit_the_host_could_not_run_yet_is_repeated_a_second_later_until_it_runs(string code)
+    public async Task A_submit_the_host_could_not_run_yet_is_repeated_a_second_later_until_it_runs()
     {
         FlowStartsWith(Step("info", "InfoMessage"));
         SubmitsThrowThenReturn([
-            new ApiException((int)HttpStatusCode.ServiceUnavailable, "busy", code),
-            new ApiException((int)HttpStatusCode.ServiceUnavailable, "busy", code)]);
+            new ApiException((int)HttpStatusCode.ServiceUnavailable, "loading", ConfigFlowErrorCodes.PluginTypeNotLoaded),
+            new ApiException((int)HttpStatusCode.ServiceUnavailable, "loading", ConfigFlowErrorCodes.PluginTypeNotLoaded)]);
         var vm = Runner();
 
         var run = vm.RunAsync(Entry());
@@ -108,17 +85,17 @@ public sealed class ActionFlowRunnerViewModelTests
     }
 
     [Fact]
-    public async Task A_submit_the_host_keeps_refusing_as_busy_fails_after_the_retry_window()
+    public async Task A_submit_the_host_keeps_refusing_as_not_loaded_fails_after_the_retry_window()
     {
         FlowStartsWith(Step("info", "InfoMessage"));
         api.SubmitHandler = (_, _, _) => throw new ApiException(
-            (int)HttpStatusCode.ServiceUnavailable, "busy", ConfigFlowErrorCodes.FlowOwnerBusy);
+            (int)HttpStatusCode.ServiceUnavailable, "loading", ConfigFlowErrorCodes.PluginTypeNotLoaded);
         var vm = Runner();
 
         var run = vm.RunAsync(Entry());
         await WhenAsync(vm, ActionFlowPhase.Info);
         vm.ContinueCommand.Execute(null);
-        for (var delays = 1; delays <= 285; delays++)
+        for (var delays = 1; delays <= 249; delays++)
         {
             await clock.WaitForTimersAsync(delays);
             clock.Advance(TimeSpan.FromSeconds(1));
@@ -127,8 +104,8 @@ public sealed class ActionFlowRunnerViewModelTests
         await run;
 
         vm.Phase.Should().Be(ActionFlowPhase.Failed);
-        vm.Message.Should().Be("busy");
-        api.Submits.Count.Should().BeInRange(285, 287, "one attempt a second for the retry window");
+        vm.Message.Should().Be("loading");
+        api.Submits.Count.Should().BeInRange(249, 251, "one attempt a second for the retry window");
     }
 
     [Fact]
@@ -145,119 +122,6 @@ public sealed class ActionFlowRunnerViewModelTests
 
         api.Submits.Should().ContainSingle();
         vm.Phase.Should().Be(ActionFlowPhase.Failed);
-    }
-
-    [Fact]
-    public async Task A_refusal_then_an_unconfirmed_submit_is_done_and_leaving_sends_no_abort()
-    {
-        FlowStartsWith(Step("info", "InfoMessage"));
-        SubmitsThrowThenReturn([new WriteRefusedException(), new WriteUnconfirmedException()]);
-        var vm = Runner();
-
-        var run = vm.RunAsync(Entry());
-        await WhenAsync(vm, ActionFlowPhase.Info);
-        vm.ContinueCommand.Execute(null);
-        await WhenNoticeAsync(vm, ActionFlowRunnerViewModel.StepNotSubmitted);
-        await ContinueUntilSubmittedAsync(vm, api, 2);
-        await run;
-        await vm.LeaveAsync();
-
-        vm.Phase.Should().Be(ActionFlowPhase.Done);
-        api.Submits.Should().HaveCount(2);
-        api.Aborts.Should().BeEmpty("the host accepted the step, and an abort would stop what it started");
-    }
-
-    [Fact]
-    public async Task Leaving_after_an_unconfirmed_first_submit_sends_no_abort()
-    {
-        FlowStartsWith(Step("info", "InfoMessage"));
-        SubmitsThrowThenReturn([new WriteUnconfirmedException()]);
-        var vm = Runner();
-
-        var run = vm.RunAsync(Entry());
-        await WhenAsync(vm, ActionFlowPhase.Info);
-        await ContinueUntilSubmittedAsync(vm, api, 1);
-        await run;
-        await vm.LeaveAsync();
-
-        vm.Phase.Should().Be(ActionFlowPhase.Done);
-        api.Aborts.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Two_refusals_in_a_row_still_leave_a_way_to_submit_again()
-    {
-        FlowStartsWith(Step("info", "InfoMessage"));
-        SubmitsThrowThenReturn([new WriteRefusedException(), new WriteRefusedException()]);
-        var vm = Runner();
-
-        var run = vm.RunAsync(Entry());
-        await WhenAsync(vm, ActionFlowPhase.Info);
-        await ContinueUntilSubmittedAsync(vm, api, 3);
-        await run;
-
-        api.Submits.Should().HaveCount(3);
-
-        vm.Phase.Should().Be(ActionFlowPhase.Done);
-        api.Aborts.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_second_answer_after_a_refusal_is_classified_like_the_first()
-    {
-        FlowStartsWith(Step("info", "InfoMessage"));
-        SubmitsThrowThenReturn([new WriteRefusedException(), new ApiException((int)HttpStatusCode.Gone, "gone")]);
-        var vm = Runner();
-
-        var run = vm.RunAsync(Entry());
-        await WhenAsync(vm, ActionFlowPhase.Info);
-        await ContinueUntilSubmittedAsync(vm, api, 2);
-        await run;
-
-        vm.Phase.Should().Be(ActionFlowPhase.Failed);
-        vm.Message.Should().Be(ActionFlowRunnerViewModel.FlowExpired);
-        api.Aborts.Should().BeEmpty("the host already dropped the flow");
-    }
-
-    [Fact]
-    public async Task A_refused_client_value_is_asked_for_again_after_Try_again_not_held_and_resent()
-    {
-        FlowStartsWith(ClientValueStep());
-        fulfiller.Outcomes.Enqueue(ClientValueOutcome.Supplied(Secret));
-        fulfiller.Outcomes.Enqueue(ClientValueOutcome.Supplied(Secret));
-        SubmitsThrowThenReturn([new WriteRefusedException()]);
-        var vm = Runner();
-
-        var run = vm.RunAsync(Entry());
-        await WhenAsync(vm, ActionFlowPhase.Retryable);
-
-        api.Submits.Should().ContainSingle();
-        fulfiller.Requests.Should().ContainSingle("the value is not re-sent until the user asks");
-        vm.TryAgainCommand.Execute(null);
-        await run;
-
-        fulfiller.Requests.Should().HaveCount(2);
-        api.Submits.Should().HaveCount(2);
-        vm.Phase.Should().Be(ActionFlowPhase.Done);
-    }
-
-    [Fact]
-    public async Task A_start_that_is_refused_or_unconfirmed_fails_with_nothing_to_retry_or_abort()
-    {
-        foreach (Exception outcome in new Exception[] { new WriteRefusedException(), new WriteUnconfirmedException() })
-        {
-            api.StartHandler = (_, _) => throw outcome;
-            var vm = Runner();
-
-            await vm.RunAsync(Entry());
-            await vm.LeaveAsync();
-
-            vm.Phase.Should().Be(ActionFlowPhase.Failed);
-            vm.ShowsTryAgain.Should().BeFalse();
-        }
-
-        api.Submits.Should().BeEmpty();
-        api.Aborts.Should().BeEmpty();
     }
 
     [Fact]

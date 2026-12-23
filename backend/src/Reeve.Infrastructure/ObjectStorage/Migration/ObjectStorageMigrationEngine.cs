@@ -1,811 +1,358 @@
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Reeve.Cluster;
+using Reeve.EntityFrameworkCore.AdvisoryLocks;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
 
 namespace Reeve.Infrastructure.ObjectStorage.Migration;
 
-internal enum ObjectStorageMigrationRunOutcome
+internal sealed partial class ObjectStorageMigrationEngine(
+    IServiceScopeFactory scopeFactory,
+    ObjectStorageStateCache states,
+    ObjectStorageStateFollower follower,
+    ObjectStorageProviderCatalog catalog,
+    IObjectStorageBackendCapProvider caps,
+    IBackendReplicas replicas,
+    IReplicaRequests requests,
+    TimeProvider time,
+    ILogger<ObjectStorageMigrationEngine> logger)
 {
-    Completed,
-    Postponed,
-    OwnershipLost,
-}
+    internal const int ProgressInterval = 100;
 
-internal sealed partial class ObjectStorageMigrationEngine
-{
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly MigrationStatusCache _statusCache;
-    private readonly IObjectStorageBackendCapProvider _capProvider;
-    private readonly ILogger<ObjectStorageMigrationEngine> _logger;
-    private readonly TimeProvider _timeProvider;
-    private readonly TimeSpan _admissionHoldTimeout;
-    private readonly IMigrationFence _fence;
+    internal static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(10);
 
-    public ObjectStorageMigrationEngine(
-        IServiceScopeFactory scopeFactory,
-        MigrationStatusCache statusCache,
-        IObjectStorageBackendCapProvider capProvider,
-        IMigrationFence fence,
-        ILogger<ObjectStorageMigrationEngine> logger,
-        TimeProvider? timeProvider = null,
-        IOptions<ObjectStorageGateOptions>? gateOptions = null)
+    internal static readonly TimeSpan WritesInFlight = TimeSpan.FromSeconds(30);
+
+    public async Task RunAsync(Guid switchId, CancellationToken stop)
     {
-        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
-        _statusCache = statusCache ?? throw new ArgumentNullException(nameof(statusCache));
-        _capProvider = capProvider ?? throw new ArgumentNullException(nameof(capProvider));
-        _fence = fence ?? throw new ArgumentNullException(nameof(fence));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _timeProvider = timeProvider ?? TimeProvider.System;
-        var sharedWaitTimeout = gateOptions?.Value.SharedWaitTimeout ?? TimeSpan.FromSeconds(10);
-        _admissionHoldTimeout = TimeSpan.FromTicks(sharedWaitTimeout.Ticks / 2);
-    }
+        var run = new SwitchRun(switchId, Guid.NewGuid());
+        if (!await ClaimAsync(run, stop).ConfigureAwait(false))
+        {
+            LogEnded(logger, switchId);
+            await follower.AnnounceAsync().ConfigureAwait(false);
+            return;
+        }
 
-    internal Func<Task>? OnBeforeCutoverInvalidateForTests { get; set; }
-    internal Func<bool, CancellationToken, Task<bool>>? DrainForTests { get; set; }
-
-    internal int SnapshotBatchSize { get; set; } = 500;
-
-    internal int CopyFlushSize { get; set; } = 100;
-
-    internal int SnapshotDeleteChunkSize { get; set; } = 5000;
-
-    internal TimeSpan BarrierLockTimeout { get; set; } = TimeSpan.FromSeconds(30);
-
-    internal TimeSpan AbortPollInterval { get; set; } = TimeSpan.FromSeconds(5);
-
-    public async Task<ObjectStorageMigrationRunOutcome> RunAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        using var aborted = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using var watchStop = new CancellationTokenSource();
-        var watch = WatchForAbortAsync(migrationId, aborted, watchStop.Token);
         try
         {
-            return await RunInternalAsync(migrationId, owner, aborted.Token).ConfigureAwait(false);
+            await RunCoreAsync(run, stop).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (SwitchEndedException)
         {
-            LogInterruptedByStop(_logger, migrationId);
-            throw;
+            LogEnded(logger, switchId);
         }
-        catch (Exception ex) when (ex is MigrationEndedException || (aborted.IsCancellationRequested && !ct.IsCancellationRequested))
+        catch (Exception) when (stop.IsCancellationRequested)
         {
-            LogEndedDuringPass(_logger, migrationId);
-            return ObjectStorageMigrationRunOutcome.Completed;
+            LogInterruptedByStop(logger, switchId);
+            stop.ThrowIfCancellationRequested();
         }
-        catch (OwnershipLostException)
+        catch (Exception exception)
         {
-            LogKindOwnershipLost(_logger, migrationId);
-            return ObjectStorageMigrationRunOutcome.OwnershipLost;
+            LogFailed(logger, exception, switchId);
+            await MarkFailedAsync(run, exception.Message).ConfigureAwait(false);
         }
-        catch (CommitOutcomeUnknownException)
+
+        await follower.AnnounceAsync().ConfigureAwait(false);
+    }
+
+    private async Task RunCoreAsync(SwitchRun run, CancellationToken stop)
+    {
+        var switchId = run.SwitchId;
+        await states.ReloadAsync(stop).ConfigureAwait(false);
+
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var row = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ObjectStorageMigrations
+            .AsNoTracking()
+            .FirstAsync(m => m.Id == switchId, stop)
+            .ConfigureAwait(false);
+        LogStarted(logger, switchId, row.SourceBackend, row.TargetBackend);
+
+        await PrepareReplicasAsync(switchId, row.TargetBackend, stop).ConfigureAwait(false);
+        await Task.Delay(WritesInFlight, time, stop).ConfigureAwait(false);
+
+        var cap = caps.GetMaxObjectSizeBytes(row.TargetBackend)
+            ?? throw new InvalidOperationException($"Target backend '{row.TargetBackend}' has no definition on this replica.");
+        var resolver = scope.ServiceProvider.GetRequiredService<IObjectStorageBackendResolver>();
+        var source = resolver.ResolveByName(row.SourceBackend)
+            ?? throw new InvalidOperationException($"Source backend '{row.SourceBackend}' is not registered.");
+        var target = resolver.ResolveByName(row.TargetBackend)
+            ?? throw new InvalidOperationException($"Target backend '{row.TargetBackend}' is not registered.");
+
+        await RefuseSharedStorageAsync(row.SourceBackend, source, row.TargetBackend, target, stop).ConfigureAwait(false);
+        await CopyAsync(run, source, target, cap, stop).ConfigureAwait(false);
+        await CompareAsync(switchId, source, target, stop).ConfigureAwait(false);
+        await CutOverAsync(run, row.TargetBackend, stop).ConfigureAwait(false);
+        LogDone(logger, switchId, row.TargetBackend);
+    }
+
+    private async Task PrepareReplicasAsync(Guid switchId, string target, CancellationToken stop)
+    {
+        var folder = catalog.Find(target) is { Kind: ObjectStorageProviderKind.Filesystem } definition ? definition.RootPath : null;
+        var markerName = folder is null ? null : $".storage-switch-{switchId:N}";
+        var marker = folder is null ? null : Path.Combine(folder, markerName!);
+        try
         {
-            _logger.LogWarning("Migration {MigrationId}: a commit's outcome is unknown; the retry re-reads the row.", migrationId);
-            return ObjectStorageMigrationRunOutcome.Postponed;
-        }
-        catch (ClusterConfigurationException ex)
-        {
-            _logger.LogError(ex, "Migration {MigrationId} cannot write: the cluster configuration refuses fenced transactions.", migrationId);
-            return ObjectStorageMigrationRunOutcome.Completed;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Migration {MigrationId} failed with unhandled exception.", migrationId);
-            await MarkFailedAsync(migrationId, owner, ex.Message, ct).ConfigureAwait(false);
-            return ObjectStorageMigrationRunOutcome.Completed;
+            if (marker is not null)
+            {
+                await WriteMarkerAsync(marker, folder!, stop).ConfigureAwait(false);
+            }
+
+            var request = new PrepareStorageSwitch(switchId, folder, markerName);
+            var problems = await Task.WhenAll(replicas.Active
+                    .Select(replica => replica.ReplicaId)
+                    .Append(replicas.Self.ReplicaId)
+                    .Distinct(StringComparer.Ordinal)
+                    .Select(replicaId => PrepareReplicaAsync(replicaId, request, stop)))
+                .ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested();
+            if (problems.OfType<string>().ToList() is { Count: > 0 } found)
+            {
+                throw new InvalidOperationException(string.Join(" ", found) + " Correct this and start the switch again.");
+            }
         }
         finally
         {
-            await watchStop.CancelAsync().ConfigureAwait(false);
-            await watch.ConfigureAwait(false);
+            RemoveMarker(marker);
         }
     }
 
-    private async Task WatchForAbortAsync(Guid migrationId, CancellationTokenSource aborted, CancellationToken stop)
+    private async Task<string?> PrepareReplicaAsync(string replicaId, PrepareStorageSwitch request, CancellationToken stop)
     {
-        while (!stop.IsCancellationRequested)
-        {
-            try
-            {
-                await Task.Delay(AbortPollInterval, _timeProvider, stop).ConfigureAwait(false);
-                using var scope = _scopeFactory.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-                if (await db.ObjectStorageMigrations.AnyAsync(
-                        m => m.Id == migrationId && m.Status == ObjectStorageMigrationStatus.Failed, stop).ConfigureAwait(false))
-                {
-                    await aborted.CancelAsync().ConfigureAwait(false);
-                    return;
-                }
-            }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Migration {MigrationId}: reading the row to watch for an abort failed; the next poll retries.", migrationId);
-            }
-        }
-    }
-
-    private async Task<ObjectStorageMigrationRunOutcome> RunInternalAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        var migration = await LoadAsync(migrationId, ct).ConfigureAwait(false);
-        if (migration is null)
-        {
-            _logger.LogWarning("Migration {MigrationId} no longer exists; skipping.", migrationId);
-            return ObjectStorageMigrationRunOutcome.Completed;
-        }
-
-        if (ObjectStorageMigrationStatus.IsTerminal(migration.Status))
-        {
-            LogAlreadyTerminal(_logger, migrationId, migration.Status);
-            return ObjectStorageMigrationRunOutcome.Completed;
-        }
-
-        LogResuming(_logger, migrationId, migration.SourceBackend, migration.TargetBackend, migration.Status);
-
-        using (var scope = _scopeFactory.CreateScope())
-        {
-            InvalidateBackendCaps(scope.ServiceProvider);
-        }
-
-        var enteredSnapshot = await EnterSnapshotAsync(migration, migrationId, owner, ct).ConfigureAwait(false);
-        if (enteredSnapshot is not null)
-        {
-            return enteredSnapshot.Value;
-        }
-
-        var stagesOutcome = await RunSnapshotCopyVerifyAsync(migration, migrationId, owner, ct).ConfigureAwait(false);
-        if (stagesOutcome is not null)
-        {
-            return stagesOutcome.Value;
-        }
-
-        if (migration.Status is not (
-                ObjectStorageMigrationStatus.Cutover
-                or ObjectStorageMigrationStatus.Verifying
-                or ObjectStorageMigrationStatus.Copying
-                or ObjectStorageMigrationStatus.ResnapshotInProgress
-                or ObjectStorageMigrationStatus.Snapshotting
-                or ObjectStorageMigrationStatus.Pending))
-        {
-            _logger.LogWarning(
-                "Migration {MigrationId} has unrecognised non-terminal status {Status}; refusing to cut over without a fresh snapshot+copy+verify.",
-                migrationId, migration.Status);
-            return ObjectStorageMigrationRunOutcome.Completed;
-        }
-
-        return await CutoverAsync(migrationId, owner, ct).ConfigureAwait(false);
-    }
-
-    private async Task<ObjectStorageMigrationRunOutcome?> EnterSnapshotAsync(ObjectStorageMigrationEntity migration, Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        if (migration.Status == ObjectStorageMigrationStatus.Pending)
-        {
-            var claim = await TryClaimPendingAsync(migrationId, owner, ct).ConfigureAwait(false);
-            if (claim == ClaimOutcome.Postponed)
-            {
-                return ObjectStorageMigrationRunOutcome.Postponed;
-            }
-
-            if (claim == ClaimOutcome.Lost)
-            {
-                LogClaimedByAnotherRunner(_logger, migrationId);
-                return ObjectStorageMigrationRunOutcome.Completed;
-            }
-
-            migration.Status = ObjectStorageMigrationStatus.Snapshotting;
-        }
-
-        if (migration.Status == ObjectStorageMigrationStatus.ResnapshotInProgress)
-        {
-            if (!await TryRelatchResnapshottingAsync(migrationId, owner, ct).ConfigureAwait(false))
-            {
-                LogResnapshotLatchLost(_logger, migrationId);
-                return ObjectStorageMigrationRunOutcome.Completed;
-            }
-
-            migration.Status = ObjectStorageMigrationStatus.Snapshotting;
-        }
-
-        if (migration.Status == ObjectStorageMigrationStatus.Snapshotting)
-        {
-            if (!await TryReenterSnapshottingAsync(migrationId, owner, ct).ConfigureAwait(false))
-            {
-                LogSnapshotReentryLost(_logger, migrationId);
-                return ObjectStorageMigrationRunOutcome.Completed;
-            }
-
-            migration.Status = ObjectStorageMigrationStatus.ResnapshotInProgress;
-        }
-
-        return null;
-    }
-
-    private async Task<ObjectStorageMigrationRunOutcome?> RunSnapshotCopyVerifyAsync(ObjectStorageMigrationEntity migration, Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        if (migration.Status == ObjectStorageMigrationStatus.ResnapshotInProgress)
-        {
-            await SnapshotAsync(migrationId, owner, ct).ConfigureAwait(false);
-            if (!await ValidateCapFitAsync(migrationId, owner, ct).ConfigureAwait(false))
-            {
-                return ObjectStorageMigrationRunOutcome.Completed;
-            }
-
-            await SetStatusAsync(migrationId, ObjectStorageMigrationStatus.Copying, owner, ct).ConfigureAwait(false);
-            migration.Status = ObjectStorageMigrationStatus.Copying;
-        }
-
-        if (migration.Status is ObjectStorageMigrationStatus.Copying)
-        {
-            await CopyAsync(migrationId, owner, ct).ConfigureAwait(false);
-            await SetStatusAsync(migrationId, ObjectStorageMigrationStatus.Verifying, owner, ct).ConfigureAwait(false);
-            migration.Status = ObjectStorageMigrationStatus.Verifying;
-        }
-
-        if (migration.Status is ObjectStorageMigrationStatus.Verifying)
-        {
-            await VerifyAsync(migrationId, ct).ConfigureAwait(false);
-            await SetStatusAsync(migrationId, ObjectStorageMigrationStatus.Cutover, owner, ct).ConfigureAwait(false);
-            migration.Status = ObjectStorageMigrationStatus.Cutover;
-        }
-
-        return null;
-    }
-
-    private async Task<ObjectStorageMigrationEntity?> LoadAsync(Guid migrationId, CancellationToken ct)
-    {
-        using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await db.ObjectStorageMigrations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(m => m.Id == migrationId, ct)
+        var answer = await requests
+            .AskAsync<PrepareStorageSwitch, StorageSwitchReadiness>(replicaId, request, AnswerTimeout, stop)
             .ConfigureAwait(false);
+        return answer switch
+        {
+            ReplicaAnswer<StorageSwitchReadiness>.Answered { Value: StorageSwitchReadiness.Ready } => null,
+            ReplicaAnswer<StorageSwitchReadiness>.Answered { Value: StorageSwitchReadiness.CannotRead refusal } =>
+                $"Replica '{replicaId}' cannot take part in the switch: {refusal.Reason}.",
+            ReplicaAnswer<StorageSwitchReadiness>.Gone =>
+                $"Replica '{replicaId}' stopped while the switch was being prepared.",
+            _ => $"Replica '{replicaId}' did not answer within {AnswerTimeout.TotalSeconds:0} seconds.",
+        };
     }
 
-    private async Task SnapshotAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        string sourceBackend;
-        using (var scope = _scopeFactory.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            sourceBackend = (await db.ObjectStorageMigrations
-                .AsNoTracking()
-                .Where(m => m.Id == migrationId)
-                .Select(m => m.SourceBackend)
-                .FirstAsync(ct).ConfigureAwait(false));
-        }
-
-        var rows = new List<(string Ns, string Key, long Size, bool Sensitive)>();
-        using (var scope = _scopeFactory.CreateScope())
-        {
-            var resolver = scope.ServiceProvider.GetRequiredService<IObjectStorageBackendResolver>();
-            var source = resolver.ResolveByName(sourceBackend)
-                ?? throw new InvalidOperationException($"Source backend '{sourceBackend}' is not registered.");
-
-            await foreach (var (ns, key, size, sensitive) in source.EnumerateAsync(ct: ct).ConfigureAwait(false))
-            {
-                rows.Add((ns, key, size, sensitive));
-            }
-        }
-
-        int deleted;
-        do
-        {
-            deleted = await WriteFencedAsync(owner, db => db.Database.ExecuteSqlAsync(
-                $"""
-                DELETE FROM core.object_storage_migration_objects
-                 WHERE ctid IN (SELECT ctid FROM core.object_storage_migration_objects
-                                 WHERE migration_id = {migrationId} LIMIT {SnapshotDeleteChunkSize})
-                """, ct), ct).ConfigureAwait(false);
-        }
-        while (deleted >= SnapshotDeleteChunkSize);
-
-        long total = 0;
-        foreach (var batch in rows.Chunk(SnapshotBatchSize))
-        {
-            await WriteFencedAsync(owner, db =>
-            {
-                foreach (var (ns, key, size, sensitive) in batch)
-                {
-                    db.ObjectStorageMigrationObjects.Add(new ObjectStorageMigrationObjectEntity
-                    {
-                        MigrationId = migrationId,
-                        Namespace = ns,
-                        Key = key,
-                        Sensitive = sensitive,
-                        Size = size,
-                        Copied = false,
-                    });
-                }
-
-                return db.SaveChangesAsync(ct);
-            }, ct).ConfigureAwait(false);
-            total += batch.Length;
-        }
-
-        await WriteFencedAsync(owner, async db => RequireLive(await db.ObjectStorageMigrations.Where(IsLive(migrationId))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(m => m.TotalObjects, (long?)total)
-                .SetProperty(m => m.CopiedObjects, 0L), ct).ConfigureAwait(false)), ct).ConfigureAwait(false);
-
-        LogSnapshotComplete(_logger, migrationId, total);
-    }
-
-    private async Task<bool> ValidateCapFitAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        string targetBackend;
-        string sourceBackend;
-        long? cap;
-        using (var scope = _scopeFactory.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var migration = await db.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == migrationId, ct).ConfigureAwait(false);
-            targetBackend = migration.TargetBackend;
-            sourceBackend = migration.SourceBackend;
-            cap = _capProvider.GetMaxObjectSizeBytes(targetBackend);
-            var catalog = scope.ServiceProvider.GetService<ObjectStorageProviderCatalog>();
-            if (catalog?.Find(sourceBackend) is { } sourceDefinition
-                && catalog.Find(targetBackend) is { } targetDefinition
-                && ObjectStorageProviderLocations.Overlap(sourceDefinition, targetDefinition))
-            {
-                await MarkFailedAsync(migrationId, owner,
-                    $"Source '{sourceBackend}' and target '{targetBackend}' share a storage location: " +
-                    $"{ObjectStorageProviderLocations.Describe(sourceDefinition)} and {ObjectStorageProviderLocations.Describe(targetDefinition)} overlap.",
-                    ct).ConfigureAwait(false);
-                return false;
-            }
-
-            if (catalog?.Find(sourceBackend) is { } probedSource
-                && catalog.Find(targetBackend) is { } probedTarget
-                && ObjectStorageIdentityProbe.IsProbeable(probedSource, probedTarget))
-            {
-                var resolver = scope.ServiceProvider.GetRequiredService<IObjectStorageBackendResolver>();
-                var sourceBackendInstance = resolver.ResolveByName(sourceBackend)
-                    ?? throw new InvalidOperationException($"Source backend '{sourceBackend}' is not registered.");
-                var targetBackendInstance = resolver.ResolveByName(targetBackend)
-                    ?? throw new InvalidOperationException($"Target backend '{targetBackend}' is not registered.");
-                if (await ObjectStorageIdentityProbe.SharesStorageAsync(targetBackendInstance, sourceBackendInstance, ct).ConfigureAwait(false))
-                {
-                    await MarkFailedAsync(migrationId, owner,
-                        $"{ProviderRefusal.SameStorage.Code()}: {ProviderRefusal.SameStorage.Detail(sourceBackend)}",
-                        ct).ConfigureAwait(false);
-                    return false;
-                }
-            }
-        }
-
-        if (cap is null)
-        {
-            await MarkFailedAsync(migrationId, owner,
-                $"Target backend '{targetBackend}' has no definition on this replica.", ct).ConfigureAwait(false);
-            return false;
-        }
-
-        (string Ns, string Key, long Size)? offender = null;
-        using (var scope = _scopeFactory.CreateScope())
-        {
-            var resolver = scope.ServiceProvider.GetRequiredService<IObjectStorageBackendResolver>();
-            var source = resolver.ResolveByName(sourceBackend)
-                ?? throw new InvalidOperationException($"Source backend '{sourceBackend}' is not registered.");
-
-            await foreach (var row in source.EnumerateAsync(ct: ct).ConfigureAwait(false))
-            {
-                if (row.Size > cap.Value)
-                {
-                    offender = (row.Namespace, row.Key, row.Size);
-                    break;
-                }
-            }
-        }
-
-        if (offender is { } o)
-        {
-            await MarkFailedAsync(migrationId, owner,
-                $"Object ({o.Ns}, {o.Key}) of size {o.Size} bytes exceeds the target backend's cap of {cap.Value} bytes.",
-                ct).ConfigureAwait(false);
-            return false;
-        }
-
-        return true;
-    }
-
-    private async Task CopyAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var resolver = scope.ServiceProvider.GetRequiredService<IObjectStorageBackendResolver>();
-
-        var migration = await db.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == migrationId, ct).ConfigureAwait(false);
-        var source = resolver.ResolveByName(migration.SourceBackend)
-            ?? throw new InvalidOperationException($"Source backend '{migration.SourceBackend}' is not registered.");
-        var target = resolver.ResolveByName(migration.TargetBackend)
-            ?? throw new InvalidOperationException($"Target backend '{migration.TargetBackend}' is not registered.");
-
-        var uncopied = await db.ObjectStorageMigrationObjects
-            .AsNoTracking()
-            .Where(o => o.MigrationId == migrationId && !o.Copied)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        var flushed = new List<ObjectStorageMigrationObjectEntity>();
-        var written = 0;
-        foreach (var row in uncopied)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            await using var stream = await source.OpenReadAsync(row.Namespace, row.Key, ct).ConfigureAwait(false);
-            if (stream is not null)
-            {
-                long? size = row.Sensitive ? null : row.Size;
-                owner.EnsureOwner();
-                await target.WriteAsync(row.Namespace, row.Key, stream, size: size, sensitive: row.Sensitive, ct).ConfigureAwait(false);
-                written++;
-            }
-
-            flushed.Add(row);
-            if (flushed.Count >= CopyFlushSize)
-            {
-                await FlushCopiedAsync(migrationId, owner, flushed, written, ct).ConfigureAwait(false);
-                flushed.Clear();
-                written = 0;
-            }
-        }
-
-        if (flushed.Count > 0)
-        {
-            await FlushCopiedAsync(migrationId, owner, flushed, written, ct).ConfigureAwait(false);
-        }
-
-        await RemoveObjectsOutsideSnapshotAsync(db, migrationId, target, owner, ct).ConfigureAwait(false);
-
-        var progress = await db.ObjectStorageMigrations
-            .AsNoTracking()
-            .Where(m => m.Id == migrationId)
-            .Select(m => new { m.CopiedObjects, m.TotalObjects })
-            .FirstAsync(ct)
-            .ConfigureAwait(false);
-        LogCopyStepComplete(_logger, migrationId, progress.CopiedObjects, progress.TotalObjects);
-    }
-
-    private async Task RemoveObjectsOutsideSnapshotAsync(
-        ReeveDbContext db, Guid migrationId, IObjectStorageBackend target, OwnedContext owner, CancellationToken ct)
-    {
-        var snapshot = (await db.ObjectStorageMigrationObjects
-                .AsNoTracking()
-                .Where(o => o.MigrationId == migrationId)
-                .Select(o => new { o.Namespace, o.Key })
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .Select(o => (o.Namespace, o.Key))
-            .ToHashSet();
-
-        var stale = new List<(string Namespace, string Key)>();
-        await foreach (var (ns, key, _, _) in target.EnumerateAsync(ct: ct).ConfigureAwait(false))
-        {
-            if (!snapshot.Contains((ns, key)))
-            {
-                stale.Add((ns, key));
-            }
-        }
-
-        foreach (var (ns, key) in stale)
-        {
-            ct.ThrowIfCancellationRequested();
-            owner.EnsureOwner();
-            await target.DeleteAsync(ns, key, ct).ConfigureAwait(false);
-        }
-
-        if (stale.Count > 0)
-        {
-            LogStaleTargetObjectsRemoved(_logger, migrationId, stale.Count);
-        }
-    }
-
-    private Task<int> FlushCopiedAsync(Guid migrationId, OwnedContext owner, List<ObjectStorageMigrationObjectEntity> rows, int written, CancellationToken ct) =>
-        WriteFencedAsync(owner, async db =>
-        {
-            foreach (var row in rows)
-            {
-                var stub = new ObjectStorageMigrationObjectEntity { MigrationId = migrationId, Namespace = row.Namespace, Key = row.Key };
-                db.ObjectStorageMigrationObjects.Attach(stub);
-                stub.Copied = true;
-            }
-
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return RequireLive(await db.ObjectStorageMigrations.Where(IsLive(migrationId))
-                .ExecuteUpdateAsync(s => s.SetProperty(m => m.CopiedObjects, m => m.CopiedObjects + written), ct)
-                .ConfigureAwait(false));
-        }, ct);
-
-    private static Expression<Func<ObjectStorageMigrationEntity, bool>> IsLive(Guid migrationId) =>
-        m => m.Id == migrationId
-             && m.Status != ObjectStorageMigrationStatus.Done
-             && m.Status != ObjectStorageMigrationStatus.Failed;
-
-    private static int RequireLive(int affected) =>
-        affected > 0 ? affected : throw new MigrationEndedException();
-
-    private sealed class MigrationEndedException : Exception;
-
-    private async Task<T> WriteFencedAsync<T>(OwnedContext owner, Func<ReeveDbContext, Task<T>> write, CancellationToken ct)
-    {
-        using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        await using var tx = await _fence.BeginAsync(owner, db, ct).ConfigureAwait(false);
-        var result = await write(db).ConfigureAwait(false);
-        await tx.CommitAsync(ct).ConfigureAwait(false);
-        return result;
-    }
-
-    private async Task VerifyAsync(Guid migrationId, CancellationToken ct)
-    {
-        using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var resolver = scope.ServiceProvider.GetRequiredService<IObjectStorageBackendResolver>();
-
-        var migration = await db.ObjectStorageMigrations.FirstAsync(m => m.Id == migrationId, ct).ConfigureAwait(false);
-        if (ObjectStorageMigrationStatus.IsTerminal(migration.Status))
-        {
-            throw new MigrationEndedException();
-        }
-
-        var target = resolver.ResolveByName(migration.TargetBackend)
-            ?? throw new InvalidOperationException($"Target backend '{migration.TargetBackend}' is not registered.");
-
-        var rows = await db.ObjectStorageMigrationObjects
-            .Where(o => o.MigrationId == migrationId)
-            .Select(o => new { o.Namespace, o.Key })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        foreach (var r in rows)
-        {
-            var meta = await target.GetMetadataAsync(r.Namespace, r.Key, ct).ConfigureAwait(false);
-            if (meta is null)
-            {
-                throw new InvalidOperationException(
-                    $"Verify step failed: target backend is missing ({r.Namespace}, {r.Key}).");
-            }
-        }
-
-        LogVerifyConfirmedParity(_logger, migrationId, rows.Count);
-    }
-
-    private async Task<ObjectStorageMigrationRunOutcome> CutoverAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        owner.EnsureOwner();
-
-        using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var runtimeSettings = scope.ServiceProvider.GetRequiredService<IRuntimeSettingsStore>();
-
-        var migration = await db.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == migrationId, ct).ConfigureAwait(false);
-
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-
-        if (!await TryDrainAsync(db, withMigrationMutex: false, migrationId, "cutover", ct).ConfigureAwait(false))
-        {
-            return ObjectStorageMigrationRunOutcome.Postponed;
-        }
-
-        var completedUtc = _timeProvider.GetUtcNow();
-        var advanced = await db.ObjectStorageMigrations
-            .Where(m => m.Id == migrationId && m.Status == ObjectStorageMigrationStatus.Cutover)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Done)
-                .SetProperty(m => m.CompletedUtc, (DateTimeOffset?)completedUtc)
-                .SetProperty(m => m.Error, (string?)null), ct)
-            .ConfigureAwait(false);
-        if (advanced == 0)
-        {
-            LogNotInCutover(_logger, migrationId);
-            return ObjectStorageMigrationRunOutcome.Completed;
-        }
-
-        await runtimeSettings.SetAsync(
-            MigrationStatusCache.RuntimeSettingsCategory,
-            MigrationStatusCache.ActiveBackendKey,
-            migration.TargetBackend,
-            sensitive: false,
-            ct).ConfigureAwait(false);
-
-        await tx.CommitAsync(ct).ConfigureAwait(false);
-
-        _statusCache.UpdateActiveBackend(migration.TargetBackend);
-        _statusCache.UpdateMigrationStatus(migrationId, ObjectStorageMigrationStatus.Done, migration.TargetBackend);
-
-        if (OnBeforeCutoverInvalidateForTests is { } hook)
-        {
-            await hook().ConfigureAwait(false);
-        }
-
-        InvalidateBackendCaps(scope.ServiceProvider);
-
-        LogCutoverCommitted(_logger, migrationId, migration.TargetBackend);
-        return ObjectStorageMigrationRunOutcome.Completed;
-    }
-
-    private static void InvalidateBackendCaps(IServiceProvider services)
-    {
-        services.GetService<BackendCapReader>()?.Invalidate();
-    }
-
-    private async Task<ClaimOutcome> TryClaimPendingAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        owner.EnsureOwner();
-        using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-
-        if (!await TryDrainAsync(db, withMigrationMutex: true, migrationId, "claim", ct).ConfigureAwait(false))
-        {
-            return ClaimOutcome.Postponed;
-        }
-
-        var affected = await db.ObjectStorageMigrations
-            .Where(m => m.Id == migrationId && m.Status == ObjectStorageMigrationStatus.Pending)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, ObjectStorageMigrationStatus.Snapshotting), ct)
-            .ConfigureAwait(false);
-
-        if (affected == 0)
-        {
-            return ClaimOutcome.Lost;
-        }
-
-        await tx.CommitAsync(ct).ConfigureAwait(false);
-        _statusCache.UpdateMigrationStatus(migrationId, ObjectStorageMigrationStatus.Snapshotting);
-        return ClaimOutcome.Claimed;
-    }
-
-    private async Task<bool> TryReenterSnapshottingAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        var affected = await WriteFencedAsync(owner, db => db.ObjectStorageMigrations
-            .Where(m => m.Id == migrationId && m.Status == ObjectStorageMigrationStatus.Snapshotting)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, ObjectStorageMigrationStatus.ResnapshotInProgress), ct), ct)
-            .ConfigureAwait(false);
-
-        if (affected == 0)
-        {
-            return false;
-        }
-
-        _statusCache.UpdateMigrationStatus(migrationId, ObjectStorageMigrationStatus.ResnapshotInProgress);
-        return true;
-    }
-
-    private async Task<bool> TryRelatchResnapshottingAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
-    {
-        var affected = await WriteFencedAsync(owner, db => db.ObjectStorageMigrations
-            .Where(m => m.Id == migrationId && m.Status == ObjectStorageMigrationStatus.ResnapshotInProgress)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, ObjectStorageMigrationStatus.Snapshotting), ct), ct)
-            .ConfigureAwait(false);
-
-        if (affected == 0)
-        {
-            return false;
-        }
-
-        _statusCache.UpdateMigrationStatus(migrationId, ObjectStorageMigrationStatus.Snapshotting);
-        return true;
-    }
-
-    private async Task<bool> TryDrainAsync(ReeveDbContext db, bool withMigrationMutex, Guid migrationId, string step, CancellationToken ct)
-    {
-        bool acquired;
-        TimeSpan waitBound;
-        if (DrainForTests is { } drainForTests)
-        {
-            acquired = await drainForTests(withMigrationMutex, ct).ConfigureAwait(false);
-            waitBound = acquired ? TimeSpan.Zero : _admissionHoldTimeout;
-        }
-        else
-        {
-            var attempt = await ObjectStorageAuthority.TryDrainDetailedAsync(
-                db, BarrierLockTimeout, withMigrationMutex, ct, _admissionHoldTimeout).ConfigureAwait(false);
-            acquired = attempt.Acquired;
-            waitBound = attempt.WaitBound;
-        }
-
-        if (acquired)
-        {
-            return true;
-        }
-
-        _logger.LogWarning(
-            "Migration {MigrationId} {Step} postponed: the storage drain reached its {WaitBound} wait bound.",
-            migrationId, step, waitBound);
-        return false;
-    }
-
-    private enum ClaimOutcome
-    {
-        Claimed,
-        Postponed,
-        Lost,
-    }
-
-    private async Task SetStatusAsync(Guid migrationId, string newStatus, OwnedContext owner, CancellationToken ct)
-    {
-        await WriteFencedAsync(owner, async db => RequireLive(await db.ObjectStorageMigrations.Where(IsLive(migrationId))
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, newStatus), ct).ConfigureAwait(false)), ct).ConfigureAwait(false);
-        _statusCache.UpdateMigrationStatus(migrationId, newStatus);
-    }
-
-    private async Task MarkFailedAsync(Guid migrationId, OwnedContext owner, string error, CancellationToken ct)
+    private async Task WriteMarkerAsync(string marker, string folder, CancellationToken stop)
     {
         try
         {
-            var completedUtc = _timeProvider.GetUtcNow();
-            var marked = await WriteFencedAsync(owner, db => db.ObjectStorageMigrations.Where(IsLive(migrationId))
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Failed)
-                    .SetProperty(m => m.Error, error)
-                    .SetProperty(m => m.CompletedUtc, (DateTimeOffset?)completedUtc), ct), ct).ConfigureAwait(false);
-            if (marked > 0)
-            {
-                _statusCache.UpdateMigrationStatus(migrationId, ObjectStorageMigrationStatus.Failed);
-                _logger.LogWarning("Migration {MigrationId} marked failed: {Error}", migrationId, error);
-            }
+            await File.WriteAllTextAsync(marker, replicas.Self.ReplicaId, stop).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is OwnershipLostException or CommitOutcomeUnknownException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            LogFailureNotRecorded(_logger, ex, migrationId, error);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to record migration {MigrationId} failure ({Error}); state inconsistent.", migrationId, error);
+            throw new InvalidOperationException(
+                $"Replica '{replicas.Self.ReplicaId}' cannot write to the folder '{folder}': {exception.Message}", exception);
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} interrupted by a stop; the next owner resumes it.")]
-    private static partial void LogInterruptedByStop(ILogger logger, Guid migrationId);
+    private void RemoveMarker(string? marker)
+    {
+        if (marker is null)
+        {
+            return;
+        }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} was ended while this pass ran (an operator aborted it); the pass stops without writing.")]
-    private static partial void LogEndedDuringPass(ILogger logger, Guid migrationId);
+        try
+        {
+            File.Delete(marker);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            LogMarkerNotRemoved(logger, exception, marker);
+        }
+    }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId}: this replica no longer owns the kind; the pass ends and the next owner resumes it.")]
-    private static partial void LogKindOwnershipLost(ILogger logger, Guid migrationId);
+    private async Task RefuseSharedStorageAsync(
+        string sourceName, IObjectStorageBackend source, string targetName, IObjectStorageBackend target, CancellationToken stop)
+    {
+        if (catalog.Find(sourceName) is not { } sourceDefinition || catalog.Find(targetName) is not { } targetDefinition)
+        {
+            return;
+        }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} already terminal ({Status}); skipping.")]
-    private static partial void LogAlreadyTerminal(ILogger logger, Guid migrationId, string status);
+        if (ObjectStorageProviderLocations.Overlap(sourceDefinition, targetDefinition))
+        {
+            throw new InvalidOperationException(
+                $"Source '{sourceName}' and target '{targetName}' share a storage location: " +
+                $"{ObjectStorageProviderLocations.Describe(sourceDefinition)} and {ObjectStorageProviderLocations.Describe(targetDefinition)} overlap.");
+        }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Resuming migration {MigrationId} ({Source} → {Target}) at status {Status}.")]
-    private static partial void LogResuming(ILogger logger, Guid migrationId, string source, string target, string status);
+        if (ObjectStorageIdentityProbe.IsProbeable(sourceDefinition, targetDefinition)
+            && await ObjectStorageIdentityProbe.SharesStorageAsync(target, source, stop).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException(
+                $"{ProviderRefusal.SameStorage.Code()}: {ProviderRefusal.SameStorage.Detail(sourceName)}");
+        }
+    }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} already claimed by another runner (pending → snapshotting CAS lost); skipping.")]
-    private static partial void LogClaimedByAnotherRunner(ILogger logger, Guid migrationId);
+    private async Task CopyAsync(
+        SwitchRun run, IObjectStorageBackend source, IObjectStorageBackend target, long cap, CancellationToken stop)
+    {
+        var objects = await ListAsync(source, stop).ConfigureAwait(false);
+        foreach (var ((ns, key), (size, _)) in objects)
+        {
+            if (size > cap)
+            {
+                throw new InvalidOperationException(
+                    $"Object ({ns}, {key}) of size {size} bytes exceeds the target backend's cap of {cap} bytes.");
+            }
+        }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} resnapshotting re-latch CAS lost to another runner; skipping.")]
-    private static partial void LogResnapshotLatchLost(ILogger logger, Guid migrationId);
+        long copied = 0;
+        await SaveProgressAsync(run, copied, objects.Count, stop).ConfigureAwait(false);
+        foreach (var ((ns, key), (size, sensitive)) in objects)
+        {
+            stop.ThrowIfCancellationRequested();
+            await using (var content = await source.OpenReadAsync(ns, key, stop).ConfigureAwait(false))
+            {
+                if (content is not null)
+                {
+                    await target.WriteAsync(ns, key, content, sensitive ? null : size, sensitive, stop).ConfigureAwait(false);
+                }
+            }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} snapshotting re-entry CAS lost to another runner; skipping.")]
-    private static partial void LogSnapshotReentryLost(ILogger logger, Guid migrationId);
+            copied++;
+            if (copied % ProgressInterval == 0 || copied == objects.Count)
+            {
+                await SaveProgressAsync(run, copied, objects.Count, stop).ConfigureAwait(false);
+            }
+        }
+    }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} snapshot complete: {Total} objects.")]
-    private static partial void LogSnapshotComplete(ILogger logger, Guid migrationId, long total);
+    private async Task CompareAsync(
+        Guid switchId, IObjectStorageBackend source, IObjectStorageBackend target, CancellationToken stop)
+    {
+        var expected = await ListAsync(source, stop).ConfigureAwait(false);
+        var found = await ListAsync(target, stop).ConfigureAwait(false);
+        foreach (var (name, (size, sensitive)) in expected)
+        {
+            if (!found.TryGetValue(name, out var copy))
+            {
+                throw new InvalidOperationException($"Object ({name.Namespace}, {name.Key}) is missing in the target after the copy.");
+            }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} copy step complete: {Copied}/{Total}.")]
-    private static partial void LogCopyStepComplete(ILogger logger, Guid migrationId, long copied, long? total);
+            if (!sensitive && copy.Size != size)
+            {
+                throw new InvalidOperationException(
+                    $"Object ({name.Namespace}, {name.Key}) has {size} bytes in the source and {copy.Size} bytes in the target after the copy.");
+            }
+        }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} removed {Count} objects from the target that the source no longer holds.")]
-    private static partial void LogStaleTargetObjectsRemoved(ILogger logger, Guid migrationId, int count);
+        var surplus = found.Keys.Where(name => !expected.ContainsKey(name)).ToList();
+        foreach (var (ns, key) in surplus)
+        {
+            await target.DeleteAsync(ns, key, stop).ConfigureAwait(false);
+        }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} verify step confirmed parity for {Count} objects.")]
-    private static partial void LogVerifyConfirmedParity(ILogger logger, Guid migrationId, int count);
+        LogCompared(logger, switchId, expected.Count, surplus.Count);
+    }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} is no longer in cutover; another runner moved it on, so this cutover changes nothing.")]
-    private static partial void LogNotInCutover(ILogger logger, Guid migrationId);
+    private async Task CutOverAsync(SwitchRun run, string target, CancellationToken stop)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(stop).ConfigureAwait(false);
+        await db.Database.AdvisoryXactLockAsync(ObjectStorageAuthority.MigrationMutex, cancellationToken: stop).ConfigureAwait(false);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} cutover committed; active backend is now '{Backend}'.")]
-    private static partial void LogCutoverCommitted(ILogger logger, Guid migrationId, string backend);
+        var completed = time.GetUtcNow();
+        var advanced = await db.ObjectStorageMigrations
+            .Where(m => m.Id == run.SwitchId && m.RunId == run.RunId && m.Status == ObjectStorageMigrationStatus.Copying)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Done)
+                .SetProperty(m => m.CompletedUtc, (DateTimeOffset?)completed)
+                .SetProperty(m => m.Error, (string?)null), stop)
+            .ConfigureAwait(false);
+        if (advanced == 0)
+        {
+            throw new SwitchEndedException();
+        }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} failure ({Error}) not recorded: the tenure ended or the commit is unknown; the next owner re-reads the row.")]
-    private static partial void LogFailureNotRecorded(ILogger logger, Exception exception, Guid migrationId, string error);
+        await scope.ServiceProvider.GetRequiredService<IRuntimeSettingsStore>().SetAsync(
+            ObjectStorageStateCache.RuntimeSettingsCategory,
+            ObjectStorageStateCache.ActiveBackendKey,
+            target,
+            sensitive: false,
+            stop).ConfigureAwait(false);
+        await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task SaveProgressAsync(SwitchRun run, long copied, long total, CancellationToken stop)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var saved = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ObjectStorageMigrations
+            .Where(m => m.Id == run.SwitchId && m.RunId == run.RunId && m.Status == ObjectStorageMigrationStatus.Copying)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.TotalObjects, (long?)total)
+                .SetProperty(m => m.CopiedObjects, copied), stop)
+            .ConfigureAwait(false);
+        if (saved == 0)
+        {
+            throw new SwitchEndedException();
+        }
+    }
+
+    private async Task<bool> ClaimAsync(SwitchRun run, CancellationToken stop)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ObjectStorageMigrations
+            .Where(m => m.Id == run.SwitchId
+                && (m.Status == ObjectStorageMigrationStatus.Pending || m.Status == ObjectStorageMigrationStatus.Copying))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Copying)
+                .SetProperty(m => m.RunId, (Guid?)run.RunId), stop)
+            .ConfigureAwait(false) > 0;
+    }
+
+    private async Task MarkFailedAsync(SwitchRun run, string error)
+    {
+        var completed = time.GetUtcNow();
+        await using var scope = scopeFactory.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ObjectStorageMigrations
+            .Where(m => m.Id == run.SwitchId && m.RunId == run.RunId && m.Status == ObjectStorageMigrationStatus.Copying)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Failed)
+                .SetProperty(m => m.Error, error)
+                .SetProperty(m => m.CompletedUtc, (DateTimeOffset?)completed), CancellationToken.None)
+            .ConfigureAwait(false);
+    }
+
+    private readonly record struct SwitchRun(Guid SwitchId, Guid RunId);
+
+    private static async Task<Dictionary<(string Namespace, string Key), (long Size, bool Sensitive)>> ListAsync(
+        IObjectStorageBackend backend, CancellationToken ct)
+    {
+        var objects = new Dictionary<(string Namespace, string Key), (long Size, bool Sensitive)>();
+        await foreach (var (ns, key, size, sensitive) in backend.EnumerateAsync(ct: ct).ConfigureAwait(false))
+        {
+            objects[(ns, key)] = (size, sensitive);
+        }
+
+        return objects;
+    }
+
+    private sealed class SwitchEndedException : Exception;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Object-storage switch {SwitchId}: {Source} -> {Target} starts copying.")]
+    private static partial void LogStarted(ILogger logger, Guid switchId, string source, string target);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Object-storage switch {SwitchId}: the target holds all {Count} objects; {Surplus} others were deleted from it.")]
+    private static partial void LogCompared(ILogger logger, Guid switchId, int count, int surplus);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Object-storage switch {SwitchId} is done; the active backend is '{Backend}'.")]
+    private static partial void LogDone(ILogger logger, Guid switchId, string backend);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Object-storage switch {SwitchId} has already ended; this run stops.")]
+    private static partial void LogEnded(ILogger logger, Guid switchId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Object-storage switch {SwitchId} was interrupted because this replica stops; the next run copies from the start.")]
+    private static partial void LogInterruptedByStop(ILogger logger, Guid switchId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Object-storage switch {SwitchId} failed.")]
+    private static partial void LogFailed(ILogger logger, Exception exception, Guid switchId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The file '{Marker}' that a storage switch wrote could not be removed; delete it by hand.")]
+    private static partial void LogMarkerNotRemoved(ILogger logger, Exception exception, string marker);
 }

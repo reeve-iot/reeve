@@ -57,9 +57,8 @@ public sealed class LogicalDeviceBasicTilePreferencesTests : IDisposable
             .Returns(call => new EffectiveDeviceAccessResponse(call.ArgAt<Guid>(1), true, true, "RolePermissions", null));
         service = new LogicalDeviceService(
             db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now), notifier,
-            NullLogger<LogicalDeviceService>.Instance, accessor, authz, Substitute.For<IDeviceHistorySweepSignal>(),
-            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), Substitute.For<IWorkflowDraftRewriter>(),
-            Substitute.For<Reeve.Cluster.IChangeLog>());
+            NullLogger<LogicalDeviceService>.Instance, accessor, authz,
+            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), Substitute.For<IWorkflowDraftRewriter>());
     }
 
     public void Dispose() => db.Dispose();

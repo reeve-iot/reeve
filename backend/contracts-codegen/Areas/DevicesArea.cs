@@ -179,9 +179,7 @@ internal sealed class DevicesArea : ContractArea
 
         area.Member<PhysicalDeviceDetailResponse>(nameof(PhysicalDeviceDetailResponse.FirmwareVersion)).Optional(MayBeAbsent)
             .Member<PhysicalDeviceDetailResponse>(nameof(PhysicalDeviceDetailResponse.State)).Optional(MayBeAbsent)
-            .Member<PhysicalDeviceDetailResponse>(nameof(PhysicalDeviceDetailResponse.WorkloadObservation)).Optional(MayBeAbsent)
-            .Member<PhysicalDeviceDetailResponse>(nameof(PhysicalDeviceDetailResponse.SupportsRedescribe)).Optional(MayBeAbsent)
-            .Member<WorkloadObservationDiagnosticsResponse>(nameof(WorkloadObservationDiagnosticsResponse.BehindOwnerMs)).Optional(MayBeAbsent);
+            .Member<PhysicalDeviceDetailResponse>(nameof(PhysicalDeviceDetailResponse.SupportsRedescribe)).Optional(MayBeAbsent);
     }
 
     private static void DefineLogicalDevices(AreaBuilder area)

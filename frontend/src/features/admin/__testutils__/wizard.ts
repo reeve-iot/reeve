@@ -46,7 +46,6 @@ export function installResponse(
   return {
     pluginTypeId: WIZARD_PLUGIN_TYPE,
     version: '1.0.0',
-    assemblyPath: '/plugins/acme-coordinator/Reeve.Plugins.AcmeCoordinator.dll',
     ...overrides,
   }
 }

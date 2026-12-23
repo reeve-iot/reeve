@@ -5,7 +5,6 @@ public sealed class ReplicaEligibility
     private readonly Lock gate = new();
     private volatile bool eligible = true;
     private long fences;
-    private CancellationTokenSource period = new();
     private TaskCompletionSource nextFence = NewSignal();
 
     public bool IsEligible => eligible;
@@ -21,37 +20,18 @@ public sealed class ReplicaEligibility
         }
     }
 
-    public CancellationToken EligibleToken
-    {
-        get
-        {
-            lock (gate)
-            {
-                return period.Token;
-            }
-        }
-    }
-
     public void Fence()
     {
-        CancellationTokenSource? ended = null;
         TaskCompletionSource fenced;
         lock (gate)
         {
             fences++;
-            if (eligible)
-            {
-                eligible = false;
-                ended = period;
-            }
-
+            eligible = false;
             fenced = nextFence;
             nextFence = NewSignal();
         }
 
         fenced.TrySetResult();
-
-        _ = ended?.CancelAsync();
     }
 
     public bool TryReadmit(long fencesSeen)
@@ -63,12 +43,7 @@ public sealed class ReplicaEligibility
                 return false;
             }
 
-            if (!eligible)
-            {
-                period = new CancellationTokenSource();
-                eligible = true;
-            }
-
+            eligible = true;
             return true;
         }
     }

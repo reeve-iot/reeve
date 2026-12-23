@@ -38,7 +38,6 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterAlertSources(IServiceCollection services)
     {
-        services.AddClusterStatusSection<Reeve.Infrastructure.Cluster.ReplicaStatus.ReeveStatusSection>();
         services.AddHealthAlerts();
         services.AddSingleton<Reeve.Infrastructure.Security.ITlsRejectionSink, Reeve.Infrastructure.Security.AlertTlsRejectionSink>();
         services.TryAddSingleton<Reeve.Infrastructure.Security.OpenTlsRejections>();

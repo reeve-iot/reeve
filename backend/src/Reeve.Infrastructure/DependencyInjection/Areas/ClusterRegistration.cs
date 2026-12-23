@@ -1,14 +1,11 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Abstractions;
-using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.BackendCluster.Fleet;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration;
 using StackExchange.Redis;
 
@@ -16,15 +13,12 @@ namespace Reeve.Infrastructure.DependencyInjection;
 
 public static partial class ServiceCollectionExtensions
 {
-    private static void RegisterReplicaRoster(IServiceCollection services)
+    private static void RegisterPoolAlertFacts(IServiceCollection services)
     {
-        services.AddSingleton<Reeve.Application.ReplicaStatus.IReplicaRosterReader, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaRosterReader>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolAlertFacts>(sp => new Reeve.Infrastructure.Plugins.Pools.PoolAlertFactsReader(
             sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(), sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaLivenessStamper>();
-        services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaBootStatePruner>();
-        services.TryAddSingleton<HeldUnitKinds>();
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Supervision.PooledProxies>(), sp.GetRequiredService<TimeProvider>()));
     }
 
     private static void RegisterRedis(IServiceCollection services, IConfiguration configuration)
@@ -39,40 +33,14 @@ public static partial class ServiceCollectionExtensions
 
         services.AddSingleton<IConnectionMultiplexer>(sp =>
             ReeveRedisConfiguration.Connect(sp.GetRequiredService<IOptions<RedisOptions>>().Value.ConnectionString));
-        services.AddSingleton<RedisHealthCheck>();
     }
 
-    private static void RegisterReplicaRequests(IServiceCollection services, IConfiguration configuration)
+    private static void RegisterReplicaRequests(IServiceCollection services)
     {
         services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>();
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Ask.ReplicaRelayEnvelope>();
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>();
-        services.AddClusterMemberAskHandler<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>();
-        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay>(
-            sp, new Lazy<Reeve.Cluster.IClusterAsk>(() => sp.GetRequiredService<Reeve.Cluster.IClusterAsk>()), TimeProvider.System));
-        services.AddSingleton<IReplicaRequestRelay>(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay>());
-
         services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaEligibility>();
 
-        services.AddSingleton<Reeve.Infrastructure.Cluster.IReplicaIdConflictReporter, Reeve.Infrastructure.Cluster.ReplicaIdConflictReporter>();
-        services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaIdConflictAlertReconciler>();
-        services.AddReeveJob<Reeve.Infrastructure.Cluster.ReplicaIdConflictAlertJob>(Reeve.Infrastructure.Cluster.ReplicaIdConflictAlertJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
-        services.AddSingleton<IHostBuildConsensus, Reeve.Infrastructure.Cluster.HostBuildConsensus>();
-        services.AddCoordinationOptions(configuration);
-
-        services.AddHostedService(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Cluster.ReplicaIdConflictCheckHostedService>(
-            sp, TimeProvider.System));
-    }
-
-    public static IServiceCollection AddCoordinationOptions(this IServiceCollection services, IConfiguration configuration)
-    {
-        services.TryAddSingleton(configuration);
-        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Reeve.Infrastructure.Cluster.CoordinationOptions>,
-            Reeve.Infrastructure.Cluster.CoordinationOptionsValidator>();
-        services.AddOptions<Reeve.Infrastructure.Cluster.CoordinationOptions>()
-            .Bind(configuration.GetSection(Reeve.Infrastructure.Cluster.CoordinationOptions.SectionName))
-            .ValidateOnStart();
-        return services;
+        services.AddFleet();
     }
 
     internal static void RefuseAReplicaIdNoColumnHolds(string replicaId)

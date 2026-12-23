@@ -290,8 +290,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
 
         var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
         _records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(),
-            identity, membership, Substitute.For<ISystemClock>(), lifetime);
+            registry, identity, membership, Substitute.For<ISystemClock>(), lifetime);
 
         var services = new ServiceCollection();
         services.AddSingleton<IPluginInstanceOutage>(_outage);
@@ -307,7 +306,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         var descriptor = new PluginTypeDescriptor(
             TypeId,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
-            new PluginPartsDescriptor([], [], []));
+            new PluginPartsDescriptor([], []));
         return PooledFactories.Of(
             descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), new PooledBindings(), TimeProvider.System, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3),
             PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);

@@ -5,7 +5,6 @@ namespace Reeve.PluginHost.Supervision;
 
 internal enum OperatorGoal
 {
-    Stopped,
     Started,
     Reloaded,
 }
@@ -23,16 +22,17 @@ internal abstract record Verdict
 
 internal static class InstanceMachine
 {
+    private static readonly TimeSpan RefusalRetry = TimeSpan.FromMinutes(5);
+
     private static readonly IReadOnlyList<InstanceEffect> NoEffects = [];
 
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
     public static InstanceStep Transition(InstanceEntry? entry, InstanceEvent @event, DateTimeOffset now) => @event switch
     {
-        InstanceEvent.Desire desire => Reconcile(Desired(entry, desire.Build, desire.Generation), now, sweep: true),
+        InstanceEvent.Desire desire => Reconcile(Desired(entry, desire.Build), now, sweep: true),
         InstanceEvent.Sweep => Known(entry, current => Reconcile(current, now, sweep: true)),
         InstanceEvent.Dismiss => Known(entry, current => Reconcile(current with { Want = Want.Unwanted }, now, sweep: true)),
-        InstanceEvent.OperatorStop stop => Known(entry, current => Reconcile(Held(current, stop.Generation), now, sweep: true)),
         InstanceEvent.OperatorStart => Known(entry, current => Reconcile(current with { Want = Want.Wanted, Phase = Cleared(current.Phase) }, now, sweep: false)),
         InstanceEvent.OperatorReload => Known(entry, Reload),
         InstanceEvent.Moved moved => Known(entry, current => Moved(current, moved.Incarnation)),
@@ -43,7 +43,6 @@ internal static class InstanceMachine
 
     public static OperatorAnswer.Refused? Refusal(Guid instanceId, InstanceEntry? entry, InstanceOperation operation) => operation switch
     {
-        InstanceOperation.Stop => null,
         InstanceOperation.Start => entry is { Want: not Want.Unwanted } ? null : NotEnabled(instanceId, "starting it"),
         InstanceOperation.Reload => entry switch
         {
@@ -56,9 +55,8 @@ internal static class InstanceMachine
         _ => throw new InvalidOperationException($"The instance operation {operation.GetType().Name} is not a known case."),
     };
 
-    public static InstanceEvent EventOf(InstanceOperation operation, long generation) => operation switch
+    public static InstanceEvent EventOf(InstanceOperation operation) => operation switch
     {
-        InstanceOperation.Stop => new InstanceEvent.OperatorStop(generation),
         InstanceOperation.Start => new InstanceEvent.OperatorStart(),
         InstanceOperation.Reload => new InstanceEvent.OperatorReload(),
         _ => throw new InvalidOperationException($"The instance operation {operation.GetType().Name} is not a known case."),
@@ -66,7 +64,6 @@ internal static class InstanceMachine
 
     public static OperatorGoal GoalOf(InstanceOperation operation) => operation switch
     {
-        InstanceOperation.Stop => OperatorGoal.Stopped,
         InstanceOperation.Start => OperatorGoal.Started,
         InstanceOperation.Reload => OperatorGoal.Reloaded,
         _ => throw new InvalidOperationException($"The instance operation {operation.GetType().Name} is not a known case."),
@@ -75,8 +72,6 @@ internal static class InstanceMachine
     public static Verdict Judge(Guid instanceId, OperatorGoal goal, InstanceEntry? entry) => (goal, entry?.Phase) switch
     {
         (_, InstancePhase.Starting or InstancePhase.Reloading or InstancePhase.Stopping or InstancePhase.Confirming) => new Verdict.Pending(),
-        (OperatorGoal.Stopped, InstancePhase.Unknown unknown) => Answer(Refused(unknown.Fault)),
-        (OperatorGoal.Stopped, _) => Answer(new OperatorAnswer.Accepted()),
         (_, InstancePhase.Running) => Answer(new OperatorAnswer.Accepted()),
         (_, InstancePhase.BackingOff backingOff) => Answer(Refused(backingOff.Fault)),
         (_, InstancePhase.Refused refused) => Answer(Refused(refused.Fault)),
@@ -102,6 +97,15 @@ internal static class InstanceMachine
         _ => throw new InvalidOperationException($"The instance phase {entry.Phase.GetType().Name} is not a known case."),
     };
 
+    public static StartFailures? FailuresOf(InstanceEntry entry) => entry.Phase switch
+    {
+        InstancePhase.BackingOff backingOff => FailuresOf(backingOff),
+        InstancePhase.Unknown { After: InstancePhase.BackingOff backingOff } => FailuresOf(backingOff),
+        InstancePhase.Stopping { After: InstancePhase.BackingOff backingOff } => FailuresOf(backingOff),
+        InstancePhase.Starting { Attempts: > 0 } starting => new StartFailures(starting.Attempts, null),
+        _ => null,
+    };
+
     public static long IncarnationOf(InstanceEntry entry) => entry.Phase switch
     {
         InstancePhase.Running running => running.Observed.Incarnation,
@@ -109,12 +113,14 @@ internal static class InstanceMachine
         _ => 0,
     };
 
-    public static InstancePhase InterruptedStart(int attempts, long onVersion, DateTimeOffset now)
+    public static InstancePhase InterruptedStart(int attempts, InstanceBuild on, DateTimeOffset now)
     {
         var fault = new Fault(InstanceFaults.LifecycleUnconfirmed, "The pool supervisor ended during the start of the instance.", NoData);
-        var backingOff = NextBackOff(attempts, onVersion, fault, now);
+        var backingOff = NextBackOff(attempts, on, fault, now);
         return backingOff.RetryAt <= now ? backingOff : new InstancePhase.Unknown(fault, backingOff);
     }
+
+    private static StartFailures FailuresOf(InstancePhase.BackingOff backingOff) => new(backingOff.Attempts, backingOff.RetryAt);
 
     private static InstanceStep Reconcile(InstanceEntry entry, DateTimeOffset now, bool sweep) => entry.Phase switch
     {
@@ -122,7 +128,7 @@ internal static class InstanceMachine
         InstancePhase.Starting or InstancePhase.Reloading or InstancePhase.Stopping or InstancePhase.Confirming => Keep(entry),
         InstancePhase.Running running => WhenRunning(entry, running, sweep),
         InstancePhase.BackingOff backingOff => WhenBackingOff(entry, backingOff, now, sweep),
-        InstancePhase.Refused refused => WhenRefused(entry, refused),
+        InstancePhase.Refused refused => WhenRefused(entry, refused, now, sweep),
         InstancePhase.Unknown => sweep ? Halt(entry) : Keep(entry),
         _ => throw new InvalidOperationException($"The instance phase {entry.Phase.GetType().Name} is not a known case."),
     };
@@ -130,7 +136,6 @@ internal static class InstanceMachine
     private static InstanceStep WhenAbsent(InstanceEntry entry) => entry.Want switch
     {
         Want.Wanted => Begin(entry, 0),
-        Want.Held => Keep(entry),
         Want.Unwanted => Drop,
         _ => throw UnknownWant(entry.Want),
     };
@@ -139,41 +144,40 @@ internal static class InstanceMachine
     {
         Want.Wanted when running.Observed.LoadedBuild != entry.Build => Restart(entry),
         Want.Wanted => sweep ? Confirm(entry, running) : Keep(entry),
-        Want.Held or Want.Unwanted => Halt(entry),
+        Want.Unwanted => Halt(entry),
         _ => throw UnknownWant(entry.Want),
     };
 
     private static InstanceStep WhenBackingOff(InstanceEntry entry, InstancePhase.BackingOff backingOff, DateTimeOffset now, bool sweep) => entry.Want switch
     {
-        Want.Wanted when entry.Build.ConfigurationVersion > backingOff.FailedOnVersion => Begin(entry, 0),
+        Want.Wanted when entry.Build != backingOff.FailedOn => Begin(entry, 0),
         Want.Wanted => sweep && backingOff.RetryAt <= now ? Begin(entry, backingOff.Attempts) : Keep(entry),
-        Want.Held or Want.Unwanted => Halt(entry),
+        Want.Unwanted => Halt(entry),
         _ => throw UnknownWant(entry.Want),
     };
 
-    private static InstanceStep WhenRefused(InstanceEntry entry, InstancePhase.Refused refused) => entry.Want switch
+    private static InstanceStep WhenRefused(InstanceEntry entry, InstancePhase.Refused refused, DateTimeOffset now, bool sweep) => entry.Want switch
     {
-        Want.Wanted => entry.Build != refused.OnBuild || entry.Generation > refused.At ? Begin(entry, 0) : Keep(entry),
-        Want.Held => Keep(entry with { Phase = new InstancePhase.Absent() }),
+        Want.Wanted => entry.Build != refused.OnBuild || (sweep && refused.RetryAt <= now) ? Begin(entry, 0) : Keep(entry),
         Want.Unwanted => Drop,
         _ => throw UnknownWant(entry.Want),
     };
 
     private static InstanceStep StartSettled(InstanceEntry entry, InstanceState result, DateTimeOffset now) => entry.Phase switch
     {
-        InstancePhase.Starting starting => Settle(entry, starting.On, starting.At, starting.Attempts, false, result, now),
-        InstancePhase.Reloading reloading => Settle(entry, reloading.On, reloading.At, 0, false, result, now),
-        InstancePhase.Confirming confirming when confirming.Moved && entry.Want == Want.Wanted && !confirming.ReloadAfter && result is InstanceState.Running same && same.Incarnation == confirming.Previous.Observed.Incarnation => BeginMoved(entry),
-        InstancePhase.Confirming confirming => Settle(entry, confirming.Previous.Observed.LoadedBuild, entry.Generation, 0, confirming.ReloadAfter, result, now),
+        InstancePhase.Starting starting => Settle(entry, starting.On, starting.Attempts, false, result, now),
+        InstancePhase.Reloading reloading => Settle(entry, reloading.On, 0, false, result, now),
+        InstancePhase.Confirming { Moved: true, ReloadAfter: false } confirming when entry.Want == Want.Wanted && result is InstanceState.Running same && same.Incarnation == confirming.Previous.Observed.Incarnation => BeginMoved(entry),
+        InstancePhase.Confirming confirming => Settle(entry, confirming.Previous.Observed.LoadedBuild, 0, confirming.ReloadAfter, result, now),
         _ => Keep(entry),
     };
 
-    private static InstanceStep Settle(InstanceEntry entry, InstanceBuild started, long at, int attempts, bool reloadAfter, InstanceState result, DateTimeOffset now) => result switch
+    private static InstanceStep Settle(InstanceEntry entry, InstanceBuild started, int attempts, bool reloadAfter, InstanceState result, DateTimeOffset now) => result switch
     {
         InstanceState.Running running when reloadAfter && entry.Want == Want.Wanted => Restart(entry with { Phase = new InstancePhase.Running(running) }),
         InstanceState.Running running => Reconcile(entry with { Phase = new InstancePhase.Running(running) }, now, sweep: false),
-        InstanceState.Failed failed => Failed(entry with { Phase = Failure(started, at, attempts, failed.Fault, now) }, now),
-        _ => Failed(entry with { Phase = Failure(started, at, attempts, Unexpected(result), now) }, now),
+        InstanceState.Failed failed => Failed(entry with { Phase = Failure(started, attempts, failed.Fault, now) }, now),
+        _ => Failed(entry with { Phase = Failure(started, attempts, Unexpected(result), now) }, now),
     };
 
     private static InstanceStep Failed(InstanceEntry entry, DateTimeOffset now) =>
@@ -196,7 +200,7 @@ internal static class InstanceMachine
     };
 
     private static InstanceStep BeginMoved(InstanceEntry entry) =>
-        new(entry with { Phase = new InstancePhase.Starting(0, entry.Build, entry.Generation, Moved: true) }, [new InstanceEffect.Start(entry.Build, entry.Generation)]);
+        new(entry with { Phase = new InstancePhase.Starting(0, entry.Build, Moved: true) }, [new InstanceEffect.Start(entry.Build)]);
 
     private static InstanceStep Reload(InstanceEntry entry) => entry.Phase switch
     {
@@ -205,32 +209,28 @@ internal static class InstanceMachine
         _ => Keep(entry),
     };
 
-    private static InstancePhase Failure(InstanceBuild build, long at, int attempts, Fault fault, DateTimeOffset now)
+    private static InstancePhase Failure(InstanceBuild build, int attempts, Fault fault, DateTimeOffset now)
     {
         if (InstanceFaults.IsRefusal(fault.Code))
         {
-            return new InstancePhase.Refused(fault, build, at);
+            return new InstancePhase.Refused(fault, build, now + RefusalRetry);
         }
 
-        var backingOff = NextBackOff(attempts, build.ConfigurationVersion, fault, now);
+        var backingOff = NextBackOff(attempts, build, fault, now);
         return InstanceFaults.IsUnknownOutcome(fault.Code) ? new InstancePhase.Unknown(fault, backingOff) : backingOff;
     }
 
-    private static InstancePhase.BackingOff NextBackOff(int attempts, long failedOnVersion, Fault fault, DateTimeOffset now) =>
-        new(attempts + 1, now + StartBackoff.DelayAfter(attempts + 1, SupervisorTimings.EnsureInterval), failedOnVersion, fault);
+    private static InstancePhase.BackingOff NextBackOff(int attempts, InstanceBuild failedOn, Fault fault, DateTimeOffset now) =>
+        new(attempts + 1, now + StartBackoff.DelayAfter(attempts + 1, SupervisorTimings.EnsureInterval), failedOn, fault);
 
     private static Fault Unexpected(InstanceState result) =>
         new(InstanceFaults.StartFailed, $"The instance answered {result.GetType().Name} to a start.", NoData);
 
-    private static InstanceEntry Desired(InstanceEntry? entry, InstanceBuild build, long generation) => entry switch
+    private static InstanceEntry Desired(InstanceEntry? entry, InstanceBuild build) => entry switch
     {
-        null => new InstanceEntry(Want.Wanted, build, new InstancePhase.Absent(), generation),
-        { Want: Want.Held } when generation <= entry.HeldAt => entry with { Build = build, Generation = generation },
-        _ => entry with { Want = Want.Wanted, Build = build, Generation = generation },
+        null => new InstanceEntry(Want.Wanted, build, new InstancePhase.Absent()),
+        _ => entry with { Want = Want.Wanted, Build = build },
     };
-
-    private static InstanceEntry Held(InstanceEntry entry, long generation) =>
-        entry with { Want = entry.Want == Want.Unwanted ? Want.Unwanted : Want.Held, HeldAt = Math.Max(entry.HeldAt, generation) };
 
     private static InstancePhase Cleared(InstancePhase phase) =>
         phase is InstancePhase.BackingOff or InstancePhase.Refused ? new InstancePhase.Absent() : phase;
@@ -241,13 +241,13 @@ internal static class InstanceMachine
     private static InstanceStep Keep(InstanceEntry entry) => new(entry, NoEffects);
 
     private static InstanceStep Begin(InstanceEntry entry, int attempts) =>
-        new(entry with { Phase = new InstancePhase.Starting(attempts, entry.Build, entry.Generation) }, [new InstanceEffect.Start(entry.Build, entry.Generation)]);
+        new(entry with { Phase = new InstancePhase.Starting(attempts, entry.Build) }, [new InstanceEffect.Start(entry.Build)]);
 
     private static InstanceStep Confirm(InstanceEntry entry, InstancePhase.Running running) =>
-        new(entry with { Phase = new InstancePhase.Confirming(running) }, [new InstanceEffect.Start(entry.Build, entry.Generation)]);
+        new(entry with { Phase = new InstancePhase.Confirming(running) }, [new InstanceEffect.Start(entry.Build)]);
 
     private static InstanceStep Restart(InstanceEntry entry) =>
-        new(entry with { Phase = new InstancePhase.Reloading(entry.Build, entry.Generation) }, [new InstanceEffect.Reload(entry.Build, entry.Generation)]);
+        new(entry with { Phase = new InstancePhase.Reloading(entry.Build) }, [new InstanceEffect.Reload(entry.Build)]);
 
     private static InstanceStep Halt(InstanceEntry entry) =>
         new(entry with { Phase = new InstancePhase.Stopping(AfterStop(entry)) }, [new InstanceEffect.Stop()]);

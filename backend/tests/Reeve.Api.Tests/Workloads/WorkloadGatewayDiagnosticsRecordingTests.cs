@@ -18,11 +18,8 @@ using Reeve.Contracts.Workloads;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Workloads.Abstractions;
-using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Api.Tests.Workloads;
@@ -237,24 +234,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
     }
 
     [Fact]
-    public async Task A_connection_closed_because_observation_replication_found_a_newer_session_records_superseded()
-    {
-        var recorder = new CapturingRecorder();
-        using var socket = new SessionFakeWebSocket();
-        var observations = ObservationFactory(close =>
-        {
-            var session = Substitute.For<IObservationSession>();
-            session.RunAsync(Arg.Any<CancellationToken>()).Returns(_ => close("superseded by a newer session"));
-            return Task.FromResult(session);
-        });
-
-        await RunSessionAsync(recorder, socket, observations: observations);
-
-        recorder.Disconnects.Should().ContainSingle()
-            .Which.Cause.Should().Be(WorkloadSessionDisconnectCause.Superseded, "the server closed the connection, not the client");
-    }
-
-    [Fact]
     public async Task A_connection_the_registry_supersedes_with_a_newer_session_records_superseded()
     {
         var recorder = new CapturingRecorder();
@@ -268,28 +247,10 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
 
     private sealed class SupersedingRegistry : NoopSessionRegistry
     {
-        private IWorkloadSessionHandle? _current;
-
         public override async ValueTask<WorkloadSessionInfo> RegisterAsync(IWorkloadSessionHandle handle, CancellationToken cancellationToken = default)
         {
-            if (_current is { } current)
-            {
-                await current.CloseAsync("superseded by a newer session", WorkloadSessionDisconnectCause.Superseded, cancellationToken);
-            }
-
-            _current = handle;
+            await handle.CloseAsync("superseded by a newer session", WorkloadSessionDisconnectCause.Superseded, cancellationToken);
             return handle.Info;
-        }
-
-        public override async ValueTask FlushPendingCommandsAsync(Guid instanceId, CancellationToken cancellationToken = default)
-        {
-            var newer = Substitute.For<IWorkloadSessionHandle>();
-            newer.InstanceId.Returns(instanceId);
-            var sessionId = Guid.NewGuid();
-            newer.SessionId.Returns(sessionId);
-            newer.Info.Returns(new WorkloadSessionInfo(instanceId, sessionId, "spec-hash", new ProtocolRange("1", "1"), "1.0.0", null,
-                SessionNow, SessionNow));
-            await RegisterAsync(newer, cancellationToken);
         }
     }
 
@@ -323,7 +284,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
 
         socket.SentFrames.Should().NotContain(f => f.Type == SessionFrameType.HelloAck);
         registry.Registered.Should().Be(0, "a parked socket on a revoked token must not replace the session registered for the instance");
-        registry.Flushed.Should().Be(0);
         recorder.Attempts.Should().NotContain(a => a.State == WorkloadSessionAttemptState.SessionLive);
         recorder.Disconnects.Should().ContainSingle()
             .Which.Cause.Should().Be(WorkloadSessionDisconnectCause.ServerRevokedToken);
@@ -343,7 +303,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
             "a session whose token was revoked after the handshake resolve must never be acknowledged");
         registry.Registered.Should().Be(1, "the session registers first, so a revoke landing after the re-check still finds it");
         registry.Removed.Should().Be(1, "the refused session leaves the registry it was briefly in");
-        registry.Flushed.Should().Be(0, "no queued command may reach a session on a revoked token");
         recorder.Attempts.Should().NotContain(a => a.State == WorkloadSessionAttemptState.SessionLive);
         recorder.Disconnects.Should().ContainSingle()
             .Which.Cause.Should().Be(WorkloadSessionDisconnectCause.ServerRevokedToken);
@@ -360,7 +319,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         await RunSessionAsync(recorder, socket, registry: registry);
 
         socket.SentFrames.Should().Contain(f => f.Type == SessionFrameType.HelloAck);
-        registry.Flushed.Should().Be(1);
         recorder.Attempts.Should().Contain(a => a.State == WorkloadSessionAttemptState.SessionLive);
     }
 
@@ -375,7 +333,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
     {
         public int Registered { get; private set; }
         public int Removed { get; private set; }
-        public int Flushed { get; private set; }
 
         public override ValueTask<WorkloadSessionInfo> RegisterAsync(IWorkloadSessionHandle handle, CancellationToken cancellationToken = default)
         {
@@ -387,52 +344,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         {
             Removed++;
             return ValueTask.FromResult(true);
-        }
-
-        public override ValueTask FlushPendingCommandsAsync(Guid instanceId, CancellationToken cancellationToken = default)
-        {
-            Flushed++;
-            return ValueTask.CompletedTask;
-        }
-    }
-
-    [Fact]
-    public async Task The_durable_command_backlog_is_flushed_only_after_the_HELLO_ACK_is_on_the_wire()
-    {
-        var recorder = new CapturingRecorder();
-        using var socket = new SessionFakeWebSocket();
-        socket.CompleteInbound();
-
-        var registry = new FlushOrderingRegistry(socket);
-        await RunSessionAsync(recorder, socket, registry: registry);
-
-        registry.FlushCalls.Should().Be(1, "every established session must flush its durable command backlog");
-        registry.FramesAtRegister.Should().BeEmpty("registering must not push anything onto a socket that has not been acked yet");
-        registry.FramesAtFlush.Should().Contain(SessionFrameType.HelloAck,
-            "the ack must already be on the wire when the backlog is flushed, or the sidecar drops every flushed COMMAND for good");
-    }
-
-    private sealed class FlushOrderingRegistry : NoopSessionRegistry
-    {
-        private readonly SessionFakeWebSocket _socket;
-
-        public FlushOrderingRegistry(SessionFakeWebSocket socket) => _socket = socket;
-
-        public List<SessionFrameType> FramesAtRegister { get; } = new();
-        public List<SessionFrameType> FramesAtFlush { get; } = new();
-        public int FlushCalls { get; private set; }
-
-        public override ValueTask<WorkloadSessionInfo> RegisterAsync(IWorkloadSessionHandle handle, CancellationToken cancellationToken = default)
-        {
-            FramesAtRegister.AddRange(_socket.SentFrames.Select(f => f.Type));
-            return ValueTask.FromResult(handle.Info);
-        }
-
-        public override ValueTask FlushPendingCommandsAsync(Guid instanceId, CancellationToken cancellationToken = default)
-        {
-            FlushCalls++;
-            FramesAtFlush.AddRange(_socket.SentFrames.Select(f => f.Type));
-            return ValueTask.CompletedTask;
         }
     }
 
@@ -449,7 +360,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         AdvancingClock? clock = null,
         int pingSeconds = 3600,
         IWorkloadSessionRegistry? registry = null,
-        IObservationSessionFactory? observations = null,
         TimeProvider? time = null,
         TokenRevocation revocation = TokenRevocation.None)
     {
@@ -461,12 +371,7 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         services.AddSingleton<ISystemClock>(clock ?? new AdvancingClock(SessionNow));
         services.AddSingleton(registry ?? new NoopSessionRegistry());
         services.AddSingleton<IWorkloadSessionSink, NoopSessionSink>();
-        services.AddSingleton<Reeve.Application.Generations.IConfigActionRunner>(new FakeConfigActionRunner());
-        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadObservationReplicationOptions()));
         services.AddSingleton(time ?? TimeProvider.System);
-        services.AddSingleton<IWorkloadRegistrationFence>(
-            sp => new WorkloadRegistrationFence(sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton(observations ?? ObservationFactory(_ => Task.FromResult<IObservationSession>(NoObservationSession.Instance)));
         services.Configure<WorkloadGatewayOptions>(o => { });
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadGatewayOptions { ServerPingSeconds = pingSeconds }));
 
@@ -489,16 +394,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await WorkloadGatewayEndpoint.RunSessionForTestAsync(context, socket, RouteInstance, SessionRawToken, tokenInfo, source: "test", cts.Token);
-    }
-
-    private static IObservationSessionFactory ObservationFactory(Func<Func<string, Task>, Task<IObservationSession>> create)
-    {
-        var observations = Substitute.For<IObservationSessionFactory>();
-        observations.ReserveAsync(default, default, default, default).ReturnsForAnyArgs(call =>
-            Task.FromResult(new ObservationRegistration(call.ArgAt<Guid>(0), call.ArgAt<Guid>(1), call.ArgAt<long>(2), null)));
-        observations.CreateAsync(default!, default!, default!, default)
-            .ReturnsForAnyArgs(call => create(call.ArgAt<Func<string, Task>>(2)));
-        return observations;
     }
 
     private sealed class PingClock : FakeTimeProvider
@@ -546,8 +441,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
 
     private class NoopSessionRegistry : IWorkloadSessionRegistry
     {
-        public virtual ValueTask FlushPendingCommandsAsync(Guid instanceId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-
         public event Action<WorkloadSessionInfo>? LocalSessionOpened { add { } remove { } }
         public event Action<WorkloadSessionInfo>? LocalSessionClosed { add { } remove { } }
         public ValueTask<AdapterSessionLocation> LocateAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
@@ -556,12 +449,10 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         public ValueTask<WorkloadSessionInfo?> GetSessionAsync(Guid instanceId, CancellationToken cancellationToken = default) => ValueTask.FromResult<WorkloadSessionInfo?>(null);
         public ValueTask<IReadOnlyList<WorkloadSessionInfo>> GetAllAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<WorkloadSessionInfo>>(Array.Empty<WorkloadSessionInfo>());
         public virtual ValueTask<WorkloadSessionInfo> RegisterAsync(IWorkloadSessionHandle handle, CancellationToken cancellationToken = default) => ValueTask.FromResult(handle.Info);
-        public ValueTask TouchAsync(Guid instanceId, Guid sessionId, DateTimeOffset activityUtc, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
         public virtual ValueTask<bool> RemoveAsync(Guid instanceId, Guid sessionId, CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
         public ValueTask<WorkloadCommandDispatch> SendCommandAsync(Guid instanceId, AdapterCommand command, CancellationToken cancellationToken = default) => ValueTask.FromResult(WorkloadCommandDispatch.NoSession);
         public ValueTask<WorkloadCommandAwaitOutcome> SendCommandAndAwaitAsync(Guid instanceId, AdapterCommand command, TimeSpan timeout, CancellationToken cancellationToken = default) => ValueTask.FromResult(WorkloadCommandAwaitOutcome.NoSession);
         public ValueTask<bool> SendFrameAsync(Guid instanceId, SessionEnvelope envelope, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
-        public ValueTask<WorkloadSessionLocality> GetLocalityAsync(Guid instanceId, CancellationToken cancellationToken = default) => ValueTask.FromResult(WorkloadSessionLocality.NoSession);
     }
 
     private sealed class SessionFakeWebSocket : WebSocket

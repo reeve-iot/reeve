@@ -5,49 +5,50 @@ using Reeve.PluginHost.Grains;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
-internal sealed record RefusedInstance(Guid InstanceId, string PluginTypeId, string Text);
+internal sealed record DesiredInputs(
+    PluginInstanceState Instances,
+    PluginPoolAssignmentState Assignments,
+    PluginTypeState Types,
+    PluginGrantState Grants);
 
-internal abstract record PoolDesired
-{
-    private PoolDesired()
-    {
-    }
-
-    public sealed record Ready(DesiredInstances Set, IReadOnlyList<RefusedInstance> Refused) : PoolDesired;
-
-    public sealed record Silent(string Reason) : PoolDesired;
-}
+internal sealed record PoolDesired(DesiredInstances Set, IReadOnlyList<RefusedInstance> Refused, IReadOnlyList<UnreadyInstance> Unready);
 
 internal static class PoolDesiredSets
 {
     private sealed record Typed(Guid Id, PluginInstanceRowState Row, PluginTypeEntry? Entry, PooledTypeLoad Load);
 
-    public static async Task<PoolDesired> BuildAsync(string poolId, PluginConfig config, IPooledTypeBuilds builds, CancellationToken cancellationToken)
+    public static async Task<PoolDesired> BuildAsync(string poolId, DesiredInputs inputs, IPooledTypeBuilds builds, CancellationToken cancellationToken)
     {
-        var members = config.Instances.Rows
-            .Where(row => row.Value.IsEnabled && config.Assignments.TryPoolOf(row.Value.PluginTypeId) == poolId)
-            .Select(row => (Id: row.Key, Row: row.Value, Entry: config.Types.Types.GetValueOrDefault(PluginTypeState.Fold(row.Value.PluginTypeId))))
-            .Where(member => !PluginTypeState.Uninstalled(member.Entry))
+        var members = inputs.Instances.Rows
+            .Where(row => row.Value.IsEnabled && inputs.Assignments.TryPoolOf(row.Value.PluginTypeId) == poolId)
+            .Select(row => (Id: row.Key, Row: row.Value, Entry: inputs.Types.Find(row.Value.PluginTypeId)))
             .Select(member => new Typed(member.Id, member.Row, member.Entry, builds.LoadOf(member.Row.PluginTypeId, member.Entry?.InstalledVersion)))
+            .OrderBy(member => member.Id)
             .ToList();
-        var behind = members
-            .Select(member => member.Row.PluginTypeId)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(typeId => BehindOf(typeId, members.First(member => string.Equals(member.Row.PluginTypeId, typeId, StringComparison.OrdinalIgnoreCase))))
-            .OfType<string>()
-            .FirstOrDefault();
-        if (behind is not null)
+        var runnable = new List<Typed>();
+        var refused = new List<RefusedInstance>();
+        var unready = new List<UnreadyInstance>();
+        foreach (var member in members)
         {
-            return new PoolDesired.Silent(behind);
+            if (member.Load is PooledTypeLoad.Refused refusal)
+            {
+                refused.Add(new RefusedInstance(member.Id, member.Row.PluginTypeId, refusal.Text));
+            }
+            else if (UnreadyReasonOf(member) is { } reason)
+            {
+                unready.Add(new UnreadyInstance(member.Id, member.Row.PluginTypeId, reason));
+            }
+            else
+            {
+                runnable.Add(member);
+            }
         }
 
-        var runnable = members.Where(member => member.Load is PooledTypeLoad.Loaded).ToList();
-        var refused = members
-            .Where(member => member.Load is PooledTypeLoad.Refused)
-            .Select(member => new RefusedInstance(member.Id, member.Row.PluginTypeId, ((PooledTypeLoad.Refused)member.Load).Text))
-            .OrderBy(instance => instance.InstanceId)
-            .ToList();
-        return new PoolDesired.Ready(new DesiredInstances(config.Number, await InstancesAsync(runnable, config, builds, cancellationToken).ConfigureAwait(false)), refused);
+        var (instances, unopened) = await InstancesAsync(runnable, inputs, builds, cancellationToken).ConfigureAwait(false);
+        return new PoolDesired(
+            new DesiredInstances(instances) { Unready = [.. unready.Select(instance => instance.InstanceId).Concat(unopened.Select(instance => instance.InstanceId)).Order()] },
+            [.. refused.Concat(unopened).OrderBy(instance => instance.InstanceId)],
+            unready);
     }
 
     public static string GrantFingerprintOf(PluginGrantTypeState state)
@@ -60,27 +61,36 @@ internal static class PoolDesiredSets
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
     }
 
-    private static string? BehindOf(string typeId, Typed member) => (member.Entry, member.Load) switch
+    private static string? UnreadyReasonOf(Typed member) => (member.Entry, member.Load) switch
     {
-        (_, PooledTypeLoad.Behind) => $"the plugin type '{typeId}' is not loaded on this replica yet",
+        (_, PooledTypeLoad.Behind) => $"the plugin type '{member.Row.PluginTypeId}' is not loaded on this replica yet",
         ({ InstalledVersion: { } named }, PooledTypeLoad.Loaded { Version: { } held }) when !string.Equals(named, held, StringComparison.Ordinal) =>
-            $"the plugin type '{typeId}' is loaded at version {held} on this replica and the configuration names version {named}",
+            $"the plugin type '{member.Row.PluginTypeId}' is loaded at version {held} on this replica and version {named} is installed",
+        ({ ArtifactSha256: { } named }, PooledTypeLoad.Loaded { ArtifactSha256: { } held }) when !string.Equals(named, held, StringComparison.OrdinalIgnoreCase) =>
+            $"the plugin type '{member.Row.PluginTypeId}' is loaded from another artifact on this replica than the installed one",
         _ => null,
     };
 
-    private static async Task<IReadOnlyList<DesiredInstance>> InstancesAsync(
-        List<Typed> members, PluginConfig config, IPooledTypeBuilds builds, CancellationToken cancellationToken)
+    private static async Task<(IReadOnlyList<DesiredInstance> Instances, IReadOnlyList<RefusedInstance> Unopened)> InstancesAsync(
+        List<Typed> members, DesiredInputs inputs, IPooledTypeBuilds builds, CancellationToken cancellationToken)
     {
-        var built = new Dictionary<string, PooledTypeBuild>(StringComparer.OrdinalIgnoreCase);
         var desired = new List<DesiredInstance>(members.Count);
-        foreach (var member in members.OrderBy(member => member.Id))
+        var unopened = new List<RefusedInstance>();
+        foreach (var ofType in members.GroupBy(member => member.Row.PluginTypeId, StringComparer.OrdinalIgnoreCase))
         {
-            if (!built.TryGetValue(member.Row.PluginTypeId, out var build))
+            PooledTypeBuild build;
+            try
             {
-                built[member.Row.PluginTypeId] = build = await builds.BuildAsync(member.Row.PluginTypeId, cancellationToken).ConfigureAwait(false);
+                build = await builds.BuildAsync(ofType.Key, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
+            {
+                unopened.AddRange(ofType.Select(member => new RefusedInstance(
+                    member.Id, member.Row.PluginTypeId, $"The files of the plugin type '{ofType.Key}' cannot be opened: {exception.Message}")));
+                continue;
             }
 
-            desired.Add(new DesiredInstance(
+            desired.AddRange(ofType.Select(member => new DesiredInstance(
                 member.Id,
                 new InstanceBuild(
                     member.Row.PluginTypeId,
@@ -88,9 +98,9 @@ internal static class PoolDesiredSets
                     build.FilesDigest,
                     member.Row.ConfigRevision,
                     build.EntryPath,
-                    GrantFingerprintOf(config.Grants.KeyState(member.Row.PluginTypeId)))));
+                    GrantFingerprintOf(inputs.Grants.KeyState(member.Row.PluginTypeId))))));
         }
 
-        return desired;
+        return ([.. desired.OrderBy(instance => instance.InstanceId)], unopened);
     }
 }

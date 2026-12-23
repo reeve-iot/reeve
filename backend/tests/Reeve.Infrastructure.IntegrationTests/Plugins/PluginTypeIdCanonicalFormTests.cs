@@ -88,9 +88,8 @@ public sealed class PluginTypeIdCanonicalFormTests
         var (_, instance) = SeedPlugin(db, Guid.NewGuid());
         await db.SaveChangesAsync();
 
-        (await PluginInstallLocks.OldestInstanceAsync(db, TypeId, CancellationToken.None))!.Id.Should().Be(instance.Id);
-        (await PluginInstallLocks.OldestInstanceAsync(db, "Acme-Agent", CancellationToken.None)).Should().BeNull();
-        PluginInstallLocks.UpdateStartLockKey(TypeId).Should().Be("plugin-update-start:acme-agent");
+        (await PluginInstanceQueries.OldestInstanceAsync(db, TypeId, CancellationToken.None))!.Id.Should().Be(instance.Id);
+        (await PluginInstanceQueries.OldestInstanceAsync(db, "Acme-Agent", CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]

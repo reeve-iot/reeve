@@ -19,8 +19,6 @@ import type { WorkloadManagedState, WorkloadSettingsResponse } from '../../../co
 
 const ROUTE = '/api/integrations/workload-orchestrator'
 const MASK = '••••••••'
-const SHA_A = 'aaaaaaaa11112222333344445555666677778888'
-const SHA_B = 'bbbbbbbb11112222333344445555666677778888'
 
 function settingsResponse(managed?: WorkloadManagedState): WorkloadSettingsResponse {
   const providers = {
@@ -55,20 +53,12 @@ function settingsResponse(managed?: WorkloadManagedState): WorkloadSettingsRespo
 
 const providersState = {
   feature: 'workload-providers',
-  declaredSha: SHA_A,
-  declarationError: null,
-  active: { version: 3, sha: SHA_A, activatedAtUtc: '2026-11-10T08:00:00Z' },
   pending: null,
-  notServedReason: null,
 }
 
 const orchestratorState = {
   feature: 'workload-orchestrator',
-  declaredSha: SHA_B,
-  declarationError: null,
-  active: null,
   pending: { code: 'provider_switch_blocked', reason: 'Instance cam-1 still runs on kubernetes.', sinceUtc: '2026-11-11T09:30:00Z' },
-  notServedReason: null,
 }
 
 const listOnly: WorkloadManagedState = {
@@ -233,9 +223,7 @@ describe('WorkloadOrchestratorSettingsPage — managed workload settings', () =>
     expect(screen.getByRole('checkbox', { name: /pause reconciliation/i })).toBeEnabled()
 
     const status = screen.getByTestId('managed-status-workload-providers')
-    expect(status).toHaveTextContent('Declared: aaaaaaaa')
-    expect(status).toHaveTextContent(/Active: version 3 \(aaaaaaaa\), activated/)
-    expect(status).not.toHaveTextContent(SHA_A)
+    expect(status).toHaveTextContent('The declaration is applied.')
     expect(screen.queryByTestId('managed-status-workload-orchestrator')).not.toBeInTheDocument()
   })
 
@@ -283,7 +271,7 @@ describe('WorkloadOrchestratorSettingsPage — managed workload settings', () =>
     expect(screen.queryByText(MASK)).not.toBeInTheDocument()
   })
 
-  it('offers every provider when the list is managed but not served on this replica', async () => {
+  it('offers every provider when the managed list has not been applied yet', async () => {
     const user = setupUser()
     respond({ ...listOnly, configuredProviders: null })
     render(<WorkloadOrchestratorSettingsPage />)
@@ -364,8 +352,7 @@ describe('WorkloadOrchestratorSettingsPage — managed workload settings', () =>
     expect(screen.getByRole('checkbox', { name: /pause reconciliation/i })).toBeEnabled()
 
     const status = screen.getByTestId('managed-status-workload-orchestrator')
-    expect(status).toHaveTextContent('Declared: bbbbbbbb')
-    expect(within(status).getByText(/running on the database settings \(version 0\)/)).toBeInTheDocument()
+    expect(status).not.toHaveTextContent('The declaration is applied.')
     expect(within(status).getByTestId('managed-pending-workload-orchestrator')).toHaveTextContent(
       'Instance cam-1 still runs on kubernetes.',
     )
@@ -394,21 +381,6 @@ describe('WorkloadOrchestratorSettingsPage — managed workload settings', () =>
     render(<WorkloadOrchestratorSettingsPage />)
 
     expect(await screen.findByTestId('provider-switch-pending-banner')).toHaveTextContent('no provider is active yet')
-  })
-
-  it('shows a declaration error of a managed feature', async () => {
-    respond({ ...selectionOnly, orchestrator: { ...orchestratorState, pending: null, declarationError: 'Provider is required.' } })
-    render(<WorkloadOrchestratorSettingsPage />)
-
-    expect(await screen.findByTestId('managed-declaration-error-workload-orchestrator')).toHaveTextContent('Provider is required.')
-  })
-
-  it('shows why a managed feature is not served on this replica', async () => {
-    const reason = 'The active snapshot is not served: cannot resolve Kubernetes:Kubeconfig (ref:vault/kube).'
-    respond({ ...selectionOnly, orchestrator: { ...orchestratorState, pending: null, notServedReason: reason } })
-    render(<WorkloadOrchestratorSettingsPage />)
-
-    expect(await screen.findByTestId('managed-not-served-workload-orchestrator')).toHaveTextContent(reason)
   })
 
   it('treats a feature flagged as managed on the signed-in user as read-only before the settings say so', async () => {

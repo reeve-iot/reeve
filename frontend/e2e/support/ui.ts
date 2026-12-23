@@ -250,6 +250,14 @@ export async function submitNewPluginInstanceForm(page: Page): Promise<void> {
   await grantButton.click()
 }
 
+export async function openBlueprintDetails(page: Page, name: string): Promise<void> {
+  await page
+    .locator('.MuiCard-root')
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .getByRole('button', { name: 'Details' })
+    .click()
+}
+
 async function waitForPostLoginState(page: Page): Promise<'landing' | 'change-password' | 'failed' | 'locked'> {
   const outcome = await Promise.any([
     page.waitForURL(POST_LOGIN_LANDING_URL, { timeout: 15_000 }).then(() => 'landing' as const),

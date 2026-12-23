@@ -27,9 +27,7 @@ function buildInstance(overrides: Partial<PluginInstanceResponse> = {}): PluginI
     healthMessage: null,
     createdAtUtc: new Date('2025-01-01').toISOString() as unknown as Date,
     config: {},
-    updateAvailable: false,
     loadedAssemblySha256: null,
-    pendingAssemblySha256: null,
     ...overrides,
   })
 }
@@ -118,7 +116,7 @@ async function clickReloadAndWaitForPolling(opts: {
     </Wrapper>,
   )
 
-  await screen.findByText(/Loaded SHA:/i)
+  await screen.findByText(/Devices that will be transiently offline/i)
 
   const checkbox = screen.getByRole('checkbox', {
     name: /acknowledge-devices-offline|I understand/i,

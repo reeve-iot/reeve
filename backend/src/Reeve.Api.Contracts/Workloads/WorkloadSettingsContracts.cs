@@ -46,18 +46,6 @@ public sealed record WorkloadSettingsResponse
     public WorkloadManagedState? Managed { get; init; }
 }
 
-public sealed record WorkloadManagedActiveVersion
-{
-    [JsonPropertyName("version")]
-    public required int Version { get; init; }
-
-    [JsonPropertyName("sha")]
-    public required string Sha { get; init; }
-
-    [JsonPropertyName("activatedAtUtc")]
-    public required DateTimeOffset ActivatedAtUtc { get; init; }
-}
-
 public sealed record WorkloadManagedPending
 {
     [JsonPropertyName("code")]
@@ -75,20 +63,8 @@ public sealed record WorkloadManagedFeatureState
     [JsonPropertyName("feature")]
     public required string Feature { get; init; }
 
-    [JsonPropertyName("declaredSha")]
-    public string? DeclaredSha { get; init; }
-
-    [JsonPropertyName("declarationError")]
-    public string? DeclarationError { get; init; }
-
-    [JsonPropertyName("active")]
-    public WorkloadManagedActiveVersion? Active { get; init; }
-
     [JsonPropertyName("pending")]
     public WorkloadManagedPending? Pending { get; init; }
-
-    [JsonPropertyName("notServedReason")]
-    public string? NotServedReason { get; init; }
 }
 
 public sealed record WorkloadProviderSwitchPendingState

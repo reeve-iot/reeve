@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Operations;
 
 namespace Reeve.Api.Controllers;
 
@@ -87,13 +88,12 @@ public sealed class PluginRepositoriesController(
     /// <see cref="CancellationToken"/>: tying it to <c>HttpContext.RequestAborted</c> let a closed tab silently truncate the walk; bounded by <see cref="ManualSyncTimeout"/> and shutdown instead.</summary>
     [HttpPost("{id:guid}/sync")]
     [EnableRateLimiting("plugin-sync")]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Sync(Guid id)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -109,14 +109,12 @@ public sealed class PluginRepositoriesController(
         }
         catch (PluginInstallFailedException ex)
         {
-            var status = ex.Reason switch
-            {
-                "repository_not_found" => StatusCodes.Status404NotFound,
-                PluginInstallFailedException.InstallInProgressReason => StatusCodes.Status409Conflict,
-                PluginInstallFailedException.ReplicaNotServingReason => StatusCodes.Status503ServiceUnavailable,
-                _ => StatusCodes.Status422UnprocessableEntity,
-            };
+            var status = ex.Reason == "repository_not_found" ? StatusCodes.Status404NotFound : StatusCodes.Status422UnprocessableEntity;
             return StatusCode(status, CreateInstallProblem(status, ex));
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        {
+            return Accepted();
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -193,9 +191,12 @@ public sealed class PluginRepositoriesController(
             {
                 "release_not_found" or "repository_not_found" => StatusCodes.Status404NotFound,
                 PluginInstallFailedException.InstallInProgressReason => StatusCodes.Status409Conflict,
+                PluginOperationEndedException.OperationEndedReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.NoPluginPoolReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolRequiredReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolDiffersReason => StatusCodes.Status409Conflict,
+                PluginInstallFailedException.InstallPoolNotAnsweringReason => StatusCodes.Status503ServiceUnavailable,
+                PluginInstallFailedException.InstallTimedOutReason => StatusCodes.Status503ServiceUnavailable,
                 PluginInstallFailedException.PluginDirectoryNotWritableReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstanceDeletedReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstanceNotNamedReason => StatusCodes.Status400BadRequest,

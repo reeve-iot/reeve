@@ -3,28 +3,21 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using NSubstitute;
 using Reeve.Api.ClusterHost;
 using Reeve.Application.Configuration;
 using Reeve.Application.Devices;
 using Reeve.Application.Generations;
-using Reeve.Application.Abstractions;
 using Reeve.Cluster;
-using Reeve.Cluster.Redis;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Authorization.Reconciling;
-using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Cluster.Slots;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.HealthChecks;
-using Reeve.Infrastructure.ObjectStorage.Providers;
-using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Workflows.Reconciling;
 using StackExchange.Redis;
 
@@ -34,48 +27,32 @@ public sealed class ClusterHostRegistrationTests
 {
     private const string Database = "Host=db.invalid;Port=5432;Database=reeve;Username=reeve;Password=unused";
 
-    private static ServiceProvider Compose(bool migrateOnly, params (string Key, string? Value)[] settings)
+    private static ServiceProvider Compose(params (string Key, string? Value)[] settings)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))
             .Build();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly);
+        services.AddReeveClusterHost(configuration);
         return services.BuildServiceProvider();
     }
 
-    [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void Un_managing_snapshots_is_registered_in_a_serving_host_and_never_in_the_migrate_only_job(bool migrateOnly, bool registered)
-    {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddReeveClusterHost(new ConfigurationBuilder().Build(), new StartupWatchdog(new FakeTimeProvider()), migrateOnly);
-
-        services.Any(item => item.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
-            && item.ImplementationType == typeof(Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotUnmanageService)).Should().Be(registered);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_host_with_only_a_replica_id_and_a_database_passes_the_librarys_validation(bool migrateOnly)
+    [Fact]
+    public void A_host_with_only_a_replica_id_and_a_database_passes_the_librarys_validation()
     {
         using var provider = Compose(
-            migrateOnly, ("REPLICA_ID", "reeve-migrate"), ("ConnectionStrings:PrimaryDatabase", Database));
+            ("REPLICA_ID", "reeve-0"), ("ConnectionStrings:PrimaryDatabase", Database));
 
         var options = provider.GetRequiredService<IOptions<ClusterOptions>>().Value;
 
-        options.ReplicaId.Should().Be("reeve-migrate");
+        options.ReplicaId.Should().Be("reeve-0");
     }
 
     [Fact]
     public void The_library_connects_with_the_pool_bounds_Reeve_puts_on_its_own_data_sources()
     {
         using var provider = Compose(
-            migrateOnly: false,
             ("REPLICA_ID", "r"),
             ("ConnectionStrings:PrimaryDatabase", Database),
             ("Database:Pool:MaxSize", "7"));
@@ -92,7 +69,6 @@ public sealed class ClusterHostRegistrationTests
     public void The_workflow_replica_id_serves_when_the_environment_one_is_unset()
     {
         using var provider = Compose(
-            migrateOnly: true,
             ("Workflow:Engine:ReplicaId", "from-workflow"),
             ("ConnectionStrings:PrimaryDatabase", Database));
 
@@ -100,36 +76,7 @@ public sealed class ClusterHostRegistrationTests
     }
 
     [Fact]
-    public void The_safe_mode_capability_is_advertised_before_the_library_joins()
-    {
-        var configuration = new ConfigurationBuilder().Build();
-        var services = new ServiceCollection();
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
-
-        var started = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType?.Name).ToList();
-
-        started.Should().Contain("MembershipDriver");
-        started.IndexOf(nameof(SafeModeCapabilityAdvertiser)).Should().BeInRange(0, started.IndexOf("MembershipDriver") - 1,
-            "hosted services start in registration order, and the join carries the set the advertiser has made by then");
-    }
-
-    [Fact]
-    public void The_redis_startup_wait_runs_while_the_watchdog_is_paused()
-    {
-        var services = new ServiceCollection();
-        services.AddReeveClusterHost(new ConfigurationBuilder().Build(), new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
-
-        var started = services.Where(d => d.ServiceType == typeof(IHostedService))
-            .Select(d => d.ImplementationType ?? d.ImplementationInstance?.GetType() ?? d.ImplementationFactory?.Method.ReturnType)
-            .ToList();
-
-        started.Should().ContainInOrder(
-            [typeof(PauseStartupWatchdog), typeof(RedisStartupValidator), typeof(ResumeStartupWatchdog)],
-            "lifecycle services start in registration order, and waiting for Redis must not spend the start-up budget");
-    }
-
-    [Fact]
-    public void A_concurrent_start_set_in_configuration_cannot_break_the_watchdog_pause()
+    public void A_concurrent_start_set_in_configuration_cannot_break_the_start_order()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -147,14 +94,14 @@ public sealed class ClusterHostRegistrationTests
         using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IOptions<HostOptions>>().Value.ServicesStartConcurrently.Should().BeFalse(
-            "the pause brackets the Redis wait and the join only while StartingAsync runs one service at a time");
+            "the Redis check comes before the join only while StartingAsync runs one service at a time");
     }
 
     [Fact]
     public async Task The_host_composition_resolves_the_mutex_provider()
     {
         await using var provider = Compose(
-            migrateOnly: false, ("REPLICA_ID", "r"), ("ConnectionStrings:PrimaryDatabase", Database));
+            ("REPLICA_ID", "r"), ("ConnectionStrings:PrimaryDatabase", Database));
 
         provider.GetRequiredService<IClusterMutexProvider>().Should().BeOfType<ClusterMutexProvider>();
     }
@@ -163,7 +110,7 @@ public sealed class ClusterHostRegistrationTests
     public async Task A_mutex_timing_the_deadline_cannot_hold_is_refused_when_first_read()
     {
         await using var provider = Compose(
-            migrateOnly: false, ("REPLICA_ID", "r"), ("ConnectionStrings:PrimaryDatabase", Database), ("ClusterMutex:RenewInterval", "00:00:20"));
+            ("REPLICA_ID", "r"), ("ConnectionStrings:PrimaryDatabase", Database), ("ClusterMutex:RenewInterval", "00:00:20"));
 
         var read = () => provider.GetRequiredService<IOptions<ClusterMutexOptions>>().Value;
 
@@ -171,48 +118,10 @@ public sealed class ClusterHostRegistrationTests
     }
 
     [Fact]
-    public async Task A_status_report_interval_a_section_would_outlive_is_refused_when_first_read()
-    {
-        await using var provider = Compose(
-            migrateOnly: false, ("REPLICA_ID", "r"), ("ConnectionStrings:PrimaryDatabase", Database), ("Cluster:StatusReportInterval", "00:00:30"));
-
-        var read = () => provider.GetRequiredService<IOptions<Reeve.Cluster.ClusterOptions>>().Value;
-
-        read.Should().Throw<OptionsValidationException>().WithMessage("*StatusReportInterval*");
-    }
-
-    [Fact]
-    public void A_migration_only_run_has_no_redis_claims()
-    {
-        using var provider = Compose(
-            migrateOnly: true, ("REPLICA_ID", "reeve-migrate"), ("ConnectionStrings:PrimaryDatabase", Database));
-
-        provider.GetService<IRedisClaims>().Should().BeNull("a migration-only run has no Redis");
-    }
-
-    [Fact]
-    public void A_migration_only_run_reads_every_database_backed_feature_without_the_cluster()
-    {
-        using var provider = Compose(
-            migrateOnly: true, ("REPLICA_ID", "reeve-migrate"), ("ConnectionStrings:PrimaryDatabase", Database));
-
-        var managed = new[]
-        {
-            provider.GetRequiredService<IFeatureConfig<IndexesConfig>>().IsManaged,
-            provider.GetRequiredService<IFeatureConfig<EgressAllowlistSnapshot>>().IsManaged,
-            provider.GetRequiredService<IFeatureConfig<ObjectStorageConfig>>().IsManaged,
-            provider.GetRequiredService<IFeatureConfig<HomeConfig>>().IsManaged,
-            provider.GetRequiredService<IFeatureConfig<OidcConfig>>().IsManaged,
-        };
-
-        managed.Should().NotBeEmpty().And.OnlyContain(isManaged => !isManaged);
-    }
-
-    [Fact]
     public void The_migration_runner_comes_from_the_same_options()
     {
         using var provider = Compose(
-            migrateOnly: true, ("REPLICA_ID", "reeve-migrate"), ("ConnectionStrings:PrimaryDatabase", Database));
+            ("REPLICA_ID", "reeve-0"), ("ConnectionStrings:PrimaryDatabase", Database));
 
         provider.GetRequiredService<IClusterMigrationRunner>().Should().NotBeNull();
     }
@@ -220,7 +129,7 @@ public sealed class ClusterHostRegistrationTests
     [Fact]
     public void The_options_refuse_a_missing_replica_id_when_first_read()
     {
-        using var provider = Compose(migrateOnly: false, ("ConnectionStrings:PrimaryDatabase", Database));
+        using var provider = Compose(("ConnectionStrings:PrimaryDatabase", Database));
 
         var read = () => provider.GetRequiredService<IOptions<ClusterOptions>>().Value;
 
@@ -230,7 +139,7 @@ public sealed class ClusterHostRegistrationTests
     [Fact]
     public async Task The_migration_runner_refuses_a_missing_replica_id_before_it_connects()
     {
-        using var provider = Compose(migrateOnly: true, ("ConnectionStrings:PrimaryDatabase", Database));
+        using var provider = Compose(("ConnectionStrings:PrimaryDatabase", Database));
 
         var migrate = () => provider.GetRequiredService<IClusterMigrationRunner>().MigrateAsync();
 
@@ -257,31 +166,25 @@ public sealed class ClusterHostRegistrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task The_production_composition_resolves_the_reconcilers_and_their_readers(bool trustedKeysManaged)
+    public async Task The_production_composition_resolves_the_cluster_services_and_the_configuration_readers(bool trustedKeysManaged)
     {
         var configuration = ProductionConfiguration(trustedKeysManaged);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        services.AddReeveClusterHost(configuration);
         await using var provider = services.BuildServiceProvider();
 
         IClusterSlots? slots = null;
-        object? cooldown = null;
         object? fireDedup = null;
         var resolution = Task.Run(() =>
         {
-            var reconcilers = provider.GetRequiredService<IEnumerable<IReconciler>>().Select(r => r.AggregateType).ToArray();
-            provider.GetRequiredService<IClusterGenerations>();
             slots = provider.GetRequiredService<IClusterSlots>();
             provider.GetRequiredService<IClusterStatus>();
-            provider.GetRequiredService<Reeve.Application.Authentication.IOidcRefreshLease>();
-            provider.GetRequiredService<IRedisClaims>();
-            cooldown = provider.GetRequiredService<ICooldownGate>();
             fireDedup = provider.GetRequiredService<ReeveWorkflow.Core.Execution.IWorkflowFireDedup>();
             provider.GetRequiredService<IConfigView<AccessState>>();
-            provider.GetRequiredService<ITriggerSyncSource>();
+            provider.GetRequiredService<IConfigView<Reeve.Infrastructure.Automations.Reconciling.AutomationState>>();
             provider.GetRequiredService<IConfigView<WorkflowState>>();
             provider.GetRequiredService<IConfigView<OidcConfig>>();
             provider.GetRequiredService<IFeatureConfig<OidcConfig>>();
@@ -295,20 +198,15 @@ public sealed class ClusterHostRegistrationTests
             provider.GetRequiredService<Reeve.Application.Plugins.ITrustedKeysSource>().Should().BeOfType(trustedKeysManaged
                 ? typeof(Reeve.Infrastructure.Plugins.ManagedTrustedKeysSource)
                 : typeof(Reeve.Infrastructure.Plugins.DatabaseTrustedKeysSource), "the source and the feature config are one switch");
-            provider.GetRequiredService<IEnumerable<ReeveUnitKind>>().Select(kind => kind.Kind)
-                .Should().Contain(Reeve.Infrastructure.Plugins.TrustedKeysRevalidationJob.Key);
             provider.GetRequiredService<IDeviceViewerSnapshotProvider>();
-            return reconcilers;
+            return provider.GetServices<IConfigSnapshot>().Select(snapshot => snapshot.Group).ToArray();
         });
         var finished = await Task.WhenAny(resolution, Task.Delay(TimeSpan.FromSeconds(10)));
 
-        finished.Should().BeSameAs(resolution, "a reconciler that reaches the generations never finishes resolving");
-        (await resolution).Should().Equal(
-            ["plugin_type", "plugin_instance", "plugin_grant", "plugin_pool", "plugin_pool_assignment", "device", "access", "helper", "automation", "workflow", "utility_meter", "egress", "home", "indexes", "oidc", "object-storage", "media_plane", "workload_settings", "matter_bridge", "applied_snapshot"],
-            "access follows device so the ownership index stamp window stays short");
+        finished.Should().BeSameAs(resolution, "a circular dependency never finishes resolving");
+        (await resolution).Should().OnlyHaveUniqueItems().And.BeEquivalentTo(Enum.GetValues<ConfigGroup>());
         slots.Should().BeOfType<DeadlockRetryingClusterSlots>("every mutex acquire goes through the deadlock retry");
-        cooldown.Should().BeOfType<Reeve.Infrastructure.Automations.Triggers.ClusterCooldownGate>("the host registers the Redis claims it is built on");
-        fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveWorkflowFireDedup>();
+        fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.EveryFireIsNew>("every start is made once, so none is held back as a duplicate");
     }
 
     [Fact]
@@ -320,8 +218,7 @@ public sealed class ClusterHostRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
-        services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        services.AddReeveClusterHost(configuration);
         var singletons = services
             .Where(d => d.Lifetime == ServiceLifetime.Singleton && !d.ServiceType.ContainsGenericParameters)
             .Select(d => d.ServiceType).Distinct().ToArray();
@@ -335,7 +232,7 @@ public sealed class ClusterHostRegistrationTests
             provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceManager>();
             provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
             provider.GetServices<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>().ToArray();
-            provider.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstanceManager>().IsSingleCopy(Guid.NewGuid()).Should().BeFalse();
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstanceManager>();
             var circular = new List<string>();
             foreach (var type in singletons)
             {
@@ -357,23 +254,6 @@ public sealed class ClusterHostRegistrationTests
         circular.Should().BeEmpty("the host builds this graph at boot");
     }
 
-    [Fact]
-    public async Task The_limit_the_library_enforces_on_a_relay_request_is_the_limit_the_size_check_uses()
-    {
-        var configuration = ProductionConfiguration(trustedKeysManaged: false);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
-        services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
-        await using var provider = services.BuildServiceProvider();
-
-        provider.GetRequiredService<IOptions<ClusterRedisOptions>>().Value.AskMaxPayloadBytes
-            .Should().Be(provider.GetRequiredService<IReplicaRequestRelay>().MaxPayloadBytes);
-    }
-
     private static void Resolve(IServiceProvider provider, Type type, List<string> circular)
     {
         try
@@ -387,39 +267,6 @@ public sealed class ClusterHostRegistrationTests
         catch (Exception)
         {
         }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Resolving_the_reconcilers_never_builds_the_feature_config(bool trustedKeysManaged)
-    {
-        var configuration = ProductionConfiguration(trustedKeysManaged);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
-        var built = new List<Type>();
-        foreach (var descriptor in services.Where(d => d.ServiceType.IsGenericType
-                     && d.ServiceType.GetGenericTypeDefinition() == typeof(IFeatureConfig<>)).ToList())
-        {
-            var original = descriptor.ImplementationFactory!;
-            services.Remove(descriptor);
-            services.Insert(0, ServiceDescriptor.Describe(descriptor.ServiceType, sp =>
-            {
-                built.Add(descriptor.ServiceType);
-                return original(sp);
-            }, descriptor.Lifetime));
-        }
-        await using var provider = services.BuildServiceProvider();
-
-        await Task.Run(() => provider.GetRequiredService<IEnumerable<IReconciler>>().Select(r => r.AggregateType).ToArray());
-
-        built.Should().BeEmpty("a reconciler sits on IConfigView, and the feature config is the request-side reader");
-        provider.GetRequiredService<IFeatureConfig<Reeve.Infrastructure.Security.EgressAllowlistSnapshot>>();
-        provider.GetRequiredService<IFeatureConfig<Reeve.Application.Plugins.TrustedKeysConfig>>();
-        built.Should().HaveCount(2, "the recorder sees each feature config being built");
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

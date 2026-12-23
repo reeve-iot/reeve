@@ -4,6 +4,7 @@ export const queryKeys = {
   alertDelivery: ['alert-delivery'] as const,
   alertsBubble: ['alerts', 'bubble'] as const,
   systemStatus: ['system', 'status'] as const,
+  systemBackgroundWork: ['system', 'background-work'] as const,
   systemReplicaLogs: (replicaId: string) => ['system', 'replica-logs', replicaId] as const,
   modelFindingsForObject: (objectType: string, objectId: string) => ['model-findings', 'object', objectType, objectId] as const,
   modelFindingsForDevice: (deviceId: string) => ['model-findings', 'device', deviceId] as const,
@@ -79,10 +80,6 @@ export const queryKeys = {
     viewerStats: (window: string) => ['admin', 'media-plane', 'viewer-stats', window] as const,
     hardware: ['admin', 'media-plane', 'hardware'] as const,
   },
-  recovery: {
-    status: ['admin', 'recovery', 'status'] as const,
-    plugins: ['admin', 'recovery', 'plugins'] as const,
-  },
   storage: {
     backend: ['admin', 'storage', 'backend'] as const,
     migration: ['admin', 'storage', 'migration'] as const,
@@ -94,6 +91,7 @@ export const queryKeys = {
   },
   pluginTypes: ['plugins', 'types'] as const,
   pluginNavigation: ['plugins', 'navigation'] as const,
+  pluginOperations: ['plugins', 'operations'] as const,
   pluginInstances: ['plugins', 'instances'] as const,
   pluginInstance: (instanceId: string) => ['plugins', 'instances', instanceId] as const,
   pluginDiagnosticsView: (instanceId: string) =>
@@ -203,11 +201,11 @@ export const queryKeys = {
   pluginPoolsUpdate: ['plugin-pools', 'update'] as const,
   pluginPoolDetails: (poolId: string) => ['plugin-pools', 'details', poolId] as const,
   pluginRepositoryReleases: (repositoryId: string) => ['plugin-repositories', repositoryId, 'releases'] as const,
+  pluginMarketplace: ['plugin-marketplace'] as const,
   pluginMarketplaceSearch: (params: Record<string, unknown>) => ['plugin-marketplace', 'search', params] as const,
   pluginMarketplaceDetail: (repositoryId: string) => ['plugin-marketplace', 'detail', repositoryId] as const,
   pluginAutoUpdate: (pluginTypeId: string) => ['plugin-marketplace', 'auto-update', pluginTypeId] as const,
   pluginPermissions: (pluginTypeId: string) => ['plugins', 'types', pluginTypeId, 'permissions'] as const,
-  pluginReplicaOutcomes: (pluginTypeId: string) => ['plugins', 'types', pluginTypeId, 'replica-outcomes'] as const,
   workflowExecutionStates: (params?: Record<string, unknown>) =>
     ['workflow-execution-states', params ?? {}] as const,
   workflowExecutionState: (executionId: string) =>

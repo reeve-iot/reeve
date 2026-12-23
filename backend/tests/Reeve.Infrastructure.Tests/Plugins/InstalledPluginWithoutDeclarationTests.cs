@@ -9,19 +9,10 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class InstalledPluginWithoutDeclarationTests : IDisposable
+public sealed class InstalledPluginWithoutDeclarationTests
 {
     private const string Type = "acme-foo";
     private static readonly Guid Repository = Guid.NewGuid();
-    private readonly string root = Path.Combine(Path.GetTempPath(), "reeve-undeclared-" + Guid.NewGuid().ToString("N"));
-
-    public void Dispose()
-    {
-        if (Directory.Exists(root))
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
 
     private static string Manifest(string version, string protocol) => $$"""
     {
@@ -52,27 +43,23 @@ public sealed class InstalledPluginWithoutDeclarationTests : IDisposable
     public async Task An_installed_plugin_without_a_declaration_keeps_its_requested_permissions_and_its_deployment()
     {
         var installedJson = Manifest("1.0.0", protocol: "1");
-        var directory = Path.Combine(root, Repository.ToString("D"), "1.0.0");
-        Directory.CreateDirectory(directory);
-        await File.WriteAllTextAsync(Path.Combine(directory, InstalledPluginManifest.FileName), installedJson);
         var installation = new PluginInstallation(Repository, Type, "1.0.0", Guid.Empty, DateTimeOffset.UnixEpoch);
         installation.SetArtifactSnapshot(new string('b', 64), installedJson);
         var codeDeclares = new PluginManifestPermissions(["devices.read", "scenes.control"], [], [], []);
 
-        var read = InstalledPluginManifest.TryRead(directory);
+        var read = InstalledPluginManifest.TryParse(installedJson);
         var requested = PluginRequestedPermissionsResolver.OfInstallation(installation, releaseManifestJson: null, codeDeclares);
+        var installations = Substitute.For<IPluginInstallationRecords>();
+        installations.ReadAllAsync(Arg.Any<CancellationToken>()).Returns([installation]);
         var workloads = await new ReeveWorkloadModuleManifestSource(
                 Substitute.For<IPluginReleaseManifests>(),
-                Microsoft.Extensions.Options.Options.Create(new PluginsOptions { PluginsDirectory = root }),
-                new InstalledPluginManifestCache(),
+                installations,
                 new WorkloadManifestParseMemo(),
                 NullLogger<ReeveWorkloadModuleManifestSource>.Instance)
             .GetAtVersionAsync(Repository.ToString("D"), Type, "1.0.0");
         var previous = await WorkloadDeploymentConsent.LoadInstalledDeploymentAsync(
             installation, Substitute.For<IPluginReleaseManifests>(), NullLogger.Instance, CancellationToken.None);
         var candidate = PluginReleaseManifest.ParseManifest(Manifest("2.0.0", protocol: "2")).Deployment;
-        var baseline = await PluginUpdateSnapshots.PreviousSnapshotAsync(
-            Path.Combine(root, Repository.ToString("D")), Type, "2.0.0", [installation], NullLogger.Instance, CancellationToken.None);
 
         read.Should().NotBeNull();
         read!.Declared.Should().BeNull();
@@ -84,7 +71,5 @@ public sealed class InstalledPluginWithoutDeclarationTests : IDisposable
         previous.Should().NotBeNull();
         WorkloadDeploymentConsent.EvaluateDeploymentFeasibilityRefusal(previous, candidate, "1.0.0", "2.0.0")
             .Should().NotBeNullOrWhiteSpace("the feasibility gate of an update away from it still runs");
-        baseline.Should().NotBeNull("the anomaly baseline of an update away from it is this version, not a fresh install");
-        baseline!.Version.Should().Be("1.0.0");
     }
 }

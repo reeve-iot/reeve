@@ -25,11 +25,11 @@ defaults to false.
 | Endpoint | Contract | Purpose |
 | --- | --- | --- |
 | `GET /health/live` | `200` `text/plain` `Healthy` | Liveness: healthy whenever the process runs |
-| `GET /health/ready` | `200` when every `ready` check passes, else `503` | Readiness: PostgreSQL, safe mode and the replica's cluster state |
-| `GET /health/details` | `200` `application/json`. Anonymous: `{ status, safeMode, checks[{ name, status }] }`. With `home.manage`: `{ status, duration, safeMode, safeModeReason, unresolvedSecretReferenceCount, unresolvedSecretReferencesAsOf, checks[{ name, status, description, duration }] }` | Report for monitors and dashboards, including checks that do not affect readiness. A caller who is unauthenticated or lacks `home.manage` gets the anonymous form, never a 401 or 403. The secret count is per replica; `null` means that replica's scan failed or has not completed |
+| `GET /health/ready` | `200` when every `ready` check passes, else `503` | Readiness: the replica has started and is not stopping |
+| `GET /health/details` | `200` `application/json`. Anonymous: `{ status, checks[{ name, status }] }`. With `home.manage`: `{ status, duration, unresolvedSecretReferenceCount, unresolvedSecretReferencesAsOf, checks[{ name, status, description, duration }] }` | Report for monitors and dashboards, including checks that do not affect readiness. A caller who is unauthenticated or lacks `home.manage` gets the anonymous form, never a 401 or 403. The secret count is per replica; `null` means that replica's scan failed or has not completed |
 
-A replica in safe mode, or one that is fenced or not yet admitted by the cluster library, fails readiness. Redis,
-discovery, the read replica, secret providers and observation replication only degrade `/health/details`. The
+A replica that is starting or stopping fails readiness; a fenced one does not. PostgreSQL, Redis,
+the read replica and secret providers only degrade `/health/details`. The
 checks and their tags are listed in [operations: health checks](../operations/observability.md#health-checks).
 
 Unmatched routes, a bare `/health` included, return an RFC 7807 `application/problem+json` document carrying a

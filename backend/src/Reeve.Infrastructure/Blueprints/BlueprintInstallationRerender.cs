@@ -2,11 +2,9 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Auditing;
 using Reeve.Application.Devices.ModelFindings;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Hosting;
@@ -29,7 +27,6 @@ internal sealed class BlueprintInstallationRerender(
     IDeviceModelRevalidator modelRevalidator,
     BlueprintWorkflowRerender workflowRerender,
     BlueprintInstallHistoryWriter history,
-    IChangeLog changeLog,
     IAuditWriter auditWriter)
 {
     public async Task<BlueprintInstall?> ApplyAsync(BlueprintRerender rerender, CancellationToken cancellationToken)
@@ -38,7 +35,6 @@ internal sealed class BlueprintInstallationRerender(
         WorkflowRerenderOutcome outcome;
         BlueprintInstall? historyRow;
         using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
-        var handover = ConfigWrite.Adopt(tx);
         try
         {
             outcome = await RerenderWorkflowAsync(rerender, cancellationToken);
@@ -48,7 +44,6 @@ internal sealed class BlueprintInstallationRerender(
             installation.UpdateBindings(bindingsJson, rerender.Version);
             await db.SaveChangesAsync(cancellationToken);
             await history.WriteSnapshotAsync(historyRow, rerender.ContentJson, bindingsJson, cancellationToken);
-            await handover.AppendAsync(changeLog, cancellationToken);
             await tx.CommitAsync(cancellationToken);
         }
         catch

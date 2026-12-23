@@ -103,10 +103,11 @@ public sealed class OidcNativeCrossReplicaApiTests : IAsyncLifetime
                         UseIdpRoles: false,
                         RolesClaimName: null)
                 }));
-        putResponse.EnsureSuccessStatusCode();
+        putResponse.StatusCode.Should().Be(HttpStatusCode.OK, await putResponse.Content.ReadAsStringAsync());
 
-        var providers = await adminClient.GetFromJsonAsync<IReadOnlyCollection<OidcProviderSummaryResponse>>(
-            "/api/auth/oidc/providers");
+        var listed = await adminClient.GetAsync("/api/auth/oidc/providers");
+        listed.StatusCode.Should().Be(HttpStatusCode.OK, await listed.Content.ReadAsStringAsync());
+        var providers = await listed.Content.ReadFromJsonAsync<IReadOnlyCollection<OidcProviderSummaryResponse>>();
         var providerId = providers!.Single(p => p.Name == "Authentik").Id;
 
         var (userId, _) = await replicaA.SeedTestUserWithPasswordAsync(

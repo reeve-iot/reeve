@@ -35,34 +35,6 @@ public sealed class ManagedIndexOptions
     internal string? TokenRefusal { get; set; }
 }
 
-public sealed class ManagedIndexesSignal
-{
-    private readonly Lock gate = new();
-    private TaskCompletionSource next = NewSource();
-
-    public Task Next
-    {
-        get
-        {
-            lock (gate) return next.Task;
-        }
-    }
-
-    public void Raise()
-    {
-        TaskCompletionSource released;
-        lock (gate)
-        {
-            released = next;
-            next = NewSource();
-        }
-
-        released.TrySetResult();
-    }
-
-    private static TaskCompletionSource NewSource() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-}
-
 public static partial class ManagedIndexes
 {
     public const int MaxKeyLength = 64;
@@ -89,12 +61,10 @@ public static partial class ManagedIndexes
             services =>
             {
                 var secrets = services.GetRequiredService<IKnownSecretRegistry>();
-                var signal = services.GetRequiredService<ManagedIndexesSignal>();
                 return config =>
                 {
                     foreach (var index in config.Indexes.Where(index => index.Token is not null))
                         secrets.Register($"managed-index:{index.Key}", index.Token!.Value);
-                    signal.Raise();
                 };
             },
             Bind);

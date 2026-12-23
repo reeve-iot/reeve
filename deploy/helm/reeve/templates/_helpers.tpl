@@ -98,6 +98,7 @@ present at all, whatever it holds.
   (list "databaseMigration" "was removed in 1.6.0: there is no migration Job, the first backend pod that starts migrates the database and the others wait for it. Remove the databaseMigration block from your values.")
   (list "cluster.fullStopUpgrade" "was removed in 1.6.0: an upgrade stops every backend pod before the new ones start. Remove it from your values; backend.strategy=RollingUpdate replaces the pods one by one for a release without a migration.")
   (list "cluster.rollingUpdate" "was removed in 1.6.0: the backend is always a Deployment, which has no partition. Remove it from your values.")
+  (list "cluster.ask" "was removed in 1.6.0: the replicas send each other no requests over Redis, so there is no key to share. Remove the cluster.ask block from your values, and delete the Secret it named if you created one.")
 -}}
 {{- range $removed -}}
 {{- $node := $.Values -}}
@@ -140,31 +141,15 @@ present at all, whatever it holds.
 {{- end }}
 
 {{- define "reeve.backend.validateShutdownBudget" -}}
-{{- /* Through wholeNumber, so a number either side refuses fails the render instead of the pod, and so a
-       non-numeric one cannot read as 0 and slip past the gap below. */ -}}
 {{- $timeout := include "reeve.backend.shutdownTimeoutSeconds" . | int -}}
-{{- /* The kubelet counts the grace period from the stop, the preStop sleep included, and the host's window only
-       starts when the sleep ends: every check below is against what is left after it. */ -}}
 {{- $sleep := include "reeve.backend.preStopSleepSeconds" . | int -}}
-{{- $grace := sub (include "reeve.backend.shutdownGracePeriodSeconds" . | int) $sleep -}}
-{{- if lt (sub $grace $timeout) 10 -}}
-{{- fail (printf "backend.shutdown.gracePeriodSeconds less backend.shutdown.preStopSleepSeconds (%d) must exceed backend.shutdown.timeoutSeconds (%d) by at least 10s: the host gives its hosted services the timeout to stop once the preStop sleep ends and the kubelet kills the pod at the grace period, so a durable-sleep walk that begins saving at the timeout needs room to land. Raise gracePeriodSeconds or lower timeoutSeconds." $grace $timeout) -}}
+{{- $grace := include "reeve.backend.shutdownGracePeriodSeconds" . | int -}}
+{{- if le $grace (add $timeout $sleep | int) -}}
+{{- fail (printf "backend.shutdown.gracePeriodSeconds (%d) must be greater than backend.shutdown.timeoutSeconds (%d) plus backend.shutdown.preStopSleepSeconds (%d): the kubelet would kill the pod while the backend still stops. Raise gracePeriodSeconds or lower timeoutSeconds." $grace $timeout $sleep) -}}
 {{- end -}}
 {{- /* The frontend image's nginx reads for 120 s, so a larger declared value would overstate the real hop. */ -}}
 {{- if gt (include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int) 120 -}}
 {{- fail "cluster.proxyReadTimeoutSeconds must not exceed 120: the frontend nginx and the Compose balancer read for 120 s, so a larger value would let the library size its budgets past the real hop. Lower it, or rebuild the frontend image with a longer proxy_read_timeout first." -}}
-{{- end -}}
-{{- /* The library's rule: a draining replica waits out a request already in flight at a proxy's read timeout. */ -}}
-{{- $library := add (include "reeve.cluster.seconds" (dict "root" . "key" "stopBudgetSeconds") | int) (include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int) (mul 2 (include "reeve.cluster.seconds" (dict "root" . "key" "renewTimeoutSeconds") | int)) -}}
-{{- /* The host's member-request dispatcher drains first, for 5/16 of the timeout (a quarter, then a sixteenth to cancel), rounded up. */ -}}
-{{- $dispatcher := div (add (mul 5 (int $timeout)) 15) 16 -}}
-{{- $siloStop := 30 -}}
-{{- $drain := add $siloStop $library $dispatcher -}}
-{{- if le $grace $drain -}}
-{{- fail (printf "backend.shutdown.gracePeriodSeconds less backend.shutdown.preStopSleepSeconds (%d) must exceed the stop of the backend cluster's silo (%d) plus cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of backend.shutdown.timeoutSeconds (%d), %d in all: a replica that is stopping first finishes the requests it took from peers, then answers the requests it holds and then stops its silo, and the kubelet would kill it first. Raise gracePeriodSeconds." $grace $siloStop $library $dispatcher $drain) -}}
-{{- end -}}
-{{- if lt (int $timeout) (int $drain) -}}
-{{- fail (printf "backend.shutdown.timeoutSeconds (%d) must be at least the stop of the backend cluster's silo (%d) plus cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of itself (%d), %d in all: the host would stop before the drain does. Raise timeoutSeconds." $timeout $siloStop $library $dispatcher $drain) -}}
 {{- end -}}
 {{- end }}
 
@@ -603,13 +588,6 @@ template:
           - name: Tls__TrustedCaCertificates
             value: {{ $ca | quote }}
           {{- end }}
-          {{- /* Installed (custom) plugins are written to and loaded from this directory. Built-ins stay at
-                 /app/plugins from the image: this is an additional load root. */}}
-          - name: Plugins__CustomPluginsDirectory
-            value: /var/lib/reeve/plugins
-          {{- /* Before extraEnv on purpose: the last duplicate name wins, so extraEnv can still set any
-                 WorkloadObservationReplicationOptions key the chart does not surface. */}}
-          {{- include "reeve.observationReplication.env" . | nindent 10 }}
           {{- with .Values.backend.extraEnv }}
           {{- toYaml . | nindent 10 }}
           {{- end }}
@@ -649,8 +627,6 @@ template:
             readOnly: true
           {{- end }}
           {{- with .Values.backend.extraVolumeMounts }}{{ toYaml . | nindent 10 }}{{- end }}
-          - name: plugins
-            mountPath: /var/lib/reeve/plugins
     volumes:
       - name: tmp
         emptyDir: {}
@@ -693,9 +669,6 @@ template:
               path: bearer-token
       {{- end }}
       {{- with .Values.backend.extraVolumes }}{{ toYaml . | nindent 6 }}{{- end }}
-      {{- /* Empty at every start: the backend restores the installed plugins into it. */}}
-      - name: plugins
-        emptyDir: {}
     {{- with .Values.nodeSelector }}
     nodeSelector:
       {{- toYaml . | nindent 6 }}
@@ -752,13 +725,9 @@ template:
 {{- $redisPasswordSource := include "reeve.redis.passwordSource" . | fromYaml -}}
 {{- $metricsTokenSource := include "reeve.metrics.bearerTokenSource" . | fromYaml -}}
 {{- $redisPasswordName := ternary "redis.builtin.passwordSource" "redis.external.password" (and .Values.redis.builtin.enabled true) -}}
-{{- $askKeySource := include "reeve.clusterAsk.keySource" . | fromYaml -}}
-{{- $askPreviousKeySource := .Values.cluster.ask.previousKeySource | default dict -}}
-{{- if and (or $askPreviousKeySource.value $askPreviousKeySource.existingSecret $askPreviousKeySource.externalSecret $askPreviousKeySource.file $askPreviousKeySource.ref) (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.previousKeySource only verifies during a rotation and needs a key: remove cluster.ask.allowNoKey." -}}{{- end -}}
-{{- if and .Values.cluster.ask.acceptUnauthenticated (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.acceptUnauthenticated only applies while introducing the Ask key: remove cluster.ask.allowNoKey, or the flag." -}}{{- end -}}
-{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password "postgresql.clusterStore.password" .Values.postgresql.clusterStore.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
+{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password "postgresql.clusterStore.password" .Values.postgresql.clusterStore.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource -}}
 {{- range $name, $source := $sources }}
-{{- if and $source.ref (not (has $name (list "database.password" "postgresql.clusterStore.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek" "cluster.ask.keySource" "cluster.ask.previousKeySource"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
+{{- if and $source.ref (not (has $name (list "database.password" "postgresql.clusterStore.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
 {{- $count := 0 -}}
 {{- $set := list -}}
 {{- range $key := list "value" "existingSecret" "externalSecret" "file" "ref" -}}
@@ -804,11 +773,9 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else if eq .id "cluster-store-password" }}{{ if include "reeve.postgresql.clusterStore.enabled" $r }}{{ $s = $r.Values.postgresql.clusterStore.password }}{{ end }}
 {{- else if eq .id "redis-password" }}{{ $s = include "reeve.redis.passwordSource" $r | fromYaml }}
 {{- else if eq .id "metrics-token" }}{{ $s = include "reeve.metrics.bearerTokenSource" $r | fromYaml }}
-{{- else if eq .id "cluster-ask-key" }}{{ $s = include "reeve.clusterAsk.keySource" $r | fromYaml }}
-{{- else if eq .id "cluster-ask-previous-key" }}{{ $s = $r.Values.cluster.ask.previousKeySource | default dict }}
 {{- else }}{{ fail (printf "reeve.secret.mode: unknown secret id %q" .id) }}
 {{- end -}}
-{{- if $s.ref }}{{- if has .id (list "jwt" "bootstrap" "oidc-state" "database-password" "cluster-store-password" "dataprotection-kek" "dataprotection-kek-previous" "cluster-ask-key" "cluster-ask-previous-key") }}ref{{- else }}{{- fail (printf "secret id %q does not support a provider ref." .id) }}{{- end }}
+{{- if $s.ref }}{{- if has .id (list "jwt" "bootstrap" "oidc-state" "database-password" "cluster-store-password" "dataprotection-kek" "dataprotection-kek-previous") }}ref{{- else }}{{- fail (printf "secret id %q does not support a provider ref." .id) }}{{- end }}
 {{- else if $s.file }}file
 {{- else if $s.existingSecret }}existingSecret
 {{- else if $s.externalSecret }}externalSecret
@@ -898,7 +865,6 @@ Whether any source supplies the database password. Env, mount and volume all key
   value: {{ if $r.Values.secrets.oidcStateSigningKey.file }}{{ $r.Values.secrets.oidcStateSigningKey.file | quote }}{{ else }}"/run/reeve-secrets/oidc-state/signing-key"{{ end }}
 {{- end }}
 {{- end }}
-{{ include "reeve.clusterAsk.env" $r }}
 {{- if $r.Values.secrets.bootstrapAdminPassword.ref }}
 - name: BootstrapAdmin__InitialPassword_REF
   value: {{ $r.Values.secrets.bootstrapAdminPassword.ref | quote }}
@@ -1064,11 +1030,6 @@ Whether any source supplies the database password. Env, mount and volume all key
   mountPath: /run/reeve-secrets/oidc-state
   readOnly: true
 {{- end }}
-{{- range $item := include "reeve.clusterAsk.mounted" $r | fromYamlArray }}
-- name: secret-{{ $item.id }}
-  mountPath: /run/reeve-secrets/{{ $item.id }}
-  readOnly: true
-{{- end }}
 {{- if and (not $r.Values.secrets.bootstrapAdminPassword.file) (not $r.Values.secrets.bootstrapAdminPassword.ref) }}
 - name: secret-bootstrap
   mountPath: /run/reeve-secrets/bootstrap
@@ -1124,14 +1085,6 @@ Whether any source supplies the database password. Env, mount and volume all key
     items:
       - key: {{ include "reeve.secret.key" (dict "source" $r.Values.secrets.oidcStateSigningKey "fallback" "signing-key") }}
         path: signing-key
-{{- end }}
-{{- range $item := include "reeve.clusterAsk.mounted" $r | fromYamlArray }}
-- name: secret-{{ $item.id }}
-  secret:
-    secretName: {{ include "reeve.secret.name" (dict "root" $r "source" $item.source "fallback" (printf "%s-%s" $full $item.id) "existingName" "") }}
-    items:
-      - key: {{ include "reeve.secret.key" (dict "source" $item.source "fallback" "key") }}
-        path: key
 {{- end }}
 {{- if and (not $r.Values.secrets.bootstrapAdminPassword.file) (not $r.Values.secrets.bootstrapAdminPassword.ref) }}
 - name: secret-bootstrap
@@ -1376,75 +1329,6 @@ nothing and a new password would be minted on every sync, so the chart refuses a
 {{- .Values.redis.builtin.generatedPassword -}}
 {{- end -}}
 
-{{- /*
-The Ask relay key. With no keySource the chart generates one once, keeps it in the <fullname>-cluster-ask Secret and
-reads it back on upgrade, memoised on .Values so every template in one render sees the same key. Under ArgoCD lookup
-returns nothing and a new key would be minted on every sync, so the chart refuses and asks for a keySource instead.
-*/ -}}
-{{- define "reeve.clusterAsk.keySource" -}}
-{{- $source := .Values.cluster.ask.keySource | default dict -}}
-{{- if or $source.value $source.existingSecret $source.externalSecret $source.file $source.ref -}}
-{{ toYaml $source }}
-{{- else if .Values.cluster.ask.allowNoKey -}}
-{}
-{{- else -}}
-{{ toYaml (dict "value" (include "reeve.clusterAsk.generatedKey" .)) }}
-{{- end -}}
-{{- end -}}
-
-{{- define "reeve.clusterAsk.generatedKey" -}}
-{{- if not (hasKey .Values.cluster.ask "generatedKey") -}}
-{{- if .Values.argocd.enabled -}}
-{{- fail (printf "argocd.enabled=true and no cluster.ask.keySource.\nThe replicas authenticate their Ask relay over Redis with a shared key, and the chart does not run it unauthenticated. Under ArgoCD `lookup` returns nothing, so the chart cannot keep a generated key across syncs.\nCreate it out of band (never commit it):\n  kubectl -n %s create secret generic %s-cluster-ask-auth --from-literal=key=\"$(openssl rand -hex 32)\"\nthen set:\n  cluster:\n    ask:\n      keySource:\n        existingSecret: { name: %s-cluster-ask-auth, key: key }\nor set cluster.ask.allowNoKey=true to run the relay unauthenticated (not recommended)." .Release.Namespace (include "reeve.fullname" .) (include "reeve.fullname" .)) -}}
-{{- end -}}
-{{- $existing := lookup "v1" "Secret" .Release.Namespace (printf "%s-cluster-ask" (include "reeve.fullname" .)) -}}
-{{- $key := "" -}}
-{{- if and $existing $existing.data (index $existing.data "key") -}}
-{{- $key = index $existing.data "key" | b64dec -}}
-{{- else -}}
-{{- $key = randAlphaNum 64 -}}
-{{- end -}}
-{{- $_ := set .Values.cluster.ask "generatedKey" $key -}}
-{{- end -}}
-{{- .Values.cluster.ask.generatedKey -}}
-{{- end -}}
-
-{{- /*
-The Ask key and the previous key that the backend reads from a mounted Secret: a list of {id, source}.
-*/ -}}
-{{- define "reeve.clusterAsk.mounted" -}}
-{{- $items := list -}}
-{{- range $pair := list (list "cluster-ask" "cluster-ask-key" (include "reeve.clusterAsk.keySource" . | fromYaml)) (list "cluster-ask-previous" "cluster-ask-previous-key" (.Values.cluster.ask.previousKeySource | default dict)) -}}
-{{- $mode := include "reeve.secret.mode" (dict "root" $ "id" (index $pair 1)) -}}
-{{- if and $mode (ne $mode "ref") (ne $mode "file") -}}
-{{- $items = append $items (dict "id" (index $pair 0) "source" (index $pair 2)) -}}
-{{- end -}}
-{{- end -}}
-{{ toYaml $items }}
-{{- end -}}
-
-{{- define "reeve.clusterAsk.env" -}}
-{{- $askMode := include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key") -}}
-{{- $askSource := include "reeve.clusterAsk.keySource" . | fromYaml -}}
-{{- if $askMode }}
-- name: Cluster__Redis__AskAuthenticationKey_{{ if eq $askMode "ref" }}REF{{ else }}FILE{{ end }}
-  value: {{ if eq $askMode "ref" }}{{ $askSource.ref | quote }}{{ else if eq $askMode "file" }}{{ $askSource.file | quote }}{{ else }}"/run/reeve-secrets/cluster-ask/key"{{ end }}
-{{- else }}
-- name: Cluster__Redis__AllowNoAskAuthenticationKey
-  value: "true"
-{{- end }}
-{{- $previousMode := include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-previous-key") -}}
-{{- $previousSource := .Values.cluster.ask.previousKeySource | default dict -}}
-{{- if $previousMode }}
-- name: Cluster__Redis__AskAuthenticationPreviousKey_{{ if eq $previousMode "ref" }}REF{{ else }}FILE{{ end }}
-  value: {{ if eq $previousMode "ref" }}{{ $previousSource.ref | quote }}{{ else if eq $previousMode "file" }}{{ $previousSource.file | quote }}{{ else }}"/run/reeve-secrets/cluster-ask-previous/key"{{ end }}
-{{- end }}
-{{- if .Values.cluster.ask.acceptUnauthenticated }}
-- name: Cluster__Redis__AcceptUnauthenticatedAsks
-  value: "true"
-{{- end }}
-{{- end -}}
-
 {{- define "reeve.redis.passwordSecretName" -}}
 {{- $source := include "reeve.redis.passwordSource" . | fromYaml -}}
 {{ include "reeve.secret.name" (dict "root" . "source" $source "fallback" (printf "%s-redis" (include "reeve.fullname" .)) "existingName" "") }}
@@ -1520,32 +1404,9 @@ hands over as a float) as a whole number of bytes, so Redis never reads 2.684354
 {{- end }}
 
 {{/*
-The built-in Redis's maxmemory in bytes, read from what reeve.redis.builtinMaxmemory gives redis.conf, the way Redis
-reads it: k/m/g are powers of 1000, kb/mb/gb powers of 1024, a bare number is bytes, case does not matter. Refused
-above 1 TiB, the most the backend's RedisMaxmemoryBytes accepts.
-*/}}
-{{- define "reeve.redis.builtinMaxmemoryBytes" -}}
-{{- $raw := include "reeve.redis.builtinMaxmemory" . -}}
-{{- $s := $raw | lower -}}
-{{- if not (regexMatch "^[0-9]+(b|k|kb|m|mb|g|gb)?$" $s) -}}
-{{- fail (printf "redis.builtin.maxmemory %q is not a size Redis accepts: a whole number optionally followed by b, k, kb, m, mb, g or gb (k/m/g are powers of 1000, kb/mb/gb powers of 1024)." $raw) -}}
-{{- end -}}
-{{- $digits := regexFind "^[0-9]+" $s -}}
-{{- $unit := trimPrefix $digits $s -}}
-{{- $multipliers := dict "" 1 "b" 1 "k" 1000 "kb" 1024 "m" 1000000 "mb" 1048576 "g" 1000000000 "gb" 1073741824 -}}
-{{- $multiplier := get $multipliers $unit -}}
-{{- /* Compared before multiplying, and on the digits as written, so a size too large for 64 bits cannot wrap under it. */ -}}
-{{- $canonical := regexReplaceAll "^0+" $digits "" | default "0" -}}
-{{- if or (ne (toString ($digits | int64)) $canonical) (gt ($digits | int64) (div 1099511627776 $multiplier)) -}}
-{{- fail (printf "redis.builtin.maxmemory %q is above the 1099511627776 bytes (1 TiB) the backend accepts as RedisMaxmemoryBytes; set workloads.observationReplication.redisMaxmemoryBytes explicitly." $raw) -}}
-{{- end -}}
-{{- mul ($digits | int64) $multiplier -}}
-{{- end }}
-
-{{/*
 A whole number from values, printed without the float formatting YAML numbers get (8388608 would otherwise print
-as 8.388608e+06). Input: dict "key" <values path> "value" <value>, and optionally "min" and "max", which the
-observation knobs take from the backend options' [Range] so a value it would refuse at start-up fails the render.
+as 8.388608e+06). Input: dict "key" <values path> "value" <value>, and optionally "min" and "max", which
+mirror the backend options' [Range] so a value it would refuse at start-up fails the render.
 Also optional: "authority", who the bounds belong to, for the rare value the backend never sees.
 */}}
 {{- define "reeve.wholeNumber" -}}
@@ -1574,66 +1435,6 @@ Also optional: "authority", who the bounds belong to, for the rare value the bac
 {{- fail (printf "%s must be at most %d, the most %s; got %d" .key (int64 .max) $whose (int64 $n)) -}}
 {{- end -}}
 {{- $n -}}
-{{- end }}
-
-{{/*
-Backend env for WorkloadObservationReplicationOptions (section Workloads:ObservationReplication). A value
-left null is not rendered, so the options class default applies rather than an empty string.
-RedisMaxmemoryBytes: an explicit value wins; otherwise the built-in Redis's maxmemory; otherwise
-(external Redis) nothing, because the chart cannot know a Redis it did not configure.
-*/}}
-{{- define "reeve.observationReplication.env" -}}
-{{- $o := .Values.workloads.observationReplication | default dict -}}
-{{- if not (or (kindIs "invalid" $o.enabled) (eq (toString $o.enabled) "")) }}
-- name: Workloads__ObservationReplication__Enabled
-  value: {{ ternary "true" "false" (eq (toString $o.enabled) "true") | quote }}
-{{- end }}
-{{- /* key, option, and the [Range] min and max of WorkloadObservationReplicationOptions, which must stay in step */ -}}
-{{- $keys := list
-  (list "perStreamBudgetBytes" "PerStreamBudgetBytes" 1024 17179869184)
-  (list "totalBudgetBytes" "TotalBudgetBytes" 1024 17179869184)
-  (list "totalBudgetPercentOfMaxmemory" "TotalBudgetPercentOfMaxmemory" 1 100)
-  (list "handoverGraceMilliseconds" "HandoverGraceMilliseconds" 1 300000)
-  (list "pollIntervalMilliseconds" "PollIntervalMilliseconds" 50 10000)
-  (list "idlePollIntervalMilliseconds" "IdlePollIntervalMilliseconds" 250 30000)
-  (list "checkpointIntervalSeconds" "CheckpointIntervalSeconds" 5 3600)
-  (list "dormantAfterHours" "DormantAfterHours" 1 8760) }}
-{{- /* Parsed once here (trimmed, digits-only, range-checked) and reused below, so the cross-check compares
-       the same numbers rendered rather than re-parsing the raw value a second, looser way. */ -}}
-{{- $parsed := dict }}
-{{- range $keys }}
-{{- $v := index $o (index . 0) }}
-{{- if not (or (kindIs "invalid" $v) (eq (toString $v) "")) }}
-{{- $n := include "reeve.wholeNumber" (dict "key" (printf "workloads.observationReplication.%s" (index . 0)) "value" $v "min" (index . 2) "max" (index . 3)) }}
-{{- $_ := set $parsed (index . 1) $n }}
-- name: Workloads__ObservationReplication__{{ index . 1 }}
-  value: {{ $n | quote }}
-{{- end }}
-{{- end }}
-{{- $mode := $o.readerMode }}
-{{- if not (or (kindIs "invalid" $mode) (eq (toString $mode) "")) }}
-{{- if not (has (toString $mode) (list "Polling" "Interrupt" "Adaptive")) }}
-{{- fail (printf "workloads.observationReplication.readerMode=%q is invalid. Must be one of: Polling, Interrupt, Adaptive." (toString $mode)) -}}
-{{- end }}
-{{- /* Only an explicit non-Polling mode rejects idle<poll; an unset mode resolves to Polling there. */ -}}
-{{- if ne (toString $mode) "Polling" }}
-{{- $idle := get $parsed "IdlePollIntervalMilliseconds" | default "5000" | int64 }}
-{{- $poll := get $parsed "PollIntervalMilliseconds" | default "250" | int64 }}
-{{- if lt $idle $poll }}
-{{- fail (printf "workloads.observationReplication.idlePollIntervalMilliseconds=%d must not be less than pollIntervalMilliseconds=%d when readerMode=%q." $idle $poll (toString $mode)) -}}
-{{- end }}
-{{- end }}
-- name: Workloads__ObservationReplication__ReaderMode
-  value: {{ toString $mode | quote }}
-{{- end }}
-{{- $maxmemory := $o.redisMaxmemoryBytes }}
-{{- if not (or (kindIs "invalid" $maxmemory) (eq (toString $maxmemory) "")) }}
-- name: Workloads__ObservationReplication__RedisMaxmemoryBytes
-  value: {{ include "reeve.wholeNumber" (dict "key" "workloads.observationReplication.redisMaxmemoryBytes" "value" $maxmemory "min" 0 "max" 1099511627776) | quote }}
-{{- else if .Values.redis.builtin.enabled }}
-- name: Workloads__ObservationReplication__RedisMaxmemoryBytes
-  value: {{ include "reeve.redis.builtinMaxmemoryBytes" . | quote }}
-{{- end }}
 {{- end }}
 
 {{/*

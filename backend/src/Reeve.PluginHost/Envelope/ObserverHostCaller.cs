@@ -8,7 +8,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Envelope;
 
-internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes homes, TimeProvider clock, string process) : IPoolCaller
+internal sealed class ObserverHostCaller(IHostReplicas replicas, BindingHomes homes, TimeProvider clock, string process) : IPoolCaller
 {
     private readonly LaneSequencer lanes = new();
 
@@ -22,29 +22,13 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
     {
         cancellationToken.ThrowIfCancellationRequested();
         var payload = Write(request, requestInfo);
-        var home = HomeOf(options);
-        if (options.Binding is not null && home is null)
-        {
-            return Read(new CallResult.Unreachable(), responseInfo);
-        }
-
-        var lost = options.Binding is { } owned ? homes.LostOfBinding(owned) : home is null ? CancellationToken.None : homes.LostOf(home);
-
+        var home = HomeOf(options.Route);
         var result = await lanes.RunAsync(
             options.Lane,
             options.Deadline,
             clock,
             cancellationToken,
-            remaining =>
-            {
-                if (lost.IsCancellationRequested)
-                {
-                    return (Task.FromResult<CallResult>(new CallResult.Unreachable()), Task.CompletedTask);
-                }
-
-                var call = EnvelopeSend.Start(token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home, process), home, token), remaining, clock, cancellationToken, lost, LossReach.EveryCall);
-                return (call.Result, call.Settled);
-            }).ConfigureAwait(false);
+            remaining => Deliver(new HostCall(options.Binding, target, payload, remaining, home, process), options.Route, cancellationToken)).ConfigureAwait(false);
         if (options.Binding is { } binding && HomeDoesNotKnow(result))
         {
             homes.Refused(binding);
@@ -59,7 +43,14 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
         _ => false,
     };
 
-    private string? HomeOf(PoolCallOptions options) => options.Route switch
+    private static bool MayMove(PoolRoute? route, CallResult result) => (route, result) switch
+    {
+        (null or PoolRoute.Instance, CallResult.Unreachable) => true,
+        (PoolRoute.Instance { MayRepeat: true }, CallResult.Unconfirmed) => true,
+        _ => false,
+    };
+
+    private string? HomeOf(PoolRoute? route) => route switch
     {
         PoolRoute.Binding { HomeHint: { } hint } => hint,
         PoolRoute.Binding binding => homes.HomeOf(binding.BindingId),
@@ -107,9 +98,82 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
         }
     }
 
-    private async Task<CallResult> SendAsync(HostCall call, string? home, CancellationToken cancellationToken)
+    private (Task<CallResult> Result, Task Settled) Deliver(HostCall call, PoolRoute? route, CancellationToken cancellationToken)
     {
-        var observer = await observers.FindAsync(home, cancellationToken).ConfigureAwait(false);
-        return observer is null ? new CallResult.Unreachable() : await observer.HostCall(call, cancellationToken).ConfigureAwait(false);
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return (DeliverAsync(call, route, settled, cancellationToken), settled.Task);
     }
+
+    private async Task<CallResult> DeliverAsync(HostCall call, PoolRoute? route, TaskCompletionSource settled, CancellationToken cancellationToken)
+    {
+        var sent = Task.CompletedTask;
+        try
+        {
+            if (call.Binding is { } binding && homes.LostOfBinding(binding).IsCancellationRequested)
+            {
+                return new CallResult.Unreachable();
+            }
+
+            if (await ChooseAsync(route, call.Home, null, cancellationToken).ConfigureAwait(false) is not { } replica)
+            {
+                return new CallResult.Unreachable();
+            }
+
+            var first = Send(call, replica, cancellationToken);
+            sent = first.Settled;
+            var result = await first.Result.ConfigureAwait(false);
+            if (result is CallResult.Unreachable)
+            {
+                replicas.Unreachable(replica);
+            }
+
+            if (!MayMove(route, result) || await ChooseAsync(route, call.Home, replica, cancellationToken).ConfigureAwait(false) is not { } next)
+            {
+                return result;
+            }
+
+            var second = Send(call, next, cancellationToken);
+            sent = Task.WhenAll(sent, second.Settled);
+            var repeated = await second.Result.ConfigureAwait(false);
+            if (repeated is CallResult.Unreachable)
+            {
+                replicas.Unreachable(next);
+            }
+
+            return (result, repeated) is (CallResult.Unconfirmed, CallResult.Unreachable) ? result : repeated;
+        }
+        finally
+        {
+            _ = sent.ContinueWith(_ => settled.TrySetResult(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+    }
+
+    private async Task<LiveReplica?> ChooseAsync(PoolRoute? route, string? home, LiveReplica? except, CancellationToken cancellationToken)
+    {
+        if (Choose(route, home, except) is { } known)
+        {
+            return known;
+        }
+
+        await replicas.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return Choose(route, home, except);
+    }
+
+    private LiveReplica? Choose(PoolRoute? route, string? home, LiveReplica? except) => route switch
+    {
+        PoolRoute.Instance instance => replicas.For(instance.InstanceId, except),
+        null => replicas.Live.FirstOrDefault(replica => replica != except),
+        _ => home is null ? null : replicas.Find(home),
+    };
+
+    private EnvelopeCall Send(HostCall call, LiveReplica replica, CancellationToken cancellationToken)
+    {
+        var lost = homes.LostOf(replica.ReplicaId, replica.Incarnation);
+        return lost.IsCancellationRequested
+            ? new EnvelopeCall(Task.FromResult<CallResult>(new CallResult.Unreachable()), Task.CompletedTask)
+            : EnvelopeSend.Start(token => SendOutsideGrainAsync(call, replica, token), call.Deadline, clock, cancellationToken, lost, LossReach.EveryCall);
+    }
+
+    private static Task<CallResult> SendOutsideGrainAsync(HostCall call, LiveReplica replica, CancellationToken cancellationToken) =>
+        Task.Run(() => replica.Observer.HostCall(call, cancellationToken), CancellationToken.None);
 }

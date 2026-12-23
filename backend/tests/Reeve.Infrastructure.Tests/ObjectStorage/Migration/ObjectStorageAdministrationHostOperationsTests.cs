@@ -1,10 +1,13 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.ObjectStorage.Migration;
+using Reeve.Infrastructure.Tests.Cluster;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.ObjectStorage.Migration;
@@ -16,8 +19,10 @@ public sealed class ObjectStorageAdministrationHostOperationsTests
     private static ObjectStorageAdministrationService Service(IDeploymentCapabilities capabilities)
     {
         var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var follower = new ObjectStorageStateFollower(
+            TestObjectStorageHelpers.StateOf(), new FakeClusterBus(), TimeProvider.System, NullLogger<ObjectStorageStateFollower>.Instance);
         return new ObjectStorageAdministrationService(
-            scopes, new MigrationStatusCache(scopes), capabilities, NullLogger<ObjectStorageAdministrationService>.Instance);
+            scopes, follower, Substitute.For<IBackendCluster>(), capabilities, NullLogger<ObjectStorageAdministrationService>.Instance);
     }
 
     [Fact]

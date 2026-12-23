@@ -12,8 +12,6 @@ using Reeve.Application.Automations;
 using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Contracts;
 using WorkflowEnabledState = Reeve.Domain.Entities.WorkflowEnabledState;
 using Reeve.Infrastructure.Devices.ModelFindings;
@@ -41,12 +39,10 @@ public sealed class WorkflowService(
     IWorkflowCatalog catalog,
     ISystemClock clock,
     WorkflowBlockRegistry blockRegistry,
-    TriggerPluginRegistry triggerRegistry,
     IAuditWriter auditWriter,
     IDeviceModelRevalidator modelRevalidator,
     IDeviceModelAlerts alerts,
     ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets secrets,
-    IChangeLog changeLog,
     Reeve.Application.Configuration.IDeploymentCapabilities capabilities) : IWorkflowService, Reeve.PluginAbstractions.Automations.IWorkflowService
 {
     private const string WorkflowVersionEntityType = "WorkflowVersion";
@@ -288,7 +284,6 @@ public sealed class WorkflowService(
 
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(workflowId, cancellationToken).ConfigureAwait(false);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var handover = ConfigWrite.Adopt(transaction);
         var result = await TranslateAsync(() => editor.DeleteAsync(userId, workflowId, cancellationToken)).ConfigureAwait(false);
         db.AuditEntries.Add(AuditWriter.Entity(
             new AuditEntry(userId, WorkflowDeleteAuditMetadata.EventType, WorkflowDeleteAuditMetadata.Scope,
@@ -304,7 +299,6 @@ public sealed class WorkflowService(
             deleteAudit.State = EntityState.Detached;
             throw;
         }
-        await handover.AppendAsync(changeLog, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -326,8 +320,8 @@ public sealed class WorkflowService(
 
     public Task<IReadOnlyCollection<TriggerTypeResponse>> GetTriggerTypesAsync(CancellationToken cancellationToken = default)
     {
-        var types = triggerRegistry.GetAll().Select(f => new TriggerTypeResponse(
-            f.TriggerTypeId, f.DisplayName, f.Description,
+        var types = BuiltInTriggerTypeCatalogue.All.Select(f => new TriggerTypeResponse(
+            f.Id, f.DisplayName, f.Description,
             f.ConfigurationSchema.Select(c => c.ToResponse()).ToArray()
         )).ToArray();
 
@@ -358,11 +352,11 @@ public sealed class WorkflowService(
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var typeId in triggerTypeIds.OrderBy(id => id, StringComparer.Ordinal))
         {
-            var factory = triggerRegistry.Find(typeId);
-            if (factory is null)
+            var type = BuiltInTriggerTypeCatalogue.Find(typeId);
+            if (type is null)
                 continue;
 
-            foreach (var field in factory.FirePayloadSchema)
+            foreach (var field in type.FirePayloadSchema)
             {
                 if (TriggerPayloadField.ReservedNames.Contains(field.Name) || !seen.Add(field.Name))
                     continue;

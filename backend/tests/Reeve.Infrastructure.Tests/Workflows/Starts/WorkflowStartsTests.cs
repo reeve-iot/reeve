@@ -10,7 +10,6 @@ using Orleans;
 using Reeve.Application.Workflows;
 using ReeveExpressionNamespaces = Reeve.Infrastructure.Automations.ReeveExpressionNamespaces;
 using Reeve.Infrastructure.Automations.Blocks;
-using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
@@ -27,14 +26,11 @@ using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
 using ReeveWorkflow.Machine.Testing;
 using AbstractionsFire = ReeveWorkflow.Abstractions.WorkflowFire;
-using GrainFire = Reeve.Infrastructure.Workflows.Grains.WorkflowFire;
 
 namespace Reeve.Infrastructure.Tests.Workflows.Starts;
 
 public sealed class WorkflowStartsTests
 {
-    private const string Replica = "replica-a";
-
     private readonly StartScope world = new();
     private readonly IBackendCluster cluster = Substitute.For<IBackendCluster>();
     private readonly IGrainFactory grains = Substitute.For<IGrainFactory>();
@@ -56,7 +52,6 @@ public sealed class WorkflowStartsTests
         blocks.Generation.Returns(((IWorkflowBlocks)registered).Generation);
         cluster.Grains.Returns(grains);
         grains.GetGrain<IWorkflowGrain>(Arg.Any<Guid>()).Returns(grain);
-        grain.Open(Arg.Any<GrainFire?>()).Returns(WorkflowStartOpening.Opened);
         grain.Admit(Arg.Any<Guid>()).Returns(new WorkflowStartAnswer.Started());
         scopes.CreateScope().Returns(world.Scope);
         world.Scope.Services.Returns(Substitute.For<IServiceProvider>());
@@ -67,18 +62,6 @@ public sealed class WorkflowStartsTests
         Publish(workflow, null, Recording("a"));
         world.Journal.OpenRunAsync(Arg.Do<WorkflowExecutionLog>(rows.Add), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
-    }
-
-    [Fact]
-    public async Task A_fire_the_workflow_already_has_reads_nothing()
-    {
-        grain.Open(Arg.Any<GrainFire?>()).Returns(WorkflowStartOpening.DuplicateFire);
-
-        var result = await StartAsync(Fired("key"));
-
-        result.Should().Be(new WorkflowStartResult.NotStarted("dropped", "fire_dedup"));
-        scopes.DidNotReceive().CreateScope();
-        await grain.DidNotReceive().Admit(Arg.Any<Guid>());
     }
 
     [Fact]
@@ -106,25 +89,7 @@ public sealed class WorkflowStartsTests
     }
 
     [Fact]
-    public async Task A_fire_without_a_key_is_opened_without_one()
-    {
-        await StartAsync(new WorkflowStartCommand(workflow.Id) { Fire = new AbstractionsFire() });
-
-        await grain.Received(1).Open(null);
-    }
-
-    [Theory]
-    [InlineData("state:sensor|obs:1", null)]
-    [InlineData(FireDedupKey.PayloadNamed + "state:sensor", Replica)]
-    public async Task A_fire_is_opened_with_the_window_and_the_holder_of_its_key(string key, string? holder)
-    {
-        await StartAsync(Fired(key));
-
-        await grain.Received(1).Open(new GrainFire(key, TimeSpan.FromSeconds(7), holder));
-    }
-
-    [Fact]
-    public async Task A_replica_without_a_silo_claims_and_reads_nothing()
+    public async Task A_replica_without_a_silo_opens_and_reads_nothing()
     {
         var gate = new BackendClusterGate();
 
@@ -132,7 +97,7 @@ public sealed class WorkflowStartsTests
 
         await start.Should().ThrowAsync<WorkflowHostStartingException>();
         scopes.DidNotReceive().CreateScope();
-        await grain.DidNotReceive().Open(Arg.Any<GrainFire?>());
+        await grain.DidNotReceive().Open();
     }
 
     [Fact]
@@ -253,7 +218,7 @@ public sealed class WorkflowStartsTests
         var start = () => StartAsync(Fired("key"), cancellationToken: new CancellationToken(canceled: true));
 
         await start.Should().ThrowAsync<OperationCanceledException>();
-        await grain.DidNotReceive().Open(Arg.Any<GrainFire?>());
+        await grain.DidNotReceive().Open();
     }
 
     [Fact]
@@ -359,15 +324,12 @@ public sealed class WorkflowStartsTests
     {
         var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
         var options = new WorkflowOptions();
-        options.Engine.FireDedupWindowSeconds = 7;
         options.TraceMode = WorkflowTraceMode.Full;
         var compilation = new CompilationOptions
         {
             NamespaceRegistrations = ReeveExpressionNamespaces.All,
             HelperResolver = NullHelperResolver.Instance,
         };
-        var replica = Substitute.For<IReplicaIdentity>();
-        replica.ReplicaId.Returns(Replica);
         var executorOptions = new WorkflowGraphExecutorOptions { TimeProvider = time };
         var guards = new WorkflowStartGuards(admission, validator, blocks, NullLogger<WorkflowStartGuards>.Instance);
         var recorder = new WorkflowStartRefusalRecorder(time, NullLogger<WorkflowStartRefusalRecorder>.Instance);
@@ -382,7 +344,7 @@ public sealed class WorkflowStartsTests
             guards, recorder, runner, blocks, executorOptions, store, Options.Create(options), time,
             NullLogger<WorkflowStartAdmitter>.Instance);
         var starts = new WorkflowStarts(
-            through ?? cluster, replica, Options.Create(options), scopes, guards, compiler, admitter,
+            through ?? cluster, scopes, guards, compiler, admitter,
             NullLogger<WorkflowStarts>.Instance);
         scopes.ClearReceivedCalls();
         return starts.StartAsync(command, cancellationToken);

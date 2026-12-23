@@ -351,7 +351,7 @@ describe('useWorkflowDebugSession', () => {
     expect(result.current.isCommandPending).toBe(false)
   })
 
-  it('stops the connection when the cluster refuses a command, and the restart loop brings it back', async () => {
+  it('brings a closed connection back through the restart loop and joins the session again', async () => {
     server.use(
       http.get('/api/workflows/debug-sessions/:id', () => HttpResponse.json(buildSession())),
       http.get('/api/workflows/debug-sessions/:id/snapshots', () => HttpResponse.json([])),
@@ -364,11 +364,6 @@ describe('useWorkflowDebugSession', () => {
     expect(mockConnection.start).toHaveBeenCalledTimes(1)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
-      mockConnection.invoke.mockRejectedValueOnce(new Error("An unexpected error occurred invoking 'Step' on the server. HubException: replica_not_serving"))
-
-      await act(async () => { await result.current.step().catch(() => undefined) })
-      expect(mockConnection.stop).toHaveBeenCalledTimes(1)
-
       const closed = mockConnection.onclose.mock.calls[0]![0] as () => void
       await act(async () => { closed() })
       expect(result.current.isConnected).toBe(false)
@@ -382,25 +377,7 @@ describe('useWorkflowDebugSession', () => {
     }
   })
 
-  it('does not stop the connection when a command is committed but unconfirmed, and says so', async () => {
-    server.use(
-      http.get('/api/workflows/debug-sessions/:id', () => HttpResponse.json(buildSession())),
-      http.get('/api/workflows/debug-sessions/:id/snapshots', () => HttpResponse.json([])),
-    )
-    const { result } = renderHook(
-      () => useWorkflowDebugSession({ workflowId: WORKFLOW_ID, sessionId: SESSION_ID }),
-      { wrapper },
-    )
-    await waitFor(() => expect(result.current.isConnected).toBe(true))
-    mockConnection.invoke.mockRejectedValueOnce(new Error("An unexpected error occurred invoking 'Step' on the server. HubException: write_unconfirmed"))
-
-    const error = await act(async () => result.current.step().then(() => null, (thrown: unknown) => thrown))
-
-    expect(mockConnection.stop).not.toHaveBeenCalled()
-    expect((error as Error).message).toBe('Saved, but not every server has confirmed it yet. Refreshing.')
-  })
-
-  it('keeps the connection up when a command fails for another reason', async () => {
+  it('keeps the connection up when a command fails', async () => {
     server.use(
       http.get('/api/workflows/debug-sessions/:id', () => HttpResponse.json(buildSession())),
       http.get('/api/workflows/debug-sessions/:id/snapshots', () => HttpResponse.json([])),

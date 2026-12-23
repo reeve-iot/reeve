@@ -70,19 +70,6 @@ public sealed class SecurityViewModelPasskeyTests
     }
 
     [Fact]
-    public async Task An_unconfirmed_enrolment_is_reported_as_added_and_says_the_codes_were_not_shown()
-    {
-        var h = Build();
-        h.AuthApi.FinishEnrollmentHandler = (_, _, _) => throw new WriteUnconfirmedException();
-
-        await h.Sut.AddPasskeyCommand.ExecuteAsync(null);
-
-        h.Sut.ErrorMessage.Should().BeEmpty();
-        h.Sut.StatusMessage.Should().Contain(SecurityViewModel.PasskeyCodesNotShownMessage);
-        h.Sut.Step.Should().NotBe(SecurityScreenStep.SavePasskeyCodes, "there are no codes to show");
-    }
-
-    [Fact]
     public async Task The_credential_is_named_after_this_phone()
     {
         var h = Build();

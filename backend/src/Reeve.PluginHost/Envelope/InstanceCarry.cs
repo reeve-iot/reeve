@@ -13,7 +13,7 @@ internal abstract record InstanceCarry
 
     public sealed record Idle : InstanceCarry;
 
-    public sealed record Running(InstanceBuild Build, long Generation) : InstanceCarry;
+    public sealed record Running(InstanceBuild Build) : InstanceCarry;
 }
 
 internal static partial class InstanceCarryContext
@@ -25,7 +25,7 @@ internal static partial class InstanceCarryContext
         switch (carry)
         {
             case InstanceCarry.Running running:
-                context.TryAddValue(Key, new CarriedRun(running.Build, running.Generation));
+                context.TryAddValue(Key, new CarriedRun(running.Build));
                 break;
             case InstanceCarry.Idle:
                 break;
@@ -45,7 +45,7 @@ internal static partial class InstanceCarryContext
         {
             if (context.TryGetValue<CarriedRun>(Key, out var carried) && carried is not null)
             {
-                return new InstanceCarry.Running(carried.Build, carried.Generation);
+                return new InstanceCarry.Running(carried.Build);
             }
         }
         catch (Exception exception)
@@ -62,5 +62,5 @@ internal static partial class InstanceCarryContext
     private static partial void LogUnreadable(ILogger logger, Exception? exception);
 
     [GenerateSerializer, Immutable, Alias("reeve.pool.CarriedRun")]
-    internal sealed record CarriedRun([property: Id(0)] InstanceBuild Build, [property: Id(1)] long Generation);
+    internal sealed record CarriedRun([property: Id(0)] InstanceBuild Build);
 }

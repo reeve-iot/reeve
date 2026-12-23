@@ -27,36 +27,7 @@ public sealed record SystemStatusResponse(
     /// <summary>The latest managed configuration this replica refused and is still running without; left out when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SystemConfigurationError? ConfigurationError { get; init; }
-
-    /// <summary>The features whose declared configuration is applied as a versioned snapshot: what each replica declares, which version is active, why a declaration waits, whether its effects fail and whether it was released. Left out when no feature is declared that way.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<SystemAppliedSnapshot>? AppliedSnapshots { get; init; }
 }
-
-/// <summary>The active version of a declared configuration: its number, the SHA-256 of its canonical form and when it was activated.</summary>
-public sealed record SystemAppliedSnapshotActive(int Version, string Sha, DateTimeOffset ActivatedAtUtc);
-
-/// <summary>What one replica declares for a feature. <c>Error</c> is why the replica cannot use its declaration, null when it can, and null for a replica that declares nothing for a feature released from management.</summary>
-public sealed record SystemAppliedSnapshotReplica(string ReplicaId, string? DeclaredSha, string? Error);
-
-/// <summary>A declaration of the fleet that is not the active version and is refused: its SHA, the machine code and the reason of the refusal and since when it has been refused.</summary>
-public sealed record SystemAppliedSnapshotPending(string Sha, string Code, string Reason, DateTimeOffset SinceUtc);
-
-/// <summary>The activation effects of the active version have not completed: the last error and since when they have been failing.</summary>
-public sealed record SystemAppliedSnapshotEffects(string Error, DateTimeOffset FailingSinceUtc);
-
-/// <summary>The replica that stopped declaring the feature and released it, and when.</summary>
-public sealed record SystemAppliedSnapshotReleased(string ReplicaId, DateTimeOffset AtUtc);
-
-/// <summary>A feature applied as a snapshot. <c>DeclaredSha</c> is the declaration most replicas report, whichever replica answers; <c>Pending</c>, <c>Effects</c> and <c>Released</c> are independent states, each left out when it does not hold.</summary>
-public sealed record SystemAppliedSnapshot(
-    string Feature,
-    string? DeclaredSha,
-    SystemAppliedSnapshotActive? Active,
-    SystemAppliedSnapshotPending? Pending,
-    SystemAppliedSnapshotEffects? Effects,
-    SystemAppliedSnapshotReleased? Released,
-    IReadOnlyList<SystemAppliedSnapshotReplica> Replicas);
 
 /// <summary>The capability switches of the deployment (<c>Managed:Capabilities</c>), read when the host starts: one member per switch,
 /// <c>true</c> when the switch is on. A client that does not find a member treats that switch as on.</summary>
@@ -108,7 +79,6 @@ public sealed record SystemStatusBox(string Id, string State, string Fact, objec
     public IReadOnlyList<AlertDto>? Alerts { get; init; }
 }
 
-public sealed record SystemClusterDetail(IReadOnlyList<SystemStatusReplica> Replicas);
 public sealed record SystemPluginFault(string ReplicaId, Guid InstanceId, string PluginTypeId, string Message)
 {
     /// <summary>The pool supervisor's state of a pooled instance: Starting, Running, Stopping, BackingOff, Refused or Unknown. Left out
@@ -154,23 +124,6 @@ public sealed record SystemGatewayDetail(
 public sealed record SystemWorkloadVolumeDetail(Guid WorkloadInstanceId, bool ProviderAvailable, IReadOnlyList<Reeve.Workloads.Abstractions.Contracts.WorkloadVolumeStatus> Volumes, string? Message);
 public sealed record SystemWorkloadsDetail(IReadOnlyList<SystemWorkloadState> Workloads, IReadOnlyList<SystemWorkloadVolumeDetail> Volumes, int VolumesAwaitingDecision);
 public sealed record SystemCertificatesDetail(IReadOnlyList<SystemCertificateDto> Certificates);
-
-/// <summary>One replica's reported and boot-state view. <c>ExpectedToReport</c> is false for a history-only row; <c>LastSeenLiveUtc</c> is its last sign of life.
-/// <c>RefusalReason</c> is set while its latest boot-state record is a start-up window refusal, at <c>LastFailureUtc</c>.</summary>
-public sealed record SystemStatusReplica(
-    string ReplicaId,
-    string BootState,
-    int ConsecutiveFailures,
-    DateTimeOffset? LastFailureUtc,
-    string? LastFailureReason,
-    string? BuildVersion,
-    bool? SafeMode,
-    string? SafeModeReason,
-    DateTimeOffset? ReportedAtUtc,
-    bool ExpectedToReport = true,
-    DateTimeOffset? LastSeenLiveUtc = null,
-    IReadOnlyList<string>? HeldUnitKinds = null,
-    string? RefusalReason = null);
 
 /// <summary>Detail of the cluster box: every running replica, by id.</summary>
 public sealed record SystemReplicasDetail(IReadOnlyList<SystemReplica> Replicas);

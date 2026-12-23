@@ -1101,13 +1101,13 @@ public sealed class HomeDashboardViewModelTests
     {
         var id = Guid.NewGuid();
         var (h, strip, vm) = FavouriteHome(Light(id, on: false, LivingRoomId, "Living room"));
-        h.Api.SendCanonicalCommandHandler = (_, _, _) => throw new WriteRefusedException();
+        h.Api.SendCanonicalCommandHandler = (_, _, _) => throw new ApiException(503, "The server is busy.");
         await vm.InitializeAsync();
 
         await vm.ToggleDeviceCommand.ExecuteAsync(id);
 
         vm.Favourites.Single().ToggleOn.Should().BeFalse();
-        strip.LastState!.Message.Should().Be(WriteOutcomeHandler.RefusedNotice);
+        strip.LastState!.Message.Should().Be("The server is busy.");
     }
 
     [Fact]
@@ -1134,7 +1134,7 @@ public sealed class HomeDashboardViewModelTests
         h.Api.SendCanonicalCommandHandler = async (_, _, _) =>
         {
             await release.Task;
-            throw new WriteRefusedException();
+            throw new ApiException(503, "The server is busy.");
         };
         await vm.InitializeAsync();
 

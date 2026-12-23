@@ -40,6 +40,7 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
         TestAuthHandler.UserName = defaultUserName;
         factory.Clock.Reset();
         factory.GitHubHttpResponder = null;
+        factory.PoolsAcceptEveryBuild = false;
     }
 
     private async Task<Guid> SeedAdministratorAsync(string userName = "parking-admin")
@@ -96,6 +97,7 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
     [Fact]
     public async Task AutoUpdate_ApprovePending_InstallsAndClears()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
 
         var repoId = await SeedRepoInstallV1AndSubscribeAsync();

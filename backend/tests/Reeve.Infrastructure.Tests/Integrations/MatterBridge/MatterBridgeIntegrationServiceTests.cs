@@ -7,17 +7,19 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Integrations;
+using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
-using Reeve.Cluster;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions.Devices;
+using Reeve.Tests.Shared;
 using Xunit;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
@@ -57,21 +59,9 @@ public sealed class MatterBridgeIntegrationServiceTests
         IntegrationSettingsStore Store,
         IAuthorizationService Authz,
         IMatterBridgeIntegrationHost Host,
-        IMatterBridgeLinkGate Gate,
+        BridgeSessions Sessions,
         IDeviceService DeviceService,
-        IMatterBridgeLinkClient LinkClient,
-        RecordingConfigChangeWriter ConfigChanges);
-
-    private sealed class RecordingConfigChangeWriter : IConfigChangeWriter
-    {
-        public List<ChangeEntry> Entries { get; } = [];
-
-        public Task WriteAsync(IReadOnlyCollection<ChangeEntry> entries, Func<Task> write, CancellationToken cancellationToken)
-        {
-            Entries.AddRange(entries);
-            return write();
-        }
-    }
+        FakeReplicaRequests Requests);
 
     private static Harness Build(bool seedStatusRow = true) => Build(NewDbContext(), seedStatusRow);
 
@@ -88,21 +78,19 @@ public sealed class MatterBridgeIntegrationServiceTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UtcNow);
         var host = Substitute.For<IMatterBridgeIntegrationHost>();
-        var gate = Substitute.For<IMatterBridgeLinkGate>();
+        var sessions = new BridgeSessions { Location = new AdapterSessionLocation.Here() };
+        var requests = new FakeReplicaRequests();
         var deviceService = Substitute.For<IDeviceService>();
-        var linkClient = Substitute.For<IMatterBridgeLinkClient>();
-        linkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.None);
-        var configChanges = new RecordingConfigChangeWriter();
-        gate.IsOwner.Returns(true);
 
         var service = new MatterBridgeIntegrationService(
-            db, store, authz, clock, host, gate, deviceService,
+            db, store, authz, clock, host, deviceService,
             new Reeve.Infrastructure.Tests.Fakes.InMemoryDeviceExposureMetadataStore(db),
-            linkClient,
-            configChanges,
+            sessions.Registry,
+            sessions.Workloads,
+            new MatterBridgeLinkRequestHandler(host),
+            requests,
             NullLogger<MatterBridgeIntegrationService>.Instance);
-        return new Harness(service, db, store, authz, host, gate, deviceService,
-            linkClient, configChanges);
+        return new Harness(service, db, store, authz, host, sessions, deviceService, requests);
     }
 
     private static void DenyPermission(IAuthorizationService authz, Guid userId) =>
@@ -159,11 +147,10 @@ public sealed class MatterBridgeIntegrationServiceTests
         await h.Host.DidNotReceiveWithAnyArgs().RemoveFabricAsync(default, default);
         await h.Host.DidNotReceiveWithAnyArgs().OpenCommissioningWindowAsync(default);
         await h.Host.DidNotReceiveWithAnyArgs().RotatePairingCodeAsync(default);
-        await h.Host.DidNotReceiveWithAnyArgs().ReloadAsync(default);
     }
 
     [Fact]
-    public async Task Enable_without_an_identity_falls_back_to_the_primary_admin_and_notifies_every_replica()
+    public async Task Enable_without_an_identity_falls_back_to_the_primary_admin_and_reloads_no_host_itself()
     {
         var h = Build();
         var admin = SeedAdmin(h.Db);
@@ -180,8 +167,6 @@ public sealed class MatterBridgeIntegrationServiceTests
         var row = await h.Db.IntegrationStatuses.SingleAsync(s => s.Kind == IntegrationKind.MatterBridge);
         row.HealthStatus.Should().Be(IntegrationHealthStatus.ConfiguredNotChecked);
         h.Db.AuditEntries.Should().ContainSingle(a => a.EventType == "integrations.matter-bridge.updated");
-        await h.Host.DidNotReceive().ReloadAsync(Arg.Any<CancellationToken>());
-        h.ConfigChanges.Entries.Should().Contain(new ChangeEntry("matter_bridge"));
     }
 
     [Fact]
@@ -245,7 +230,6 @@ public sealed class MatterBridgeIntegrationServiceTests
             true, null, null, null, null, null, false, null));
 
         await act.Should().ThrowAsync<IntegrationConfigurationException>().WithMessage("*identity*");
-        await h.Host.DidNotReceiveWithAnyArgs().ReloadAsync(default);
     }
 
     [Fact]
@@ -267,7 +251,7 @@ public sealed class MatterBridgeIntegrationServiceTests
     }
 
     [Fact]
-    public async Task Identity_put_persists_the_selection_and_notifies_every_replica()
+    public async Task Identity_put_persists_the_selection_and_reloads_no_host_itself()
     {
         var h = Build();
         SeedAdmin(h.Db);
@@ -280,8 +264,6 @@ public sealed class MatterBridgeIntegrationServiceTests
         response.SelectedBridgeIdentityId.Should().Be(chosen.Id);
         var stored = await h.Store.GetValueAsync<MatterBridgeOptions>(MatterBridgeWellKnownIds.SettingsKey, "config", CancellationToken.None);
         stored!.BridgeIdentityId.Should().Be(chosen.Id);
-        await h.Host.DidNotReceive().ReloadAsync(Arg.Any<CancellationToken>());
-        h.ConfigChanges.Entries.Should().Contain(new ChangeEntry("matter_bridge"));
     }
 
     [Fact]
@@ -741,18 +723,6 @@ public sealed class MatterBridgeIntegrationServiceTests
     }
 
     [Fact]
-    public async Task A_tenure_lost_inside_a_local_verb_is_unconfirmed_and_not_a_missing_link()
-    {
-        var h = Build();
-        h.Host.OpenCommissioningWindowAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<MatterBridgeCommissioningState?>(new OwnershipLostException()));
-
-        await FluentActions
-            .Awaiting(() => h.Service.OpenCommissioningWindowAsync(actorUserId))
-            .Should().ThrowAsync<MatterBridgeCommandUnconfirmedException>();
-    }
-
-    [Fact]
     public async Task An_unconfirmed_remove_is_audited_with_its_index_and_no_confirmation()
     {
         var h = Build();
@@ -939,125 +909,97 @@ public sealed class MatterBridgeIntegrationServiceTests
         db.SaveChanges();
     }
 
-    [Fact]
-    public async Task Link_owner_passes_on_a_non_owner_replica_when_a_peer_advertises_the_link()
+    public static TheoryData<AdapterSessionLocation, bool, string, string?> LinkLocations() => new()
+    {
+        { new AdapterSessionLocation.Here(), true, "pass", null },
+        { new AdapterSessionLocation.Here(), false, "fail", "did not start" },
+        { new AdapterSessionLocation.At("reeve-backend-1"), false, "pass", "reeve-backend-1" },
+        { new AdapterSessionLocation.Nowhere(), false, "fail", "not connected to any backend replica" },
+        { new AdapterSessionLocation.NotKnownYet(), false, "manual", "does not know yet" },
+    };
+
+    [Theory]
+    [MemberData(nameof(LinkLocations))]
+    public async Task The_link_check_reads_where_the_bridge_is_connected(
+        AdapterSessionLocation location, bool linkRunning, string expected, string? detail)
     {
         var h = Build();
         var admin = SeedAdmin(h.Db);
-
-        h.Gate.IsOwner.Returns(false);
-        h.LinkClient.FindHolderAsync(Arg.Any<CancellationToken>())
-            .Returns(new MatterBridgeLinkHolder(MatterBridgeHolderKind.Elsewhere, "reeve-backend-0"));
-
+        h.Sessions.Location = location;
+        h.Host.LinkRunning.Returns(linkRunning);
         await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
             Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
             FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
 
-        var status = await h.Service.GetStatusAsync(actorUserId);
-        var item = status.Preflight.Single(p => p.Key == "link-owner");
+        var item = (await h.Service.GetStatusAsync(actorUserId)).Preflight.Single(p => p.Key == "link-owner");
 
-        item.Status.Should().Be("pass", "a peer replica advertises the link");
-        item.Detail.Should().Contain("reeve-backend-0");
+        item.Status.Should().Be(expected);
+        if (detail is null) item.Detail.Should().BeNull();
+        else item.Detail.Should().Contain(detail);
     }
 
     [Fact]
-    public async Task Link_owner_fails_on_a_non_owner_replica_when_no_replica_advertises_the_link()
+    public async Task Every_link_action_runs_on_the_replica_the_bridge_is_connected_to()
     {
         var h = Build();
-        var admin = SeedAdmin(h.Db);
+        var peer = Substitute.For<IMatterBridgeIntegrationHost>();
+        peer.OpenCommissioningWindowAsync(Arg.Any<CancellationToken>()).Returns(OpenWith("MT:OPENED"));
+        peer.RotatePairingCodeAsync(Arg.Any<CancellationToken>()).Returns(OpenWith("MT:ROTATED"));
+        h.Sessions.Location = new AdapterSessionLocation.At("reeve-backend-1");
+        h.Requests.Answer<MatterBridgeLinkRequest, MatterBridgeLinkAnswer>((_, request) =>
+            new ReplicaAnswer<MatterBridgeLinkAnswer>.Answered(
+                new MatterBridgeLinkRequestHandler(peer).HandleAsync(request, CancellationToken.None).GetAwaiter().GetResult()));
 
-        h.Gate.IsOwner.Returns(false);
-        h.LinkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.None);
+        (await h.Service.OpenCommissioningWindowAsync(actorUserId))!.QrCodePayload.Should().Be("MT:OPENED");
+        (await h.Service.RotatePairingCodeAsync(actorUserId))!.QrCodePayload.Should().Be("MT:ROTATED");
+        await h.Service.RemoveFabricAsync(actorUserId, fabricIndex: 3);
+        await h.Service.ResyncExposureAsync(actorUserId);
 
-        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
-            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
-
-        var status = await h.Service.GetStatusAsync(actorUserId);
-        status.Preflight.Single(p => p.Key == "link-owner").Status.Should().Be("fail");
+        await peer.Received(1).RemoveFabricAsync(3, Arg.Any<CancellationToken>());
+        await peer.Received(1).ResyncExposureAsync(Arg.Any<CancellationToken>());
+        h.Requests.Asked.Should().HaveCount(4).And.OnlyContain(asked => asked.ReplicaId == "reeve-backend-1");
+        h.Host.ReceivedCalls().Should().BeEmpty("the link does not run on this replica");
     }
 
     [Fact]
-    public async Task Link_owner_is_undetermined_not_failed_when_the_holder_question_is_not_answered()
+    public async Task Gone_nowhere_and_no_answer_tell_the_operator_three_different_things()
     {
         var h = Build();
-        var admin = SeedAdmin(h.Db);
+        h.Sessions.Location = new AdapterSessionLocation.Nowhere();
+        var nowhere = (await OpeningTheWindow(h).Should().ThrowAsync<IntegrationConfigurationException>()).Which.Message;
 
-        h.Gate.IsOwner.Returns(false);
-        h.LinkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.Undetermined);
+        h.Sessions.Location = new AdapterSessionLocation.At("reeve-backend-1");
+        h.Requests.Answer<MatterBridgeLinkRequest, MatterBridgeLinkAnswer>((_, _) => new ReplicaAnswer<MatterBridgeLinkAnswer>.Gone());
+        var gone = (await OpeningTheWindow(h).Should().ThrowAsync<IntegrationConfigurationException>()).Which.Message;
+        h.Db.AuditEntries.Should().BeEmpty("neither action reached the bridge");
 
-        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
-            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
+        h.Requests.Answer<MatterBridgeLinkRequest, MatterBridgeLinkAnswer>((_, _) => new ReplicaAnswer<MatterBridgeLinkAnswer>.NoAnswer());
+        var noAnswer = (await OpeningTheWindow(h).Should().ThrowAsync<MatterBridgeCommandUnconfirmedException>()).Which.Message;
 
-        var status = await h.Service.GetStatusAsync(actorUserId);
-        var item = status.Preflight.Single(p => p.Key == "link-owner");
-
-        item.Status.Should().Be("manual", "\"we could not check\" must never be reported as \"nobody owns it\"");
-        item.Detail.Should().Contain("unknown");
+        new[] { nowhere, gone, noAnswer }.Should().OnlyHaveUniqueItems();
+        nowhere.Should().Contain("not connected");
+        gone.Should().Contain("not connected").And.Contain("reeve-backend-1");
+        noAnswer.Should().Contain("not confirmed");
+        h.Db.AuditEntries.Should().ContainSingle(entry => entry.EventType == "integrations.matter-bridge.window-opened",
+            "an unanswered action may have been applied, so it is recorded");
     }
 
     [Fact]
-    public async Task Link_owner_fails_on_the_unit_holder_when_its_link_is_not_running()
+    public async Task An_action_is_refused_as_busy_while_the_location_is_not_known_yet()
     {
         var h = Build();
-        var admin = SeedAdmin(h.Db);
+        h.Sessions.Location = new AdapterSessionLocation.NotKnownYet();
 
-        h.Gate.IsOwner.Returns(true);
-        h.LinkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.None);
+        await OpeningTheWindow(h).Should().ThrowAsync<MatterBridgeLinkBusyException>();
 
-        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
-            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
-
-        var status = await h.Service.GetStatusAsync(actorUserId);
-
-        status.Preflight.Single(p => p.Key == "link-owner").Status.Should().Be("fail",
-            "the holder answers as a peer does: no advertised link is no link");
+        h.Host.ReceivedCalls().Should().BeEmpty();
+        h.Requests.Asked.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Link_owner_passes_on_the_replica_whose_running_link_the_holder_answer_names()
-    {
-        var h = Build();
-        var admin = SeedAdmin(h.Db);
+    private Func<Task> OpeningTheWindow(Harness h) => () => h.Service.OpenCommissioningWindowAsync(actorUserId);
 
-        h.LinkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.Here);
-
-        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
-            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
-
-        var status = await h.Service.GetStatusAsync(actorUserId);
-        var item = status.Preflight.Single(p => p.Key == "link-owner");
-
-        item.Status.Should().Be("pass");
-        item.Detail.Should().BeNull("the link runs here, so no peer is named");
-    }
-
-    [Fact]
-    public async Task Saving_the_config_does_not_reload_only_this_replicas_host()
-    {
-        var h = Build();
-        var admin = SeedAdmin(h.Db);
-
-        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
-            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
-
-        await h.Host.DidNotReceive().ReloadAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Saving_the_identity_does_not_reload_only_this_replicas_host()
-    {
-        var h = Build();
-        var admin = SeedAdmin(h.Db);
-
-        await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
-
-        await h.Host.DidNotReceive().ReloadAsync(Arg.Any<CancellationToken>());
-    }
+    private static MatterBridgeCommissioningState OpenWith(string code) =>
+        new(Commissioned: false, WindowOpen: true, VendorId: 0xFFF1, ProductId: 0x8001, QrCodePayload: code);
 
     [Fact]
     public async Task Status_falls_back_to_the_cached_commissioning_projection_when_this_replica_has_no_link()

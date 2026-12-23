@@ -79,7 +79,7 @@ public sealed class DatabaseFaultIsNotARefusalTests
     {
         var indexes = Substitute.For<IResourceIndexService>();
         indexes.SyncIndexAsync(UserId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(_ => throw new InvalidOperationException("The index document is not valid."));
+            .Returns(_ => throw new RepositorySyncFailedException("The index document is not valid."));
         var controller = WithUser(new ResourceIndexesController(indexes, Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()));
 
         var result = await controller.SyncIndex(Guid.NewGuid());

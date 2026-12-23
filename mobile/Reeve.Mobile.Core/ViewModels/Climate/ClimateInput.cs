@@ -2,7 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Reeve.Mobile.Core.ViewModels.Climate;
 
-public sealed record ClimateSendResult(bool Accepted, string? Message = null);
+public sealed record ClimateSendResult(bool Accepted);
 
 public sealed class ClimateInput<T> : ObservableObject, IDisposable
 {
@@ -214,7 +214,7 @@ public sealed class ClimateInput<T> : ObservableObject, IDisposable
         {
             if (Current(attempt))
             {
-                Revert(null);
+                Revert();
             }
         }
     }
@@ -242,11 +242,11 @@ public sealed class ClimateInput<T> : ObservableObject, IDisposable
 
         if (!result.Accepted)
         {
-            Revert(result.Message);
+            Revert();
             return false;
         }
 
-        notify(result.Message);
+        notify(null);
 
         if (disposed || (hasReported && same(reported, shown)))
         {
@@ -279,15 +279,15 @@ public sealed class ClimateInput<T> : ObservableObject, IDisposable
         }
         catch (Exception)
         {
-            return new ClimateSendResult(false, NotAccepted);
+            return new ClimateSendResult(false);
         }
     }
 
-    private void Revert(string? message)
+    private void Revert()
     {
         SetPhase(Phase.Idle);
         Restore();
-        notify(string.IsNullOrWhiteSpace(message) ? NotAccepted : message);
+        notify(NotAccepted);
     }
 
     private void Restore()

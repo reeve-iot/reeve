@@ -10,23 +10,23 @@ namespace Reeve.Infrastructure.DependencyInjection;
 
 public static partial class ServiceCollectionExtensions
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, IWebHostEnvironment environment, bool migrateOnly = false)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, IWebHostEnvironment environment)
     {
         RegisterHostRuntime(services, configuration);
         RegisterAlertDelivery(services, configuration);
-        RegisterReplicaRoster(services);
+        RegisterPoolAlertFacts(services);
         RegisterConfigurationSnapshots(services);
         RegisterAlertSources(services);
         RegisterSecretProviders(services, configuration);
         RegisterKnownSecrets(services, configuration);
-        RegisterCredentialProtection(services, configuration);
+        RegisterCredentialProtection(services);
         RegisterRedis(services, configuration);
-        RegisterSessions(services);
-        RegisterRateLimits(services, configuration);
-        RegisterObservationReplicationMode(services);
-        RegisterMatterRelays(services);
-        RegisterReplicaRequests(services, configuration);
-        RegisterTriggerRuns(services, configuration);
+        RegisterSessions(services, configuration);
+        services.AddOidcSessionRefresh();
+        RegisterOidcSettings(services);
+        RegisterReplicaRequests(services);
+        services.AddAutomationFires();
+        services.AddTriggerMatching();
         RegisterWorkloadHostBoot(services);
         RegisterPostgresOptions(services, configuration);
         RegisterSignInOptions(services, configuration);
@@ -34,11 +34,9 @@ public static partial class ServiceCollectionExtensions
         RegisterRetentionOptions(services, configuration);
         RegisterDeviceIngest(services, configuration);
         RegisterLoginLockout(services, configuration);
-        RegisterDatabaseStartup(services, configuration);
         RegisterOnboardingOptions(services, configuration);
-        RegisterBootRecovery(services, configuration);
 
-        RefuseMissingStartupSettings(configuration, migrateOnly);
+        RefuseMissingStartupSettings(configuration);
         var boundConnectionString = RegisterPrimaryDatabase(services, configuration);
         RegisterWorkflowEngine(services, configuration, boundConnectionString);
         services.AddWorkflowGrains();
@@ -77,14 +75,16 @@ public static partial class ServiceCollectionExtensions
         RegisterApplications(services);
         var workloads = RegisterWorkloadEngine(services, configuration, boundConnectionString);
         RegisterWorkloadSettings(services, configuration);
-        RegisterWorkloadObservation(services);
-        RegisterWorkloadSessions(services);
+        RegisterAdapterSessions(services);
+        RegisterAdapterGateway(services);
+        RegisterAdapterOutage(services);
         RegisterWorkloadConsent(services);
         RegisterWorkloadJobs(services, configuration);
-        RegisterModuleSwap(services);
+        RegisterWorkloadUpdates(services);
         RegisterWorkloadHostPorts(services, workloads);
 
         RegisterSecondFactors(services, configuration);
+        RegisterOneTimeValues(services);
         RegisterHousehold(services);
         RegisterAuditAndEgressLog(services);
         RegisterDashboards(services);
@@ -97,7 +97,6 @@ public static partial class ServiceCollectionExtensions
         RegisterUtilities(services);
         RegisterDeviceModels(services, configuration);
         RegisterMediaPlane(services, configuration);
-        RegisterTelemetryLastValues(services);
         RegisterCameraViewerSlots(services);
         RegisterDeviceServices(services);
         RegisterPluginManagement(services, configuration);
@@ -115,11 +114,11 @@ public static partial class ServiceCollectionExtensions
         services.AddClusterBus();
         RegisterPluginInstall(services);
         RegisterPoolPlacements(services);
-        RegisterPluginRepositorySync(services);
 
         RegisterAutomationPlugins(services);
         RegisterDiscovery(services, configuration);
         RegisterHelpers(services, configuration);
+        RegisterMaintenanceSteps(services, configuration);
 
         return services;
     }

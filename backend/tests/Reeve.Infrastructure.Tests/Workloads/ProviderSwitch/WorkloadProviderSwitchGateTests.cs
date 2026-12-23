@@ -2,7 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using Reeve.Application.Configuration.Snapshots;
+using Reeve.Application.Alerts;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Infrastructure.Workloads.ProviderSwitch;
@@ -14,14 +14,12 @@ namespace Reeve.Infrastructure.Tests.Workloads.ProviderSwitch;
 
 public sealed class WorkloadProviderSwitchGateTests
 {
-    private const string NotServed = "The active snapshot is not served: cannot resolve Kubernetes:Kubeconfig (ref:vault/kube).";
-
     private readonly IWorkloadOrchestratorSettingsService settings = Substitute.For<IWorkloadOrchestratorSettingsService>();
-    private readonly IAppliedSnapshotStatusReader statusReader = Substitute.For<IAppliedSnapshotStatusReader>();
+    private readonly IOpenAlertReader alerts = Substitute.For<IOpenAlertReader>();
 
     public WorkloadProviderSwitchGateTests()
     {
-        statusReader.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<AppliedSnapshotFeatureStatus>>([]));
+        alerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
     }
 
     private WorkloadProviderSwitchGate Gate(string? declaredProvider) =>
@@ -31,35 +29,40 @@ public sealed class WorkloadProviderSwitchGateTests
                 : [new KeyValuePair<string, string?>("Managed:WorkloadOrchestrator:Provider", declaredProvider)]).Build(),
             Managed(declaredProvider is not null),
             settings,
-            statusReader);
+            alerts);
 
-    private static IManagedWorkloadSettings Managed(bool orchestrator)
-    {
-        var managed = Substitute.For<IManagedWorkloadSettings>();
-        managed.OrchestratorManaged.Returns(orchestrator);
-        return managed;
-    }
+    private static ManagedWorkloadSettings Managed(bool orchestrator) => new(ProvidersManaged: false, orchestrator);
 
     [Fact]
-    public async Task A_declared_orchestrator_that_is_not_served_keeps_the_gate_closed_with_the_reason_instead_of_failing()
+    public async Task A_pending_switch_carries_the_reason_of_the_open_alert_and_is_refused()
     {
-        settings.GetAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new ManagedWorkloadSettingsNotServedException("workload-orchestrator", NotServed));
+        settings.GetAsync(Arg.Any<CancellationToken>()).Returns(new WorkloadOrchestratorSettingsResponse
+        {
+            Settings = new WorkloadOrchestratorSettings(),
+            EffectiveProvider = WorkloadProviderId.Parse("docker"),
+            AutoDetected = false,
+            Providers = [],
+        });
+        alerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(
+        [
+            new OpenAlertRef(
+                "hash", "configuration.pending", new Dictionary<string, string> { ["feature"] = "workload-orchestrator" },
+                """{"code":"provider_switch_blocked","reason":"Instances still run on docker.","pendingSinceUtc":"2026-11-13T09:05:00Z"}"""),
+        ]);
         var gate = Gate("kubernetes");
 
         var pending = await gate.ReadAsync(CancellationToken.None);
         var ensure = async () => await gate.EnsureNoneAsync(CancellationToken.None);
 
-        pending.Should().NotBeNull();
-        pending!.DeclaredTarget.Should().Be("kubernetes");
-        pending.ActiveProvider.Should().BeNull();
-        pending.Reason.Should().Be(NotServed);
+        pending.Should().Be(new WorkloadProviderSwitchPending(
+            "kubernetes", "docker", "provider_switch_blocked", "Instances still run on docker.", new DateTimeOffset(2026, 11, 13, 9, 5, 0, TimeSpan.Zero)));
         await ensure.Should().ThrowAsync<WorkloadProviderSwitchPendingException>();
     }
 
     [Fact]
     public async Task A_deployment_that_does_not_declare_the_orchestrator_never_reads_the_settings_and_stays_open()
     {
-        settings.GetAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new ManagedWorkloadSettingsNotServedException("workload-providers", NotServed));
+        settings.GetAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("unread"));
 
         (await Gate(null).ReadAsync(CancellationToken.None)).Should().BeNull();
     }
@@ -88,7 +91,7 @@ public sealed class WorkloadProviderSwitchGateTests
             AutoDetected = false,
             Providers = [],
         });
-        var gate = new WorkloadProviderSwitchGate(new ConfigurationBuilder().Build(), Managed(true), settings, statusReader);
+        var gate = new WorkloadProviderSwitchGate(new ConfigurationBuilder().Build(), Managed(true), settings, alerts);
 
         (await gate.ReadAsync(CancellationToken.None)).Should().BeNull();
     }

@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySource, IPluginVersionFact
+internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySource
 {
     private static readonly InstanceFacts NoFacts = new(null, null, null, null);
 
@@ -65,8 +65,6 @@ internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySourc
     public IReadOnlySet<string> Contracts => Exposure?.Contracts ?? NoContracts;
 
     public TimeProvider TimeProvider => timeProvider;
-
-    string? IPluginVersionFact.PluginVersion => Exposure?.Facts.PluginVersion;
 
     protected abstract PooledExposure? Exposure { get; }
 

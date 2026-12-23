@@ -31,7 +31,7 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     public async Task A_parallel_start_is_granted_told_to_run_and_covered_by_the_backstop()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel, maxConcurrentRuns: 2);
-        (await world.Workflow(workflowId).Open(null)).Should().Be(WorkflowStartOpening.Opened);
+        await world.Workflow(workflowId).Open();
         var run = await world.AdmitAsync(workflowId);
 
         var answer = await world.Workflow(workflowId).Admit(run);
@@ -206,7 +206,7 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     public async Task A_row_whose_front_door_died_is_decided_at_the_tick()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel);
-        await world.Workflow(workflowId).Open(null);
+        await world.Workflow(workflowId).Open();
         var run = await world.AdmitAsync(workflowId);
 
         await world.TickAsync(workflowId);
@@ -252,7 +252,7 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     public async Task A_tick_with_nothing_to_do_disarms_the_backstop_except_right_after_an_open()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel);
-        await world.Workflow(workflowId).Open(null);
+        await world.Workflow(workflowId).Open();
 
         await world.TickAsync(workflowId);
         (await world.ReminderCountAsync()).Should().Be(1);
@@ -329,18 +329,6 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_second_fire_with_the_same_key_is_a_duplicate_from_any_silo()
-    {
-        var workflowId = Guid.NewGuid();
-        var fire = new WorkflowFire("key", TimeSpan.FromHours(1), null);
-
-        (await world.Cluster.Silos[0].Grains.GetGrain<IWorkflowGrain>(workflowId).Open(fire)).Should().Be(WorkflowStartOpening.Opened);
-        (await world.Cluster.Silos[1].Grains.GetGrain<IWorkflowGrain>(workflowId).Open(fire)).Should().Be(WorkflowStartOpening.DuplicateFire);
-
-        (await world.ReminderCountAsync()).Should().Be(1);
-    }
-
-    [Fact]
     public async Task Of_two_concurrent_single_starts_from_two_silos_exactly_one_is_started()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Single);
@@ -401,7 +389,7 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
 
     private async Task<Guid> StartAsync(Guid workflowId)
     {
-        await world.Workflow(workflowId).Open(null);
+        await world.Workflow(workflowId).Open();
         var run = await world.AdmitAsync(workflowId);
         (await world.Workflow(workflowId).Admit(run)).Should().BeOfType<WorkflowStartAnswer.Started>();
         return run;
@@ -430,7 +418,7 @@ public sealed class WorkflowGrainBackstopTests
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel);
         var run = await world.AdmitAsync(workflowId);
 
-        await world.Workflow(workflowId).Open(null);
+        await world.Workflow(workflowId).Open();
 
         await world.Signals.NextRunAsync(run);
     }

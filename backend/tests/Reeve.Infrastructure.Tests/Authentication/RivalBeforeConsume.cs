@@ -9,20 +9,27 @@ internal sealed class RivalBeforeConsume(ITotpChallengeStore inner, Func<Task> r
 
     public bool Fired => Volatile.Read(ref fired) == 1;
 
-    public string CreateChallenge(Guid userId, string primaryMethod, string? bindingChallenge = null, FederatedSessionLink? federation = null) =>
-        inner.CreateChallenge(userId, primaryMethod, bindingChallenge, federation);
+    public Task<string> CreateChallengeAsync(
+        Guid userId,
+        string primaryMethod,
+        string? bindingChallenge = null,
+        FederatedSessionLink? federation = null,
+        CancellationToken cancellationToken = default) =>
+        inner.CreateChallengeAsync(userId, primaryMethod, bindingChallenge, federation, cancellationToken);
 
-    public TotpChallengeResolution? Resolve(string token) => inner.Resolve(token);
+    public Task<TotpChallengeResolution?> ResolveAsync(string token, CancellationToken cancellationToken = default) =>
+        inner.ResolveAsync(token, cancellationToken);
 
-    public TotpChallengeResolution? Peek(string token) => inner.Peek(token);
+    public Task<TotpChallengeResolution?> PeekAsync(string token, CancellationToken cancellationToken = default) =>
+        inner.PeekAsync(token, cancellationToken);
 
-    public bool Invalidate(string token)
+    public async Task<bool> InvalidateAsync(string token, CancellationToken cancellationToken = default)
     {
         if (Interlocked.Exchange(ref fired, 1) == 0)
         {
-            Task.Run(rival).GetAwaiter().GetResult();
+            await rival();
         }
 
-        return inner.Invalidate(token);
+        return await inner.InvalidateAsync(token, cancellationToken);
     }
 }

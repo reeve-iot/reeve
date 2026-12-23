@@ -31,8 +31,6 @@ public enum OnboardingOutcomeKind
 
     CouldNotLoadOffers,
 
-    WriteOutcomeUnknown,
-
     NotAllowed,
 
     StillFinishing,
@@ -292,12 +290,6 @@ public partial class OnboardingViewModel(
             {
                 await apiClient.CancelAsync(sessionId, CancellationToken.None);
             }
-            catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-            {
-                await WriteOutcomeHandler.TryHandleAsync(exception,
-                    message => _ = dialogService.DisplayAlertAsync("Notice", message, "OK"),
-                    async () => { _ = await apiClient.GetOffersAsync(CancellationToken.None); });
-            }
             catch (ApiException ex) when (ex.StatusCode is 409 or 404)
             {
             }
@@ -411,17 +403,6 @@ public partial class OnboardingViewModel(
         }
         catch (OperationCanceledException) when (wizard.IsCancellationRequested)
         {
-        }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            await WriteOutcomeHandler.TryHandleAsync(exception,
-                message => Outcome = new OnboardingOutcome(OnboardingOutcomeKind.WriteOutcomeUnknown, "Setup status is unknown", message, CloseButtonText, CanRetry: false),
-                async () =>
-                {
-                    var offers = await apiClient.GetOffersAsync(CancellationToken.None);
-                    Offers.Clear();
-                    foreach (var item in BuildItems(offers)) Offers.Add(item);
-                });
         }
         catch (ApiException ex) when (ex.StatusCode == 403)
         {

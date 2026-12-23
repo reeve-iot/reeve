@@ -10,7 +10,7 @@ internal static class HomeZoneCalendar
 {
     public static TimeZoneInfo Of(IFeatureConfig<HomeConfig> homeConfig, ILogger logger)
     {
-        var timeZoneId = (homeConfig.TryGet() ?? throw new ReplicaNotServingException()).TimeZoneId;
+        var timeZoneId = (homeConfig.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Home))).TimeZoneId;
         if (string.IsNullOrWhiteSpace(timeZoneId)) return TimeZoneInfo.Utc;
 
         var zone = AccessTimeWindows.FindHomeTimeZone(timeZoneId);

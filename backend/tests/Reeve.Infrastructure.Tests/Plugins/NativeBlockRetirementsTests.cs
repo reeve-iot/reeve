@@ -22,17 +22,13 @@ public sealed class NativeBlockRetirementsTests
     {
         var registry = RegistryOwning(Plugin, Block);
         var records = TestPluginRuntimeRecords.Create();
-        var ledger = new NativeBootLedger();
-        ledger.RecordPartsLoaded(Plugin, PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "1.0.0");
-        var retirements = Create(registry, records, new ScriptedLiveRuns([]), _time, ledger);
+        var retirements = Create(registry, records, new ScriptedLiveRuns([]), _time);
 
         var outcome = await retirements.Begin(Plugin)!.WaitAsync(Guard);
 
         outcome.Result.Should().Be(BlockRetirementResult.Removed);
         registry.Find(Block).Should().BeNull("no run uses the block, so the uninstall removes it at once");
         retirements.RetiringOwnerOf(Block).Should().BeNull("nothing is left to refuse once the blocks are gone");
-        ledger.RegisteredPartsOf(Plugin)!.Loaded.Should().Be(PluginPartKinds.AlertSubscribers,
-            "the blocks no longer count against the type's restart verdict, its other kinds still do");
         records.Read(Plugin).Retirement.Should().Be(BlockRetirementOutcome.Removed);
         records.Read(Plugin).Retirement!.BlockTypeIds.Should().BeEquivalentTo([Block],
             "the plugin view still finds the runs a peer's kept blocks serve after this replica removed its own");
@@ -140,19 +136,19 @@ public sealed class NativeBlockRetirementsTests
     }
 
     [Fact]
-    public async Task The_removal_waits_for_the_type_s_activation_gate()
+    public async Task The_removal_waits_until_no_change_of_the_types_is_applied()
     {
         var registry = RegistryOwning(Plugin, Block);
-        var gate = new PluginTypeActivationGate();
-        var retirements = Create(registry, TestPluginRuntimeRecords.Create(), new ScriptedLiveRuns([]), _time, gate: gate);
+        var gate = new PluginTypeApplyGate();
+        var liveRuns = new ScriptedLiveRuns([]);
+        var retirements = Create(registry, TestPluginRuntimeRecords.Create(), liveRuns, _time, gate: gate);
 
         Task<BlockRetirementOutcome> settled;
-        using (await gate.EnterAsync(Plugin, CancellationToken.None))
+        using (await gate.EnterAsync(CancellationToken.None))
         {
             settled = retirements.Begin(Plugin)!;
-            await Spin.UntilAsync(() => gate.EntrantsFor(Plugin) == 2 || settled.IsCompleted,
-                because: "the zero reading leads the removal to the type's gate");
-            settled.IsCompleted.Should().BeFalse("an activation of the type holds its gate");
+            (await liveRuns.Called.WaitAsync(Guard)).Should().BeTrue();
+            settled.IsCompleted.Should().BeFalse();
             registry.Find(Block).Should().NotBeNull();
         }
 

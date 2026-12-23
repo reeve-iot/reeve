@@ -360,7 +360,7 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         var blocks = new WorkflowBlockRegistry([], [], true);
         return new WorkflowService(
             db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, clock), WorkflowContextForTests.CatalogOver(db, blocks),
-            clock, blocks, new TriggerPluginRegistry([], []), Substitute.For<IAuditWriter>(), Substitute.For<IDeviceModelRevalidator>(),
-            Substitute.For<IDeviceModelAlerts>(), new WorkflowDefinitionSecrets(blocks, null), Substitute.For<Reeve.Cluster.IChangeLog>(), Off);
+            clock, blocks, Substitute.For<IAuditWriter>(), Substitute.For<IDeviceModelRevalidator>(),
+            Substitute.For<IDeviceModelAlerts>(), new WorkflowDefinitionSecrets(blocks, null), Off);
     }
 }

@@ -22,15 +22,12 @@ using Reeve.PluginAuthoring.Building;
 using Reeve.Workloads.Testing;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
-using Reeve.Infrastructure.Tests.Cluster;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
 [Collection("InfrastructureIntegration")]
 public sealed class SinkOwnerAfterMergeTests
 {
-    public SinkOwnerAfterMergeTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 10, 9, 9, 0, 0, TimeSpan.Zero);
 
     private static DiscoveredLightDevice Plug(string sourceId) =>
@@ -224,8 +221,7 @@ public sealed class SinkOwnerAfterMergeTests
             var gate = GateTestKit.Gate(operatorDb, new EfDeviceModelJobStore(operatorDb, signal, TimeProvider.System), signal);
             return new LogicalDeviceService(operatorDb, gate, signal, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
                 NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-                historySweep: new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()),
-                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
+                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
         }
 
         private static ServiceProvider CreateProvider(ReeveDbContext dbContext, TestClock clock, IDeviceRealtimeNotifier notifier)
@@ -241,11 +237,10 @@ public sealed class SinkOwnerAfterMergeTests
             services.AddSingleton(notifier);
             services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
-            services.AddSingleton<IDeviceHistorySweepSignal>(new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()));
             services.AddSingleton(Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
-            TelemetryRedisTestSupport.RegisterStore(services, clock);
+            services.AddSingleton<TelemetryLastValues>();
             return services.BuildServiceProvider();
         }
 

@@ -285,24 +285,6 @@ public sealed class WorkloadTokenServiceTests
     }
 
     [Fact]
-    public async Task GetNearExpiryAsync_selects_only_active_tokens_inside_the_window()
-    {
-        var service = CreateService();
-        var now = systemClock.UtcNow;
-
-        var nearId = (await service.MintAsync(Guid.NewGuid(), now.AddMinutes(5))).Token.Id;
-        await service.MintAsync(Guid.NewGuid(), now.AddHours(2));
-        await service.MintAsync(Guid.NewGuid());
-
-        var revoked = await service.MintAsync(Guid.NewGuid(), now.AddMinutes(3));
-        await service.RevokeAllForInstanceAsync(revoked.Token.InstanceId);
-
-        var near = await service.GetNearExpiryAsync(now, TimeSpan.FromMinutes(10));
-
-        near.Select(t => t.Id).Should().ContainSingle().Which.Should().Be(nearId);
-    }
-
-    [Fact]
     public async Task MintAsync_emits_a_mint_audit_entry_without_the_secret()
     {
         var service = CreateService();

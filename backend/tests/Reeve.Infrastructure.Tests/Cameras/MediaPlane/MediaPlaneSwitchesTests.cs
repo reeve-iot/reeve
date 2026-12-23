@@ -5,9 +5,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Configuration;
@@ -31,7 +29,7 @@ public sealed class MediaPlaneSwitchesTests
     {
         var switches = Create(Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>(), new MediaPlaneSettings());
         var act = () => switches.DeclaredAsync(CancellationToken.None);
-        await act.Should().ThrowAsync<ReplicaNotServingException>();
+        await act.Should().ThrowAsync<ConfigurationNotLoadedException>();
     }
 
     [Fact]
@@ -44,23 +42,13 @@ public sealed class MediaPlaneSwitchesTests
     }
 
     [Fact]
-    public async Task Saving_the_switches_stores_them_and_appends_the_media_plane_entry()
+    public async Task Saving_the_switches_stores_them()
     {
         var store = Substitute.For<IIntegrationSettingsStore>();
-        var writer = Substitute.For<IConfigChangeWriter>();
-        var stored = false;
-        writer.WriteAsync(Arg.Any<IReadOnlyCollection<ChangeEntry>>(), Arg.Any<Func<Task>>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                call.ArgAt<IReadOnlyCollection<ChangeEntry>>(0).Select(entry => entry.AggregateType).Should().Equal("media_plane");
-                await call.ArgAt<Func<Task>>(1)();
-                stored = true;
-            });
-        var switches = Create(Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>(), new MediaPlaneSettings(), ScopeFactory(store, writer));
+        var switches = Create(Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>(), new MediaPlaneSettings(), ScopeFactory(store));
 
         await switches.SaveAsync(new UpdateMediaPlaneSwitchesRequest(false, true, true), CancellationToken.None);
 
-        stored.Should().BeTrue();
         await store.Received(1).SaveValueAsync(
             MediaPlaneSwitches.SettingsKey, MediaPlaneSwitches.SettingName,
             new StoredMediaPlaneSwitches(false, true, true), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
@@ -70,26 +58,24 @@ public sealed class MediaPlaneSwitchesTests
     public async Task Saving_managed_switches_is_refused_and_stores_nothing()
     {
         var store = Substitute.For<IIntegrationSettingsStore>();
-        var writer = Substitute.For<IConfigChangeWriter>();
         var feature = Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>();
         feature.When(f => f.EnsureWritable()).Do(_ => throw new FeatureManagedException(FeatureKeys.MediaPlane));
-        var switches = Create(feature, new MediaPlaneSettings(), ScopeFactory(store, writer));
+        var switches = Create(feature, new MediaPlaneSettings(), ScopeFactory(store));
 
         var save = () => switches.SaveAsync(new UpdateMediaPlaneSwitchesRequest(false, true, true), CancellationToken.None);
 
         (await save.Should().ThrowAsync<FeatureManagedException>()).Which.Feature.Should().Be(FeatureKeys.MediaPlane);
-        await writer.DidNotReceiveWithAnyArgs().WriteAsync(default!, default!, default);
+        store.ReceivedCalls().Should().BeEmpty();
     }
 
     private static MediaPlaneSwitches Create(
         IFeatureConfig<StoredMediaPlaneSwitches> view, MediaPlaneSettings options, IServiceScopeFactory? scopeFactory = null) =>
         new(scopeFactory ?? Substitute.For<IServiceScopeFactory>(), FixedMediaPlaneSettings.Of(options), Substitute.For<ISystemClock>(), view);
 
-    private static IServiceScopeFactory ScopeFactory(IIntegrationSettingsStore store, IConfigChangeWriter writer)
+    private static IServiceScopeFactory ScopeFactory(IIntegrationSettingsStore store)
     {
         var provider = Substitute.For<IServiceProvider>();
         provider.GetService(typeof(IIntegrationSettingsStore)).Returns(store);
-        provider.GetService(typeof(IConfigChangeWriter)).Returns(writer);
         var scope = Substitute.For<IServiceScope>();
         scope.ServiceProvider.Returns(provider);
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
@@ -101,7 +87,7 @@ public sealed class MediaPlaneSwitchesTests
     {
         var view = Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>();
         view.TryGet().Returns(stored);
-        return Create(view, options, ScopeFactory(Substitute.For<IIntegrationSettingsStore>(), new Reeve.Infrastructure.Tests.Fakes.PassThroughConfigChangeWriter()));
+        return Create(view, options, ScopeFactory(Substitute.For<IIntegrationSettingsStore>()));
     }
 
     internal static MediaPlaneSettings ADeployedPlane(bool remux = true) => new()

@@ -50,7 +50,8 @@ public sealed record PluginPoolReplicaView(
 
 public sealed record PluginPoolDetailInstanceView(
     Guid InstanceId, string Name, string PluginTypeId, bool Enabled, PluginPoolInstanceState? State,
-    string? HealthStatus, string? HealthMessage, string? FaultCode, string? FaultMessage, string? ReplicaKey);
+    string? HealthStatus, string? HealthMessage, string? FaultCode, string? FaultMessage, string? ReplicaKey,
+    int? FailedStarts = null, DateTimeOffset? NextStartAt = null);
 
 public sealed class PluginPoolRefusedException(string code, string message) : Exception(message)
 {

@@ -40,7 +40,7 @@ function wrap(ui: React.ReactElement) {
   ) }
 }
 
-function captureInstall(response: Record<string, unknown> = { pluginTypeId: PLUGIN_TYPE, version: '1.0.0', assemblyPath: 'x' }) {
+function captureInstall(response: Record<string, unknown> = { pluginTypeId: PLUGIN_TYPE, version: '1.0.0' }) {
   const bodies: InstallPluginFromRepositoryRequest[] = []
   server.use(
     http.post(`/api/plugins/repositories/${REPO_ID}/install`, async ({ request }) => {
@@ -521,7 +521,7 @@ describe('PluginInstallDialog — deployment install-request assembly', () => {
         if (installCalls === 1) {
           return HttpResponse.json({ title: 'boom' }, { status: 500 })
         }
-        return HttpResponse.json({ pluginTypeId: PLUGIN_TYPE, version: '1.0.0', assemblyPath: 'x' })
+        return HttpResponse.json({ pluginTypeId: PLUGIN_TYPE, version: '1.0.0' })
       }),
     )
 

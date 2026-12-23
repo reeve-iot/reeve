@@ -74,11 +74,11 @@ describe('System status Overview', () => {
     expect(screen.getByTestId('system-sdk-version')).toHaveTextContent('SDK 1.4.0')
   })
 
-  it('counts the replicas the cluster should have next to the version, leaving out replicas that are only history', async () => {
+  it('counts the replicas next to the version', async () => {
     serveAlerts({})
     serveStatus(statusResponse({
       boxes: [wireBox('cluster', 'Ok', '2 replicas running', {
-        replicas: [wireReplica({ replicaId: 'reeve-0' }), wireReplica({ replicaId: 'reeve-1' }), wireReplica({ replicaId: 'reeve-2', expectedToReport: false })],
+        replicas: [wireReplica({ replicaId: 'reeve-0' }), wireReplica({ replicaId: 'reeve-1' })],
       })],
     }))
 
@@ -97,10 +97,10 @@ describe('System status Overview', () => {
   })
 
   it('colours the line by the worst severity and lists the alerts that need attention', async () => {
-    const critical = wireAlert({ severity: 'Critical', message: 'Replica reeve-1 is in safe mode.' })
+    const critical = wireAlert({ severity: 'Critical', message: 'Provider vault-a is unhealthy.' })
     const warning = wireAlert({ severity: 'Warning', message: 'Two detached volumes await a decision.' })
     serveAlerts({ attention: [critical, warning] })
-    serveStatus(statusResponse({ statusLine: '2 items need attention: 1 critical, 1 warning', boxes: [wireBox('cluster', 'Attention', '1 of 3 replicas in safe mode')] }))
+    serveStatus(statusResponse({ statusLine: '2 items need attention: 1 critical, 1 warning', boxes: [wireBox('cluster', 'Attention', '2 of 3 replicas answer')] }))
 
     await open()
 
@@ -109,7 +109,7 @@ describe('System status Overview', () => {
     expect(line).toHaveTextContent('1 critical, 1 warning')
     expect(line).toHaveAttribute('data-tone', 'error')
     const list = await screen.findByTestId(`alert-item-${critical.id}`)
-    expect(list).toHaveTextContent('Replica reeve-1 is in safe mode.')
+    expect(list).toHaveTextContent('Provider vault-a is unhealthy.')
     expect(screen.getByTestId(`alert-item-${warning.id}`)).toHaveTextContent('Two detached volumes await a decision.')
   })
 
@@ -117,7 +117,7 @@ describe('System status Overview', () => {
     serveAlerts({})
     serveStatus(statusResponse({
       statusLine: '2 items need attention: 1 critical, 1 warning',
-      boxes: [wireBox('version', 'Attention', 'Replicas are running different Reeve versions'), wireBox('cluster', 'Attention', '1 of 3 replicas in safe mode'), wireBox('plugins', 'Ok', '14 instances healthy')],
+      boxes: [wireBox('version', 'Attention', 'Replicas are running different Reeve versions'), wireBox('cluster', 'Attention', '2 of 3 replicas answer'), wireBox('plugins', 'Ok', '14 instances healthy')],
     }))
 
     await open()
@@ -162,8 +162,8 @@ describe('System status Overview', () => {
     serveStatus(statusResponse({
       boxes: [
         wireBox('plugins', 'Ok', '14 instances healthy'),
-        wireBox('cluster', 'Attention', '1 of 2 replicas in safe mode', {
-          replicas: [wireReplica({ replicaId: 'reeve-0' }), wireReplica({ replicaId: 'reeve-1', safeMode: true, safeModeReason: 'plugin load failed twice' })],
+        wireBox('cluster', 'Attention', '1 of 2 replicas answer', {
+          replicas: [wireReplica({ replicaId: 'reeve-0' }), wireReplica({ replicaId: 'reeve-1', answered: false })],
         }),
         wireBox('workloads', 'Ok', '6 workloads healthy'),
       ],
@@ -174,8 +174,7 @@ describe('System status Overview', () => {
     await screen.findByTestId('box-cluster')
     const order = within(screen.getByRole('main')).getAllByTestId(/^box-/).map((node) => node.getAttribute('data-testid'))
     expect(order).toEqual(['box-cluster', 'box-plugins', 'box-workloads'])
-    expect(await screen.findByText('plugin load failed twice')).toBeVisible()
-    expect(screen.getByText('Safe mode')).toBeInTheDocument()
+    expect(await screen.findByText('Did not answer')).toBeVisible()
   })
 
   it('opens a healthy box that has detail only on click', async () => {
@@ -355,78 +354,6 @@ describe('System status managed configuration', () => {
     const section = await screen.findByTestId('managed-configuration')
     expect(within(section).getByText('egress', { selector: '.MuiChip-label' })).toBeInTheDocument()
     expect(within(section).getByRole('alert')).toHaveTextContent(/The configuration of egress could not be applied: The file is not valid JSON\. No part of the change is applied; the last valid configuration stays in force\./)
-  })
-
-  it('shows the active snapshot, the waiting declaration and each replica error of a declared feature', async () => {
-    serveAlerts({})
-    const sha = 'a'.repeat(64)
-    serveStatus(statusResponse({
-      appliedSnapshots: [{
-        feature: 'egress',
-        declaredSha: 'b'.repeat(64),
-        active: { version: 3, sha, activatedAtUtc: '2026-07-01T10:00:00.000Z' },
-        pending: { sha: 'b'.repeat(64), code: 'fleet_not_agreed', reason: 'Replica r2 cannot use its declaration: Limit must be positive.', sinceUtc: '2026-07-01T11:00:00.000Z' },
-        effects: null,
-        released: null,
-        replicas: [
-          { replicaId: 'r1', declaredSha: 'b'.repeat(64), error: null },
-          { replicaId: 'r2', declaredSha: null, error: 'Limit must be positive' },
-        ],
-      }],
-    }))
-
-    await open()
-
-    const section = await screen.findByTestId('applied-snapshot-egress')
-    expect(within(section).getByTestId('applied-snapshot-active')).toHaveTextContent(/Active version 3 \(aaaaaaaaaaaa\)/)
-    expect(within(section).getByText(/Declared by most replicas: bbbbbbbbbbbb/)).toBeInTheDocument()
-    expect(within(section).queryByText(/Declared on this replica/)).not.toBeInTheDocument()
-    expect(within(section).getByTestId('applied-snapshot-pending')).toHaveTextContent(/A declared change is waiting: Replica r2 cannot use its declaration: Limit must be positive\./)
-    expect(within(section).getByTestId('applied-snapshot-replica-error')).toHaveTextContent('r2: Limit must be positive')
-    expect(within(section).queryByTestId('applied-snapshot-effects')).not.toBeInTheDocument()
-    expect(within(section).queryByTestId('applied-snapshot-released')).not.toBeInTheDocument()
-  })
-
-  it('shows failing effects of the active version as their own state and not as a waiting declaration', async () => {
-    serveAlerts({})
-    serveStatus(statusResponse({
-      appliedSnapshots: [{
-        feature: 'egress',
-        declaredSha: 'a'.repeat(64),
-        active: { version: 3, sha: 'a'.repeat(64), activatedAtUtc: '2026-07-01T10:00:00.000Z' },
-        pending: null,
-        effects: { error: 'Token (vault:kv/app#token) cannot be resolved on this replica.', failingSinceUtc: '2026-07-01T11:00:00.000Z' },
-        released: null,
-        replicas: [],
-      }],
-    }))
-
-    await open()
-
-    const section = await screen.findByTestId('applied-snapshot-egress')
-    expect(within(section).getByTestId('applied-snapshot-effects')).toHaveTextContent(/The activation effects of the active version are failing: Token \(vault:kv\/app#token\) cannot be resolved on this replica\./)
-    expect(within(section).queryByTestId('applied-snapshot-pending')).not.toBeInTheDocument()
-  })
-
-  it('shows a release of the feature from management as a fact and not as a warning', async () => {
-    serveAlerts({})
-    serveStatus(statusResponse({
-      appliedSnapshots: [{
-        feature: 'egress',
-        declaredSha: null,
-        active: null,
-        pending: null,
-        effects: null,
-        released: { replicaId: 'r2', atUtc: '2026-07-01T11:00:00.000Z' },
-        replicas: [],
-      }],
-    }))
-
-    await open()
-
-    const section = await screen.findByTestId('applied-snapshot-egress')
-    expect(within(section).getByTestId('applied-snapshot-released')).toHaveTextContent(/Released from management by replica r2/)
-    expect(within(section).queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('words a file-level error as a file problem, not as a feature', async () => {

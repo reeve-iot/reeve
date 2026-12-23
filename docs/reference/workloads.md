@@ -38,22 +38,26 @@ Stored password values are encrypted with the host's Data Protection key ring, s
 together with every database backup. See [upgrading](../operations/upgrading.md) and
 [backup and restore](../operations/backup-and-restore.md).
 
+## Logs
+
+`GET /api/workloads/{id}/logs` answers the recent lines of a workload's log. The optional `replica` names the replica to
+read, at most 256 characters; an empty value counts as not given. The answer's `replica` is the one the lines come from,
+where the provider names it. A named replica whose log cannot be read is answered with 200, no lines and a message. The
+live tail is in [SignalR hubs](signalr.md).
+
 ## Docker drives one daemon
 
 The Docker provider acts on the one daemon its backend reaches and has no identity for that daemon. Reeve registers its
 auto-detect probe and accepts a save that selects it on every backend. Only the leader applies container workloads, so
-run Docker where every backend replica reaches the same daemon. Docker has no replicas: a plugin pool may not run more
+either every backend replica reaches the same Docker socket, or only one replica runs. Docker has no replicas: a plugin pool may not run more
 than one replica on a provider that lacks the workloads library's `WorkloadFeature.Replicas`.
 
-## Cross-replica command rows
+## Commands from another replica
 
-A command for a workload session held by another replica is written to `integration.workload_commands`, and the
-owning replica is notified. The payload and response can carry secrets (a Matter setup code, a Thread dataset), so both are
-encrypted with Data Protection on the key ring every replica shares. The payload is cleared when the owner claims
-the row for delivery or the row ends in any other state, and the response is cleared once the waiting caller has
-it. The retention sweep deletes a finished row `Workloads:Gateway:CompletedCommandRetentionHours` (default 24) after its outcome, and a
-Pending or Delivered row the same time after its creation, so a row abandoned by a cancelled caller or a lost
-session does not stay. A row's payload is never logged.
+A command for a workload whose session another replica holds is sent to that replica as one request. It is sent once and
+stored nowhere. When that replica stops, the command fails at once; when it does not answer, the command times out. In
+both cases the workload may have carried the command out, so read its state before you repeat a command that is not
+safe to run twice.
 
 ## Enabled state and the host hold
 
@@ -90,8 +94,8 @@ it could not inspect the runtime. Any other failure is shown as a plain load err
 
 The Kubernetes provider's default StorageClass is set in the workload settings (Workload orchestrator → Kubernetes),
 which are the only place it is read from. A deployment can supply a starting value with the Helm value
-`workloads.defaultStorageClassName` (environment variable `Workloads__DefaultStorageClassName`). A startup job
-writes it only while no workload settings have been saved. Once the settings exist, whether saved by that job or by
+`workloads.defaultStorageClassName` (environment variable `Workloads__DefaultStorageClassName`). A daily maintenance step
+writes it only while no workload settings have been saved. Once the settings exist, whether saved by that step or by
 an operator, the configured value is never applied again, so a class set or emptied on the page stays as it is.
 
 ## Demo content preflight
@@ -116,7 +120,7 @@ reason. When the plugin instance already exists, readiness is its workloads' hea
 instance with no workload yet (they materialize after its commit) is not ready. A person without `home.manage` gets
 403, and the wizard then does not offer demo content and says why.
 
-A demo run can be resumed at any step. A plugin that is installed without an instance (a run interrupted between
+A new demo run reuses what an interrupted one left. A plugin that is installed without an instance (a run interrupted between
 install and create) only gets its instance created and is not installed again. When that create fails because this
 replica refused the installed artifact or has not loaded the plugin, the run names the refusal or asks for a restart,
 as an install does. The run waits up to 3 minutes for the instance's workloads before it calls the simulator, so a
@@ -127,7 +131,7 @@ network policy that drops the traffic) fails the run with that reason instead of
 The simulator is addressed by `VIRTUAL_DEVICES_BASE_URL` when that environment variable is set, otherwise by the
 resource name its provider gave the workload, on port 5179. That name resolves for the Docker provider on a single
 backend and for the Kubernetes provider in the backend's own namespace; under the Manual provider the operator sets the
-variable ([configuration](../operations/configuration.md#bootstrap-and-safe-mode)).
+variable ([configuration](../operations/configuration.md#first-start-start-and-stop)).
 
 ## Gateway diagnostics
 

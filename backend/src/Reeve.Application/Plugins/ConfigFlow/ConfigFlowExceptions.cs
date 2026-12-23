@@ -12,11 +12,9 @@ public sealed class ConfigFlowAccessDeniedException(string flowId)
     public string FlowId { get; } = flowId;
 }
 
-public sealed class ConfigFlowCapExceededException(Guid userId, int cap)
-    : Exception($"User '{userId}' has reached the maximum of {cap} concurrent config flows.")
+public sealed class ConfigFlowBusyException(string flowId) : Exception($"A step of config flow '{flowId}' is already running.")
 {
-    public Guid UserId { get; } = userId;
-    public int Cap { get; } = cap;
+    public string FlowId { get; } = flowId;
 }
 
 public sealed class ConfigFlowNotSupportedException(string pluginTypeId)

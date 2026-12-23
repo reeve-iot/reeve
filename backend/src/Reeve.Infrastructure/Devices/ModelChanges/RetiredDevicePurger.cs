@@ -15,39 +15,47 @@ public sealed class RetiredDevicePurger(
     IDeviceModelGate modelGate,
     IEnumerable<IDeviceReferenceSource> referenceSources,
     ILogicalDeviceRealtimeNotifier notifier,
-    IDeviceHistorySweepSignal historySweep,
     IDeviceModelAlerts deviceAlerts,
     ILogger<RetiredDevicePurger> logger)
 {
+    internal const int MaxRemovals = 100;
+
+    private const int WindowSize = 200;
+
     private readonly IDeviceReferenceSource[] sources = referenceSources.ToArray();
 
-    public async Task<int> PurgeAsync(TimeSpan retention, DateTimeOffset now, CancellationToken cancellationToken,
-        int maxRemovals = 100, int maxExamined = 200, RetiredDevicePurgeCursor? cursor = null)
+    public async Task<int> PurgeAsync(TimeSpan retention, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        cursor ??= new RetiredDevicePurgeCursor();
         var cutoff = now - retention;
-        var window = await db.LogicalDevices.AsNoTracking().Where(device => device.RetiredAtUtc != null
-            && device.RetiredAtUtc < cutoff).OrderBy(device => device.RetiredAtUtc).ThenBy(device => device.Id)
-            .Select(device => device.Id).Skip(cursor.Kept).Take(maxExamined).ToListAsync(cancellationToken);
         var removed = 0;
         var kept = 0;
-        var examinedAll = true;
-        foreach (var id in window)
+        while (true)
         {
-            if (removed >= maxRemovals) { examinedAll = false; break; }
-            try
+            var window = await db.LogicalDevices.AsNoTracking().Where(device => device.RetiredAtUtc != null
+                && device.RetiredAtUtc < cutoff).OrderBy(device => device.RetiredAtUtc).ThenBy(device => device.Id)
+                .Select(device => device.Id).Skip(kept).Take(WindowSize).ToListAsync(cancellationToken);
+            foreach (var id in window)
             {
-                if (await PurgeOneAsync(id, cutoff, cancellationToken)) { removed++; continue; }
+                if (await TryPurgeOneAsync(id, cutoff, cancellationToken)) removed++;
+                else kept++;
+                if (removed >= MaxRemovals) return removed;
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                db.ChangeTracker.Clear();
-                logger.LogWarning(exception, "Purging retired device {DeviceId} failed; the other candidates continue.", id);
-            }
-            kept++;
+            if (window.Count < WindowSize) return removed;
         }
-        cursor.Kept = examinedAll && window.Count < maxExamined ? 0 : cursor.Kept + kept;
-        return removed;
+    }
+
+    private async Task<bool> TryPurgeOneAsync(Guid id, DateTimeOffset cutoff, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await PurgeOneAsync(id, cutoff, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            db.ChangeTracker.Clear();
+            logger.LogWarning(exception, "Purging retired device {DeviceId} failed; the other candidates continue.", id);
+            return false;
+        }
     }
 
     private async Task<bool> PurgeOneAsync(Guid id, DateTimeOffset cutoff, CancellationToken cancellationToken)
@@ -78,7 +86,6 @@ public sealed class RetiredDevicePurger(
                 id, leftHelpers.Count, string.Join(", ", leftHelpers));
         await LogicalDeviceRemoval.RemoveRowsAsync(db, device, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        historySweep.Request();
         await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(id), cancellationToken);
         await deviceAlerts.SyncDevicesAsync([id], cancellationToken);
         return true;
@@ -91,9 +98,4 @@ public sealed class RetiredDevicePurger(
             references.AddRange(await source.ReadForDeviceAsync(id, cancellationToken));
         return references;
     }
-}
-
-public sealed class RetiredDevicePurgeCursor
-{
-    internal int Kept { get; set; }
 }

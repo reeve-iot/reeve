@@ -1,7 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Core.Update;
@@ -19,7 +16,7 @@ public interface IActivePluginUpdates
 
     Task<ActivePluginUpdate?> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken);
 
-    Task<TimeSpan> PhaseBudgetAsync(CancellationToken cancellationToken);
+    TimeSpan PhaseBudget { get; }
 
     Task<PluginUpdateOutcome?> RolloutOutcomeAsync(
         string pluginTypeId, string version, DateTimeOffset since, CancellationToken cancellationToken);
@@ -53,8 +50,6 @@ public sealed record ActivePluginUpdate(Guid IntentId, string ToVersion, DateTim
 public sealed class ActivePluginUpdates(
     WorkloadsDbContext workloads,
     IActiveWorkloadIntentProvider intents,
-    IBackendSilos silos,
-    IOptions<PluginRollOptions>? roll = null,
     WorkloadUpdateOrchestratorOptions? orchestrator = null) : IActivePluginUpdates
 {
     public Task<Guid?> ForInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
@@ -151,14 +146,10 @@ public sealed class ActivePluginUpdates(
             .Select(intent => intent.ToVersion)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
-    internal static TimeSpan PhaseBudget(PluginRollOptions turns, WorkloadUpdateOrchestratorOptions timeouts, int activeSilos)
-    {
-        var rollingSeconds = (double)turns.TurnBudgetSeconds * activeSilos;
-        var rolling = rollingSeconds >= TimeSpan.MaxValue.TotalSeconds
-            ? TimeSpan.MaxValue
-            : TimeSpan.FromSeconds(rollingSeconds);
-        return new[] { rolling, timeouts.HealthGateStageBudget, timeouts.RollbackTimeout }.Max();
-    }
+    public TimeSpan PhaseBudget => LongestPhase(orchestrator ?? new WorkloadUpdateOrchestratorOptions());
+
+    private static TimeSpan LongestPhase(WorkloadUpdateOrchestratorOptions timeouts) =>
+        timeouts.HealthGateStageBudget > timeouts.RollbackTimeout ? timeouts.HealthGateStageBudget : timeouts.RollbackTimeout;
 
     public async Task<ActivePluginUpdate?> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
@@ -193,11 +184,6 @@ public sealed class ActivePluginUpdates(
         var newest = open.OrderByDescending(i => i.PhaseEnteredAtUtc).ThenBy(i => i.Id).First();
         return new ActivePluginUpdate(newest.Id, newest.ToVersion, newest.PhaseEnteredAtUtc);
     }
-
-    public async Task<TimeSpan> PhaseBudgetAsync(CancellationToken cancellationToken)
-        => PhaseBudget(
-            roll?.Value ?? new PluginRollOptions(), orchestrator ?? new WorkloadUpdateOrchestratorOptions(),
-            await silos.CountActiveAsync(cancellationToken).ConfigureAwait(false));
 
     public async Task<Guid?> ForRepositoryAsync(Guid repositoryId, CancellationToken cancellationToken)
     {

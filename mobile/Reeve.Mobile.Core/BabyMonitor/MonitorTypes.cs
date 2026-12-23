@@ -12,7 +12,7 @@ public enum LossKind { NoServer, SignInRequired, EvaluatorStale, CameraOffline, 
 
 public enum StopReason { User, AutoStop, SignOut, OwnerChanged, Disabled, Revoked, SessionLimit, Orphaned }
 
-public enum NoticeKind { Revoked, SessionLimit, ProfileChanged, MotionStuck, Reminder, Unanswered, TestRateLimited, TestFailed, WriteOutcome }
+public enum NoticeKind { Revoked, SessionLimit, ProfileChanged, MotionStuck, Reminder, Unanswered, TestRateLimited, TestFailed }
 
 public sealed record HeardRing(Guid EpisodeId, int RingCount, TimeSpan At);
 

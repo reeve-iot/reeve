@@ -23,14 +23,12 @@ public static partial class ServiceCollectionExtensions
     private static void RegisterNativePlugins(IServiceCollection services)
     {
         services.AddSingleton<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Runtime.ITargetableTypes,
-            Reeve.Infrastructure.Plugins.Runtime.EfTargetableTypes>();
+        services.AddSingleton<PluginTypeApplyGate>();
         services.AddSingleton<Reeve.Application.Workflows.ILiveRunsUsingBlocks, Reeve.Infrastructure.Workflows.LiveRunsUsingBlocks>();
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.NativeBlockRetirements(
             sp.GetRequiredService<WorkflowBlockRegistry>(),
-            sp.GetRequiredService<NativeBootLedger>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginTypeActivationGate>(),
+            sp.GetRequiredService<PluginTypeApplyGate>(),
             sp.GetRequiredService<Reeve.Application.Workflows.ILiveRunsUsingBlocks>(),
             TimeProvider.System,
             sp.GetRequiredService<IHostApplicationLifetime>(),
@@ -42,29 +40,26 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton(sp =>
         {
             var registrar = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar(
-                sp.GetRequiredService<IPluginAssemblyPaths>(),
-                sp.GetRequiredService<ReeveWorkflow.Core.Compilation.IWorkflowTypeRegistry>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber>(),
                 sp.GetRequiredService<WorkflowBlockRegistry>(),
-                sp.GetRequiredService<NativeBootLedger>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>(),
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginTypeActivationGate>(),
-                sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>>(),
-                sp.GetRequiredService<NativePluginBoot>().PartsOwners);
+                sp.GetRequiredService<PluginTypeApplyGate>(),
+                sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>>());
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>().Refused += registrar.Withdraw;
             return registrar;
         });
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPartsBoot>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPartsPlacement>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsPlacement(
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Builds.IPluginBuilds>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease, Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>();
-        services.AddSingleton<NativeRegistrar>();
-        services.AddSingleton<INativePluginTypeRegistrar>(sp => sp.GetRequiredService<NativeRegistrar>());
+        services.AddSingleton<PluginDevelopmentDirectory>();
+        services.AddSingleton<PluginTypeView>();
+        services.AddSingleton<IPluginTypeView>(sp => sp.GetRequiredService<PluginTypeView>());
+        services.AddHostedService<PluginTypeRefresher>();
     }
 
     private static void RegisterPluginHostServices(IServiceCollection services, IConfiguration configuration)
@@ -92,13 +87,6 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterPluginInstances(IServiceCollection services)
     {
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>();
-        services.AddSingleton<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Plugins.Cluster.PluginConfig>>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>());
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.IGenerationView>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginAssemblyPaths,
-            Reeve.Infrastructure.Plugins.InstalledAssemblyPaths>();
         services.AddSingleton<PluginInstanceManager>();
         services.AddSingleton<IPluginInstanceManager>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<IRunningPluginPools>(sp => sp.GetRequiredService<PluginInstanceManager>());
@@ -106,15 +94,8 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IPluginFaultSnapshot>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginStartupState>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IOutputPluginsByType>(sp => sp.GetRequiredService<PluginInstanceManager>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.PluginArtifactBootReconciler>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstallationRecords,
             Reeve.Infrastructure.Plugins.EfPluginInstallationRecords>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.PluginOrphanArtifactBootReporter>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginStoredArtifactPopulator>(
-            sp => new Reeve.Infrastructure.Plugins.ScopedStoredArtifactPopulator(sp.GetRequiredService<IServiceScopeFactory>()));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.PluginArtifactStoreReconciler>();
-        services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
         services.AddSingleton<PluginGrantReconciler>();
         services.AddSingleton<IPluginInstanceRowStore, GenerationPluginInstanceRowStore>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard, Reeve.Infrastructure.Plugins.Cluster.PluginGenerationGuard>();
@@ -141,28 +122,22 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterPluginManagement(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton<PluginInstanceCacheJanitor>();
         services.AddScoped<IPluginInstanceLifecycleWriter, PluginInstanceLifecycleWriter>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Flows.PooledPluginFlows>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Flows.IPluginFlows, Reeve.Infrastructure.Plugins.Flows.PluginFlows>();
         services.AddScoped<PluginManagementService>();
         services.AddScoped<IPluginManagementService>(sp => sp.GetRequiredService<PluginManagementService>());
         services.AddScoped<IActivePluginUpdates, ActivePluginUpdates>();
-        services.AddReeveJob<PluginGrantRestoreJob>(PluginGrantRestoreJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-        services.AddReeveJob<TrustedKeysRevalidationJob>(TrustedKeysRevalidationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        Reeve.Infrastructure.Plugins.Operations.PluginUpkeepRegistration.AddPluginUpkeep(services);
         services.AddScoped<PluginDiagnosticsService>();
         services.AddScoped<PluginViewService>();
 
         services
             .AddOptions<ConfigFlowOptions>()
             .Bind(configuration.GetSection(ConfigFlowOptions.SectionName));
-        services.AddSingleton<IConfigFlowStore, RedisConfigFlowStore>();
         services.AddScoped<IConfigFlowOrchestrator, ConfigFlowOrchestrator>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.ConfigFlow.ConfigFlowEndHookRunner>();
-        services.AddSingleton<IConfigFlowEndNotifier>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.ConfigFlow.ConfigFlowEndHookRunner>());
-        services.AddReeveJob<ConfigFlowReconciliationJob>(ConfigFlowReconciliationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-
-        services.AddSingleton<IRepairFlowSessionStore, Reeve.Infrastructure.Plugins.Repairs.RedisRepairFlowSessionStore>();
+        services.AddSingleton<ConfigFlowEndHook>();
+        services.AddScoped<Reeve.Infrastructure.Dialogs.IExpiredDialogHandler, ExpiredConfigFlowHandler>();
 
         services.AddSingleton<IRepairFlowOrchestrator, Reeve.Infrastructure.Plugins.Repairs.RepairFlowOrchestrator>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Repairs.IRepairFlowHostServicesFactory, Reeve.Infrastructure.Plugins.Repairs.RepairFlowHostServicesFactory>();
@@ -177,7 +152,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<PluginOAuthClientTokenStore>();
         services.AddSingleton<IPluginOAuthClientTokenStore>(sp => sp.GetRequiredService<PluginOAuthClientTokenStore>());
         services.AddSingleton<IPluginOAuthEgress, PluginOAuthEgress>();
-        services.AddHttpClient(Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner.RefreshClientName, c =>
+        services.AddHttpClient(PluginOAuthRefresh.ClientName, c =>
         {
             c.Timeout = TimeSpan.FromSeconds(10);
         })
@@ -192,9 +167,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.OAuth.IRemoteOAuthRefreshContexts>(sp =>
             ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.OAuth.RemoteOAuthRefreshContexts>(
                 sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner>();
-        services.AddReeveTenureUnit<Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        services.AddScoped<PluginOAuthRefresh>();
     }
 
     internal static IServiceCollection AddPluginsOptions(this IServiceCollection services, IConfiguration configuration)
@@ -217,24 +190,18 @@ public static partial class ServiceCollectionExtensions
     internal static IServiceCollection AddNativePluginBoot(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddTrustedKeys(configuration);
-        services.AddSingleton<InstalledPluginFiles>();
-        services.AddSingleton<NativeBootLedger>();
-        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(
-            sp.GetRequiredService<InstalledPluginFiles>(),
-            sp.GetRequiredService<ILogger<InstalledPluginFiles>>(),
-            sp.GetRequiredService<Reeve.Application.Versioning.IHostRuntimeVersion>(),
-            sp.GetRequiredService<IOptions<PluginsOptions>>().Value).ForgetStartVerdictsOnKeyChange(
-                sp.GetRequiredService<ITrustedKeysRevalidationSignal>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.PluginFileHashCache>();
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.PluginFileHashCache>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists, Reeve.Infrastructure.Plugins.Pools.Files.PluginFileLists>();
+        Reeve.Infrastructure.Plugins.Builds.PluginBuildsRegistration.AddPluginBuilds(services);
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification(
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolFailures>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Builds.IPluginBuilds>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
             sp.GetRequiredService<IServiceScopeFactory>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.GrainPoolCallers>(),
@@ -247,26 +214,10 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             poolId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.PoolObserverRegistrar>().IsRegistered(poolId)));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories>();
-        services.AddSingleton<NativePluginBoot>(sp => NativePluginBootReader.Read(
-            sp.GetRequiredService<IOptions<PluginsOptions>>().Value,
-            sp.GetRequiredService<InstalledPluginFiles>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories>(),
-            sp.GetRequiredService<NativeBootLedger>(),
-            sp.GetRequiredService<ILogger<InstalledPluginFiles>>()));
-        services.AddSingleton<PluginRegistry>(sp =>
-        {
-            var r = sp.GetRequiredService<NativePluginBoot>();
-            var instancelessPluginTypeIds = new HashSet<string>(r.InstancelessPluginTypeIds, StringComparer.OrdinalIgnoreCase);
-            instancelessPluginTypeIds.UnionWith(PluginRegistry.BuiltInInstancelessPluginTypeIds);
-            return new PluginRegistry(
-                matcherIndex: r.MatcherIndex,
-                instancelessPluginTypeIds: instancelessPluginTypeIds,
-                logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<PluginRegistry>(),
-                versions: sp.GetRequiredService<NativeBootLedger>().FactoryVersions,
-                instancelessVersions: sp.GetRequiredService<NativeBootLedger>().TypesWithoutFactory,
-                factories: r.Factories);
-        });
+        services.AddSingleton(sp => new PluginRegistry(
+            new Dictionary<string, IPluginFactory>(),
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([], sp.GetRequiredService<ILogger<PluginRegistry>>()),
+            logger: sp.GetRequiredService<ILogger<PluginRegistry>>()));
         return services;
     }
 }

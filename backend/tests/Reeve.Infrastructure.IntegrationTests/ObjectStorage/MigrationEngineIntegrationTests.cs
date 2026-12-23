@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -17,7 +18,7 @@ namespace Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 [Collection("InfrastructureIntegration")]
 public sealed class MigrationEngineIntegrationTests
 {
-    private static (ServiceProvider Sp, ReeveDbContext Db, ObjectStorageMigrationEngine Engine, MigrationStatusCache Cache, IObjectStorageBackendCapProvider CapProvider)
+    private static (ServiceProvider Sp, ReeveDbContext Db, ObjectStorageMigrationEngine Engine, ObjectStorageStateCache Cache, IObjectStorageBackendCapProvider CapProvider)
         BuildHarness(
             ReeveDbContext db,
             IObjectStorageBackendCapProvider? capProvider = null,
@@ -39,32 +40,29 @@ public sealed class MigrationEngineIntegrationTests
         services.AddScoped<DatabaseObjectStorageBackend>();
         services.AddKeyedScoped<IObjectStorageBackend>("db", (sp, _) => sp.GetRequiredService<DatabaseObjectStorageBackend>());
 
-        services.AddSingleton<MigrationStatusCache>();
         if (backends is not null)
         {
             services.AddScoped<IObjectStorageBackendResolver>(_ => new MapBackendResolver(backends));
         }
         else
         {
-            services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(
-                sp, sp.GetRequiredService<MigrationStatusCache>(), new[] { "db" }));
+            services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(sp));
         }
 
         if (providers is not null)
         {
-            var catalog = new ObjectStorageProviderCatalog();
+            var catalog = new ObjectStorageProviderCatalog(new SettableConfigView<ObjectStorageConfig>(), ManagedFeatureSet.None);
             catalog.Install(new ObjectStorageConfig([ObjectStorageProviderDefinition.BuiltInDatabase, .. providers]));
             services.AddSingleton(catalog);
         }
 
         services.AddSingleton(capProvider);
         services.AddLogging();
-        services.AddSingleton<IMigrationFence, PlainMigrationFence>();
-        services.AddSingleton<ObjectStorageMigrationEngine>();
+        services.AddStorageSwitch();
 
         var sp = services.BuildServiceProvider();
         var engine = sp.GetRequiredService<ObjectStorageMigrationEngine>();
-        var cache = sp.GetRequiredService<MigrationStatusCache>();
+        var cache = sp.GetRequiredService<ObjectStorageStateCache>();
         return (sp, db, engine, cache, capProvider);
     }
 
@@ -106,7 +104,7 @@ public sealed class MigrationEngineIntegrationTests
             });
             await db.SaveChangesAsync();
 
-            await engine.RunAsync(id, new TestOwnedContext(), CancellationToken.None);
+            await engine.RunAsync(id, CancellationToken.None);
 
             using var verify = await TestDbContextFactory.CreateAsync(nameof(No_op_self_migration_completes_through_cutover), ensureFresh: false);
             var final = await verify.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == id);
@@ -118,13 +116,13 @@ public sealed class MigrationEngineIntegrationTests
             final.CompletedUtc.Should().NotBeNull();
 
             var setting = await verify.RuntimeSettings.AsNoTracking()
-                .FirstOrDefaultAsync(r => r.Category == MigrationStatusCache.RuntimeSettingsCategory
-                                       && r.Key == MigrationStatusCache.ActiveBackendKey);
+                .FirstOrDefaultAsync(r => r.Category == ObjectStorageStateCache.RuntimeSettingsCategory
+                                       && r.Key == ObjectStorageStateCache.ActiveBackendKey);
             setting.Should().NotBeNull();
             setting!.Value.Should().Contain("db");
 
-            cache.ActiveBackend.Should().Be("db");
-            cache.IsMigrationActive.Should().BeFalse();
+            cache.Get().ActiveBackend.Should().Be("db");
+            cache.Get().SwitchOpen.Should().BeFalse();
         }
     }
 
@@ -133,12 +131,17 @@ public sealed class MigrationEngineIntegrationTests
     {
         using var db = await TestDbContextFactory.CreateAsync(nameof(Cap_validation_refuses_when_any_object_exceeds_target_cap));
 
-        await SeedSourceAsync(db, TestDbContextFactory.DataProtectionProvider,
-            ("test-plugin", "big", new byte[] { 1, 2, 3, 4, 5 }, false));
+        var source = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
+        source[("test-plugin", "big")] = [1, 2, 3, 4, 5];
+        var target = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
+        var backends = new Dictionary<string, IObjectStorageBackend>
+        {
+            ["db"] = new MapObjectStorageBackend(source),
+            ["tiny"] = new MapObjectStorageBackend(target),
+        };
 
-        var capProvider = new StubCapProvider(name: "tiny", cap: 1L);
-
-        var (sp, _, engine, _, _) = BuildHarness(db, capProvider);
+        var (sp, _, engine, _, _) = BuildHarness(
+            db, new StubCapProvider(name: "tiny", cap: 1L), [Bucket("tiny", "http://minio-b:9000")], backends);
         await using (sp)
         {
             var id = Guid.NewGuid();
@@ -154,7 +157,7 @@ public sealed class MigrationEngineIntegrationTests
             });
             await db.SaveChangesAsync();
 
-            await engine.RunAsync(id, new TestOwnedContext(), CancellationToken.None);
+            await engine.RunAsync(id, CancellationToken.None);
 
             using var verify = await TestDbContextFactory.CreateAsync(
                 nameof(Cap_validation_refuses_when_any_object_exceeds_target_cap), ensureFresh: false);
@@ -164,13 +167,14 @@ public sealed class MigrationEngineIntegrationTests
             final.Error.Should().NotBeNull();
             final.Error!.Should().Contain("exceeds");
             final.Error.Should().Contain("big");
+            target.Should().BeEmpty("sizes are checked before anything is copied");
         }
     }
 
     [Fact]
-    public async Task Migration_is_resumable_after_engine_restart_with_no_objects_copied_yet()
+    public async Task A_switch_left_copying_by_a_stopped_replica_starts_again_from_the_beginning()
     {
-        using var db = await TestDbContextFactory.CreateAsync(nameof(Migration_is_resumable_after_engine_restart_with_no_objects_copied_yet));
+        using var db = await TestDbContextFactory.CreateAsync(nameof(A_switch_left_copying_by_a_stopped_replica_starts_again_from_the_beginning));
         await SeedSourceAsync(db, TestDbContextFactory.DataProtectionProvider,
             ("p", "a", new byte[] { 1 }, false),
             ("p", "b", new byte[] { 2 }, false));
@@ -184,21 +188,18 @@ public sealed class MigrationEngineIntegrationTests
             TargetConfig = "{}",
             Status = ObjectStorageMigrationStatus.Copying,
             TotalObjects = 2,
-            CopiedObjects = 0,
+            CopiedObjects = 1,
             StartedUtc = DateTimeOffset.UtcNow,
         });
-        db.ObjectStorageMigrationObjects.AddRange(
-            new ObjectStorageMigrationObjectEntity { MigrationId = id, Namespace = "p", Key = "a", Copied = false },
-            new ObjectStorageMigrationObjectEntity { MigrationId = id, Namespace = "p", Key = "b", Copied = false });
         await db.SaveChangesAsync();
 
         var (sp2, _, engine2, _, _) = BuildHarness(db);
         await using (sp2)
         {
-            await engine2.RunAsync(id, new TestOwnedContext(), CancellationToken.None);
+            await engine2.RunAsync(id, CancellationToken.None);
 
             using var verify = await TestDbContextFactory.CreateAsync(
-                nameof(Migration_is_resumable_after_engine_restart_with_no_objects_copied_yet), ensureFresh: false);
+                nameof(A_switch_left_copying_by_a_stopped_replica_starts_again_from_the_beginning), ensureFresh: false);
             var final = await verify.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == id);
             final.Status.Should().Be(ObjectStorageMigrationStatus.Done);
             final.CopiedObjects.Should().Be(2);
@@ -206,9 +207,9 @@ public sealed class MigrationEngineIntegrationTests
     }
 
     [Fact]
-    public async Task Concurrent_runners_for_the_same_pending_migration_do_not_double_drive_it()
+    public async Task Two_runs_of_the_same_switch_cut_over_once_and_leave_an_exact_copy()
     {
-        using var db = await TestDbContextFactory.CreateAsync(nameof(Concurrent_runners_for_the_same_pending_migration_do_not_double_drive_it));
+        using var db = await TestDbContextFactory.CreateAsync(nameof(Two_runs_of_the_same_switch_cut_over_once_and_leave_an_exact_copy));
         await SeedSourceAsync(db, TestDbContextFactory.DataProtectionProvider,
             ("p", "a", new byte[] { 1 }, false),
             ("p", "b", new byte[] { 2 }, false),
@@ -233,23 +234,101 @@ public sealed class MigrationEngineIntegrationTests
         await using (spB)
         {
             await Task.WhenAll(
-                Task.Run(() => engineA.RunAsync(id, new TestOwnedContext(), CancellationToken.None)),
-                Task.Run(() => engineB.RunAsync(id, new TestOwnedContext(), CancellationToken.None)));
+                Task.Run(() => engineA.RunAsync(id, CancellationToken.None)),
+                Task.Run(() => engineB.RunAsync(id, CancellationToken.None)));
 
             using var verify = await TestDbContextFactory.CreateAsync(
-                nameof(Concurrent_runners_for_the_same_pending_migration_do_not_double_drive_it), ensureFresh: false);
+                nameof(Two_runs_of_the_same_switch_cut_over_once_and_leave_an_exact_copy), ensureFresh: false);
             var final = await verify.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == id);
 
             final.Status.Should().Be(ObjectStorageMigrationStatus.Done);
             final.TotalObjects.Should().Be(3);
             final.CopiedObjects.Should().Be(3);
             final.Error.Should().BeNull();
-
-            var snapshotCount = await verify.ObjectStorageMigrationObjects
-                .AsNoTracking()
-                .CountAsync(o => o.MigrationId == id);
-            snapshotCount.Should().Be(3);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_that_a_later_one_replaced_ends_without_a_trace_and_the_later_one_finishes(bool replacedRunFails)
+    {
+        var testName = $"{nameof(A_run_that_a_later_one_replaced_ends_without_a_trace_and_the_later_one_finishes)}_{replacedRunFails}";
+        using var db = await TestDbContextFactory.CreateAsync(testName);
+        const int count = ObjectStorageMigrationEngine.ProgressInterval + 50;
+        var source = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
+        for (var i = 0; i < count; i++)
+        {
+            source[("plugin", $"object-{i}")] = [1];
+        }
+
+        var target = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
+        var firstCopies = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondCopies = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstReads = 0;
+        Dictionary<string, IObjectStorageBackend> Backends(Func<Task> beforeCopy) => new()
+        {
+            ["old"] = new MapObjectStorageBackend(source)
+            {
+                BeforeRead = (ns, _, _) => ns == "plugin" ? beforeCopy() : Task.CompletedTask,
+            },
+            ["new"] = new MapObjectStorageBackend(target),
+        };
+        ObjectStorageProviderDefinition[] providers = [Bucket("old", "http://minio-a:9000"), Bucket("new", "http://minio-b:9000")];
+        var caps = new DefaultObjectStorageBackendCapProvider(new[] { "db", "old", "new" });
+        var id = Guid.NewGuid();
+        db.ObjectStorageMigrations.Add(new ObjectStorageMigrationEntity
+        {
+            Id = id, SourceBackend = "old", TargetBackend = "new", StartedUtc = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        var (firstServices, _, first, _, _) = BuildHarness(db, caps, providers, Backends(async () =>
+        {
+            firstReads++;
+            firstCopies.TrySetResult();
+            await secondCopies.Task;
+            if (replacedRunFails)
+            {
+                throw new IOException("the replaced run lost its network");
+            }
+        }));
+        var (secondServices, _, second, _, _) = BuildHarness(db, caps, providers, Backends(async () =>
+        {
+            secondCopies.TrySetResult();
+            await firstEnded.Task;
+        }));
+        await using (firstServices)
+        await using (secondServices)
+        {
+            var bound = TimeSpan.FromSeconds(30);
+            var firstRun = first.RunAsync(id, CancellationToken.None);
+            await firstCopies.Task.WaitAsync(bound);
+            var secondRun = second.RunAsync(id, CancellationToken.None);
+            await firstRun.WaitAsync(bound);
+
+            using (var between = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false))
+            {
+                var open = await between.ObjectStorageMigrations.AsNoTracking().SingleAsync();
+                open.Status.Should().Be(ObjectStorageMigrationStatus.Copying, "the later run goes on");
+                open.CopiedObjects.Should().Be(0, "the replaced run records no progress");
+                open.Error.Should().BeNull();
+            }
+
+            firstReads.Should().Be(replacedRunFails ? 1 : ObjectStorageMigrationEngine.ProgressInterval);
+            (await ActiveBackendAsync(testName)).Should().NotBe("new");
+
+            firstEnded.SetResult();
+            await secondRun.WaitAsync(bound);
+        }
+
+        using var verify = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false);
+        var final = await verify.ObjectStorageMigrations.AsNoTracking().SingleAsync();
+        final.Status.Should().Be(ObjectStorageMigrationStatus.Done);
+        final.CopiedObjects.Should().Be(count);
+        target.Keys.Should().BeEquivalentTo(source.Keys);
+        (await ActiveBackendAsync(testName)).Should().Be("new");
     }
 
     private static ObjectStorageProviderDefinition Bucket(string name, string endpoint) => new()
@@ -279,7 +358,7 @@ public sealed class MigrationEngineIntegrationTests
             });
             await db.SaveChangesAsync();
 
-            await engine.RunAsync(id, new TestOwnedContext(), CancellationToken.None);
+            await engine.RunAsync(id, CancellationToken.None);
 
             using var verify = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false);
             return await verify.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == id);
@@ -330,9 +409,9 @@ public sealed class MigrationEngineIntegrationTests
     }
 
     [Fact]
-    public async Task A_migration_deletes_what_the_target_holds_outside_the_snapshot_before_it_cuts_over()
+    public async Task A_migration_deletes_what_the_target_holds_that_the_source_does_not_before_it_cuts_over()
     {
-        using var db = await TestDbContextFactory.CreateAsync(nameof(A_migration_deletes_what_the_target_holds_outside_the_snapshot_before_it_cuts_over));
+        using var db = await TestDbContextFactory.CreateAsync(nameof(A_migration_deletes_what_the_target_holds_that_the_source_does_not_before_it_cuts_over));
         var source = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
         source[("plugin", "kept")] = [1];
         var target = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
@@ -344,7 +423,7 @@ public sealed class MigrationEngineIntegrationTests
         };
 
         var final = await RunPendingMigrationAsync(
-            db, nameof(A_migration_deletes_what_the_target_holds_outside_the_snapshot_before_it_cuts_over),
+            db, nameof(A_migration_deletes_what_the_target_holds_that_the_source_does_not_before_it_cuts_over),
             Bucket("old", "http://minio-a:9000"), Bucket("new", "http://minio-b:9000"), backends);
 
         final.Status.Should().Be(ObjectStorageMigrationStatus.Done);
@@ -352,118 +431,88 @@ public sealed class MigrationEngineIntegrationTests
     }
 
     [Fact]
-    public async Task An_abort_during_the_copy_ends_the_pass_and_the_migration_stays_failed_without_a_cutover()
+    public async Task An_abort_during_the_copy_ends_the_run_at_the_next_progress_and_never_cuts_over()
     {
-        const string testName = nameof(An_abort_during_the_copy_ends_the_pass_and_the_migration_stays_failed_without_a_cutover);
+        const string testName = nameof(An_abort_during_the_copy_ends_the_run_at_the_next_progress_and_never_cuts_over);
         using var db = await TestDbContextFactory.CreateAsync(testName);
-        var id = Guid.NewGuid();
         var source = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
-        source[("plugin", "a")] = [1];
-        source[("plugin", "b")] = [2];
+        for (var i = 0; i < ObjectStorageMigrationEngine.ProgressInterval + 50; i++)
+        {
+            source[("plugin", $"object-{i}")] = [1];
+        }
+
         var target = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
-        var aborts = 0;
+        var reads = 0;
         var backends = new Dictionary<string, IObjectStorageBackend>
         {
             ["old"] = new MapObjectStorageBackend(source)
             {
                 BeforeRead = async (ns, _, _) =>
                 {
-                    if (ns == "plugin" && Interlocked.Increment(ref aborts) == 1)
+                    if (ns == "plugin" && Interlocked.Increment(ref reads) == 1)
                     {
                         using var admin = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false);
-                        (await ObjectStorageMigrationAbort.MarkAbortedAsync(admin, id, DateTimeOffset.UtcNow, CancellationToken.None))
-                            .Should().Be(1);
+                        await admin.ObjectStorageMigrations.ExecuteUpdateAsync(set => set
+                            .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Failed)
+                            .SetProperty(m => m.Error, "stopped"));
                     }
                 },
             },
             ["new"] = new MapObjectStorageBackend(target),
         };
 
-        var (sp, _, engine, _, _) = BuildHarness(
-            db, new DefaultObjectStorageBackendCapProvider(new[] { "db", "old", "new" }),
-            [Bucket("old", "http://minio-a:9000"), Bucket("new", "http://minio-b:9000")], backends);
-        await using (sp)
-        {
-            db.ObjectStorageMigrations.Add(new ObjectStorageMigrationEntity
-            {
-                Id = id,
-                SourceBackend = "old",
-                TargetBackend = "new",
-                TargetConfig = "{}",
-                Status = ObjectStorageMigrationStatus.Pending,
-                CopiedObjects = 0,
-                StartedUtc = DateTimeOffset.UtcNow,
-            });
-            await db.SaveChangesAsync();
+        var final = await RunPendingMigrationAsync(
+            db, testName, Bucket("old", "http://minio-a:9000"), Bucket("new", "http://minio-b:9000"), backends);
 
-            var outcome = await engine.RunAsync(id, new TestOwnedContext(), CancellationToken.None);
-
-            outcome.Should().Be(ObjectStorageMigrationRunOutcome.Completed);
-            using var verify = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false);
-            var final = await verify.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == id);
-            final.Status.Should().Be(ObjectStorageMigrationStatus.Failed);
-            final.Error.Should().Be(ObjectStorageMigrationAbort.Error);
-            final.CopiedObjects.Should().Be(0);
-            var active = await verify.RuntimeSettings.AsNoTracking()
-                .FirstOrDefaultAsync(r => r.Category == MigrationStatusCache.RuntimeSettingsCategory
-                                       && r.Key == MigrationStatusCache.ActiveBackendKey);
-            active?.Value.Should().NotContain("new");
-            aborts.Should().Be(2, "the copy reads one more object before its progress flush finds the migration ended");
-        }
+        final.Status.Should().Be(ObjectStorageMigrationStatus.Failed);
+        final.Error.Should().Be("stopped", "the run leaves the reason of the abort alone");
+        final.CopiedObjects.Should().Be(0);
+        reads.Should().Be(ObjectStorageMigrationEngine.ProgressInterval);
+        (await ActiveBackendAsync(testName)).Should().NotBe("new");
     }
 
     [Fact]
-    public async Task A_pass_stuck_in_a_storage_read_ends_when_the_migration_is_aborted()
+    public async Task An_object_changed_after_it_was_copied_fails_the_switch_and_is_named()
     {
-        const string testName = nameof(A_pass_stuck_in_a_storage_read_ends_when_the_migration_is_aborted);
+        const string testName = nameof(An_object_changed_after_it_was_copied_fails_the_switch_and_is_named);
         using var db = await TestDbContextFactory.CreateAsync(testName);
-        var id = Guid.NewGuid();
         var source = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
         source[("plugin", "a")] = [1];
+        source[("plugin", "b")] = [1];
+        string? copied = null;
         var backends = new Dictionary<string, IObjectStorageBackend>
         {
             ["old"] = new MapObjectStorageBackend(source)
             {
-                BeforeRead = async (ns, _, ct) =>
+                BeforeRead = (ns, key, _) =>
                 {
-                    if (ns != "plugin") return;
-                    using (var admin = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false))
+                    if (ns == "plugin" && copied is not null)
                     {
-                        await ObjectStorageMigrationAbort.MarkAbortedAsync(admin, id, DateTimeOffset.UtcNow, CancellationToken.None);
+                        source[(ns, copied)] = [1, 2, 3];
+                    }
+                    else if (ns == "plugin")
+                    {
+                        copied = key;
                     }
 
-                    await Task.Delay(Timeout.Infinite, ct);
+                    return Task.CompletedTask;
                 },
             },
             ["new"] = new MapObjectStorageBackend(new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>()),
         };
 
-        var (sp, _, engine, _, _) = BuildHarness(
-            db, new DefaultObjectStorageBackendCapProvider(new[] { "db", "old", "new" }),
-            [Bucket("old", "http://minio-a:9000"), Bucket("new", "http://minio-b:9000")], backends);
-        await using (sp)
-        {
-            engine.AbortPollInterval = TimeSpan.FromMilliseconds(50);
-            db.ObjectStorageMigrations.Add(new ObjectStorageMigrationEntity
-            {
-                Id = id,
-                SourceBackend = "old",
-                TargetBackend = "new",
-                TargetConfig = "{}",
-                Status = ObjectStorageMigrationStatus.Pending,
-                CopiedObjects = 0,
-                StartedUtc = DateTimeOffset.UtcNow,
-            });
-            await db.SaveChangesAsync();
+        var final = await RunPendingMigrationAsync(
+            db, testName, Bucket("old", "http://minio-a:9000"), Bucket("new", "http://minio-b:9000"), backends);
 
-            var outcome = await engine.RunAsync(id, new TestOwnedContext(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+        final.Status.Should().Be(ObjectStorageMigrationStatus.Failed);
+        final.Error.Should().Contain($"(plugin, {copied})");
+        (await ActiveBackendAsync(testName)).Should().NotBe("new");
+    }
 
-            outcome.Should().Be(ObjectStorageMigrationRunOutcome.Completed);
-            using var verify = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false);
-            var final = await verify.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == id);
-            final.Status.Should().Be(ObjectStorageMigrationStatus.Failed);
-            final.Error.Should().Be(ObjectStorageMigrationAbort.Error);
-        }
+    private static async Task<string> ActiveBackendAsync(string testName)
+    {
+        using var verify = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false);
+        return (await ObjectStorageAuthority.ReadAsync(verify, CancellationToken.None)).ActiveBackend;
     }
 
     private sealed class StubCapProvider : IObjectStorageBackendCapProvider

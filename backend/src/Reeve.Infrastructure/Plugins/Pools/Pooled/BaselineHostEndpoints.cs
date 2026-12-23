@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -16,7 +17,7 @@ internal sealed class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHost
         var json = PoolPluginJson.Default;
 
         endpoints.Handle(handlers, replicaId, BaselineTargets.Audit, json.AuditRequest, empty, request => request.InstanceId, WriteAuditAsync);
-        endpoints.Handle(handlers, replicaId, BaselineTargets.DeviceEvent, json.DeviceEventRequest, empty, request => request.InstanceId, ReportDeviceEventAsync);
+        endpoints.Handle(handlers, replicaId, BaselineTargets.DeviceEvent, json.DeviceEventRequest, empty, request => request.InstanceId, ReportDeviceEventAsync, faultOf: UnansweredByTheDatabase);
         endpoints.Handle(handlers, replicaId, BaselineTargets.RaiseIssue, json.RaiseIssueRequest, empty, request => request.InstanceId, RaiseIssueAsync);
         endpoints.Handle(handlers, replicaId, BaselineTargets.ClearIssue, json.ClearIssueRequest, empty, request => request.InstanceId, ClearIssueAsync);
         endpoints.Handle(handlers, replicaId, BaselineTargets.Protect, json.ProtectRequest, json.ProtectResponse, request => request.InstanceId, ProtectAsync);
@@ -31,6 +32,12 @@ internal sealed class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHost
         return new PoolEmpty();
     }
 
+    // The pool keeps a report that ends with this code and sends it again.
+    private static PoolCallException? UnansweredByTheDatabase(Exception exception) =>
+        DeviceIngestQueue.IsTransientStoreFailure(exception, CancellationToken.None)
+            ? new PoolCallException(PoolCallCodes.SessionEnded, "The database did not take the device report.")
+            : null;
+
     private static async Task<PoolEmpty> ReportDeviceEventAsync(PooledBinding binding, DeviceEventRequest request, CancellationToken cancellationToken)
     {
         var events = binding.HostServices.DeviceEvents;
@@ -39,7 +46,7 @@ internal sealed class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHost
         {
             DeviceEventRequest.Discovered => events.DeviceDiscoveredAsync(request.Device ?? throw Missing(request, nameof(request.Device)), cancellationToken),
             DeviceEventRequest.Removed => events.DeviceRemovedAsync(source, cancellationToken),
-            DeviceEventRequest.RawState => events.DeviceStateChangedAsync(source, request.StateJson ?? throw Missing(request, nameof(request.StateJson)), cancellationToken),
+            DeviceEventRequest.RawState => ReportRawStateAsync(events, source, request.StateJson ?? throw Missing(request, nameof(request.StateJson)), request.ObservedAtUtc, cancellationToken),
             DeviceEventRequest.State => events.DeviceStateChangedAsync(source, ReadCanonical(request), request.RawPayload, cancellationToken),
             DeviceEventRequest.Capabilities => events.DeviceCapabilitiesChangedAsync(source, request.Descriptor ?? throw Missing(request, nameof(request.Descriptor)), cancellationToken),
             DeviceEventRequest.Availability => events.DeviceAvailabilityChangedAsync(source, request.Online ?? throw Missing(request, nameof(request.Online)), cancellationToken),
@@ -48,6 +55,11 @@ internal sealed class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHost
         }).ConfigureAwait(false);
         return new PoolEmpty();
     }
+
+    private static Task ReportRawStateAsync(IDeviceEventSink events, string source, string stateJson, DateTimeOffset? observedAtUtc, CancellationToken cancellationToken) =>
+        observedAtUtc is not null && events is ISourceTimedDeviceStateSink timed
+            ? timed.DeviceStateChangedAsync(source, stateJson, observedAtUtc, cancellationToken)
+            : events.DeviceStateChangedAsync(source, stateJson, cancellationToken);
 
     private static async Task<PoolEmpty> RaiseIssueAsync(PooledBinding binding, RaiseIssueRequest request, CancellationToken cancellationToken)
     {

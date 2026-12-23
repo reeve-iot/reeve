@@ -1,36 +1,18 @@
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.Cluster.Units;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Integrations;
 
 namespace Reeve.Infrastructure.DependencyInjection;
 
 public static partial class ServiceCollectionExtensions
 {
-    private static void RegisterMatterRelays(IServiceCollection services)
-    {
-        services.AddSingleton<Reeve.Infrastructure.Cluster.MatterBridgeInboundFrameRelay>();
-        services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeInboundFrameRelay>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Cluster.MatterBridgeInboundFrameRelay>());
-        services.AddSingleton<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateRelay>();
-        services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeLiveStateRelay>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateRelay>());
-        services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeButtonPressRelay,
-            Reeve.Infrastructure.Cluster.MatterBridgeButtonPressRelay>();
-        services.AddHostedService<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateForwarder>();
-
-        services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeLinkClient>(sp =>
-            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeLinkClient>(
-                sp, new Lazy<Reeve.Cluster.IClusterAsk>(() => sp.GetRequiredService<Reeve.Cluster.IClusterAsk>())));
-    }
-
     private static void RegisterMatterBridge(IServiceCollection services)
     {
-        services.AddReeveTenureUnit<Reeve.Infrastructure.Cluster.OwnedUnits.MatterBridgeLinkOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.MatterBridgeLinkOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-        services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeLinkGate>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Cluster.OwnedUnits.MatterBridgeLinkOwnedUnit>());
-        services.AddClusterAskHandler<Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeLinkAskHandler>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.MatterBridgeLinkOwnedUnit.Key);
+        services.AddReplicaRequestHandler<
+            Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeLinkRequestHandler,
+            Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeLinkRequest,
+            Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeLinkAnswer>();
+        services.AddHostedService<Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeRemotePublisher>();
         services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeSessionChannel,
             Reeve.Infrastructure.Integrations.MatterBridge.WorkloadRegistryMatterBridgeSessionChannel>();
         services.AddKeyedSingleton<TimeProvider>("matter-bridge-reconcile", TimeProvider.System);

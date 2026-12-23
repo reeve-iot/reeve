@@ -20,7 +20,9 @@ public static class BackendSiloServiceCollectionExtensions
         services.TryAddSingleton<BackendClusterGate>();
         services.TryAddSingleton<IBackendCluster>(sp => sp.GetRequiredService<BackendClusterGate>());
         services.TryAddSingleton<BackendReplicas>();
+        services.AddBackendSiloService<BackendReplicas>();
         services.TryAddSingleton<IBackendReplicas>(sp => sp.GetRequiredService<BackendReplicas>());
+        services.AddBackendSiloService<IBackendReplicas>();
         services.TryAddSingleton<ReplicaLink>();
         services.AddBackendSiloService<ReplicaLink>();
         services.TryAddSingleton<ReplicaRequestHandlers>();
@@ -35,7 +37,6 @@ public static class BackendSiloServiceCollectionExtensions
             .Bind(configuration.GetSection(BackendClusterOptions.SectionName))
             .ValidateOnStart();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<BackendClusterOptions>, BackendClusterOptionsValidator>());
-        services.AddSingleton<IBackendSilos, BackendSilos>();
         services.AddSingleton<BackendSiloLauncher>();
         services.AddSingleton<IHostedService, BackendSiloHost>();
         return services;

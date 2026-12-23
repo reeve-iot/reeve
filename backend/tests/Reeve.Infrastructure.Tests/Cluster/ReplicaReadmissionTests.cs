@@ -12,20 +12,17 @@ public sealed class ReplicaReadmissionTests
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
 
     [Fact]
-    public void A_fence_turns_eligibility_off_and_cancels_the_eligible_period()
+    public void A_fence_turns_eligibility_off()
     {
         var eligibility = new ReplicaEligibility();
-        var period = eligibility.EligibleToken;
 
         eligibility.Fence();
 
         eligibility.IsEligible.Should().BeFalse();
-        period.IsCancellationRequested.Should().BeTrue();
-        eligibility.EligibleToken.IsCancellationRequested.Should().BeTrue("no period is open while the replica is fenced");
     }
 
     [Fact]
-    public void Readmission_under_the_latest_fence_count_opens_a_new_period()
+    public void Readmission_under_the_latest_fence_count_turns_eligibility_on()
     {
         var eligibility = new ReplicaEligibility();
         eligibility.Fence();
@@ -33,7 +30,6 @@ public sealed class ReplicaReadmissionTests
         eligibility.TryReadmit(eligibility.Fences).Should().BeTrue();
 
         eligibility.IsEligible.Should().BeTrue();
-        eligibility.EligibleToken.IsCancellationRequested.Should().BeFalse();
     }
 
     [Fact]

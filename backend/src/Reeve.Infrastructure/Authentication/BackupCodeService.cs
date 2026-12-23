@@ -77,7 +77,7 @@ public sealed class BackupCodeService : IBackupCodeService
         return StageMint(userId, existing, "auth.2fa.backup_codes_generated");
     }
 
-    public async Task<IReadOnlyList<string>> RegenerateAsync(Guid userId, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<string>> RegenerateAsync(Guid userId, Func<CancellationToken, Task<bool>>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Regenerating backup codes is refused.");
         if (!await HasConfirmedFactorAsync(userId, cancellationToken))
@@ -85,16 +85,14 @@ public sealed class BackupCodeService : IBackupCodeService
             throw new NoConfirmedSecondFactorException();
         }
 
-        if (commitGate is not null && !commitGate())
-        {
-            throw new StepUpRequiredException();
-        }
+        await using var gate = await StepUpGate.PassAsync(dbContext, commitGate, cancellationToken);
 
         var existing = await dbContext.UserBackupCodeSets
             .SingleOrDefaultAsync(s => s.UserId == userId, cancellationToken);
 
         var codes = StageMint(userId, existing, "auth.2fa.backup_codes_regenerated");
         await dbContext.SaveChangesAsync(cancellationToken);
+        await gate.CommitAsync(cancellationToken);
         return codes;
     }
 

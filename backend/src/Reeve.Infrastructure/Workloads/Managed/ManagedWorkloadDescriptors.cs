@@ -1,34 +1,21 @@
 using Microsoft.Extensions.Configuration;
-using Reeve.Application.Configuration;
-using Reeve.Application.Configuration.Snapshots;
-using Reeve.Infrastructure.Configuration.Managed;
-using Reeve.Infrastructure.Workloads.HostSettings;
-using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Providers.Manual;
 
 namespace Reeve.Infrastructure.Workloads.Managed;
 
-public sealed class WorkloadProvidersDescriptor(IConfiguration configuration) : IAppliedSnapshotDescriptor<DeclaredWorkloadProviders>
+public static class WorkloadProvidersDescriptor
 {
     public const string SectionName = "WorkloadProviders";
 
     private static readonly string[] ProviderKeys = [nameof(DeclaredWorkloadProviders.Docker), nameof(DeclaredWorkloadProviders.Kubernetes), nameof(DeclaredWorkloadProviders.Manual)];
 
-    public string Feature => FeatureKeys.WorkloadProviders;
-
-    public string Section => SectionName;
-
     internal static DeclaredWorkloadProviders? Bind(IConfiguration configuration) => configuration.Get<DeclaredWorkloadProviders>();
 
-    public int SchemaVersion => 1;
+    public static IReadOnlyList<string> SecretFields { get; } = ["Docker:RegistryCredentials:*:Token", "Kubernetes:Kubeconfig"];
 
-    public IReadOnlyList<string> SecretFields { get; } = ["Docker:RegistryCredentials:*:Token", "Kubernetes:Kubeconfig"];
-
-    public string DataProtectionPurpose => WorkloadSecretProtection.Purpose;
-
-    public IReadOnlyList<string> Validate(DeclaredWorkloadProviders declared)
+    public static IReadOnlyList<string> Validate(DeclaredWorkloadProviders declared, IConfigurationSection section)
     {
         var problems = new List<string>();
         var bound = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
@@ -37,7 +24,7 @@ public sealed class WorkloadProvidersDescriptor(IConfiguration configuration) : 
             [nameof(DeclaredWorkloadProviders.Kubernetes)] = declared.Kubernetes is not null,
             [nameof(DeclaredWorkloadProviders.Manual)] = declared.Manual is not null,
         };
-        AddUndeclaredProviderProblems(problems, bound);
+        AddUndeclaredProviderProblems(problems, bound, section);
 
         if (bound.Values.All(isBound => !isBound) && problems.Count == 0)
             problems.Add("no provider is declared");
@@ -47,9 +34,9 @@ public sealed class WorkloadProvidersDescriptor(IConfiguration configuration) : 
         return problems;
     }
 
-    private void AddUndeclaredProviderProblems(List<string> problems, Dictionary<string, bool> bound)
+    private static void AddUndeclaredProviderProblems(List<string> problems, Dictionary<string, bool> bound, IConfigurationSection section)
     {
-        foreach (var child in configuration.GetSection(ManagedSections.PathOf(SectionName)).GetChildren())
+        foreach (var child in section.GetChildren())
         {
             if (ProviderKeys.Contains(child.Key, StringComparer.OrdinalIgnoreCase) && !bound[child.Key])
                 problems.Add($"{child.Key} declares no setting, so it cannot count as declared; give it a setting such as {ExampleSetting(child.Key)}");
@@ -73,25 +60,15 @@ public sealed class WorkloadProvidersDescriptor(IConfiguration configuration) : 
         : "ConnectionMode (InCluster declares it with the defaults)";
 }
 
-public sealed class WorkloadOrchestratorDescriptor : IAppliedSnapshotDescriptor<DeclaredWorkloadOrchestrator>
+public static class WorkloadOrchestratorDescriptor
 {
     public const string SectionName = "WorkloadOrchestrator";
 
     private static readonly string[] CompiledInProviders = [DockerProvider.Id.Value, KubernetesProvider.Id.Value, ManualProvider.Id.Value];
 
-    public string Feature => FeatureKeys.WorkloadOrchestrator;
-
-    public string Section => SectionName;
-
     internal static DeclaredWorkloadOrchestrator? Bind(IConfiguration configuration) => configuration.Get<DeclaredWorkloadOrchestrator>();
 
-    public int SchemaVersion => 1;
-
-    public IReadOnlyList<string> SecretFields { get; } = [];
-
-    public string DataProtectionPurpose => WorkloadSecretProtection.Purpose;
-
-    public IReadOnlyList<string> Validate(DeclaredWorkloadOrchestrator declared)
+    public static IReadOnlyList<string> Validate(DeclaredWorkloadOrchestrator declared)
     {
         var problems = new List<string>();
         if (string.IsNullOrWhiteSpace(declared.Provider))

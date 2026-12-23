@@ -30,19 +30,6 @@ public sealed class PasskeyEnrollmentCoordinatorTests
     }
 
     [Fact]
-    public async Task An_unconfirmed_finish_is_an_enrolled_passkey_whose_codes_were_not_shown()
-    {
-        var (sut, api, _, _) = BuildSut();
-        api.FinishEnrollmentHandler = (_, _, _) => throw new WriteUnconfirmedException();
-
-        var result = await sut.EnrollAsync("Pixel 8", "step-up-token");
-
-        result.Status.Should().Be(PasskeyEnrollmentStatus.Enrolled);
-        result.CodesNotShown.Should().BeTrue();
-        result.BackupCodes.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task The_friendly_name_the_user_typed_reaches_the_backend()
     {
         var (sut, api, _, _) = BuildSut();

@@ -11,7 +11,6 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.PluginAbstractions;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Catalog;
@@ -24,12 +23,11 @@ public sealed class AutomationServiceTests
 {
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
 
-    private (AutomationService service, Reeve.Infrastructure.Persistence.ReeveDbContext db, TriggerPluginRegistry registry) CreateService(string dbName, ITriggerPluginFactory[]? factories = null, IDeviceModelAlerts? alerts = null, IMachineRunStore? machineRuns = null)
+    private (AutomationService service, Reeve.Infrastructure.Persistence.ReeveDbContext db) CreateService(string dbName, IDeviceModelAlerts? alerts = null, IMachineRunStore? machineRuns = null)
     {
         var db = TestDbContextFactory.Create(dbName);
-        var registry = new TriggerPluginRegistry(factories ?? [], []);
-        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts: alerts ?? Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: machineRuns ?? MachineRuns());
-        return (service, db, registry);
+        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts: alerts ?? Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: machineRuns ?? MachineRuns());
+        return (service, db);
     }
 
     private async Task<(Workflow workflow, Automation automation)> SeedAutomationAsync(
@@ -47,7 +45,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task GetAutomationsAsync_returns_empty_when_no_automations_exist()
     {
-        var (service, _, _) = CreateService(nameof(GetAutomationsAsync_returns_empty_when_no_automations_exist));
+        var (service, _) = CreateService(nameof(GetAutomationsAsync_returns_empty_when_no_automations_exist));
 
         var result = await service.GetAutomationsAsync(Guid.NewGuid());
 
@@ -57,7 +55,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task GetAutomationsAsync_returns_automations_with_trigger_count()
     {
-        var (service, db, _) = CreateService(nameof(GetAutomationsAsync_returns_automations_with_trigger_count));
+        var (service, db) = CreateService(nameof(GetAutomationsAsync_returns_automations_with_trigger_count));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -73,7 +71,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_updates_name_and_description()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_updates_name_and_description));
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_updates_name_and_description));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
 
@@ -87,7 +85,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_throws_when_automation_not_found()
     {
-        var (service, _, _) = CreateService(nameof(UpdateAutomationAsync_throws_when_automation_not_found));
+        var (service, _) = CreateService(nameof(UpdateAutomationAsync_throws_when_automation_not_found));
         var userId = Guid.NewGuid();
 
         var action = async () => await service.UpdateAutomationAsync(userId, Guid.NewGuid(),
@@ -99,7 +97,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task DeleteAutomationAsync_removes_automation_from_database()
     {
-        var (service, db, _) = CreateService(nameof(DeleteAutomationAsync_removes_automation_from_database));
+        var (service, db) = CreateService(nameof(DeleteAutomationAsync_removes_automation_from_database));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -111,7 +109,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task DeleteAutomationAsync_throws_when_automation_not_found()
     {
-        var (service, _, _) = CreateService(nameof(DeleteAutomationAsync_throws_when_automation_not_found));
+        var (service, _) = CreateService(nameof(DeleteAutomationAsync_throws_when_automation_not_found));
 
         var action = async () => await service.DeleteAutomationAsync(Guid.NewGuid(), Guid.NewGuid());
 
@@ -122,7 +120,7 @@ public sealed class AutomationServiceTests
     public async Task DeleteAutomationAsync_clears_the_automation_disabled_alert()
     {
         var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (service, db, _) = CreateService(nameof(DeleteAutomationAsync_clears_the_automation_disabled_alert), alerts: alerts);
+        var (service, db) = CreateService(nameof(DeleteAutomationAsync_clears_the_automation_disabled_alert), alerts: alerts);
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -135,7 +133,7 @@ public sealed class AutomationServiceTests
     public async Task SetEnabledAsync_enabling_clears_the_automation_disabled_alert_and_disabling_does_not()
     {
         var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (service, db, _) = CreateService(nameof(SetEnabledAsync_enabling_clears_the_automation_disabled_alert_and_disabling_does_not), alerts: alerts);
+        var (service, db) = CreateService(nameof(SetEnabledAsync_enabling_clears_the_automation_disabled_alert_and_disabling_does_not), alerts: alerts);
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -154,7 +152,7 @@ public sealed class AutomationServiceTests
         var alerts = new Reeve.Infrastructure.Devices.ModelFindings.DeviceModelAlerts(Substitute.For<IDeviceModelFindingStore>(), registry,
             Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), _clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.ModelFindings.DeviceModelAlerts>.Instance);
-        var (service, db, _) = CreateService(nameof(SetEnabledAsync_and_DeleteAutomationAsync_succeed_when_the_alert_store_is_down), alerts: alerts);
+        var (service, db) = CreateService(nameof(SetEnabledAsync_and_DeleteAutomationAsync_succeed_when_the_alert_store_is_down), alerts: alerts);
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         await service.SetEnabledAsync(userId, automation.Id, false);
@@ -169,7 +167,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task SetEnabledAsync_disables_an_enabled_automation()
     {
-        var (service, db, _) = CreateService(nameof(SetEnabledAsync_disables_an_enabled_automation));
+        var (service, db) = CreateService(nameof(SetEnabledAsync_disables_an_enabled_automation));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -182,7 +180,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task SetEnabledAsync_throws_when_automation_not_found()
     {
-        var (service, _, _) = CreateService(nameof(SetEnabledAsync_throws_when_automation_not_found));
+        var (service, _) = CreateService(nameof(SetEnabledAsync_throws_when_automation_not_found));
 
         var action = async () => await service.SetEnabledAsync(Guid.NewGuid(), Guid.NewGuid(), true);
 
@@ -192,7 +190,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task SetDebugModeAsync_enables_debug_mode()
     {
-        var (service, db, _) = CreateService(nameof(SetDebugModeAsync_enables_debug_mode));
+        var (service, db) = CreateService(nameof(SetDebugModeAsync_enables_debug_mode));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -205,7 +203,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task SetDebugModeAsync_throws_when_automation_not_found()
     {
-        var (service, _, _) = CreateService(nameof(SetDebugModeAsync_throws_when_automation_not_found));
+        var (service, _) = CreateService(nameof(SetDebugModeAsync_throws_when_automation_not_found));
 
         var action = async () => await service.SetDebugModeAsync(Guid.NewGuid(), Guid.NewGuid(), true);
 
@@ -215,23 +213,21 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_adds_trigger_to_automation()
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("test-trigger");
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_adds_trigger_to_automation), [factory]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_adds_trigger_to_automation));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
         var result = await service.AddTriggerAsync(userId, automation.Id,
-            new CreateAutomationTriggerRequest("test-trigger", "{}"));
+            new CreateAutomationTriggerRequest("Cron", """{"cronExpression":"0 12 * * *"}"""));
 
-        result.TriggerTypeId.Should().Be("test-trigger");
+        result.TriggerTypeId.Should().Be("Cron");
         db.AutomationTriggers.Should().ContainSingle(t => t.AutomationId == automation.Id);
     }
 
     [Fact]
     public async Task AddTriggerAsync_throws_when_trigger_type_is_invalid()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_throws_when_trigger_type_is_invalid));
+        var (service, db) = CreateService(nameof(AddTriggerAsync_throws_when_trigger_type_is_invalid));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -244,18 +240,12 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_with_missing_required_config_throws()
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("needs-config");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("cronExpression", "Cron", PluginConfigFieldType.Text, true, false, null, null),
-        });
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_with_missing_required_config_throws), [factory]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_with_missing_required_config_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
         var action = async () => await service.AddTriggerAsync(userId, automation.Id,
-            new CreateAutomationTriggerRequest("needs-config", "{}"));
+            new CreateAutomationTriggerRequest("Cron", "{}"));
 
         await action.Should().ThrowAsync<ArgumentException>();
         db.AutomationTriggers.Should().BeEmpty();
@@ -264,14 +254,12 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_with_non_json_config_throws()
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("any-trigger");
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_with_non_json_config_throws), [factory]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_with_non_json_config_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
         var action = async () => await service.AddTriggerAsync(userId, automation.Id,
-            new CreateAutomationTriggerRequest("any-trigger", "this is not json"));
+            new CreateAutomationTriggerRequest("Cron", "this is not json"));
 
         await action.Should().ThrowAsync<ArgumentException>();
     }
@@ -279,37 +267,20 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_with_valid_required_config_succeeds()
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("needs-config");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("cronExpression", "Cron", PluginConfigFieldType.Text, true, false, null, null),
-        });
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_with_valid_required_config_succeeds), [factory]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_with_valid_required_config_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
         var result = await service.AddTriggerAsync(userId, automation.Id,
-            new CreateAutomationTriggerRequest("needs-config", """{"cronExpression":"0 12 * * *"}"""));
+            new CreateAutomationTriggerRequest("Cron", """{"cronExpression":"0 12 * * *"}"""));
 
-        result.TriggerTypeId.Should().Be("needs-config");
-    }
-
-    private static ITriggerPluginFactory StateChangeFactory()
-    {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("StateChange");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("toValue", "To Value", PluginConfigFieldType.Text, true, false, null, null),
-        });
-        return factory;
+        result.TriggerTypeId.Should().Be("Cron");
     }
 
     [Fact]
     public async Task AddTriggerAsync_StateChange_with_neither_device_nor_helper_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_with_neither_device_nor_helper_throws), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_with_neither_device_nor_helper_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -323,7 +294,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_with_both_device_and_helper_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_with_both_device_and_helper_throws), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_with_both_device_and_helper_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -338,7 +309,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_with_deviceId_and_canonical_key_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_with_deviceId_and_canonical_key_succeeds), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_with_deviceId_and_canonical_key_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -355,8 +326,8 @@ public sealed class AutomationServiceTests
     [InlineData(false)]
     public async Task AddTriggerAsync_StateChange_accepts_the_comparison_payload_the_editor_sends(bool withNullFromValue)
     {
-        var (service, db, _) = CreateService(
-            nameof(AddTriggerAsync_StateChange_accepts_the_comparison_payload_the_editor_sends) + withNullFromValue, [StateChangeFactory()]);
+        var (service, db) = CreateService(
+            nameof(AddTriggerAsync_StateChange_accepts_the_comparison_payload_the_editor_sends) + withNullFromValue);
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -374,7 +345,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_with_a_nonexistent_deviceId_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_with_a_nonexistent_deviceId_throws), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_with_a_nonexistent_deviceId_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -386,23 +357,10 @@ public sealed class AutomationServiceTests
         db.AutomationTriggers.Should().BeEmpty();
     }
 
-    private static ITriggerPluginFactory DeviceEventFactory()
-    {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("DeviceEvent");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("deviceId", "Device ID", PluginConfigFieldType.Text, true, false, null, null),
-            new PluginConfigField("eventType", "Event Type", PluginConfigFieldType.Text, false, false, null, null),
-            new PluginConfigField("buttonIndex", "Button Index", PluginConfigFieldType.Text, false, false, null, null),
-        });
-        return factory;
-    }
-
     [Fact]
     public async Task AddTriggerAsync_DeviceEvent_with_a_nonexistent_deviceId_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_DeviceEvent_with_a_nonexistent_deviceId_throws), [DeviceEventFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_DeviceEvent_with_a_nonexistent_deviceId_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -417,7 +375,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_DeviceEvent_with_an_existing_deviceId_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_DeviceEvent_with_an_existing_deviceId_succeeds), [DeviceEventFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_DeviceEvent_with_an_existing_deviceId_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -429,23 +387,10 @@ public sealed class AutomationServiceTests
         result.TriggerTypeId.Should().Be("DeviceEvent");
     }
 
-    private static ITriggerPluginFactory CameraObjectDetectedFactory()
-    {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("CameraObjectDetected");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("deviceId", "Camera", PluginConfigFieldType.Text, true, false, null, null),
-            new PluginConfigField("objectClass", "What was seen", PluginConfigFieldType.Text, false, false, null, null),
-            new PluginConfigField("zone", "Zone", PluginConfigFieldType.Text, false, false, null, null),
-        });
-        return factory;
-    }
-
     [Fact]
     public async Task AddTriggerAsync_CameraObjectDetected_with_a_nonexistent_deviceId_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_CameraObjectDetected_with_a_nonexistent_deviceId_throws), [CameraObjectDetectedFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_CameraObjectDetected_with_a_nonexistent_deviceId_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -460,7 +405,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_CameraObjectDetected_with_an_existing_camera_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_CameraObjectDetected_with_an_existing_camera_succeeds), [CameraObjectDetectedFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_CameraObjectDetected_with_an_existing_camera_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -472,23 +417,10 @@ public sealed class AutomationServiceTests
         result.TriggerTypeId.Should().Be("CameraObjectDetected");
     }
 
-    private static ITriggerPluginFactory CameraPlateRecognizedFactory()
-    {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("CameraPlateRecognized");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("deviceId", "Camera", PluginConfigFieldType.Text, true, false, null, null),
-            new PluginConfigField("plates", "Plates to watch", PluginConfigFieldType.LargeText, false, false, null, null),
-            new PluginConfigField("matchMode", "When to fire", PluginConfigFieldType.Text, false, false, "inList", null),
-        });
-        return factory;
-    }
-
     [Fact]
     public async Task AddTriggerAsync_CameraPlateRecognized_with_a_nonexistent_deviceId_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_CameraPlateRecognized_with_a_nonexistent_deviceId_throws), [CameraPlateRecognizedFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_CameraPlateRecognized_with_a_nonexistent_deviceId_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -503,7 +435,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_CameraPlateRecognized_with_an_existing_camera_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_CameraPlateRecognized_with_an_existing_camera_succeeds), [CameraPlateRecognizedFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_CameraPlateRecognized_with_an_existing_camera_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -515,22 +447,10 @@ public sealed class AutomationServiceTests
         result.TriggerTypeId.Should().Be("CameraPlateRecognized");
     }
 
-    private static ITriggerPluginFactory CameraSoundDetectedFactory()
-    {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("CameraSoundDetected");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("deviceId", "Camera", PluginConfigFieldType.Text, true, false, null, null),
-            new PluginConfigField("soundClass", "What was heard", PluginConfigFieldType.Text, false, false, null, null),
-        });
-        return factory;
-    }
-
     [Fact]
     public async Task AddTriggerAsync_CameraSoundDetected_with_a_nonexistent_deviceId_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_CameraSoundDetected_with_a_nonexistent_deviceId_throws), [CameraSoundDetectedFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_CameraSoundDetected_with_a_nonexistent_deviceId_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -545,7 +465,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_CameraSoundDetected_with_an_existing_camera_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_CameraSoundDetected_with_an_existing_camera_succeeds), [CameraSoundDetectedFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_CameraSoundDetected_with_an_existing_camera_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -557,22 +477,10 @@ public sealed class AutomationServiceTests
         result.TriggerTypeId.Should().Be("CameraSoundDetected");
     }
 
-    private static ITriggerPluginFactory CameraMotionFactory()
-    {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("CameraMotion");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("deviceId", "Camera", PluginConfigFieldType.Text, true, false, null, null),
-            new PluginConfigField("edge", "When", PluginConfigFieldType.Text, false, false, "started", null),
-        });
-        return factory;
-    }
-
     [Fact]
     public async Task AddTriggerAsync_CameraMotion_with_an_unknown_edge_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_CameraMotion_with_an_unknown_edge_throws), [CameraMotionFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_CameraMotion_with_an_unknown_edge_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -590,7 +498,7 @@ public sealed class AutomationServiceTests
     [InlineData(" started ", "padded")]
     public async Task AddTriggerAsync_CameraMotion_accepts_an_edge_ignoring_case_and_padding(string edge, string variant)
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_CameraMotion_accepts_an_edge_ignoring_case_and_padding) + variant, [CameraMotionFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_CameraMotion_accepts_an_edge_ignoring_case_and_padding) + variant);
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -605,7 +513,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task GetAutomationAsync_reports_a_trigger_whose_device_no_longer_exists()
     {
-        var (service, db, _) = CreateService(nameof(GetAutomationAsync_reports_a_trigger_whose_device_no_longer_exists), [DeviceEventFactory()]);
+        var (service, db) = CreateService(nameof(GetAutomationAsync_reports_a_trigger_whose_device_no_longer_exists));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -623,7 +531,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task A_trigger_whose_device_is_removed_after_its_save_is_reported_and_must_be_rebound_to_save()
     {
-        var (service, db, _) = CreateService(nameof(A_trigger_whose_device_is_removed_after_its_save_is_reported_and_must_be_rebound_to_save), [DeviceEventFactory()]);
+        var (service, db) = CreateService(nameof(A_trigger_whose_device_is_removed_after_its_save_is_reported_and_must_be_rebound_to_save));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         static string Bound(Guid deviceId) => $$"""{"deviceId":"{{deviceId}}","eventType":"button.singleClick","buttonIndex":0}""";
@@ -645,7 +553,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task A_single_trigger_save_reports_a_helper_that_does_not_exist()
     {
-        var (service, db, _) = CreateService(nameof(A_single_trigger_save_reports_a_helper_that_does_not_exist), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(A_single_trigger_save_reports_a_helper_that_does_not_exist));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -658,7 +566,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task GetAutomationAsync_does_not_report_a_trigger_whose_device_exists()
     {
-        var (service, db, _) = CreateService(nameof(GetAutomationAsync_does_not_report_a_trigger_whose_device_exists), [DeviceEventFactory()]);
+        var (service, db) = CreateService(nameof(GetAutomationAsync_does_not_report_a_trigger_whose_device_exists));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -676,7 +584,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task GetAutomationsAsync_counts_triggers_whose_device_no_longer_exists()
     {
-        var (service, db, _) = CreateService(nameof(GetAutomationsAsync_counts_triggers_whose_device_no_longer_exists), [DeviceEventFactory()]);
+        var (service, db) = CreateService(nameof(GetAutomationsAsync_counts_triggers_whose_device_no_longer_exists));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -699,7 +607,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task A_removed_helper_trigger_and_a_removed_bound_input_are_reported_as_missing_references()
     {
-        var (service, db, _) = CreateService(nameof(A_removed_helper_trigger_and_a_removed_bound_input_are_reported_as_missing_references), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(A_removed_helper_trigger_and_a_removed_bound_input_are_reported_as_missing_references));
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var removedDevice = Guid.NewGuid();
@@ -729,7 +637,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task A_helper_trigger_and_a_bound_input_that_resolve_are_not_missing()
     {
-        var (service, db, _) = CreateService(nameof(A_helper_trigger_and_a_bound_input_that_resolve_are_not_missing), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(A_helper_trigger_and_a_bound_input_that_resolve_are_not_missing));
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var device = SeedCanonicalDevice(db, "SceneController", typedState: null);
@@ -754,7 +662,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task GetAutomationsAsync_does_not_count_triggers_that_reference_no_device()
     {
-        var (service, db, _) = CreateService(nameof(GetAutomationsAsync_does_not_count_triggers_that_reference_no_device));
+        var (service, db) = CreateService(nameof(GetAutomationsAsync_does_not_count_triggers_that_reference_no_device));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -770,7 +678,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_device_without_canonical_key_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_device_without_canonical_key_throws), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_device_without_canonical_key_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -785,7 +693,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_with_out_of_range_channel_index_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_with_out_of_range_channel_index_throws), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_with_out_of_range_channel_index_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, DeviceTypes.Switch, TwoGangSwitch(), TwoGangSwitchDescriptor());
@@ -801,7 +709,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_with_in_range_channel_index_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_with_in_range_channel_index_succeeds), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_with_in_range_channel_index_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, DeviceTypes.Switch, TwoGangSwitch(), TwoGangSwitchDescriptor());
@@ -816,7 +724,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_accepts_descriptor_declared_channel_missing_from_typed_state()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_accepts_descriptor_declared_channel_missing_from_typed_state), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_accepts_descriptor_declared_channel_missing_from_typed_state));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var state = TwoGangSwitch() with
@@ -835,7 +743,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_accepts_descriptor_declared_channel_before_typed_state_arrives()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_accepts_descriptor_declared_channel_before_typed_state_arrives), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_accepts_descriptor_declared_channel_before_typed_state_arrives));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, DeviceTypes.Switch, typedState: null, descriptor: TwoGangSwitchDescriptor());
@@ -850,7 +758,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_with_unknown_canonical_key_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_with_unknown_canonical_key_throws), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_with_unknown_canonical_key_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, DeviceTypes.Light, LightThatIsOff());
@@ -866,7 +774,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_with_currently_valueless_canonical_key_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_with_currently_valueless_canonical_key_succeeds), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_with_currently_valueless_canonical_key_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, DeviceTypes.Light, LightThatIsOff());
@@ -881,7 +789,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_on_device_without_canonical_state_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_on_device_without_canonical_state_succeeds), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_on_device_without_canonical_state_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, DeviceTypes.Light, typedState: null);
@@ -898,7 +806,7 @@ public sealed class AutomationServiceTests
     [InlineData("chime.enabled", true)]
     public async Task AddTriggerAsync_StateChange_refuses_a_write_only_command_and_accepts_a_stateful_key(string key, bool accepted)
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_refuses_a_write_only_command_and_accepts_a_stateful_key) + key, [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_refuses_a_write_only_command_and_accepts_a_stateful_key) + key);
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var chime = new Reeve.Contracts.Devices.Canonical.ChimeDevice(
@@ -923,7 +831,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_on_scene_controller_button_throws()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_on_scene_controller_button_throws), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_on_scene_controller_button_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, DeviceTypes.SceneController, ButtonRemote());
@@ -939,7 +847,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_on_scene_controller_battery_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_on_scene_controller_battery_succeeds), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_on_scene_controller_battery_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, DeviceTypes.SceneController, ButtonRemote());
@@ -954,7 +862,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateTriggerAsync_StateChange_with_out_of_range_channel_index_throws()
     {
-        var (service, db, _) = CreateService(nameof(UpdateTriggerAsync_StateChange_with_out_of_range_channel_index_throws), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(UpdateTriggerAsync_StateChange_with_out_of_range_channel_index_throws));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, DeviceTypes.Switch, TwoGangSwitch(), TwoGangSwitchDescriptor());
@@ -1041,7 +949,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_StateChange_with_only_helperId_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_with_only_helperId_succeeds), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_StateChange_with_only_helperId_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1055,13 +963,11 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task DeleteTriggerAsync_removes_trigger_from_automation()
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("test-trigger");
-        var (service, db, _) = CreateService(nameof(DeleteTriggerAsync_removes_trigger_from_automation), [factory]);
+        var (service, db) = CreateService(nameof(DeleteTriggerAsync_removes_trigger_from_automation));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
-        var trigger = new AutomationTrigger(Guid.NewGuid(), automation.Id, "test-trigger", "{}", true, _clock.UtcNow);
+        var trigger = new AutomationTrigger(Guid.NewGuid(), automation.Id, "Cron", """{"cronExpression":"0 12 * * *"}""", true, _clock.UtcNow);
         db.AutomationTriggers.Add(trigger);
         await db.SaveChangesAsync();
 
@@ -1073,7 +979,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task DeleteTriggerAsync_throws_when_trigger_not_found()
     {
-        var (service, db, _) = CreateService(nameof(DeleteTriggerAsync_throws_when_trigger_not_found));
+        var (service, db) = CreateService(nameof(DeleteTriggerAsync_throws_when_trigger_not_found));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1085,26 +991,24 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateTriggerAsync_updates_trigger_configuration()
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("test-trigger");
-        var (service, db, _) = CreateService(nameof(UpdateTriggerAsync_updates_trigger_configuration), [factory]);
+        var (service, db) = CreateService(nameof(UpdateTriggerAsync_updates_trigger_configuration));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
-        var trigger = new AutomationTrigger(Guid.NewGuid(), automation.Id, "test-trigger", "{}", true, _clock.UtcNow);
+        var trigger = new AutomationTrigger(Guid.NewGuid(), automation.Id, "Cron", """{"cronExpression":"0 12 * * *"}""", true, _clock.UtcNow);
         db.AutomationTriggers.Add(trigger);
         await db.SaveChangesAsync();
 
         var result = await service.UpdateTriggerAsync(userId, automation.Id, trigger.Id,
-            new UpdateAutomationTriggerRequest("test-trigger", "{\"updated\":true}"));
+            new UpdateAutomationTriggerRequest("Cron", """{"cronExpression":"0 13 * * *"}"""));
 
-        result.ConfigurationJson.Should().Be("{\"updated\":true}");
+        result.ConfigurationJson.Should().Be("""{"cronExpression":"0 13 * * *"}""");
     }
 
     [Fact]
     public async Task GetExecutionsAsync_returns_empty_when_no_executions()
     {
-        var (service, db, _) = CreateService(nameof(GetExecutionsAsync_returns_empty_when_no_executions));
+        var (service, db) = CreateService(nameof(GetExecutionsAsync_returns_empty_when_no_executions));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1116,7 +1020,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task GetExecutionsAsync_returns_executions_for_automation()
     {
-        var (service, db, _) = CreateService(nameof(GetExecutionsAsync_returns_executions_for_automation));
+        var (service, db) = CreateService(nameof(GetExecutionsAsync_returns_executions_for_automation));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1133,7 +1037,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task A_refused_start_is_listed_as_an_error_and_carries_its_reason_in_the_list_and_the_detail()
     {
-        var (service, db, _) = CreateService(nameof(A_refused_start_is_listed_as_an_error_and_carries_its_reason_in_the_list_and_the_detail));
+        var (service, db) = CreateService(nameof(A_refused_start_is_listed_as_an_error_and_carries_its_reason_in_the_list_and_the_detail));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
         var refused = new WorkflowExecutionLog(Guid.NewGuid(), automation.Id, workflow.Id, workflow.CurrentVersionId!.Value,
@@ -1158,7 +1062,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task GetExecutionAsync_returns_execution_with_entries()
     {
-        var (service, db, _) = CreateService(nameof(GetExecutionAsync_returns_execution_with_entries));
+        var (service, db) = CreateService(nameof(GetExecutionAsync_returns_execution_with_entries));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1181,7 +1085,7 @@ public sealed class AutomationServiceTests
     {
         var granted = _clock.UtcNow.AddSeconds(1);
         var machineRuns = MachineRuns();
-        var (service, db, _) = CreateService(
+        var (service, db) = CreateService(
             nameof(The_detail_of_a_machine_run_carries_its_grant_its_attempts_and_the_calls_of_a_callee_step), machineRuns: machineRuns);
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
@@ -1226,7 +1130,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task GetExecutionAsync_throws_when_execution_not_found()
     {
-        var (service, db, _) = CreateService(nameof(GetExecutionAsync_throws_when_execution_not_found));
+        var (service, db) = CreateService(nameof(GetExecutionAsync_throws_when_execution_not_found));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1238,7 +1142,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task CreateAutomationAsync_with_another_users_workflow_throws_not_found()
     {
-        var (service, db, _) = CreateService(nameof(CreateAutomationAsync_with_another_users_workflow_throws_not_found));
+        var (service, db) = CreateService(nameof(CreateAutomationAsync_with_another_users_workflow_throws_not_found));
         var ownerUserId = Guid.NewGuid();
         var callerUserId = Guid.NewGuid();
         db.SeedUser(ownerUserId);
@@ -1256,7 +1160,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_rebinding_to_another_users_workflow_throws_not_found()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_rebinding_to_another_users_workflow_throws_not_found));
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_rebinding_to_another_users_workflow_throws_not_found));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var otherUserId = Guid.NewGuid();
@@ -1273,7 +1177,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_rebinding_to_own_new_workflow_succeeds()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_rebinding_to_own_new_workflow_succeeds));
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_rebinding_to_own_new_workflow_succeeds));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var newWorkflow = SeededWorkflow.New(Guid.NewGuid(), "New WF", null, "{}", null, null, true, userId, _clock.UtcNow, null);
@@ -1288,15 +1192,26 @@ public sealed class AutomationServiceTests
     }
 
     [Fact]
+    public async Task UpdateTriggerAsync_stamps_the_automation_as_updated()
+    {
+        var (service, db) = CreateService(nameof(UpdateTriggerAsync_stamps_the_automation_as_updated));
+        var userId = Guid.NewGuid();
+        var (_, automation) = await SeedAutomationAsync(db, userId);
+        var added = await service.AddTriggerAsync(userId, automation.Id,
+            new CreateAutomationTriggerRequest("Cron", """{"cronExpression":"0 12 * * *"}"""));
+        _clock.UtcNow = _clock.UtcNow.AddHours(1);
+
+        await service.UpdateTriggerAsync(userId, automation.Id, added.Id,
+            new UpdateAutomationTriggerRequest("Cron", """{"cronExpression":"0 13 * * *"}"""));
+
+        db.ChangeTracker.Clear();
+        (await db.Automations.SingleAsync(a => a.Id == automation.Id)).UpdatedAtUtc.Should().Be(_clock.UtcNow);
+    }
+
+    [Fact]
     public async Task AddTriggerAsync_webhookId_taken_by_another_user_is_rejected()
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("Webhook");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("webhookId", "Webhook ID", PluginConfigFieldType.Text, true, false, null, null),
-        });
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_webhookId_taken_by_another_user_is_rejected), [factory]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_webhookId_taken_by_another_user_is_rejected));
 
         var userA = Guid.NewGuid();
         var (_, autoA) = await SeedAutomationAsync(db, userA);
@@ -1324,13 +1239,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task A_webhook_id_claimed_after_its_owner_let_it_go_does_not_inherit_the_previous_owners_invocations()
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("Webhook");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("webhookId", "Webhook ID", PluginConfigFieldType.Text, true, false, null, null),
-        });
-        var (service, db, _) = CreateService(nameof(A_webhook_id_claimed_after_its_owner_let_it_go_does_not_inherit_the_previous_owners_invocations), [factory]);
+        var (service, db) = CreateService(nameof(A_webhook_id_claimed_after_its_owner_let_it_go_does_not_inherit_the_previous_owners_invocations));
 
         var userA = Guid.NewGuid();
         var (_, autoA) = await SeedAutomationAsync(db, userA);
@@ -1365,13 +1274,7 @@ public sealed class AutomationServiceTests
     [InlineData("\twh-padded\n")]
     public async Task AddTriggerAsync_refuses_a_webhook_id_with_surrounding_whitespace_and_accepts_the_trimmed_id(string paddedId)
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("Webhook");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("webhookId", "Webhook ID", PluginConfigFieldType.Text, true, false, null, null),
-        });
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_refuses_a_webhook_id_with_surrounding_whitespace_and_accepts_the_trimmed_id) + paddedId.GetHashCode(), [factory]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_refuses_a_webhook_id_with_surrounding_whitespace_and_accepts_the_trimmed_id) + paddedId.GetHashCode());
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1390,13 +1293,7 @@ public sealed class AutomationServiceTests
     [InlineData("not a cron")]
     public async Task AddTriggerAsync_invalid_cron_expression_is_rejected(string cron)
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("Cron");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("cronExpression", "Cron", PluginConfigFieldType.Text, true, false, null, null),
-        });
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_invalid_cron_expression_is_rejected) + cron.GetHashCode(), [factory]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_invalid_cron_expression_is_rejected) + cron.GetHashCode());
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1410,13 +1307,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task AddTriggerAsync_valid_cron_expression_is_accepted()
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("Cron");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("cronExpression", "Cron", PluginConfigFieldType.Text, true, false, null, null),
-        });
-        var (service, db, _) = CreateService(nameof(AddTriggerAsync_valid_cron_expression_is_accepted), [factory]);
+        var (service, db) = CreateService(nameof(AddTriggerAsync_valid_cron_expression_is_accepted));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1426,23 +1317,10 @@ public sealed class AutomationServiceTests
         result.Should().NotBeNull();
     }
 
-    private static ITriggerPluginFactory WebhookFactory()
-    {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("Webhook");
-        factory.DisplayName.Returns("Webhook Trigger");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("webhookId", "Webhook ID", PluginConfigFieldType.Text, true, false, null, null),
-            new PluginConfigField("secret", "Secret", PluginConfigFieldType.Password, false, true, null, null),
-        });
-        return factory;
-    }
-
     [Fact]
     public async Task GetAutomationAsync_masks_webhook_trigger_secret()
     {
-        var (service, db, _) = CreateService(nameof(GetAutomationAsync_masks_webhook_trigger_secret), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(GetAutomationAsync_masks_webhook_trigger_secret));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         db.AutomationTriggers.Add(new AutomationTrigger(
@@ -1460,7 +1338,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task CreateAutomationAsync_stores_the_webhook_secret_encrypted_and_answers_it_masked()
     {
-        var (service, db, registry) = CreateService(nameof(CreateAutomationAsync_stores_the_webhook_secret_encrypted_and_answers_it_masked), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(CreateAutomationAsync_stores_the_webhook_secret_encrypted_and_answers_it_masked));
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, _clock.UtcNow, null);
@@ -1473,14 +1351,14 @@ public sealed class AutomationServiceTests
 
         var stored = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.AutomationId == created.Id);
         stored.ConfigurationJson.Should().NotContain("plain-hook-secret");
-        TestTriggerConfigProtector.For(registry).Unprotect("Webhook", stored.ConfigurationJson).Should().Contain("plain-hook-secret");
+        TestTriggerConfigProtector.Instance.Unprotect("Webhook", stored.ConfigurationJson).Should().Contain("plain-hook-secret");
         created.Triggers.Single().ConfigurationJson.Should().NotContain("plain-hook-secret").And.Contain("***");
     }
 
     [Fact]
     public async Task UpdateTriggerAsync_preserves_secret_when_masked_sentinel_resubmitted()
     {
-        var (service, db, registry) = CreateService(nameof(UpdateTriggerAsync_preserves_secret_when_masked_sentinel_resubmitted), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(UpdateTriggerAsync_preserves_secret_when_masked_sentinel_resubmitted));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var triggerId = Guid.NewGuid();
@@ -1493,14 +1371,14 @@ public sealed class AutomationServiceTests
             new UpdateAutomationTriggerRequest("Webhook", """{"webhookId":"wh-1","secret":"***"}"""));
 
         var stored = await db.AutomationTriggers.AsNoTracking().FirstAsync(t => t.Id == triggerId);
-        System.Text.Json.JsonElement.Parse(TestTriggerConfigProtector.For(registry).Unprotect("Webhook", stored.ConfigurationJson))
+        System.Text.Json.JsonElement.Parse(TestTriggerConfigProtector.Instance.Unprotect("Webhook", stored.ConfigurationJson))
             .GetProperty("secret").GetString().Should().Be("s3cr3t");
     }
 
     [Fact]
     public async Task UpdateTriggerAsync_persists_a_changed_secret()
     {
-        var (service, db, registry) = CreateService(nameof(UpdateTriggerAsync_persists_a_changed_secret), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(UpdateTriggerAsync_persists_a_changed_secret));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var triggerId = Guid.NewGuid();
@@ -1514,18 +1392,18 @@ public sealed class AutomationServiceTests
 
         var stored = await db.AutomationTriggers.AsNoTracking().FirstAsync(t => t.Id == triggerId);
         stored.ConfigurationJson.Should().NotContain("rotated", "the secret is stored encrypted");
-        System.Text.Json.JsonElement.Parse(TestTriggerConfigProtector.For(registry).Unprotect("Webhook", stored.ConfigurationJson))
+        System.Text.Json.JsonElement.Parse(TestTriggerConfigProtector.Instance.Unprotect("Webhook", stored.ConfigurationJson))
             .GetProperty("secret").GetString().Should().Be("rotated");
     }
 
     [Fact]
     public async Task UpdateTriggerAsync_preserves_ciphertext_when_an_unrelated_field_changes()
     {
-        var (service, db, registry) = CreateService(nameof(UpdateTriggerAsync_preserves_ciphertext_when_an_unrelated_field_changes), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(UpdateTriggerAsync_preserves_ciphertext_when_an_unrelated_field_changes));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var triggerId = Guid.NewGuid();
-        var protector = TestTriggerConfigProtector.For(registry);
+        var protector = TestTriggerConfigProtector.Instance;
         var original = protector.ProtectNew("Webhook", """{"webhookId":"wh-1","secret":"already-protected"}""");
         db.AutomationTriggers.Add(new AutomationTrigger(triggerId, automation.Id, "Webhook", original, true, _clock.UtcNow));
         await db.SaveChangesAsync();
@@ -1543,12 +1421,12 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateTriggerAsync_refuses_an_edit_that_would_keep_an_unreadable_stored_secret_and_leaves_the_row_alone()
     {
-        var (service, db, registry) = CreateService(nameof(UpdateTriggerAsync_refuses_an_edit_that_would_keep_an_unreadable_stored_secret_and_leaves_the_row_alone), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(UpdateTriggerAsync_refuses_an_edit_that_would_keep_an_unreadable_stored_secret_and_leaves_the_row_alone));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var triggerId = Guid.NewGuid();
         var lostKeyRing = new TriggerConfigProtector(
-            new EphemeralDataProtectionProvider(), registry, NullLogger<TriggerConfigProtector>.Instance, new Reeve.Infrastructure.Observability.KnownSecretRegistry());
+            new EphemeralDataProtectionProvider(), NullLogger<TriggerConfigProtector>.Instance, new Reeve.Infrastructure.Observability.KnownSecretRegistry());
         var stored = lostKeyRing.ProtectNew("Webhook", """{"webhookId":"wh-1","secret":"written-under-a-lost-key"}""");
         db.AutomationTriggers.Add(new AutomationTrigger(triggerId, automation.Id, "Webhook", stored, true, _clock.UtcNow));
         await db.SaveChangesAsync();
@@ -1569,7 +1447,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task CreateAutomationAsync_refuses_a_secret_reference_in_a_sensitive_trigger_field_without_echoing_it()
     {
-        var (service, db, _) = CreateService(nameof(CreateAutomationAsync_refuses_a_secret_reference_in_a_sensitive_trigger_field_without_echoing_it), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(CreateAutomationAsync_refuses_a_secret_reference_in_a_sensitive_trigger_field_without_echoing_it));
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, _clock.UtcNow, null);
@@ -1588,11 +1466,11 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateTriggerAsync_refuses_a_secret_reference_in_a_sensitive_field_and_leaves_the_row_alone()
     {
-        var (service, db, registry) = CreateService(nameof(UpdateTriggerAsync_refuses_a_secret_reference_in_a_sensitive_field_and_leaves_the_row_alone), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(UpdateTriggerAsync_refuses_a_secret_reference_in_a_sensitive_field_and_leaves_the_row_alone));
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
         var triggerId = Guid.NewGuid();
-        var original = TestTriggerConfigProtector.For(registry).ProtectNew("Webhook", """{"webhookId":"wh-1","secret":"typed-secret"}""");
+        var original = TestTriggerConfigProtector.Instance.ProtectNew("Webhook", """{"webhookId":"wh-1","secret":"typed-secret"}""");
         db.AutomationTriggers.Add(new AutomationTrigger(triggerId, automation.Id, "Webhook", original, true, _clock.UtcNow));
         await db.SaveChangesAsync();
 
@@ -1609,7 +1487,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_refuses_a_secret_reference_in_a_sensitive_trigger_field()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_refuses_a_secret_reference_in_a_sensitive_trigger_field), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_refuses_a_secret_reference_in_a_sensitive_trigger_field));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1632,7 +1510,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_repoints_a_trigger_left_on_a_deleted_device()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_repoints_a_trigger_left_on_a_deleted_device), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_repoints_a_trigger_left_on_a_deleted_device));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1654,7 +1532,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_leaves_triggers_untouched_when_the_payload_omits_them()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_leaves_triggers_untouched_when_the_payload_omits_them), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_leaves_triggers_untouched_when_the_payload_omits_them));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, "Sensor", typedState: null);
@@ -1671,7 +1549,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_adds_an_id_less_trigger_and_deletes_the_omitted_ones()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_adds_an_id_less_trigger_and_deletes_the_omitted_ones), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_adds_an_id_less_trigger_and_deletes_the_omitted_ones));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, "Sensor", typedState: null);
@@ -1690,7 +1568,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_rejects_a_trigger_id_belonging_to_another_automation()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_rejects_a_trigger_id_belonging_to_another_automation), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_rejects_a_trigger_id_belonging_to_another_automation));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
         var other = new Automation(Guid.NewGuid(), "Other", null, workflow.Id, null, true, false, userId, _clock.UtcNow, null);
@@ -1712,7 +1590,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_does_not_persist_the_rename_when_a_trigger_is_invalid()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_does_not_persist_the_rename_when_a_trigger_is_invalid), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_does_not_persist_the_rename_when_a_trigger_is_invalid));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1729,7 +1607,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_preserves_a_masked_secret_on_a_trigger_matched_by_id()
     {
-        var (service, db, registry) = CreateService(nameof(UpdateAutomationAsync_preserves_a_masked_secret_on_a_trigger_matched_by_id), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_preserves_a_masked_secret_on_a_trigger_matched_by_id));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
         var triggerId = Guid.NewGuid();
@@ -1741,7 +1619,7 @@ public sealed class AutomationServiceTests
             new UpdateAutomationTriggerItem(triggerId, "Webhook", """{"webhookId":"wh-2","secret":"***"}""")));
 
         var stored = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.Id == triggerId);
-        var config = System.Text.Json.JsonElement.Parse(TestTriggerConfigProtector.For(registry).Unprotect("Webhook", stored.ConfigurationJson));
+        var config = System.Text.Json.JsonElement.Parse(TestTriggerConfigProtector.Instance.Unprotect("Webhook", stored.ConfigurationJson));
         config.GetProperty("secret").GetString().Should().Be("s3cr3t");
         config.GetProperty("webhookId").GetString().Should().Be("wh-2");
     }
@@ -1749,11 +1627,11 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_preserves_ciphertext_when_an_unrelated_field_changes()
     {
-        var (service, db, registry) = CreateService(nameof(UpdateAutomationAsync_preserves_ciphertext_when_an_unrelated_field_changes), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_preserves_ciphertext_when_an_unrelated_field_changes));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
         var triggerId = Guid.NewGuid();
-        var protector = TestTriggerConfigProtector.For(registry);
+        var protector = TestTriggerConfigProtector.Instance;
         var original = protector.ProtectNew("Webhook", """{"webhookId":"wh-1","secret":"already-protected"}""");
         db.AutomationTriggers.Add(new AutomationTrigger(triggerId, automation.Id, "Webhook", original, true, _clock.UtcNow));
         await db.SaveChangesAsync();
@@ -1771,7 +1649,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_rejects_a_masked_secret_on_an_id_less_trigger()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_rejects_a_masked_secret_on_an_id_less_trigger), [WebhookFactory()]);
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_rejects_a_masked_secret_on_an_id_less_trigger));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
 
@@ -1785,7 +1663,7 @@ public sealed class AutomationServiceTests
     [Fact]
     public async Task UpdateAutomationAsync_rejects_the_same_trigger_listed_twice()
     {
-        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_rejects_the_same_trigger_listed_twice), [StateChangeFactory()]);
+        var (service, db) = CreateService(nameof(UpdateAutomationAsync_rejects_the_same_trigger_listed_twice));
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
         var deviceId = SeedCanonicalDevice(db, "Sensor", typedState: null);

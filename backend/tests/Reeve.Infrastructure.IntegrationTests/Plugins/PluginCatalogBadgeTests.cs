@@ -23,6 +23,7 @@ public sealed class PluginCatalogBadgeTests
 
     private readonly IAuthorizationService authorizationService = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pluginInstanceManager = Substitute.For<IPluginInstanceManager>();
+    private readonly Reeve.Infrastructure.Plugins.Operations.IPluginOperations operations = Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>();
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly ISystemClock systemClock = Substitute.For<ISystemClock>();
     private readonly Guid actorUserId = Guid.NewGuid();
@@ -164,6 +165,7 @@ public sealed class PluginCatalogBadgeTests
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             pluginInstanceManager,
+            operations,
             auditWriter,
             settingsStore,
             authorizationService,
@@ -175,12 +177,10 @@ public sealed class PluginCatalogBadgeTests
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
-            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(pluginInstanceManager));
         return (service, db);
     }

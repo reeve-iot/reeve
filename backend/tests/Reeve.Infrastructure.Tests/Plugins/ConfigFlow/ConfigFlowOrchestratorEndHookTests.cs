@@ -8,47 +8,11 @@ using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Tests.Plugins.ConfigFlow;
 
 public sealed partial class ConfigFlowOrchestratorTests
 {
-    private sealed class FlowEndClaims
-    {
-        public HashSet<string> Keys { get; } = new(StringComparer.Ordinal);
-
-        public List<(string Key, TimeSpan? Ttl)> Sets { get; } = [];
-
-        public IConnectionMultiplexer Multiplexer { get; }
-
-        public FlowEndClaims()
-        {
-            var db = Substitute.For<IDatabase>();
-            db.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<bool>(),
-                    Arg.Any<When>(), Arg.Any<CommandFlags>())
-                .Returns(call =>
-                {
-                    var key = call.Arg<RedisKey>().ToString();
-                    lock (Keys)
-                    {
-                        Sets.Add((key, call.Arg<TimeSpan?>()));
-                        return Task.FromResult(call.Arg<When>() != When.NotExists || Keys.Add(key));
-                    }
-                });
-            db.KeyExistsAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
-                .Returns(call =>
-                {
-                    lock (Keys)
-                    {
-                        return Task.FromResult(Keys.Contains(call.Arg<RedisKey>().ToString()));
-                    }
-                });
-            Multiplexer = Substitute.For<IConnectionMultiplexer>();
-            Multiplexer.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(db);
-        }
-    }
-
     private sealed record EndCall(string FlowId, ConfigFlowEndReason Reason);
 
     private sealed class EndHookActionPlugin : IReevePlugin, IInstanceActionFlowProvider
@@ -117,7 +81,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     private sealed record ActionHarness(
-        ConfigFlowOrchestrator Orchestrator, InMemoryConfigFlowStore Store, FlowEndClaims Claims, string FlowId, Guid InstanceId);
+        ConfigFlowOrchestrator Orchestrator, ConfigFlowDialogs Store, string FlowId, Guid InstanceId);
 
     private static async Task<ActionHarness> StartHookedActionFlowAsync(
         EndHookActionPlugin plugin, int submitTimeoutMs = 30_000, int endHookTimeoutMs = 5_000, TimeProvider? time = null,
@@ -128,12 +92,10 @@ public sealed partial class ConfigFlowOrchestratorTests
         var instanceManager = Substitute.For<IPluginInstanceManager>();
         instanceManager.GetPlugin(instanceId).Returns(plugin);
         instanceManager.GetPluginTypeId(instanceId).Returns(factory.PluginTypeId);
-        var claims = new FlowEndClaims();
-        var store = new InMemoryConfigFlowStore();
-        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), pluginInstanceManager: instanceManager,
-            redis: claims.Multiplexer, submitTimeoutMs: submitTimeoutMs, endHookTimeoutMs: endHookTimeoutMs, time: time, auditWriter: auditWriter);
+        var store = new ConfigFlowDialogs();
+        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), pluginInstanceManager: instanceManager, submitTimeoutMs: submitTimeoutMs, endHookTimeoutMs: endHookTimeoutMs, time: time, auditWriter: auditWriter);
         var (flowId, _) = await orchestrator.StartActionFlowAsync(TestUserId, instanceId, "commission", CancellationToken.None);
-        return new ActionHarness(orchestrator, store, claims, flowId, instanceId);
+        return new ActionHarness(orchestrator, store, flowId, instanceId);
     }
 
     private static Task<ConfigFlowSubmitResult> SubmitFirstStepAsync(ActionHarness harness) =>
@@ -151,20 +113,6 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         await Settled(harness.Orchestrator);
         plugin.Ends.Should().Equal(new EndCall(harness.FlowId, ConfigFlowEndReason.Aborted));
-    }
-
-    [Fact]
-    public async Task An_abort_that_another_end_already_claimed_answers_as_the_flow_already_ended()
-    {
-        var plugin = new EndHookActionPlugin();
-        var harness = await StartHookedActionFlowAsync(plugin);
-        harness.Claims.Keys.Add(ConfigFlowOrchestrator.TombstoneKey(harness.FlowId));
-
-        var abort = () => harness.Orchestrator.AbortAsync(TestUserId, harness.FlowId, CancellationToken.None);
-
-        await abort.Should().ThrowAsync<ConfigFlowNotFoundException>();
-        await Settled(harness.Orchestrator);
-        plugin.Ends.Should().BeEmpty();
     }
 
     [Fact]
@@ -247,84 +195,36 @@ public sealed partial class ConfigFlowOrchestratorTests
         plugin.Ends.Should().Equal(new EndCall(harness.FlowId, ConfigFlowEndReason.Failed));
     }
 
-    private static readonly DateTimeOffset LongAfterTheDeadline = DateTimeOffset.UtcNow.AddDays(1);
-
     [Fact]
-    public async Task A_flow_past_its_deadline_tells_the_plugin_once_with_the_expired_reason()
+    public async Task An_expired_action_flow_tells_the_plugin_and_is_audited_in_the_action_flow_family()
     {
+        var auditWriter = Substitute.For<IAuditWriter>();
         var plugin = new EndHookActionPlugin();
         var harness = await StartHookedActionFlowAsync(plugin);
+        var expired = new ExpiredConfigFlowHandler(EndHookOf(harness.Orchestrator), auditWriter);
 
-        var first = await harness.Orchestrator.EndExpiredAsync(harness.FlowId, LongAfterTheDeadline, CancellationToken.None);
-        var second = await harness.Orchestrator.EndExpiredAsync(harness.FlowId, LongAfterTheDeadline, CancellationToken.None);
+        await expired.HandleAsync(harness.FlowId, harness.Store.Cluster.StateOf(harness.FlowId)!, CancellationToken.None);
         await Settled(harness.Orchestrator);
 
-        first.Should().NotBeNull();
-        second.Should().BeNull("the state is gone after the first end");
-        harness.Store.HasFlow(harness.FlowId).Should().BeFalse();
-        harness.Store.Deadlines.Should().NotContainKey(harness.FlowId);
         plugin.Ends.Should().Equal(new EndCall(harness.FlowId, ConfigFlowEndReason.Expired));
+        await ReceivedActionFlowEndAsync(auditWriter, "pluginactionflow.expired", harness.InstanceId);
     }
 
     [Fact]
-    public async Task A_flow_not_yet_due_is_left_alone()
+    public async Task An_expired_action_flow_whose_instance_is_no_longer_running_is_audited_without_a_plugin_call()
     {
+        var auditWriter = Substitute.For<IAuditWriter>();
         var plugin = new EndHookActionPlugin();
         var harness = await StartHookedActionFlowAsync(plugin);
+        var gone = Guid.NewGuid();
+        var expired = new ExpiredConfigFlowHandler(EndHookOf(harness.Orchestrator), auditWriter);
 
-        var ended = await harness.Orchestrator.EndExpiredAsync(harness.FlowId, DateTimeOffset.UtcNow, CancellationToken.None);
+        await expired.HandleAsync(harness.FlowId,
+            ConfigFlowOrchestrator.Write(harness.Store.Peek(harness.FlowId) with { ActionFlowInstanceId = gone }), CancellationToken.None);
         await Settled(harness.Orchestrator);
 
-        ended.Should().BeNull();
-        harness.Store.HasFlow(harness.FlowId).Should().BeTrue();
         plugin.Ends.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_flow_the_host_already_ended_is_not_reported_again_when_the_sweep_finds_it()
-    {
-        var plugin = new EndHookActionPlugin();
-        var harness = await StartHookedActionFlowAsync(plugin);
-        await harness.Orchestrator.AbortAsync(TestUserId, harness.FlowId, CancellationToken.None);
-        harness.Store.Deadlines[harness.FlowId] = DateTimeOffset.UtcNow.AddHours(-1);
-
-        var ended = await harness.Orchestrator.EndExpiredAsync(harness.FlowId, LongAfterTheDeadline, CancellationToken.None);
-        await Settled(harness.Orchestrator);
-
-        ended.Should().BeNull();
-        harness.Store.Deadlines.Should().NotContainKey(harness.FlowId, "the entry of a flow whose state is gone is removed");
-        plugin.Ends.Should().ContainSingle().Which.Reason.Should().Be(ConfigFlowEndReason.Aborted);
-    }
-
-    [Fact]
-    public async Task A_state_an_end_failed_to_delete_is_removed_by_the_sweep_without_a_second_call()
-    {
-        var plugin = new EndHookActionPlugin();
-        var harness = await StartHookedActionFlowAsync(plugin);
-        harness.Store.FailNextDelete = true;
-        await harness.Orchestrator.AbortAsync(TestUserId, harness.FlowId, CancellationToken.None);
-        harness.Store.HasFlow(harness.FlowId).Should().BeTrue("the delete failed");
-
-        var ended = await harness.Orchestrator.EndExpiredAsync(harness.FlowId, LongAfterTheDeadline, CancellationToken.None);
-        await Settled(harness.Orchestrator);
-
-        ended.Should().BeNull("the abort's claim decided this flow's end");
-        harness.Store.HasFlow(harness.FlowId).Should().BeFalse();
-        plugin.Ends.Should().ContainSingle().Which.Reason.Should().Be(ConfigFlowEndReason.Aborted);
-    }
-
-    [Fact]
-    public async Task An_expired_flow_whose_instance_is_no_longer_running_is_claimed_without_a_plugin_call()
-    {
-        var plugin = new EndHookActionPlugin();
-        var harness = await StartHookedActionFlowAsync(plugin);
-        harness.Store.Replace(harness.Store.Peek(harness.FlowId) with { ActionFlowInstanceId = Guid.NewGuid() });
-
-        var ended = await harness.Orchestrator.EndExpiredAsync(harness.FlowId, LongAfterTheDeadline, CancellationToken.None);
-        await Settled(harness.Orchestrator);
-
-        ended.Should().NotBeNull();
-        plugin.Ends.Should().BeEmpty();
+        await ReceivedActionFlowEndAsync(auditWriter, "pluginactionflow.expired", gone);
     }
 
     [Fact]
@@ -373,9 +273,8 @@ public sealed partial class ConfigFlowOrchestratorTests
         var instanceManager = Substitute.For<IPluginInstanceManager>();
         instanceManager.GetPlugin(instanceId).Returns(new ActionFlowPlugin());
         instanceManager.GetPluginTypeId(instanceId).Returns(factory.PluginTypeId);
-        var store = new InMemoryConfigFlowStore();
-        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), pluginInstanceManager: instanceManager,
-            redis: new FlowEndClaims().Multiplexer);
+        var store = new ConfigFlowDialogs();
+        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), pluginInstanceManager: instanceManager);
         var (flowId, _) = await orchestrator.StartActionFlowAsync(TestUserId, instanceId, "commission", CancellationToken.None);
 
         await orchestrator.AbortAsync(TestUserId, flowId, CancellationToken.None);
@@ -387,8 +286,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     public async Task Aborting_a_config_flow_tells_the_factory_and_finishing_one_does_not()
     {
         var factory = new EndHookConfigFactory();
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory),
-            redis: new FlowEndClaims().Multiplexer);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory));
         var (aborted, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         var (finished, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
 

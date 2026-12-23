@@ -24,9 +24,6 @@ internal sealed partial class WorkflowGrain(
 
     private static readonly TimeSpan DebugMarkLifetime = TimeSpan.FromHours(24);
 
-    [SingleNodeState("Lives in the workflow's one activation. A deactivation loses the keys, and a fire repeated across it is admitted again, which is accepted.")]
-    private readonly FireClaims claims = new(clock.Time);
-
     [SingleNodeState("Lives in the workflow's one activation. It only lets a repeated Admit give the same answer; without it the answer is Missing.")]
     private readonly RememberedRefusals refusals = new(clock.Time);
 
@@ -36,21 +33,15 @@ internal sealed partial class WorkflowGrain(
     private bool armed;
     private bool openedSinceTick;
 
-    public async Task<WorkflowStartOpening> Open(WorkflowFire? fire, Guid? debugRunId = null)
+    public async Task Open(Guid? debugRunId = null)
     {
         await ArmAsync();
-        if (fire is not null && !claims.TryClaim(fire.Key, fire.Window, fire.Holder))
-        {
-            return WorkflowStartOpening.DuplicateFire;
-        }
-
         if (debugRunId is { } runId)
         {
             debugged.Set(runId, true, DebugMarkLifetime);
         }
 
         openedSinceTick = true;
-        return WorkflowStartOpening.Opened;
     }
 
     public async Task<WorkflowStartAnswer> Admit(Guid executionId)

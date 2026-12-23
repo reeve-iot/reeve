@@ -1,4 +1,4 @@
-import { ApiError, WriteRefusedError, WriteUnconfirmedError, isAdmissionRefusal } from '../../lib/http'
+import { ApiError } from '../../lib/http'
 import {
   compilationProblemSchema,
   type WorkflowSaveNotPublishedProblem,
@@ -16,9 +16,6 @@ export type WorkflowSaveRefusal =
 export function readWorkflowSaveRefusal(error: unknown): WorkflowSaveRefusal {
   if (!(error instanceof ApiError)) {
     return { kind: 'refused', status: null, detail: error instanceof Error ? error.message : String(error) }
-  }
-  if (error instanceof WriteRefusedError || error instanceof WriteUnconfirmedError || isAdmissionRefusal(error)) {
-    return { kind: 'refused', status: error.status ?? null, detail: error.message }
   }
   const retryAfterSeconds = error.retryAfterSeconds ?? null
   switch (error.status) {

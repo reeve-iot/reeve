@@ -43,8 +43,8 @@ provider runs it differ in what a plugin of the pool reaches of the backend:
 
 A pool holds the token of its pool, and what its plugins reach through the envelope is what [a pool token
 allows](#who-holds-a-pool-token-and-what-it-allows). A multi-replica install runs the same pools ([plugin
-pools](../../operations/plugin-pools.md)). In safe mode the pool cluster endpoints answer 503 and the pool keeps
-retrying ([the pool cluster's store](../plugins.md#the-pool-clusters-store-and-certificates)). Neither is
+pools](../../operations/plugin-pools.md)).
+Neither is
 a boundary between the plugin types of the pool: they share its process.
 
 ## Who holds a pool token and what it allows
@@ -78,7 +78,7 @@ admitted:
 | What the pool names | Bound | Held in |
 |---|---|---|
 | Its build and cluster | The build is compared ordinally by each client against the silo's name, and the cluster is the pool's own, named by its id and certified for its token | `PoolRows`, `PoolClusterFilters` |
-| The binding and the subject of a `host.*` call | The binding must be one of the calling replica's, as a `Guid` in `N` format, and its subject the request's, else `instance_unknown`; a binding of the wrong kind is `facade_not_granted`. The pool holds every binding of its process, so a plugin can name any of them | `HostEndpoints` |
+| The subject and the binding of a `host.*` call | A call without a binding names a plugin instance, which must exist, be enabled and be of an installed type assigned to the pool whose observer took the call, else `instance_unknown`. A call with a binding, a `Guid` in `N` format, must name one of the replica that took it, with its subject, else `instance_unknown`; a binding of the wrong kind is `facade_not_granted`. A plugin can name any instance of its pool and any binding its process holds | `HostEndpoints`, `PooledInstanceHosts` |
 | A reported certificate rejection | A host of at most 255 characters that reads as a host, a certificate text of 1024, a thumbprint of 128, at most 16 chain statuses of 64 | `EgressHostEndpoints`, `TlsReportLimits` |
 | The columns of an audit entry a plugin writes | Cut at 100 characters | `PluginAuditSink` |
 | An issue a plugin raises | Metadata up to 32 KiB, a subject of at most 256 characters, a code of at most 128, texts of at most 2000 | `PluginIssueRegistry` |
@@ -97,9 +97,10 @@ Four things the backend takes on trust without a bound:
   until its replica leaves the registry, and the 768 KiB of `MetricsWireLimits.MaxReportBytes`
   is the pool's own cap on the report it builds, not one the backend enforces; the backend's bound is the call size.
 - The budget of a plugin. The limits on outstanding and queued calls per owner are kept by the side that sends the call,
-  which for a host call is the pool. The backend bounds the host calls of a pool by process name, at most 64 at a time for each of at most 20 names, plus 64 for the calls that
-  name none, so at most 21 times 64 at once, and the name is taken as the pool sends it. It holds no budget of outstanding or queued calls per plugin or per binding, because a pool
-  can name any binding it holds.
+  which for a host call is the pool. The backend bounds the host calls of a pool by process name, at most 64 at a time
+  for each of at most 20 names, plus 64 for the calls that name none, so at most 21 times 64 at once, and the name is
+  taken as the pool sends it. It holds no budget of outstanding or queued calls per plugin or per binding, because a
+  pool can name any instance and any binding it holds.
 - The deadline of a host call. It is the one the pool sends: a request without one ends with its handler or a cancellation, and a deadline of zero or less is refused. A handler that runs another party, such as a pooled
   peer, carries a bound of its own.
 - The depth of a peer call. The backend takes the depth `host.peers.invoke` carries as given within 0 to 8 and refuses
@@ -125,19 +126,17 @@ a signature requirement.
   consulted for that repository at all. A deliberate narrowing must not be silently undone.
 - With no pin, every active trusted key is tried, oldest trust decision first.
 - The trusted and revoked keys are read through one source on every verification, so a trust or a revoke takes effect on
-  every replica on its next read, with no restart. An instance start applies the revoked-key rule with the same read.
+  every replica on its next read, with no restart.
   The source is the table, or, when the deployment declares `Managed:TrustedKeys`, the validated lists the replica holds
   in memory, which its own configuration reload swaps; the choice is fixed until the next restart and a managed list is
   not writable through the API.
-- The recorded signature verdicts of the installed plugins (the Verified badge and the update anomaly check) are
-  refreshed by one owned job, never by the request that wrote a key. A trust or revoke through the API wakes the job, so
-  the verdicts follow within seconds (at most 30 seconds when the wake is lost); a declared change is picked up on the
-  job's next 30-second check. Verification and an instance start do not wait for it: a revoke is in force at once,
-  except for an instance start's kept verdict on another replica, which is dropped when the wake arrives. An instance
-  start under `Plugins:RequireSignature` keeps its signature verdict per entry file, and every replica drops those
-  verdicts on the same wake (and on a managed list's reload, which is local to each replica), so the next start after a
-  revoke or a trust is judged again. The cluster-bus wake is best effort: a replica that misses it keeps those verdicts
-  until the entry file changes or the replica restarts.
+- The recorded signature verdict of an installed plugin is what a replica judges it by: the Verified badge, the update
+  anomaly check and, under `Plugins:RequireSignature`, whether the type is offered at all. The [plugin
+  upkeep](../../reference/plugin-installs.md#the-plugin-upkeep) compares the trusted and revoked keys with those of its last
+  check every 15 seconds and verifies the installed builds again when they differ. An install applies a revoke at once. An
+  installed plugin whose key was revoked is withdrawn from every replica, and its instances stop, once that check has
+  recorded the new verdict. A build that cannot be opened for the check keeps its verdict, is named in the log and is
+  checked again after 15 minutes.
 - A `reeve-build-v1:` payload and a signature over a manifest that changed after signing read `VerificationFailed`,
   provided some key accepts the manifest's signer; with no such key the release reads `Unsigned` (`key_not_configured`),
   as any other release does.

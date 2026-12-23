@@ -8,6 +8,8 @@ internal sealed class WorkloadsArea : ContractArea
 {
     private const string NewerVocabulary = "the backend may send a value this build does not know";
 
+    private const string MayBeAbsent = "the backend of an adjacent release does not write it";
+
     public override string Name => "workloads";
 
     public override void Define(AreaBuilder area)
@@ -43,6 +45,8 @@ internal sealed class WorkloadsArea : ContractArea
             .Response<RetainedVolumePurgeResponse>();
         area.Member<Host.ConsentPrivilegeItem>(nameof(Host.ConsentPrivilegeItem.Severity)).Constants(typeof(Host.ConsentSeverity))
             .Member<WorkloadReservedParameterDescriptor>(nameof(WorkloadReservedParameterDescriptor.Type)).LooseEnum(NewerVocabulary);
+
+        area.Member<WorkloadLogsResponse>(nameof(WorkloadLogsResponse.Replica)).Optional(MayBeAbsent);
 
         area.Response<WorkloadInstanceListResponse>()
             .Response<WorkloadInstanceDetailResponse>()
@@ -81,9 +85,5 @@ internal sealed class WorkloadsArea : ContractArea
             .Response<Host.WorkloadUpdateIntentDetailResponse>()
             .Response<WorkloadUpdateEvidenceResponse>()
             .Response<WorkloadUpdateAbandonResponse>();
-
-        area.Response<Host.PluginRollResponse>()
-            .Response<Host.PluginRollActionResponse>()
-            .Request<Host.PluginRollRetryRequest>();
     }
 }

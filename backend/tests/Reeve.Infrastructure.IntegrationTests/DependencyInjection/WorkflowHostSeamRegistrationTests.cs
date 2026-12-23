@@ -12,7 +12,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.BabyMonitor;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
@@ -52,15 +51,15 @@ public sealed class WorkflowHostSeamRegistrationTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
-        services.AddSingleton<IRecoveryReplicaIdentity>(new RecoveryReplicaIdentity("seam"));
         services.AddSingleton(Substitute.For<IBabyMonitorMessageSender>());
         services.AddSingleton<Reeve.Application.Automations.IWorkflowExecutionNotifier, StubLiveNotifier>();
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddPoolClusterStore();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         services.AddClusterLibraryStandIns();
+        services.AddSingleton(Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>());
+        services.AddSingleton(Substitute.For<Reeve.Application.BabyMonitor.IBabyMonitorMessageSender>());
         return services;
     }
 
@@ -365,7 +364,7 @@ public sealed class WorkflowHostSeamRegistrationTests
         provider.GetRequiredService<IWorkflowRunSlotGate>()
             .Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveRunSlotGate>();
         provider.GetRequiredService<ReeveWorkflow.Core.Execution.IWorkflowFireDedup>()
-            .Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveWorkflowFireDedup>();
+            .Should().BeOfType<Reeve.Infrastructure.Automations.Seams.EveryFireIsNew>();
         provider.GetRequiredService<IWorkflowRunLockProvider>()
             .GetType().Assembly.Should().BeSameAs(typeof(ReeveWorkflowMetrics).Assembly);
     }

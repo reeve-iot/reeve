@@ -1,4 +1,4 @@
-import axios, { type AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
+import axios, { type AxiosError, type AxiosRequestConfig } from 'axios'
 import { ZodError, type ZodType } from 'zod'
 import { getApiBaseUrl } from './env'
 import { capabilitySwitchNamed } from '../contracts/capabilitySwitches'
@@ -6,31 +6,15 @@ import { currentUserSchema } from '../contracts/generated/identity'
 import { problemDetailsSchema } from '../contracts/primitives'
 import { endSession } from '../features/auth/endSession'
 import { useAuthStore } from '../features/auth/authStore'
-import { announceSkippedWrite, announceUnconfirmedWrite, queryClient } from './queryClient'
+import { queryClient } from './queryClient'
 import { queryKeys } from './queryKeys'
-import {
-  ADMISSION_REFUSED_MESSAGE,
-  ApiError,
-  WRITE_REFUSED_CODE,
-  WRITE_REFUSED_NOTICE,
-  WRITE_REFUSED_TITLE,
-  WRITE_UNCONFIRMED_CODE,
-  WRITE_UNCONFIRMED_NOTICE,
-  WRITE_UNCONFIRMED_TITLE,
-  WriteRefusedError,
-  WriteUnconfirmedError,
-  isAdmissionCode,
-  isClusterRefusalCode,
-  isCapabilitySwitchedOffCode,
-  isFeatureManagedCode,
-} from './apiErrors'
+import { ApiError, isCapabilitySwitchedOffCode, isFeatureManagedCode } from './apiErrors'
 
-export { ApiError, WriteRefusedError, WriteUnconfirmedError }
+export { ApiError }
 
 declare module 'axios' {
   interface AxiosRequestConfig {
     credentialRecheck?: boolean
-    admissionRetried?: boolean
   }
 }
 
@@ -86,18 +70,6 @@ function readHeader(headers: unknown, name: string): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
-function isAdministrator(): boolean {
-  return useAuthStore.getState().user?.permissions.includes('home.manage') ?? false
-}
-
-function announceClusterError(error: ApiError): void {
-  if (error.clusterNotice === undefined) return
-  announceUnconfirmedWrite(
-    error instanceof WriteRefusedError ? WRITE_REFUSED_TITLE : WRITE_UNCONFIRMED_TITLE,
-    error.clusterNotice,
-  )
-}
-
 let managedReloadInFlight = false
 
 function managedRefusalIsAlreadyKnown(error: ApiError): boolean {
@@ -132,7 +104,6 @@ const DATABASE_UNAVAILABLE_CODE = 'database_unavailable'
 const DATABASE_UNAVAILABLE_MESSAGE = 'The database is not answering. Try again in a moment.'
 
 function describeUnavailable(errorCode: string | undefined, message: string): string {
-  if (isAdmissionCode(errorCode)) return ADMISSION_REFUSED_MESSAGE
   return errorCode === DATABASE_UNAVAILABLE_CODE ? DATABASE_UNAVAILABLE_MESSAGE : message
 }
 
@@ -158,31 +129,17 @@ function toApiError(error: unknown) {
   const retryAfterSeconds = readRetryAfterSeconds(axiosError.response?.headers?.['retry-after'])
   const data = axiosError.response?.data
 
-  if (status === 503 && errorCode === WRITE_REFUSED_CODE) {
-    const refused = new WriteRefusedError(WRITE_REFUSED_NOTICE, status, errorCode, data, retryAfterSeconds)
-    refused.clusterNotice = WRITE_REFUSED_NOTICE
-    return refused
-  }
-  const apiError = new ApiError(
+  return new ApiError(
     status === 503 ? describeUnavailable(errorCode, message) : message,
     status,
     errorCode,
     data,
     retryAfterSeconds,
   )
-  const unconfirmed = readHeader(axiosError.response?.headers, 'reeve-replication')?.toLowerCase() === 'unconfirmed'
-  if (unconfirmed && status !== undefined && status >= 400) {
-    apiError.clusterNotice = WRITE_UNCONFIRMED_NOTICE
-  }
-  return apiError
 }
 
 export function isProviderUnavailable(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 503 && !isClusterRefusalCode(error.errorCode)
-}
-
-export function isAdmissionRefusal(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 503 && isAdmissionCode(error.errorCode)
+  return error instanceof ApiError && error.status === 503
 }
 
 export function isUnauthenticated(error: unknown): boolean {
@@ -203,13 +160,6 @@ function isSessionEndingUnauthorized(error: AxiosError): boolean {
   return typeof detail !== 'string' || detail === UNAUTHENTICATED_DETAIL
 }
 
-function resendAfterAdmissionRefusal(config: InternalAxiosRequestConfig, refusal: ApiError) {
-  const delayMs = (refusal.retryAfterSeconds ?? 1) * 1000
-  return new Promise((resolve) => setTimeout(resolve, delayMs)).then(() =>
-    api.request({ ...config, admissionRetried: true }),
-  )
-}
-
 async function decodeBlobProblem(error: AxiosError): Promise<void> {
   const response = error.response
   if (!response || !(response.data instanceof Blob)) return
@@ -223,33 +173,13 @@ async function decodeBlobProblem(error: AxiosError): Promise<void> {
 }
 
 api.interceptors.response.use(
-  (response) => {
-    const code = (response.data as { errorCode?: unknown } | null | undefined)?.errorCode
-    if (response.status === 202 && code === WRITE_UNCONFIRMED_CODE) {
-      const unconfirmed = new WriteUnconfirmedError(
-        WRITE_UNCONFIRMED_NOTICE, response.status, WRITE_UNCONFIRMED_CODE, response.data,
-      )
-      unconfirmed.clusterNotice = WRITE_UNCONFIRMED_NOTICE
-      announceClusterError(unconfirmed)
-      return Promise.reject(unconfirmed)
-    }
-    const skipped = readHeader(response.headers, 'reeve-skipped')
-    if (skipped !== undefined) {
-      console.warn('[cluster] Reeve-Skipped:', skipped)
-      if (isAdministrator()) announceSkippedWrite(skipped)
-    }
-    return response
-  },
+  (response) => response,
   async (error: AxiosError) => {
     await decodeBlobProblem(error)
     if (isSessionEndingUnauthorized(error)) {
       endSession()
     }
     const apiError = toApiError(error)
-    if (apiError.status === 503 && isAdmissionCode(apiError.errorCode) && error.config && !error.config.admissionRetried) {
-      return resendAfterAdmissionRefusal(error.config, apiError)
-    }
-    announceClusterError(apiError)
     reloadCurrentUserOnManagedRefusal(apiError)
     return Promise.reject(apiError)
   },

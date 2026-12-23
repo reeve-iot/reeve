@@ -1,7 +1,6 @@
 using Android.App;
 using Android.Content;
 using Android.Service.QuickSettings;
-using Android.Widget;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
@@ -134,10 +133,6 @@ public abstract class ReeveSceneTileServiceBase : TileService
             Log($"slot {Slot} activated a scene: {result.DispatchedActionCount} action(s) dispatched, "
                 + $"{result.SkippedActions.Count} skipped.");
         }
-        catch (Exception ex) when (WriteOutcomeHandler.IsOutcome(ex))
-        {
-            Log($"slot {Slot} scene outcome was surfaced to the user: {ex.GetType().Name}");
-        }
         catch (Exception ex)
         {
             Log($"slot {Slot} could not activate its scene — {ex.GetType().Name}: {ex.Message}");
@@ -260,8 +255,6 @@ public abstract class ReeveSceneTileServiceBase : TileService
         }
 
         current.ArmStateChanged += OnArmStateChanged;
-        current.WriteOutcomeNotice += ShowWriteOutcomeNotice;
-        current.SlotStatesRefreshed += OnSlotStatesRefreshed;
         subscribed = true;
     }
 
@@ -276,8 +269,6 @@ public abstract class ReeveSceneTileServiceBase : TileService
         if (slots is not null)
         {
             slots.ArmStateChanged -= OnArmStateChanged;
-            slots.WriteOutcomeNotice -= ShowWriteOutcomeNotice;
-            slots.SlotStatesRefreshed -= OnSlotStatesRefreshed;
         }
     }
 
@@ -299,18 +290,6 @@ public abstract class ReeveSceneTileServiceBase : TileService
         {
             EnsureResolved();
             return slots;
-        }
-    }
-
-    private void ShowWriteOutcomeNotice(string message) =>
-        MainThread.BeginInvokeOnMainThread(() => Toast.MakeText(this, message, ToastLength.Long)?.Show());
-
-    private void OnSlotStatesRefreshed(IReadOnlyList<SceneSlotState> states)
-    {
-        var state = states.FirstOrDefault(item => item.Slot == Slot);
-        if (state is not null)
-        {
-            MainThread.BeginInvokeOnMainThread(() => Paint(state.Label, ToAndroidState(state.TileState)));
         }
     }
 

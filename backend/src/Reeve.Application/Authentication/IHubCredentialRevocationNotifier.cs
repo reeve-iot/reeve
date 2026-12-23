@@ -23,5 +23,6 @@ public interface IHubCredentialRevocationNotifier
 {
     Task RevokeCredentialAsync(HubCredentialKind kind, string credentialIdOrRawSessionId, CancellationToken cancellationToken = default);
     Task RevokeCredentialsAsync(HubCredentialKind kind, IReadOnlyCollection<string> credentialIdsOrRawSessionIds, CancellationToken cancellationToken = default);
+    Task RevokeSessionAsync(string sessionKey, CancellationToken cancellationToken = default);
     Task RevokeUserAsync(Guid userId, CancellationToken cancellationToken = default);
 }

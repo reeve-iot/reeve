@@ -14,16 +14,7 @@ public sealed class PluginHostObjectStorageTests
     private static IServiceScopeFactory BuildScopeFactory(InMemoryObjectStorageBackend backend)
     {
         var services = new ServiceCollection();
-        services.AddKeyedScoped<IObjectStorageBackend>("db", (_, _) => backend);
-        services.AddSingleton<Reeve.Infrastructure.ObjectStorage.Migration.MigrationStatusCache>();
-        services.AddScoped<Reeve.Infrastructure.ObjectStorage.Migration.IObjectStorageBackendResolver>(sp =>
-            new Reeve.Infrastructure.Tests.ObjectStorage.KeyedBackendResolver(
-                sp,
-                sp.GetRequiredService<Reeve.Infrastructure.ObjectStorage.Migration.MigrationStatusCache>(),
-                new[] { "db" }));
-        services.AddScoped<Reeve.Infrastructure.ObjectStorage.Migration.IObjectStorageGate>(_ =>
-            new Reeve.Infrastructure.Tests.ObjectStorage.TestObjectStorageHelpers.FixedBackendGate(backend));
-        services.AddScoped<IObjectStorageProvider, ObjectStorageProvider>();
+        services.AddScoped<IObjectStorageProvider>(_ => TestObjectStorageHelpers.CreateProvider(backend));
         var sp = services.BuildServiceProvider();
         return sp.GetRequiredService<IServiceScopeFactory>();
     }

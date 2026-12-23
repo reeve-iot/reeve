@@ -185,7 +185,7 @@ internal sealed partial class WorkflowDebugSessionGrain(
         {
             answer = await Run().Debug(order == WorkflowDebugOrder.Step ? WorkflowRunDebugCommand.Step : WorkflowRunDebugCommand.Resume);
         }
-        catch (Exception fault) when (BackendClusterFaults.IsUnreadable(fault))
+        catch (Exception fault) when (fault is TimeoutException or OrleansException)
         {
             LogUnconfirmed(logger, fault, order, SessionId);
             return Reply(WorkflowDebugReplyKind.Unconfirmed, held);

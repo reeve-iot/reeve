@@ -22,10 +22,6 @@ internal readonly record struct SourceKey(Guid PluginInstanceId, string External
 
 internal sealed class OwnershipBase
 {
-    internal static readonly OwnershipBase Empty = new(
-        FrozenDictionary<SourceKey, OwnedSource>.Empty,
-        FrozenDictionary<Guid, ImmutableArray<OwnedSource>>.Empty);
-
     private OwnershipBase(
         FrozenDictionary<SourceKey, OwnedSource> forward,
         FrozenDictionary<Guid, ImmutableArray<OwnedSource>> byLogical)

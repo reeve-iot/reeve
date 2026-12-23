@@ -504,11 +504,6 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
                 rereadOnRefusal = false;
             }
         }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            rereadOnRefusal = false;
-            await WriteOutcomeHandler.TryHandleAsync(exception, message => StatusMessage = message, () => RereadAfterCommandAsync(deviceId));
-        }
         catch (ApiException exception)
         {
             StatusMessage = exception.Message;
@@ -1021,13 +1016,6 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
             _ = RereadClimateAsync(deviceId);
             return new ClimateSendResult(true);
-        }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            _ = RereadClimateAsync(deviceId);
-            return new ClimateSendResult(
-                exception is WriteUnconfirmedException,
-                WriteOutcomeHandler.TryGetNotice(exception, out var notice) ? notice : null);
         }
         catch (Exception)
         {
@@ -1936,19 +1924,8 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        try
-        {
-            var result = await favourites.AddAsync(deviceId);
-            IsFavourite = result.Favourites.Contains(deviceId);
-        }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            await WriteOutcomeHandler.TryHandleAsync(exception, message => StatusMessage = message, async () =>
-            {
-                var current = await favourites.GetAsync().ConfigureAwait(false);
-                IsFavourite = current.Contains(deviceId);
-            });
-        }
+        var result = await favourites.AddAsync(deviceId);
+        IsFavourite = result.Favourites.Contains(deviceId);
     }
 
     [RelayCommand]
@@ -1959,19 +1936,8 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        try
-        {
-            var result = await favourites.RemoveAsync(deviceId);
-            IsFavourite = result.Favourites.Contains(deviceId);
-        }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            await WriteOutcomeHandler.TryHandleAsync(exception, message => StatusMessage = message, async () =>
-            {
-                var current = await favourites.GetAsync().ConfigureAwait(false);
-                IsFavourite = current.Contains(deviceId);
-            });
-        }
+        var result = await favourites.RemoveAsync(deviceId);
+        IsFavourite = result.Favourites.Contains(deviceId);
     }
 
     [RelayCommand]

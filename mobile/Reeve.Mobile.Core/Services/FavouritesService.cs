@@ -87,7 +87,6 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
         CancellationToken ct)
     {
         FavouriteWriteResult result;
-        var invalidated = false;
 
         await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -102,16 +101,9 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
             _lastAdopted = adopted;
             result = new FavouriteWriteResult(adopted, intendedSatisfied(adopted));
         }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            _lastAdopted = null;
-            invalidated = true;
-            throw;
-        }
         finally
         {
             _writeGate.Release();
-            if (invalidated) RaiseChanged();
         }
 
         RaiseChanged();

@@ -39,20 +39,17 @@ public sealed class AutomationService(
     ReeveDbContext db,
     WorkflowDbContext workflowDb,
     ISystemClock clock,
-    TriggerPluginRegistry triggerRegistry,
     TriggerConfigProtector triggerConfigProtector,
     TriggerStateConditionRegistry stateConditions,
     IDeviceModelRevalidator modelRevalidator,
     IDeviceModelAlerts alerts,
     Reeve.Application.Auditing.IAuditWriter auditWriter,
-    IMachineRunStore machineRuns,
-    ReeveReadDbContext? readDb = null) : IAutomationService
+    IMachineRunStore machineRuns) : IAutomationService
 {
     private const string WebhookTriggerTypeId = "Webhook";
     private const string AutomationObjectType = "automation";
 
     private readonly AutomationAuditTrail audit = new(auditWriter);
-    private readonly ReeveDbContext readDb = readDb ?? db;
 
     public async Task<IReadOnlyCollection<AutomationSummaryResponse>> GetAutomationsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
@@ -63,7 +60,7 @@ public sealed class AutomationService(
             .OrderBy(a => a.Name)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var missing = await MissingReferenceReader.ForAutomationsAsync(readDb, workflowDb, automations, cancellationToken).ConfigureAwait(false);
+        var missing = await MissingReferenceReader.ForAutomationsAsync(db, workflowDb, automations, cancellationToken).ConfigureAwait(false);
 
         var workflowNames = await WorkflowNamesAsync(
             automations.Select(a => a.WorkflowId), cancellationToken).ConfigureAwait(false);
@@ -358,6 +355,7 @@ public sealed class AutomationService(
                 .ConfigureAwait(false);
             trigger.Update(request.TriggerTypeId, triggerConfigProtector.ProtectEdited(
                 trigger.Id, request.TriggerTypeId, configurationJson, trigger.ConfigurationJson));
+            trigger.Automation.NoteTriggerEdited(clock.UtcNow);
             AutomationModelBlock.ClearResumeMarker(db, trigger.Automation);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -701,7 +699,7 @@ public sealed class AutomationService(
 
     private async Task ValidateTriggerAsync(string triggerTypeId, string? configurationJson, CancellationToken cancellationToken)
     {
-        var factory = triggerRegistry.Find(triggerTypeId)
+        var type = BuiltInTriggerTypeCatalogue.Find(triggerTypeId)
             ?? throw new InvalidTriggerTypeException(triggerTypeId);
 
         Dictionary<string, JsonElement>? config;
@@ -715,7 +713,7 @@ public sealed class AutomationService(
                 "Trigger configuration is not a valid JSON object.", nameof(configurationJson));
         }
 
-        var missing = factory.ConfigurationSchema
+        var missing = type.ConfigurationSchema
             .Where(field => field.Required && string.IsNullOrEmpty(field.DefaultValue))
             .Select(field => field.Name)
             .Where(name => !TriggerConfigJson.IsPresent(config, name))
@@ -727,7 +725,7 @@ public sealed class AutomationService(
                 nameof(configurationJson));
         }
 
-        var referenced = factory.ConfigurationSchema
+        var referenced = type.ConfigurationSchema
             .Where(field => field.Sensitive)
             .Select(field => field.Name)
             .Where(name => SecretReferenceParser.IsReference(TriggerConfigJson.Text(config, name)))
@@ -1034,10 +1032,10 @@ public sealed class AutomationService(
     private AutomationTriggerResponse MapTriggerResponse(
         AutomationTrigger t, IEnumerable<MissingReference>? missing = null)
     {
-        var factory = triggerRegistry.Find(t.TriggerTypeId);
+        var type = BuiltInTriggerTypeCatalogue.Find(t.TriggerTypeId);
         return new AutomationTriggerResponse(
             t.Id, t.TriggerTypeId,
-            factory?.DisplayName ?? t.TriggerTypeId,
+            type?.DisplayName ?? t.TriggerTypeId,
             MaskSensitiveTriggerConfig(t.TriggerTypeId, t.ConfigurationJson), t.IsEnabled, t.CreatedAtUtc,
             missing is not null && ReferencesMissing(t, missing));
     }

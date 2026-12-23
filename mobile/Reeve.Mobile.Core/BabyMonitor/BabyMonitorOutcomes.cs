@@ -3,7 +3,7 @@ namespace Reeve.Mobile.Core.BabyMonitor;
 public enum ApiOutcomeKind
 {
     Ok, Disabled, SessionUnknown, AccessRevoked, ProfileGone, SessionLimit, EpisodeNotCurrent, RateLimited,
-    Unavailable, Unauthorized, NetworkFailure, OtherFailure, WriteRefused, WriteUnconfirmed,
+    Unavailable, Unauthorized, NetworkFailure, OtherFailure,
 }
 
 public enum BabyMonitorEndpoint { Mine, StartSession, Heartbeat, EndSession, State, Acknowledge, TestAlert }

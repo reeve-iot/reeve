@@ -186,14 +186,9 @@ internal sealed class ScriptedInstanceSpecs : IInstanceSpecs
 {
     public const string Secret = "hunter2-the-secret";
 
-    public string Home { get; set; } = "backend-a";
-
     private int pulls;
-    private int releases;
 
     public int Pulls => Volatile.Read(ref pulls);
-
-    public int Releases => Volatile.Read(ref releases);
 
     private TaskCompletionSource? held;
     private readonly TaskCompletionSource pulled = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -206,7 +201,7 @@ internal sealed class ScriptedInstanceSpecs : IInstanceSpecs
 
     public Task WhenPulled => pulled.Task;
 
-    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, TypeDescription description, CancellationToken cancellationToken)
+    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, TypeDescription description, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref pulls);
         pulled.TrySetResult();
@@ -221,15 +216,8 @@ internal sealed class ScriptedInstanceSpecs : IInstanceSpecs
                 instanceId,
                 Guid.NewGuid(),
                 new Dictionary<string, string> { ["password"] = Secret },
-                new ScopeGrant(build.PluginTypeId, "Plugin.dll", build.AssemblySha256, "replica", [], false, [], 2, [], null, 100, build.FilesDigest)),
-                Home);
+                new ScopeGrant(build.PluginTypeId, "Plugin.dll", build.AssemblySha256, "replica", [], false, [], 2, [], null, 100, build.FilesDigest)));
         return result;
-    }
-
-    public Task ReleaseAsync(Guid instanceId, Guid bindingId, CancellationToken cancellationToken)
-    {
-        Interlocked.Increment(ref releases);
-        return Task.CompletedTask;
     }
 }
 

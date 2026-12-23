@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.WebSockets;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -8,6 +9,8 @@ namespace Reeve.Failure.IntegrationTests;
 internal sealed class LiveConnection : IAsyncDisposable
 {
     private readonly HubConnection connection;
+    private readonly BrowserReconnects reconnects = new();
+    private readonly CancellationTokenSource leaving = new();
     private volatile Expectation? expected;
     private int interruptions;
 
@@ -20,7 +23,7 @@ internal sealed class LiveConnection : IAsyncDisposable
                 options.SkipNegotiation = true;
                 options.Transports = HttpTransportType.WebSockets;
             })
-            .WithAutomaticReconnect(new BrowserReconnects())
+            .WithAutomaticReconnect(reconnects)
             .Build();
         connection.On<JsonObject>("deviceStateChanged", device => expected?.Offer(device));
         connection.Reconnecting += _ =>
@@ -28,6 +31,7 @@ internal sealed class LiveConnection : IAsyncDisposable
             Interlocked.Increment(ref interruptions);
             return Task.CompletedTask;
         };
+        connection.Closed += _ => leaving.IsCancellationRequested ? Task.CompletedTask : OpenAgainAsync();
     }
 
     public int Interruptions => Volatile.Read(ref interruptions);
@@ -41,7 +45,30 @@ internal sealed class LiveConnection : IAsyncDisposable
         return next.Seen;
     }
 
-    public ValueTask DisposeAsync() => connection.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await leaving.CancelAsync();
+        await connection.DisposeAsync();
+        leaving.Dispose();
+    }
+
+    // A backend that stops closes the connection for good, and the web app then opens a new one.
+    private async Task OpenAgainAsync()
+    {
+        Interlocked.Increment(ref interruptions);
+        for (var attempt = 0; !leaving.IsCancellationRequested; attempt++)
+        {
+            try
+            {
+                await Task.Delay(BrowserReconnects.DelayBefore(attempt), leaving.Token);
+                await connection.StartAsync(leaving.Token);
+                return;
+            }
+            catch (Exception exception) when (exception is HttpRequestException or WebSocketException or IOException or OperationCanceledException)
+            {
+            }
+        }
+    }
 
     private sealed class Expectation(Guid deviceId, bool isOn)
     {
@@ -60,7 +87,8 @@ internal sealed class LiveConnection : IAsyncDisposable
     {
         private static readonly int[] Delays = [0, 1, 2, 5, 10];
 
-        public TimeSpan? NextRetryDelay(RetryContext context) =>
-            TimeSpan.FromSeconds(Delays[Math.Min(context.PreviousRetryCount, Delays.Length - 1)]);
+        public static TimeSpan DelayBefore(long attempt) => TimeSpan.FromSeconds(Delays[Math.Min(attempt, Delays.Length - 1)]);
+
+        public TimeSpan? NextRetryDelay(RetryContext context) => DelayBefore(context.PreviousRetryCount);
     }
 }

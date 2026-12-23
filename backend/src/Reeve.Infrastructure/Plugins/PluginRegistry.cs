@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -13,6 +14,7 @@ public sealed partial class PluginRegistry
 
     private readonly ConcurrentDictionary<string, RegisteredFactory> _factories;
     private readonly ConcurrentDictionary<string, InstancelessMarker> _instanceless;
+    private readonly ConcurrentDictionary<string, NativePluginRefusal> _refusals = new(StringComparer.OrdinalIgnoreCase);
     private readonly ILogger<PluginRegistry>? _logger;
     private readonly Lock _writeLock = new();
     private volatile DiscoveryMatcherIndex _matcherIndex;
@@ -59,20 +61,6 @@ public sealed partial class PluginRegistry
 
     public bool IsLoaded(string pluginTypeId) => _factories.ContainsKey(pluginTypeId);
 
-    public bool IsLoadedFromDirectory(string pluginTypeId, string directory)
-    {
-        var factory = Find(pluginTypeId);
-        string? location;
-        try { location = factory is Pools.Pooled.PooledPluginFactory pooled ? pooled.AssemblyPath : factory?.GetType().Assembly.Location; }
-        catch (NotSupportedException) { return false; }
-        if (string.IsNullOrWhiteSpace(location))
-            return false;
-        var root = Path.GetFullPath(directory) + Path.DirectorySeparatorChar;
-        return Path.GetFullPath(location).StartsWith(root,
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-    }
-
-
     public void Register(IPluginFactory factory, string? version) =>
         Register(factory, version, []);
 
@@ -90,6 +78,7 @@ public sealed partial class PluginRegistry
 
             _factories[id] = new RegisteredFactory(factory, version);
             _matcherIndex = _matcherIndex.WithMatchersOf(id, matchers);
+            _refusals.TryRemove(id, out _);
         }
 
         Changed?.Invoke(id);
@@ -99,6 +88,7 @@ public sealed partial class PluginRegistry
     {
         lock (_writeLock)
         {
+            _refusals.TryRemove(pluginTypeId, out _);
             if (!_factories.TryRemove(pluginTypeId, out _))
             {
                 return false;
@@ -119,14 +109,24 @@ public sealed partial class PluginRegistry
         || (_instanceless.TryGetValue(pluginTypeId, out var marker)
             && string.Equals(marker.Version, version, StringComparison.Ordinal));
 
-    public void MarkInstanceless(string pluginTypeId) => _instanceless.TryAdd(pluginTypeId, new InstancelessMarker(null));
+    public IReadOnlyCollection<string> InstancelessPluginTypeIds => [.. _instanceless.Keys];
 
-    public void MarkInstanceless(string pluginTypeId, string? version)
+    public void MarkInstanceless(string pluginTypeId, string? version = null)
     {
         _instanceless[pluginTypeId] = new InstancelessMarker(version);
+        _refusals.TryRemove(pluginTypeId, out _);
+        Changed?.Invoke(pluginTypeId);
     }
 
     public void ClearInstanceless(string pluginTypeId) => _instanceless.TryRemove(pluginTypeId, out _);
+
+    internal NativePluginRefusal? RefusalOf(string pluginTypeId) => _refusals.GetValueOrDefault(pluginTypeId);
+
+    internal void Refuse(NativePluginRefusal refusal)
+    {
+        _refusals[refusal.PluginTypeId] = refusal;
+        Changed?.Invoke(refusal.PluginTypeId);
+    }
 
     public DiscoveryMatcherIndex MatcherIndex => _matcherIndex;
 

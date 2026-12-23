@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Application.Configuration.Snapshots;
 using Reeve.Infrastructure.Workloads.HostSettings;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -7,12 +6,15 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Infrastructure.Workloads.Managed;
 
+public sealed record DeclarationRefusal(string Code, string Reason)
+{
+    public const string InvalidCode = "declaration_invalid";
+}
+
 public sealed class ManagedWorkloadJudgement(
     IServiceScopeFactory scopes,
     IWorkloadOrchestratorSettingsSource served)
 {
-    public const string DeclarationInvalidCode = "declaration_invalid";
-
     private static readonly string[] CodeOrder =
     [
         WorkloadSettingsBlockCodes.TargetNotConfigured,
@@ -20,7 +22,7 @@ public sealed class ManagedWorkloadJudgement(
         WorkloadSettingsBlockCodes.ProviderInUse,
     ];
 
-    public async Task<AppliedSnapshotVerdict> JudgeProvidersAsync(DeclaredWorkloadProviders candidate, CancellationToken cancellationToken)
+    public async Task<WorkloadSettingsVerdict> JudgeProvidersAsync(DeclaredWorkloadProviders candidate, CancellationToken cancellationToken)
     {
         var current = await served.GetAsync(cancellationToken).ConfigureAwait(false);
         var declared = new WorkloadOrchestratorSettings { Providers = ManagedWorkloadProjection.Entries(candidate) };
@@ -35,7 +37,7 @@ public sealed class ManagedWorkloadJudgement(
             cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<AppliedSnapshotVerdict> JudgeSelectionAsync(DeclaredWorkloadOrchestrator candidate, CancellationToken cancellationToken)
+    public async Task<WorkloadSettingsVerdict> JudgeSelectionAsync(DeclaredWorkloadOrchestrator candidate, CancellationToken cancellationToken)
     {
         var current = await served.GetAsync(cancellationToken).ConfigureAwait(false);
         return await JudgeAsync(
@@ -45,15 +47,14 @@ public sealed class ManagedWorkloadJudgement(
             cancellationToken).ConfigureAwait(false);
     }
 
-    public static AppliedSnapshotVerdict Map(WorkloadSettingsVerdict verdict)
+    public static DeclarationRefusal? RefusalOf(WorkloadSettingsVerdict verdict)
     {
-        if (verdict.IsApplicable) return AppliedSnapshotVerdict.Applicable;
+        if (verdict.IsApplicable) return null;
         var code = CodeOrder.FirstOrDefault(known => verdict.Blocks.Any(block => block.Code == known)) ?? verdict.Blocks[0].Code;
-        var reason = string.Join(' ', verdict.Blocks.Where(block => block.Code == code).Select(block => block.Reason).Distinct());
-        return AppliedSnapshotVerdict.Pending(code, reason);
+        return new DeclarationRefusal(code, string.Join(' ', verdict.Blocks.Where(block => block.Code == code).Select(block => block.Reason).Distinct()));
     }
 
-    private async Task<AppliedSnapshotVerdict> JudgeAsync(
+    private async Task<WorkloadSettingsVerdict> JudgeAsync(
         WorkloadOrchestratorSettings proposed,
         IReadOnlyCollection<WorkloadProviderId>? dropsFrom,
         bool listChanged,
@@ -65,12 +66,23 @@ public sealed class ManagedWorkloadJudgement(
             : new WorkloadOrchestratorSettings().WithSelection(proposed.Selection());
         var problems = scope.ServiceProvider.GetRequiredService<IWorkloadOrchestratorSettingsRules>().Validate(judgedPart);
         if (problems.Count > 0)
-            return AppliedSnapshotVerdict.Pending(DeclarationInvalidCode, string.Join(' ', problems.Select(problem => problem.Message)));
+        {
+            return new WorkloadSettingsVerdict
+            {
+                Blocks = [.. problems.Select(problem => new WorkloadSettingsBlock
+                {
+                    Code = DeclarationRefusal.InvalidCode,
+                    Reason = problem.Message,
+                    Provider = default,
+                })],
+            };
+        }
+
         var verdict = await scope.ServiceProvider.GetRequiredService<IWorkloadOrchestratorSettingsJudge>()
             .JudgeAsync(proposed, new WorkloadSettingsHostFacts(), cancellationToken).ConfigureAwait(false);
         if (listChanged)
             verdict = verdict with { Blocks = [.. verdict.Blocks, .. await DroppedInUseAsync(scope.ServiceProvider, proposed, dropsFrom, verdict, cancellationToken).ConfigureAwait(false)] };
-        return Map(verdict);
+        return verdict;
     }
 
     private static async Task<IReadOnlyList<WorkloadSettingsBlock>> DroppedInUseAsync(

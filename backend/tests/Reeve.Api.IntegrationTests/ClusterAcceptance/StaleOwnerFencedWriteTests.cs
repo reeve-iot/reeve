@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -41,12 +40,13 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
             var holder = await UnitKinds.WaitForHolderAsync(factory.Hosts, UnitJournal.Kind);
             var cluster = holder.GetRequiredService<IOptions<ClusterOptions>>().Value;
             var old = await factory.Journal.RunningOnAsync(cluster.ReplicaId!);
-            var heldBefore = holder.GetRequiredService<HeldUnitKinds>().Snapshot();
+            var heldBefore = await UnitKinds.OwnedByAsync(holder);
             var bound = cluster.RenewTimeout + (3 * cluster.PlacementInterval) + cluster.FencedTransactionTimeout;
 
             chain = new StaleChain(holder, old, OpenTransactionsAsync);
             var refused = chain.RunUntilRefusedAsync(StaleInterval);
-            await factory.StallFenceAsync(holder);
+            await chain.FirstOpened.WaitAsync(Overrun);
+            await ClusterAcceptanceFactory.FenceAsync(holder);
             await refused.WaitAsync(Overrun);
             await Waits.UntilAsync(() => old.StoppingAt is not null, "fence step 0 stopped the holder's unit");
             var stoppedAt = old.StoppingAt!.Value;
@@ -81,7 +81,6 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
 
             (await MarkerExistsAsync(freshMarker)).Should().BeTrue("the new owner's fenced write commits, so the refusal above was the fence's");
 
-            ClusterAcceptanceFactory.FaultsOf(holder).ClearAll();
             await ReplicaPhases.WaitForPhaseAsync(holder, ReplicaPhase.Serving, ReadmissionBound);
             await Task.Delay(3 * cluster.PlacementInterval);
 
@@ -91,7 +90,7 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
             factory.Journal.Tenures.Where(tenure => tenure.ReplicaId == old.ReplicaId && tenure.AcquiredAt > old.AcquiredAt)
                 .Should().NotContain(tenure => tenure.Token <= next.Token, "the readmitted host acts on the probe only through a new tenure");
             next.StoppingAt.Should().BeNull("the peer that took the unit over keeps it");
-            holder.GetRequiredService<HeldUnitKinds>().Snapshot().Intersect(heldBefore).Should().BeEmpty(
+            (await UnitKinds.OwnedByAsync(holder)).Intersect(heldBefore).Should().BeEmpty(
                 "the readmitted host's old units do not resume: each runs where it was taken over");
         }
         catch (Exception exception)
@@ -158,6 +157,9 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
         private readonly CancellationTokenSource stop = new();
         private (AsyncServiceScope Scope, FencedDbContextTransaction Transaction)? last;
         private Task loop = Task.CompletedTask;
+        private readonly TaskCompletionSource firstOpened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task FirstOpened => firstOpened.Task;
 
         public long BegunAt { get; private set; }
 
@@ -209,6 +211,7 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
                 var pid = await db.Database.SqlQuery<int>($"SELECT pg_backend_pid() AS \"Value\"").SingleAsync(cancellation);
                 var previous = last;
                 (last, BegunAt, BackendPid) = ((scope, transaction), begunAt, pid);
+                firstOpened.TrySetResult();
 
                 if (previous is { } ended)
                 {

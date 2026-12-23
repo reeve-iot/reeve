@@ -16,7 +16,6 @@ using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
-using WorkflowFire = Reeve.Infrastructure.Workflows.Grains.WorkflowFire;
 
 namespace Reeve.Infrastructure.IntegrationTests.BackendCluster;
 
@@ -37,7 +36,7 @@ internal sealed class RecordingWorkflowGrain(PlaceRecorder places) : Grain, IWor
         return Task.CompletedTask;
     }
 
-    public Task<WorkflowStartOpening> Open(WorkflowFire? fire, Guid? debugRunId = null) => throw new NotSupportedException();
+    public Task Open(Guid? debugRunId = null) => throw new NotSupportedException();
 
     public Task DebuggerAttached(Guid executionId) => throw new NotSupportedException();
 

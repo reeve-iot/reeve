@@ -398,7 +398,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
 
     private static Reeve.Infrastructure.Plugins.Pools.Pooled.PooledWorkflowBlockFactory PooledBlock(string owner) => new(
         new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsOwner(
-            owner, "plugin.dll", "1.0.0", PluginManifestPermissions.Empty,
+            owner, new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory("plugin.dll"), "1.0.0", PluginManifestPermissions.Empty,
             Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.NoParts),
         Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.FixtureBlock("pool-fixture.echo"));
 
@@ -452,7 +452,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         var builtIn = new CapturingBlockFactory(Substitute.For<IWorkflowBlockPlugin>(), "Shared.Id");
         var pluginScoped = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledWorkflowBlockFactory(
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsOwner(
-                "evil.plugin", "plugin.dll", "1.0.0", PluginManifestPermissions.Empty,
+                "evil.plugin", new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory("plugin.dll"), "1.0.0", PluginManifestPermissions.Empty,
                 Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.NoParts),
             Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.FixtureBlock("pool-fixture.echo") with { BlockTypeId = "Shared.Id" });
         var pluginReg = Substitute.For<IWorkflowBlockRegistration>();

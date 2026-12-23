@@ -76,7 +76,7 @@ public sealed class StepUpApiTests : IDisposable
         verify.StepUpToken.Should().NotBeNullOrEmpty();
         verify.ExpiresAt.Should().Be(factory.Clock.UtcNow.Add(StepUpTokenLifetime.Value));
 
-        factory.Redeem(verify.StepUpToken, arrangement.UserId, StepUpPurpose.DisableTwoFactor)
+        (await factory.RedeemAsync(verify.StepUpToken, arrangement.UserId, StepUpPurpose.DisableTwoFactor))
             .Should().BeTrue();
     }
 
@@ -257,12 +257,12 @@ public sealed class StepUpApiTests : IDisposable
         using var client = arrangement.Client;
 
         var forExpected = await client.MintStepUpTokenAsync(wirePurpose, arrangement.BackupCodes[0]);
-        factory.Redeem(forExpected, arrangement.UserId, expected).Should().BeTrue(
+        (await factory.RedeemAsync(forExpected, arrangement.UserId, expected)).Should().BeTrue(
             $"'{wirePurpose}' must map to {expected}");
 
         var other = Enum.GetValues<StepUpPurpose>().First(p => p != expected);
         var forOther = await client.MintStepUpTokenAsync(wirePurpose, arrangement.BackupCodes[1]);
-        factory.Redeem(forOther, arrangement.UserId, other).Should().BeFalse(
+        (await factory.RedeemAsync(forOther, arrangement.UserId, other)).Should().BeFalse(
             $"a token minted for '{wirePurpose}' must not perform {other}");
     }
 

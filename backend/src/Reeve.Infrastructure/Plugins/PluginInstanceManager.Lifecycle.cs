@@ -29,11 +29,6 @@ public sealed partial class PluginInstanceManager
     public Task<CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken) =>
         AnswerAsync(ReloadAsync, instanceId, cancellationToken);
 
-    public async Task RestartInstanceAsync(Guid instanceId, CancellationToken cancellationToken) =>
-        Deliver(pooledInstances.Owns(instanceId)
-            ? await ReloadAsync(instanceId, cancellationToken).ConfigureAwait(false)
-            : await StartAsync(instanceId, cancellationToken).ConfigureAwait(false));
-
     public async Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken) =>
         Deliver(await StopAsync(instanceId, cancellationToken).ConfigureAwait(false));
 
@@ -197,12 +192,7 @@ public sealed partial class PluginInstanceManager
             return new CallExit(new CallResult.NotApplicable());
         }
 
-        return ResolveAssemblyPathAndPin(pluginTypeId) switch
-        {
-            PluginAssemblyPathSelection.Refused refused => await RefuseEntryAsync(instanceId, pluginTypeId, refused, cancellationToken).ConfigureAwait(false),
-            PluginAssemblyPathSelection.Resolved resolved => RefuseResolved(instanceId, pluginTypeId, resolved),
-            _ => RefuseNotLoaded(instanceId, pluginTypeId),
-        };
+        return RefuseNotLoaded(instanceId, pluginTypeId);
     }
 
     private CallExit RefuseReservedType(Guid instanceId, string pluginTypeId)
@@ -220,44 +210,18 @@ public sealed partial class PluginInstanceManager
         return new CallExit(new CallResult.Failed(code, null));
     }
 
-    private async Task<CallExit> RefuseEntryAsync(
-        Guid instanceId, string pluginTypeId, PluginAssemblyPathSelection.Refused refused, CancellationToken cancellationToken)
-    {
-        var (code, reason) = DescribeEntryRefusal(refused.Reason);
-        if (refused.Reason.UpgradeHostCures)
-            MarkHostUpgradeRequired(instanceId, reason);
-        if (RecordRefusal(instanceId, pluginTypeId, refused.Pin, reason, code))
-        {
-            using var scope = serviceScopeFactory.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<IAuditWriter>().WriteAsync(
-                new AuditEntry(null, "plugin.load.rejected", PluginInstanceEntityType, instanceId,
-                    new { instanceId, pluginTypeId, reason = code, requiredRuntimeMajor = refused.Reason.RequiredRuntimeMajor }),
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        return new CallExit(new CallResult.Failed(reason, refused.Pin) { RepeatsOnBoot = true, UpgradeHostCures = refused.Reason.UpgradeHostCures });
-    }
-
-    private CallExit RefuseResolved(Guid instanceId, string pluginTypeId, PluginAssemblyPathSelection.Resolved resolved)
-    {
-        if (SelectNativeType(instanceId, pluginTypeId, resolved.Path) is PooledTypeSelection.Refused refusal)
-        {
-            if (refusal.UpgradeHostCures)
-                MarkHostUpgradeRequired(instanceId, refusal.Problem);
-            RecordRefusal(instanceId, pluginTypeId, resolved.Pin, refusal.Problem, refusal.Occurrence);
-            return new CallExit(CallResult.Failed.Refusal(refusal.Problem, resolved.Pin, refusal.RepeatsOnBoot, refusal.UpgradeHostCures));
-        }
-
-        var unplaced = PooledCallFailures.TypeUnplacedText(pluginTypeId);
-        RecordRefusal(instanceId, pluginTypeId, resolved.Pin, unplaced, unplaced);
-        return new CallExit(new CallResult.Failed(unplaced, resolved.Pin));
-    }
-
     private CallExit RefuseNotLoaded(Guid instanceId, string pluginTypeId)
     {
+        var refusal = pluginRegistry.RefusalOf(pluginTypeId);
         var reason = NotLoadedText(pluginTypeId);
-        RecordRefusal(instanceId, pluginTypeId, null, reason, reason);
-        return new CallExit(new CallResult.Failed(reason, null), new InvalidOperationException(reason));
+        if (refusal is { UpgradeHostCures: true })
+            MarkHostUpgradeRequired(instanceId, reason);
+        RecordRefusal(
+            instanceId, pluginTypeId, refusal?.Version, reason,
+            refusal is null ? reason : NativePluginRefusals.Occurrence(refusal.Code, reason));
+        return new CallExit(
+            new CallResult.Failed(reason, refusal?.Version) { UpgradeHostCures = refusal?.UpgradeHostCures ?? false },
+            new InvalidOperationException(reason));
     }
 
     private bool RecordRefusal(Guid instanceId, string pluginTypeId, string? version, string reason, string occurrence)

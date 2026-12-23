@@ -1,15 +1,9 @@
-using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Reeve.Api.Diagnostics;
-using Reeve.Api.Logging;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Auditing;
 using Reeve.Application.Alerts;
-using Reeve.Application.Bootstrap;
-using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Application.Versioning;
@@ -18,8 +12,6 @@ using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Permissions;
-using Reeve.Cluster.AspNetCore;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -34,13 +26,7 @@ namespace Reeve.Api.Controllers;
 [Route("api/system")]
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class SystemStatusController(
-    IReplicaBootStateStore bootState,
-    IReplicaRosterReader rosterReader,
-    IRunningReplicas runningReplicas,
-    IRecoveryReplicaIdentity recoveryIdentity,
-    IReplicaRequestRelay relay,
-    IHostBuildConsensus hostBuildConsensus,
-    IAuditWriter auditWriter,
+    IFleetReports fleetReports,
     IAlertQuery alerts,
     ReeveDbContext db,
     DataProtectionKekContext kekContext,
@@ -52,7 +38,6 @@ public sealed class SystemStatusController(
     SystemStatusWorkloadVolumes workloadVolumes,
     IOptions<TlsOptions> tlsOptions,
     IReadOnlyDictionary<string, VaultProviderOptions> secretProviderOptions,
-    StartupLogBuffer logBuffer,
     IPluginHealthView pluginHealth,
     Reeve.Infrastructure.Devices.DeviceAttentionReader deviceAttention,
     Reeve.Application.Configuration.IManagedFeatures managedFeatures,
@@ -60,24 +45,18 @@ public sealed class SystemStatusController(
     ILogger<SystemStatusController> logger,
     Reeve.Application.Configuration.IDeploymentCapabilities deploymentCapabilities,
     Reeve.Application.Configuration.IDeclaredCapabilities declaredCapabilities,
-    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
-    Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader? snapshotStatus = null) : ReeveControllerBase
+    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime) : ReeveControllerBase
 {
     private const string ClusterKey = "cluster";
     private const string CertificatesKey = "certificates";
     private const string UnavailableValue = "Unavailable";
     private const string DevicesKey = "devices";
 
-    private const string LogsRelayKind = ReplicaLogsRelayHandler.Kind;
-    private const int MaxLogLines = 500;
     private static readonly TimeSpan ExpiryWarning = TimeSpan.FromDays(30);
-    private static readonly JsonSerializerOptions RelayJson = new(JsonSerializerDefaults.Web);
-    private Task<ReplicaRoster>? rosterTask;
+    private Task<Fleet>? fleetTask;
     private Task<EnabledPluginHealth>? enabledPluginHealthTask;
 
     [HttpGet("status")]
-    [AllowWhenFenced]
-    [SkipReadIndex]
     [ProducesResponseType<SystemStatusResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<SystemStatusResponse>> Status(CancellationToken cancellationToken)
     {
@@ -93,7 +72,7 @@ public sealed class SystemStatusController(
         var alertTally = await ReadAlertTallyAsync(viewer, cancellationToken);
         var attentionByKind = await ReadAttentionByKindAsync(viewer, cancellationToken);
 
-        await AddPrimaryBoxesAsync(boxIds, viewer, attentionByKind, boxes, incomplete, cancellationToken);
+        await AddPrimaryBoxesAsync(boxIds, attentionByKind, boxes, incomplete, cancellationToken);
         await AddSecondaryBoxesAsync(boxIds, permissions, viewer, attentionByKind, boxes, incomplete, cancellationToken);
 
         var ownFactBoxes = SystemStatusDecisions.OwnFactBoxes(boxes, SystemStatusDecisions.AlertOnlyBoxes);
@@ -108,15 +87,11 @@ public sealed class SystemStatusController(
         return await BuildResponseAsync(boxIds, statusLine, incompleteReplicas, boxes, cancellationToken);
     }
 
-    private async Task AddPrimaryBoxesAsync(IReadOnlyList<string> boxIds, AlertViewer viewer,
+    private async Task AddPrimaryBoxesAsync(IReadOnlyList<string> boxIds,
         IReadOnlyDictionary<string, int>? attentionByKind, List<SystemStatusBox> boxes, List<string> incomplete, CancellationToken cancellationToken)
     {
         if (boxIds.Contains(ClusterKey, StringComparer.Ordinal))
-        {
-            var cluster = await ReadClusterAsync(viewer, cancellationToken, attentionByKind);
-            boxes.Add(cluster.Box);
-            incomplete.AddRange(cluster.Incomplete);
-        }
+            boxes.Add(await ReadClusterAsync(incomplete, cancellationToken));
         if (boxIds.Contains("plugins", StringComparer.Ordinal))
             boxes.Add(await ReadPluginStatusAsync(incomplete, cancellationToken));
         if (boxIds.Contains("workloads", StringComparer.Ordinal))
@@ -124,10 +99,7 @@ public sealed class SystemStatusController(
         if (boxIds.Contains("gateway", StringComparer.Ordinal))
             boxes.Add(await ReadBoxSafelyAsync("gateway", () => ReadGatewayStatusAsync(cancellationToken), cancellationToken));
         if (boxIds.Contains("version", StringComparer.Ordinal))
-        {
-            var versionInfo = await ReadVersionConsensusAsync(cancellationToken);
-            boxes.Add(new SystemStatusBox("version", versionInfo.State, versionInfo.Fact));
-        }
+            boxes.Add(await ReadBoxSafelyAsync("version", () => ReadVersionAsync(cancellationToken), cancellationToken));
     }
 
     private async Task AddSecondaryBoxesAsync(IReadOnlyList<string> boxIds, HashSet<string> permissions, AlertViewer viewer,
@@ -162,7 +134,6 @@ public sealed class SystemStatusController(
     {
         var managed = boxIds.Contains(ClusterKey, StringComparer.Ordinal) ? managedFeatures.Keys.ToArray() : [];
         var configurationError = managed.Length > 0 ? await ReadConfigurationErrorAsync(cancellationToken) : null;
-        var appliedSnapshots = boxIds.Contains(ClusterKey, StringComparer.Ordinal) ? await ReadAppliedSnapshotsAsync(cancellationToken) : null;
         var afterRestart = boxIds.Contains(ClusterKey, StringComparer.Ordinal) ? ReadCapabilitiesAfterRestart() : null;
         var showsCapabilities = (managed.Length > 0 && deploymentCapabilities.IsManaged) || afterRestart is not null;
         return Ok(new SystemStatusResponse(
@@ -174,7 +145,6 @@ public sealed class SystemStatusController(
             ConfigurationError = configurationError is null
                 ? null
                 : new SystemConfigurationError(configurationError.Feature, configurationError.Reason, configurationError.AtUtc),
-            AppliedSnapshots = appliedSnapshots,
         });
     }
 
@@ -206,60 +176,12 @@ public sealed class SystemStatusController(
         DiagnosticLogs = capabilities.IsOn(CapabilitySwitches.DiagnosticLogs),
     };
 
-    internal async Task<IReadOnlyList<SystemAppliedSnapshot>?> ReadAppliedSnapshotsAsync(CancellationToken cancellationToken)
-    {
-        if (snapshotStatus is null) return null;
-        try
-        {
-            var roster = await ReadRosterAsync(cancellationToken);
-            var heads = await snapshotStatus.ReadAsync(cancellationToken);
-            var reporting = roster.Reports.Where(pair => pair.Value.DeclaredSnapshots is not null).OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray();
-            var features = heads.Select(head => head.Feature)
-                .Concat(reporting.SelectMany(pair => pair.Value.DeclaredSnapshots!.Select(status => status.Feature)))
-                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-            if (features.Length == 0) return null;
-            return features.Select(feature => AppliedSnapshotOf(feature, heads, reporting, roster)).ToArray();
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "System status could not read the applied snapshots.");
-            return null;
-        }
-    }
-
-    private static SystemAppliedSnapshot AppliedSnapshotOf(string feature,
-        IReadOnlyList<Reeve.Application.Configuration.Snapshots.AppliedSnapshotFeatureStatus> heads,
-        KeyValuePair<string, ReplicaStatusReport>[] reporting, ReplicaRoster roster)
-    {
-        var head = heads.FirstOrDefault(item => item.Feature == feature);
-        var released = head?.ReleasedBy is not null;
-        var replicas = reporting.Select(pair => AppliedSnapshotReplicaOf(feature, released, pair)).ToArray();
-        return new SystemAppliedSnapshot(
-            feature, DeclaredSnapshotSelection.MostDeclaredByRunning(feature, roster.Agreeing, roster.Reports),
-            head?.Active is { } active ? new SystemAppliedSnapshotActive(active.Version, active.Sha, active.ActivatedAtUtc) : null,
-            head is { PendingSha: { } pendingSha, PendingCode: { } code, PendingReason: { } reason, PendingSinceUtc: { } since }
-                ? new SystemAppliedSnapshotPending(pendingSha, code, reason, since) : null,
-            head is { EffectsError: { } error, EffectsFailingSinceUtc: { } failingSince } ? new SystemAppliedSnapshotEffects(error, failingSince) : null,
-            head is { ReleasedBy: { } by, ReleasedAtUtc: { } at } ? new SystemAppliedSnapshotReleased(by, at) : null,
-            replicas);
-    }
-
-    private static SystemAppliedSnapshotReplica AppliedSnapshotReplicaOf(string feature, bool released, KeyValuePair<string, ReplicaStatusReport> pair)
-    {
-        var status = pair.Value.DeclaredSnapshots!.FirstOrDefault(item => item.Feature == feature);
-        var error = status is null ? (released ? null : "The replica does not declare the feature")
-            : status.Error ?? (status.UnresolvedReferences.Count > 0
-                ? "Cannot resolve " + string.Join(", ", status.UnresolvedReferences.Select(item => $"{item.Field} ({item.Reference})"))
-                : null);
-        return new SystemAppliedSnapshotReplica(pair.Key, status?.Sha, error);
-    }
-
     private async Task<ManagedConfigurationError?> ReadConfigurationErrorAsync(CancellationToken cancellationToken)
     {
         try
         {
-            var roster = await ReadRosterAsync(cancellationToken);
-            return roster.Reports.Values.SelectMany(report => report.ManagedConfigurationErrors ?? [])
+            var fleet = await ReadFleetAsync(cancellationToken);
+            return fleet.Reports.Values.SelectMany(report => report.ManagedConfigurationErrors ?? [])
                 .Concat(configurationErrors.Open).MaxBy(error => error.AtUtc);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
@@ -289,163 +211,20 @@ public sealed class SystemStatusController(
         return new SystemStatusBox("delivery", "Ok", SystemStatusDecisions.DeliveryFact(sinkCount, settings.MinSeverity.ToString(), lastFailure));
     }
 
-    [HttpDelete("replicas/{replicaId}")]
-    [Authorize(Policy = PermissionCodes.HomeManage)]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<IActionResult> RemoveReplica(string replicaId, CancellationToken cancellationToken)
+    internal async Task<SystemStatusBox> ReadClusterAsync(ICollection<string> incomplete, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(replicaId) || replicaId.Length > 100)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Replica boot state was not found."));
-
-        if (ReplicaIds.IsSelf(replicaId, recoveryIdentity))
-            return Conflict(CreateProblem(StatusCodes.Status409Conflict, "The current replica cannot be removed."));
-        try
-        {
-            if ((await runningReplicas.ReadAsync(cancellationToken)).Contains(replicaId))
-                return Conflict(CreateProblem(StatusCodes.Status409Conflict, "A replica that is running or fenced cannot be removed. A fenced replica whose pod is gone is cleared by the operator step in running-multiple-replicas.md, under \"Requests between replicas\"."));
-        }
+        Fleet fleet;
+        try { fleet = await ReadFleetAsync(cancellationToken); }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "Replica removal refused because the running replicas could not be read.");
-            return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                CreateProblem(StatusCodes.Status503ServiceUnavailable, "Live replica membership is unavailable; no boot state was removed."));
+            logger.LogWarning(exception, "System status could not read the replicas.");
+            return new SystemStatusBox(ClusterKey, UnavailableValue, "Cluster state is unavailable");
         }
-
-        var current = (await bootState.ReadAllAsync(cancellationToken)).FirstOrDefault(row =>
-            string.Equals(row.ReplicaId, replicaId, StringComparison.Ordinal));
-        if (current is null)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Replica boot state was not found."));
-        if (current is { ConsecutiveFailures: > 0, LastFailureUtc: { } failedAt }
-            && failedAt >= DateTimeOffset.UtcNow.AddMinutes(-2))
-            return Conflict(CreateProblem(StatusCodes.Status409Conflict, "A recently failing replica cannot be removed."));
-
-        return await bootState.RemoveIfUnchangedAsync(current, cancellationToken)
-            ? await AuditReplicaRemovedAsync(replicaId, cancellationToken)
-            : Conflict(CreateProblem(StatusCodes.Status409Conflict, "Replica boot state changed while removal was in progress."));
+        foreach (var id in fleet.Silent) incomplete.Add(id);
+        return new SystemStatusBox(ClusterKey, SystemStatusDecisions.ClusterState(fleet), SystemStatusDecisions.ClusterFact(fleet),
+            new SystemReplicasDetail(fleet.Replicas.Select(replica => new SystemReplica(replica.ReplicaId, replica.Build, replica.Address,
+                replica.StartedAtUtc, replica.IsCurrent, replica.Report is not null)).ToArray()));
     }
-
-    [HttpGet("replicas/{replicaId}/logs")]
-    [AllowWhenFenced]
-    [SkipReadIndex]
-    [Authorize(Policy = PermissionCodes.HomeManage)]
-    [ProducesResponseType<SystemReplicaLogsResponse>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<SystemReplicaLogsResponse>> Logs(
-        string replicaId, [FromQuery] int count = 200, CancellationToken cancellationToken = default)
-    {
-        deploymentCapabilities.Ensure(CapabilitySwitches.DiagnosticLogs, CapabilityCaller.Actor, "Reading the host log is refused.");
-        var capped = count <= 0 ? 0 : Math.Min(count, MaxLogLines);
-        if (replicaId.Length > 100 || string.IsNullOrWhiteSpace(replicaId))
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "No running replica has that id."));
-        if (ReplicaIds.IsSelf(replicaId, recoveryIdentity))
-            return Ok(ReadLocalLogs(replicaId, capped));
-
-        bool running;
-        try
-        {
-            running = (await runningReplicas.ReadAsync(cancellationToken)).Contains(replicaId);
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "Could not read the running replicas for the log request of {ReplicaId}.", LogValue.Safe(replicaId));
-            return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                CreateProblem(StatusCodes.Status503ServiceUnavailable, "Replica log relay is unavailable."));
-        }
-        if (!running)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "No running replica has that id."));
-
-        var payload = JsonSerializer.Serialize(new ReplicaLogsRequest(replicaId, capped), RelayJson);
-        var outcome = await relay.SendToReplicaAsync(replicaId, LogsRelayKind, payload, TimeSpan.FromSeconds(5), cancellationToken);
-        if (outcome is ReplicaRelayOutcome.Answered { Reply: var json })
-        {
-            var response = JsonSerializer.Deserialize<SystemReplicaLogsResponse>(json, RelayJson);
-            if (response is not null && string.Equals(response.ReplicaId, replicaId, StringComparison.Ordinal))
-                return Ok(response);
-        }
-        return StatusCode(StatusCodes.Status503ServiceUnavailable,
-            CreateProblem(StatusCodes.Status503ServiceUnavailable, "The named replica did not return its logs."));
-    }
-
-    internal SystemReplicaLogsResponse ReadLocalLogs(string replicaId, int count)
-    {
-        var lines = logBuffer.GetRecent(count, out var truncated)
-            .Select(entry => new SystemLogLine(entry.TimestampUtc, entry.Level, entry.Message, entry.Exception))
-            .ToArray();
-        return new SystemReplicaLogsResponse(replicaId, lines, truncated);
-    }
-
-    internal async Task<(SystemStatusBox Box, IReadOnlyList<string> Incomplete)> ReadClusterAsync(
-        AlertViewer viewer, CancellationToken cancellationToken, IReadOnlyDictionary<string, int>? attentionByKind = null)
-    {
-        ReplicaRoster roster;
-        try { roster = await ReadRosterAsync(cancellationToken); }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "System status could not read the cluster status or boot state.");
-            return (new SystemStatusBox(ClusterKey, UnavailableValue, "Cluster state is unavailable"), []);
-        }
-        var reports = roster.Reports;
-
-        var replicas = ClusterReplicas(roster, reports);
-        var missing = roster.Silent;
-        var expectedCount = replicas.Count(replica => replica.ExpectedToReport);
-        var stoppedCount = replicas.Length - expectedCount;
-        var healthyCount = replicas.Count(replica => replica.BootState == "Running");
-        var safeModeCount = replicas.Count(replica => replica.SafeMode == true);
-        var failingBoots = replicas.Count(replica => replica.ConsecutiveFailures > 0 && replica.RefusalReason is null);
-        var recentRefusals = replicas.Count(replica => replica.RefusalReason is not null && roster.RefusalOf(replica.ReplicaId)!.Recent);
-        int conflicts;
-        try
-        {
-            conflicts = await CountReplicaIdConflictsAsync(viewer, attentionByKind, cancellationToken);
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "System status could not read cluster alerts.");
-            return (new SystemStatusBox(ClusterKey, UnavailableValue, "Cluster alerts are unavailable"), missing);
-        }
-        var hasReplicaProblems = safeModeCount > 0 || failingBoots > 0;
-        var fact = ClusterFact(hasReplicaProblems, recentRefusals, healthyCount, expectedCount, stoppedCount);
-        if (conflicts > 0)
-            fact = hasReplicaProblems ? $"{fact}, with a replica ID conflict" : "Replica ID conflict";
-        return (new SystemStatusBox(ClusterKey, SystemStatusDecisions.ClusterState(safeModeCount, failingBoots, conflicts, recentRefusals), fact,
-            new SystemClusterDetail(replicas)), missing);
-    }
-
-    private SystemStatusReplica[] ClusterReplicas(ReplicaRoster roster, IReadOnlyDictionary<string, ReplicaStatusReport> reports)
-    {
-        var rowById = roster.BootRows.ToDictionary(row => row.ReplicaId, StringComparer.Ordinal);
-        return roster.Candidates.Select(id =>
-        {
-            rowById.TryGetValue(id, out var row);
-            reports.TryGetValue(id, out var report);
-            var member = roster.Members.FirstOrDefault(live => live.ReplicaId == id);
-            var running = roster.Running.Contains(id) || ReplicaIds.IsSelf(id, recoveryIdentity);
-            var refusal = running ? null : roster.RefusalOf(id);
-            return new SystemStatusReplica(id,
-                BootStateOf(running, row is null, refusal is not null, row is not null && row.ConsecutiveFailures > 0),
-                row?.ConsecutiveFailures ?? 0, row?.LastFailureUtc, row?.LastFailureReason,
-                report?.BuildVersion ?? member?.Version, report?.SafeMode, report?.SafeModeReason, report?.ReportedAtUtc,
-                roster.IsExpected(id), ReplicaRoster.LastSeenLive(row, member), report?.HeldUnitKinds ?? [], refusal?.Reason);
-        }).ToArray();
-    }
-
-    private static string BootStateOf(bool running, bool unknown, bool refused, bool failed) =>
-        running ? "Running" : unknown ? "Unknown" : refused ? "Refused" : failed ? "Failed" : "Stopped";
-
-    private async Task<int> CountReplicaIdConflictsAsync(AlertViewer viewer, IReadOnlyDictionary<string, int>? attentionByKind, CancellationToken cancellationToken) =>
-        attentionByKind is not null
-            ? attentionByKind.GetValueOrDefault("cluster.replica_id_conflict")
-            : (await alerts.ListAsync(viewer,
-                new AlertListQuery(Box: AlertBox.Cluster, Kind: "cluster.replica_id_conflict", NeedsAttention: true, Limit: 1), cancellationToken)).AttentionCount;
-
-    private static string ClusterFact(bool hasReplicaProblems, int recentRefusals, int healthyCount, int expectedCount, int stoppedCount) =>
-        hasReplicaProblems ? "Replicas in safe mode or failing boots"
-            : recentRefusals > 0 ? "Replicas refused to start by the build window" : $"{healthyCount} of {SystemStatusDecisions.ReplicaCount(expectedCount)} running" + (stoppedCount > 0 ? $" · {stoppedCount} stopped" : "");
 
     private async Task<SystemStatusBox> ReadKeyRingAsync(CancellationToken cancellationToken)
     {
@@ -477,9 +256,9 @@ public sealed class SystemStatusController(
 
     internal async Task<SystemStatusBox> ReadSecretProvidersAsync(ICollection<string> incomplete, CancellationToken cancellationToken)
     {
-        var roster = await ReadRosterAsync(cancellationToken);
-        var reports = roster.Reports;
-        var silent = roster.Silent;
+        var fleet = await ReadFleetAsync(cancellationToken);
+        var reports = fleet.Reports;
+        var silent = fleet.Silent;
         foreach (var id in silent) incomplete.Add(id);
         var providers = reports.Values.SelectMany(report => report.SecretProviders.Select(provider => new
         {
@@ -514,9 +293,9 @@ public sealed class SystemStatusController(
         IReadOnlyDictionary<string, ReplicaStatusReport> reports;
         try
         {
-            var roster = await ReadRosterAsync(cancellationToken);
-            reports = roster.Reports;
-            silent = roster.Silent;
+            var fleet = await ReadFleetAsync(cancellationToken);
+            reports = fleet.Reports;
+            silent = fleet.Silent;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -754,25 +533,11 @@ public sealed class SystemStatusController(
             }
     }
 
-    private async Task<(string State, string Fact)> ReadVersionConsensusAsync(CancellationToken cancellationToken)
+    internal async Task<SystemStatusBox> ReadVersionAsync(CancellationToken cancellationToken)
     {
-        var split = await hostBuildConsensus.FindSplitAsync(cancellationToken);
-        return split is null ? (SystemStatusDecisions.VersionState(false, false), $"{appVersion.InformationalVersion} on every replica")
-            : (SystemStatusDecisions.VersionState(split.IsReadFault, true), SystemStatusDecisions.VersionFact(split, appVersion.InformationalVersion));
+        var fleet = await ReadFleetAsync(cancellationToken);
+        return new SystemStatusBox("version", SystemStatusDecisions.VersionState(fleet), SystemStatusDecisions.VersionFact(fleet));
     }
 
-    private async Task<ReplicaRoster> ReadRosterAsync(CancellationToken cancellationToken)
-    {
-        rosterTask ??= rosterReader.ReadAsync(cancellationToken);
-        return await rosterTask;
-    }
-
-    private async Task<IActionResult> AuditReplicaRemovedAsync(string replicaId, CancellationToken cancellationToken)
-    {
-        if (!TryGetCurrentUserId(out var userId)) return NoContent();
-        await auditWriter.WriteAsync(new AuditEntry(userId, "system.replica.removed", "Replica", Metadata: new { ReplicaId = replicaId }), cancellationToken);
-        return NoContent();
-    }
-
-    private sealed record ReplicaLogsRequest(string ReplicaId, int Count);
+    private Task<Fleet> ReadFleetAsync(CancellationToken cancellationToken) => fleetTask ??= fleetReports.ReadAsync(cancellationToken);
 }

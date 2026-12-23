@@ -1,20 +1,18 @@
-using System.Text.Json;
+using System.Threading.Channels;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Automations;
-using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Fires;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.IntegrationTests.Automations.Fires;
 using Reeve.Infrastructure.Persistence;
-using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Automations;
-using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
@@ -24,164 +22,87 @@ public sealed class TriggerRunModeDispatchTests : IAsyncLifetime
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
-    private readonly List<BlockRun> _runs = [];
-    private readonly List<string> _decisions = [];
-    private TriggerRunDispatcher _dispatcher = null!;
-    private WorkflowEngine? _engine;
+    private readonly Channel<BlockRun> _begun = Channel.CreateUnbounded<BlockRun>();
+    private ReeveDbContext _db = null!;
+    private ServiceProvider _services = null!;
+    private WorkflowEngine _engine = null!;
+    private EngineAutomationRunStarts _runs = null!;
+    private AutomationFires _fires = null!;
 
-    public async ValueTask InitializeAsync() => _dispatcher = await TestTriggerRunDispatcher.StartedAsync(maxConcurrent: 2);
+    public async ValueTask InitializeAsync()
+    {
+        _db = await TestDbContextFactory.CreateAsync();
+        _services = FiresForTests.Services(_db.Database.GetConnectionString()!);
+        var scopes = _services.GetRequiredService<IServiceScopeFactory>();
+
+        var blockFactory = SubstituteBlockFactory.Create();
+        blockFactory.BlockTypeId.Returns("blocking-block");
+        blockFactory.DisplayName.Returns("Blocking");
+        blockFactory.Create().Returns(_ => new BlockingPlugin(_begun.Writer));
+
+        _engine = TestWorkflowEngine.Create(
+            scopes, new WorkflowBlockRegistry([blockFactory], [], true), NullLoggerFactory.Instance, TestDomainMetrics.Create(),
+            Substitute.For<IWorkflowExecutionNotifier>(), Options.Create(new WorkflowOptions()));
+        _runs = FiresForTests.RunStartsOn(_engine, scopes);
+        _fires = FiresForTests.Over(scopes, _runs);
+    }
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var run in Runs()) run.Release();
-        await _dispatcher.StopAndDisposeAsync();
-        _engine?.Dispose();
+        _fires.Dispose();
+        _engine.Dispose();
+        await _services.DisposeAsync();
+        await _db.DisposeAsync();
     }
 
     [Fact]
     public async Task Single_skips_a_second_fire_while_the_first_run_is_still_going()
     {
-        var fire = await ArmAsync(nameof(Single_skips_a_second_fire_while_the_first_run_is_still_going), WorkflowMode.Single);
+        var fire = await FireOfAsync(WorkflowMode.Single);
 
-        await fire.FireAsync(null, null, CancellationToken.None);
-        var first = await WaitForRunAsync(0);
+        (await _fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.Started);
+        var first = await NextRunAsync();
 
-        await fire.FireAsync(null, null, CancellationToken.None);
-        await WaitForDecisionAsync("skipped");
+        (await _fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.NotStarted);
         first.Release();
-        await _dispatcher.RunsFinishedAsync();
+        await _runs.StopAsync(CancellationToken.None).WaitAsync(Patience);
 
-        Runs().Should().ContainSingle("Single skips a fire that arrives while its run is in progress");
+        _begun.Reader.TryRead(out _).Should().BeFalse("Single skips a fire that arrives while its run is in progress");
+        first.Cancelled.IsCompleted.Should().BeFalse("the run in progress goes on");
     }
 
     [Fact]
     public async Task Restart_cancels_the_running_run_for_the_second_fire()
     {
-        var fire = await ArmAsync(nameof(Restart_cancels_the_running_run_for_the_second_fire), WorkflowMode.Restart);
+        var fire = await FireOfAsync(WorkflowMode.Restart);
 
-        await fire.FireAsync(null, null, CancellationToken.None);
-        var first = await WaitForRunAsync(0);
+        await _fires.FireAsync(fire, CancellationToken.None);
+        var first = await NextRunAsync();
 
-        await fire.FireAsync(null, null, CancellationToken.None);
-        var second = await WaitForRunAsync(1);
+        (await _fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.Started);
+        var second = await NextRunAsync();
 
-        first.Cancelled.IsCompleted.Should().BeTrue("Restart cancels the running run before the new one starts");
+        await first.Cancelled.WaitAsync(Patience);
         second.Release();
-        await _dispatcher.RunsFinishedAsync();
-        Runs().Should().HaveCount(2);
+        await _runs.StopAsync(CancellationToken.None).WaitAsync(Patience);
+        _begun.Reader.TryRead(out _).Should().BeFalse();
+        second.Cancelled.IsCompleted.Should().BeFalse();
     }
 
-    private async Task<TriggerContext> ArmAsync(string dbName, WorkflowMode mode)
+    private async Task<AutomationFire> FireOfAsync(WorkflowMode mode)
     {
-        var db = TestDbContextFactory.Create(dbName);
-        var userId = Guid.NewGuid();
-        db.SeedUser(userId);
-        var now = DateTimeOffset.UtcNow;
-
-        var workflow = SeededWorkflow.New(Guid.NewGuid(), dbName, null,
-            JsonSerializer.Serialize(new
-            {
-                nodes = new object[]
-                {
-                    new { id = "wf-in", blockTypeId = "WorkflowInput" },
-                    new { id = "sleep", blockTypeId = "blocking-block" },
-                },
-                edges = new object[] { new { id = "c1", sourceNodeId = "wf-in", targetNodeId = "sleep" } },
-            }), null, null, true, userId, now);
-        workflow.ConfigureConcurrency(mode, maxConcurrentRuns: 1, maxQueuedRuns: 0, WorkflowOverflowBehavior.Drop, now);
-        await db.SeedWorkflowAsync(workflow);
-
-        var automation = new Automation(Guid.NewGuid(), dbName, null, workflow.Id, null, true, false, userId, now);
-        db.Automations.Add(automation);
-        db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, "DeviceEvent", "{}", true, now));
-        await db.SaveChangesAsync();
-
-        var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        scopeFactory.CreateScope().Returns(_ =>
-        {
-            var provider = Substitute.For<IServiceProvider>();
-            WorkflowContextForTests.ServedBy(provider, TestDbContextFactory.Create(dbName, ensureFresh: false, ensureCreated: false));
-            var scope = Substitute.For<IServiceScope>();
-            scope.ServiceProvider.Returns(provider);
-            return scope;
-        });
-
-        var blockFactory = SubstituteBlockFactory.Create();
-        blockFactory.BlockTypeId.Returns("blocking-block");
-        blockFactory.DisplayName.Returns("Blocking");
-        blockFactory.Create().Returns(_ => new BlockingPlugin(this));
-
-        _engine = TestWorkflowEngine.Create(
-            scopeFactory, new WorkflowBlockRegistry([blockFactory], [], true), NullLoggerFactory.Instance,
-            RecordingMetrics(), Substitute.For<IWorkflowNodeObserver>(),
-            Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
-
-        TriggerContext? captured = null;
-        var plugin = Substitute.For<ITriggerPlugin>();
-        plugin.StartAsync(Arg.Any<TriggerContext>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                captured = call.Arg<TriggerContext>();
-                return Task.CompletedTask;
-            });
-        var triggerFactory = Substitute.For<ITriggerPluginFactory>();
-        triggerFactory.TriggerTypeId.Returns("DeviceEvent");
-        triggerFactory.Create(Arg.Any<IReadOnlyDictionary<string, string>>()).Returns(plugin);
-
-        var runner = new TriggerSyncRunner(
-            scopeFactory, new TriggerPluginRegistry([triggerFactory], []), _engine,
-            TestTriggerSync.Reloader(),
-            NullLogger<TriggerSyncRunner>.Instance, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
-            TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
-        await runner.RunCycleAsync(CancellationToken.None);
-
-        captured.Should().NotBeNull("the runner must have armed the trigger");
-        return captured!;
+        const string definition =
+            """
+            {"nodes":[{"id":"wf-in","blockTypeId":"WorkflowInput"},{"id":"sleep","blockTypeId":"blocking-block"}],
+             "edges":[{"id":"c1","sourceNodeId":"wf-in","targetNodeId":"sleep"}]}
+            """;
+        var workflow = await FireSeed.WorkflowAsync(_db, Guid.NewGuid(), definition, mode);
+        var trigger = await FireSeed.TriggerAsync(_db, workflow, BuiltInTriggerTypes.DeviceEvent, "{}");
+        return new AutomationFire(
+            trigger.AutomationId, trigger.Id, trigger.TriggerTypeId, trigger.ConfigurationJson, DateTimeOffset.UtcNow, null, null, null);
     }
 
-    private IWorkflowMetrics RecordingMetrics()
-    {
-        var metrics = Substitute.For<IWorkflowMetrics>();
-        metrics.When(m => m.RecordSupersession(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>()))
-            .Do(call =>
-            {
-                lock (_decisions) _decisions.Add(call.ArgAt<string>(2));
-            });
-        return metrics;
-    }
-
-    private async Task WaitForDecisionAsync(string outcome)
-    {
-        var deadline = DateTimeOffset.UtcNow + Patience;
-        while (true)
-        {
-            lock (_decisions)
-            {
-                if (_decisions.Contains(outcome)) return;
-            }
-
-            DateTimeOffset.UtcNow.Should().BeBefore(deadline, $"the coordinator should have decided {outcome}");
-            await Task.Delay(20);
-        }
-    }
-
-    private async Task<BlockRun> WaitForRunAsync(int index)
-    {
-        var deadline = DateTimeOffset.UtcNow + Patience;
-        while (Runs().Count <= index)
-        {
-            DateTimeOffset.UtcNow.Should().BeBefore(deadline, $"run #{index + 1} should have started");
-            await Task.Delay(20);
-        }
-
-        return Runs()[index];
-    }
-
-    private List<BlockRun> Runs()
-    {
-        lock (_runs) return [.. _runs];
-    }
+    private async Task<BlockRun> NextRunAsync() => await _begun.Reader.ReadAsync().AsTask().WaitAsync(Patience);
 
     private sealed class BlockRun
     {
@@ -196,7 +117,7 @@ public sealed class TriggerRunModeDispatchTests : IAsyncLifetime
         public void Release() => _release.TrySetResult();
     }
 
-    private sealed class BlockingPlugin(TriggerRunModeDispatchTests owner) : IWorkflowBlockPlugin
+    private sealed class BlockingPlugin(ChannelWriter<BlockRun> begun) : IWorkflowBlockPlugin
     {
         public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
             IReadOnlyDictionary<string, object?> inputs,
@@ -204,7 +125,7 @@ public sealed class TriggerRunModeDispatchTests : IAsyncLifetime
             CancellationToken cancellationToken)
         {
             var run = new BlockRun();
-            lock (owner._runs) owner._runs.Add(run);
+            begun.TryWrite(run);
             try
             {
                 await run.Released.WaitAsync(cancellationToken);

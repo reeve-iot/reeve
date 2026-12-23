@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Helpers;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Helpers;
 using Xunit;
 
@@ -22,8 +21,7 @@ public sealed class HelperDeviceRenameHandlerTests
     }
 
     private HelperDeviceRenameHandler CreateHandler() => new(
-        _graph.Scopes,
-        _graph.View,
+        _graph.Graphs,
         _queue,
         new TestClock(new DateTimeOffset(2026, 9, 23, 12, 0, 0, TimeSpan.Zero)),
         NullLogger<HelperDeviceRenameHandler>.Instance);

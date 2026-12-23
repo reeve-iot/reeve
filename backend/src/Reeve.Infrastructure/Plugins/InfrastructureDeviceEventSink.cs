@@ -55,7 +55,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private readonly ISystemClock systemClock;
     private readonly ILogger<InfrastructureDeviceEventSink> logger;
     private readonly string pluginTypeId;
-    private readonly IPluginDeviceOwnershipIndex ownershipIndex;
     private readonly AutomationFreshnessOptions freshness;
     private readonly TelemetryIngestOptions telemetryIngest;
     private readonly DeviceIngestOptions deviceIngest;
@@ -67,6 +66,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private int _disposed;
     private readonly Task _processingTask;
 
+    internal static readonly TimeSpan LastWriteBound = TimeSpan.FromSeconds(5);
     private const int RealtimePushCapacity = 10000;
     private const int RealtimeLogicalDevicePushBytes = 4096;
     private const int RealtimeCanonicalValueBytes = 128;
@@ -91,14 +91,12 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private readonly StripedAsyncLock _deviceLocks = new();
     internal StripedAsyncLock DeviceLocks => _deviceLocks;
     private SemaphoreSlim GetDeviceLock(string sourceId) => _deviceLocks.For(_sources.CanonicalSourceKey(sourceId));
-    private ITelemetryLastValueStore? _telemetryLastValueStore;
     private readonly PluginSourceResolutions _sources;
     private readonly SourceHealthLedger _health;
     internal int KnownLogicalSourceCount => _sources.KnownLogicalSourceCount;
     internal int OfflineReportCount => _health.OfflineReportCount;
     internal int KnownAliasCount => _sources.KnownAliasCount;
     private readonly DeviceIngestViewCache _ingestViewCache;
-    private readonly TelemetryStreamPredecessors _streamPredecessors = new();
     private readonly DeviceEventPayloadSanitiser _payloads;
     private readonly ChannelDeclarationWarnings _channelWarnings;
     private readonly DeviceStateTelemetry _telemetry;
@@ -128,7 +126,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         this.systemClock = systemClock;
         this.logger = logger;
         this.pluginTypeId = string.IsNullOrWhiteSpace(pluginTypeId) ? "unknown" : pluginTypeId.Trim();
-        this.ownershipIndex = ownershipIndex ?? NoOpOwnershipIndex.Instance;
         this.freshness = ResolveFreshnessOptions(serviceScopeFactory);
         this.telemetryIngest = ResolveTelemetryIngestOptions(serviceScopeFactory);
         this.deviceIngest = ResolveDeviceIngestOptions(serviceScopeFactory);
@@ -139,7 +136,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             new Repairs.PluginIssueRegistry(instanceId, serviceScopeFactory, systemClock, logger, ResolveAlertBus(serviceScopeFactory)),
             ResolveOpenAlertReader(serviceScopeFactory), systemClock, logger);
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _motionRepeaters = new CameraMotionRepeaters(instanceId, serviceScopeFactory, ingestViewCache, _timeProvider, logger);
+        _motionRepeaters = new CameraMotionRepeaters(instanceId, serviceScopeFactory, ingestViewCache, StoredMotionAsync, _timeProvider, logger);
         _sources = new PluginSourceResolutions(instanceId, ingestViewCache);
         _health = new SourceHealthLedger(ingestViewCache, _sources);
         _payloads = new DeviceEventPayloadSanitiser(instanceId, logger);
@@ -308,7 +305,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             return;
         }
 
-        if (@event.EventType == BabyMonitorSoundIngest.ListeningEventType)
+        if (@event.EventType == DeviceEventTypeTokens.CameraListening)
         {
             await scope.ServiceProvider.GetRequiredService<IBabyMonitorListeningIngest>()
                 .OnListeningAsync(logicalDeviceId, @event.Payload.SoundClass, cancellationToken);
@@ -333,6 +330,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _motionRepeaters.DisposeAsync();
+        await _ingestQueue.WriteWaitingStatesAsync(LastWriteBound);
         await _cts.CancelAsync();
         _ingestQueue.Complete();
         try
@@ -451,11 +449,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             var effectiveRegistration = gated.Registration;
 
             var logicalDevice = await dbContext.LogicalDevices.SingleAsync(d => d.Id == effectiveRegistration.LogicalDeviceId, cancellationToken);
-            var sourceDeviceType = await dbContext.DeviceSources
-                .Where(source => source.Id == effectiveRegistration.DeviceSourceId)
-                .Select(source => source.DeviceType)
-                .SingleAsync(cancellationToken);
-            ownershipIndex.Upsert(sourceId.Trim(), new OwnedDevice(instanceId, logicalDevice.Id, sourceDeviceType));
 
             if (!await dbContext.PluginInstances.AnyAsync(instance => instance.Id == instanceId, cancellationToken))
             {
@@ -503,7 +496,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             ? await gate.ApplyRedescribeAsync(registration.DeviceSourceId, descriptor, jobId, cancellationToken).ConfigureAwait(false)
             : await gate.ApplyAsync(registration.DeviceSourceId, discovery.Origin, descriptor, cancellationToken).ConfigureAwait(false);
         if (applied.Collapse is { } collapsed)
+        {
+            discovery.Services.GetRequiredService<TelemetryLastValues>().Forget(collapsed.RemovedSources.Select(removed => removed.SourceId));
             await AfterCollapseAsync(discovery.RuntimeService, collapsed, cancellationToken).ConfigureAwait(false);
+        }
         if (applied.CollapseDeferred is { } deferred && logger.IsEnabled(LogLevel.Information))
         {
             var replacedSources = string.Join(", ", deferred.ReplacedSourceIds);
@@ -570,12 +566,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         foreach (var removed in collapsed.RemovedSources)
         {
             _sources.ForgetLogicalSource(removed.ExternalId);
-            ownershipIndex.Remove(instanceId, removed.ExternalId);
             _health.ForgetHealth(removed.ExternalId);
             _health.ForgetOffline(removed.ExternalId.Trim());
             await reportRejections.ClearAsync(removed.ExternalId, cancellationToken).ConfigureAwait(false);
         }
-        _streamPredecessors.Forget(collapsed.RemovedSources.Select(removed => removed.SourceId).ToList());
         foreach (var oldDeviceId in collapsed.OldDeviceIds)
         {
             try { await runtimeService.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, deferPush: DeferLogicalDevicePush, cancellationToken: cancellationToken).ConfigureAwait(false); }
@@ -658,7 +652,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             {
                 effectiveResolution = logicalResolution with { LogicalDeviceId = rehome.TargetDeviceId };
                 _sources.CacheRehomedSource(effectiveResolution);
-                ownershipIndex.Upsert(logicalResolution.ExternalId.Trim(), new OwnedDevice(instanceId, rehome.TargetDeviceId, descriptor.DeviceType.ToString()));
                 await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, rehome.OldPreviousAvailability, rehome.TargetPreviousAvailability, DeferLogicalDevicePush, cancellationToken);
             }
             await PublishCapabilityDescriptorAsync(dbContext, realtimeNotifier, effectiveResolution, applied.Descriptor, now, cancellationToken);
@@ -774,7 +767,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             if (currentOwner is not { } ownerNow || !await dbContext.LogicalDevices.AnyAsync(d => d.Id == ownerNow, cancellationToken))
             {
                 _sources.ForgetLogicalSource(deviceSourceId);
-                ownershipIndex.Remove(instanceId, deviceSourceId);
                 return;
             }
 
@@ -855,7 +847,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (removal.LogicalDevice is not { } logicalDevice)
         {
             _sources.ForgetLogicalSource(deviceSourceId);
-            ownershipIndex.Remove(instanceId, deviceSourceId);
             return;
         }
 
@@ -883,7 +874,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (removal.DeviceDeleted)
         {
             await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, cancellationToken);
-            services.GetRequiredService<IDeviceHistorySweepSignal>().Request();
 
             await services.GetRequiredService<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>()
                 .SyncDevicesAsync([logicalDevice.Id], cancellationToken);
@@ -891,10 +881,9 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         _health.ForgetOffline(_sources.CanonicalSourceKey(deviceSourceId));
         _sources.ForgetLogicalSource(deviceSourceId);
-        ownershipIndex.Remove(instanceId, deviceSourceId);
         _health.ForgetHealth(deviceSourceId);
 
-        _streamPredecessors.Forget(removal.TelemetryCacheSourceIds);
+        services.GetRequiredService<TelemetryLastValues>().Forget(removal.TelemetryCacheSourceIds);
     }
 
     private sealed class SourceRemoval
@@ -941,6 +930,20 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
     private async Task ProcessBatchAsync(IReadOnlyCollection<DeviceStateUpdate> updates, StrongBox<bool> committed, CancellationToken cancellationToken)
     {
+        var feedPublishes = new List<QueuedFeedPublish>();
+        try
+        {
+            await StoreBatchAsync(updates, feedPublishes, committed, cancellationToken);
+        }
+        finally
+        {
+            _ingestQueue.EnqueueFeedPublishes(feedPublishes);
+        }
+    }
+
+    private async Task StoreBatchAsync(
+        IReadOnlyCollection<DeviceStateUpdate> updates, List<QueuedFeedPublish> feedPublishes, StrongBox<bool> committed, CancellationToken cancellationToken)
+    {
         if (updates.Count == 0) return;
 
         if (BeforeProcessBatchAsync is { } beforeProcessBatch)
@@ -956,11 +959,11 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var realtimeNotifier = scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>();
 
         var notifications = new List<QueuedRealtimePush>();
-        var feedPublishes = new List<QueuedFeedPublish>();
         var readings = new List<TelemetryReading>();
         var deviceViews = new DeviceIngestBatch(_ingestViewCache);
 
-        var batch = new StateBatch(dbContext, runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, readings);
+        var lastValues = scope.ServiceProvider.GetRequiredService<TelemetryLastValues>();
+        var batch = new StateBatch(dbContext, runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, readings, lastValues);
 
         foreach (var deviceGroup in updates.GroupBy(u => u.DeviceSourceId))
         {
@@ -983,9 +986,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var deltaUsageSeries = readings.Count == 0
             ? FrozenSet<(Guid, string)>.Empty
             : scope.ServiceProvider.GetRequiredService<Utility.DeltaUsageMeterIndex>().Series;
-        var plan = await PlanTelemetryBatchAsync(
-            scope.ServiceProvider, readings, deltaUsageSeries, cancellationToken);
-        var lastValues = ResolveTelemetryLastValueStore(scope.ServiceProvider);
+        var plan = TelemetryAppendPlanner.Plan(readings, lastValues, deltaUsageSeries, telemetryIngest.SourceTimeWindow);
         var telemetry = new TelemetryBatch();
         foreach (var row in plan.Rows)
         {
@@ -993,21 +994,17 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             telemetry.Add(row.Sample);
         }
 
-        await TelemetryAppendPlanner.CommitAsync(plan, lastValues, telemetryIngest, async () =>
+        if (!telemetry.IsEmpty || dbContext.ChangeTracker.HasChanges())
         {
-            if (!telemetry.IsEmpty || dbContext.ChangeTracker.HasChanges())
-            {
-                await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-                await dbContext.SaveChangesAsync(cancellationToken);
-                await telemetry.WriteAsync(dbContext, cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-            }
-            committed.Value = true;
-        });
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await telemetry.WriteAsync(dbContext, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        committed.Value = true;
+        lastValues.Advance(plan.Advances);
         if (AfterCommitBatchAsync is { } afterCommit)
             await afterCommit(cancellationToken);
-
-        _ingestQueue.EnqueueFeedPublishes(feedPublishes);
 
         foreach (var notification in notifications) _realtimePushes.Enqueue(notification.Push, notification.Bytes);
     }
@@ -1024,6 +1021,13 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
 
         await StopMotionRepeaterAsync(update.DeviceSourceId);
+    }
+
+    private async Task<bool> StoredMotionAsync(Guid deviceSourceId, CancellationToken cancellationToken)
+    {
+        using var scope = serviceScopeFactory.CreateScope();
+        return await DeviceCurrentStateUpsert.IsMovingAsync(
+            scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), deviceSourceId, cancellationToken);
     }
 
     private async Task SignalPtzWindowAsync(Guid cameraId, DateTimeOffset movedAt, CancellationToken cancellationToken)
@@ -1098,6 +1102,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var applied = AppliedState.Of(update, logicalResolution, device, storable, upsert);
         if (!isStaleReorder)
         {
+            batch.LastValues.Observe(logicalResolution.DeviceSourceId, upsert.StateVersion);
             await ApplyFreshStateAsync(batch.DbContext, applied, upsert.ReplacedPtz, predatesOffline, cancellationToken);
         }
 
@@ -1265,7 +1270,8 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         DeviceIngestBatch DeviceViews,
         List<QueuedRealtimePush> Notifications,
         List<QueuedFeedPublish> FeedPublishes,
-        List<TelemetryReading> Readings);
+        List<TelemetryReading> Readings,
+        TelemetryLastValues LastValues);
 
     private sealed record AppliedState(
         DeviceStateUpdate Update,
@@ -1432,38 +1438,12 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         return string.IsNullOrWhiteSpace(sourceTopic) ? sourceId.Trim() : sourceTopic.Trim();
     }
 
-    internal ITelemetryLastValueStore ResolveTelemetryLastValueStore(IServiceProvider services) =>
-        _telemetryLastValueStore ??= services.GetRequiredService<ITelemetryLastValueStore>();
-
-    internal Task<TelemetryAppendPlan> PlanTelemetryBatchAsync(
-        IServiceProvider services,
-        IReadOnlyList<TelemetryReading> readings,
-        IReadOnlySet<(Guid LogicalDeviceId, string MetricName)> deltaUsageSeries,
-        CancellationToken cancellationToken) =>
-        TelemetryAppendPlanner.PlanAsync(
-            readings,
-            ResolveTelemetryLastValueStore(services),
-            _streamPredecessors,
-            deltaUsageSeries,
-            telemetryIngest,
-            cancellationToken);
-
     internal static string ComputeFreshness(DeviceAvailability availability, DateTimeOffset now, DateTimeOffset? observedAtUtc, TimeSpan labelTtl)
         => DeviceFreshnessLabel.Compute(availability, observedAtUtc, now, labelTtl);
 
     internal static string ComputeStatePushFreshness(
         DeviceAvailability availability, DateTimeOffset now, DateTimeOffset? sourceObservedAtUtc, TimeSpan labelTtl, TimeSpan sourceTimeWindow)
         => ComputeFreshness(availability, now, TelemetrySampleIdentity.NotAheadOfCapture(sourceObservedAtUtc, now, sourceTimeWindow) ?? now, labelTtl);
-
-    private sealed class NoOpOwnershipIndex : IPluginDeviceOwnershipIndex
-    {
-        public static readonly NoOpOwnershipIndex Instance = new();
-        public bool TryGet(Guid pluginInstanceId, string externalId, out OwnedDevice owned) { owned = default; return false; }
-        public bool TryGetByLogicalId(Guid logicalDeviceId, out OwnedDevice owned) { owned = default; return false; }
-        public bool TryGetSource(Guid logicalDeviceId, string externalId, out OwnedDevice owned) { owned = default; return false; }
-        public void Upsert(string externalId, OwnedDevice owned) { }
-        public void Remove(Guid pluginInstanceId, string externalId) { }
-    }
 
     internal static string GetDeviceType(TypedDiscoveredDevice device)
     {

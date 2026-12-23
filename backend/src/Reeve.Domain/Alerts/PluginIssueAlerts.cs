@@ -7,7 +7,6 @@ public static class PluginIssueAlerts
     public const string WorkloadConsentUncheckedCode = "workload.consent_unchecked";
 
     private const string WorkloadPrefix = "workload.";
-    private const string RollIncompleteSuffix = ".module_swap_incomplete";
     private const string UnavailableSuffix = ".unavailable";
     private const string CrashLoopSuffix = ".crashloop";
     private static readonly string[] OutageDetailSuffixes = [".stuck", CrashLoopSuffix];
@@ -37,11 +36,6 @@ public static class PluginIssueAlerts
             throw new ArgumentException("A subject is not part of core-mapped issue fingerprints.", nameof(subject));
         if (coreKind == "plugin.secret_unreadable")
             return Create("plugin.secret_unreadable", new() { ["pluginInstanceId"] = instance });
-        if (coreKind == "plugin.roll_incomplete")
-        {
-            var workload = WorkloadBetween(code, [RollIncompleteSuffix])!;
-            return Create("plugin.roll_incomplete", new() { ["pluginInstanceId"] = instance, ["workload"] = workload });
-        }
         if (coreKind is "workload.diagnostic" or "workload.rollback_failed")
             return Create(coreKind, new() { ["pluginInstanceId"] = instance, ["code"] = code });
         return Create("plugin.issue", new() { ["pluginInstanceId"] = instance, ["code"] = code, ["subject"] = subject });
@@ -51,14 +45,9 @@ public static class PluginIssueAlerts
     {
         if (string.Equals(code, SecretUnreadableCode, StringComparison.Ordinal)) return "plugin.secret_unreadable";
         if (string.Equals(code, WorkloadConsentUncheckedCode, StringComparison.Ordinal)) return "workload.diagnostic";
-        if (WorkloadBetween(code, [RollIncompleteSuffix]) is not null) return "plugin.roll_incomplete";
         if (WorkloadBetween(code, [RollbackFailedSuffix]) is not null) return "workload.rollback_failed";
         return WorkloadBetween(code, DiagnosticSuffixes) is not null ? "workload.diagnostic" : null;
     }
-
-    public static bool IsRollIncompleteCode(string code) => WorkloadBetween(code, [RollIncompleteSuffix]) is not null;
-
-    public static string? WorkloadOfRollCode(string code) => WorkloadBetween(code, [RollIncompleteSuffix]);
 
     private static string? WorkloadBetween(string code, string[] suffixes)
     {

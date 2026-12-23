@@ -40,7 +40,7 @@ public sealed class InfrastructureDeviceEventSinkDisposedTests
                 clock,
                 new FakeClusterBus(),
                 new DeviceIngestViewPending(),
-                new InstalledDeviceState()),
+                new FakeDeviceView()),
             new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>()),
             new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>()),
             new InfrastructureDeviceEventFeed(Substitute.For<ILogger<InfrastructureDeviceEventFeed>>()),

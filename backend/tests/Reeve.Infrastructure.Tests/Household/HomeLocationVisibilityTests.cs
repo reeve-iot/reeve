@@ -79,6 +79,6 @@ public sealed class HomeLocationVisibilityTests
 
     private HouseholdService Service() => new(
         dbContext, authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions()),
-        Reeve.Infrastructure.Tests.Devices.TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(),
+        Reeve.Infrastructure.Tests.Devices.TestSessionLoss.None(), HomeConfigs.Over(dbContext),
         Substitute.For<ICurrentUserAccessor>());
 }

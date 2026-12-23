@@ -122,7 +122,7 @@ public sealed class DeviceModelGateCollapseTests
     }
 
     [Fact]
-    public async Task Collapsing_a_bridged_plug_into_a_new_strip_raises_the_alert_stores_it_on_the_collapse_event_and_tells_the_bridge_about_both()
+    public async Task Collapsing_a_bridged_plug_into_a_new_strip_raises_the_alert_and_stores_it_on_the_collapse_event()
     {
         var name = $"collapse-exposure-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
@@ -134,15 +134,13 @@ public sealed class DeviceModelGateCollapseTests
             .ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null, CancellationToken.None);
 
         await announcer.Received(1).AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.DeviceId == rig.StripDevice
-            && item.EndpointNumbersLost && item.NotifyBridge && item.Annotation.WarrantsAlert), Arg.Any<CancellationToken>());
-        await announcer.Received(1).AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.DeviceId == rig.PlugA
-            && item.NotifyBridge && !item.Annotation.WarrantsAlert), Arg.Any<CancellationToken>());
+            && item.EndpointNumbersLost && item.Annotation.WarrantsAlert), Arg.Any<CancellationToken>());
         var stored = ExposureAnnotationJson.Deserialize((await db.DeviceModelEvents.AsNoTracking().SingleAsync(item => item.Id == result.Collapse!.EventId)).Exposure);
         stored.Entries.Should().NotBeEmpty().And.OnlyContain(entry => entry.Change == ExposureChange.ReIdentified);
     }
 
     [Fact]
-    public async Task Collapsing_unexposed_plugs_into_an_exposed_strip_tells_the_bridge_about_the_strip_and_raises_no_re_add_alert()
+    public async Task Collapsing_unexposed_plugs_into_an_exposed_strip_raises_no_re_add_alert()
     {
         var name = $"collapse-own-exp-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
@@ -157,8 +155,7 @@ public sealed class DeviceModelGateCollapseTests
         await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Substitute.For<IDeviceRehomeAnnouncer>(), announcer)
             .ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null, CancellationToken.None);
 
-        await announcer.Received(1).AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.DeviceId == rig.StripDevice && item.NotifyBridge
-            && !item.EndpointNumbersLost), Arg.Any<CancellationToken>());
+        await announcer.DidNotReceive().AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.EndpointNumbersLost), Arg.Any<CancellationToken>());
         await announcer.DidNotReceive().AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.DeviceId == rig.PlugA), Arg.Any<CancellationToken>());
     }
 
@@ -187,7 +184,7 @@ public sealed class DeviceModelGateCollapseTests
     }
 
     [Fact]
-    public async Task A_merged_replaced_plug_that_loses_its_active_source_in_the_collapse_is_told_to_the_bridge_without_an_alert()
+    public async Task A_merged_replaced_plug_that_loses_its_active_source_in_the_collapse_raises_no_re_add_alert()
     {
         var name = $"collapse-mrg-act-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name, mergedPlugA: true);
@@ -197,8 +194,6 @@ public sealed class DeviceModelGateCollapseTests
         await GateWith(db, announcer).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(),
             Request(rig, name), null, CancellationToken.None);
 
-        await announcer.Received(1).AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.DeviceId == rig.PlugA
-            && item.NotifyBridge && !item.Annotation.WarrantsAlert), Arg.Any<CancellationToken>());
         await announcer.DidNotReceive().AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.EndpointNumbersLost), Arg.Any<CancellationToken>());
     }
 
@@ -217,10 +212,8 @@ public sealed class DeviceModelGateCollapseTests
             Request(rig, name), null, CancellationToken.None);
 
         await announcer.Received(1).AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.DeviceId == rig.StripDevice
-            && item.EndpointNumbersLost && item.NotifyBridge && item.Annotation.WarrantsAlert
+            && item.EndpointNumbersLost && item.Annotation.WarrantsAlert
             && item.Annotation.Entries.All(entry => entry.Change == ExposureChange.ReIdentified)), Arg.Any<CancellationToken>());
-        await announcer.Received(1).AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.DeviceId == rig.PlugA && item.NotifyBridge
-            && !item.Annotation.WarrantsAlert), Arg.Any<CancellationToken>());
         ExposureAnnotationJson.Deserialize((await db.DeviceModelEvents.AsNoTracking().SingleAsync(item => item.Id == result.Collapse!.EventId)).Exposure)
             .Entries.Should().NotBeEmpty();
     }
@@ -243,7 +236,7 @@ public sealed class DeviceModelGateCollapseTests
     }
 
     [Fact]
-    public async Task A_deferred_collapse_announces_the_new_device_with_the_re_add_alert_and_tells_the_bridge_about_the_retired_plug()
+    public async Task A_deferred_collapse_announces_the_new_device_with_the_re_add_alert()
     {
         var name = $"collapse-def-exp-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name, stripKnown: true);
@@ -254,9 +247,7 @@ public sealed class DeviceModelGateCollapseTests
 
         collapsed.Should().NotBeNull();
         await announcer.Received(1).AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.DeviceId == rig.StripDevice
-            && item.EndpointNumbersLost && item.NotifyBridge && item.Annotation.WarrantsAlert), Arg.Any<CancellationToken>());
-        await announcer.Received(1).AnnounceAsync(Arg.Is<DeviceExposureAnnouncement>(item => item.DeviceId == rig.PlugA && item.NotifyBridge
-            && !item.Annotation.WarrantsAlert), Arg.Any<CancellationToken>());
+            && item.EndpointNumbersLost && item.Annotation.WarrantsAlert), Arg.Any<CancellationToken>());
     }
 
     [Fact]

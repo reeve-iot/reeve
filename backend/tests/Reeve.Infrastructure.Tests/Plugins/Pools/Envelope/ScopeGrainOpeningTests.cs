@@ -100,7 +100,7 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         scopeHost.HoldOpensUntil(release.Task);
 
         var opening = bindings.Select(binding => replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(60), CancellationToken.None)).ToArray();
-        await scopeHost.OpenedAsync(bindings.Length).WaitAsync(Guard);
+        await scopeHost.OpenedAsync(opening).WaitAsync(Guard);
         release.SetResult();
         await Task.WhenAll(opening).WaitAsync(Guard);
         foreach (var binding in bindings)
@@ -147,9 +147,9 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         var kept = staying.Bind(PooledBindingKind.Type, "Fixture.Plugin", Guid.NewGuid());
         await departing.Caller().OpenScopeAsync(lost, Open(lost, "replica-a"), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
         await staying.Caller().OpenScopeAsync(kept, Open(kept, "replica-b"), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
-        cluster.Runtime.Homes.Settle(new Dictionary<string, string> { ["replica-a"] = "", ["replica-b"] = "" });
+        cluster.Runtime.Homes.Settle(new LiveReplicas(true, [new LiveReplica("replica-a", "", null, null!), new LiveReplica("replica-b", "", null, null!)]));
 
-        cluster.Runtime.Homes.Settle(new Dictionary<string, string> { ["replica-b"] = "" });
+        cluster.Runtime.Homes.Settle(new LiveReplicas(true, [new LiveReplica("replica-b", "", null, null!)]));
         await scopeHost.ClosedAsync().WaitAsync(Guard);
         var afterLoss = () => Probe(departing, lost);
 
@@ -166,7 +166,7 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         var release = new TaskCompletionSource();
         scopeHost.HoldOpensUntil(release.Task);
         var opening = replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(60), CancellationToken.None);
-        await scopeHost.OpenedAsync(1).WaitAsync(Guard);
+        await scopeHost.OpenedAsync(opening).WaitAsync(Guard);
         await replica.Caller().CloseScopeAsync(binding, TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
 
         release.SetResult();

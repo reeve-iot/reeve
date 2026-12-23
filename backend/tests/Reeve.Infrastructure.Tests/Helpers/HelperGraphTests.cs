@@ -14,7 +14,7 @@ public sealed class HelperGraphTests
         var second = Guid.NewGuid();
         var helper = Guid.NewGuid();
         var devices = DeviceState.Load(
-        [new DeviceRow(first, "Lamp", "Light", null, []), new DeviceRow(second, "Lamp", "Light", null, [])], 1, 0);
+        [new DeviceRow(first, "Lamp", "Light", null, []), new DeviceRow(second, "Lamp", "Light", null, [])]);
         var state = HelperState.Load([new HelperRow(helper, "status", null)], [(helper, "device:Lamp:Light:state"), (helper, "deviceRaw:Lamp")]);
 
         var graph = HelperGraph.Build(state, devices);
@@ -31,7 +31,7 @@ public sealed class HelperGraphTests
     {
         var deviceId = Guid.NewGuid();
         var helperId = Guid.NewGuid();
-        var device = DeviceState.Load([new DeviceRow(deviceId, "Galley", "Light", null, [])], 1, 0);
+        var device = DeviceState.Load([new DeviceRow(deviceId, "Galley", "Light", null, [])]);
         var helper = HelperState.Load([new HelperRow(helperId, "temperature", deviceId)], [(helperId, "device:Galley:Sensor:value"), (helperId, "now:minute")]);
         var graph = HelperGraph.Build(helper, device);
 
@@ -50,8 +50,8 @@ public sealed class HelperGraphTests
             [new HelperRow(attached, "temperature", deviceId), new HelperRow(other, "outside", null)],
             [(attached, "device:Galley:Sensor:value"), (attached, "helper:outside"), (other, "helper:kitchen:temperature")]);
 
-        var before = HelperGraph.Build(helpers, DeviceState.Load([new DeviceRow(deviceId, "Galley", "Light", null, [])], 1, 0));
-        var after = HelperGraph.Build(helpers, DeviceState.Load([new DeviceRow(deviceId, "kitchen", "Light", null, [])], 2, 0));
+        var before = HelperGraph.Build(helpers, DeviceState.Load([new DeviceRow(deviceId, "Galley", "Light", null, [])]));
+        var after = HelperGraph.Build(helpers, DeviceState.Load([new DeviceRow(deviceId, "kitchen", "Light", null, [])]));
 
         before.IsCycleMember(attached).Should().BeFalse();
         after.IsCycleMember(attached).Should().BeTrue();
@@ -67,8 +67,8 @@ public sealed class HelperGraphTests
         var helpers = HelperState.Load(
             [new HelperRow(attached, "temperature", deviceId), new HelperRow(other, "outside", null)],
             [(attached, "device:Galley:Sensor:value"), (attached, "helper:outside"), (other, "helper:Galley:temperature")]);
-        var withDevice = HelperGraph.Build(helpers, DeviceState.Load([new DeviceRow(deviceId, "Galley", "Light", null, [])], 1, 0));
-        var deleted = HelperGraph.Build(helpers, DeviceState.Load([], 2, 0));
+        var withDevice = HelperGraph.Build(helpers, DeviceState.Load([new DeviceRow(deviceId, "Galley", "Light", null, [])]));
+        var deleted = HelperGraph.Build(helpers, DeviceState.Load([]));
 
         withDevice.IsCycleMember(attached).Should().BeTrue();
         deleted.IsCycleMember(attached).Should().BeFalse();

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as signalR from '@microsoft/signalr'
-import { createRestartLoop, hubConnectionBuilder, IMMEDIATE_RECONNECT, stopOnClusterRefusal, type RestartLoop } from '../../../lib/hubConnection'
+import { createRestartLoop, hubConnectionBuilder, IMMEDIATE_RECONNECT, type RestartLoop } from '../../../lib/hubConnection'
 
 export type ExecutionNodeStatus = 'running' | 'success' | 'error'
 
@@ -68,14 +68,7 @@ export function useExecutionStream(workflowId: string | undefined, executionId: 
         .build()
       connection = hub
 
-      const join = async () => {
-        try {
-          await hub.invoke('JoinWorkflow', workflowId)
-        } catch (error) {
-          stopOnClusterRefusal(hub, error)
-          throw error
-        }
-      }
+      const join = () => hub.invoke('JoinWorkflow', workflowId)
       const loop = createRestartLoop(() => {
         void open()
       })

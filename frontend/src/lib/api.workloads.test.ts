@@ -107,6 +107,14 @@ describe('apiClient.workloads route/query construction', () => {
     expect(url.searchParams.get('previous')).toBe('true')
   })
 
+  it('logs() names the replica only when one is asked for', async () => {
+    await apiClient.workloads.logs('wl-1')
+    expect(new URL(capturedUrl!).searchParams.has('replica')).toBe(false)
+
+    await apiClient.workloads.logs('wl-1', { replica: 'pool-a' })
+    expect(new URL(capturedUrl!).searchParams.get('replica')).toBe('pool-a')
+  })
+
   it('orchestratorSettings.test() omits the provider query when none is given', async () => {
     await apiClient.workloads.orchestratorSettings.test()
     const url = new URL(capturedUrl!)

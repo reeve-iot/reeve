@@ -5,7 +5,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Automations.Matching;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -62,7 +62,7 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
                 clock,
                 new FakeClusterBus(),
                 new DeviceIngestViewPending(),
-                new InstalledDeviceState());
+                new FakeDeviceView());
             var provider = Substitute.For<IServiceProvider>();
             provider.GetService(typeof(IPluginDeviceRuntimeService)).Returns(runtime);
             provider.GetService(typeof(IDeviceRealtimeNotifier)).Returns(Notifier);
@@ -140,7 +140,7 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
     {
         await using var h = new Harness();
         var heard = new DeviceEventOccurredEvent(
-            Guid.Empty, BabyMonitorSoundIngest.ListeningEventType, new DeviceEventPayload { SoundClass = "crying" }, Observed);
+            Guid.Empty, DeviceEventTypeTokens.CameraListening, new DeviceEventPayload { SoundClass = "crying" }, Observed);
 
         await ((IContributedDeviceEventSink)h.Sink).ContributeEventOntoDeviceAsync(CameraId, heard, Observed, CancellationToken.None);
 
@@ -155,15 +155,12 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
     {
         await using var h = new Harness();
         var fires = new List<string?>();
-        var trigger = new DeviceEventTriggerPlugin(
-            h.EventFeed, new Dictionary<string, string> { ["deviceId"] = CameraId.ToString() });
-        await trigger.StartAsync(
-            new ReeveWorkflow.Abstractions.TriggerContext(Guid.NewGuid(), (_, payload, _) =>
-            {
-                fires.Add((string?)payload!["eventType"]);
-                return Task.CompletedTask;
-            }),
-            CancellationToken.None);
+        var trigger = new DeviceEventMatcher(new Dictionary<string, string>());
+        h.EventFeed.Subscribe((report, _) =>
+        {
+            if (trigger.Match(report) is { } match) fires.Add((string?)match.Payload!["eventType"]);
+            return Task.CompletedTask;
+        });
 
         for (var beat = 0; beat < 5; beat++)
         {

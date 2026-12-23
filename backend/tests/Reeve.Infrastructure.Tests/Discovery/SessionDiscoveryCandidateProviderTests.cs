@@ -1,82 +1,207 @@
+using System.Collections.Concurrent;
+using System.Text;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Auditing;
 using Reeve.Discovery.Contracts;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Discovery;
+using Reeve.Infrastructure.Discovery.Matchers;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Automations;
+using Reeve.Infrastructure.Tests.Cluster.Units;
+using Reeve.Infrastructure.Tests.ObjectStorage;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Discovery;
+using Reeve.PluginAbstractions.ObjectStorage;
 using Xunit;
+using CandidateEntity = Reeve.Domain.Entities.DiscoveredCandidate;
 
 namespace Reeve.Infrastructure.Tests.Discovery;
 
-public sealed class SessionDiscoveryCandidateProviderTests
+public sealed class SessionDiscoveryCandidateProviderTests : IAsyncDisposable
 {
-    private static SessionDiscoveryCandidateProvider Build() =>
-        new(NullLogger<SessionDiscoveryCandidateProvider>.Instance);
+    private readonly CountingTime time = new();
+    private readonly InMemoryObjectStorageBackend store = new();
+    private readonly SaveFault fault = new();
+    private readonly CapturingLogger log = new();
+    private readonly ServiceProvider services;
+    private readonly SessionDiscoveryCandidateProvider provider;
 
-    private static DiscoveryCandidateEnvelope BleEnvelope(string identifier, IReadOnlyDictionary<string, object?>? metadata = null) =>
-        new("ble", identifier, metadata ?? new Dictionary<string, object?>(), DateTimeOffset.UtcNow);
-
-    [Fact]
-    public async Task An_enqueued_candidate_is_drained_as_a_DiscoveredCandidate_on_the_next_scan()
+    public SessionDiscoveryCandidateProviderTests()
     {
-        var provider = Build();
+        var database = Guid.NewGuid().ToString("N");
+        services = new ServiceCollection()
+            .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database).AddInterceptors(fault))
+            .AddKeyedSingleton<IObjectStorage>(
+                "core:discovery", (_, _) => TestObjectStorageHelpers.CreateProvider(store).ForCore("discovery"))
+            .AddSingleton(new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])))
+            .AddSingleton(Substitute.For<IAuditWriter>())
+            .AddSingleton(Options.Create(new DiscoveryOptions()))
+            .AddSingleton(TestDomainMetrics.Create())
+            .AddSingleton(Substitute.For<ISystemClock>())
+            .AddSingleton<ILogger<DiscoveryCandidateWriter>>(NullLogger<DiscoveryCandidateWriter>.Instance)
+            .AddScoped<DiscoveryCandidateWriter>()
+            .BuildServiceProvider();
+        provider = new SessionDiscoveryCandidateProvider(services.GetRequiredService<IServiceScopeFactory>(), time, log);
+    }
 
-        provider.TryEnqueue(BleEnvelope("AA:BB:CC:DD:EE:FF")).Should().BeTrue();
-        var drained = await provider.DiscoverAsync(CancellationToken.None);
-
-        drained.Should().ContainSingle();
-        drained[0].Type.Should().Be("ble");
-        drained[0].Identifier.Should().Be("AA:BB:CC:DD:EE:FF");
-        drained[0].SuggestedPluginTypeId.Should().BeNull("the matcher index fills it later in DiscoveryService");
+    public async ValueTask DisposeAsync()
+    {
+        fault.Active = false;
+        await provider.StopAsync(CancellationToken.None);
+        provider.Dispose();
+        await services.DisposeAsync();
     }
 
     [Fact]
-    public async Task Draining_twice_yields_the_candidate_only_once()
+    public async Task What_the_sessions_report_is_written_within_the_interval_without_a_scan()
     {
-        var provider = Build();
-        provider.TryEnqueue(BleEnvelope("dev-1"));
+        await StartAsync();
+        provider.TryEnqueue(Envelope("dev-1", new Dictionary<string, object?> { ["rssi"] = -71, ["name"] = "Flower care" }))
+            .Should().BeTrue();
 
-        (await provider.DiscoverAsync(CancellationToken.None)).Should().ContainSingle();
-        (await provider.DiscoverAsync(CancellationToken.None)).Should().BeEmpty("the channel was drained");
+        time.Advance(SessionDiscoveryCandidateProvider.WriteInterval);
+
+        await UntilStoredAsync("dev-1");
+        (await MetadataAsync("dev-1")).Should().Contain("-71").And.Contain("Flower care");
+    }
+
+    [Fact]
+    public async Task Candidates_that_could_not_be_written_wait_for_the_next_write()
+    {
+        await StartAsync();
+        fault.Active = true;
+        provider.TryEnqueue(Envelope("dev-1"));
+        time.Advance(SessionDiscoveryCandidateProvider.WriteInterval);
+        await CountingTime.UntilAsync(() => log.Warnings.Count == 1, "the failed write is logged");
+
+        fault.Active = false;
+        time.Advance(SessionDiscoveryCandidateProvider.WriteInterval);
+
+        await UntilStoredAsync("dev-1");
+    }
+
+    [Fact]
+    public async Task A_stopping_replica_writes_what_is_still_waiting()
+    {
+        await StartAsync();
+        provider.TryEnqueue(Envelope("dev-1"));
+
+        await provider.StopAsync(CancellationToken.None);
+
+        Stored().Should().BeEquivalentTo("dev-1");
+    }
+
+    [Fact]
+    public async Task A_written_candidate_is_not_written_again_until_it_is_reported_again()
+    {
+        provider.TryEnqueue(Envelope("dev-1"));
+        await provider.StopAsync(CancellationToken.None);
+        await RemoveRowsAsync();
+
+        await provider.StopAsync(CancellationToken.None);
+        Stored().Should().BeEmpty();
+
+        provider.TryEnqueue(Envelope("dev-1"));
+        await provider.StopAsync(CancellationToken.None);
+        Stored().Should().BeEquivalentTo("dev-1");
     }
 
     [Fact]
     public async Task Repeated_announcements_of_one_candidate_take_one_slot_and_keep_the_latest()
     {
-        var provider = Build();
         for (var i = 0; i < 1500; i++)
         {
-            provider.TryEnqueue(BleEnvelope("chatty", new Dictionary<string, object?> { ["rssi"] = i })).Should().BeTrue();
+            provider.TryEnqueue(Envelope("chatty", new Dictionary<string, object?> { ["rssi"] = i })).Should().BeTrue();
         }
 
-        provider.TryEnqueue(BleEnvelope("quiet")).Should().BeTrue();
-        var drained = await provider.DiscoverAsync(CancellationToken.None);
+        provider.TryEnqueue(Envelope("quiet")).Should().BeTrue();
+        await provider.StopAsync(CancellationToken.None);
 
-        drained.Select(c => c.Identifier).Should().BeEquivalentTo(["chatty", "quiet"]);
-        drained.Single(c => c.Identifier == "chatty").Metadata["rssi"].Should().Be(1499);
+        Stored().Should().BeEquivalentTo("chatty", "quiet");
+        (await MetadataAsync("chatty")).Should().Contain("1499");
     }
 
     [Fact]
-    public async Task A_full_queue_refuses_a_new_candidate_keeps_the_waiting_ones_and_warns_at_the_next_scan()
+    public async Task A_full_queue_refuses_a_new_candidate_keeps_the_waiting_ones_and_warns_at_the_next_write()
     {
-        var logger = new CapturingLogger();
-        var provider = new SessionDiscoveryCandidateProvider(logger);
         for (var i = 0; i < 1000; i++)
         {
-            provider.TryEnqueue(BleEnvelope($"dev-{i}")).Should().BeTrue();
+            provider.TryEnqueue(Envelope($"dev-{i}")).Should().BeTrue();
         }
 
-        provider.TryEnqueue(BleEnvelope("one-too-many")).Should().BeFalse();
-        provider.TryEnqueue(BleEnvelope("dev-0")).Should().BeTrue("a waiting candidate is refreshed, not refused");
-        var drained = await provider.DiscoverAsync(CancellationToken.None);
+        provider.TryEnqueue(Envelope("one-too-many")).Should().BeFalse();
+        provider.TryEnqueue(Envelope("dev-0")).Should().BeTrue("a waiting candidate is refreshed, not refused");
+        await provider.StopAsync(CancellationToken.None);
 
-        drained.Should().HaveCount(1000).And.Contain(c => c.Identifier == "dev-0");
-        logger.Warnings.Should().ContainSingle();
-        provider.TryEnqueue(BleEnvelope("one-too-many")).Should().BeTrue("the scan drained the queue");
+        Stored().Should().HaveCount(1000).And.Contain("dev-0");
+        log.Warnings.Should().ContainSingle();
+        provider.TryEnqueue(Envelope("one-too-many")).Should().BeTrue("the write made room");
+    }
+
+    [Fact]
+    public void An_unknown_type_is_rejected_and_not_enqueued() =>
+        provider.TryEnqueue(new DiscoveryCandidateEnvelope("notreal", "dev-x", new Dictionary<string, object?>(), DateTimeOffset.UnixEpoch))
+            .Should().BeFalse();
+
+    [Fact]
+    public void An_empty_identifier_is_rejected() => provider.TryEnqueue(Envelope("   ")).Should().BeFalse();
+
+    private static DiscoveryCandidateEnvelope Envelope(string identifier, IReadOnlyDictionary<string, object?>? metadata = null) =>
+        new("ble", identifier, metadata ?? new Dictionary<string, object?>(), DateTimeOffset.UnixEpoch);
+
+    private async Task StartAsync()
+    {
+        await provider.StartAsync(CancellationToken.None);
+        await CountingTime.UntilAsync(() => time.Timers >= 1, "the write timer runs");
+    }
+
+    private Task UntilStoredAsync(string identifier) =>
+        CountingTime.UntilAsync(() => Stored().Contains(identifier), "the waiting candidate is written");
+
+    private List<string> Stored()
+    {
+        using var scope = services.CreateScope();
+        return [.. scope.ServiceProvider.GetRequiredService<ReeveDbContext>()
+            .DiscoveredCandidates.AsNoTracking().Select(row => row.Identifier)];
+    }
+
+    private async Task RemoveRowsAsync()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.DiscoveredCandidates.RemoveRange(db.DiscoveredCandidates);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<string> MetadataAsync(string identifier)
+    {
+        var bytes = await services.GetRequiredKeyedService<IObjectStorage>("core:discovery")
+            .GetBytesAsync(CandidateEntity.MetadataKey("ble", identifier), CancellationToken.None);
+        return Encoding.UTF8.GetString(bytes!);
+    }
+
+    private sealed class SaveFault : SaveChangesInterceptor
+    {
+        public bool Active { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            Active ? throw new DbUpdateException("the database is away") : base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 
     private sealed class CapturingLogger : ILogger<SessionDiscoveryCandidateProvider>
     {
-        public List<string> Warnings { get; } = new();
+        public ConcurrentQueue<string> Warnings { get; } = new();
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -86,49 +211,8 @@ public sealed class SessionDiscoveryCandidateProviderTests
         {
             if (logLevel == LogLevel.Warning)
             {
-                Warnings.Add(formatter(state, exception));
+                Warnings.Enqueue(formatter(state, exception));
             }
         }
-    }
-
-    [Fact]
-    public void An_unknown_type_is_rejected_and_not_enqueued()
-    {
-        var provider = Build();
-        var rejected = new DiscoveryCandidateEnvelope("notreal", "dev-x", new Dictionary<string, object?>(), DateTimeOffset.UtcNow);
-
-        provider.TryEnqueue(rejected).Should().BeFalse();
-    }
-
-    [Fact]
-    public void An_empty_identifier_is_rejected()
-    {
-        var provider = Build();
-        provider.TryEnqueue(BleEnvelope("   ")).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task Metadata_is_preserved_through_the_channel_to_the_drained_candidate()
-    {
-        var provider = Build();
-        var metadata = new Dictionary<string, object?>
-        {
-            ["rssi"] = -71,
-            ["name"] = "Flower care",
-            ["manufacturerData"] = "AABBCC",
-            ["serviceUUIDs"] = new[] { "0000fe95-0000-1000-8000-00805f9b34fb" },
-        };
-        provider.TryEnqueue(BleEnvelope("AA:BB:CC:DD:EE:FF", metadata)).Should().BeTrue();
-
-        var drained = await provider.DiscoverAsync(CancellationToken.None);
-
-        drained[0].Metadata.Should().ContainKeys("rssi", "name", "manufacturerData", "serviceUUIDs");
-        drained[0].Metadata["rssi"].Should().Be(-71);
-    }
-
-    [Fact]
-    public void ProviderType_is_the_stable_session_discriminator()
-    {
-        Build().ProviderType.Should().Be("workload-session");
     }
 }

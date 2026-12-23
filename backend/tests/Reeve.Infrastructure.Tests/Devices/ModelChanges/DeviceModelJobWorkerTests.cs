@@ -1,4 +1,3 @@
-using Reeve.Cluster;
 using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,7 +7,6 @@ using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelChanges;
-using Reeve.Infrastructure.Cluster;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Devices.ModelChanges;
@@ -32,32 +30,6 @@ public sealed class DeviceModelJobWorkerTests
         await store.Received(1).ScheduleRetryAsync(job.Id, Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
         await store.DidNotReceive().TryCompleteAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(),
             Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Ineligible_replica_does_not_claim_a_model_job()
-    {
-        var store = Substitute.For<IDeviceModelJobStore>();
-        var eligibility = new ReplicaEligibility();
-        eligibility.Fence();
-
-        var worked = await Create(store, Substitute.For<IDeviceModelRevalidator>(), eligibility: eligibility)
-            .RunOneAsync(CancellationToken.None);
-
-        worked.Should().BeFalse();
-        await store.DidNotReceive().TryClaimAsync(Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_draining_replica_does_not_claim_a_model_job()
-    {
-        var store = Substitute.For<IDeviceModelJobStore>();
-        var phase = new Reeve.Tests.Shared.TestTriggerSync.SettablePhase { Current = ReplicaPhase.Draining };
-
-        var worked = await Create(store, Substitute.For<IDeviceModelRevalidator>(), phase: phase).RunOneAsync(CancellationToken.None);
-
-        worked.Should().BeFalse();
-        await store.DidNotReceive().TryClaimAsync(Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -164,24 +136,6 @@ public sealed class DeviceModelJobWorkerTests
         worker.ExecuteTask!.IsCompleted.Should().BeFalse();
         stopping.Cancel();
         await worker.StopAsync(CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task A_fenced_replica_waits_without_reading_the_next_wake_from_the_store()
-    {
-        var store = Substitute.For<IDeviceModelJobStore>();
-        var eligibility = new ReplicaEligibility();
-        eligibility.Fence();
-        var signal = new CountingSignal(2);
-        var worker = Create(store, Substitute.For<IDeviceModelRevalidator>(), signal, eligibility: eligibility);
-        using var stopping = new CancellationTokenSource();
-
-        await worker.StartAsync(stopping.Token);
-        await signal.Reached.WaitAsync(TimeSpan.FromSeconds(5));
-        stopping.Cancel();
-        await worker.StopAsync(CancellationToken.None);
-
-        await store.DidNotReceive().GetNextWakeDelayAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -366,8 +320,7 @@ public sealed class DeviceModelJobWorkerTests
     }
 
     private static DeviceModelJobWorker Create(IDeviceModelJobStore store, IDeviceModelRevalidator revalidator,
-        IDeviceModelJobSignal? signal = null, DeviceModelOptions? options = null, IDeviceModelCollapseHandler? collapse = null, ICollapseStuckAlerts? stuck = null,
-        ReplicaEligibility? eligibility = null, IReplicaPhase? phase = null)
+        IDeviceModelJobSignal? signal = null, DeviceModelOptions? options = null, IDeviceModelCollapseHandler? collapse = null, ICollapseStuckAlerts? stuck = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(store);
@@ -378,22 +331,7 @@ public sealed class DeviceModelJobWorkerTests
         var provider = services.BuildServiceProvider();
         var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
         return new DeviceModelJobWorker(scopeFactory, signal ?? new DeviceModelJobSignal(),
-            Microsoft.Extensions.Options.Options.Create(options ?? new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance, eligibility ?? new ReplicaEligibility(), phase ?? new Reeve.Tests.Shared.TestTriggerSync.SettablePhase());
-    }
-
-    private sealed class CountingSignal(int waitsToReach) : IDeviceModelJobSignal
-    {
-        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int waits;
-        public Task Reached => reached.Task;
-        public void Pulse() { }
-
-        public async Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)
-        {
-            if (Interlocked.Increment(ref waits) < waitsToReach) return;
-            reached.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-        }
+            Microsoft.Extensions.Options.Options.Create(options ?? new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance);
     }
 
     private static DeviceModelJob CollapseJob()

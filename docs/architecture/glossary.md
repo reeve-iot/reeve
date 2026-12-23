@@ -145,8 +145,8 @@ devices, settings and health show up in the home.
 **Plugin type** — the identity a plugin declares. Permission grants are keyed to it, and peer calls
 address it. **Plugin instance** — one configured, running copy of a type; the unit of settings, health,
 issues, views, sidecars and tokens. **Dispatch check** — the test a replica applies before handing a running plugin instance to a
-request or to background work: the pinned generation must hold an enabled row for it, at a configuration revision the running
-copy has reached. A refusal reads as "not running".
+request or to background work: the replica must be eligible for work, and the instance must run in the pool its type is
+assigned to. A refusal reads as "not running".
 
 **Manifest** — the plugin's declaration: entry assembly, requested permissions and hosts,
 compatibility range, optional signature, discovery matchers, configuration schema, and any workload
@@ -170,26 +170,16 @@ signing key that verifies nothing until an operator pins it.
 **Update anomaly** — an identity or privilege change between versions that stops an install and demands
 an acknowledgement bound to that exact release.
 
-**Requires restart / Rejected / Backend too old** — the three outcomes an install reports for a version it left
-inactive, at most one per install or per instance: the response carries one, and the instance carries one marker, which
-a later judgement replaces or clears and a successful start clears. A peer's activation writes no *Requires restart* and
-no *Rejected* marker; a start or reload on any replica can write *Backend too old*. *Requires restart*: a restart of
-this replica could complete the install. *Rejected*: the replica refused the artifact in a way that repeats on boot, so
-a restart is not a promise, and the reason names the refusal; install a different version, or remove the conflict the
-reason names where it names one. *Backend too old*: this backend is outside the host range the version declares, or does
-not support the build, and the reason names the bound or the .NET version the build requires; run a backend the version
-supports, or install a version this backend supports, because a restart does not change what this backend supports. The
-conditions of each, including the case where the install reads none of the three and the instance's health shows the
-failure, are in [the table of an install's
-outcome](plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+**Rejected / Backend too old** — the two outcomes an install reports for an installed version this backend does not offer, at
+most one per install or per instance: the response carries one, and the instance carries one marker, which a later install
+replaces or clears and a successful start clears. *Backend too old*: this backend does not provide the SDK or the .NET
+version the build needs; run a backend the version supports, or install a version this backend supports. *Rejected*: the
+version is refused for another reason, which the marker names; install a different version. A restart cures neither. The
+conditions are in [the table of an install's
+outcome](plugins.md#an-install-reports-why-its-version-is-not-offered).
 
 **Config flow** — an opt-in multi-step interactive setup a plugin drives, in place of a flat form.
-**Flow owner** is the process that started a config or repair flow and runs its every submit; another
-process **adopts** the flow — becomes its owner — once that one no longer runs (its replica stopped, crashed and its
-lease expired, or now runs another process), or when none is recorded.
-
-**Safe mode** — a degraded boot that skips plugin loading, repository sync and workflow execution,
-engaged automatically after repeated boot failures.
+Any replica runs its steps, one at a time; the flow ends when the replica that holds its state stops.
 
 **Instance action flow** — a flow a running plugin instance offers on its action menu ("Pair device",
 "Manage admins"). The plugin decides at run time which flows exist; the host draws their steps with no
@@ -275,21 +265,9 @@ egress: back to the backend.
 
 **Runtime provider** — what materialises a workload: Kubernetes, Docker or manual rendering.
 
-**Roll window** — the builds one host build may run beside, checked once at start-up before any migration. By default it
-is the **exact window**: only members with an identical informational version (`1.0.0` and `1.0.0+4211` are different builds).
-A build that sets **`RollFrom`** (the MSBuild property `ReeveRollFrom`, stamped into the host assembly) accepts every build whose
-version is at least that, by SemVer precedence with build metadata ignored. A replica outside the window of a member that holds
-a lease refuses to start (exit code 76); a refusal is not a boot failure and never counts toward safe mode. What a build in the window may change is [the overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window).
+**Full stop** — an upgrade in which every replica of the old build stops before the first replica of the new one starts. A release with a migration needs it, and the start check refuses to migrate while another replica is alive ([the full stop](../operations/upgrading.md#the-full-stop)). A release without a migration may replace the replicas one at a time.
 
-**Contract step** — a removal or tightening in a migration (a dropped column, a unique index, a column made required) that a build older than it cannot survive. It carries `// CONTRACT (expand X.Y.Z)`, and ships in a release whose `RollFrom` is above that core ([constraints](constraints.md#a-contract-step-waits-two-releases-and-carries-a-marker)).
-
-**Expand** — the earlier step of a contract step: the release, by its core, in which builds stopped reading or writing the object the contract step later removes.
-
-**Full-stop release** — a release whose `RollFrom` is its own core, because its change cannot overlap an older build (a hot-table index build, a frozen name renamed, a library jump that does not roll): every build in the old fleet stops before the first new replica starts.
-
-**Hot table** — a table every replica writes continuously (the telemetry hypertables, the workflow journal, the change log); building an index on one or rewriting it locks every replica's writes, so it is a full-stop release.
-
-**Frozen name** — a name two builds share by spelling (a change-log type, a unit kind, an Ask kind, a bus channel, a claim or slot key formula, a hub method); renaming it is a full-stop release.
+**Frozen name** — a name two builds share by spelling (a unit kind, a bus channel, a claim or slot key formula, a hub method); it is renamed only by a release with a migration ([constraints](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)).
 
 **Session plane** (workload gateway) — the backend-terminated WebSocket over which a sidecar talks to
 the backend. The authority on whether a workload is present.
@@ -320,72 +298,47 @@ Bluetooth bind keys. Never auto-deleted, matched by label, single-owner.
 **Adoption** — binding pre-existing labelled resources to a new workload instance after ownership
 evidence is verified.
 
-**Change log** — the cluster library's record of configuration changes: one entry per changed aggregate type and key,
-appended in the transaction that commits the change. **Reconciler** — Reeve's code that rebuilds one aggregate type's
-state from a database snapshot and schedules the work that converges components from it. **Generation** — a replica's
-immutable set of those states, one per type; a request reads the generation it pinned at admission.
+**Configuration group** — a part of the configuration (the devices, the access data, the workflows) that a replica loads,
+holds in memory and replaces as a whole. A change reloads it on every replica.
 
-**Write acknowledgement** — the cluster library's confirmation that every serving replica has applied a configuration
-write. The write's request is answered after it, or with `202 write_unconfirmed` when the wait runs out.
-
-**Fenced replica** — a replica that has stopped serving because a fact about itself, its lease or its applier, says it
-cannot keep the acknowledgement's promise. It refuses requests outside a small reachable set and rejoins with a full
-load. **Skip** — an operator's decision, opened with `--cluster-skip`, to let replicas pass change-log entries of one type
-that its reconciler cannot apply.
+**Fenced replica** — a replica that has stopped its exclusive work because its lease could not be renewed, a fatal fault
+occurred or the database moved to a new timeline. It fails its readiness check and rejoins by itself.
 
 **Running replica** — one whose member row in the cluster library reads `joining` or `active` with a valid lease, or
 `fenced`. A stopped replica keeps a `draining` row and a crashed one an expired lease, and neither is running.
 
-**Process id** — the id `ReplicaProcessIdentity` draws once per process. It names one run of a replica for the plugin
-roll, the module-swap acknowledgement and requests between replicas, and unlike the library's epoch it survives a fence and rejoin.
+**Process id** — the id `ReplicaProcessIdentity` draws once per process. It names one run of a replica for
+requests between replicas, and unlike the library's epoch it survives a fence and rejoin.
 
-**Host-build check** — Reeve's comparison of this replica's full build string with every leased `joining` or `active`
-member's version; any difference, a read fault or this replica's absence is a split, and work that needs one build waits.
-
-**Member ask** — the cluster library's request to one replica by its id, answered by that replica's one member handler;
-Reeve's flow steps and ends, redescribe, replica logs and the recovery restart travel on it. **Keyed ask** — the library's
-request to whichever replica owns a unit kind's key, answered by the handler registered for that kind; the Matter
-bridge's commissioning verbs, its resync and its holder question travel on it to `matter-bridge-link`. **Keyed
-resource** — a unit kind whose keys the application creates and ends instead of the placer.
+**Keyed resource** — a unit kind whose keys the application creates and ends instead of the placer.
 
 **Unit kind** — a named piece of exclusive background work that the cluster library places on one serving replica
-and moves when that replica drains, fences or dies. **Held kinds** — the Reeve unit kinds a replica holds right now, published
-in its status report and listed on the Cluster tab; advisory, so a kind may briefly appear on two replicas.
+and moves when that replica drains, fences or dies. Its row in `reeve_cluster.owned` names the holder.
 **Unit host** — Reeve's adapter between its own work and a unit kind: `ReeveUnit` starts a Reeve unit when the replica
 takes the kind and stops it when the kind is lost, and `JobUnit` runs a periodic job's loop only while the kind is
 owned. Both retry a start that throws, with a growing backoff, until the kind is lost.
 
+**Maintenance step** (also background step) — one piece of periodic work of the home, such as a clean-up or the repository
+sync: a class that does the work once, with a period and a time limit. **Maintenance grain** — the one grain that runs all
+steps for the whole home, on one replica at a time. The box "Background work" on the Cluster tab lists the steps.
+
+**Repository sync grain** — the grain that runs every sync of one repository or index, one after another.
+
+**Storage switch** — the move of all objects from the active object storage provider to another one. While it is open, writes
+to the object storage are refused.
+
 **Held mutex** (`ClusterMutex`) — a per-key exclusion whose holder lives outside a unit: a held slot of the cluster
 library with a limit of one, a 30 s time to live and a renewal every 10 s. Its `Lost` token fires, for good, at a fence,
 at drain start, when its renewal is refused or overdue, and at disposal; the holder stops its work and then releases.
-A drain does not end its slot. Plugin connection leases, the workflow run lock, the workloads
-engine's leadership and the plugin operation locks are held mutexes.
+A drain does not end its slot. The workflow run lock is a held mutex.
 
 **Tenure** — one holding of exclusive work: a unit kind's ownership, with its fencing token, or a held mutex. It is never
 extended, and a readmitted replica takes a new one.
 
-**Turn** — one replica's reload of a plugin type during an update's plugin roll. The leader sends it; the
-replica runs it, claims it, and releases it with an outcome: succeeded, failed, interrupted, or did not run.
-
-**Claim** — a replica's lease on its turn, held in the plugin type's row of `integration.plugin_roll_turns` on the
-database clock. It is renewed while the turn runs, checked before each fence the turn raises, and released when
-the turn ends. A claim succeeds only on a released row of its own update that is neither halted nor given up.
-
-**Halt** — the plugin roll stopped at a failure: a failed turn, a turn that did not finish, or an
-unacknowledged fault at the target version. It is recorded in the claim row with a `haltId`; a restart, a
-crash or a leader failover leaves it standing, and an operator's Retry or Give up ends it.
-
-**Acknowledgement set** — the faults at the target version an operator has retried past, each with the highest
-sequence acknowledged. A fault in it does not halt again unless it recurs with a higher sequence. It belongs to
-one update and starts empty for the next.
-
-**Fleet size** — the number of active silos of the backend cluster, which is the number of live replicas the plugin roll waits for before
-it sends a turn or answers done. A replica that stopped gracefully leaves the silos, so the roll does not wait for it.
-
 ## Alerts and system status
 
 **Alert** — one row on the shared alert store for one problem that needs a person: a severity, a message, an
-optional fix route and the count of its repeats. Plugin issues, workload and roll conditions, egress denials,
+optional fix route and the count of its repeats. Plugin issues, workload conditions, egress denials,
 certificate rejections, cluster faults and disabled automations are all alerts. A **plugin issue** is the alert a
 plugin raises through the issue registry.
 
@@ -421,11 +374,12 @@ own permission.
 **Bubble** — the bell at the top right that lists the alerts that started needing attention since the user's previous
 sign-in. "Dismiss for now" hides one from this user's bubble only; "dismiss forever" silences it for everyone.
 
-**Replica status report** — what each replica reports about itself every 3 seconds as the `reeve` section of the cluster status registry (no report once 45 seconds old): its
-safe mode, faulted plugin instances, secret health, held kinds, process id and faulted pool clients; its build is its member row's version. The [health pass](../reference/alerts.md#the-health-pass) turns the reports into alerts and
+**Replica status report** — what a replica says about itself when it is asked: its faulted plugin instances and plugin health,
+secret health, refused managed configuration, declared snapshots and faulted pool clients, with its build and start time. `IFleetReports` asks
+every active replica of the backend cluster and waits at most 4 seconds; nothing is stored. The [health pass](../reference/alerts.md#the-health-pass) turns the reports into alerts and
 clears them only on positive evidence that a condition is gone. **Status registry** — the cluster library's per-member status
-sections on PostgreSQL, read through `IClusterStatus` and at `/api/admin/cluster/status`. **Silent replica** — one the status
-page expects that has no fresh report; its boxes read incomplete.
+sections on PostgreSQL, read through `IClusterStatus` and at `/api/admin/cluster/status`. **Silent replica** — an active
+replica that did not answer in time; the Cluster tab says "Did not answer", and no alert clears meanwhile.
 
 ## Interface
 

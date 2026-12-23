@@ -56,23 +56,7 @@ public sealed class WorkflowEngineWiringTests
         AuditTransitions(configured).Should().Be(expected);
     }
 
-    [Fact]
-    public void A_deployment_that_says_nothing_claims_a_fire_for_the_hosts_window_and_not_the_packages()
-    {
-        DedupWindow(configured: null).Should().Be(
-            TimeSpan.FromSeconds(new WorkflowOptions().Engine.FireDedupWindowSeconds),
-            "the package's longer window swallows a genuine repeat the host's documented one admits");
-    }
-
-    [Fact]
-    public void A_deployment_that_set_a_dedup_window_claims_a_fire_for_that_long()
-    {
-        DedupWindow(configured: "2").Should().Be(TimeSpan.FromSeconds(2));
-    }
-
     [Theory]
-    [InlineData("Workflow:Engine:FireDedupWindowSeconds", "0")]
-    [InlineData("Workflow:Engine:FireDedupWindowSeconds", "301")]
     [InlineData("Workflow:Engine:ResumeIntervalSeconds", "0")]
     [InlineData("Workflow:Engine:ResumeIntervalSeconds", "3601")]
     [InlineData("Workflow:Engine:ResumeMaxBatch", "0")]
@@ -263,9 +247,6 @@ public sealed class WorkflowEngineWiringTests
     private static ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions ParkOptions(string? configured) =>
         EngineOptions("Workflow:Engine:DurableSleepParkWhenAtLeastSeconds", configured);
 
-    private static TimeSpan DedupWindow(string? configured) =>
-        EngineOptions("Workflow:Engine:FireDedupWindowSeconds", configured).FireDedupWindow;
-
     private static int? Ceiling(string? configured) =>
         EngineOptions("Workflow:Engine:ContainerTimeoutSeconds", configured).DefaultContainerTimeoutSeconds;
 
@@ -327,12 +308,9 @@ public sealed class WorkflowEngineWiringTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
-        services.AddSingleton<Reeve.Application.Bootstrap.ISafeModeState>(
-            new Reeve.Application.Bootstrap.SafeModeState(false, null));
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         services.AddClusterLibraryStandIns();
         return services;
     }

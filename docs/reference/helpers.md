@@ -209,7 +209,7 @@ commit.
 ```
 
 The values shown are the defaults. `evaluationDebounceMs` defaults to 100 and accepts 0 to 600000. A value outside
-the range is rejected at save. A replica that does not serve (it is fenced or still loading) dispatches no evaluations.
+the range is rejected at save.
 
 ## Frontend surfaces
 
@@ -223,7 +223,6 @@ with increment and decrement buttons.
 |---|---|
 | A helper is refused on save with `expression-result-type-mismatch` | The expression's result is not the declared result type. Declare the type it computes, or change the type through a [type change](#type-change). |
 | A helper expression is rejected on save with a cycle | It transitively depends on itself. The returned path names the loop. |
-| An expression helper stops updating on one replica | That replica does not serve (fenced or still loading) and dispatches nothing. It catches up once it serves again. |
 | A helper keeps following a device under its old name | The rename bypassed change tracking (bulk update or raw SQL), so no replica saw it. Route the write through the normal save path. |
 | Helper creation fails at the limit | The per-installation cap (`Helpers:MaxHelpers`). Raise it or delete unused helpers. |
 | Helpers vanish when a device is removed | Attached helpers are deleted with their logical device. References then resolve to null with one log warning. |

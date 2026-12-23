@@ -1,28 +1,20 @@
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 
 namespace Reeve.Infrastructure.BackendCluster;
 
-internal sealed partial class BackendSiloHost(
+internal sealed class BackendSiloHost(
     BackendSiloLauncher launcher,
     BackendClusterGate gate,
-    BackendReplicas replicas,
-    ISafeModeState safeMode,
-    ILogger<BackendSiloHost> logger) : IHostedLifecycleService, IAsyncDisposable
+    BackendReplicas replicas) : IHostedLifecycleService, IAsyncDisposable
 {
     private readonly CancellationTokenSource stopping = new();
+    private readonly Lock stopGate = new();
     private BackendSilo? silo;
     private Task following = Task.CompletedTask;
+    private Task? stop;
 
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
-        if (safeMode.IsActive)
-        {
-            LogSafeMode(logger);
-            return;
-        }
-
         silo = await launcher.LaunchAsync(cancellationToken).ConfigureAwait(false);
         following = replicas.FollowAsync(silo.Address, silo.Membership, stopping.Token);
         gate.Open(silo.Grains);
@@ -36,26 +28,31 @@ internal sealed partial class BackendSiloHost(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task StoppedAsync(CancellationToken cancellationToken) => StopSiloAsync();
+    public Task StoppedAsync(CancellationToken cancellationToken) => StopSiloAsync(cancellationToken);
 
     public async ValueTask DisposeAsync()
     {
-        await StopSiloAsync().ConfigureAwait(false);
+        await StopSiloAsync(CancellationToken.None).ConfigureAwait(false);
         stopping.Dispose();
     }
 
-    private async Task StopSiloAsync()
+    private Task StopSiloAsync(CancellationToken cancellationToken)
     {
-        if (Interlocked.Exchange(ref silo, null) is not { } running)
+        lock (stopGate)
+        {
+            return stop ??= StopOnceAsync(cancellationToken);
+        }
+    }
+
+    private async Task StopOnceAsync(CancellationToken cancellationToken)
+    {
+        if (silo is null)
         {
             return;
         }
 
         await stopping.CancelAsync().ConfigureAwait(false);
-        await running.DisposeAsync().ConfigureAwait(false);
+        await silo.StopAsync(cancellationToken).ConfigureAwait(false);
         await following.ConfigureAwait(false);
     }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "This replica runs in safe mode and starts no silo of the backend cluster.")]
-    private static partial void LogSafeMode(ILogger logger);
 }

@@ -44,8 +44,8 @@ const healthy: PluginPoolDetailsResponse = {
     { key: 'two', hostName: 'pool-b', state: 'Active', build: '1.0.0', startedAt: '2026-05-21T08:00:00Z', lastSeenAt: '2026-05-21T09:00:00Z' },
   ],
   instances: [
-    { instanceId: lampId, name: 'Lamp bridge', pluginTypeId: 'zigbee', enabled: true, state: 'Running', healthStatus: 'Healthy', healthMessage: null, faultCode: null, faultMessage: null, replicaKey: 'one' },
-    { instanceId: bellId, name: 'Bell bridge', pluginTypeId: 'zigbee', enabled: true, state: 'Failed', healthStatus: null, healthMessage: null, faultCode: 'start_failed', faultMessage: 'No port', replicaKey: 'one' },
+    { instanceId: lampId, name: 'Lamp bridge', pluginTypeId: 'zigbee', enabled: true, state: 'Running', healthStatus: 'Healthy', healthMessage: null, faultCode: null, faultMessage: null, replicaKey: 'one', failedStarts: null, nextStartAt: null },
+    { instanceId: bellId, name: 'Bell bridge', pluginTypeId: 'zigbee', enabled: true, state: 'Failed', healthStatus: null, healthMessage: null, faultCode: 'start_failed', faultMessage: 'No port', replicaKey: 'one', failedStarts: null, nextStartAt: null },
   ],
   statesReadable: true,
   placementReadable: true,
@@ -172,7 +172,7 @@ describe('PluginPoolDetailPage', () => {
     expect(screen.queryByText('Pool not found.')).not.toBeInTheDocument()
   })
 
-  it('shows the deployment with its cause and the log of one replica for a pool with two', async () => {
+  it('shows the deployment with its cause and the log of the first replica for a pool with two', async () => {
     serveDeployed('docker', { providerAvailable: true, lines: [logLine('pool started')], truncated: false, message: null })
 
     await render()
@@ -183,8 +183,65 @@ describe('PluginPoolDetailPage', () => {
     expect(within(deployment).getByRole('button', { name: 'Stop Garage pool' })).toBeInTheDocument()
     const logs = screen.getByTestId('pool-section-logs')
     expect(await within(logs).findByText('pool started')).toBeInTheDocument()
-    expect(within(logs).getByText('The log comes from one replica of the pool only.')).toBeInTheDocument()
+    expect(within(logs).getByRole('combobox', { name: 'Replica' })).toHaveTextContent('pool-a')
+    expect(within(logs).queryByText('The log comes from one replica of the pool only.')).not.toBeInTheDocument()
     expect(within(logs).getAllByText('Logs')).toHaveLength(1)
+  })
+
+  it('offers the listed host names once each, in order, and marks those that are only gone', async () => {
+    const [one, two] = healthy.replicas!
+    serveDeployed('docker', quietLogs, {
+      replicas: [
+        { ...two, key: 'old-b', state: 'Dead' },
+        one,
+        two,
+        { ...one, key: 'old-c', hostName: 'pool-c', state: 'Dead' },
+      ],
+    })
+    await render()
+
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Replica' }))
+
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['pool-b', 'pool-a', 'pool-c (gone)'])
+    expect(screen.getByRole('option', { name: 'pool-b' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('keeps the chosen replica when the list changes, also after it left the list', async () => {
+    const asked: (string | null)[] = []
+    serveDeployed('docker', quietLogs)
+    server.use(http.get(`/api/workloads/${deployedWorkloadId}/logs`, ({ request }) => {
+      const replica = new URL(request.url).searchParams.get('replica')
+      asked.push(replica)
+      return HttpResponse.json({ ...quietLogs, lines: [logLine(`log of ${replica}`)] })
+    }))
+    await render()
+    const select = await screen.findByRole('combobox', { name: 'Replica' })
+    await userEvent.click(select)
+    await userEvent.click(screen.getByRole('option', { name: 'pool-b' }))
+    expect(await screen.findByText('log of pool-b')).toBeInTheDocument()
+
+    serve({ ...healthy, pool: { ...healthy.pool, applicationId: deployedApplicationId }, replicas: [healthy.replicas![0]] })
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.pluginPoolDetails('garage') }))
+
+    await waitFor(() => expect(select).toHaveTextContent('pool-b (gone)'))
+    expect(screen.getByText('log of pool-b')).toBeInTheDocument()
+    expect(new Set(asked)).toEqual(new Set(['pool-a', 'pool-b']))
+  })
+
+  it.each([
+    ['says the log is of one replica when the replicas cannot be read', 2, null, true],
+    ['shows neither a choice nor the note for a pool of one replica', 1, healthy.replicas, false],
+  ] as const)('%s', async (_, replicaCount, replicas, noted) => {
+    serveDeployed('docker', { ...quietLogs, lines: [logLine('pool started')] }, {
+      pool: { ...healthy.pool, replicas: replicaCount },
+      replicas: replicas && [...replicas],
+    })
+
+    await render()
+
+    expect(await screen.findByText('pool started')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Replica' })).not.toBeInTheDocument()
+    expect(screen.queryByText('The log comes from one replica of the pool only.') !== null).toBe(noted)
   })
 
   it('offers no log and no session diagnostics for a pool in manual mode', async () => {
@@ -208,6 +265,27 @@ describe('PluginPoolDetailPage', () => {
 
     expect(await screen.findByText(/The state of the deployment could not be read/)).toBeInTheDocument()
     expect(screen.getByLabelText(/Label/)).toHaveValue('north wall')
+  })
+
+  it.each([
+    ['one failed start whose next try is ahead', { state: 'Failed', failedStarts: 1, nextStartAt: '2099-05-21T08:00:00Z' }, /^1 failed start\. Next try May 21, 2099.*\.$/],
+    ['failed starts whose next try has passed', { state: 'Failed', failedStarts: 3, nextStartAt: '2026-05-21T08:00:00Z' }, /^3 failed starts\. The next try is due\.$/],
+    ['failed starts while it starts again', { state: 'Starting', failedStarts: 3, nextStartAt: null }, /^Starting again after 3 failed starts\.$/],
+  ] as const)('says %s', async (_, failures, line) => {
+    serve({ ...healthy, instances: [{ ...healthy.instances[0], ...failures }] })
+
+    await render()
+
+    const row = await screen.findByTestId(`instance-${lampId}`)
+    expect(within(row).getByText((_text, element) => element?.tagName === 'P' && line.test(element.textContent ?? ''))).toBeInTheDocument()
+  })
+
+  it('says nothing about starts for an instance without a failed one', async () => {
+    serve(healthy)
+
+    await render()
+
+    expect(await screen.findByTestId(`instance-${lampId}`)).not.toHaveTextContent(/failed start|next try/i)
   })
 
   it('counts a disabled instance without a state as disabled', async () => {
@@ -251,10 +329,15 @@ function logLine(text: string) {
   return { text, atUtc: null, isRestartMarker: false, isGapMarker: false }
 }
 
-function serveDeployed(provider: 'docker' | 'manual', logs: WorkloadLogsResponse) {
-  const applicationId = 'aaaaaaaa-0000-4000-8000-000000000001'
-  const workloadInstanceId = 'bbbbbbbb-0000-4000-8000-000000000001'
-  serve({ ...healthy, pool: { ...healthy.pool, applicationId } })
+const deployedApplicationId = 'aaaaaaaa-0000-4000-8000-000000000001'
+const deployedWorkloadId = 'bbbbbbbb-0000-4000-8000-000000000001'
+const quietLogs: WorkloadLogsResponse = { providerAvailable: true, lines: [], truncated: false, message: null }
+
+function serveDeployed(provider: 'docker' | 'manual', logs: WorkloadLogsResponse, changes: Partial<PluginPoolDetailsResponse> = {}) {
+  const applicationId = deployedApplicationId
+  const workloadInstanceId = deployedWorkloadId
+  const details = { ...healthy, ...changes }
+  serve({ ...details, pool: { ...details.pool, applicationId } })
   server.use(
     http.get('/api/applications', () => HttpResponse.json([{
       id: applicationId,

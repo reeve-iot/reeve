@@ -2,11 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Versioning;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -27,9 +24,6 @@ internal static class TestPluginInstanceManagers
         PluginRegistry? registry = null,
         IPluginInstanceRowStore? rows = null,
         TimeProvider? time = null,
-        IPluginAssemblyPaths? paths = null,
-        IPooledPluginTypes? types = null,
-        ReplicaEligibility? eligibility = null,
         ILogger<PluginInstanceManager>? logger = null,
         IPluginGenerationGuard? generationGuard = null,
         IHostApplicationLifetime? lifetime = null)
@@ -40,7 +34,7 @@ internal static class TestPluginInstanceManagers
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             scopeFactory,
             NullLoggerFactory.Instance,
             Substitute.For<IPluginHostServicesFactory>(),
@@ -49,13 +43,8 @@ internal static class TestPluginInstanceManagers
             logger ?? NullLogger<PluginInstanceManager>.Instance,
             rows ?? Substitute.For<IPluginInstanceRowStore>(),
             time ?? TimeProvider.System,
-            eligibility ?? new ReplicaEligibility(),
             generationGuard ?? PermissivePluginGenerationGuard.Instance,
             records ?? TestPluginRuntimeRecords.Create(),
-            paths ?? new InstalledAssemblyPaths(
-                Options.Create(new PluginsOptions()), scopeFactory, HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance),
-            types ?? Substitute.For<IPooledPluginTypes>(),
-            FixedPooledCopyRule.Never(),
             remote is null ? NoRemotePlugins.Lookup : () => remote,
             pooled ?? Substitute.For<IPooledInstances>(),
             lifetime: lifetime);

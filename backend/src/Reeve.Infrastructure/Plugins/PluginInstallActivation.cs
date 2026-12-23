@@ -1,31 +1,31 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Auditing;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Workloads.Consent;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed partial class PluginInstallActivation(
+internal sealed class PluginInstallActivation(
     IAuditWriter auditWriter,
     IPluginInstanceManager pluginInstanceManager,
-    IPluginSensitiveConfigMigrationRunner sensitiveConfigMigration,
-    INativePluginTypeRegistrar nativePluginTypeRegistrar,
+    IPluginTypeView pluginTypes,
+    PluginRegistry registry,
     Reeve.Workloads.Abstractions.IWorkloadInstanceRepository workloadInstanceRepository,
     ILogger<PluginRepositoryService> logger,
     IWorkloadConsentEnforcer? consentEnforcer,
-    Runtime.PluginRuntimeRecords runtimeRecords,
     Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle,
     PluginInstallWorkloadGates workloadGates)
 {
-    public async Task<NativeHotLoadResult> ActivateAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    public async Task<NativePluginRefusal?> ActivateAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
         if (attempt.TargetInstance is { } targetInstance && workloadLifecycle is not null && attempt.Manifest.Deployment is { } deployment)
             await MaterializeAsync(attempt, targetInstance, deployment, workloadLifecycle);
 
         await EnforceModuleConsentAsync(attempt);
 
-        return await HotLoadNativeAsync(attempt, cancellationToken);
+        return await RegisterAsync(attempt, cancellationToken);
     }
 
     private async Task MaterializeAsync(
@@ -96,69 +96,45 @@ internal sealed partial class PluginInstallActivation(
         }
     }
 
-    private async Task<NativeHotLoadResult> HotLoadNativeAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    private async Task<NativePluginRefusal?> RegisterAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
         var pluginTypeId = attempt.Manifest.PluginTypeId;
-        var (registration, preparedParts) = await RegisterNativeAsync(attempt, cancellationToken);
-
-        if (registration is { Result: Runtime.CallResult.Ok })
-            await sensitiveConfigMigration.MigrateSensitiveConfigurationBestEffortAsync(
-                pluginTypeId, cancellationToken);
-
-        var typeInstances = attempt.TypeInstances;
-        return await PluginHotActivation.HotLoadNativeInstancesAsync(
-            pluginInstanceManager, typeInstances.Select(p => p.Id), typeInstances.Where(p => p.IsEnabled).Select(p => p.Id),
-            pluginTypeId, attempt.Release.Version, registration, logger, cancellationToken,
-            stopping: runtimeRecords.IsStopping,
-            afterLoads: preparedParts is null
-                ? null
-                : loads => NativeActivationTail.AfterAsync(preparedParts, loads, cancellationToken));
-    }
-
-    private async Task<(Runtime.ActivationCall? Registration, NativeRegisterOutcome? PreparedParts)> RegisterNativeAsync(
-        PluginInstallAttempt attempt, CancellationToken cancellationToken)
-    {
-        var pluginTypeId = attempt.Manifest.PluginTypeId;
-        Runtime.ActivationCall? registration = null;
-        NativeRegisterOutcome? preparedParts = null;
-        var registrationSubject = new Runtime.FaultSubject.Registration(pluginTypeId);
         try
         {
-            var nativeRegistration = await nativePluginTypeRegistrar.RegisterFromDirectoryAsync(attempt.TargetDir, attempt.Release.Version, cancellationToken);
-            registration = nativeRegistration?.Call;
-            preparedParts = nativeRegistration is { SwapsParts: true } ? nativeRegistration : null;
-            if (nativeRegistration is not ({ Registered: true } or { Instanceless: true, SwapsParts: true }))
-                await ReportUnregisteredAsync(attempt, nativeRegistration, cancellationToken);
+            await pluginTypes.RefreshAsync(cancellationToken);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception exception)
         {
-            LogNativeHotRegistrationCancelled(logger, pluginTypeId);
-            registration = new Runtime.ActivationCall(Runtime.CallKind.Registration, registrationSubject, new Runtime.CallResult.Cancelled());
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex,
-                "Plugin install: hot-registering native type '{PluginTypeId}' threw (best-effort); the install itself succeeded and the type will appear after the next backend restart.",
-                pluginTypeId);
-            registration = new Runtime.ActivationCall(
-                Runtime.CallKind.Registration, registrationSubject, new Runtime.CallResult.Failed(ex.Message, null));
+            logger.LogError(exception,
+                "The plugin type '{PluginTypeId}' {Version} is installed, but this replica could not read the installed types; the next refresh loads it.",
+                pluginTypeId, attempt.Release.Version);
+            return null;
         }
 
-        return (registration, preparedParts);
-    }
+        var refusal = registry.RefusalOf(pluginTypeId);
+        foreach (var instanceId in attempt.TypeInstances.Select(instance => instance.Id)
+            .Union(pluginInstanceManager.GetRunningInstanceIds(pluginTypeId)))
+        {
+            Mark(instanceId, refusal);
+        }
 
-    private async Task ReportUnregisteredAsync(
-        PluginInstallAttempt attempt, NativeRegisterOutcome? nativeRegistration, CancellationToken cancellationToken)
-    {
-        logger.LogWarning(
-            "Plugin install: native type '{PluginTypeId}' was not hot-registered ({Reason}); it will not appear in the plugin-type catalogue until the backend restarts.",
-            attempt.Manifest.PluginTypeId, nativeRegistration?.DeclineReason ?? "no_outcome");
-        if (nativeRegistration is { UpgradeHostCures: true })
-            await auditWriter.WriteAsync(new AuditEntry(attempt.ActorUserId, "plugin.load.rejected", "PluginType",
-                null, new { pluginTypeId = attempt.Manifest.PluginTypeId, reason = nativeRegistration.DeclineReason }),
+        if (refusal is { UpgradeHostCures: true })
+        {
+            await auditWriter.WriteAsync(
+                new AuditEntry(attempt.ActorUserId, "plugin.load.rejected", "PluginType", null, new { pluginTypeId, reason = refusal.Code }),
                 cancellationToken);
+        }
+
+        return refusal;
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: hot-registering native type '{PluginTypeId}' was cancelled; the type will appear after the next backend restart.")]
-    private static partial void LogNativeHotRegistrationCancelled(ILogger logger, string pluginTypeId);
+    private void Mark(Guid instanceId, NativePluginRefusal? refusal)
+    {
+        if (refusal is null)
+            pluginInstanceManager.ClearRemedy(instanceId);
+        else if (refusal.UpgradeHostCures)
+            pluginInstanceManager.MarkHostUpgradeRequired(instanceId, refusal.Problem);
+        else
+            pluginInstanceManager.MarkArtifactRejected(instanceId, refusal.Problem);
+    }
 }

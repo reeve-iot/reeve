@@ -4,11 +4,9 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Cluster;
 using Reeve.PluginAbstractions;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Application.Abstractions;
@@ -37,9 +35,9 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
 
     public IntegrationSettingsStore(ReeveDbContext dbContext, IDataProtectionProvider dataProtectionProvider,
         ILogger<IntegrationSettingsStore> logger, IKnownSecretRegistry knownSecrets,
-        IInstanceConfigWriteCoordinator writeCoordinator, IConfigChangeWriter configWriter)
+        IInstanceConfigWriteCoordinator writeCoordinator)
         : this(dbContext, dataProtectionProvider, logger, knownSecrets, writeCoordinator,
-            new EfOidcSettingsPersistence(dbContext, configWriter))
+            new EfOidcSettingsPersistence(dbContext))
     {
     }
 
@@ -132,7 +130,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
         Task SaveAsync<TValue>(string integrationKey, string settingKey, TValue value, DateTimeOffset updatedAtUtc, CancellationToken cancellationToken);
     }
 
-    private sealed class EfOidcSettingsPersistence(ReeveDbContext dbContext, IConfigChangeWriter configWriter) : IOidcSettingsPersistence
+    private sealed class EfOidcSettingsPersistence(ReeveDbContext dbContext) : IOidcSettingsPersistence
     {
         public async Task<TValue?> GetAsync<TValue>(string integrationKey, string settingKey, CancellationToken cancellationToken)
         {
@@ -145,16 +143,13 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
             DateTimeOffset updatedAtUtc, CancellationToken cancellationToken)
         {
             var json = JsonSerializer.Serialize(value, SerializerOptions);
-            await configWriter.WriteAsync([new ChangeEntry("oidc")], async () =>
-            {
-                var entity = await dbContext.IntegrationSettings.SingleOrDefaultAsync(
-                    setting => setting.IntegrationKey == integrationKey && setting.SettingKey == settingKey, cancellationToken);
-                if (entity is null)
-                    dbContext.IntegrationSettings.Add(new IntegrationSetting(Guid.NewGuid(), integrationKey, settingKey, json, updatedAtUtc));
-                else
-                    entity.UpdateValue(json, updatedAtUtc);
-                await dbContext.SaveChangesAsync(cancellationToken);
-            }, cancellationToken);
+            var entity = await dbContext.IntegrationSettings.SingleOrDefaultAsync(
+                setting => setting.IntegrationKey == integrationKey && setting.SettingKey == settingKey, cancellationToken);
+            if (entity is null)
+                dbContext.IntegrationSettings.Add(new IntegrationSetting(Guid.NewGuid(), integrationKey, settingKey, json, updatedAtUtc));
+            else
+                entity.UpdateValue(json, updatedAtUtc);
+            await dbContext.SaveChangesAsync(cancellationToken);
         }
     }
 

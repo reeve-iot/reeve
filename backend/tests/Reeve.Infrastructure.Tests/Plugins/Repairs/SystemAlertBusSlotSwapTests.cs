@@ -52,10 +52,10 @@ public sealed class SystemAlertBusSlotSwapTests
         var bus = await BusAsync(Entry<FirstSubscriber>(Owner), Entry<SecondSubscriber>(Bystander));
         await bus.PublishAsync(Alert("before"));
 
-        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], RegistryCommits.Immediate, CancellationToken.None);
+        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], CancellationToken.None);
         await bus.PublishAsync(Alert("after"));
 
-        replacement.Result.Should().Be(AlertSubscriberReplacementResult.Replaced);
+        replacement.Failure.Should().BeNull();
         recorder.AlertsOf<FirstSubscriber>().Should().Equal(["before", "after"],
             "the first instance served the alert before the swap and the instance built from the new type serves the next");
         recorder.AlertsOf<SecondSubscriber>().Should().Equal(["before,after"], "another plugin's slot is left alone");
@@ -73,7 +73,7 @@ public sealed class SystemAlertBusSlotSwapTests
         var inFlight = bus.PublishAsync(Alert("in-flight"));
         await held.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], RegistryCommits.Immediate, CancellationToken.None);
+        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], CancellationToken.None);
         await bus.PublishAsync(Alert("after"));
 
         replacement.Retired.IsCompleted.Should().BeFalse();
@@ -92,10 +92,10 @@ public sealed class SystemAlertBusSlotSwapTests
         var bus = await BusAsync(Entry<FirstSubscriber>(Owner));
         await bus.PublishAsync(Alert("before"));
 
-        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<SecondSubscriber>(Owner)], RegistryCommits.Immediate, CancellationToken.None);
+        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<SecondSubscriber>(Owner)], CancellationToken.None);
         await bus.PublishAsync(Alert("after"));
 
-        replacement.Result.Should().Be(AlertSubscriberReplacementResult.Replaced);
+        replacement.Failure.Should().BeNull();
         recorder.AlertsOf<FirstSubscriber>().Should().Equal(["before"]);
         recorder.AlertsOf<SecondSubscriber>().Should().Equal(["after"]);
         await replacement.Retired;
@@ -109,7 +109,7 @@ public sealed class SystemAlertBusSlotSwapTests
         var bus = await BusAsync(Entry<SecondSubscriber>(Bystander));
         bus.HoldsSlotsOf(Owner).Should().BeFalse();
 
-        await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], RegistryCommits.Immediate, CancellationToken.None);
+        await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], CancellationToken.None);
         await bus.PublishAsync(Alert("first"));
 
         bus.HoldsSlotsOf(Owner).Should().BeTrue();
@@ -130,30 +130,12 @@ public sealed class SystemAlertBusSlotSwapTests
         else
             _nextBuildFault = () => new InvalidOperationException("grant store unreachable");
 
-        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], RegistryCommits.Immediate, CancellationToken.None);
+        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], CancellationToken.None);
         _nextBuildFault = () => null;
         await bus.PublishAsync(Alert("after"));
 
-        replacement.Result.Should().Be(AlertSubscriberReplacementResult.Failed);
-        replacement.Reason.Should().Contain(nameof(FirstSubscriber));
+        replacement.Failure.Should().Contain(nameof(FirstSubscriber));
         recorder.AlertsOf<FirstSubscriber>().Should().Equal(["before,after"]);
-        await FacadeOf(recorder, 0).DidNotReceive().DisposeAsync();
-    }
-
-    [Fact]
-    public async Task A_superseded_commit_swaps_nothing_and_disposes_what_it_built()
-    {
-        var recorder = Recorder.Current;
-        var bus = await BusAsync(Entry<FirstSubscriber>(Owner));
-        await bus.PublishAsync(Alert("before"));
-
-        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<SecondSubscriber>(Owner)], _ => false, CancellationToken.None);
-        await bus.PublishAsync(Alert("after"));
-
-        replacement.Result.Should().Be(AlertSubscriberReplacementResult.Superseded);
-        recorder.AlertsOf<FirstSubscriber>().Should().Equal(["before,after"]);
-        recorder.AlertsOf<SecondSubscriber>().Should().Equal([""], "the instance built for the superseded swap receives nothing");
-        await ((IAsyncDisposable)_facades.Last()).Received(1).DisposeAsync();
         await FacadeOf(recorder, 0).DidNotReceive().DisposeAsync();
     }
 
@@ -166,10 +148,10 @@ public sealed class SystemAlertBusSlotSwapTests
         await bus.PublishAsync(Alert("before"));
         guard.Refusals = 1;
 
-        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], RegistryCommits.Immediate, CancellationToken.None);
+        var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], CancellationToken.None);
         await bus.PublishAsync(Alert("after"));
 
-        replacement.Result.Should().Be(AlertSubscriberReplacementResult.Replaced);
+        replacement.Failure.Should().BeNull();
         recorder.AlertsOf<FirstSubscriber>().Should().Equal(["before", "", "after"]);
         await FacadeOf(recorder, 1).Received(1).DisposeAsync();
     }
@@ -436,6 +418,5 @@ public sealed class SystemAlertBusSlotSwapTests
         public bool TryArm(string pluginTypeId, PluginConfig? builtOn, Func<bool> publish) =>
             Refusals-- > 0 ? false : publish();
 
-        public bool TryRegister(Guid instanceId, PluginConfig? builtOn, Func<bool> publish) => publish();
     }
 }

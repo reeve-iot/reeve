@@ -41,16 +41,14 @@ internal abstract record InstanceSpecResult
     {
     }
 
-    public sealed record Spec(CreateInstanceRequest Create, string HomeReplicaId) : InstanceSpecResult;
+    public sealed record Spec(CreateInstanceRequest Create) : InstanceSpecResult;
 
     public sealed record Refused(Fault Fault) : InstanceSpecResult;
 }
 
 internal interface IInstanceSpecs
 {
-    Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, TypeDescription description, CancellationToken cancellationToken);
-
-    Task ReleaseAsync(Guid instanceId, Guid bindingId, CancellationToken cancellationToken);
+    Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, TypeDescription description, CancellationToken cancellationToken);
 }
 
 internal interface IDrainStore

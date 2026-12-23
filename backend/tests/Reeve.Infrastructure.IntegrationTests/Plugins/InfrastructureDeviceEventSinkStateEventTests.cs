@@ -16,15 +16,12 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAuthoring.Building;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
-using Reeve.Infrastructure.Tests.Cluster;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkStateEventTests
 {
-    public InfrastructureDeviceEventSinkStateEventTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 10, 24, 12, 0, 0, TimeSpan.Zero);
 
     private static CapabilityAvailabilityDescriptor LightDescriptor() =>
@@ -326,12 +323,11 @@ public sealed class InfrastructureDeviceEventSinkStateEventTests
                 services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
                 services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
                 services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
-                services.AddSingleton<IDeviceHistorySweepSignal>(new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()));
                 services.AddSingleton(Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
                 services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
                 services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
                 services.AddSingleton(window);
-                TelemetryRedisTestSupport.RegisterStore(services, Clock);
+                services.AddSingleton<TelemetryLastValues>();
                 var provider = services.BuildServiceProvider();
                 providers.Add(provider);
                 sinks.Add(new InfrastructureDeviceEventSink(

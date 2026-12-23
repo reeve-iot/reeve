@@ -50,7 +50,7 @@ public sealed class CameraMotionRepeatersTests
 
         public FakeTimeProvider Time { get; } = new(Start);
 
-        public AmbientClusterScopes Scopes { get; } = new();
+        public AmbientContext Scopes { get; } = new();
 
         public IReadOnlyList<bool> GateCalledInsideScope => [.. _gateScopes];
 
@@ -59,6 +59,10 @@ public sealed class CameraMotionRepeatersTests
         public CameraMotionRepeaters Repeaters { get; }
 
         public Guid? Current { get; set; } = CameraA;
+
+        public bool StillMoves { get; set; } = true;
+
+        public Reeve.Domain.Entities.SourceHealth Health { get; set; } = Reeve.Domain.Entities.SourceHealth.Online;
 
         public Exception? LookupFailure { get; set; }
 
@@ -92,7 +96,7 @@ public sealed class CameraMotionRepeatersTests
                 .Returns(call =>
                 {
                     var failure = GateFailure;
-                    _gateScopes.Enqueue(Scopes.Current is not null);
+                    _gateScopes.Enqueue(Scopes.Entered);
                     _attempted.Release();
                     if (failure is not null) throw failure;
                     _beats.Enqueue(new Beat(call.ArgAt<Guid>(0), call.ArgAt<string?>(1), call.ArgAt<DateTimeOffset?>(2)));
@@ -118,7 +122,7 @@ public sealed class CameraMotionRepeatersTests
                             DeviceType = type,
                             FreshnessTtlSecondsOverride = null,
                             Sources = Current == id
-                                ? [.. new[] { "cam", "cam-1", "cam-2", "cam-3" }.Select(name => new DeviceIngestSource(SourceRow(name), name, Reeve.Domain.Entities.SourceHealth.Online, 0, null))]
+                                ? [.. new[] { "cam", "cam-1", "cam-2", "cam-3" }.Select(name => new DeviceIngestSource(SourceRow(name), name, Health, 0, null))]
                                 : [],
                             ActiveSource = null,
                             OutboundActiveDescriptor = null,
@@ -128,9 +132,9 @@ public sealed class CameraMotionRepeatersTests
                 new TestClock(Start),
                 new FakeClusterBus(),
                 new DeviceIngestViewPending(),
-                new InstalledDeviceState());
+                new FakeDeviceView());
 
-            Repeaters = new CameraMotionRepeaters(InstanceId, scopes, _views, Time, Log);
+            Repeaters = new CameraMotionRepeaters(InstanceId, scopes, _views, (_, _) => Task.FromResult(StillMoves), Time, Log);
         }
 
         public static Guid SourceRow(string externalId) =>
@@ -182,11 +186,27 @@ public sealed class CameraMotionRepeatersTests
         h.Repeaters.RunningCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_repeat_ends_when_another_replica_stored_that_the_motion_ended_or_the_source_went_offline(bool offline)
+    {
+        await using var h = new Harness();
+        await h.StartAsync();
+        h.StillMoves = offline;
+        h.Health = offline ? Reeve.Domain.Entities.SourceHealth.Offline : Reeve.Domain.Entities.SourceHealth.Online;
+
+        h.Time.Advance(CameraMotionReporting.RepeatEvery);
+        await Harness.WaitUntilAsync(() => h.Repeaters.RunningCount == 0);
+
+        h.Beats.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task A_repeater_started_inside_a_scope_ticks_outside_that_scope()
     {
         await using var h = new Harness();
-        using (h.Scopes.BeginUnitOfWork())
+        using (h.Scopes.Enter())
         {
             await h.StartAsync();
             h.Time.Advance(CameraMotionReporting.RepeatEvery);

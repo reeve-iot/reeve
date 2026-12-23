@@ -1,7 +1,3 @@
-using Microsoft.Extensions.Options;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Plugins.Pools.Supervision;
-
 namespace Reeve.Infrastructure.Plugins.Pools;
 
 public sealed class PoolDeleteBound : IDisposable
@@ -28,9 +24,9 @@ public sealed class PoolDeleteBound : IDisposable
     }
 }
 
-public sealed class PoolDeleteLimit(IOptions<ClusterOptions> cluster, TimeProvider clock)
+public sealed class PoolDeleteLimit(TimeProvider clock)
 {
-    public TimeSpan Span => (cluster.Value.ActionTimeBudget ?? PoolOperations.DefaultActionBudget) - PoolOperations.Margin;
+    public static readonly TimeSpan Span = TimeSpan.FromSeconds(53);
 
     public PoolDeleteBound Start(CancellationToken request) => new(Span, clock, request);
 }

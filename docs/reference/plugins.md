@@ -96,18 +96,19 @@ parallel, so a slow `StartAsync` delays only the next step of its own instance.
 - Lifecycle calls run outside the request that asked for them, so plugin code in `StartAsync` sees no caller principal and
   no personal-access-token scope.
 
-### Instances and grants converge through generations
+### Instances and grants follow the stored rows
 
-An operator's write reaches every replica as a generation of two aggregates, `plugin_instance` and `plugin_grant`. A
+An operator's write reaches every replica as a change of the plugin configuration. A
 request that creates, enables or edits an instance, or changes its permissions, writes the row. Every serving replica
-sends the pool the set of instances the generation holds, each with its configuration revision and the fingerprint of its
-grants, and the supervisor starts, reloads or stops what differs. Installing a plugin type is the exception: it pulls and
-loads inline, because no generation carries the files.
+sends the pool the set of instances the configuration holds, each with its configuration revision and the fingerprint of its
+grants, and the supervisor starts, reloads or stops what differs.
 
 - The Plugins page refetches its instance list every couple of seconds while an instance is enabled but neither running nor
   failed, for about 30 seconds.
 - Every start asks the adapter for a snapshot, because frames that reach an instance while it is stopped are dropped.
   The request is best-effort, and only the replica that holds the adapter's socket sends the close.
+- Work that fails or is refused is retried after 1, 5 and 15 seconds and then every 60 seconds, until a pass finds
+  everything agreeing or a newer configuration supersedes it.
 - An enabled instance that no pool can run reads `Faulted` with the reason on every replica: its type is not loaded or not
   assigned to a pool, its type id is reserved, or its build needs another backend.
 
@@ -136,9 +137,11 @@ Baseline capabilities need no declaration and are each instance-bound:
 
 The services a plugin sees are scoped to it:
 
-- The distributed cache is a per-instance view with the key prefix `plugin:{instanceId}:`. Every entry expires within
-  30 days, and an entry without a TTL gets 30 days. Deleting an instance deletes its keys with a bounded scan of up to
-  100 000 keys; the rest expire.
+- The distributed cache is a per-instance view of the table `integration.plugin_cache_entries`. Every entry expires within
+  30 days, and an entry without a TTL gets 30 days. Deleting an instance deletes its entries. All of them are gone
+  after a database crash or a failover. A key is at most about
+  2 500 bytes long, and PostgreSQL refuses a key or a value that contains a NUL character. Values are stored as the
+  plugin gives them, without encryption, and are part of a database backup.
 - A plugin type id longer than 93 characters has no settings namespace. The `settings` facade refuses every read and
   write for it.
 - The audit sink drops any actor the plugin sets and records every action as `plugin/<typeId>/<action>`, so a plugin
@@ -178,9 +181,9 @@ grant wires nothing extra.
   per type at first setup; a second instance must not re-ask and must not clobber the grant. An
   in-place update reuses the existing instance row and preserves its enabled state.
 - If the host cannot resolve a plugin's grant at start, the plugin runs with an empty
-  grant, so every permission check refuses. The next grant generation resolves the grant and reloads the
+  grant, so every permission check refuses. The next change of a grant resolves the grant and reloads the
   plugin; a config or repair flow resolves it again on its next attempt.
-- A grant change never applies mid-call. Once it commits, the `plugin_grant` generation carries it to every replica.
+- A grant change never applies mid-call. Once it commits, every replica reloads the plugin configuration.
   The pool reloads the instances of the type and each replica rebuilds its plugin alert subscribers. An
   unchanged grant reloads nothing. A subscriber rebuild loses the state the subscriber holds in fields, as a reload does.
 - An existing installation does not gain a newly-requested permission on upgrade. The new code
@@ -212,10 +215,8 @@ an address the owner typed, a host on the operator's private-host list or a list
 ([network egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan)). The operator allowlist is the enabled database rows, editable at runtime with no restart, or the
 `Managed:Egress` section when the deployment declares it; every block is written to a blocked-egress log the operator can read.
 
-Each serving replica builds the allowlist snapshot from the applied `egress` generation and installs it when that
-generation's deferred work runs, which lags the acknowledgement by the deferred scheduling. Until the first install the
-provider answers config-only rules, which hold a subset of the allowed hosts, so a call in that boot window can be refused
-and never wrongly allowed. A later failed build is retried by the applier and does not replace the installed snapshot.
+Each replica checks against the allowlist it holds in memory and replaces it when the rows change. Until the first load a
+guarded call is refused and never wrongly allowed. A load that fails is repeated and leaves the list in memory as it is.
 
 The operator's `Host` and `PrivateHost` entries never widen a plugin's grant: a plugin reaches only the hosts
 its grant admits, and a new source is a manifest host and a new grant, not a row in the operator allowlist.
@@ -323,9 +324,8 @@ peer-callable instance is a distinct error from an empty reply; calling a type w
 instances without naming one is another. Call depth is capped so a cycle terminates. Peer invoke
 resolves through the instances that run on the replica and those that run in a pool, each
 instance id once; a call to the second kind goes to the instance in its pool, so it can end as not available when
-the pool is not connected and as a failed call when it may have run. While the replica is fenced, an empty
-peer list or a not-available error means "not now", not "no such peer": the peer keeps running and answers again after
-readmission, so the plugin re-queries or retries.
+the pool is not connected and as a failed call when it may have run. While the pool is not connected, an empty
+peer list or a not-available error means "not now", not "no such peer", so the plugin re-queries or retries.
 
 Where such a contract is a **category** rather than one pair's private arrangement, its wire shape
 ships in `Reeve.PluginAbstractions` so the two sides cannot drift and neither has to copy the other's
@@ -336,9 +336,9 @@ and the version field in the frame, not the package version, is what a receiver 
 
 ## Multiple replicas
 
-Every replica installs every plugin type and reads its manifest, and what differs is where an instance runs. A native
+Every replica offers every installed plugin type and reads its manifest, and what differs is where an instance runs. A native
 plugin has one copy: its instances run in the pool its type is assigned to, in that pool only, which every replica reaches
-through its own client of the pool. The replicas read the loaded and pending build of such an instance from the pool's
+through its own client of the pool. The replicas read the loaded build of such an instance from the pool's
 report, and a call for it goes straight to the instance.
 
 ### Plugin instance health
@@ -351,17 +351,16 @@ Two answers travel on every `/api/plugins/instances` response, for two kinds of 
 | `replicaHealthStatus`, `replicaHealthMessage` (with `replicaId`) | The serving replica's own live `GetHealth` report, to confirm an action taken on that replica. | SPA reload modal (success, failure); SPA starting poll (with the fleet verdict: either `Unknown` keeps it polling) |
 
 The mobile app reads neither. Workload state and the adapter session are shared, so two replicas compute them from the
-same rows. The plugin's report is shared only where the published sections are read, and the pool input is read only
+same rows. The plugin's report is shared only where the fleet's reports are read, and the pool input is read only
 where they are not (the list ends with it):
 
-1. **The plugin's own report, from the published sections.** Each replica publishes the `GetHealth` report of every
-   instance it runs, has faulted or holds for a secret in its `reeve` status section (`PluginHealth`, messages cut to
-   300 characters). The report is the last one the pool gave, so a hung plugin never silences the section. The host
-   refuses a `Cluster:StatusReportInterval` under 3 s, because a section not collected within the interval is dropped. In a cluster the view reads these sections only, this replica's own included,
-   never its live getter. A Faulted report from any replica wins (a load failure is that replica's fact); otherwise
+1. **The plugin's own report, from the replicas' status reports.** Each active replica is asked for its status report,
+   which carries the `GetHealth` report of every instance it runs, has faulted or holds for a secret (`PluginHealth`,
+   messages cut to 300 characters). The report is the last one the pool gave, so a hung plugin never silences the
+   replica's report. A Faulted report from any replica wins (a load failure is that replica's fact); otherwise
    the report of the replica holding the instance's adapter session; with no owner, the worst (Unhealthy, Degraded,
    NotConfigured, Healthy, then Unknown), a tie going to the lowest replica id. No report at all reads Unknown. A host
-   whose roster read fails reads its own live report (an instance it does not run is no report).
+   that cannot read the fleet reads its own live report (an instance it does not run is no report).
 2. **Workload state**, folded across the instance's workloads, which leaves a suspended workload out: `Failed` makes it Unhealthy with the redeploy route in the message; `Degraded`, `VersionSkew` and
    `Unknown` Degraded; `PendingConfiguration` and `AdoptionPending` NotConfigured; every workload suspended Degraded.
    `Deploying` and `Switching` add their name to the message only.
@@ -370,7 +369,7 @@ where they are not (the list ends with it):
    parameters or adoption, suspended or terminating, or no replica reports the instance at all within two minutes
    of its last change (a plugin start and a status interval). A plugin's own Unknown explains nothing. An
    unreadable session adds nothing.
-4. **The pool of a pooled instance.** On a host that reads its own live report (one whose roster read fails) the pool is read from this replica's own pool clients: when the
+4. **The pool of a pooled instance.** On a host that reads its own live report (one that cannot read the fleet) the pool is read from this replica's own pool clients: when the
    instance's plugin type is pooled and this replica's client of the pool the type is assigned to is not connected, and
    the picked report is Faulted, Unhealthy or Unknown, unless the instance has a standing fault that does not carry that
    pool ([a pool that is not connected raises one
@@ -384,7 +383,7 @@ where they are not (the list ends with it):
 Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
 plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every
 replica.
-`RequiresRestart`, `HostUpgradeReason`, `ArtifactRejectedReason`, `WaitingForSecret` and `ReplicaId` stay per replica.
+`HostUpgradeReason`, `ArtifactRejectedReason`, `WaitingForSecret` and `ReplicaId` stay per replica.
 One request reads the workload rows once for all instances and the session presence in one batch.
 
 | Status | Means |
@@ -406,45 +405,32 @@ upgrade a replica on another build answers with its own report, and a section wi
 
 ### Cross-replica convergence
 
-Installed plugin types converge through a third generation type, `plugin_type`. After a generation that changes a
-type's entry, each replica pulls the artifact for every installed type it does not hold at the recorded version and
-registers it, unless a newer generation has replaced the entry meanwhile. A walk that leaves an entry unfinished for a
-reason that can pass (a pull cut off by `Plugins:TypeCatchUpTimeout`, a replica not ready, a busy lock, a type held by
-an open update) waits `Plugins:TypeCatchUpRetryDelay` and walks again, doubling the wait up to
-`Plugins:TypeCatchUpRetryMaxDelay`. An artifact the install judged invalid is not retried. A replica in safe mode
-applies nothing, and a replica still booting waits for its boot first.
-
-Two versions of one type never prepare at once, and an uninstall waits for an activation in flight. An update reloads
-one replica at a time. After an uninstall, every replica deletes its copy of the artifact and evicts the registration;
-a reinstall that lands meanwhile wins.
+Every replica reads the installed plugin types from the installation records and registers each from the manifest stored on
+its record. It needs no file for that and downloads nothing. It reads the records at boot, after a change of
+one of them, every 60 seconds, and before it answers a request that names a type it does not know. An uninstalled type is
+withdrawn the same way. A record this host cannot use is refused with a reason and does not affect the other types
+([every replica reads its plugin types from the installation
+records](../architecture/plugins.md#every-replica-reads-its-plugin-types-from-the-installation-records)).
 
 The plugin instance response includes `replicaId`, identifying the replica that supplied its
-in-memory assembly hashes, restart flags and other local plugin state. Diagnostics also names the
+loaded assembly hash and other local plugin state. Diagnostics also names the
 serving replica. These values can differ between requests routed to different replicas.
 
-A plugin update waits for as many live replicas as the backend cluster has active silos, counted on every call; the
-target is not stored in the roll row. When the silos cannot be counted the roll waits and says the backend cluster is not
-readable. Below the target, it waits for enough live members; a member stops counting
-when its cluster lease runs out, but there is no overall wait timeout. It processes every member in the current
-census.
-See [running multiple replicas](../operations/running-multiple-replicas.md#a-plugin-update-reloads-one-replica-at-a-time).
+A plugin update commits the version in the database and waits for no replica; every replica then loads it by itself.
+See [running multiple replicas](../operations/running-multiple-replicas.md#a-plugin-update-reaches-every-replica-from-the-database).
 
 - **Never keep device state in plugin memory.** A pool process is replaced or moved, so a cache goes stale and produces wrong behaviour.
 - Take a lease from the connection-ownership facade before opening a long-lived connection, observe
-  its `Lost` token (or poll `IsStillOwnedAsync`), and self-fence when it is lost. `Lost` is final. It fires at a
-  fence, at a drain start and at disposal. At a drain the lease stays held until the plugin disposes it, so close
-  the connection first. A probe failure counts as lease loss. A follower is **healthy with a follower annotation**,
+  its `Lost` token (or poll `IsStillOwnedAsync`), and self-fence when it is lost. `Lost` is final. It fires at disposal and
+  when the instance stops, reloads or moves to another pool. A probe failure counts as lease loss. A follower is **healthy with a follower annotation**,
   not degraded.
-- A `null` lease from `TryAcquireAsync` means "not now", never "never": a peer owns the resource, or this replica is
-  not serving (starting, fenced or draining). That holds at every replica count. An exception from `TryAcquireAsync`
-  is transient as well. A plugin retries on a bounded interval, and again after `Lost` fires or its connection is
-  evicted, or it never connects. Instances start only after the replica first serves; a fence later on still refuses
-  leases.
+- A `null` lease from `TryAcquireAsync` means "not now", never "never": the instance still holds the resource. A plugin
+  retries on a bounded interval, and again after `Lost` fires or its connection is evicted, or it never connects.
 - Do not build a leader election on the broker or on the distributed cache. The cache does offer
   set-if-absent (`TrySetAsync`, one atomic round trip), but winning it is not a lease: it has no
   fencing and no renewal, and the winner may already be gone. Use it for a value that must be
   **the same in every process that runs your plugin** — a credential the plugin mints once and hands to its workload,
-  say — and take the connection-ownership lease for anything that must be **done by one process**.
+  say, as long as it can hand out a new one when the cache was emptied — and take the connection-ownership lease for anything that must be **done by one process**.
 - **Never mint a per-process secret for something a single peer verifies.** A `readonly` field
   initialised from a random generator is a different value in every process's plugin object, so
   whichever process configured the peer last is the only one that can then talk to it; every other
@@ -455,27 +441,24 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
   filesystem makes it silently per-replica.
 - An operator's edit restarts your instance. The PUT advances a revision on the instance row, and the replica that runs
   the instance (the pool, for a native plugin) rebuilds a copy still on an older one — so configuration read
-  at start is applied when the plugin_instance generation reaches that replica, once the write is acknowledged. A newer
+  at start is applied within moments of the save. A newer
   edit supersedes a start still under way: the host cancels the token it gave `StartAsync` and discards the instance if
   it returns anyway. Writes your plugin makes to its own settings stay state: they advance nothing and restart nothing.
 - A device command runs on the replica that received it, or in the pool the instance runs in: the plugin instance is resolved from the instances that run on the replica, else from its proxy of the pool.
-  A plugin whose connection lives on another replica passes the command on with
+  Code without the lease passes the command on with
   `IPluginConnectionOwnership.SendDeviceCommandToHolderAsync`, and a resync with `TriggerResyncOnHolderAsync`; the
-  host carries the call to the replica that holds the lease on that resource and runs the same instance's own
-  `IInputPlugin` method there. A forwarded call is refused if it reaches the facility again on the same async flow;
-  the call fails fast when there is no holder, and says whether it never ran, may have run, or got a failure from the
+  pool runs the instance's own `IInputPlugin` method when the instance holds the lease on that resource. A forwarded call
+  is refused if it reaches the facility again on the same async flow, and the call fails fast when there is no
   holder. See [connection ownership](../development/plugin-authoring.md#connection-ownership).
 
 ## Which entry file loads
 
-A release's `reeve-plugin.json` names its entry; the host never globs a filename for an installed type. One
-resolver reads the manifest for every kind: a manifest yields the entry assembly under the version
-directory.
+A release's `reeve-plugin.json` names its entry; the host never globs a filename. For an installed type the host reads the
+manifest stored on the installation record.
 
-A release with several builds is selected at load time, every time. A flat manifest has one build, in the
-version directory itself. A `builds` list has one build per target framework, in `<version>/<framework>/`, and the
-host chooses among them on every boot, hot registration, reload and start, so a host whose runtime or version
-changes picks again without a re-pull. The choice is one pure function of the declared builds, the running runtime's
+A flat manifest has one build, at the root of the artifact. A `builds` list has one build per target framework, in
+`<framework>/`, and a replica chooses among them each time it registers the type, so a host whose runtime or version
+changes picks again after its restart without a new download. The choice is one pure function of the declared builds, the running runtime's
 major, the SDK version the host provides and the compatibility switch; nothing names a runtime major:
 
 0. A list in which no build declares a `minSdkVersion` is refused `sdk_floor_missing` before anything else.
@@ -488,43 +471,28 @@ major, the SDK version the host provides and the compatibility switch; nothing n
    floor is preferred whenever one exists.
 3. The highest framework wins; frameworks compare as numbers (`net100.0` ranks above `net99.0`).
 
-A flat manifest passes step 1 (its framework is read from the DLL) and its floor stays with the
-compatibility gates at install and start. For the selected entry the resolver also reads the assembly's target
-framework without loading it and refuses one newer than the running runtime. Boot, hot registration, reload and
-instance start apply any refusal before anything is loaded: boot skips the type, records a `plugin.load.rejected` audit
-and an occurrence, hot registration declines, a start marks the instance faulted and a reload fails while the running
-copy keeps running. The refusals are named `target_framework_unsupported` (the framework),
-`sdk_too_old`, `sdk_major_mismatch` and `sdk_floor_missing` (the floor) and `invalid_manifest` (a manifest the resolver cannot take an entry from), and
-what an install reads for each is in
-[the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+The floor of a flat manifest is judged by the same rule. A refusal is applied before anything is registered: the type is
+not offered, its reason is recorded as the type's registration occurrence, a start of its instances fails with that text,
+and the replica that served the install audits `plugin.load.rejected` when a newer Reeve cures it. The refusals are named
+`target_framework_unsupported` (the framework), `sdk_too_old`, `sdk_major_mismatch` and `sdk_floor_missing` (the floor),
+`declaration_missing` and `invalid_declaration` (the `declared` section), `manifest_unreadable` (a manifest that cannot be
+read), `not_stored` (a record without a manifest or a digest: install the plugin again) and `reserved_plugin_type_id`. What
+an install reads for each is in
+[the table of an install's outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
 The install gate judges the declaration of the manifest of that selected build and loads no assembly.
 
-Signing information is per installation and per framework. The boot and hot-registration check takes the hash and
-signature of the selected build, keyed by that entry's full path (`<version>/<framework>/<dll>`), so a dual-build plugin
-keeps its recorded verdict across boots and a change to the build that was not selected is not judged. Under
-`Plugins:RequireSignature` a DLL the resolver selected for a type that has an installation record, and for which no
-signing information could be found, is refused (`plugin.signature.rejected`, `signing_info_missing`) and never allowed.
-A type with no installation record (a hand-placed development drop with a manifest, in the image directory) still
-registers, and without `RequireSignature` a missing entry registers as unsigned. The signature and the signing keys come
-from the installation record itself: the manifest it stored at install (the release row only for a record that has none)
-and its repository's keys, so a removed repository does not unload what it installed; with the repository gone the key
-that verified the install is the candidate, unless it has since been revoked. A hot registration that cannot read the
-installation record declines with `signing_info_unavailable`. A hot registration verifies as boot does, before it
-registers anything and without loading the assembly: it refuses an entry that is not a managed assembly
-(`not_a_managed_assembly`) and, under `Plugins:RequireSignature`, a signature that does not verify
-(`signature_rejected`).
+The signature is verified at the install, which records the result on the installation, and again when the trusted keys
+change. Under `Plugins:RequireSignature` a type whose recorded result is not *verified* is refused with
+`signature_rejected`. Without it the result is shown and refuses nothing. An installation whose repository was removed is
+judged against the key that verified its install, unless that key has since been revoked. A development build has no
+installation record and is offered without a signature check.
 
 The install gate and the auto-update pre-check run the same selection on a `builds` list, before any download, so the
 refusal and the floor it names are the selected ones. A `targetFramework` is `netN.0` with N below 1000.
 
-A `Reeve.Plugins.*.dll` that no manifest owns is not loaded and is not resolved by any path: an instance start, a
-reload, a flow and the pruner find a native type's assembly only through the manifest beside it. The boot scan reports
-such a DLL in the image directory and in a separate install root, skipping everything in or below a directory that holds
-a manifest (a build's own subdirectory is never a second plugin) and the `.staging` area: the host logs an error naming
-the file and audits it as `plugin.load.rejected` with the reason `manifest_missing`. When
-`Plugins:CustomPluginsDirectory` separates the install root from the image directory, the install root holds installs
-only, and a type found there with no installation record is not loaded and its directories are removed. A development
-drop is a plugin directory in the image directory with a manifest that carries its `declared` section.
+A development build is a plugin directory below `Plugins:PluginsDirectory` with a manifest that carries its `declared`
+section. The option is empty by default. A build found there wins over the installed type of the same id until it is
+removed. A `Reeve.Plugins.*.dll` with no manifest beside it is not found.
 
 ## Reload
 
@@ -546,13 +514,13 @@ rendered quarantined and attributed to the plugin author, never as product copy.
 
 ## Secret references
 
-The Secrets → Secret providers tab can request a cluster refresh with `secrets.bind`; it confirms when the request is accepted.
+The Secrets → Secret providers tab can request a cluster refresh with `secrets.bind`; it confirms when the refresh is done.
 
-After start-up, each replica checks stored plugin configuration references, workload password references and configured secret `_REF` settings once. Unresolved occurrences are logged with provider and path plus owner metadata, without logging secret values. Startup continues if a reference cannot resolve. `/health/details` reports that replica's last successful unresolved count and scan time, or a null count if the scan failed, to a `home.manage` caller only. Periodic and requested refresh passes read plugin and workload references only. The page reports refresh acceptance or an HTTP error.
+After start-up, each replica checks stored plugin configuration references, workload password references and configured secret `_REF` settings once. Unresolved occurrences are logged with provider and path plus owner metadata, without logging secret values. Startup continues if a reference cannot resolve. `/health/details` reports that replica's last successful unresolved count and scan time, or a null count if the scan failed, to a `home.manage` caller only. Periodic and requested refresh passes read plugin and workload references only. The page reports that the refresh is done, or its error.
 
 Plugin configuration keeps provider references in the stored field as `ref:<provider-id>:<path>#<key>[@<version>]`. The host resolves references for secret-bearing fields before it creates a plugin instance. A failed resolution puts that instance in a waiting state, and its pool's supervisor retries the start with back-off. Management responses show the reference, while config-flow answers remain redacted. Binding and unbinding require `secrets.bind` and are audited. Workload deploy resolution, the start-up scan and refresh provider calls write `secrets.resolve_failed` with the reference and failure kind, never the resolved value, once per reference and replica until a provider call succeeds. Management updates retain the stored value when the submitted field is `***`.
 
-The default refresh interval is 15 minutes and is set with `SecretReferences:RefreshIntervalSeconds`. `POST /api/secrets/references/refresh` requests a pass by the owner of the `secret-reference-refresh` kind. A call that lands on the owner waits for the pass and answers `503` if the kind is lost first. On any other replica it answers `202` once the request is published. Changed-reference candidates go to peers, which refresh their own caches and restart their local instances without changing the shared config revision.
+The default refresh interval is 15 minutes and is set with `SecretReferences:RefreshIntervalSeconds`. `POST /api/secrets/references/refresh` runs a pass at once and answers `202` when it is done, or `503` with the reason when it failed. A pass runs once in the home as the background step `secret-references`. Every replica reads the referenced secrets again and reports only the names whose value changed in its memory. Then each enabled plugin instance that uses a changed name is restarted once. A replica that does not answer is named in the log and left out. A provider that is down changes nothing: the last value stays in use.
 
 ### Secret references in plugin configuration
 
@@ -580,10 +548,9 @@ browse allowed paths at `GET /api/secrets/providers/{id}/browse`, list pinned ve
 character length, and an error kind; they never contain the resolved value or provider error body. The
 provider list also returns the deployment-wide `requireReferences` policy with the provider collection.
 
-The host caches successfully resolved values. Normal reads use that cache; a lease leader refreshes the
-database-referenced set and sends candidate references to peers, which refresh only references already
-cached locally. A changed local value restarts local instances without changing the stored config revision.
-A rotation whose restart did not complete is restarted by the next pass; two passes running at once on
-one replica restart a rotation once. Peers drop cached references no
-instance uses. Failed refreshes retain the last good value for running instances. A fresh process with no cached value waits
+The host caches successfully resolved values. Normal reads use that cache. The step `secret-references` runs once in the
+home and asks every replica to read the referenced secrets again and to name those whose value changed. Values never
+leave a replica. It then restarts each affected instance once, without changing the stored config revision. A replica
+drops cached references that no instance uses. An instance that could not be restarted fails the pass, whose error names
+it; restart it on its page. Failed refreshes retain the last good value for running instances. A fresh process with no cached value waits
 for the reference and retries with backoff rather than starting with an empty setting.

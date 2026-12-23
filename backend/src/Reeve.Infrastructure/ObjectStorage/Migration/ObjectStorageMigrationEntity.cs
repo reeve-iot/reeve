@@ -14,6 +14,8 @@ internal sealed class ObjectStorageMigrationEntity
 
     public string Status { get; set; } = ObjectStorageMigrationStatus.Pending;
 
+    public Guid? RunId { get; set; }
+
     public long? TotalObjects { get; set; }
 
     public long CopiedObjects { get; set; }

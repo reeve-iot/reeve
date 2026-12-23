@@ -146,19 +146,9 @@ function renderStatusBadges(instance: PluginInstanceResponse) {
       <SignatureBadge status={instance.signatureStatus} />
     ) : null}
     {instance.isEnabled ? <InstancePendingApprovalBadge pluginTypeId={instance.pluginTypeId} /> : null}
-    {instance.updateAvailable ? (
-      <Tooltip title="DLL on disk differs from loaded — click reload to apply" placement="top">
-        <Chip
-          label="Update available"
-          color="warning"
-          size="small"
-          data-testid="update-available-badge"
-        />
-      </Tooltip>
-    ) : null}
     {instance.hostUpgradeReason ? (
       <Tooltip
-        title={`${instance.hostUpgradeReason} Upgrade the backend; restarting will not help.`}
+        title={`${instance.hostUpgradeReason} Upgrade the backend.`}
         placement="top"
       >
         <Chip
@@ -179,19 +169,6 @@ function renderStatusBadges(instance: PluginInstanceResponse) {
           color="error"
           size="small"
           data-testid="artifact-rejected-badge"
-        />
-      </Tooltip>
-    ) : null}
-    {instance.requiresRestart && !instance.hostUpgradeReason && !instance.artifactRejectedReason ? (
-      <Tooltip
-        title={instance.restartReason ?? 'Installed but not active — restart the service to load it'}
-        placement="top"
-      >
-        <Chip
-          label="Requires restart"
-          color="error"
-          size="small"
-          data-testid="requires-restart-badge"
         />
       </Tooltip>
     ) : null}

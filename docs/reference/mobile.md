@@ -262,7 +262,7 @@ The tile switch follows the web tile's quick action. It shows when the household
 
 - `auto` picks the category's first controllable action (light, fan, valve, siren, humidifier, water heater, or the only gang of a switch or outlet). A device with several gangs gets one grouped switch only when two or more are controllable. `none` draws no switch. A chosen key drives only that key, if it still qualifies.
 - The switch shows, and a tap inverts, the keys it drives and no others. It is disabled until the device has reported that on/off.
-- A tap shows the result at once. A refusal, failure or timeout puts the tile back, even after an availability push, and the Devices page says so under the search field in the error tone. A committed but unconfirmed write stays, with its own message in the warning tone. Either way the device is re-read unless a newer tap or push has landed.
+- A tap shows the result at once. A refusal, failure or timeout puts the tile back, even after an availability push, and the Devices page says so under the search field in the error tone. The device is re-read unless a newer tap or push has landed.
 - A device with a critical on/off keeps its switch in the sheet, where the confirmation lives.
 
 An offline tile has no tone and no switch. It shows a status dot, "Offline · 3 h ago", and the name and hero in the supporting colour. It never shows an off icon.
@@ -301,7 +301,7 @@ There is no Apply button. A run of taps or a drag is sent as one canonical clima
 
 A capability marked critical is not changed on this sheet. Its dial, stepper, chip or segment shows the reported value and is disabled. When at least one declared part is critical and the account could otherwise set it, "Full controls" appears under the parts. It switches the sheet body to the Control sheet of the same device, which asks for per-capability, per-value confirmation. "Back to climate" returns, and the switch also ends when the sheet closes or another device loads. Switching first sends any change still waiting in its quiet period.
 
-Closing the sheet or opening another device sends a waiting change to the device it was made for and lets a send already in flight finish. What happens after the sheet is gone (a refusal, a timeout, a write the server could not confirm) is shown as a toast over whatever screen is up, prefixed with the device's name. While the sheet is open, the notice stays under the controls. A notice for the previous device is never shown on the next one.
+Closing the sheet or opening another device sends a waiting change to the device it was made for and lets a send already in flight finish. What happens after the sheet is gone (a refusal, a timeout) is shown as a toast over whatever screen is up, prefixed with the device's name. While the sheet is open, the notice stays under the controls. A notice for the previous device is never shown on the next one.
 
 ### Vacuum sheet
 
@@ -337,20 +337,9 @@ The picture is the web preview (`/embed/camera/{id}`) in a WebView, and the app 
 - The chart response reports a step series' mean, minimum and maximum differently from other series (the bucket's last value instead of the average). The app ignores those fields.
 - The WebView's first paint downloads a bundle of about 900 kB, which took about 23 seconds on an emulator.
 
-## Cluster refusals
+## Retries and timeouts
 
-The API handler chain has a cluster handler on top, which reads the backend's [refusals](requirements.md#data-history-and-operations).
-
-| Answer | Meaning | What the app does |
-| --- | --- | --- |
-| `503` with `replica_fenced`, `replica_behind` or `replica_not_serving` | Refused at admission, nothing ran | Waits `Retry-After` (1 second when absent) and retries once, resending the buffered body. A second refusal becomes an ordinary `ApiException`. |
-| `503` `write_refused` | Nothing took effect | No retry. Becomes `WriteRefusedException`. |
-| `202` `write_unconfirmed` | The write was committed and not every replica has confirmed it yet | Becomes `WriteUnconfirmedException`. |
-
-Both exceptions derive from `ApiException`, so a call site that does not handle them shows its ordinary error. `ApiException` carries `ErrorCode` and `RetryAfter` from the problem document.
-
-- Sites that handle them show a notice and re-read, worded for the action where the user needs its state: a monitor start, backup codes, an action-flow submit. A refused submit returns to the step and the user submits again. An unconfirmed one is done and the flow is not aborted. A committed passkey enrolment whose answer was lost is reported as added, with a note to regenerate the backup codes.
-- Idempotent requests are re-sent by design: the location reporter, the Matter hold relay, and the baby monitor acknowledgement and heartbeats. An unconfirmed heartbeat is not a failure (no backoff) but is not contact either, because it carries no state, so a run of them still raises the connection-lost warning.
+- Idempotent requests are re-sent by design: the location reporter, the Matter hold relay, and the baby monitor acknowledgement and heartbeats.
 - The shared client timeout is 130 seconds, the action-flow submit client allows 200 seconds and the onboarding complete client 3 minutes.
 
 ## Android system surfaces
@@ -412,7 +401,6 @@ The Thread fulfiller (kind and capability `thread.active-operational-dataset`) r
 | A home-screen widget is empty | The user has no favourites | Set favourites. |
 | Tapping a critical device does nothing the first time | The first tap arms confirmation | Tap again within the window. Closing the notification shade disarms a Quick Settings tile, so one tap can never run a scene. |
 | A command reports neither success nor failure | A client or adapter timeout surfaced as a server error | The app cannot know whether the device executed it and does not claim either way. |
-| A notice says a change was refused or not yet confirmed by every server | `write_refused` or `write_unconfirmed` from a cluster replica | The app re-reads the state. Check it before repeating the change. See [Cluster refusals](#cluster-refusals). |
 | Pairing offers nothing | The account lacks the onboarding permission, or platform services are absent or still downloading | Wait, or grant the permission. |
 | A paired device later refuses to join more | Most devices accept about five administrators. The limit and its eviction behaviour are vendor-specific | Remove an administrator. |
 | The app refuses to talk to a locally hosted server | Cleartext is blocked, or the server's certificate comes from a CA the phone does not trust | Put HTTPS in front of the server. For a private CA, install its root on the phone as a CA certificate. A self-signed certificate installs only when it is marked as a CA. See [Certificates](#certificates). |

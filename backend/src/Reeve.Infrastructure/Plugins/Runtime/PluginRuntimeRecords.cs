@@ -7,8 +7,6 @@ namespace Reeve.Infrastructure.Plugins.Runtime;
 
 public sealed record TypeRuntimeState(
     string PluginTypeId,
-    ReplicaTypeState State,
-    string? Version,
     IReadOnlyList<FaultOccurrences> Occurrences)
 {
     public BlockSwapOutcome? Blocks { get; init; }
@@ -18,39 +16,26 @@ public sealed record TypeRuntimeState(
     public BlockRetirementOutcome? Retirement { get; init; }
 }
 
-public sealed class PluginRuntimeRecords
+public sealed class PluginRuntimeRecords : IPluginRuntimeState
 {
     private readonly ConcurrentDictionary<Guid, InstanceRecord> _instances = new();
     private readonly ConcurrentDictionary<string, BlockSwapOutcome> _blocks = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, AlertSubscriberSwapOutcome> _alertSubscribers = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, BlockRetirementOutcome> _retirements = new(StringComparer.OrdinalIgnoreCase);
-    private readonly PluginRegistry _registry;
-    private readonly NativeBootLedger _ledger;
     private readonly TaskCompletionSource _bootFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private volatile HashSet<string> _targetable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    private volatile bool _targetableKnown;
     private volatile bool _stopping;
     private int _bootWaiters;
-    private readonly HashSet<string> _bootKindChangesRecorded = new(StringComparer.OrdinalIgnoreCase);
 
     public PluginRuntimeRecords(
         PluginRegistry registry,
-        NativeBootLedger ledger,
         IReplicaIdentity replicaIdentity,
         ReplicaProcessIdentity process,
         ISystemClock clock,
         IHostApplicationLifetime lifetime)
     {
-        _registry = registry;
-        _ledger = ledger;
         Occurrences = new OccurrenceLog(replicaIdentity.ReplicaId, process.Local.ProcessId, clock);
-        foreach (var fault in ledger.Occurrences)
-        {
-            Occurrences.Record(fault.PluginTypeId, new FaultSubject.Registration(fault.PluginTypeId), fault.Version, fault.Reason);
-        }
-
-        _registry.Changed += RaiseChanged;
+        registry.Changed += RaiseChanged;
         lifetime.ApplicationStopping.Register(Stop);
     }
 
@@ -60,10 +45,6 @@ public sealed class PluginRuntimeRecords
 
     public event Action<Guid>? InstanceStopCompleted;
 
-    public event Action? TargetableMayHaveChanged;
-
-    public void NoteTargetableMayHaveChanged() => TargetableMayHaveChanged?.Invoke();
-
     public OccurrenceLog Occurrences { get; }
 
     public bool IsStopping => _stopping;
@@ -71,12 +52,6 @@ public sealed class PluginRuntimeRecords
     public bool IsBootFinished => _bootFinished.Task.IsCompleted;
 
     public Task BootFinished => _bootFinished.Task;
-
-    public IReadOnlySet<string> Targetable => _targetable;
-
-    public bool IsTargetable(string pluginTypeId) => _targetable.Contains(pluginTypeId);
-
-    public bool IsTargetableKnown => _targetableKnown;
 
     public InstanceRecord? Get(Guid instanceId) => _instances.TryGetValue(instanceId, out var record) ? record : null;
 
@@ -141,29 +116,6 @@ public sealed class PluginRuntimeRecords
 
     internal int BootWaiters => Volatile.Read(ref _bootWaiters);
 
-    public void ReplaceTargetable(IEnumerable<string> pluginTypeIds)
-    {
-        _targetable = new HashSet<string>(pluginTypeIds, StringComparer.OrdinalIgnoreCase);
-        _targetableKnown = true;
-        foreach (var (pluginTypeId, version) in _ledger.TypesWithoutFactory)
-        {
-            if (!_targetable.Contains(pluginTypeId) || _registry.Find(pluginTypeId) is not null)
-            {
-                continue;
-            }
-
-            lock (_bootKindChangesRecorded)
-            {
-                if (!_bootKindChangesRecorded.Add(pluginTypeId))
-                {
-                    continue;
-                }
-            }
-
-            RecordOccurrence(pluginTypeId, new FaultSubject.Registration(pluginTypeId), version, "kind changed");
-        }
-    }
-
     public void RecordBlocks(string pluginTypeId, BlockSwapOutcome outcome)
     {
         _blocks[pluginTypeId] = outcome;
@@ -195,29 +147,13 @@ public sealed class PluginRuntimeRecords
             RaiseChanged(pluginTypeId);
     }
 
-    public bool HasBlockOutcome(string pluginTypeId) => _blocks.ContainsKey(pluginTypeId) || _retirements.ContainsKey(pluginTypeId);
-
-    public IReadOnlyCollection<string> WithBlockOutcomes => [.. _blocks.Keys.Union(_retirements.Keys, StringComparer.OrdinalIgnoreCase)];
-
-    public TypeRuntimeState Read(string pluginTypeId)
-    {
-        var registered = _registry.FindRegistered(pluginTypeId);
-        var state = ReplicaTypeStateFunction.Compute(new TypeStateInput(
-            IsBootFinished,
-            registered is not null,
-            registered?.Version,
-            ForType(pluginTypeId),
-            _ledger.RegisteredPartsOf(pluginTypeId)));
-        return new TypeRuntimeState(pluginTypeId, state.State, state.Version, Occurrences.ForType(pluginTypeId))
+    public TypeRuntimeState Read(string pluginTypeId) =>
+        new(pluginTypeId, Occurrences.ForType(pluginTypeId))
         {
             Blocks = _blocks.GetValueOrDefault(pluginTypeId),
             AlertSubscribers = _alertSubscribers.GetValueOrDefault(pluginTypeId),
             Retirement = _retirements.GetValueOrDefault(pluginTypeId),
         };
-    }
-
-    public IReadOnlyList<TypeRuntimeState> ReadAll() =>
-        _targetable.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).Select(Read).ToList();
 
     private void Write(InstanceRecord record)
     {

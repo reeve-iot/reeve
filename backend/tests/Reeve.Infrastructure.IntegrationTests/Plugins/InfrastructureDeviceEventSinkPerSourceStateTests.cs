@@ -25,8 +25,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
 {
-    public InfrastructureDeviceEventSinkPerSourceStateTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     [Fact]
     public async Task TwoSources_persist_distinct_rows_and_CurrentState_follows_the_active_source()
     {
@@ -216,7 +214,7 @@ public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
         });
         var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
         var predicateFeed = new ReeveWorkflowPredicateWakeFeed(
-            typedFeed, wakeSource, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance);
+            typedFeed, wakeSource, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance);
         await predicateFeed.StartAsync(CancellationToken.None);
 
         await using var sink = CreateSink(provider, instanceId, clock, typedFeed);
@@ -324,7 +322,7 @@ public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }
 }

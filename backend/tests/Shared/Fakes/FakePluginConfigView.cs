@@ -49,7 +49,7 @@ internal sealed class FakePluginConfigView : IConfigView<PluginConfig>
         number,
         instances ?? PluginInstanceState.Build([], null),
         assignments ?? PluginPoolAssignmentState.Build([], null),
-        types ?? PluginTypeState.Build([], [], null),
+        types ?? PluginTypeState.Build([]),
         grants ?? PluginGrantState.Build([], null),
         pools ?? PluginPoolState.Build([], null));
 }

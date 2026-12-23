@@ -141,7 +141,7 @@ public sealed class WorkflowRunWakerTests : IDisposable
             ["thermostat.humidity"] = null,
         };
 
-        var published = await waker.ReportAsync(Device, report, TestTriggerSync.EveryDeviceVisible, CancellationToken.None);
+        var published = await waker.ReportAsync(Device, report, TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         published.Should().Be(1);
         lookups.Should().ContainSingle().Which.Should().BeEquivalentTo([$"{Device:D}/{Property}", $"{Device:D}/thermostat.mode"]);
@@ -170,7 +170,7 @@ public sealed class WorkflowRunWakerTests : IDisposable
     {
         Waiting($"{Device:D}/{key}", 1);
 
-        await waker.ReportAsync(Device, Report(key, held), TestTriggerSync.EveryDeviceVisible, CancellationToken.None);
+        await waker.ReportAsync(Device, Report(key, held), TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         var variables = delivered.Should().ContainSingle().Which.Delivery.Variables;
         variables.Should().NotBeNull();
@@ -194,7 +194,7 @@ public sealed class WorkflowRunWakerTests : IDisposable
         Waiting($"{Device:D}/{Property}", 1);
 
         var published = await waker.ReportAsync(
-            Device, Report(Property, held), TestTriggerSync.EveryDeviceVisible, CancellationToken.None);
+            Device, Report(Property, held), TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         published.Should().Be(0, why);
         lookups.Should().BeEmpty(why);

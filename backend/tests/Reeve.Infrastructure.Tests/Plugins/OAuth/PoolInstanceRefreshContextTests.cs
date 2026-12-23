@@ -1,7 +1,6 @@
 using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
 using Reeve.PluginAbstractions;
 using NSubstitute;
@@ -23,27 +22,7 @@ public sealed class PoolInstanceRefreshContextTests
     private static readonly OAuthRefreshContext Context = new("https://provider.example/token", "client-id", "client-secret");
 
     [Fact]
-    public void A_scope_with_the_backend_registry_writes_it_as_before()
-    {
-        var instanceId = Guid.NewGuid();
-
-        using (PluginOAuthRefreshContexts.EnterOwnerScope(instanceId))
-        {
-            OAuthRefreshContextRegistry.Register(instanceId, Context);
-        }
-
-        PluginOAuthRefreshContexts.TryGet(instanceId, out var found).Should().BeTrue();
-        found.Should().Be(Context);
-        using (PluginOAuthRefreshContexts.EnterOwnerScope(instanceId))
-        {
-            OAuthRefreshContextRegistry.Remove(instanceId);
-        }
-
-        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_pool_instance_holds_the_context_its_plugin_registers_while_it_runs_and_writes_nothing_to_the_backend_registry()
+    public async Task A_pool_instance_holds_the_context_its_plugin_registers_while_it_runs()
     {
         var plugin = new RegisteringPlugin(Guid.NewGuid());
         var (instance, slot) = Create(plugin);
@@ -57,8 +36,6 @@ public sealed class PoolInstanceRefreshContextTests
         plugin.RegisterFailure.Should().BeNull();
         running.Should().Be(Context);
         stopped.Should().BeNull();
-        plugin.WrittenLocallyAfterRegister.Should().BeFalse();
-        PluginOAuthRefreshContexts.TryGet(plugin.InstanceId, out _).Should().BeFalse();
     }
 
     [Fact]
@@ -132,7 +109,7 @@ public sealed class PoolInstanceRefreshContextTests
             new HostCallIdentity(instanceId, Guid.NewGuid(), PoolOwners.Instance(instanceId), true),
             new ScopeGrant("stub", "stub.dll", "sha", "replica", [], true, [], 0, [], null, 10_000, null),
             Substitute.For<IPoolCaller>(),
-            new HostReplicas(new FixedObservers(null), TimeProvider.System, NullLogger.Instance),
+            new HostReplicas(new FixedObservers(null), new BindingHomes(), TimeProvider.System, NullLogger.Instance),
             TimeProvider.System,
             NullLoggerFactory.Instance);
 
@@ -148,14 +125,11 @@ public sealed class PoolInstanceRefreshContextTests
 
         public Guid? RegistersFor { get; init; }
 
-        public bool WrittenLocallyAfterRegister { get; private set; }
-
         public Task StartAsync(CancellationToken cancellationToken)
         {
             try
             {
                 OAuthRefreshContextRegistry.Register(RegistersFor ?? InstanceId, Context);
-                WrittenLocallyAfterRegister = PluginOAuthRefreshContexts.TryGet(InstanceId, out _);
                 if (RemovesAtStart)
                 {
                     OAuthRefreshContextRegistry.Remove(InstanceId);

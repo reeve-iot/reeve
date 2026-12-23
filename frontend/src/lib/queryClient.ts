@@ -1,5 +1,4 @@
 import { MutationCache, QueryClient } from '@tanstack/react-query'
-import { readClusterNotice } from './apiErrors'
 import type { AutomationNotification } from '../features/devices/useDeviceRealtimeSync'
 import { clearCachedViewMode } from '../features/viewMode/viewMode'
 import { resetViewModeStore } from '../features/viewMode/viewModeStore'
@@ -55,31 +54,9 @@ function dispatchMutationError(error: unknown, meta: unknown): void {
   window.dispatchEvent(new CustomEvent<AutomationNotification>('reeve:notification', { detail: notification }))
 }
 
-function dispatchClusterNotification(title: string, message: string): void {
-  const notification: AutomationNotification = {
-    title,
-    message,
-    level: 'warning',
-    timestamp: new Date().toISOString(),
-  }
-  window.dispatchEvent(new CustomEvent<AutomationNotification>('reeve:notification', { detail: notification }))
-}
-
-export function announceUnconfirmedWrite(title: string, notice: string): void {
-  dispatchClusterNotification(title, notice)
-  void queryClient.invalidateQueries()
-}
-
-export function announceSkippedWrite(skipped: string): void {
-  dispatchClusterNotification('Cluster', `Saved. Skipped by the cluster: ${skipped}.`)
-}
-
 export function createGlobalMutationCache(): MutationCache {
   return new MutationCache({
     onError: (error, _variables, _context, mutation) => {
-      if (readClusterNotice(error) !== undefined) {
-        return
-      }
       if (isCriticalCommandDeclined(error)) {
         return
       }

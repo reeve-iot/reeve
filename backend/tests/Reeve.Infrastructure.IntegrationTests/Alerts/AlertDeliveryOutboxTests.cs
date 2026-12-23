@@ -99,7 +99,6 @@ public sealed class AlertDeliveryOutboxTests
 
     [Theory]
     [InlineData("secret_unreadable", "plugin.secret_unreadable", IssueSeverity.Error)]
-    [InlineData("workload.a.module_swap_incomplete", "plugin.roll_incomplete", IssueSeverity.Warning)]
     [InlineData("workload.a.stuck", "workload.diagnostic", IssueSeverity.Warning)]
     [InlineData("workload.a.crashloop", "workload.diagnostic", IssueSeverity.Error)]
     public async Task Text_a_plugin_raised_is_attributed_to_its_instance_whatever_kind_its_code_maps_to(string code, string kind, IssueSeverity severity)
@@ -150,7 +149,7 @@ public sealed class AlertDeliveryOutboxTests
 
         await using var tx = await deleter.Database.BeginTransactionAsync();
         await deleter.PluginInstances.Where(x => x.Id == gone).ExecuteDeleteAsync();
-        var raise = Task.Run(() => Registry(raiser).RaiseAsync(HostAlert(IssueSeverity.Warning, T0)));
+        var raise = Task.Run(() => Registry(raiser).RaiseAsync(HostAlert(T0)));
         for (var i = 0; i < 100 && !raise.IsCompleted; i++)
         {
             var waiting = await seed.Database.SqlQuery<int>(
@@ -174,7 +173,7 @@ public sealed class AlertDeliveryOutboxTests
         db.SeedPluginInstance(sink, displayName: "Phone");
         await SeedSettingsAsync(db, IssueSeverity.Warning, [sink]);
 
-        var request = HostAlert(IssueSeverity.Critical, T0);
+        var request = HostAlert(T0);
 
         await Registry(db).RaiseAsync(request);
 
@@ -223,7 +222,7 @@ public sealed class AlertDeliveryOutboxTests
         await SeedSettingsAsync(db, IssueSeverity.Warning, [sink, otherSink]);
         var request = Issue(instance, "code", IssueSeverity.Warning, T0);
         await Registry(db).RaiseAsync(request);
-        await Registry(db).RaiseAsync(HostAlert(IssueSeverity.Warning, T0));
+        await Registry(db).RaiseAsync(HostAlert(T0));
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO core.alert_delivery_outbox (alert_id, fingerprint, occurrence, severity, sink_instance_id, title, message, level, state, attempts)
             SELECT alert_id, fingerprint, 2, severity, sink_instance_id, title, message, level, state, 0
@@ -333,7 +332,7 @@ public sealed class AlertDeliveryOutboxTests
         await SeedSettingsAsync(db, IssueSeverity.Warning, [gone]);
         await db.PluginInstances.Where(x => x.Id == gone).ExecuteDeleteAsync();
 
-        var raise = () => Registry(db).RaiseAsync(HostAlert(IssueSeverity.Warning, T0));
+        var raise = () => Registry(db).RaiseAsync(HostAlert(T0));
 
         await raise.Should().NotThrowAsync();
         var alert = await db.AlertRows.AsNoTracking().SingleAsync();
@@ -505,12 +504,7 @@ public sealed class AlertDeliveryOutboxTests
         new(PluginIssueAlerts.FingerprintOf(instance, code), severity,
             new AlertPayload("message", null, null, null, null), at, PluginAuthored: true);
 
-    private static AlertRaiseRequest HostAlert(IssueSeverity severity, DateTimeOffset at)
-    {
-        var (code, parameters) = severity == IssueSeverity.Critical
-            ? ("cluster.safe_mode", new Dictionary<string, string?> { ["replica"] = "outbox-test" })
-            : ("cluster.start_refused", new Dictionary<string, string?> { ["replica"] = "outbox-test" });
-        return new(AlertFingerprint.Create(AlertKindCatalog.All[code], parameters), severity,
-            new AlertPayload("a host alert", null, null, null, null), at);
-    }
+    private static AlertRaiseRequest HostAlert(DateTimeOffset at) =>
+        new(AlertFingerprint.Create(AlertKindCatalog.All["configuration.pending"], new Dictionary<string, string?> { ["feature"] = "egress", ["replica"] = "outbox-test" }),
+            IssueSeverity.Warning, new AlertPayload("a host alert", null, null, null, null), at);
 }

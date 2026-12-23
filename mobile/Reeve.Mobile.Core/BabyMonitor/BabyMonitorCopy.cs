@@ -20,7 +20,7 @@ public static class BabyMonitorCopy
         };
     }
 
-    public static BabyMonitorText Notice(NoticeKind kind, string profileName, string? subject) => kind switch
+    public static BabyMonitorText Notice(NoticeKind kind, string profileName) => kind switch
     {
         NoticeKind.Revoked => Title($"Baby monitor: you no longer have access to {profileName}"),
         NoticeKind.SessionLimit => Title($"Baby monitor: too many phones are watching {profileName}"),
@@ -30,7 +30,6 @@ public static class BabyMonitorCopy
         NoticeKind.Unanswered => new($"Still active in {profileName}", "Nobody has answered yet"),
         NoticeKind.TestRateLimited => Title("Wait a moment before another test"),
         NoticeKind.TestFailed => Title("The test alarm could not be sent"),
-        NoticeKind.WriteOutcome => Title(subject ?? string.Empty),
         _ => Title("Baby monitor"),
     };
 

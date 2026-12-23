@@ -224,7 +224,7 @@ public sealed class PluginMarketplaceService(
         var ownerIndexIds = repos.Where(r => r.OwnerIndexId != null).Select(r => r.OwnerIndexId!.Value).Distinct().ToList();
         if (ownerIndexIds.Count > 0)
         {
-            var indexNames = (indexes.TryGet() ?? throw new Reeve.Application.Generations.ReplicaNotServingException()).Indexes
+            var indexNames = (indexes.TryGet() ?? throw new Reeve.Application.Generations.ConfigurationNotLoadedException(nameof(Reeve.Application.Generations.ConfigGroup.Indexes))).Indexes
                 .Where(i => ownerIndexIds.Contains(i.Id))
                 .ToDictionary(i => i.Id, i => i.Name);
             items = items
@@ -544,7 +544,7 @@ public sealed class PluginMarketplaceService(
         var parsedCandidate = candidateRelease is null ? null : TryParseManifest(candidateRelease.ManifestJson);
         var isDeploymentBearing = candidateRelease is null || parsedCandidate is null || parsedCandidate.HasDeployment;
 
-        var instance = await PluginInstallLocks.OldestInstanceAsync(db, sub.PluginTypeId, cancellationToken);
+        var instance = await PluginInstanceQueries.OldestInstanceAsync(db, sub.PluginTypeId, cancellationToken);
         Reeve.Infrastructure.Workloads.Update.WorkloadUpdateReview? typeReview = null;
         if (isDeploymentBearing && workloadUpdateReview is not null)
         {

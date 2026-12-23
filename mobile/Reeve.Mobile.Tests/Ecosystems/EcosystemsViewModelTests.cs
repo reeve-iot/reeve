@@ -625,9 +625,6 @@ public sealed class EcosystemsViewModelTests
             [EcosystemsFailureReason.OutcomeUnknown] = (
                 EcosystemsViewModel.OutcomeUnknownTitle, EcosystemsViewModel.OutcomeUnknownDetail,
                 EcosystemsAction.CheckAgain, EcosystemsViewModel.CheckAgainActionLabel),
-            [EcosystemsFailureReason.OpenRefused] = (
-                EcosystemsViewModel.OpenRefusedTitle, EcosystemsViewModel.OpenRefusedDetail,
-                EcosystemsAction.CheckAgain, EcosystemsViewModel.CheckAgainActionLabel),
         };
 
     [Fact]
@@ -941,28 +938,13 @@ public sealed class EcosystemsViewModelTests
         IEcosystemsApiClient inner,
         Exception? readFault = null,
         Exception? openFault = null,
-        Task? gate = null,
-        Task? laterReadsGate = null) : IEcosystemsApiClient
+        Task? gate = null) : IEcosystemsApiClient
     {
-        public int ReadCalls { get; private set; }
+        public Task<EcosystemsCommissioningResult> GetCommissioningStateAsync(CancellationToken cancellationToken = default) =>
+            readFault is null ? inner.GetCommissioningStateAsync(cancellationToken) : Fault(readFault);
 
-        public int OpenCalls { get; private set; }
-
-        public async Task<EcosystemsCommissioningResult> GetCommissioningStateAsync(CancellationToken cancellationToken = default)
-        {
-            if (++ReadCalls > 1 && laterReadsGate is not null)
-            {
-                await laterReadsGate;
-            }
-
-            return await (readFault is null ? inner.GetCommissioningStateAsync(cancellationToken) : Fault(readFault));
-        }
-
-        public Task<EcosystemsCommissioningResult> OpenCommissioningWindowAsync(CancellationToken cancellationToken = default)
-        {
-            OpenCalls++;
-            return openFault is null ? inner.OpenCommissioningWindowAsync(cancellationToken) : Fault(openFault);
-        }
+        public Task<EcosystemsCommissioningResult> OpenCommissioningWindowAsync(CancellationToken cancellationToken = default) =>
+            openFault is null ? inner.OpenCommissioningWindowAsync(cancellationToken) : Fault(openFault);
 
         private async Task<EcosystemsCommissioningResult> Fault(Exception fault)
         {
@@ -973,46 +955,6 @@ public sealed class EcosystemsViewModelTests
 
             throw fault;
         }
-    }
-
-    [Fact]
-    public async Task Open_outcome_reloads_commissioning_state()
-    {
-        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, StatusEnvelope(Snapshot())));
-        var real = new EcosystemsApiClient(new HttpClient(handler), new FakeSessionManager());
-        var client = new FaultInjectingClient(real, openFault: new WriteUnconfirmedException());
-        var vm = new EcosystemsViewModel(client, new FakeNavigator(), new ManualClock());
-        await vm.InitializeAsync();
-        var reads = client.ReadCalls;
-
-        await vm.ShowCodeAsync();
-
-        client.ReadCalls.Should().Be(reads + 1);
-        vm.IsBusy.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_second_tap_during_the_reread_after_an_open_outcome_does_not_open_again()
-    {
-        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, StatusEnvelope(Snapshot())));
-        var real = new EcosystemsApiClient(new HttpClient(handler), new FakeSessionManager());
-        var reread = new TaskCompletionSource();
-        var client = new FaultInjectingClient(real, openFault: new WriteUnconfirmedException(), laterReadsGate: reread.Task);
-        var vm = new EcosystemsViewModel(client, new FakeNavigator(), new ManualClock());
-        await vm.InitializeAsync();
-
-        var first = vm.ShowCodeAsync();
-        while (client.ReadCalls < 2)
-        {
-            await Task.Yield();
-        }
-
-        await vm.ShowCodeAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        reread.SetResult();
-        await first;
-
-        client.OpenCalls.Should().Be(1, "a second open would revoke the window the first one minted");
-        vm.IsBusy.Should().BeFalse();
     }
 
     private const string FaultText = "No such host is known. (bridge.invalid:443)";

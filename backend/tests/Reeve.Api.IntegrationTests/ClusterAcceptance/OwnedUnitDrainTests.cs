@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Units;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -35,7 +34,7 @@ public sealed class OwnedUnitDrainTests(ClusterAcceptanceFactory factory) : IDis
             var holder = await factory.StoppableHolderAsync(UnitJournal.Kind);
             var cluster = holder.Services.GetRequiredService<IOptions<ClusterOptions>>().Value;
             var old = await factory.Journal.RunningOnAsync(holder.ReplicaId);
-            var moved = holder.Services.GetRequiredService<HeldUnitKinds>().Snapshot();
+            var moved = await UnitKinds.OwnedByAsync(holder.Services);
             var bound = cluster.StopBudget + (3 * cluster.PlacementInterval);
 
             factory.Journal.StopTime = cluster.StopBudget - cluster.PlacementInterval;
@@ -53,12 +52,11 @@ public sealed class OwnedUnitDrainTests(ClusterAcceptanceFactory factory) : IDis
             old.LostAt!.Value.Should().BeLessThan(next.AcquiredAt, "the peer's tenure starts only after the old one's unit stopped");
 
             await Waits.UntilAsync(
-                () => moved.All(kind => Holders(factory.Hosts, holder.Services, kind) == 1),
+                () => UnitKinds.RunOnAnyOfAsync([.. factory.Hosts.Where(host => host != holder.Services)], moved),
                 "every kind the drained host held runs on one other host",
                 bound + Overrun);
             Stopwatch.GetElapsedTime(drainStart).Should().BeLessThanOrEqualTo(
                 bound, "the last of them was seen within one poll of its takeover");
-            holder.Services.GetRequiredService<HeldUnitKinds>().Snapshot().Should().BeEmpty("the drain released every unit the host held");
 
             await drain.WaitAsync(FencedReplica.Wait);
             drain = null;
@@ -95,7 +93,4 @@ public sealed class OwnedUnitDrainTests(ClusterAcceptanceFactory factory) : IDis
             }
         }
     }
-
-    private static int Holders(IReadOnlyList<IServiceProvider> hosts, IServiceProvider drained, string kind) =>
-        hosts.Count(host => host != drained && host.GetRequiredService<HeldUnitKinds>().Snapshot().Contains(kind));
 }

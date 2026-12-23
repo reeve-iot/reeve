@@ -16,16 +16,19 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using NSubstitute;
 using Reeve.Api;
 using Reeve.Api.IntegrationTests.BackendCluster;
-using Reeve.Application.Authentication;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
+using Reeve.Application.Versioning;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Discovery.Mdns;
@@ -33,6 +36,7 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Workloads;
@@ -45,6 +49,7 @@ using Reeve.Plugins.ESPHome;
 using Reeve.Plugins.HaMqttDiscovery;
 using Reeve.Plugins.Notifications;
 using Reeve.Plugins.Zigbee2Mqtt;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests;
 
@@ -58,7 +63,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     private static readonly IReadOnlyList<(string Schema, string Table)> MigrationSeededTables =
     [
-        ("bootstrap", "boot_state"),
     ];
 
     private readonly Dictionary<(string Schema, string Table), string> migrationSeededRows = [];
@@ -72,8 +76,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private FakeMediaPlane? mediaPlane;
     private readonly SemaphoreSlim resetLock = new(1, 1);
     private readonly RunningPluginInstances runningPluginInstances = new();
-    private readonly string rateLimitKeyRoot = $"it-{Guid.NewGuid():N}";
-    private int rateLimitHostCount;
     private readonly ApiSilos silos = new();
 
     private static string? CiPostgresHost => Environment.GetEnvironmentVariable("CI_POSTGRES_HOST");
@@ -97,6 +99,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? WidgetHttpResponder { get; set; }
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? VirtualDevicesHttpResponder { get; set; }
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? GitHubHttpResponder { get; set; }
+    public bool PoolsAcceptEveryBuild { get; set; }
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? DiscordWebhookHttpResponder { get; set; }
     public static string MqttHost => "127.0.0.1";
     public static int MqttPort => 1883;
@@ -126,19 +129,14 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         builder.UseEnvironment("Development");
         silos.AddTo(builder);
-        builder.UseSetting("Bootstrap:WatchdogEnabled", "false");
         builder.UseSetting("BootstrapAdmin:InitialPassword", "TestPassword123!");
         builder.UseSetting("BabyMonitor:Enabled", "true");
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", PostgresConnectionString);
         builder.UseSetting("Redis:ConnectionString", RedisConnectionString);
-        builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-{Guid.NewGuid():N}");
         builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
-        builder.UseSetting(
-            "RateLimiting:KeyPrefix",
-            $"{rateLimitKeyRoot}-{Interlocked.Increment(ref rateLimitHostCount).ToString(CultureInfo.InvariantCulture)}");
         builder.UseSetting("OpenTelemetry:EnableRedisInstrumentation", "false");
         builder.UseSetting("OpenTelemetry:TracesEndpoint", string.Empty);
         builder.UseSetting("Metrics:PrometheusEnabled", "true");
@@ -148,6 +146,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Cameras:MediaPlane:IngestAddress", IngestAddress);
         builder.UseSetting("Cameras:Media:ParameterSetGraceSeconds", "2");
         builder.UseSetting("Authentication:WebAuthn:RpId", "localhost");
+        builder.UseSetting("Workloads:OrphanSweep:Enabled", "false");
         builder.UseSetting("Workloads:ProductImages:Components:plugin-pool:Digest", "sha256:" + new string('0', 64));
         builder.UseSetting("Authentication:WebAuthn:RpName", "Reeve Integration Tests");
         builder.UseSetting("Authentication:WebAuthn:AllowedOrigins:0", "http://localhost");
@@ -217,7 +216,13 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 services.Remove(mdnsProvider);
             }
 
-            UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
+            foreach (var step in services
+                .Where(descriptor => descriptor.ImplementationInstance is Reeve.Infrastructure.Maintenance.MaintenanceStepDefinition definition
+                    && StepsThisSuiteMustNotRun.Contains(definition.Name))
+                .ToList())
+            {
+                services.Remove(step);
+            }
 
             AddTestPlugins(services);
 
@@ -231,6 +236,12 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
             services.AddSingleton(Notifier);
             services.AddSingleton<Reeve.Application.Abstractions.ISystemClock>(Clock);
+
+            services.RemoveAll<PluginPoolCheck>();
+            services.AddTransient(sp => new PluginPoolCheck(
+                PoolsAcceptEveryBuild ? InertTypeVerification.Instance : sp.GetRequiredService<IPooledTypeVerification>(),
+                sp.GetRequiredService<IHostRuntimeVersion>(),
+                sp.GetRequiredService<ILogger<PluginPoolCheck>>()));
 
             services.AddSingleton(InstallFaultInjector);
             services.AddSingleton<IInterceptor>(sp => sp.GetRequiredService<BlueprintInstallFaultInjector>());
@@ -320,13 +331,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
             });
 
-            services.AddSingleton<NativePluginBoot>(_ => new NativePluginBoot(
-                new Dictionary<string, IPluginFactory>(),
-                new DiscoveryMatcherIndex([]),
-                new HashSet<string>(),
-                [],
-                []));
-
             services.AddHttpClient("blueprints")
                 .ConfigurePrimaryHttpMessageHandler(() => new BlueprintTestHttpMessageHandler(this));
 
@@ -354,6 +358,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ActivatorUtilities.CreateInstance<PooledInstances>(sp), sp.GetRequiredService<AddedRemotePlugins>()));
         services.RemoveAll<IPluginFlows>();
         services.AddSingleton<IPluginFlows>(sp => new HostedPluginFlows(
+            sp.GetRequiredService<PluginRegistry>(),
             ActivatorUtilities.CreateInstance<PluginFlows>(sp),
             ActivatorUtilities.CreateInstance<DirectPluginFlows>(sp),
             sp.GetRequiredService<AddedRemotePlugins>()));
@@ -473,8 +478,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     private static void DisposeRateLimiters(object server)
     {
-        var middleware = FindInPipeline(server, "Microsoft.AspNetCore.RateLimiting.RateLimitingMiddleware")
-            ?? throw new InvalidOperationException("The disposed host's pipeline has no RateLimitingMiddleware to release.");
+        var middleware = FindRateLimiting(server);
         foreach (var field in middleware.GetType().GetFields(BindingFlags.NonPublic | BindingFlags.Instance))
         {
             if (field.GetValue(middleware) is System.Threading.RateLimiting.PartitionedRateLimiter<Microsoft.AspNetCore.Http.HttpContext> limiter)
@@ -708,6 +712,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         WidgetHttpResponder = null;
         VirtualDevicesHttpResponder = null;
         GitHubHttpResponder = null;
+        PoolsAcceptEveryBuild = false;
         DiscordWebhookHttpResponder = null;
         InstallFaultInjector.Disarm();
         WorkflowInsertFaultInjector.Disarm();
@@ -747,10 +752,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 scope.ServiceProvider
                     .GetRequiredService<Reeve.Workloads.Core.WorkloadOrchestratorSettingsCache>()
                     .Invalidate();
-                await scope.ServiceProvider
-                    .GetRequiredService<Reeve.Infrastructure.Workloads.HostSettings.IWorkloadSettingsRefresh>().RefreshAsync();
-                await scope.ServiceProvider
-                    .GetRequiredService<Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsChanges>().ChangedAsync();
                 ((Reeve.Infrastructure.BabyMonitor.BabyMonitorCameraIndex)scope.ServiceProvider
                     .GetRequiredService<Reeve.Infrastructure.BabyMonitor.IBabyMonitorCameraIndex>()).Invalidate();
 
@@ -764,10 +765,10 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             if (devicesMayBeStale)
             {
-                await AppendDeviceResetAndAcknowledgeAsync();
+                await PublishEveryConfigurationAsync();
             }
 
-            await DeleteRateLimitCountersAsync();
+            ResetRateLimits();
 
             Services.GetRequiredService<Reeve.Infrastructure.Helpers.HelperEvaluationQueue>().DrainForTest();
             Services.GetRequiredService<Reeve.Infrastructure.Helpers.HelperEvaluationWorker>().ResetDebounceStateForTest();
@@ -778,35 +779,23 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         }
     }
 
-    private async Task DeleteRateLimitCountersAsync()
+    private void ResetRateLimits()
     {
-        var redis = Services.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
-        var database = redis.GetDatabase();
-        foreach (var endpoint in redis.GetEndPoints())
-        {
-            var server = redis.GetServer(endpoint);
-            if (server.IsReplica)
-            {
-                continue;
-            }
-
-            var batch = new List<StackExchange.Redis.RedisKey>(500);
-            await foreach (var key in server.KeysAsync(database.Database, $"{rateLimitKeyRoot}-*", pageSize: 1000))
-            {
-                batch.Add(key);
-                if (batch.Count == 500)
-                {
-                    await database.KeyDeleteAsync(batch.ToArray());
-                    batch.Clear();
-                }
-            }
-
-            if (batch.Count > 0)
-            {
-                await database.KeyDeleteAsync(batch.ToArray());
-            }
-        }
+        Services.GetRequiredService<Reeve.Infrastructure.Authentication.LoginAttemptGate>().ResetForTest();
+        var middleware = FindRateLimiting(Server);
+        var type = middleware.GetType();
+        var limiter = type.GetField("_endpointLimiter", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("The RateLimitingMiddleware has no endpoint limiter to replace.");
+        var create = type.GetMethod("CreateEndpointLimiter", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("The RateLimitingMiddleware cannot create another endpoint limiter.");
+        var spent = (IDisposable)limiter.GetValue(middleware)!;
+        limiter.SetValue(middleware, create.Invoke(middleware, null));
+        spent.Dispose();
     }
+
+    private static object FindRateLimiting(object server) =>
+        FindInPipeline(server, "Microsoft.AspNetCore.RateLimiting.RateLimitingMiddleware")
+        ?? throw new InvalidOperationException("The host's pipeline has no RateLimitingMiddleware.");
 
     private static async Task TerminateConnectionsAsync(NpgsqlConnection adminConnection, string database)
     {
@@ -945,90 +934,23 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await truncate.ExecuteNonQueryAsync();
     }
 
-    private async Task AppendDeviceResetAndAcknowledgeAsync()
+    private async Task PublishEveryConfigurationAsync()
     {
-        await using var scope = Services.CreateAsyncScope();
-        var changeLog = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeLog>();
-        var ack = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeAck>();
-        long seq;
-        await using (var connection = new NpgsqlConnection(PostgresConnectionString))
+        var changes = Services.GetRequiredService<IConfigChanges>();
+        foreach (var group in Enum.GetValues<ConfigGroup>())
         {
-            await connection.OpenAsync();
-            await using var transaction = await connection.BeginTransactionAsync();
-            seq = await changeLog.AppendAsync(transaction,
-            [
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Devices.Reconciling.DeviceReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Authorization.Reconciling.AccessReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Helpers.Reconciling.HelperReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Automations.Reconciling.AutomationReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Workflows.Reconciling.WorkflowReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Utility.Reconciling.UtilityMeterReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Security.Reconciling.EgressReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Household.Reconciling.HomeReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Authentication.Reconciling.OidcReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Cameras.MediaPlane.Reconciling.MediaPlaneReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Workloads.Reconciling.WorkloadSettingsReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Integrations.MatterBridge.Reconciling.MatterBridgeReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Repositories.Reconciling.IndexesReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentState.AggregateType),
-            ]);
-            await transaction.CommitAsync();
-        }
-
-        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var outcome = await ack.WaitAppliedAsync(seq, bound.Token);
-        if (outcome is not Reeve.Cluster.AckOutcome.Acknowledged)
-        {
-            throw new InvalidOperationException($"The device reset was not acknowledged: {outcome}.");
+            await changes.PublishAsync(group, CancellationToken.None);
         }
     }
 
-    public async Task PublishPluginInstanceAsync(Guid instanceId)
-    {
-        await using var scope = Services.CreateAsyncScope();
-        var changeLog = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeLog>();
-        var ack = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeAck>();
-        long seq;
-        await using (var connection = new NpgsqlConnection(PostgresConnectionString))
-        {
-            await connection.OpenAsync();
-            await using var transaction = await connection.BeginTransactionAsync();
-            seq = await changeLog.AppendAsync(transaction, [new Reeve.Cluster.ChangeEntry(
-                Reeve.Infrastructure.Plugins.Cluster.PluginInstanceConvergence.AggregateType, instanceId.ToString())]);
-            await transaction.CommitAsync();
-        }
-
-        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var outcome = await ack.WaitAppliedAsync(seq, bound.Token);
-        if (outcome is not Reeve.Cluster.AckOutcome.Acknowledged)
-        {
-            throw new InvalidOperationException($"The plugin instance entry was not acknowledged: {outcome}.");
-        }
-    }
+    public Task PublishPluginInstancesAsync() =>
+        Services.GetRequiredService<IConfigChanges>().PublishAsync(ConfigGroup.Plugins, CancellationToken.None);
 
     public async Task AwaitAppliedAsync(IServiceProvider? services = null)
     {
-        await using var scope = (services ?? Services).CreateAsyncScope();
-        var ack = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeAck>();
-        long seq;
-        await using (var connection = new NpgsqlConnection(PostgresConnectionString))
-        {
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand("SELECT COALESCE(max(seq), 0) FROM reeve_cluster.change_log", connection);
-            seq = Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        if (seq < 1)
-        {
-            return;
-        }
-
         using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var outcome = await ack.WaitAppliedAsync(seq, bound.Token);
-        if (outcome is not Reeve.Cluster.AckOutcome.Acknowledged)
-        {
-            throw new InvalidOperationException($"The change log up to {seq} was not acknowledged: {outcome}.");
-        }
+        await Task.WhenAll((services ?? Services).GetServices<IConfigSnapshot>().Select(snapshot => snapshot.ReloadAsync(bound.Token)))
+            .WaitAsync(bound.Token);
     }
 
     private static async Task RetryOnTransientErrorAsync(Func<Task> action, int maxAttempts = 3, int delayMs = 2000)
@@ -1242,7 +1164,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     internal async Task RunPluginInstanceAsync(Guid instanceId, params IEnumerable<IServiceProvider> hosts)
     {
-        await PublishPluginInstanceAsync(instanceId);
+        await PublishPluginInstancesAsync();
         foreach (var host in hosts.DefaultIfEmpty(Services))
         {
             await runningPluginInstances.RunAsync(host, instanceId);
@@ -1410,24 +1332,15 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public async Task WaitForDeviceNameAsync(Guid logicalDeviceId, string friendlyName)
     {
         using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        while (await ReadDeviceNameAsync(Services, logicalDeviceId) != friendlyName)
+        while (ReadDeviceName(Services, logicalDeviceId) != friendlyName)
         {
             await Task.Delay(TimeSpan.FromMilliseconds(25), bound.Token);
         }
     }
 
-    public static async Task<string?> ReadDeviceNameAsync(IServiceProvider services, Guid logicalDeviceId)
-    {
-        var runner = services.GetRequiredService<Reeve.Application.Generations.IConfigActionRunner>();
-        var view = services.GetRequiredService<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Devices.Reconciling.DeviceState>>();
-        string? name = null;
-        await runner.TryRunAsync(_ =>
-        {
-            name = view.TryGet()?.NameOf(logicalDeviceId);
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-        return name;
-    }
+    public static string? ReadDeviceName(IServiceProvider services, Guid logicalDeviceId) =>
+        services.GetRequiredService<IConfigView<Reeve.Infrastructure.Devices.Reconciling.DeviceState>>()
+            .TryGet()?.NameOf(logicalDeviceId);
 
     public async Task<Guid> CreateMergeSuggestionAsync(Guid leftId, Guid rightId, Reeve.Domain.Entities.MergeMatchKind kind, string value)
     {
@@ -1624,11 +1537,9 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await dbContext.SaveChangesAsync();
     }
 
-    internal static readonly IReadOnlySet<string> UnitsThisSuiteMustNotRun = new HashSet<string>(StringComparer.Ordinal)
+    internal static readonly IReadOnlySet<string> StepsThisSuiteMustNotRun = new HashSet<string>(StringComparer.Ordinal)
     {
-        Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key,
-        Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit.Key,
-        Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key,
+        Reeve.Infrastructure.Repositories.Sync.CatalogueStep.Name,
     };
 
     private sealed class NeverWinningLeaderElection : Reeve.Workloads.Abstractions.IWorkloadLeaderElection

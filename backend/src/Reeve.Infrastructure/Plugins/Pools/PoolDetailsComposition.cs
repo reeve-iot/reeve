@@ -4,7 +4,7 @@ using Orleans;
 using Orleans.Runtime;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Cluster.ReplicaStatus;
+using Reeve.Infrastructure.BackendCluster.Fleet;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.PoolCluster;
@@ -16,12 +16,12 @@ public static class PoolDetailsComposition
     public static PluginPoolDetailsView Compose(PluginPoolView pool, MembershipTableData? table, DateTime now, PoolRuntime runtime)
     {
         var listed = table is null ? null : ReplicasOf(table, now, pool.Replicas);
-        var states = runtime.Observed?.Instances.ToDictionary(instance => instance.InstanceId, instance => instance.State);
+        var observed = runtime.Observed?.Instances.ToDictionary(instance => instance.InstanceId);
         var instances = pool.Types
             .SelectMany(type => type.Instances.Select(instance => InstanceOf(
                 type.PluginTypeId,
                 instance,
-                states?.GetValueOrDefault(instance.InstanceId),
+                observed?.GetValueOrDefault(instance.InstanceId),
                 listed is null ? null : ReplicaKeyOf(listed, runtime.Activations?.GetValueOrDefault(instance.InstanceId)))))
             .ToList();
         return new PluginPoolDetailsView(
@@ -86,8 +86,9 @@ public static class PoolDetailsComposition
                 .FirstOrDefault();
 
     private static PluginPoolDetailInstanceView InstanceOf(
-        string pluginTypeId, PluginPoolInstanceView instance, InstanceState? state, string? replicaKey)
+        string pluginTypeId, PluginPoolInstanceView instance, ObservedInstance? observed, string? replicaKey)
     {
+        var state = observed?.State;
         var health = (state as InstanceState.Running)?.Health;
         var fault = (state as InstanceState.Failed)?.Fault;
         return new PluginPoolDetailInstanceView(
@@ -97,10 +98,12 @@ public static class PoolDetailsComposition
             instance.Enabled,
             state is null ? null : InstanceStateOf(state),
             health?.Status.ToString(),
-            ReeveStatusSection.Truncate(health?.Message),
+            ReplicaReportBuilder.Truncate(health?.Message),
             fault?.Code,
-            ReeveStatusSection.Truncate(fault?.Message),
-            replicaKey);
+            ReplicaReportBuilder.Truncate(fault?.Message),
+            replicaKey,
+            observed?.Failures?.Count,
+            observed?.Failures?.NextStartAt);
     }
 
     private static PluginPoolInstanceState InstanceStateOf(InstanceState state) => state switch

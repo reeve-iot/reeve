@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Application.Devices;
 using Reeve.Application.Utility;
 using Reeve.Infrastructure.Persistence;
@@ -133,20 +131,6 @@ internal static class LogicalDeviceRemoval
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await action();
         await transaction.CommitAsync(cancellationToken);
-    }
-
-    public static async Task RunAtomicallyAsync(ReeveDbContext dbContext, IChangeLog changeLog,
-        Func<Task<IReadOnlyCollection<ChangeEntry>>> action, CancellationToken cancellationToken)
-    {
-        if (dbContext.Database.CurrentTransaction is { } open)
-        {
-            ConfigWrite.Defer(open, await action());
-            return;
-        }
-
-        await RunAtomicallyAsync(dbContext, async () =>
-            await ConfigWrite.AppendBeforeCommitAsync(dbContext.Database.CurrentTransaction!, changeLog, await action(), cancellationToken),
-            cancellationToken);
     }
 
     private static async Task<long> DeleteBatchesAsync(

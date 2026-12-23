@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Application.Repairs;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -28,12 +29,10 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
     private readonly ReeveDbContext db;
     private readonly TestClock clock = new(new DateTimeOffset(2026, 7, 11, 12, 0, 0, TimeSpan.Zero));
     private readonly IPluginInstanceManager instanceManager = Substitute.For<IPluginInstanceManager>();
-    private readonly IReplicaRequestRelay relay = Substitute.For<IReplicaRequestRelay>();
     private readonly InMemoryAlertStore alerts = new();
 
     public RepairFlowOrchestratorTests()
     {
-        relay.Local.Returns(new ReplicaProcess("this-replica", Guid.NewGuid()));
         var collection = new ServiceCollection();
         var dbRoot = new InMemoryDatabaseRoot();
         var dbName = $"repair-orch-{Guid.NewGuid():N}";
@@ -53,10 +52,10 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         await services.DisposeAsync();
     }
 
-    private RepairFlowOrchestrator Build(PluginRegistry registry, Reeve.Application.Repairs.IRepairFlowSessionStore? store = null, Reeve.Infrastructure.Plugins.Flows.IPluginFlows? pluginFlows = null) =>
+    private RepairFlowOrchestrator Build(PluginRegistry registry, InMemoryDialogs? dialogs = null, Reeve.Infrastructure.Plugins.Flows.IPluginFlows? pluginFlows = null) =>
         new(pluginFlows ?? new Reeve.Tests.Shared.DirectPluginFlows(registry, instanceManager),
             services.GetRequiredService<IServiceScopeFactory>(), clock,
-            NullLogger<RepairFlowOrchestrator>.Instance, store ?? new InMemoryRepairFlowSessionStore(clock), relay,
+            NullLogger<RepairFlowOrchestrator>.Instance, dialogs ?? new InMemoryDialogs(),
             new EphemeralDataProtectionProvider(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
 
     private static PluginRegistry EmptyRegistry() =>
@@ -127,45 +126,6 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
             "the registry-factory fallback must still resolve repair flows for non-isolated / not-currently-running instances");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_repair_flow_is_placed_to_roam_exactly_when_its_type_runs_in_a_pool(bool pooled)
-    {
-        var (_, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
-        var flows = Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>();
-        flows.IsPooled("factory-plugin").Returns(pooled);
-        flows.RepairStartAsync(Arg.Any<Guid>(), "factory-plugin", "restart_adapter", Arg.Any<CancellationToken>())
-            .Returns(Reeve.Infrastructure.Plugins.Flows.FlowAnswer<ConfigFlowStep>.Found(ConfigFlowStep.InfoMessage("confirm-restart", "Fix it")));
-        var orchestrator = Build(EmptyRegistry(), pluginFlows: flows);
-        var userId = Guid.NewGuid();
-        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
-
-        var placement = await orchestrator.GetPlacementAsync(userId, started.FlowId, CancellationToken.None);
-
-        placement.Roaming.Should().Be(pooled);
-    }
-
-    [Fact]
-    public async Task A_repair_flow_is_owned_by_the_process_that_started_it_and_placed_only_for_its_user()
-    {
-        var (_, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
-        var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
-        var flow = FakeFlow("restart_adapter", "confirm-restart");
-        ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
-        var here = new ReplicaProcess("here", Guid.NewGuid());
-        relay.Local.Returns(here);
-        var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])));
-        var userId = Guid.NewGuid();
-
-        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
-
-        (await orchestrator.GetPlacementAsync(userId, started.FlowId, CancellationToken.None)).Owner.Should().Be(here);
-        var asSomeoneElse = () => orchestrator.GetPlacementAsync(Guid.NewGuid(), started.FlowId, CancellationToken.None);
-        await asSomeoneElse.Should().ThrowAsync<Reeve.Application.Repairs.RepairFlowAccessDeniedException>();
-    }
-
     [Fact]
     public async Task A_repair_flow_tells_the_alert_it_was_started_from_to_its_own_user_only()
     {
@@ -173,7 +133,6 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
         var flow = FakeFlow("restart_adapter", "confirm-restart");
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
-        relay.Local.Returns(new ReplicaProcess("here", Guid.NewGuid()));
         var orchestrator = Build(new PluginRegistry(
             new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])));
         var userId = Guid.NewGuid();
@@ -181,36 +140,9 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
 
         (await orchestrator.GetIssueIdAsync(userId, started.FlowId, CancellationToken.None)).Should().Be(issueId);
         var asSomeoneElse = () => orchestrator.GetIssueIdAsync(Guid.NewGuid(), started.FlowId, CancellationToken.None);
-        await asSomeoneElse.Should().ThrowAsync<Reeve.Application.Repairs.RepairFlowAccessDeniedException>();
+        await asSomeoneElse.Should().ThrowAsync<RepairFlowAccessDeniedException>();
         var unknown = () => orchestrator.GetIssueIdAsync(userId, "no-such-flow", CancellationToken.None);
-        await unknown.Should().ThrowAsync<Reeve.Application.Repairs.RepairFlowNotFoundException>();
-    }
-
-    [Fact]
-    public async Task A_repair_flow_goes_to_the_first_process_to_adopt_it_from_its_stopped_owner()
-    {
-        var (_, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
-        var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
-        var flow = FakeFlow("restart_adapter", "confirm-restart");
-        ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
-        var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]));
-        var store = new InMemoryRepairFlowSessionStore(clock);
-        var userId = Guid.NewGuid();
-        var gone = new ReplicaProcess("gone", Guid.NewGuid());
-        var first = new ReplicaProcess("first", Guid.NewGuid());
-        relay.Local.Returns(gone);
-        var started = await Build(registry, store).StartAsync(userId, issueId, CancellationToken.None);
-
-        relay.Local.Returns(first);
-        (await Build(registry, store).TryAdoptAsync(started.FlowId, gone, CancellationToken.None))
-            .Should().BeTrue();
-        relay.Local.Returns(new ReplicaProcess("late", Guid.NewGuid()));
-        var late = Build(registry, store);
-
-        (await late.TryAdoptAsync(started.FlowId, gone, CancellationToken.None)).Should().BeFalse(
-            "the flow's owner is no longer the one this process found gone");
-        (await late.GetPlacementAsync(userId, started.FlowId, CancellationToken.None)).Owner.Should().Be(first);
+        await unknown.Should().ThrowAsync<RepairFlowNotFoundException>();
     }
 
     [Theory]
@@ -235,9 +167,9 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
             });
         var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
-        var store = new InMemoryRepairFlowSessionStore(clock);
+        var dialogs = new InMemoryDialogs();
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), dialogs);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
         using var callerGone = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
@@ -245,7 +177,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var submit = () => orchestrator.SubmitAsync(userId, started.FlowId, "confirm-restart", new Dictionary<string, object?>(), callerGone.Token);
 
         await submit.Should().ThrowAsync<OperationCanceledException>("a caller that gave up is not a plugin that crashed");
-        (await store.GetAsync(started.FlowId, CancellationToken.None)).Should().NotBeNull();
+        dialogs.StateOf(started.FlowId).Should().NotBeNull();
     }
 
     [Fact]
@@ -258,8 +190,8 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         flow.StartStep.Returns(clientValueStep);
         var creatingFactory = FakeFactory(flow);
         instanceManager.GetPlugin(instanceId).Returns(creatingFactory);
-        var store = new InMemoryRepairFlowSessionStore(clock);
-        var orchestrator = Build(EmptyRegistry(), store);
+        var dialogs = new InMemoryDialogs();
+        var orchestrator = Build(EmptyRegistry(), dialogs);
 
         var start = () => orchestrator.StartAsync(Guid.NewGuid(), issueId, CancellationToken.None);
 
@@ -279,16 +211,16 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var hostServices = Substitute.For<IPluginHostServices>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
-        var store = new InMemoryRepairFlowSessionStore(clock);
-        var orchestrator = Build(EmptyRegistry(), store);
+        var dialogs = new InMemoryDialogs();
+        var orchestrator = Build(EmptyRegistry(), dialogs);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
 
         var result = await orchestrator.SubmitAsync(userId, started.FlowId, "first",
             new Dictionary<string, object?>(), CancellationToken.None);
 
-        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>();
-        (await store.GetAsync(started.FlowId, CancellationToken.None)).Should().BeNull();
+        result.Should().BeOfType<RepairFlowSubmitResult.Error>();
+        dialogs.StateOf(started.FlowId).Should().BeNull();
     }
 
     [Fact]
@@ -307,7 +239,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         var orchestrator = new RepairFlowOrchestrator(
             new Reeve.Tests.Shared.DirectPluginFlows(EmptyRegistry(), instanceManager),
-            services.GetRequiredService<IServiceScopeFactory>(), clock, logger, new InMemoryRepairFlowSessionStore(clock), relay,
+            services.GetRequiredService<IServiceScopeFactory>(), clock, logger, new InMemoryDialogs(),
             new EphemeralDataProtectionProvider(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
@@ -333,16 +265,16 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var hostServices = Substitute.For<IPluginHostServices, IAsyncDisposable>();
         var hostServicesFactory = services.GetRequiredService<IRepairFlowHostServicesFactory>();
         hostServicesFactory.CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
-        var store = new InMemoryRepairFlowSessionStore(clock);
+        var dialogs = new InMemoryDialogs();
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), dialogs);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
 
         var result = await orchestrator.SubmitAsync(
             userId, started.FlowId, "confirm-restart", new Dictionary<string, object?>(), CancellationToken.None);
 
-        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Retry>();
+        result.Should().BeOfType<RepairFlowSubmitResult.Retry>();
         await ((IAsyncDisposable)hostServices).Received(1).DisposeAsync();
     }
 
@@ -364,7 +296,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
 
         var result = await orchestrator.SubmitAsync(userId, started.FlowId, "confirm-restart", new Dictionary<string, object?>(), CancellationToken.None);
 
-        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Done>();
+        result.Should().BeOfType<RepairFlowSubmitResult.Done>();
         (await alerts.FindAsync(issueId))!.State.Should().Be(AlertState.Resolved);
     }
 
@@ -392,25 +324,24 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var hostServices = Substitute.For<IPluginHostServices>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
-        var store = new InMemoryRepairFlowSessionStore(clock);
-        var orchestrator = Build(EmptyRegistry(), store);
+        var dialogs = new InMemoryDialogs();
+        var orchestrator = Build(EmptyRegistry(), dialogs);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
 
         await orchestrator.SubmitAsync(userId, started.FlowId, "enter",
             new Dictionary<string, object?> { ["code"] = secret, ["note"] = "visible-note" }, CancellationToken.None);
 
-        var stored = await store.GetAsync(started.FlowId, CancellationToken.None);
-        var storedJson = System.Text.Json.JsonSerializer.Serialize(stored, Reeve.Contracts.Serialization.JsonSerializerOptionsDefaults.CanonicalWire);
-        storedJson.Should().NotContain(secret, "a secret answer must not sit in Redis in plaintext");
+        var storedJson = dialogs.StateOf(started.FlowId);
+        storedJson.Should().NotContain(secret, "the dialog's state is held on another replica in plain text");
         storedJson.Should().Contain("visible-note", "only the declared secret fields are protected");
 
         var finish = await orchestrator.SubmitAsync(userId, started.FlowId, "confirm",
             new Dictionary<string, object?>(), CancellationToken.None);
 
-        finish.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Done>();
+        finish.Should().BeOfType<RepairFlowSubmitResult.Done>();
         seenPrior!["enter"]["code"].Should().Be(secret, "the plugin gets the answer it was given, not the stored envelope");
-        seenPrior["enter"]["note"].Should().Be("visible-note");
+        seenPrior["enter"]["note"]!.ToString().Should().Be("visible-note");
     }
 
     [Fact]
@@ -429,20 +360,17 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var hostServices = Substitute.For<IPluginHostServices>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
-        var store = new InMemoryRepairFlowSessionStore(clock);
-        var orchestrator = Build(EmptyRegistry(), store);
+        var dialogs = new InMemoryDialogs();
+        var orchestrator = Build(EmptyRegistry(), dialogs);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
 
         var result = await orchestrator.SubmitAsync(userId, started.FlowId, "not-the-current-step",
             new Dictionary<string, object?> { ["code"] = secret }, CancellationToken.None);
 
-        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>();
+        result.Should().BeOfType<RepairFlowSubmitResult.Error>();
         await flow.DidNotReceiveWithAnyArgs().SubmitAsync(default!, default!, default!, default);
-        var stored = await store.GetAsync(started.FlowId, CancellationToken.None);
-        stored.Should().NotBeNull("a stale submit does not end the flow");
-        System.Text.Json.JsonSerializer.Serialize(stored, Reeve.Contracts.Serialization.JsonSerializerOptionsDefaults.CanonicalWire)
-            .Should().NotContain(secret);
+        dialogs.StateOf(started.FlowId).Should().NotBeNull("a stale submit does not end the flow").And.NotContain(secret);
     }
 
     [Fact]
@@ -462,113 +390,10 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         await unknown.Should().ThrowAsync<ArgumentException>();
     }
     [Fact]
-    public async Task A_repair_step_whose_session_a_peer_adopted_meanwhile_writes_nothing_and_says_the_owner_is_lost()
+    public async Task A_step_that_ends_the_flow_removes_its_dialog()
     {
         var (_, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
-        var store = new InMemoryRepairFlowSessionStore(clock);
-        var peer = new ReplicaProcess("peer", Guid.NewGuid());
-        var flow = FakeFlow("restart_adapter", "confirm-restart");
-        string? flowId = null;
-        flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                await store.ChangeOwnerAsync(flowId!, relay.Local, peer, CancellationToken.None);
-                return (ConfigFlowResult)new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("after", "After"));
-            });
-        var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
-        ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
-        var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
-        var userId = Guid.NewGuid();
-        flowId = (await orchestrator.StartAsync(userId, issueId, CancellationToken.None)).FlowId;
-
-        var submit = () => orchestrator.SubmitAsync(userId, flowId, "confirm-restart", new Dictionary<string, object?>(), CancellationToken.None);
-
-        await submit.Should().ThrowAsync<FlowOwnerLostException>();
-        var stored = await store.GetAsync(flowId, CancellationToken.None);
-        stored!.Owner.Should().Be(peer);
-        stored.CurrentStepId.Should().Be("confirm-restart", "the peer continues from the step it adopted");
-    }
-    [Theory]
-    [InlineData("error")]
-    [InlineData("finish")]
-    [InlineData("throws")]
-    [InlineData("client-value")]
-    [InlineData("unrecognised")]
-    public async Task A_stale_owners_step_that_ends_the_session_does_not_end_one_a_peer_adopted(string ending)
-    {
-        var (_, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
-        var store = new InMemoryRepairFlowSessionStore(clock);
-        var peer = new ReplicaProcess("peer", Guid.NewGuid());
-        var flow = FakeFlow("restart_adapter", "confirm-restart");
-        string? flowId = null;
-        flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                await store.ChangeOwnerAsync(flowId!, relay.Local, peer, CancellationToken.None);
-                return ending switch
-                {
-                    "error" => (ConfigFlowResult)new ConfigFlowResult.Error("still broken from here"),
-                    "finish" => new ConfigFlowResult.Finish(new Dictionary<string, object?>()),
-                    "client-value" => new ConfigFlowResult.NextStep(ConfigFlowStep.ClientValue("scan", "Scan", "test.kind")),
-                    "unrecognised" => Reeve.Infrastructure.Tests.Plugins.ConfigFlow.ConfigFlowOrchestratorTests.UnrecognisedFlowResult(),
-                    _ => throw new InvalidOperationException("boom"),
-                };
-            });
-        services.GetRequiredService<IRepairFlowHostServicesFactory>()
-            .CreateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Substitute.For<IPluginHostServices>());
-        var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
-        ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
-        var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
-        var userId = Guid.NewGuid();
-        flowId = (await orchestrator.StartAsync(userId, issueId, CancellationToken.None)).FlowId;
-
-        var submit = () => orchestrator.SubmitAsync(userId, flowId, "confirm-restart", new Dictionary<string, object?>(), CancellationToken.None);
-
-        await submit.Should().ThrowAsync<FlowOwnerLostException>();
-        var stored = await store.GetAsync(flowId, CancellationToken.None);
-        stored.Should().NotBeNull("the stale owner's end must not remove the adopter's session");
-        stored!.Owner.Should().Be(peer);
-        (await alerts.FindAsync(issueId))!.State.Should().NotBe(AlertState.Resolved, "a refused finish repairs nothing");
-    }
-
-    [Theory]
-    [InlineData("retry")]
-    [InlineData("poll")]
-    public async Task A_stale_owners_retry_or_poll_is_refused_and_leaves_the_peers_session(string outcome)
-    {
-        var (_, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
-        var store = new InMemoryRepairFlowSessionStore(clock);
-        var peer = new ReplicaProcess("peer", Guid.NewGuid());
-        var flow = FakeFlow("restart_adapter", "confirm-restart");
-        string? flowId = null;
-        flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                await store.ChangeOwnerAsync(flowId!, relay.Local, peer, CancellationToken.None);
-                return outcome == "retry" ? (ConfigFlowResult)new ConfigFlowResult.Retry("again") : new ConfigFlowResult.Poll("confirm-restart", 1000);
-            });
-        services.GetRequiredService<IRepairFlowHostServicesFactory>()
-            .CreateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Substitute.For<IPluginHostServices>());
-        var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
-        ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
-        var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
-        var userId = Guid.NewGuid();
-        flowId = (await orchestrator.StartAsync(userId, issueId, CancellationToken.None)).FlowId;
-
-        var submit = () => orchestrator.SubmitAsync(userId, flowId, "confirm-restart", new Dictionary<string, object?>(), CancellationToken.None);
-
-        await submit.Should().ThrowAsync<FlowOwnerLostException>();
-        (await store.GetAsync(flowId, CancellationToken.None))!.Owner.Should().Be(peer);
-    }
-
-    [Fact]
-    public async Task The_owners_step_that_ends_the_session_removes_it()
-    {
-        var (_, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
-        var store = new InMemoryRepairFlowSessionStore(clock);
+        var dialogs = new InMemoryDialogs();
         var flow = FakeFlow("restart_adapter", "confirm-restart");
         flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
             .Returns((ConfigFlowResult)new ConfigFlowResult.Error("still broken"));
@@ -577,14 +402,14 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), dialogs);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
 
         var result = await orchestrator.SubmitAsync(userId, started.FlowId, "confirm-restart", new Dictionary<string, object?>(), CancellationToken.None);
 
-        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>();
-        (await store.GetAsync(started.FlowId, CancellationToken.None)).Should().BeNull();
+        result.Should().BeOfType<RepairFlowSubmitResult.Error>();
+        dialogs.StateOf(started.FlowId).Should().BeNull();
     }
 
     [Fact]
@@ -596,8 +421,8 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var hostServices = Substitute.For<IPluginHostServices, IAsyncDisposable>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
-        var store = new InMemoryRepairFlowSessionStore(clock);
-        var orchestrator = Build(EmptyRegistry(), store);
+        var dialogs = new InMemoryDialogs();
+        var orchestrator = Build(EmptyRegistry(), dialogs);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
         instanceManager.GetPlugin(instanceId).Returns((IReevePlugin?)null);
@@ -605,9 +430,9 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var result = await orchestrator.SubmitAsync(userId, started.FlowId, "first",
             new Dictionary<string, object?>(), CancellationToken.None);
 
-        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>()
+        result.Should().BeOfType<RepairFlowSubmitResult.Error>()
             .Which.Message.Should().Be("Plugin no longer supports repair flows.");
-        (await store.GetAsync(started.FlowId, CancellationToken.None)).Should().BeNull();
+        dialogs.StateOf(started.FlowId).Should().BeNull();
         await ((IAsyncDisposable)hostServices).Received(1).DisposeAsync();
     }
 
@@ -620,8 +445,8 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var hostServices = Substitute.For<IPluginHostServices, IAsyncDisposable>();
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
-        var store = new InMemoryRepairFlowSessionStore(clock);
-        var orchestrator = Build(EmptyRegistry(), store);
+        var dialogs = new InMemoryDialogs();
+        var orchestrator = Build(EmptyRegistry(), dialogs);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
         var republished = FakeFactory(FakeFlow("other", "first"));
@@ -630,9 +455,9 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var result = await orchestrator.SubmitAsync(userId, started.FlowId, "first",
             new Dictionary<string, object?>(), CancellationToken.None);
 
-        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>()
+        result.Should().BeOfType<RepairFlowSubmitResult.Error>()
             .Which.Message.Should().Be("Repair flow is no longer registered.");
-        (await store.GetAsync(started.FlowId, CancellationToken.None)).Should().BeNull();
+        dialogs.StateOf(started.FlowId).Should().BeNull();
         await ((IAsyncDisposable)hostServices).Received(1).DisposeAsync();
     }
 
@@ -655,7 +480,87 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var result = await orchestrator.SubmitAsync(userId, started.FlowId, "first",
             new Dictionary<string, object?>(), CancellationToken.None);
 
-        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>()
+        result.Should().BeOfType<RepairFlowSubmitResult.Error>()
             .Which.Message.Should().Be("Unsupported result type.");
+    }
+
+    private (Guid UserId, Guid IssueId, PluginRegistry Registry) FlowAnswering(Func<Task<ConfigFlowResult>> answer)
+    {
+        var (_, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
+        var flow = FakeFlow("restart_adapter", "confirm-restart");
+        flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
+            .Returns(_ => answer());
+        var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
+        ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
+        services.GetRequiredService<IRepairFlowHostServicesFactory>()
+            .CreateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Substitute.For<IPluginHostServices>());
+        return (Guid.NewGuid(), issueId, new PluginRegistry(
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])));
+    }
+
+    private static Task<RepairFlowSubmitResult> SubmitAsync(RepairFlowOrchestrator orchestrator, Guid userId, string flowId, string stepId) =>
+        orchestrator.SubmitAsync(userId, flowId, stepId, new Dictionary<string, object?>(), CancellationToken.None);
+
+    [Fact]
+    public async Task A_flow_started_on_one_replica_goes_on_and_finishes_on_another()
+    {
+        var answers = new Queue<ConfigFlowResult>([
+            new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("after", "After")),
+            new ConfigFlowResult.Finish(new Dictionary<string, object?>()),
+        ]);
+        var (userId, issueId, registry) = FlowAnswering(() => Task.FromResult(answers.Dequeue()));
+        var dialogs = new InMemoryDialogs();
+        var first = Build(registry, dialogs);
+        var second = Build(registry, dialogs);
+        var started = await first.StartAsync(userId, issueId, CancellationToken.None);
+
+        (await SubmitAsync(second, userId, started.FlowId, "confirm-restart")).Should().BeOfType<RepairFlowSubmitResult.NextStep>();
+        (await SubmitAsync(first, userId, started.FlowId, "after")).Should().BeOfType<RepairFlowSubmitResult.Done>();
+
+        (await alerts.FindAsync(issueId))!.State.Should().Be(AlertState.Resolved);
+        dialogs.StateOf(started.FlowId).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_second_click_while_the_step_runs_is_refused_and_the_first_one_goes_on()
+    {
+        var answer = new TaskCompletionSource<ConfigFlowResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (userId, issueId, registry) = FlowAnswering(() => answer.Task);
+        var orchestrator = Build(registry);
+        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+        var first = SubmitAsync(orchestrator, userId, started.FlowId, "confirm-restart");
+
+        var second = () => SubmitAsync(orchestrator, userId, started.FlowId, "confirm-restart");
+
+        await second.Should().ThrowAsync<RepairFlowBusyException>();
+        answer.SetResult(new ConfigFlowResult.Retry("again"));
+        (await first).Should().BeOfType<RepairFlowSubmitResult.Retry>();
+        (await second()).Should().BeOfType<RepairFlowSubmitResult.Retry>("a finished step lets the next one in");
+    }
+
+    [Theory]
+    [InlineData("next")]
+    [InlineData("finish")]
+    [InlineData("error")]
+    public async Task A_step_whose_flow_was_aborted_meanwhile_finds_it_gone_and_repairs_nothing(string outcome)
+    {
+        var answer = new TaskCompletionSource<ConfigFlowResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (userId, issueId, registry) = FlowAnswering(() => answer.Task);
+        var dialogs = new InMemoryDialogs();
+        var orchestrator = Build(registry, dialogs);
+        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+        var running = SubmitAsync(orchestrator, userId, started.FlowId, "confirm-restart");
+        await orchestrator.AbortAsync(userId, started.FlowId, CancellationToken.None);
+
+        answer.SetResult(outcome switch
+        {
+            "next" => new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("after", "After")),
+            "finish" => new ConfigFlowResult.Finish(new Dictionary<string, object?>()),
+            _ => new ConfigFlowResult.Error("still broken"),
+        });
+
+        await ((Func<Task>)(() => running)).Should().ThrowAsync<RepairFlowNotFoundException>();
+        dialogs.StateOf(started.FlowId).Should().BeNull();
+        (await alerts.FindAsync(issueId))!.State.Should().Be(AlertState.Open);
     }
 }

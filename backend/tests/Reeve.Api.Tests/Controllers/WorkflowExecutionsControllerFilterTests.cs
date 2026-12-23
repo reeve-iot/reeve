@@ -108,7 +108,7 @@ public sealed class WorkflowExecutionsControllerFilterTests
     private static IPluginBlockTypeIds BlocksOf(string owner, params string[] blockTypeIds)
     {
         var blocks = Substitute.For<IPluginBlockTypeIds>();
-        blocks.ReadAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+        blocks.Read(Arg.Any<string>())
             .Returns(call => string.Equals(call.Arg<string>(), owner, StringComparison.OrdinalIgnoreCase)
                 ? blockTypeIds.ToHashSet(StringComparer.OrdinalIgnoreCase)
                 : new HashSet<string>());

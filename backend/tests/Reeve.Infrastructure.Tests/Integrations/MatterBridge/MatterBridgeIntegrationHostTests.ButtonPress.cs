@@ -4,7 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
@@ -34,14 +34,14 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         public Task Forwarded(DeviceEventSnapshot press, Guid origin) => Link.PushForwardedPressForTestAsync(
             new MatterBridgeButtonPress(
-                press.LogicalDeviceId, press.Payload.ButtonIndex!.Value, press.OccurredAtUtc.AddMilliseconds(7), FireDedupKey.ForEventFire(press), origin),
+                press.LogicalDeviceId, press.Payload.ButtonIndex!.Value, press.OccurredAtUtc.AddMilliseconds(7), DeviceEventKey.OfPress(press), origin),
             CancellationToken.None);
 
         public int[] Buttons => [.. Frames.Select(frame => (int)frame.CanonicalState["scenecontroller.button"]!.Number!.Value)];
     }
 
     private static async Task<PressRig> PressRigAsync(
-        Func<bool>? isOwner = null, bool exposed = true, IMatterBridgeSessionChannel? channel = null)
+        bool exposed = true, IMatterBridgeSessionChannel? channel = null)
     {
         var controller = SummaryFor("Hallway Remote", DeviceType.SceneController);
         var read = Substitute.For<IDeviceReadAccess>();
@@ -54,7 +54,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
         var probe = new PressMetricsProbe();
         var link = BuildLink(read, Substitute.For<IDeviceControlAccess>(), scenes, exposeCoordinators: false,
-            channel: channel, time: time, isOwner: isOwner, metrics: probe.Metrics);
+            channel: channel, time: time, metrics: probe.Metrics);
         var frames = new List<MatterBridgeStateMessage>();
         link.SetPublishObserverForTest((_, payload) =>
         {
@@ -155,22 +155,6 @@ public sealed partial class MatterBridgeIntegrationHostTests
         rig.Store.Set(rig.Id, exposed: true);
         await rig.Link.RefreshExposureGateForTestAsync(CancellationToken.None);
         await rig.Local(press);
-
-        rig.Buttons.Should().Equal(3);
-    }
-
-    [Fact]
-    public async Task A_press_is_dropped_without_consuming_its_key_while_this_replica_does_not_hold_the_tenure()
-    {
-        var owner = false;
-        var rig = await PressRigAsync(isOwner: () => owner);
-        var press = OccurrencePress(rig.Id, 3, 0);
-
-        await rig.Local(press);
-        await rig.Forwarded(press, PeerOrigin);
-        rig.Buttons.Should().BeEmpty();
-        owner = true;
-        await rig.Forwarded(press, PeerOrigin);
 
         rig.Buttons.Should().Equal(3);
     }

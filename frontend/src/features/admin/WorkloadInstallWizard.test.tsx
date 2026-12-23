@@ -151,13 +151,6 @@ async function clickBack(): Promise<void> {
   await userEvent.click(screen.getByTestId('wizard-back'))
 }
 
-function snackbarAnchor(alert: HTMLElement): string {
-  const root = alert.closest('.MuiSnackbar-root')
-  const token = [...(root?.classList ?? [])].find((c) => c.startsWith('MuiSnackbar-anchorOrigin'))
-  if (!token) throw new Error('the alert has no MUI snackbar root carrying an anchor class')
-  return token
-}
-
 describe('the install request body', () => {
   it('carries the granted set, the consent acknowledgement and the deployment parameters', () => {
     const body = buildWorkloadInstallRequest(baseInputs())
@@ -475,18 +468,6 @@ describe('WorkloadInstallWizard — a fresh install creates its own instance', (
     expect(await screen.findByTestId('workload-deploy-button')).toBeInTheDocument()
     expect(screen.queryByTestId('workload-deploy-status')).not.toBeInTheDocument()
     expect(list).not.toHaveBeenCalled()
-  })
-
-  it('does not stack the restart warning under the instance warning', async () => {
-    vi.spyOn(apiClient.pluginRepositories, 'install')
-      .mockResolvedValue(installResponse({ requiresRestart: true, artifactRejectedReason: null }) as never)
-    vi.spyOn(apiClient.plugins, 'createInstance').mockRejectedValue(new Error('The server rejected it.'))
-
-    await driveAndDeploy()
-
-    const instanceWarning = await screen.findByTestId('wizard-install-instance-not-created-snackbar')
-    const restartWarning = screen.getByTestId('install-requires-restart-snackbar')
-    expect(snackbarAnchor(restartWarning)).not.toBe(snackbarAnchor(instanceWarning))
   })
 
   it('does not report the deploy as installed when the instance could not be created', async () => {

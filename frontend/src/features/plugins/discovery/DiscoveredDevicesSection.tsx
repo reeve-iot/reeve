@@ -16,7 +16,6 @@ import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
 import { DiscoveredCandidateCard } from './DiscoveredCandidateCard'
-import { formatTimestamp } from '../../../lib/formatDate'
 
 const POLL_INTERVAL_MS = 30_000
 
@@ -74,12 +73,10 @@ export function DiscoveredDevicesSection({ onConfigureWithPlugin, hideIntro = fa
 
   const scanMutation = useMutation({
     mutationFn: () => apiClient.discovery.triggerScan(),
-    onSuccess: (response) => {
-      const at = formatTimestamp(response.acceptedAtUtc, { variant: 'time', fallback: '' })
-      setScanFeedback(`Scan accepted at ${at}. Results will appear within the next refresh.`)
-      setTimeout(() => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.discoveryCandidates() })
-      }, 2000)
+    onMutate: () => setScanFeedback(null),
+    onSuccess: ({ candidatesSeen }) => {
+      setScanFeedback(`Scan finished: ${candidatesSeen} device${candidatesSeen === 1 ? '' : 's'} seen`)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.discoveryCandidates() })
     },
     onError: (error) => {
       setScanFeedback(`Scan failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
@@ -161,7 +158,7 @@ export function DiscoveredDevicesSection({ onConfigureWithPlugin, hideIntro = fa
             disabled={scanMutation.isPending}
             startIcon={scanMutation.isPending ? <CircularProgress size={14} /> : undefined}
           >
-            Scan now
+            {scanMutation.isPending ? 'Scanning…' : 'Scan now'}
           </Button>
         </Stack>
       </Box>

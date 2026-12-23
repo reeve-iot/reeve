@@ -60,7 +60,7 @@ internal sealed class PoolSupervisorGrain(
 
     public Task<CallResult> Describe(TypeDescribe request) => runtime.DescribeTypeAsync(request, CancellationToken.None);
 
-    public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation, long generation) => core.OperateAsync(instanceId, operation, generation);
+    public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation) => core.OperateAsync(instanceId, operation);
 
     private sealed class PersistedSupervisor(IPersistentState<SupervisorState> state) : ISupervisorStore
     {

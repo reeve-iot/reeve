@@ -139,10 +139,10 @@ public sealed class RealtimePushQueueTests
     [Fact]
     public async Task A_queue_built_inside_a_scope_drains_its_pushes_outside_that_scope()
     {
-        var scopes = new AmbientClusterScopes();
+        var scopes = new AmbientContext();
         var observed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         RealtimePushQueue queue;
-        using (scopes.BeginUnitOfWork())
+        using (scopes.Enter())
         {
             queue = Queue(4);
         }
@@ -151,7 +151,7 @@ public sealed class RealtimePushQueueTests
         {
             queue.Enqueue(_ =>
             {
-                observed.TrySetResult(scopes.Current is not null);
+                observed.TrySetResult(scopes.Entered);
                 return Task.CompletedTask;
             }, 1);
 

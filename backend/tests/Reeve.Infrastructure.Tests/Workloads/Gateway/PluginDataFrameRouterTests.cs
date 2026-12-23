@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,7 +55,7 @@ public sealed class PluginDataFrameRouterTests
 
         var candidates = Substitute.For<IWorkloadDiscoveryCandidateSink>();
         var logger = new RecordingLogger();
-        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, logger, router, time ?? TimeProvider.System);
+        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, logger, router, time ?? TimeProvider.System, new InProcessWorkloadCommandAwaiter());
         return (sink, pipeline, ingestor, router, logger, resolver);
     }
 
@@ -155,7 +154,7 @@ public sealed class PluginDataFrameRouterTests
         router.IsInstanceLoaded(ModuleInstanceId).Returns(false);
         var logger = new RecordingLogger();
         var sink = new DevicePipelineWorkloadSessionSink(
-            resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, router, TimeProvider.System);
+            resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, router, TimeProvider.System, new InProcessWorkloadCommandAwaiter());
 
         await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
         await sink.OnDeviceStateAsync(secondInstance, StateFrame());
@@ -391,53 +390,6 @@ public sealed class PluginDataFrameRouterTests
     }
 
     [Fact]
-    public void ResolveObservationConsumer_returns_the_consumer_only_when_the_loaded_plugin_implements_it()
-    {
-        var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager);
-
-        var implementerId = Guid.NewGuid();
-        var ingestorOnlyId = Guid.NewGuid();
-        var notLoadedId = Guid.NewGuid();
-
-        var implementer = Substitute.For<IReevePlugin, IAdapterObservationConsumer>();
-        manager.GetLoadedPlugin(implementerId).Returns(implementer);
-        manager.GetLoadedPlugin(ingestorOnlyId).Returns(Substitute.For<IReevePlugin, IAdapterDataFrameIngestor>());
-        manager.GetLoadedPlugin(notLoadedId).Returns((IReevePlugin?)null);
-
-        router.ResolveObservationConsumer(implementerId).Should().BeSameAs(implementer);
-        router.ResolveObservationConsumer(ingestorOnlyId).Should().BeNull();
-        router.ResolveObservationConsumer(notLoadedId).Should().BeNull();
-    }
-
-    [Fact]
-    public void An_in_process_plugin_s_version_is_read_from_its_assembly()
-    {
-        var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager);
-        var loadedId = Guid.NewGuid();
-        var notLoadedId = Guid.NewGuid();
-        manager.GetLoadedPlugin(loadedId).Returns(new VersionedPlugin());
-        manager.GetLoadedPlugin(notLoadedId).Returns((IReevePlugin?)null);
-
-        var expected = typeof(VersionedPlugin).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-
-        expected.Should().NotBeNullOrEmpty();
-        router.GetPluginVersion(loadedId).Should().Be(expected);
-        router.GetPluginVersion(notLoadedId).Should().BeNull();
-    }
-
-    [Fact]
-    public void The_no_op_router_resolves_no_consumer_and_no_version()
-    {
-        var router = new NoPluginDataFrameRouter();
-
-        router.ResolveObservationConsumer(Guid.NewGuid()).Should().BeNull();
-        router.GetPluginVersion(Guid.NewGuid()).Should().BeNull();
-    }
-
-    [Fact]
     public async Task Plugin_specific_data_frame_is_forwarded_to_the_owning_plugins_frame_ingestor()
     {
         var frameIngestor = Substitute.For<IAdapterDataFrameIngestor>();
@@ -588,14 +540,6 @@ public sealed class PluginDataFrameRouterTests
         repo.LookedUp.Count(id => id == workload).Should().Be(1, "the owner mapping is read once then served from cache");
     }
 
-    private sealed class VersionedPlugin : IReevePlugin
-    {
-        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public PluginHealthReport GetHealth() => throw new NotSupportedException();
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
     private sealed class RecordingLogger : ILogger<DevicePipelineWorkloadSessionSink>
     {
         public List<(LogLevel Level, EventId EventId, string Message)> Entries { get; } = new();
@@ -645,7 +589,5 @@ public sealed class PluginDataFrameRouterTests
         public bool TryGet(Guid pluginInstanceId, string externalId, out OwnedDevice owned) { owned = default; return false; }
         public bool TryGetByLogicalId(Guid logicalDeviceId, out OwnedDevice owned) { owned = default; return false; }
         public bool TryGetSource(Guid logicalDeviceId, string externalId, out OwnedDevice owned) { owned = default; return false; }
-        public void Upsert(string externalId, OwnedDevice owned) { }
-        public void Remove(Guid pluginInstanceId, string externalId) { }
     }
 }

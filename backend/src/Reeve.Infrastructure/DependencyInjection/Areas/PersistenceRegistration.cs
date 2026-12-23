@@ -29,14 +29,7 @@ public static partial class ServiceCollectionExtensions
             .Bind(configuration.GetSection(DemoModeOptions.SectionName));
     }
 
-    private static void RegisterDatabaseStartup(IServiceCollection services, IConfiguration configuration)
-    {
-        services
-            .AddOptions<DatabaseStartupOptions>()
-            .Bind(configuration.GetSection(DatabaseStartupOptions.SectionName));
-    }
-
-    private static void RefuseMissingStartupSettings(IConfiguration configuration, bool migrateOnly)
+    private static void RefuseMissingStartupSettings(IConfiguration configuration)
     {
         var bootstrapAdminOptions = configuration.GetSection(BootstrapAdminOptions.SectionName).Get<BootstrapAdminOptions>();
         if (string.IsNullOrWhiteSpace(bootstrapAdminOptions?.InitialPassword))
@@ -49,14 +42,14 @@ public static partial class ServiceCollectionExtensions
             throw new InvalidOperationException("Connection string 'PrimaryDatabase' is not configured.");
         }
 
-        if (!migrateOnly && string.IsNullOrWhiteSpace(configuration[$"{JwtOptions.SectionName}:SigningKey"]))
+        if (string.IsNullOrWhiteSpace(configuration[$"{JwtOptions.SectionName}:SigningKey"]))
         {
             throw new InvalidOperationException("Authentication:Jwt:SigningKey must be configured.");
         }
 
         var oidcOptions = configuration.GetSection(OidcOptions.SectionName).Get<OidcOptions>() ?? new OidcOptions();
 
-        if (!migrateOnly && string.IsNullOrWhiteSpace(oidcOptions.StateSigningKey))
+        if (string.IsNullOrWhiteSpace(oidcOptions.StateSigningKey))
         {
             throw new InvalidOperationException("Authentication:Oidc:StateSigningKey must be configured.");
         }
@@ -66,8 +59,7 @@ public static partial class ServiceCollectionExtensions
     {
         var connectionString = configuration.GetConnectionString("PrimaryDatabase")
             ?? throw new InvalidOperationException("Connection string 'PrimaryDatabase' is not configured.");
-        var npgsqlBuilder = Persistence.PrimaryConnectionString.Bound(configuration, connectionString);
-        var boundConnectionString = npgsqlBuilder.ConnectionString;
+        var boundConnectionString = Persistence.PrimaryConnectionString.Bound(configuration, connectionString).ConnectionString;
 
         void ConfigurePrimaryContext(IServiceProvider serviceProvider, DbContextOptionsBuilder options, string connection)
         {
@@ -84,21 +76,10 @@ public static partial class ServiceCollectionExtensions
             {
                 options.AddInterceptors(interceptors);
             }
-
-            options.UseReeveClusterCapture(serviceProvider);
         }
 
         services.AddDbContextPool<ReeveDbContext>((serviceProvider, options) =>
             ConfigurePrimaryContext(serviceProvider, options, boundConnectionString));
-
-        var objectStoragePool = new NpgsqlConnectionStringBuilder(boundConnectionString)
-        {
-            MaxPoolSize = configuration.GetValue<int?>("Database:ObjectStoragePool:MaxSize") ?? 8,
-            ApplicationName = (string.IsNullOrEmpty(npgsqlBuilder.ApplicationName) ? "reeve" : npgsqlBuilder.ApplicationName)
-                + "-object-storage",
-        };
-        services.AddPooledDbContextFactory<ObjectStorageGateDbContext>((serviceProvider, options) =>
-            ConfigurePrimaryContext(serviceProvider, options, objectStoragePool.ConnectionString));
 
         return boundConnectionString;
     }
@@ -138,10 +119,7 @@ public static partial class ServiceCollectionExtensions
             {
                 options.AddInterceptors(readInterceptors);
             }
-            options.UseReeveClusterCapture(serviceProvider);
         });
-
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.ReconcileDbContextFactory>();
     }
 
     private static void RegisterDatabaseSeeding(IServiceCollection services)
@@ -154,10 +132,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Plugins.IDemoWorkloadPreflight, Reeve.Infrastructure.Plugins.DemoWorkloadPreflight>();
         services.AddScoped<Reeve.Infrastructure.Plugins.IDemoContentPreflight, Reeve.Infrastructure.Plugins.DemoContentPreflight>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IDemoContentSeedRuns, Reeve.Infrastructure.Plugins.DemoContentSeedRuns>();
-        services.AddReeveUnit<Reeve.Infrastructure.Plugins.DemoContentSeedOwnedUnit>(
-            Reeve.Infrastructure.Plugins.DemoContentSeedRuns.Kind, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-        services.AddClusterCommandHandler<Reeve.Infrastructure.Plugins.DemoContentSeedCommandHandler>(
-            Reeve.Infrastructure.Plugins.DemoContentSeedRuns.Kind, Reeve.Cluster.InDoubtPolicy.ReRun);
+        services.AddScoped<Reeve.Infrastructure.Plugins.DemoContent.DemoContentRunner>();
         services.AddHostedService<Reeve.Infrastructure.Plugins.DemoModeContentHostedService>();
         services.AddSingleton<IBootLockProvider, BootLock>();
     }

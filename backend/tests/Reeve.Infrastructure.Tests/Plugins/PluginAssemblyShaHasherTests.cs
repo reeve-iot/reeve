@@ -73,17 +73,6 @@ public sealed class PluginAssemblyShaHasherTests
     }
 
     [Fact]
-    public async Task TryComputeAsync_returns_null_when_file_is_missing()
-    {
-        var missing = Path.Combine(Path.GetTempPath(), $"probe-missing-{Guid.NewGuid():N}.dll");
-        File.Exists(missing).Should().BeFalse("precondition: fixture file does not exist");
-
-        var sha = await PluginAssemblyShaHasher.TryComputeAsync(missing, CancellationToken.None);
-
-        sha.Should().BeNull("TryComputeAsync swallows I/O failures and returns null");
-    }
-
-    [Fact]
     public async Task ComputeAsync_throws_when_file_is_missing()
     {
         var missing = Path.Combine(Path.GetTempPath(), $"probe-missing-{Guid.NewGuid():N}.dll");
@@ -117,26 +106,6 @@ public sealed class PluginAssemblyShaHasherTests
     }
 
     [Fact]
-    public async Task TryComputeAsync_returns_null_when_token_is_already_cancelled()
-    {
-        var path = Path.GetTempFileName();
-        try
-        {
-            await File.WriteAllBytesAsync(path, new byte[1024 * 1024]);
-            using var cts = new CancellationTokenSource();
-            cts.Cancel();
-
-            var sha = await PluginAssemblyShaHasher.TryComputeAsync(path, cts.Token);
-
-            sha.Should().BeNull("TryComputeAsync swallows OperationCanceledException same as any other failure");
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
-
-    [Fact]
     public async Task ComputeAsync_opens_with_FileShare_Read_so_a_second_reader_can_open_concurrently()
     {
         var path = Path.GetTempFileName();
@@ -158,7 +127,7 @@ public sealed class PluginAssemblyShaHasherTests
     }
 
     [Fact]
-    public async Task Both_entry_points_produce_the_reference_hash()
+    public async Task ComputeAsync_produces_the_reference_hash()
     {
         var content = new byte[4096];
         Random.Shared.NextBytes(content);
@@ -170,10 +139,8 @@ public sealed class PluginAssemblyShaHasherTests
             await File.WriteAllBytesAsync(path, content);
 
             var viaHelper = await PluginAssemblyShaHasher.ComputeAsync(path, CancellationToken.None);
-            var viaHelperTry = await PluginAssemblyShaHasher.TryComputeAsync(path, CancellationToken.None);
 
             viaHelper.Should().Be(expected, "helper ComputeAsync must match the .NET reference SHA-256");
-            viaHelperTry.Should().Be(expected, "helper TryComputeAsync must match the .NET reference SHA-256");
         }
         finally
         {

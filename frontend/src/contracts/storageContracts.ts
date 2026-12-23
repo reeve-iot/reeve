@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import {
+  objectStorageMigrationStateSchema as objectStorageMigrationStateWireSchema,
   objectStorageProviderKindSchema,
   saveObjectStorageProviderRequestSchema as saveObjectStorageProviderRequestWireSchema,
 } from './generated/identity'
@@ -13,3 +14,9 @@ export const saveObjectStorageProviderRequestSchema = saveObjectStorageProviderR
 })
 
 export type SaveObjectStorageProviderRequest = z.infer<typeof saveObjectStorageProviderRequestSchema>
+
+export const objectStorageMigrationStateSchema = objectStorageMigrationStateWireSchema.extend({
+  status: z.enum(['pending', 'copying', 'done', 'failed']).nullable().catch('failed'),
+})
+
+export type ObjectStorageMigrationState = z.infer<typeof objectStorageMigrationStateSchema>

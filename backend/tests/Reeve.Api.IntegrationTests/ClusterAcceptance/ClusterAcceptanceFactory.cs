@@ -6,16 +6,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Api.IntegrationTests.Bootstrap;
 using Reeve.Api.IntegrationTests.ClusterHost;
-using Reeve.Api.IntegrationTests.ClusterHost.Automations;
 using Reeve.Api.IntegrationTests.ClusterHost.Helpers;
 using Reeve.Application.Helpers;
 using Reeve.Cluster;
 using Reeve.Contracts;
-using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
-using Reeve.Infrastructure.Cluster.Units;
-using Reeve.PluginAbstractions;
 using StackExchange.Redis;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -27,14 +23,12 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
     private static readonly TimeSpan FleetServing = TimeSpan.FromMinutes(3);
 
     private readonly SemaphoreSlim peersLock = new(1, 1);
-    private readonly string pluginRoots = Path.Combine(Path.GetTempPath(), $"reeve-cluster-plugins-{Guid.NewGuid():N}");
     private readonly List<FencedReplica> live = [];
     private readonly Dictionary<FencedReplica, DatabaseLink> links = [];
     private readonly Dictionary<FencedReplica, RedisLink> redisLinks = [];
     private readonly List<Func<Task>> restores = [];
     private (FencedReplica B, FencedReplica C)? peers;
     private DatabaseLink? linkOfA;
-    private string? pluginDirectoryOfA;
     private RedisLink? redisLink;
 
     protected override bool WaitsUntilServingOnStart => false;
@@ -48,32 +42,26 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         builder.UseSetting("Cluster:RejoinBackoff", "00:00:30");
         builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"acc-a-{Guid.NewGuid():N}");
-        builder.UseSetting("Workloads:PluginRoll:NudgeRetrySeconds", "1");
-        builder.UseSetting("Plugins:CustomPluginsDirectory", pluginDirectoryOfA ??= NewPluginDirectory("a"));
         linkOfA ??= new DatabaseLink(PostgresConnectionString);
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", linkOfA.ConnectionString);
         builder.UseSetting("Redis:ConnectionString", FleetRedisLink.ConnectionString);
         builder.ConfigureServices(services =>
         {
-            services.AddSingleton<IBackendSilos>(
-                provider => new ClusterStatusSilos(provider.GetRequiredService<IClusterStatus>()));
-            ReconcilerFaults.Install(services);
             Mutexes.Install(services);
-            ArmedTriggers.Install(services);
-            CapturedWarnings.Install(services);
-            ViewerSlots.Install(services);
             FenceSteps.Install(services);
-            services.AddSingleton<ITriggerPluginFactory>(new RecordingTriggerFactory());
             services.AddSingleton(Journal);
-            services.AddReeveTenureUnit<AcceptanceProbeUnit>(UnitJournal.Kind, SafeModeCapability.Anywhere);
+            services.AddClusterUnit<AcceptanceProbeUnit>(UnitJournal.Kind, options =>
+            {
+                options.Policy = AdoptionPolicy.Placer;
+                options.Convergent = false;
+                options.StartTime = TimeSpan.Zero;
+            });
         });
     }
 
     internal UnitJournal Journal { get; } = new();
 
     internal MutexJournal Mutexes { get; } = new();
-
-    internal ViewerSlotJournal ViewerSlots { get; } = new();
 
     internal IReadOnlyList<IServiceProvider> Hosts
     {
@@ -98,7 +86,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         {
             ["Cluster:RejoinBackoff"] = "00:00:30",
             ["ConnectionStrings:PrimaryDatabase"] = link.ConnectionString,
-            ["Plugins:CustomPluginsDirectory"] = NewPluginDirectory(name),
         };
         if (redisLink is not null)
         {
@@ -207,10 +194,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         }
     }
 
-    internal static ArmedTriggers ArmedOf(IServiceProvider host) => host.GetRequiredService<ArmedTriggers>();
-
-    internal static CapturedWarnings WarningsOf(IServiceProvider host) => host.GetRequiredService<CapturedWarnings>();
-
     internal async Task RetireAsync(FencedReplica replica)
     {
         await peersLock.WaitAsync();
@@ -232,23 +215,10 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         }
     }
 
-    internal async Task StallFenceAsync(IServiceProvider holder)
+    internal static async Task FenceAsync(IServiceProvider host)
     {
-        var (b, _) = await PeersAsync();
-        var writerHost = holder == Services ? b.Services : Services;
-        var stored = PinnedRead.Read<StoredMediaPlaneSwitches, StoredMediaPlaneSwitches>(writerHost, MediaPlaneReconciler.Type, state => state);
-        FaultsOf(holder).Fail(MediaPlaneReconciler.Type);
-        using var own = holder == Services ? null : CreateClient();
-        var writer = own ?? b.Client;
-        var (write, elapsed) = await AcceptanceSupport.TimedAsync(() => writer.PutAsJsonAsync(
-            "api/admin/media-plane/switches",
-            new UpdateMediaPlaneSwitchesRequest(!stored.WebRtc, stored.Fmp4, stored.Transcoding, stored.ForceTranscode)));
-        using (write)
-        {
-            await AcceptanceSupport.AssertAcknowledgedAsync(this, write, elapsed);
-        }
-
-        await ReplicaPhases.WaitUntilNotAsync(holder, ReplicaPhase.Serving, FleetServing);
+        await FencedReplica.EndMembershipAsync(host);
+        await ReplicaPhases.WaitUntilNotAsync(host, ReplicaPhase.Serving, FleetServing);
     }
 
     internal async Task<FencedReplica> StoppableHolderAsync(string kind)
@@ -256,9 +226,8 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         var holder = await UnitKinds.WaitForHolderAsync(Hosts, kind);
         if (holder == Services)
         {
-            await StallFenceAsync(holder);
+            await FenceAsync(holder);
             holder = await UnitKinds.WaitForHolderAsync(Hosts.Where(host => host != Services).ToArray(), kind);
-            FaultsOf(Services).ClearAll();
             await ReplicaPhases.WaitForPhaseAsync(Services, ReplicaPhase.Serving, FleetServing);
         }
 
@@ -298,26 +267,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         }
     }
 
-    internal static ReconcilerFaults FaultsOf(IServiceProvider host) => host.GetRequiredService<ReconcilerFaults>();
-
-    internal static RecordingTriggerFactory TriggersOf(IServiceProvider host) =>
-        host.GetServices<ITriggerPluginFactory>().OfType<RecordingTriggerFactory>().Single();
-
-    internal void ArmEverywhere(string aggregateType)
-    {
-        foreach (var host in Hosts)
-        {
-            FaultsOf(host).Fail(aggregateType);
-        }
-    }
-
-    internal void DisarmAll()
-    {
-        foreach (var host in Hosts)
-        {
-            FaultsOf(host).ClearAll();
-        }
-    }
 
     internal void OnRestore(Func<Task> undo)
     {
@@ -339,7 +288,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
             }
 
             ReconnectAll();
-            DisarmAll();
             foreach (var undo in undos)
             {
                 await undo();
@@ -460,30 +408,17 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         linkOfA?.Restore();
         redisLink?.Restore();
         await base.DisposeAsync();
-        try
+        if (linkOfA is not null)
         {
-            if (linkOfA is not null)
-            {
-                await linkOfA.DisposeAsync();
-            }
-
-            if (redisLink is not null)
-            {
-                await redisLink.DisposeAsync();
-            }
+            await linkOfA.DisposeAsync();
         }
-        finally
+
+        if (redisLink is not null)
         {
-            if (Directory.Exists(pluginRoots))
-            {
-                Directory.Delete(pluginRoots, recursive: true);
-            }
+            await redisLink.DisposeAsync();
         }
     }
 
-    private string NewPluginDirectory(string name) =>
-        Directory.CreateDirectory(Path.Combine(pluginRoots, $"{name}-{Guid.NewGuid():N}")).FullName;
-
     private static void RecordHelperEvaluations(IServiceCollection services) =>
-        services.AddSingleton<IHelperEvaluationQueue>(new HelperReconcilerReplicaTests.RecordingHelperQueue());
+        services.AddSingleton<IHelperEvaluationQueue>(new HelpersAcrossReplicasTests.RecordingHelperQueue());
 }

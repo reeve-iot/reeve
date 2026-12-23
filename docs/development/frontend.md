@@ -233,16 +233,6 @@ One teardown function clears the query cache, the view-mode cache and store, the
 - Mark a request that re-verifies a credential inside an authenticated session (password, step-up code, passkey) as a credential recheck. Its 401 is then a verdict on the credential, not on the session.
 - Only a 401 ends a session. On any other failure the bootstrap keeps asking through `createRestartLoop`, and the route guards show the waiting page (`SessionPending`) at the address that was asked for.
 
-### Cluster answers
-
-- `replica_not_serving`, `replica_fenced` and `replica_behind` mean the action did not run. The HTTP interceptor waits `Retry-After` (1 s when absent, delta-seconds or HTTP date) and resends once, for any method. A second refusal is an ordinary `ApiError`. A read may also be retried by react-query's `retry: 1`.
-- `write_refused` means the handler ran and nothing was written. It is never resent and rejects with `WriteRefusedError`.
-- A `202` `write_unconfirmed` rejects with `WriteUnconfirmedError` before the Zod parse. It means the handler committed locally and not every replica confirmed.
-- The interceptor announces these, and any 4xx or 5xx carrying `Reeve-Replication: unconfirmed`, with one `reeve:notification` and a cache invalidation. The mutation net adds nothing for an error that carries that notice.
-- `Reeve-Skipped` on an acknowledged success is logged. An administrator (`home.manage`) is told "Saved. Skipped by the cluster: …".
-- The same codes arrive on hub calls as a `HubException`. A refused hub connection is stopped so the restart loop reconnects, normally to another replica.
-- The workflow save paths treat these codes as refusals and repeat nothing.
-
 ## Real-time updates
 
 The realtime client is the consumer of the device hub. See [signalr.md](../reference/signalr.md).
@@ -398,7 +388,6 @@ The query client has a global mutation error net, built by a factory (a test cli
 - A mutation with its own `onError` owns its error UX and silences the net.
 - Supply resident wording through the mutation `meta`: copy per `errorCode` (matched first), copy per HTTP status, and a fallback for rejections with no status. A `meta` with no usable message counts as absent.
 - The backend's detail is operator wording, for diagnostics only.
-- If the HTTP interceptor already showed a cluster notice, the net shows no second one.
 - Branch on the machine-readable `errorCode` from the ProblemDetails extensions, or on `status`. Never match message text.
 
 ## Plugins in the admin UI
@@ -434,9 +423,11 @@ Other rules:
 
 - A plugin whose manifest has a `deployment` section with workloads goes through the consent wizard and sends the workload-consent acknowledgement. A deep link is navigation, never consent.
 - A 409 `requires_confirmation` opens the anomaly dialog (changed signing key, dropped signature, changed DLL name). The retry carries the same grant plus the acknowledged codes.
-- "Installed but outside this backend's version range" and "refused on this replica until the artifact changes or the
-  backend restarts" are persistent, and a restart is no promise to end the second. Never show them with restart
-  prompts.
+- An install, update or removal is one operation per plugin type (`GET api/plugins/operations`). `usePluginOperations`
+  reads it once per page and every 3 s while one runs. The plugin's page and the plugin list show its phase or its
+  failure, and install, update and uninstall of that plugin are disabled while it runs.
+- "Installed but outside this backend's version range" and "the backend refused the artifact" are persistent. Never show
+  them with restart prompts.
 - The fleet verdict is the same from every replica. Name a replica only when its own report decided it.
 
 ### Plugin-supplied content
@@ -525,7 +516,6 @@ A camera picture is a ladder of three rungs: a negotiated WebRTC session, a live
 Automations run the published version. Draft edits take effect on publish.
 
 - A 503 save stored the draft with its publish owed. It is retried once after `Retry-After`, resending the original body. A create or import that answered 503 is never re-sent.
-- Never read a cluster answer as "nothing was done, ask again".
 - Node ids must be identifiers an expression can name. The library's UUID default contains `-`, which `${previous.<id>.Value}` cannot hold.
 - The expression preview runs outside any workflow. The server compile decides node-output reads.
 - Opening a sub-canvas whose container the catalogue does not know is refused.
@@ -581,18 +571,17 @@ A Start tile commands a device through one canonical command and echoes the resu
 - Only Favourites reads the preferences list. Room sections take no favourites input.
 - A failed preferences read shows a warning with retry. The app default is `retry: 1` with no refetch on focus.
 
-## System status and safe mode
+## System status
 
 The system status page is a catalogue of boxes in a fixed order. A box with a problem sorts first and opens expanded.
 
 - Each alert is filed under one box and shown above its body when the box asks for attention or cannot be read. A box's own line may claim an alert only while that line is on screen. Otherwise the alert is a row.
 - A failed request is an error with retry, not an empty state. A box that could not load adds "status incomplete" to its line. A failed read of the plugin list says so.
 - The server sends each box only to a viewer who may see it.
-- A replica's boot failure shows only while current (open streak, safe mode, or failed).
-- Logs are read when the box opens and on Refresh, never on a timer. The log buffer is per replica, so a log request names the replica. An unknown id is a 404, never a fan-out.
-- A 409 on replica removal means the replica came back or changed.
-- The safe-mode banner refreshes on every realtime connect, because a replica that engages safe mode drops the socket and the reconnect is the event that matters.
-- Plugin switches that matter in safe mode show on the Cluster tab.
+- The Cluster tab shows one card per running replica and reads the status every 10 s while it is open. A failed refresh keeps the last cards on screen; the status line above says that the read failed.
+- A replica that did not answer still has its card, with Logs and Restart. One replica is one card, without wording about others.
+- Logs are read when they are opened on a card and on Refresh, never on a timer. The log buffer is per replica, so a log request names the replica.
+- A log or restart request answers `REPLICA_NOT_RUNNING` (404) when no running replica has the id and `REPLICA_NO_ANSWER` (503) when the replica did not answer in time. The restart acknowledgement and error stay above the cards, because the card may be gone.
 - A faulted or unhealthy plugin instance shows the pool supervisor's state (`supervisorState`) in a chip beside its health. The state is absent for an instance no supervisor drives, and the labels live in `supervisorStates.ts`. The set is closed and equals the backend's `SupervisorState`; an unknown value shows as sent.
 
 ## Utility meters
@@ -611,7 +600,7 @@ Unit rules in the meter form mirror the backend. Offer only properties that can 
 
 Permission checks are mirrored client-side only to avoid dead clicks (disable and explain). The server enforces them.
 
-- `workloads.approve` gates revealing a manual-mode token, widening a host or device path, the provider test, force-adopt, retained-volume purge, execute-relocate, the update escape, and the plugin roll Retry and Give up.
+- `workloads.approve` gates revealing a manual-mode token, widening a host or device path, the provider test, force-adopt, retained-volume purge, execute-relocate, and the update escape.
 - `integrations.manage` gates observe-only and the lifecycle commands.
 - Consent and preflight steps fail closed. Loading, error, a blocked preview or no provider never advances. The preview fetch has no silent retry.
 - The install path re-derives the privilege profile and refuses an unacknowledged privileged deployment. A transient failure of a disclosure panel must not strand the operator on the last step.

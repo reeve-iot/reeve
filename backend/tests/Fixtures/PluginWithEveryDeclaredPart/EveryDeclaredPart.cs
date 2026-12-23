@@ -11,11 +11,6 @@ public sealed class EveryDeclaredPartRegistration : IPluginRegistration
     public IReadOnlyCollection<IPluginFactory> GetPluginFactories() => [new EveryDeclaredPartFactory()];
 }
 
-public sealed class EveryDeclaredPartTriggerRegistration : ITriggerPluginRegistration
-{
-    public IReadOnlyCollection<ITriggerPluginFactory> GetTriggerPluginFactories() => [new EveryDeclaredPartTriggerFactory()];
-}
-
 public sealed class EveryDeclaredPartBlockRegistration : IWorkflowBlockRegistration
 {
     public IReadOnlyCollection<IWorkflowBlockFactory> GetWorkflowBlockFactories() => [new EveryDeclaredPartBlockFactory()];
@@ -67,29 +62,6 @@ public sealed class EveryDeclaredPartFactory : IPluginFactory, IConfigFlowFactor
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
         => throw new NotSupportedException("Fixture only.");
-}
-
-public sealed class EveryDeclaredPartTriggerFactory : ITriggerPluginFactory
-{
-    public string TriggerTypeId => "every-declared-part.trigger";
-    public string DisplayName => "Every Declared Part Trigger";
-    public string Description => "A trigger with a configuration and a payload.";
-
-    public IReadOnlyCollection<PluginConfigField> ConfigurationSchema =>
-    [
-        new("level", "Level", PluginConfigFieldType.Select, true, false, "a", "Which level.")
-        {
-            Options = [new PluginConfigFieldOption("a", "Alpha"), new PluginConfigFieldOption("b", "Beta")],
-        },
-    ];
-
-    public IReadOnlyCollection<TriggerPayloadField> FirePayloadSchema =>
-    [
-        new("deviceId", "String", "The device that fired."),
-        new("level", "Number", "How strong it was."),
-    ];
-
-    public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) => throw new NotSupportedException("Fixture only.");
 }
 
 public sealed class EveryDeclaredPartBlockFactory : IWorkflowBlockFactory

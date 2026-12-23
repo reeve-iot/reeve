@@ -88,7 +88,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
         WriteManifest(badDir, "{ not json");
 
         var invalid = new List<string>();
-        var found = InstalledPluginManifest.ScanInstallRoot(_dir, invalid.Add);
+        var found = InstalledPluginManifest.ScanDirectory(_dir, invalid.Add);
 
         found.Should().ContainSingle(m => m.PluginTypeId == "acme-foo");
         invalid.Should().ContainSingle(p => p.StartsWith(badDir, StringComparison.Ordinal));
@@ -97,7 +97,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
     [Fact]
     public void ScanInstallRoot_returns_empty_for_missing_root()
     {
-        InstalledPluginManifest.ScanInstallRoot(Path.Combine(_dir, "does-not-exist")).Should().BeEmpty();
+        InstalledPluginManifest.ScanDirectory(Path.Combine(_dir, "does-not-exist")).Should().BeEmpty();
     }
 
     [Fact]

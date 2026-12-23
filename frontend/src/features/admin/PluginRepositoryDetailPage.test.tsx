@@ -181,7 +181,6 @@ describe('PluginRepositoryDetailPage', () => {
       .mockResolvedValue({
         pluginTypeId: 'acme-foo',
         version: '1.2.3',
-        assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
       })
 
     await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
@@ -225,7 +224,6 @@ describe('PluginRepositoryDetailPage', () => {
       .mockResolvedValueOnce({
         pluginTypeId: 'acme-foo',
         version: '1.2.3',
-        assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
       })
 
     await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
@@ -277,7 +275,6 @@ describe('PluginRepositoryDetailPage', () => {
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'acme-foo',
       version: '1.2.3',
-      assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
     })
     const createSpy = vi.spyOn(apiClient.plugins, 'createInstance')
       .mockResolvedValue({ id: '44444444-4444-4444-8444-444444444444' } as never)
@@ -317,7 +314,6 @@ describe('PluginRepositoryDetailPage', () => {
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'acme-foo',
       version: '1.2.3',
-      assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
     })
 
     await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
@@ -350,7 +346,6 @@ describe('PluginRepositoryDetailPage', () => {
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'acme-foo',
       version: '1.2.3',
-      assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
     })
 
     await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
@@ -376,7 +371,6 @@ describe('PluginRepositoryDetailPage on an installed plugin type', () => {
   const installResponse = {
     pluginTypeId: 'acme-foo',
     version: '1.2.3',
-    assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
   }
 
   it('updates the installed instance instead of offering a first install', async () => {

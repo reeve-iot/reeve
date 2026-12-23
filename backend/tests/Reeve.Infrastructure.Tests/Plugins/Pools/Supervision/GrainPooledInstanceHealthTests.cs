@@ -2,6 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -32,14 +33,14 @@ public sealed class GrainPooledInstanceHealthTests
     {
         var bindings = new PooledBindings();
         var factory = PooledFactories.FactoriesOver(bindings, TimeProvider.System)
-            .Create(Type, "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
+            .Create(Type, "1.0.0", new PluginBuildRef.InDirectory("/plugins/Plugin.dll"), PooledFactories.MinimalDeclaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         clients.For(Pool).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
         var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System, _ => grains);
-        proxies = new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers, new FixedPluginConfig(), TimeProvider.System);
     }
 
     [Fact]
@@ -216,7 +217,7 @@ public sealed class GrainPooledInstanceHealthTests
     private GrainPooledInstance Proxy() => (GrainPooledInstance)proxies.Find(instance)!.Plugin;
 
     private PoolObserved Observed(InstanceHealthStatus status, string? message, DateTimeOffset checkedAt) =>
-        new(1, "build", [new ObservedInstance(instance, 7, Running(status, message, checkedAt))], ObservationStamps.Fixed);
+        new("build", [new ObservedInstance(instance, 7, Running(status, message, checkedAt))], ObservationStamps.Fixed);
 
     private static InstanceState.Running Running(InstanceHealthStatus status, string? message, DateTimeOffset checkedAt) =>
         new(

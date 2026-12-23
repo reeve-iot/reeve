@@ -15,7 +15,7 @@ public sealed class BackendClusterGateTests
         var grains = Substitute.For<IGrainFactory>();
         var gate = new BackendClusterGate();
         var read = () => gate.Grains;
-        read.Should().Throw<WorkflowHostStartingException>().WithMessage("*still starting*safe mode*");
+        read.Should().Throw<WorkflowHostStartingException>().WithMessage("*still starting*");
 
         gate.Open(grains);
 

@@ -89,37 +89,6 @@ public sealed class WorkflowStartsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task One_fire_that_reaches_two_silos_at_once_makes_one_run()
-    {
-        await StartWorldAsync(OneProbe);
-        var command = Fired("state:sensor|obs:1");
-
-        var results = await Task.WhenAll(
-            world.FrontDoor(world.Cluster.Silos[0], "replica-a").StartAsync(command, CancellationToken.None),
-            world.FrontDoor(world.Cluster.Silos[1], "replica-b").StartAsync(command, CancellationToken.None));
-
-        results.OfType<WorkflowStartResult.Started>().Should().ContainSingle();
-        results.OfType<WorkflowStartResult.NotStarted>().Should().ContainSingle()
-            .Which.Should().Be(new WorkflowStartResult.NotStarted("dropped", "fire_dedup"));
-        (await world.RunIdsAsync(world.WorkflowId)).Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task A_fire_named_by_its_payload_repeats_on_its_replica_and_is_collapsed_from_another_one()
-    {
-        await StartWorldAsync(OneProbe);
-        var command = Fired(FireDedupKey.PayloadNamed + "state:sensor");
-        var first = world.FrontDoor(world.Cluster.Silos[0], "replica-a");
-        var second = world.FrontDoor(world.Cluster.Silos[1], "replica-b");
-
-        (await first.StartAsync(command, CancellationToken.None)).Should().BeOfType<WorkflowStartResult.Started>();
-        (await second.StartAsync(command, CancellationToken.None)).Should().BeOfType<WorkflowStartResult.NotStarted>();
-        (await first.StartAsync(command, CancellationToken.None)).Should().BeOfType<WorkflowStartResult.Started>();
-
-        (await world.RunIdsAsync(world.WorkflowId)).Should().HaveCount(2);
-    }
-
-    [Fact]
     public async Task A_queued_workflow_over_its_budget_answers_queued()
     {
         await StartOverBudgetAsync(WorkflowMode.Queued);
@@ -260,9 +229,6 @@ public sealed class WorkflowStartsTests : IAsyncDisposable
 
     private Task<WorkflowStartResult> StartAsync(WorkflowStartCommand command) =>
         world.FrontDoor(world.Cluster.Silos[0]).StartAsync(command, CancellationToken.None);
-
-    private WorkflowStartCommand Fired(string key) =>
-        new(world.WorkflowId) { Fire = new AbstractionsFire { DedupKey = key } };
 
     private async Task ParkDeactivateAndDeliverAsync()
     {

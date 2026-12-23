@@ -8,6 +8,7 @@ using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Authentication.OneTime;
 using Reeve.Infrastructure.Persistence;
 using AppAuthorizationService = Reeve.Application.Authorization.IAuthorizationService;
 using Reeve.Api.Http;
@@ -126,7 +127,7 @@ public sealed class AdminTwoFactorController(
         }
 
         var token = await totpResetTokenService.IssueResetTokenAsync(userId, actorUserId, cancellationToken);
-        var expiresAt = DateTimeOffset.UtcNow.Add(RedisTotpResetTokenService.TokenTtl);
+        var expiresAt = DateTimeOffset.UtcNow.Add(TotpResetTokenService.TokenTtl);
 
         await auditWriter.WriteAsync(
             new AuditEntry(

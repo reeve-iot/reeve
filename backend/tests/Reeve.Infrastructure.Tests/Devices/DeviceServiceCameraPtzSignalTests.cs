@@ -3,7 +3,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -213,7 +212,7 @@ public sealed class DeviceServiceCameraPtzSignalTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
 
-        var deviceAuthz = new AuthorizationService(db, HomeConfigs.Over(db), clock);
+        var deviceAuthz = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
         var logger = new CountingLogger();
         var service = new DeviceService(
@@ -225,7 +224,7 @@ public sealed class DeviceServiceCameraPtzSignalTests
             Substitute.For<IAuditWriter>(),
             authorizationService: deviceAuthz,
             currentUserAccessor: deviceAccessor,
-            accessContexts: TestAccessContexts.Create(db, Substitute.For<IMemoryCache>(), deviceAuthz, deviceAccessor),
+            accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
             ptzQuietWindow: new RecordingWindow(journal, windowFails),
             logger: logger, sessionLoss: TestSessionLoss.None());
 

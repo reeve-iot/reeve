@@ -10,7 +10,6 @@ using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
@@ -22,7 +21,6 @@ public sealed class DeviceModelGate(
     IWorkflowInputDeclarations declarations,
     IDeviceRehomeAnnouncer rehomeAnnouncer,
     IDeviceExposureAnnouncer exposureAnnouncer,
-    Reeve.Cluster.IChangeLog changeLog,
     TimeProvider time,
     ILogger<DeviceModelGate> logger) : IDeviceModelGate
 {
@@ -119,9 +117,7 @@ public sealed class DeviceModelGate(
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var handover = ConfigWrite.Adopt(transaction);
-        var appends = new ModelChangeEntries();
-        var rekey = new CollapseRekey(db, jobs, drafts, declarations, appends, time);
+        var rekey = new CollapseRekey(db, jobs, drafts, declarations, time);
         var replaced = collapse is null ? [] : await rekey.ResolveAsync(collapse, cancellationToken).ConfigureAwait(false);
         foreach (var id in replaced.Select(item => item.Source.SourceId).Append(sourceId).Distinct().Order())
             await LockSourceAsync(id, cancellationToken).ConfigureAwait(false);
@@ -140,7 +136,7 @@ public sealed class DeviceModelGate(
         var rehomePlan = decision.RehomePlan;
         if (rehomePlan.Action is DeviceRehomeAction.RehomeToNew or DeviceRehomeAction.ReturnTo)
             return await ApplyRehomeAsync(snapshot, sourceId, origin, redescribeJobId, matched, stored, diff,
-                rehomePlan, candidateId, collapse, appends, transaction, handover, cancellationToken).ConfigureAwait(false);
+                rehomePlan, candidateId, collapse, transaction, cancellationToken).ConfigureAwait(false);
         var path = ModelChangePath.Decide(origin, stored is null, diff);
         var bridged = await IsBridgedAsync(path, snapshot, cancellationToken).ConfigureAwait(false);
         var annotation = ExposureAnnotator.Annotate(stored, matched, logicalType, snapshot.Device, snapshot.Device, path.Kind, bridged, bridged);
@@ -148,27 +144,25 @@ public sealed class DeviceModelGate(
             && matched.DeviceType != DeviceType.Unknown;
         var (eventId, deltas, renumbered) = await PrepareRenumberAsync(snapshot, path, diff, replaced.Count, cancellationToken).ConfigureAwait(false);
         await PersistDescriptorAsync(snapshot.Source, rawStoredJson, matched, path, cancellationToken).ConfigureAwait(false);
-        await RecordPathAsync(snapshot, path, origin, stored, matched, diff, eventId, deltas, renumbered, annotation, appends, cancellationToken)
+        await RecordPathAsync(snapshot, path, origin, stored, matched, diff, eventId, deltas, renumbered, annotation, cancellationToken)
             .ConfigureAwait(false);
 
         var collapsePre = collapse is null ? null : await PreReadCollapseAsync(snapshot.Device, replaced, cancellationToken).ConfigureAwait(false);
         var collapsed = collapse is null ? null
             : await rekey.ApplyAsync(collapse, snapshot.Device, snapshot.Source, matched, cancellationToken).ConfigureAwait(false);
         if (typeAssigned)
-            await AssignDeviceTypeAsync(snapshot, matched, logicalType, appends, cancellationToken).ConfigureAwait(false);
+            await AssignDeviceTypeAsync(snapshot, matched, logicalType, cancellationToken).ConfigureAwait(false);
 
         var settleQueued = await QueueSettleAsync(snapshot.Device, path, origin, collapsed, cancellationToken).ConfigureAwait(false);
         if (redescribeJobId is { } jobId)
             await CompleteRedescribeAsync(jobId, path, collapsed, eventId, cancellationToken).ConfigureAwait(false);
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        var announcements = await BuildAnnouncementsAsync(snapshot.Device, matched, logicalType, bridged, annotation, collapsed, collapsePre, appends,
+        var announcement = await BuildAnnouncementAsync(snapshot.Device, matched, logicalType, bridged, annotation, collapsed, collapsePre,
             cancellationToken).ConfigureAwait(false);
-        await appends.AppendAsync(transaction, changeLog, cancellationToken).ConfigureAwait(false);
-        await handover.AppendAsync(changeLog, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         if (path.Kind is ModelChangePathKind.Structural or ModelChangePathKind.Passthrough || collapsed is not null || settleQueued) signal.Pulse();
-        foreach (var announcement in announcements) await exposureAnnouncer.AnnounceAsync(announcement, CancellationToken.None).ConfigureAwait(false);
+        if (announcement is not null) await exposureAnnouncer.AnnounceAsync(announcement, CancellationToken.None).ConfigureAwait(false);
         return new(path.Kind, eventId, matched, path.ChangedKeys) { Collapse = collapsed };
     }
 
@@ -206,18 +200,16 @@ public sealed class DeviceModelGate(
         return settleQueued;
     }
 
-    private async Task<List<DeviceExposureAnnouncement>> BuildAnnouncementsAsync(Guid deviceId, CapabilityAvailabilityDescriptor matched,
+    private async Task<DeviceExposureAnnouncement?> BuildAnnouncementAsync(Guid deviceId, CapabilityAvailabilityDescriptor matched,
         DeviceType logicalType, bool bridged, ExposureAnnotation annotation, DeviceModelCollapseResult? collapsed, CollapsePreRead? collapsePre,
-        ModelChangeEntries appends, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         var effectiveType = matched.DeviceType != DeviceType.Unknown ? matched.DeviceType : logicalType;
         var structural = bridged ? await ExposureAnnouncementAsync(deviceId, annotation, cancellationToken).ConfigureAwait(false) : null;
-        var announcements = collapsed is not null && collapsePre is not null
-            ? await CollapseAnnouncementsAsync(deviceId, collapsed, collapsePre, matched with { DeviceType = effectiveType }, structural, cancellationToken)
+        return collapsed is not null && collapsePre is not null
+            ? await CollapseAnnouncementAsync(deviceId, collapsed, collapsePre, matched with { DeviceType = effectiveType }, structural, cancellationToken)
                 .ConfigureAwait(false)
-            : structural is null ? [] : [structural];
-        AppendBridgeEntries(appends, announcements);
-        return announcements;
+            : structural;
     }
 
     private async Task<(Guid DeviceId, DeviceType Type)> LoadOwnerAsync(Guid sourceId, CancellationToken cancellationToken)
@@ -280,14 +272,14 @@ public sealed class DeviceModelGate(
     private async Task RecordPathAsync(GateSnapshot snapshot, ModelChangePathResult path, ModelChangeOrigin origin,
         CapabilityAvailabilityDescriptor? stored, CapabilityAvailabilityDescriptor matched, DescriptorDiffResult diff,
         Guid? eventId, string? deltas, IReadOnlyDictionary<ChannelRenumberKey, int?> renumbered, ExposureAnnotation annotation,
-        ModelChangeEntries appends, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         if (path.Kind == ModelChangePathKind.Structural)
         {
             var oldJson = stored is null ? null : JsonSerializer.Serialize(stored, CapabilityDescriptorSerialization.Options);
             var newJson = JsonSerializer.Serialize(matched, CapabilityDescriptorSerialization.Options);
             var now = time.GetUtcNow();
-            var rewrites = await RewriteRenumberedAsync(snapshot, eventId!.Value, matched, renumbered, now, appends, cancellationToken).ConfigureAwait(false);
+            var rewrites = await RewriteRenumberedAsync(snapshot, eventId!.Value, matched, renumbered, now, cancellationToken).ConfigureAwait(false);
             db.DeviceModelEvents.Add(new DeviceModelEvent(eventId.Value, snapshot.Device, snapshot.Source,
                 OriginName(origin), diff.Classification.ToString(), oldJson, newJson, deltas!, now,
                 ChannelRenumberRewrite.Serialize(rewrites), ExposureAnnotationJson.Serialize(annotation)));
@@ -302,22 +294,20 @@ public sealed class DeviceModelGate(
     }
 
     private async Task AssignDeviceTypeAsync(GateSnapshot snapshot, CapabilityAvailabilityDescriptor matched, DeviceType logicalType,
-        ModelChangeEntries appends, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         var typeName = matched.DeviceType.ToString();
-        var changed = 0;
         var excluded = LogicalDevice.ExcludedFromAverageTemperatureByDefault(typeName);
         if (logicalType == DeviceType.Unknown)
-            changed += await db.LogicalDevices.Where(device => device.Id == snapshot.Device).AppendedToChangeLog()
+            await db.LogicalDevices.Where(device => device.Id == snapshot.Device)
                 .ExecuteUpdateAsync(update => update.SetProperty(device => device.DeviceType, typeName)
                     .SetProperty(device => device.ExcludeFromAverageTemperature, device => device.ExcludeFromAverageTemperature || excluded),
                     cancellationToken)
                 .ConfigureAwait(false);
 
-        changed += await db.DeviceSources.Where(source => source.Id == snapshot.Source && source.DeviceType != typeName)
+        await db.DeviceSources.Where(source => source.Id == snapshot.Source && source.DeviceType != typeName)
             .ExecuteUpdateAsync(update => update.SetProperty(source => source.DeviceType, typeName), cancellationToken)
             .ConfigureAwait(false);
-        if (changed > 0) appends.Device(snapshot.Device);
     }
 
     private async Task CompleteRedescribeAsync(Guid jobId, ModelChangePathResult path, DeviceModelCollapseResult? collapsed,
@@ -328,14 +318,9 @@ public sealed class DeviceModelGate(
             applied ? eventId ?? collapsed?.EventId : null, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void AppendBridgeEntries(ModelChangeEntries appends, IEnumerable<DeviceExposureAnnouncement> announcements)
-    {
-        foreach (var announcement in announcements.Where(item => item.NotifyBridge)) appends.Exposure(announcement.DeviceId);
-    }
-
     private async Task<IReadOnlyList<ChannelRewriteRecord>> RewriteRenumberedAsync(GateSnapshot snapshot, Guid eventId,
         CapabilityAvailabilityDescriptor applied, IReadOnlyDictionary<ChannelRenumberKey, int?> renumbered, DateTimeOffset now,
-        ModelChangeEntries appends, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         if (!renumbered.Values.Any(number => number is not null)) return [];
         var others = await (from device in db.LogicalDevices.AsNoTracking().Where(item => item.Id == snapshot.Device)
@@ -344,7 +329,7 @@ public sealed class DeviceModelGate(
             from state in states.DefaultIfEmpty()
             select state == null ? null : state.CapabilityDescriptorJson).ToListAsync(cancellationToken).ConfigureAwait(false);
         var perSource = others.Select(DeviceProjection.DeserializeAvailabilityDescriptor).Append(applied).ToList();
-        return await new ChannelRenumberRewrite(db, drafts, logger, appends).ApplyAsync(snapshot.Device, eventId, renumbered, perSource, now, cancellationToken)
+        return await new ChannelRenumberRewrite(db, drafts, logger).ApplyAsync(snapshot.Device, eventId, renumbered, perSource, now, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -352,53 +337,33 @@ public sealed class DeviceModelGate(
         CancellationToken cancellationToken) =>
         new(deviceId, annotation.WarrantsAlert ? await DeviceNameAsync(deviceId, cancellationToken).ConfigureAwait(false) : "", annotation, false);
 
-    private sealed record CollapsePreRead(bool OwnerExposed, IReadOnlySet<Guid> ReplacedExposed, IReadOnlySet<Guid> ReplacedLostActive);
+    private sealed record CollapsePreRead(bool OwnerExposed, IReadOnlySet<Guid> ReplacedExposed);
 
     private async Task<CollapsePreRead> PreReadCollapseAsync(Guid owner, IReadOnlyList<CollapseResolvedSource> replaced, CancellationToken cancellationToken)
     {
         var exposed = new HashSet<Guid>();
-        var lostActive = new HashSet<Guid>();
-        foreach (var device in replaced.GroupBy(item => item.Source.DeviceId).Where(group => group.Key != owner))
-        {
-            if (!await GateExposure.IsExposedAsync(db, device.Key, cancellationToken).ConfigureAwait(false)) continue;
-            exposed.Add(device.Key);
-            foreach (var item in device)
-                if (await GateExposure.IsActiveSourceAsync(db, device.Key, item.Source.SourceId, int.MaxValue, cancellationToken).ConfigureAwait(false))
-                    lostActive.Add(device.Key);
-        }
-        return new(await GateExposure.IsExposedAsync(db, owner, cancellationToken).ConfigureAwait(false), exposed, lostActive);
+        foreach (var deviceId in replaced.Select(item => item.Source.DeviceId).Where(id => id != owner).Distinct())
+            if (await GateExposure.IsExposedAsync(db, deviceId, cancellationToken).ConfigureAwait(false)) exposed.Add(deviceId);
+        return new(await GateExposure.IsExposedAsync(db, owner, cancellationToken).ConfigureAwait(false), exposed);
     }
 
-    private async Task<List<DeviceExposureAnnouncement>> CollapseAnnouncementsAsync(Guid owner, DeviceModelCollapseResult collapsed,
+    private async Task<DeviceExposureAnnouncement?> CollapseAnnouncementAsync(Guid owner, DeviceModelCollapseResult collapsed,
         CollapsePreRead pre, CapabilityAvailabilityDescriptor descriptor, DeviceExposureAnnouncement? structural,
         CancellationToken cancellationToken)
     {
-        var announcements = new List<DeviceExposureAnnouncement>();
         var movedFrom = collapsed.ExposureMovedFrom.Where(pre.ReplacedExposed.Contains).ToHashSet();
         var retired = collapsed.RetiredDeviceIds.ToHashSet();
-        AddReplacedBridgeAnnouncements(announcements, pre, retired, movedFrom);
         var ownerExposed = await GateExposure.IsExposedAsync(db, owner, cancellationToken).ConfigureAwait(false);
         var lostAway = pre.ReplacedExposed.Where(id => retired.Contains(id) || movedFrom.Contains(id)).Order().ToList();
-        if (ownerExposed && (pre.OwnerExposed ? lostAway.Count > 0 : movedFrom.Count > 0))
-        {
-            var annotation = pre.OwnerExposed
-                ? CollapsedAwayAnnotation(collapsed, lostAway, descriptor, structural)
-                : ExposureAnnotator.ForCollapse(descriptor, owner);
-            if (ExposureAnnotationJson.Serialize(annotation) is { } json && collapsed.EventId is { } eventId)
-                await db.DeviceModelEvents.Where(item => item.Id == eventId)
-                    .ExecuteUpdateAsync(update => update.SetProperty(item => item.Exposure, json), cancellationToken).ConfigureAwait(false);
-            announcements.Add(new(owner, annotation.WarrantsAlert ? await DeviceNameAsync(owner, cancellationToken).ConfigureAwait(false) : "", annotation, true));
-        }
-        else if (structural is not null) announcements.Add(structural);
-        else if (ownerExposed) announcements.Add(DeviceExposureAnnouncement.BridgeOnly(owner));
-        return announcements;
-    }
+        if (!ownerExposed || (pre.OwnerExposed ? lostAway.Count : movedFrom.Count) == 0) return structural;
 
-    private static void AddReplacedBridgeAnnouncements(List<DeviceExposureAnnouncement> announcements, CollapsePreRead pre,
-        IReadOnlySet<Guid> retired, IReadOnlySet<Guid> movedFrom)
-    {
-        foreach (var id in pre.ReplacedExposed.Where(id => retired.Contains(id) || movedFrom.Contains(id) || pre.ReplacedLostActive.Contains(id)).Order())
-            announcements.Add(DeviceExposureAnnouncement.BridgeOnly(id));
+        var annotation = pre.OwnerExposed
+            ? CollapsedAwayAnnotation(collapsed, lostAway, descriptor, structural)
+            : ExposureAnnotator.ForCollapse(descriptor, owner);
+        if (ExposureAnnotationJson.Serialize(annotation) is { } json && collapsed.EventId is { } eventId)
+            await db.DeviceModelEvents.Where(item => item.Id == eventId)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.Exposure, json), cancellationToken).ConfigureAwait(false);
+        return new(owner, annotation.WarrantsAlert ? await DeviceNameAsync(owner, cancellationToken).ConfigureAwait(false) : "", annotation, true);
     }
 
     private static ExposureAnnotation CollapsedAwayAnnotation(DeviceModelCollapseResult collapsed, IReadOnlyList<Guid> lostAway,
@@ -418,9 +383,7 @@ public sealed class DeviceModelGate(
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var handover = ConfigWrite.Adopt(transaction);
-        var appends = new ModelChangeEntries();
-        var rekey = new CollapseRekey(db, jobs, drafts, declarations, appends, time);
+        var rekey = new CollapseRekey(db, jobs, drafts, declarations, time);
         var replaced = await rekey.ResolveAsync(collapse, cancellationToken).ConfigureAwait(false);
         foreach (var id in replaced.Select(item => item.Source.SourceId).Append(sourceId).Distinct().Order())
             await LockSourceAsync(id, cancellationToken).ConfigureAwait(false);
@@ -436,14 +399,11 @@ public sealed class DeviceModelGate(
         var pre = await PreReadCollapseAsync(owner, replaced, cancellationToken).ConfigureAwait(false);
         var collapsed = await rekey.ApplyAsync(collapse, owner, sourceId, descriptor, cancellationToken).ConfigureAwait(false);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        var announcements = collapsed is null ? []
-            : await CollapseAnnouncementsAsync(owner, collapsed, pre, descriptor, null, cancellationToken).ConfigureAwait(false);
-        AppendBridgeEntries(appends, announcements);
-        await appends.AppendAsync(transaction, changeLog, cancellationToken).ConfigureAwait(false);
-        await handover.AppendAsync(changeLog, cancellationToken).ConfigureAwait(false);
+        var announcement = collapsed is null ? null
+            : await CollapseAnnouncementAsync(owner, collapsed, pre, descriptor, null, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         if (collapsed is not null) signal.Pulse();
-        foreach (var announcement in announcements) await exposureAnnouncer.AnnounceAsync(announcement, CancellationToken.None).ConfigureAwait(false);
+        if (announcement is not null) await exposureAnnouncer.AnnounceAsync(announcement, CancellationToken.None).ConfigureAwait(false);
         return collapsed;
     }
 
@@ -463,7 +423,7 @@ public sealed class DeviceModelGate(
     private async Task<DeviceModelGateResult> ApplyRehomeAsync(GateSnapshot snapshot, Guid sourceId, ModelChangeOrigin origin,
         Guid? redescribeJobId, CapabilityAvailabilityDescriptor descriptor, CapabilityAvailabilityDescriptor? stored,
         DescriptorDiffResult diff, DeviceRehomePlan plan, Guid? candidateId, CollapseRequest? collapse,
-        ModelChangeEntries appends, IDbContextTransaction transaction, ConfigHandover handover, CancellationToken cancellationToken)
+        IDbContextTransaction transaction, CancellationToken cancellationToken)
     {
         var oldDeviceId = snapshot.Device;
         var returnId = plan.Action == DeviceRehomeAction.ReturnTo ? candidateId : null;
@@ -511,11 +471,9 @@ public sealed class DeviceModelGate(
         var deferred = await CollapseWithRehome.QueueAsync(jobs, collapse, sourceId, result.Target.Id, cancellationToken).ConfigureAwait(false);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await RehomeCarry.ApplyAsync(db, RehomeCarryPlan.For(result.TargetCreated, old.IsRetired), oldDeviceId, result.Target.Id,
-            result.Source.PluginInstanceId, now, appends, logger, cancellationToken).ConfigureAwait(false);
+            result.Source.PluginInstanceId, now, logger, cancellationToken).ConfigureAwait(false);
         await DeviceCapabilityRows.SyncAsync(db, result.Target.Id, sourceId, DeviceCapabilityRows.FromDescriptor(descriptor).ToList(),
             cancellationToken).ConfigureAwait(false);
-        await appends.AppendAsync(transaction, changeLog, cancellationToken).ConfigureAwait(false);
-        await handover.AppendAsync(changeLog, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         signal.Pulse();
         await rehomeAnnouncer.AnnounceAsync(new DeviceRehomeAnnouncement(oldDeviceId, old.FriendlyName, result.Target.Id,

@@ -1,6 +1,3 @@
-using System.Linq.Expressions;
-using Reeve.Domain.Entities;
-
 namespace Reeve.Domain.Authorization;
 
 public sealed record HomeLocalMoment(DayOfWeek Day, TimeOnly Time)
@@ -12,14 +9,6 @@ public sealed record HomeLocalMoment(DayOfWeek Day, TimeOnly Time)
 
 public static class AccessTimeWindows
 {
-    private static readonly Expression<Func<DayOfWeek, TimeOnly, TimeOnly, HomeLocalMoment, bool>> Opens =
-        (day, start, end, now) =>
-            (day == now.Day && start <= end && now.Time >= start && now.Time < end) ||
-            (day == now.Day && start > end && now.Time >= start) ||
-            (day == now.PreviousDay && start > end && now.Time < end);
-
-    private static readonly Func<DayOfWeek, TimeOnly, TimeOnly, HomeLocalMoment, bool> OpensNow = Opens.Compile();
-
     public static TimeZoneInfo? FindHomeTimeZone(string? homeTimeZoneId)
     {
         if (string.IsNullOrWhiteSpace(homeTimeZoneId))
@@ -43,7 +32,10 @@ public static class AccessTimeWindows
         return zone is null ? null : HomeLocalMoment.At(TimeZoneInfo.ConvertTime(utcNow, zone).DateTime);
     }
 
-    public static bool IsOpen(DayOfWeek day, TimeOnly start, TimeOnly end, HomeLocalMoment now) => OpensNow(day, start, end, now);
+    public static bool IsOpen(DayOfWeek day, TimeOnly start, TimeOnly end, HomeLocalMoment now) =>
+        (day == now.Day && start <= end && now.Time >= start && now.Time < end) ||
+        (day == now.Day && start > end && now.Time >= start) ||
+        (day == now.PreviousDay && start > end && now.Time < end);
 
     public static DateTimeOffset? ClosesAt(
         IReadOnlyCollection<(DayOfWeek DayOfWeek, TimeOnly StartTime, TimeOnly EndTime)> windows,
@@ -83,44 +75,5 @@ public static class AccessTimeWindows
         }
 
         return latest;
-    }
-
-    public static Expression<Func<DeviceAccessTimeWindow, bool>> OpenDeviceWindows(HomeLocalMoment? now) =>
-        Bind<DeviceAccessTimeWindow>(now, window => window.DayOfWeek, window => window.StartTime, window => window.EndTime);
-
-    public static Expression<Func<SceneAccessTimeWindow, bool>> OpenSceneWindows(HomeLocalMoment? now) =>
-        Bind<SceneAccessTimeWindow>(now, window => window.DayOfWeek, window => window.StartTime, window => window.EndTime);
-
-    private static Expression<Func<TWindow, bool>> Bind<TWindow>(
-        HomeLocalMoment? now,
-        Expression<Func<TWindow, DayOfWeek>> day,
-        Expression<Func<TWindow, TimeOnly>> start,
-        Expression<Func<TWindow, TimeOnly>> end)
-    {
-        if (now is null)
-        {
-            return _ => false;
-        }
-
-        var window = Expression.Parameter(typeof(TWindow), "window");
-        var body = new ParameterSubstitution(new Dictionary<ParameterExpression, Expression>
-        {
-            [Opens.Parameters[0]] = new ParameterSubstitution(day.Parameters[0], window).Visit(day.Body),
-            [Opens.Parameters[1]] = new ParameterSubstitution(start.Parameters[0], window).Visit(start.Body),
-            [Opens.Parameters[2]] = new ParameterSubstitution(end.Parameters[0], window).Visit(end.Body),
-            [Opens.Parameters[3]] = Expression.Constant(now),
-        }).Visit(Opens.Body);
-        return Expression.Lambda<Func<TWindow, bool>>(body, window);
-    }
-
-    private sealed class ParameterSubstitution(IReadOnlyDictionary<ParameterExpression, Expression> replacements) : ExpressionVisitor
-    {
-        public ParameterSubstitution(ParameterExpression parameter, Expression replacement)
-            : this(new Dictionary<ParameterExpression, Expression> { [parameter] = replacement })
-        {
-        }
-
-        protected override Expression VisitParameter(ParameterExpression node) =>
-            replacements.TryGetValue(node, out var replacement) ? replacement : node;
     }
 }

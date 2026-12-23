@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using NSubstitute;
 using Orleans;
 using Orleans.Configuration;
@@ -39,47 +40,13 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_active_silo_count_follows_the_membership_as_a_silo_stops()
+    public async Task A_silo_that_stopped_gracefully_has_left_the_active_members_when_its_stop_returns()
     {
-        var survivor = cluster.Silos[0];
-        var backend = Substitute.For<IBackendCluster>();
-        backend.Grains.Returns(survivor.Grains);
-        var silos = new BackendSilos(backend, TimeProvider.System);
-
-        (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(3);
-
-        await cluster.KillAsync(cluster.Silos[2]);
-
-        var counted = 0;
-        await Spin.UntilAsync(
-            async () =>
-            {
-                try
-                {
-                    counted = await silos.CountActiveAsync(CancellationToken.None);
-                    return counted == 2;
-                }
-                catch (Exception)
-                {
-                    return false;
-                }
-            },
-            Generous,
-            "the stopped silo was still counted as active");
-        counted.Should().Be(2);
-    }
-
-    [Fact]
-    public async Task A_silo_that_stopped_gracefully_has_left_the_active_count_when_its_stop_returns()
-    {
-        var backend = Substitute.For<IBackendCluster>();
-        backend.Grains.Returns(cluster.Silos[0].Grains);
-        var silos = new BackendSilos(backend, TimeProvider.System);
-        (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(3);
+        var stopping = cluster.Silos[2].Name;
 
         await cluster.StopAsync(cluster.Silos[2]);
 
-        (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(2);
+        (await cluster.ActiveSiloNamesAsync()).Should().HaveCount(2).And.NotContain(stopping);
     }
 
     [Fact]
@@ -114,7 +81,7 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
     {
         var factory = cluster.Silos[0].Grains;
 
-        var call = async () => await factory.GetGrain<IHostRegistryGrain>("pool").Replicas();
+        var call = async () => await factory.GetGrain<IHostRegistryGrain>("pool").Live();
 
         await call.Should().ThrowAsync<ArgumentException>().WithMessage("*Could not find an implementation for interface*");
     }
@@ -127,6 +94,16 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
         var hosts = await silo.Grains.GetGrain<IManagementGrain>(0).GetHosts(true);
 
         hosts.Should().HaveCount(cluster.Silos.Count);
+    }
+
+    [Fact]
+    public async Task A_database_error_in_a_grain_reaches_a_caller_on_another_silo_as_that_error()
+    {
+        await cluster.Silos[1].Grains.GetGrain<ILocalProbeGrain>("database").WhereAsync();
+
+        var call = () => cluster.Silos[0].Grains.GetGrain<ILocalProbeGrain>("database").OpenUnreachableDatabaseAsync();
+
+        await call.Should().ThrowAsync<NpgsqlException>().WithMessage("Failed to connect to 127.0.0.1:1");
     }
 
     [Fact]

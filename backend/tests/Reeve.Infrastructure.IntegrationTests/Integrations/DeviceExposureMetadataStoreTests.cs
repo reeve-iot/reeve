@@ -38,8 +38,9 @@ public sealed class DeviceExposureMetadataStoreTests
 
         private PluginDeviceOwnershipIndex Ownership()
         {
-            var index = new PluginDeviceOwnershipIndex();
-            index.Upsert("ext-1", new OwnedDevice(InstanceId, DeviceId, "Light"));
+            var owned = new FakeDeviceView();
+            var index = owned.Index;
+            owned.Own("ext-1", new OwnedDevice(InstanceId, DeviceId, "Light"));
             return index;
         }
 
@@ -107,7 +108,6 @@ public sealed class DeviceExposureMetadataStoreTests
         var connection = TestDbContextFactory.ConnectionStringForTestDatabase(database);
         services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connection));
         services.AddSingleton<ISystemClock>(new TestClock(At));
-        services.AddSingleton(NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
         services.AddScoped<IDeviceExposureMetadataStore, SqlDeviceExposureMetadataStore>();
         return new World(services.BuildServiceProvider(), deviceId, instanceId);
     }

@@ -119,10 +119,10 @@ describe('PluginMarketplaceDetailPage uninstall action', () => {
     await userEvent.click(await screen.findByTestId('uninstall-type'))
     await userEvent.click(await screen.findByTestId('uninstall-confirm'))
 
-    expect(await screen.findByTestId('uninstall-answer')).toHaveTextContent(/stay until the restart/i)
+    expect(await screen.findByTestId('uninstall-answer')).toHaveTextContent(/stay for now/i)
     await queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repoId) })
 
     expect(await screen.findByRole('button', { name: /^install$/i, hidden: true })).toBeInTheDocument()
-    expect(screen.getByTestId('uninstall-answer')).toHaveTextContent(/stay until the restart/i)
+    expect(screen.getByTestId('uninstall-answer')).toHaveTextContent(/stay for now/i)
   })
 })

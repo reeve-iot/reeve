@@ -8,8 +8,6 @@ internal sealed record Migration(Guid InstanceId, long Incarnation, Func<Task> A
 
 internal sealed partial class SupervisorCore(IInstanceControl control, ISupervisorStore store, TimeProvider clock, string poolBuild, ILogger logger)
 {
-    private const int MaxWarnedPairs = 64;
-
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
     private static readonly OperatorAnswer.Refused Deactivated = new(
@@ -19,12 +17,10 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
     private readonly SemaphoreSlim mutation = new(1, 1);
     private readonly Lock gate = new();
     private readonly Dictionary<Guid, List<Waiter>> waiters = [];
-    private readonly HashSet<(long Held, long Incoming)> staleWarned = [];
 
     private Dictionary<Guid, InstanceEntry> entries = [];
     private Guid lineage;
     private long epoch;
-    private long generation;
     private long sequence;
     private SupervisorState written = new();
     private bool closed;
@@ -47,10 +43,11 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         try
         {
             var now = clock.GetUtcNow();
-            var draft = new Draft(persisted.Instances.ToDictionary(instance => instance.InstanceId, instance => SupervisorSnapshots.Resume(instance, now)), persisted.Generation);
+            var draft = new Draft(persisted.Instances.ToDictionary(instance => instance.InstanceId, instance => SupervisorSnapshots.Resume(instance, now)));
             written = persisted;
             lineage = persisted.Lineage == Guid.Empty ? Guid.NewGuid() : persisted.Lineage;
             epoch = persisted.Epoch + 1;
+            WarnUnfinishedStarts(persisted);
             draft.Sweep(now);
             await CommitAsync(draft, strict: true).ConfigureAwait(true);
         }
@@ -65,24 +62,8 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         await mutation.WaitAsync().ConfigureAwait(true);
         try
         {
-            if (desired.Generation < generation)
-            {
-                WarnStale(desired.Generation);
-                return Observed();
-            }
-
-            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), Math.Max(generation, desired.Generation));
-            var now = clock.GetUtcNow();
-            if (desired.Generation > generation)
-            {
-                draft.Adopt(desired, now);
-            }
-            else
-            {
-                draft.AddMissing(desired, now);
-                draft.Sweep(now);
-            }
-
+            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries));
+            draft.Adopt(desired, clock.GetUtcNow());
             await CommitAsync(draft, strict: true).ConfigureAwait(true);
             return Observed();
         }
@@ -97,7 +78,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         await mutation.WaitAsync().ConfigureAwait(true);
         try
         {
-            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), generation);
+            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries));
             draft.Sweep(clock.GetUtcNow());
             await CommitAsync(draft, strict: true).ConfigureAwait(true);
         }
@@ -107,24 +88,19 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         }
     }
 
-    public async Task<OperatorAnswer> OperateAsync(Guid instanceId, InstanceOperation operation, long operatorGeneration)
+    public async Task<OperatorAnswer> OperateAsync(Guid instanceId, InstanceOperation operation)
     {
         Waiter waiter;
         await mutation.WaitAsync().ConfigureAwait(true);
         try
         {
-            if (operation is not InstanceOperation.Reload && operatorGeneration < generation)
-            {
-                return new OperatorAnswer.Stale(generation);
-            }
-
             if (InstanceMachine.Refusal(instanceId, entries.GetValueOrDefault(instanceId), operation) is { } refusal)
             {
                 return refusal;
             }
 
-            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), generation);
-            draft.Apply(instanceId, InstanceMachine.EventOf(operation, operatorGeneration), clock.GetUtcNow());
+            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries));
+            draft.Apply(instanceId, InstanceMachine.EventOf(operation), clock.GetUtcNow());
             if (await CommitAsync(draft, strict: true).ConfigureAwait(true) == Commit.Closed)
             {
                 return Deactivated;
@@ -174,9 +150,9 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         lock (gate)
         {
             return new PoolObserved(
-                generation,
                 poolBuild,
-                [.. entries.OrderBy(pair => pair.Key).Select(pair => new ObservedInstance(pair.Key, InstanceMachine.IncarnationOf(pair.Value), InstanceMachine.Observe(pair.Value)))],
+                [.. entries.OrderBy(pair => pair.Key).Select(pair => new ObservedInstance(
+                    pair.Key, InstanceMachine.IncarnationOf(pair.Value), InstanceMachine.Observe(pair.Value), InstanceMachine.FailuresOf(pair.Value)))],
                 new ObservationStamp(lineage, epoch, sequence));
         }
     }
@@ -212,7 +188,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         {
             if (!closed)
             {
-                var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), generation);
+                var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries));
                 draft.Apply(migration.InstanceId, new InstanceEvent.Moved(migration.Incarnation), clock.GetUtcNow());
                 await CommitAsync(draft, strict: false).ConfigureAwait(true);
             }
@@ -225,29 +201,21 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         return true;
     }
 
-    private void WarnStale(long incoming)
+    private void WarnUnfinishedStarts(SupervisorState persisted)
     {
-        var pair = (generation, incoming);
-        bool first;
-        lock (gate)
+        var starting = persisted.Instances
+            .Where(instance => instance.Phase == PersistedPhase.Starting)
+            .Select(instance => $"{instance.InstanceId} ({instance.Build.PluginTypeId})")
+            .ToList();
+        if (starting.Count > 0)
         {
-            first = staleWarned.Add(pair);
-            if (staleWarned.Count > MaxWarnedPairs)
-            {
-                staleWarned.Clear();
-                staleWarned.Add(pair);
-            }
-        }
-
-        if (first)
-        {
-            LogStaleSet(logger, incoming, pair.generation);
+            LogResumedStarting(logger, string.Join(", ", starting));
         }
     }
 
     private async Task<Commit> CommitAsync(Draft draft, bool strict)
     {
-        var snapshot = SupervisorSnapshots.Of(lineage, epoch, draft.Generation, draft.Entries);
+        var snapshot = SupervisorSnapshots.Of(lineage, epoch, draft.Entries);
         if (strict)
         {
             await WriteAsync(snapshot).ConfigureAwait(true);
@@ -261,7 +229,6 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
             }
 
             entries = draft.Entries;
-            generation = draft.Generation;
             sequence++;
             foreach (var instanceId in waiters.Keys.ToList())
             {
@@ -317,7 +284,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
                 return;
             }
 
-            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), generation);
+            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries));
             draft.Apply(instanceId, settled, clock.GetUtcNow());
             await CommitAsync(draft, strict: false).ConfigureAwait(true);
         }
@@ -333,8 +300,8 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         {
             return effect switch
             {
-                InstanceEffect.Start start => new InstanceEvent.StartSettled(await control.StartAsync(instanceId, start.Build, start.Generation).ConfigureAwait(true)),
-                InstanceEffect.Reload reload => new InstanceEvent.StartSettled(await control.ReloadAsync(instanceId, reload.Build, reload.Generation).ConfigureAwait(true)),
+                InstanceEffect.Start start => new InstanceEvent.StartSettled(await control.StartAsync(instanceId, start.Build).ConfigureAwait(true)),
+                InstanceEffect.Reload reload => new InstanceEvent.StartSettled(await control.ReloadAsync(instanceId, reload.Build).ConfigureAwait(true)),
                 InstanceEffect.Stop => StopSettled(await control.StopAsync(instanceId).ConfigureAwait(true)),
                 _ => throw new InvalidOperationException($"The instance effect {effect.GetType().Name} is not a known case."),
             };
@@ -384,8 +351,8 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A desired set of generation {Generation} was ignored; the supervisor holds generation {Held}. If the application database was restored while the cluster store was kept, drop the schema 'cluster' (or empty the cluster database).")]
-    private static partial void LogStaleSet(ILogger logger, long generation, long held);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The supervisor resumed with plugin instances whose start had not finished: {Instances}. If the pool process ended by itself, the start of one of them may have ended it; disable that instance if it happens again.")]
+    private static partial void LogResumedStarting(ILogger logger, string instances);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A lifecycle call ({Effect}) of the instance {InstanceId} failed.")]
     private static partial void LogLifecycleFailed(ILogger logger, Exception exception, Guid instanceId, string effect);
@@ -410,11 +377,9 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         public TaskCompletionSource<OperatorAnswer> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private sealed class Draft(Dictionary<Guid, InstanceEntry> entries, long generation)
+    private sealed class Draft(Dictionary<Guid, InstanceEntry> entries)
     {
         public Dictionary<Guid, InstanceEntry> Entries { get; } = entries;
-
-        public long Generation { get; } = generation;
 
         public List<(Guid InstanceId, InstanceEffect Effect)> Effects { get; } = [];
 
@@ -423,20 +388,13 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
             var listed = desired.Instances.ToDictionary(instance => instance.InstanceId, instance => instance.Build);
             foreach (var (instanceId, build) in listed)
             {
-                Apply(instanceId, new InstanceEvent.Desire(build, desired.Generation), now);
+                Apply(instanceId, new InstanceEvent.Desire(build), now);
             }
 
+            var unready = desired.Unready.ToHashSet();
             foreach (var instanceId in Entries.Keys.Where(known => !listed.ContainsKey(known)).ToList())
             {
-                Apply(instanceId, new InstanceEvent.Dismiss(), now);
-            }
-        }
-
-        public void AddMissing(DesiredInstances desired, DateTimeOffset now)
-        {
-            foreach (var instance in desired.Instances.Where(instance => !Entries.ContainsKey(instance.InstanceId)))
-            {
-                Apply(instance.InstanceId, new InstanceEvent.Desire(instance.Build, desired.Generation), now);
+                Apply(instanceId, unready.Contains(instanceId) ? new InstanceEvent.Sweep() : new InstanceEvent.Dismiss(), now);
             }
         }
 

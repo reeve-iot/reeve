@@ -9,22 +9,80 @@ checked against.
 
 Added:
 
+- **One replica can be restarted by itself.** `POST /api/system/replicas/{id}/restart` with `{"confirm": true}`.
+- **Administrators can keep password sign-in while single sign-on is in use.**
+  `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start. Under Compose set
+  `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
+- **Reeve SDK 1.13.0.** The host provides SDK 1.13.0, so a plugin whose manifest requires it installs.
 - **A page for one plugin pool.** The name of a pool on the Pools tab opens its page: its replicas and their state, which
-  instances run on each with their health and fault, the pool's open alerts, its actions, its deployment and its log. The
-  pool alerts lead there ([the page of one pool](docs/operations/plugin-pools.md#the-page-of-one-pool)).
+  instances run on each with their health and fault, how often a start failed and when the next try is due, the pool's
+  open alerts, its actions, its deployment and its log, which for a pool with several replicas is that of the replica
+  chosen on the page. The pool alerts lead there
+  ([the page of one pool](docs/operations/plugin-pools.md#the-page-of-one-pool)).
 - **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
+- **The Cluster tab of System status lists the background work**: each step with its last success, its next run and its
+  last error. A step that fails for more than an hour raises the alert `background.step_failing`
+  ([background steps](docs/operations/running-multiple-replicas.md#background-steps)).
+- **A discovery scan asks every running plugin that finds devices**, on whichever replica the scan runs.
+- **Webhook calls are deleted after 90 days.**
+- **The plugin pages show a running install, update or uninstall**, with its step, and why the last one failed
+  ([one operation per install](docs/reference/plugin-installs.md#one-operation-per-install)).
+- **The web app and the phone stay signed in while Reeve restarts.** They reconnect by themselves and say since when the
+  screen is out of date.
+- **A role change at the identity provider takes effect after about five minutes**, on every replica. A session whose
+  refresh token the provider refuses ends at once.
+- **A plugin instance keeps running when a backend replica stops or dies.** It is no longer tied to the replica that
+  started it: every replica reaches it, and its own calls go to a replica that is up. The connections and uploads the
+  lost replica was serving end with it.
+- **A pool keeps device reports while no backend answers**: the newest state, availability and description of each
+  device, up to 2,000 reports for each instance, sent once a backend is back. Momentary events, such as a button press,
+  are not kept.
+- **The two pool alerts name the instances that were starting when the pool was last seen**, so you know which one to
+  disable when a plugin ends its pool.
+- **A schedule that did not run says so.** The alert `automation.schedule_missed` names the automation and the first
+  missed time when a `Cron` or `Sun` trigger could not start within 10 minutes of its due time. An occurrence missed by
+  less runs late, once ([schedules](docs/reference/automation-and-workflows.md#schedules-and-missed-occurrences)).
 - **Spread plugins evenly over a pool's replicas.** A button on the card of a pool with more than one active replica
   moves running plugins until the replicas' counts differ by at most one; each moved plugin restarts once
   ([spreading the plugins](docs/operations/plugin-pools.md#spreading-the-plugins-over-the-replicas)).
 - **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
   ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
+- **The alert `configuration.not_loaded`** names a part of the configuration that a replica cannot load from the
+  database. The replica works on with the last state it loaded and tries again every 5 seconds.
+
+Changed:
+
+- **Automations no longer depend on one replica that holds the triggers.** Reports, phone locations and webhook calls are
+  evaluated on the replica that receives them, and one clock runs the schedules and moves to another replica when its own
+  stops ([when a replica dies](docs/operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
+- **The minimum interval of a camera trigger holds across a restart and a Redis outage.** It is stored in PostgreSQL.
+- **A saved setting takes effect at once on the replica that took it, and on the others within moments.** A save no
+  longer waits for the other replicas and is no longer refused because one of them is behind.
+- **Declared workload settings are written into the ordinary workload settings.** Changed values apply without a restart,
+  and a declaration that cannot be applied raises `configuration.pending` at once
+  ([managed workload settings](docs/operations/workloads-configuration.md#managed-workload-settings)).
 
 Fixed:
 
+- **The first state change after a restart starts its automation**, and a state-change trigger on one channel of a device
+  sees every reported change.
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
-  answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
+  answers 409 `plugin_directory_not_writable`, naming the temporary directory it needs, where it answered a bare 500
   or a 403.
+- **A replica that is gone delays a request by 2 s at most.** The Compose balancer, the frontend and the chart's Ingress
+  skip a backend that does not accept a connection in that time. The Compose balancer sends a GET once more when its
+  replica left while the request waited.
+- **`docker compose up --wait` waits for the backend.** The Compose backend has a health check.
+- **A replica that lost its database lease keeps working with plugins and helpers.** It still sends commands and
+  notifications to plugins, and an expression helper no longer keeps an old value afterwards. Only automations pause on
+  it ([what a fenced replica does](docs/operations/running-multiple-replicas.md#what-a-fenced-replica-does)).
+- **A Redis outage no longer affects sign-in, sessions, dialogs or live updates**, and a database outage no longer
+  disconnects open clients.
+- **One failing device no longer stops a scene.** Commands, scenes and location reports finish even if the client
+  disconnects, and answer 504 after 30 seconds.
+- **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
+  stayed a member for minutes, and plugins that were reached through it did not answer.
 - **The live view of a run no longer mixes in other runs of the same workflow.** Every run lit the blocks of whichever
   run was open.
 - **A refused rollback of a workflow is no longer reported as done.** The version stays as it was, the copy is kept as a
@@ -36,6 +94,63 @@ Fixed:
 
 Upgrading:
 
+- **If you declare `Managed:WorkloadProviders` or `Managed:WorkloadOrchestrator`, act before this upgrade**
+  ([steps](docs/operations/upgrading.md#declared-workload-settings-become-ordinary-settings)).
+- **Allow for up to 4 more database connections per replica**, which load the configuration. Lists on configuration
+  screens read the primary database instead of the read replica.
+- **Gone with the configuration change log:** the command `--cluster-skip`, the routes `/api/admin/cluster/skips`, the
+  setting `Authorization:Cache:AccessContextTtl`, the error codes `replica_fenced`, `replica_behind`, `write_refused`,
+  `write_unconfirmed` and `managed_settings_not_served`, and the fields `appliedSnapshots`, `declaredSha`,
+  `declarationError`, `active` and `notServedReason` of the system status and the workload state.
+- **Stop every replica before this upgrade.** From this release a migration needs every replica stopped; a release
+  without one may replace the replicas one at a time. A build that has to migrate waits up to 2 minutes for the others to
+  stop, then exits and names them. An older build does not start on a newer database: going back is a restore.
+- **Breaking: plugins no longer add trigger types.** An automation that uses one stays stored, does not fire and raises
+  `automation.trigger_unarmed`. List these automations before the upgrade and choose another trigger, usually
+  `DeviceEvent` or `StateChange` on a device of the plugin.
+- **A webhook answers 202 once its start is decided, and 503 with `Retry-After: 5` when it could not be.** On 503 the
+  caller has to call again. A caller that gives up early and calls again can start two runs.
+- **Schedules start fresh with this upgrade.** An occurrence that was due while the replicas were stopped for it does not
+  run.
+- **The settings `Automations:TriggerRuns:*` and `Workflow:Engine:FireDedupWindowSeconds` are gone.** A replica starts at
+  most 32 runs from triggers at once. The metrics `reeve_trigger_runs_unordered_total` and
+  `reeve_window_claim_errors_total` are gone too, and so is the reason `notification_queue_full` of
+  `reeve_trigger_runs_dropped_total`.
+- **Safe mode, the start-up watchdog and the build window are gone**, with:
+  - the flags `--safe-mode`, `--cluster-floor`, `--roll-from-for-testing` and `--migrate-only`, and the Docker build
+    argument `REEVE_ROLL_FROM`;
+  - the settings `Bootstrap:MaxStartupSeconds`, `Bootstrap:AutoEngageThreshold`, `Bootstrap:WatchdogEnabled`,
+    `Database:Startup:RunMigrationsOnStartup` and the whole section `Coordination`;
+  - the routes `/api/admin/recovery/*` and `DELETE /api/system/replicas/{id}`, and `safeMode` and `safeModeReason` in
+    `/health/details`;
+  - the alerts `cluster.safe_mode`, `cluster.replica_id_conflict`, `cluster.boot_failing` and `cluster.start_refused`;
+  - the refusals `host_builds_mixed`, `host_membership_unconfirmed` and `storage_mixed_fleet`.
+- **A failed start exits with code 75** and gives its reason in the last `[start]` line of the log. Code 76 is gone; 78
+  stays for a refused managed configuration. `/health/ready` stays 200 while PostgreSQL or Redis is down, and
+  `Hosting:ShutdownTimeoutSeconds` defaults to 45.
+- **A backend has 45 s to stop instead of about 200 s.** Compose then kills it at 55 s, Kubernetes at 60 s.
+  A longer request, such as a very large upload, is cut off. Raise `backend.shutdown.timeoutSeconds` and
+  `gracePeriodSeconds` together when your plugins need longer; the chart checks only that the pod outlives the stop.
+- **The chart runs the backend as one Deployment that migrates the database itself.** An upgrade stops every backend pod
+  before the new ones start; `backend.strategy: RollingUpdate` replaces them one by one, for a release without a
+  migration. The chart refuses `persistence.plugins`, `databaseMigration`, `cluster.fullStopUpgrade` and
+  `cluster.rollingUpdate`. An installation with one plugin volume per replica scales its StatefulSet to 0 first and
+  deletes the volume claims afterwards
+  ([steps](docs/operations/upgrading.md#the-chart-runs-the-backend-as-one-deployment)).
+- **The cluster Ask key is gone.** Remove `Cluster:Redis:AskAuthenticationKey` and the other settings under
+  `Cluster:Redis`, the Compose file `secrets/cluster-ask-key` with `CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS`, and the Helm block
+  `cluster.ask`, which the chart refuses
+  ([steps](docs/operations/upgrading.md#replicas-share-no-key-for-requests-over-redis)).
+- **The cache of plugins moves from Redis to PostgreSQL.** Plugins start with an empty cache once. The values are stored
+  unencrypted and are part of a database backup. A key longer than about 2,500 bytes is refused.
+- **The cache of plugins is empty after a database crash, a power cut or a failover.** Redis kept it on disk. A plugin
+  fetches or computes its values again, and an action guarded by a marker in the cache, such as "already sent", may
+  happen twice.
+- **The viewer limit of a camera counts per replica.** Three replicas admit three times as many viewers.
+- **Each replica remembers the last telemetry value itself.** After a restart the first reading of every series is stored
+  even when it repeats the last one, so a utility meter that sums deltas can count one twice. The settings
+  `TelemetryIngest:CopyDedupWindow` and `TelemetryIngest:CopyClaimCommitWindow`, the metric
+  `reeve_telemetry_dedup_store_failures_total` and the alert `ClusterTelemetryDedupStoreFailing` are gone.
 - **An execution timeout or a retry policy on a workflow that another workflow calls is refused.** Set the
   timeout and the retry on the call node instead. A save that sets them on a called workflow, or a publish that adds a
   call to a workflow that has them, is refused with `subworkflow-callee-run-policy`. Workflows already in this state
@@ -48,13 +163,86 @@ Upgrading:
   ([wait blocks](docs/reference/automation-and-workflows.md#wait-blocks)).
 - **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
   stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
-- **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that
+- **Update the Frigate events plugin right after the backend**, to a release that reports `camera.listening`. That release
+  needs this backend, so it cannot be installed earlier. Until it runs, baby-monitor profiles with sound classes show that
   nobody listens, and phones ring once for it after 5 minutes. For fast sound alarms set Frigate's `max_not_heard` to 3
   to 5 seconds.
 - **A baby-monitor alarm that is open during the upgrade is lost.** A camera whose plugin is disabled now shows as
   offline in the baby monitor.
 - **The jobs `alert-delivery`, `alert-maintenance`, `cluster-workload-alert` and `replica-status-alert` are gone** from
   the Cluster tab, and `BabyMonitor:EvaluatorTickMilliseconds` and `BabyMonitor:ProfileRefreshSeconds` are no longer read.
+- **Finish every open plugin update before this upgrade.** Look for open ones with `GET /api/workloads/updates` and
+  retry or give up a halted one on the old release: this one has no Retry or Give up. The migration drops the tables
+  behind them.
+- **Installed plugins live only in the database and object storage.** Every replica offers what the installation
+  records name, and a plugin update no longer moves from replica to replica. A plugin that shows "Install the plugin
+  again" has an old record without its artifact and needs one install. The plugin volume holds nothing that is needed
+  and can be deleted. The backend needs a writable temporary directory, which the chart mounts.
+- **No plugin install needs a restart any more.** An install that meets another one of the same type answers 409
+  `install_in_progress` at once. An update that its plugin pool does not answer changes nothing and answers 503
+  `install_pool_not_answering`; one the pool refuses answers 422 with the pool's own code
+  ([why an install is refused](docs/reference/plugin-installs.md#why-an-install-is-refused)).
+- **Gone with the old plugin update:**
+  - the settings `Plugins:CustomPluginsDirectory`, `Plugins:InstallLockWaitSeconds`,
+    `Plugins:RetentionLockWaitSeconds`, `Plugins:TypeCatchUpTimeout`, `Plugins:TypeCatchUpRetryDelay`,
+    `Plugins:TypeCatchUpRetryMaxDelay` and the section `Workloads:PluginRoll`; `Plugins:PluginsDirectory` is empty
+    by default and only for development builds;
+  - the calls to read, retry and give up a plugin roll, and `GET /api/plugins/types/{id}/replica-outcomes`;
+  - the response fields `pendingAssemblySha256`, `updateAvailable`, `requiresRestart`, `restartReason`, `buildKnown` and
+    `pendingSha`, and `assemblyPath` of an install;
+  - the alert `plugin.roll_incomplete`, and the jobs `plugin-grant-restore`, `trusted-keys-revalidation`,
+    `plugin-artifact-store` and `plugin-pool-follower`.
+- **An application deploy that is cut off leaves an application without workloads.** Remove it and deploy again. The
+  automatic update of the plugin pools waits until all replicas run one build.
+- **Everyone signs in once more.** Sessions are stored in PostgreSQL. A sign-in, step-up, plugin sign-in, widget preview
+  or dialog that is open during the upgrade is started again, and a two-factor reset link issued before it stops working.
+- **A crash of the database or a failover to a standby ends open sign-ins, step-ups, plugin sign-ins and widget previews**
+  and voids two-factor reset links. Sessions stay.
+- **A configuration, options, action or repair dialog ends with the replica that holds it** and is started again. The error
+  codes `FLOW_OWNER_BUSY` and `FLOW_OWNER_NO_ANSWER` and the limit of open dialogs per user are gone.
+- **Rate limits count per replica**, so several replicas together allow more. `RateLimiting:Concurrency:QueueLimit`
+  defaults to 200 instead of 0: a request above the concurrency limit waits instead of being refused.
+- **Device command endpoints no longer read `Idempotency-Key`.**
+- **Check the roles claim of your identity provider.** Roles are read again about every five minutes, so a mistyped claim
+  takes the roles from signed-in users within minutes. The provider sees up to one refresh per active session in five minutes.
+- **Settings renamed:** `Redis:SessionLifetimeDays` is `Sessions:LifetimeDays`, and `Redis:SessionSlideIntervalMinutes` is
+  `Sessions:SlideIntervalMinutes`. The old names are not read.
+- **Settings no longer read:** `RateLimiting:KeyPrefix`, `Widgets:MaxPreviewSessionsPerUser`,
+  `AdminPermissionRevalidation:Interval`, `:RecheckGrace` and `:CheckTimeout`, and `ConfigFlow:MaxConcurrentPerUser`,
+  `:ReconciliationIntervalSeconds`, `:ExpiryBackstopSeconds` and `:SweepBatchSize`.
+- **A command to an adapter is sent once and stored nowhere.** It fails at once when the replica that holds the adapter's
+  session stops, and the adapter may still have carried it out. A migration drops `integration.workload_commands`, and
+  the settings `CommandPollIntervalMilliseconds`, `PresenceSweepSeconds`, `CompletedCommandRetentionHours`,
+  `InstallEvacuationTimeoutSeconds` and `InstallFenceMaxHoldSeconds` under `Workloads:Gateway` are no longer read.
+- **Adapter frames are no longer replicated between replicas.** Gone are the settings `Workloads:ObservationReplication:*`,
+  the chart values `workloads.observationReplication.*`,
+  the health check `observation-replication`, the metrics `reeve_workload_observation*` and the Replication badge on the
+  device page. A plugin that implements `IAdapterObservationConsumer` or `IAdapterObservationCheckpointSource` still
+  loads, and the host never calls those members.
+- **A plugin's devices go offline after 90 s without an adapter session**, where it took 180 s. The time is not
+  configurable.
+- **A plugin reload no longer closes or refuses adapter sessions.** The adapters reconnect once after the instance has
+  started. A revoked adapter token closes its session within about 50 s, or later while the database is away.
+- **The Matter bridge is served by the replica it is connected to.** The job `matter-bridge-link` is gone. A pairing
+  action answers 400 when the bridge is not connected, 503 while it is not known where it is connected and 504 without a
+  confirmation. `reeve_matter_bridge_button_presses_total` reports only `delivered`, `deduplicated`, `send_failed` and
+  `forwarded`.
+- **With the Docker workload provider, either every backend replica reaches the same Docker socket or only one replica
+  runs.** Reeve does not check this.
+- **Periodic work runs once in the home, as background steps.** A daily step has no fixed hour any more. These settings
+  are no longer read: `Plugins:SyncIntervalHours`, `Blueprints:SyncIntervalHours`, `Widgets:SyncIntervalHours`,
+  `Repositories:IndexSyncIntervalHours`, `Blueprints:ValidationHourOfDay`, `Onboarding:Session:SweepIntervalSeconds`,
+  `Plugins:OAuth:MaxTransientRefreshFailures`, `Plugins:OAuth:MinSecondsBetweenRefreshAttempts` and
+  `Database:ObjectStoragePool:MaxSize`. Repositories are synced 6 hours after a success and sooner after a failure.
+- **`Workloads:OrphanSweep:Interval` must be longer than zero**, or the start is refused. To switch the sweep off, set
+  `Workloads:OrphanSweep:Enabled` to `false`.
+- **A plugin's sign-in is renewed when the plugin asks for its token**, and once a week when nobody does.
+- **`POST /api/discovery/scan` and `POST /api/secrets/references/refresh` answer when the work is done**, and name the
+  reason when it failed.
+- **A switch of the object storage copies only after every replica has confirmed that it refuses writes.** A replica that
+  does not answer fails the switch. An interrupted copy starts again from the beginning. A switch that is open during the
+  upgrade may end as failed; start it again. Wait a minute after a switch before you purge the old storage.
+- **The tables `telemetry.integration_events` and `core.object_storage_migration_objects` are dropped.**
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
   'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and
@@ -77,7 +265,7 @@ Upgrading:
   ([plugin pools](docs/operations/plugin-pools.md#when-a-replica-dies)).
 
 - **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
-  process that stops gracefully move to a surviving replica with their build, generation and drain, and the stopping
+  process that stops gracefully move to a surviving replica with their build and drain, and the stopping
   replica waits up to 13 s for the moves before it announces its stop. The pool process's
   exit bound is now 25 s, so a workload's termination grace period must be longer (Kubernetes' default of 30 s is).
   The pool silo runs Orleans' distributed grain directory, so a stopping silo does not end the activations of the others
@@ -104,7 +292,7 @@ Upgrading:
   ([the full stop](docs/operations/upgrading.md#the-full-stop),
   [plugin pools on Orleans](docs/operations/upgrading.md#plugin-pools-are-orleans-clusters)).
   - **The pools' cluster store is the schema `cluster`.** The backend creates the schema in the application database
-    and installs the store into it when it starts (the migration job does it too), so a default install sets nothing and
+    and installs the store into it when it starts, so a default install sets nothing and
     needs no second database; the application's role needs `CREATE` on the database, which its owner
     has. `ConnectionStrings:ClusterStore` is an optional setting that names another database for the store (the schema is
     still `cluster`), with a password of its own that `ClusterStore:Password` takes from a secret source. The store needs no
@@ -112,8 +300,8 @@ Upgrading:
     dump or another database brings an old one back. A later release that changes the Microsoft.Orleans package or the
     store revision drops the schema, with whatever was made to depend on it (views, foreign keys), and installs it again, and is a full stop: a
     build that meets the old store while other replicas run refuses to start. The Compose stacks and the chart need no
-    setting for the default. The table `plugin_roll_turns` moves from the schema `cluster` to `integration` by a migration, so the
-    application keeps nothing in `cluster`; `postgresql.clusterStore.database` selects a database of its own on Helm
+    setting for the default. The
+    application keeps no table of its own in `cluster`; `postgresql.clusterStore.database` selects a database of its own on Helm
     ([the cluster store](docs/operations/deployment.md#the-cluster-store)).
   - **Every backend replica is a silo of the backend cluster.** The replicas form one Orleans cluster of their own
     (`backend`), which stores its membership and reminders in the schema `cluster`, so the store revision is 2 and a
@@ -125,9 +313,7 @@ Upgrading:
     (`backend-silo`) and serves what does not need it. The silo runs Orleans' distributed grain directory, so a replica
     that stops during a roll ends only the grains of its own silo and the replicas that stay keep theirs
     ([the backend cluster](docs/architecture/cluster.md#the-backend-cluster)). The silo's stop, up to 30 s, is part of
-    the shutdown budget: the chart's `backend.shutdown` defaults are 235 s and 250 s, Compose and the compiled default
-    of `Hosting:ShutdownTimeoutSeconds` use 240 s with a `stop_grace_period` of 250s, and a values file, a Compose
-    override or a custom manifest that sets its own numbers must add 30 s.
+    the shutdown budget.
   - **A pool needs two ports.** `Reeve.PluginHost` requires `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT` and
     ends with exit code 2 without them. The `plugin-pool` workload sets them (11111 and 30000) and exposes both ports,
     so a pool Reeve deploys needs nothing more. Both ports speak mTLS with certificates the backend issues for the
@@ -149,7 +335,7 @@ Upgrading:
     delete refuses first (a pool that holds types, a busy pool), then revokes the token, marks the pool's membership
     dead, withdraws the clients on every replica, deletes the membership rows, purges the stored state, tears the
     workload down and removes the row, so a pool created again under the same id starts empty. The whole delete is
-    bound by `Cluster:ActionTimeBudget` less 2 s; when it does not finish it answers `409 pool_delete_timed_out`, and
+    bound by 53 s; when it does not finish it answers `409 pool_delete_timed_out`, and
     the silos of a pool that keep changing their rows answer `409 pool_cluster_busy`. Delete the pool again in both
     cases.
   - **A pooled plugin's device state feeds are served by the pool.** The queue and the handler of a feed subscription
@@ -188,16 +374,13 @@ Upgrading:
   captures neither), and a `MediaPlayer` an `isOn` power switch.
 - **Reeve SDK 1.10.0.** SDK 1.10.0 added the `AirPurifier` device type.
 - **The app always runs as a cluster, and `Coordination:Clustered` and `Workloads:PluginRoll:FleetSize` are removed.**
-  A single replica runs the Matter live-state relay, the plugin roll's census, observation replication (on unless
+  A single replica runs the Matter live-state relay, observation replication (on unless
   `Workloads:ObservationReplication:Enabled` is `false`) and the replica-id conflict check, as every replica of a fleet
-  does. A single replica now also drops a repeated identical Matter button press inside the 10 s dedup window. A plugin
-  roll waits for as many live replicas as the backend cluster has active silos, counted on every call, so it does not
-  wait for a replica that stopped gracefully, and waits with "the backend cluster is not readable" when it cannot count
-  them; the `fleet_size_unset` refusal, the `plugin-roll-fleet` and `coordination` health checks and the Docker refusal
+  does. A single replica now also drops a repeated identical Matter button press inside the 10 s dedup window. The
+  `fleet_size_unset` refusal, the `plugin-roll-fleet` and `coordination` health checks and the Docker refusal
   at boot (exit code 75) are gone, and a plugin pool may not run more than one replica on a provider without the
   workloads library's replicas feature, such as Docker. The chart drops `coordination.clustered` and
-  `workloads.pluginRoll.fleetSize`, and the backend Deployment renders `RollingUpdate` (`maxSurge: 0`,
-  `maxUnavailable: 1`) at every replica count unless `cluster.fullStopUpgrade` is set. The Compose files drop
+  `workloads.pluginRoll.fleetSize`. The Compose files drop
   `COORDINATION_CLUSTERED` and `WORKLOADS_PLUGINROLL_FLEETSIZE`. A leftover `Coordination:Clustered` or
   `Workloads:PluginRoll:FleetSize` in your configuration is no longer read and does no harm; remove it when convenient
   ([running multiple replicas](docs/operations/running-multiple-replicas.md),
@@ -211,7 +394,7 @@ Upgrading:
   `reset_carbon_filter`. The web application shows its fan controls, readings and filters with a reset for each filter,
   and the mobile companion shows its power and air quality on the tile. A scene does not capture the verbs. The Matter
   bridge exposes it as a Matter Air Purifier with filter monitoring and a sensor endpoint for its readings.
-- **Workloads library 1.13.0: providers degrade instead of refusing.** Docker mounts a disk scratch directory without a
+- **Workloads library 1.14.0: providers degrade instead of refusing.** Docker mounts a disk scratch directory without a
   size bound and runs a `scan-per-node` workload as one run-once container per scan; Kubernetes applies a pod without an
   `unsupportedPodPatch` the installation does not allow or that would grant more than the spec, and fills small CPU and
   memory defaults a namespace `ResourceQuota` requires. Each is reported as a degradation, not a refusal. The workload
@@ -221,7 +404,7 @@ Upgrading:
   provider also reads `limitranges` in the workload namespace: the Helm chart's workloads Role grants `get` and `list`
   on it, and an installation that manages the Role itself adds it
   ([enabling the workload provider](docs/operations/deployment.md#enabling-the-workload-provider),
-  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1130)).
+  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1140)).
 - **A camera the plane pulls from the backend keeps one path across replicas.** Each replica registered the path at
   its own pod address, so a viewer whose requests reached two replicas made them delete and re-add it in turn, closing
   the live source each time, and a Matter camera's image never settled. A replica now leaves the path on the running
@@ -1500,7 +1683,7 @@ Upgrading from 1.2.0:
   can read *Requires restart*. A reload the judgement refuses before the stop leaves the old copy running; when the
   judgement could not reach a pool, the old copy is stopped and the new copy's start verifies the build again, so a
   refusal then leaves no copy running. See [an install reports one blocked
-  outcome](docs/architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+  outcome](docs/architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
 - A native plugin's calls through its vended HTTP client export no trace span and have no entry in the plugin call log:
   each call is a line of the binding's log that ends with "(reported by the plugin process)". The runtime metrics the
   backend exports describe the backend process, not plugin code, and the pool's memory is visible only as the

@@ -5,9 +5,6 @@ namespace Reeve.Infrastructure.Plugins;
 
 public sealed partial class PluginInstanceManager
 {
-    public bool IsSingleCopy(Guid instanceId) =>
-        GetPluginTypeId(instanceId) is { } pluginTypeId && poolHostRule.SingleCopyFor(pluginTypeId);
-
     private RemotePlugin? RemoteOf(Guid instanceId) =>
         remotePlugins().Find(instanceId) is { } remote && IsHandedOut(remote) ? remote : null;
 
@@ -28,7 +25,6 @@ public sealed partial class PluginInstanceManager
             .Where(item => item.Plugin is not null)
             .Select(item => (item.InstanceId, item.Plugin!));
 
-    private bool IsHandedOut(RemotePlugin remote) =>
-        eligibility.IsEligible
-        && (remote.Plugin is not GrainPooledInstance supervised || supervised.AssignedElsewhere() is null);
+    private static bool IsHandedOut(RemotePlugin remote) =>
+        remote.Plugin is not GrainPooledInstance supervised || supervised.AssignedElsewhere() is null;
 }

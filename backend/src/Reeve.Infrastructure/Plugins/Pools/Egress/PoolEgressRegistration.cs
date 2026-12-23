@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -12,8 +13,13 @@ internal static class PoolEgressRegistration
     {
         services.AddSingleton<PoolEgressGrants>();
         services.AddSingleton<IPooledBindingCleanup>(sp => sp.GetRequiredService<PoolEgressGrants>());
+        services.AddSingleton(sp => new PoolInstanceCredentials(
+            sp.GetRequiredService<IDataProtectionProvider>(),
+            sp.GetRequiredService<IPooledInstanceHosts>,
+            sp.GetRequiredService<PoolEgressGrants>()));
         services.AddSingleton(sp => new PoolEgressProxy(
             sp.GetRequiredService<PoolEgressGrants>(),
+            sp.GetRequiredService<PoolInstanceCredentials>(),
             sp.GetRequiredService<SsrfGuard>(),
             sp.GetRequiredService<IOptions<SsrfGuardOptions>>(),
             sp.GetRequiredService<IOptions<PluginPoolsOptions>>(),

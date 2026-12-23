@@ -159,7 +159,7 @@ application database the schema has to be dropped ([backup and restore](backup-a
 ### Read-replica routing
 
 Off by default. With `postgresql.external.readReplica.enabled`, the backend also receives a
-`ConnectionStrings__ReplicaDatabase` variable. Services that tolerate replica lag (analytics, history, listings) read
+`ConnectionStrings__ReplicaDatabase` variable. Services that tolerate replica lag (analytics, history) read
 from the CloudNativePG `-ro` Service, while all writes and reads that need the latest state (authentication, tokens,
 second factors, permissions) stay on the primary. The replica differs from the primary by host only: port, database,
 user and password are reused.
@@ -194,7 +194,7 @@ redis:
       size: 2Gi
 ```
 
-The built-in Redis accepts unauthenticated connections unless you give it a password. It holds the session store, and
+The built-in Redis accepts unauthenticated connections unless you give it a password. It holds device observations and requests between replicas, and
 plugin workloads run in the release namespace by default, so set a password, and add a
 [network policy](deployment.md#network-policy) of your own that admits only the backend pods:
 
@@ -257,13 +257,13 @@ backend's connection.
 The init container runs only when the pod is created, not when the backend container restarts inside it. For those
 restarts, and for a Redis that restarts during an upgrade, the backend retries the `PING` itself for
 `Redis:StartupWaitSeconds` (90 s by default) before it fails the boot, waiting 2 s after each failed `PING`, which
-takes up to its 5 s timeout. The start-up watchdog (`Bootstrap__MaxStartupSeconds`) does not count that wait. This
+takes up to its 5 s timeout. This
 relies on the `abortConnect=false` that the chart adds to the connection string.
 
 PostgreSQL is waited for in the same way: by `wait-for-postgres` when the pod is created, and by the backend on every
 start before anything else touches the database. The wait is `backend.postgresStartupWaitSeconds` (90 s by default,
 0 to 600), rendered as `Database__StartupWaitSeconds` on the backend. `backend.extraEnv` cannot
-override it. A start that runs out of the wait exits with code 75 and does not count toward safe mode.
+override it. A start that runs out of the wait exits with code 75, and the kubelet starts the container again.
 
 ## Starting and stopping the backend
 
@@ -279,8 +279,8 @@ database needs longer. Set the timeout with `backend.extraEnv`.
 
 | Value | Default | Meaning |
 |---|---|---|
-| `timeoutSeconds` | `235` | Reaches the backend as `Hosting__ShutdownTimeoutSeconds` (it accepts 5 to 600). One budget for the whole stop |
-| `gracePeriodSeconds` | `250` | The pod's `terminationGracePeriodSeconds` (15 to 3600). The kubelet kills what is left when it runs out |
+| `timeoutSeconds` | `45` | Reaches the backend as `Hosting__ShutdownTimeoutSeconds` (it accepts 5 to 600). One budget for the whole stop |
+| `gracePeriodSeconds` | `60` | The pod's `terminationGracePeriodSeconds` (15 to 3600). The kubelet kills what is left when it runs out |
 | `preStopSleepSeconds` | `5` | A native `preStop` sleep before anything else (0 to 60; 0 renders no `preStop`) |
 
 The timeout is one budget, not one per service. The host stops its hosted services one after another under it, so what
@@ -291,7 +291,7 @@ against the plugins and triggers you actually run.
 
 A service that honours the shutdown token is cut off when the budget runs out, but stopping and disposing a trigger
 plugin does not, and a unit stop can run past its own budget. The stop can therefore outlast `timeoutSeconds`, and the
-grace period is what bounds it. A save that begins at the host's deadline would otherwise land on the kill.
+grace period is what bounds it.
 
 The `preStop` sleep gives the gateway time to learn that the endpoint was removed. Endpoint removal and `SIGTERM`
 start together, so without the sleep new requests can reach a pod that has already stopped accepting. The kubelet
@@ -300,11 +300,7 @@ counts the sleep inside the grace period.
 The render fails unless:
 
 - The three values are whole numbers inside their ranges.
-- The grace period less the `preStop` sleep exceeds the timeout by at least 10 s.
-- The grace period exceeds, and the timeout reaches, the sum of three stops that run one after another: the
-  member-request drain (5/16 of `timeoutSeconds`, rounded up), the cluster library's drain, `cluster.stopBudgetSeconds` +
-  `cluster.proxyReadTimeoutSeconds` + 2 x `cluster.renewTimeoutSeconds`, and the silo of the backend cluster (up to 30 s).
-  With the defaults that is 74 s + 131 s + 30 s, 235 s in all.
+- The grace period is longer than the timeout and the `preStop` sleep together.
 
 A pod that finishes stopping exits at once, so a longer grace period costs a rollout nothing. `backend.extraEnv`
 renders after these values and wins: a `Hosting__ShutdownTimeoutSeconds` set there is not checked against the grace
@@ -338,8 +334,8 @@ The backend is one Deployment, and `backend.strategy` says how a new chart, imag
 | `Recreate` (default) | Every backend pod stops, then the new ones start. Reeve is away for one stop and one start, at any replica count | Every release |
 | `RollingUpdate` | One extra pod starts, and an old one stops when it is ready (`maxSurge: 1`, `maxUnavailable: 0`), so Reeve stays reachable | A release without a migration, or a settings change |
 
-Two builds run side by side during a `RollingUpdate`. A build refuses to start beside one outside its window, and
-[Upgrading](upgrading.md) says which releases that is. The extra pod needs room on a node.
+Two builds run side by side during a `RollingUpdate`. A build that has to migrate the database refuses to start beside
+them ([which releases need every replica stopped](upgrading.md#which-releases-need-every-replica-stopped)). The extra pod needs room on a node.
 
 `kubectl rollout restart deployment/<fullname>-backend` follows the same strategy.
 
@@ -371,44 +367,6 @@ workloads:
   defaultStorageClassName: longhorn
 ```
 
-## Observation replication
-
-`workloads.observationReplication` configures the budgets and reader timing of the observation streams. The chart
-renders each knob as `Workloads__ObservationReplication__<Key>` on the backend, and a knob set to `null` is not
-rendered. Every number is a default you may override, not a fixed limit. The defaults match the backend's.
-
-| Value | Default | Meaning |
-|---|---|---|
-| `enabled` | `null` | On when unset. Set `false` to turn it off |
-| `perStreamBudgetBytes` | `8388608` (8 MiB) | Most history one adapter stream keeps |
-| `totalBudgetBytes` | `null` | All streams together. `null` derives it from Redis maxmemory (capped at 64 MiB) |
-| `totalBudgetPercentOfMaxmemory` | `20` | Share of Redis maxmemory the derived total may use |
-| `handoverGraceMilliseconds` | `5000` | How long a new owner waits for the previous session to close |
-| `pollIntervalMilliseconds` | `250` | How often a non-owning replica polls Redis (50 to 10000) |
-| `readerMode` | `null` (Adaptive) | `Polling`, `Interrupt` or `Adaptive`, spelled exactly like that. How a non-owning replica decides when to read |
-| `idlePollIntervalMilliseconds` | `5000` | Full-round interval of `Interrupt`, and of `Adaptive` while quiet (250 to 30000) |
-| `checkpointIntervalSeconds` | `60` | How often the owner writes a checkpoint |
-| `dormantAfterHours` | `24` | How long a closed stream is kept before the sweep removes it |
-| `redisMaxmemoryBytes` | `null` | Redis maxmemory in bytes, from which the derived total is computed |
-
-With `redis.builtin.enabled`, the chart passes `redis.builtin.maxmemory` through as `RedisMaxmemoryBytes`, converted
-to bytes the way Redis reads it (`k`, `m` and `g` are powers of 1000, `kb`, `mb` and `gb` powers of 1024, so the
-default `256mb` is `268435456`). A value Redis would reject fails the render. A size string reaches `redis.conf` as
-written, and a bare number reaches it as a whole number of bytes, so Redis and the backend always get the same size.
-
-The render also refuses a knob outside the range the backend accepts at start-up, instead of leaving the backend to
-crash-loop. A built-in `maxmemory` above 1 TiB is refused, and so is an `idlePollIntervalMilliseconds` below
-`pollIntervalMilliseconds`, but only when `readerMode` is `Interrupt` or `Adaptive` (the backend never compares the
-two while `Polling`). For an external Redis the chart cannot see the server's configuration and leaves
-`redisMaxmemoryBytes` unset, so the derived total falls back to its ceiling. Set `redisMaxmemoryBytes` to that Redis's
-maxmemory. An explicit `redisMaxmemoryBytes` always wins. Options the chart does not surface can be set through
-`backend.extraEnv`.
-
-## Plugin roll target
-
-The chart sets no roll target. A plugin roll waits for as many live replicas as the backend cluster has active silos, so
-the chart supports no autoscaling. Membership below that count delays the roll, while every current census member is
-processed.
 
 ## MQTT integrations
 
@@ -583,10 +541,6 @@ secrets:
     ref: vault:reeve/bootstrap#password
   oidcStateSigningKey:
     ref: vault:reeve/oidc-state#signing_key
-cluster:
-  ask:
-    keySource:
-      ref: vault:reeve/cluster#ask_key
 database:
   password:
     ref: vault:reeve/db#password
@@ -697,8 +651,7 @@ securityContext:
 ```
 
 The root filesystem is read-only. The chart mounts `emptyDir` volumes at the paths that must be writable: `/tmp` on
-the backend (ASP.NET Core temporary files) and `/var/lib/reeve/plugins` ([plugin files](#plugin-files)), and `/tmp`
-(the PID file) and `/var/cache/nginx` (the cache and the server configuration the image renders at start) on the
+the backend (ASP.NET Core temporary files and unpacked [plugin files](#plugin-files)), and `/tmp` (the PID file) and `/var/cache/nginx` (the cache and the server configuration the image renders at start) on the
 frontend. The frontend container listens on port 8080; the frontend Service keeps its own `service.frontend.port`.
 
 The backend pod sets `automountServiceAccountToken: false`, and the backend container mounts what the platform's
@@ -712,9 +665,8 @@ cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the po
 replicaCount: 3
 ```
 
-The chart renders no HorizontalPodAutoscaler: a plugin roll waits for the active silos of the backend cluster, so you scale by changing
-`replicaCount`. Rate-limit
-counters live in Redis, so a per-user limit holds across replicas with no setting.
+The chart renders no HorizontalPodAutoscaler: you scale by changing `replicaCount`. Rate limits
+count per replica, so N replicas allow up to N times as many tries.
 
 `replicaCount` controls the backend and is also the frontend default. Set `frontend.replicaCount` to scale the
 stateless frontend independently. The pods of each prefer different nodes (a preferred hostname anti-affinity):
@@ -793,10 +745,11 @@ through the proxy cannot reach it there.
 
 ## Plugin files
 
-Built-in plugins ship in the image. Installed (marketplace) plugins go to `/var/lib/reeve/plugins`, an empty directory
-that each backend pod gets for itself. When a pod starts, the backend restores the installed plugin set recorded in the
-database from the cluster's copy in object storage, and from each plugin's source for any artifact that copy cannot
-supply. An unreachable source never blocks the boot: the plugin is restored on the next install broadcast or restart.
+No plugin ships in the image. Installed plugins live in the cluster's object storage, and the database records what is
+installed, so the chart has no volume for them. A backend pod unpacks what it needs of a plugin below `/tmp`. A replica
+that finds no usable copy in object storage downloads the plugin from its source again, and an unreachable source never
+blocks the boot ([where an installed artifact
+lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)).
 
 ## Database migration
 
@@ -814,9 +767,5 @@ With `backend.strategy: Recreate` no pod of the old build is running by then.
 ## Health checks
 
 - The liveness probe (`/health/live`) checks that the pod is alive.
-- The readiness probe (`/health/ready`) covers the primary database and the cluster library's check, which passes while
-  the replica serves (it has joined and applied what was acknowledged). The synchronous-replication check only warns and
-  never takes a pod out. A replica that is loading, fenced or running in safe mode is out of rotation, and a lone
-  safe-mode replica leaves the Service without an endpoint, see
-  [Troubleshooting](troubleshooting.md#a-single-replica-in-safe-mode-on-kubernetes). Redis and
-  the read replica never take a pod out.
+- The readiness probe (`/health/ready`) covers the start and the stop of the host. The synchronous-replication check
+  only warns. A fence, PostgreSQL, Redis and the read replica never take a pod out.

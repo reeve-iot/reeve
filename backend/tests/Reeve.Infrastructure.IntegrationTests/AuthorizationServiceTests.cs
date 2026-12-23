@@ -32,7 +32,7 @@ public sealed class AuthorizationServiceTests
         dbContext.UserRoles.Add(new UserRole(user.Id, SeedIds.AdministratorRoleId, DateTimeOffset.UtcNow));
         await dbContext.SaveChangesAsync();
 
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
         var permissions = await service.GetPermissionCodesAsync(user.Id);
 
         permissions.Should().Contain(new[] { "devices.view", "devices.control", "users.manage" });
@@ -52,7 +52,7 @@ public sealed class AuthorizationServiceTests
         dbContext.DeviceAccessOverrides.Add(new DeviceAccessOverride(user.Id, deviceId, DeviceAccessOverrideMode.ViewOnly, DateTimeOffset.UtcNow));
         await dbContext.SaveChangesAsync();
 
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
         var access = await service.GetEffectiveDeviceAccessAsync(user.Id, deviceId);
 
         access.CanView.Should().BeTrue();
@@ -74,7 +74,7 @@ public sealed class AuthorizationServiceTests
         dbContext.DeviceAccessOverrides.Add(new DeviceAccessOverride(user.Id, deviceId, DeviceAccessOverrideMode.Hidden, DateTimeOffset.UtcNow));
         await dbContext.SaveChangesAsync();
 
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
         var access = await service.GetEffectiveDeviceAccessAsync(user.Id, deviceId);
 
         access.CanView.Should().BeFalse();
@@ -95,7 +95,7 @@ public sealed class AuthorizationServiceTests
         dbContext.UserRoles.Add(new UserRole(user.Id, SeedIds.HouseholdMemberRoleId, DateTimeOffset.UtcNow));
         await dbContext.SaveChangesAsync();
 
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
         var access = await service.GetEffectiveDeviceAccessAsync(user.Id, deviceId);
 
         access.CanView.Should().BeTrue();
@@ -119,7 +119,7 @@ public sealed class AuthorizationServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(EnsureCanManageTargetUser_non_admin_managing_an_administrator_throws));
         var actor = await AddUserWithRoleAsync(dbContext, "manager", SeedIds.HouseholdMemberRoleId);
         var admin = await AddUserWithRoleAsync(dbContext, "admin", SeedIds.AdministratorRoleId);
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var act = async () => await service.EnsureCanManageTargetUserAsync(actor.Id, admin.Id);
 
@@ -133,7 +133,7 @@ public sealed class AuthorizationServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(EnsureCanManageTargetUser_system_admin_managing_another_administrator_throws));
         var actor = await AddUserWithRoleAsync(dbContext, "superadmin", SeedIds.AdministratorRoleId);
         var admin = await AddUserWithRoleAsync(dbContext, "otheradmin", SeedIds.AdministratorRoleId);
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var act = async () => await service.EnsureCanManageTargetUserAsync(actor.Id, admin.Id);
 
@@ -147,7 +147,7 @@ public sealed class AuthorizationServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(EnsureCanManageTargetUser_built_in_admin_managing_an_administrator_is_allowed));
         var actor = await AddUserWithRoleAsync(dbContext, "bootstrap", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         var admin = await AddUserWithRoleAsync(dbContext, "otheradmin", SeedIds.AdministratorRoleId);
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var act = async () => await service.EnsureCanManageTargetUserAsync(actor.Id, admin.Id);
 
@@ -159,7 +159,7 @@ public sealed class AuthorizationServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(EnsureCanManageTargetUser_managing_self_is_allowed));
         var actor = await AddUserWithRoleAsync(dbContext, "selfmanager", SeedIds.HouseholdMemberRoleId);
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var act = async () => await service.EnsureCanManageTargetUserAsync(actor.Id, actor.Id);
 
@@ -172,7 +172,7 @@ public sealed class AuthorizationServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(EnsureCanManageTargetUser_non_admin_managing_a_same_tier_peer_is_allowed));
         var actor = await AddUserWithRoleAsync(dbContext, "manager", SeedIds.HouseholdMemberRoleId);
         var peer = await AddUserWithRoleAsync(dbContext, "peer", SeedIds.HouseholdMemberRoleId);
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var act = async () => await service.EnsureCanManageTargetUserAsync(actor.Id, peer.Id);
 
@@ -209,7 +209,7 @@ public sealed class AuthorizationServiceTests
         var instant = new DateTimeOffset(utcYear, utcMonth, utcDay, utcHour, 0, 0, TimeSpan.Zero);
         _clock.UtcNow.Returns(instant);
 
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var filter = await service.GetAccessibleDevicesFilterAsync(user.Id);
         var visibleIds = await dbContext.LogicalDevices.Where(filter).Select(d => d.Id).ToListAsync();
@@ -246,7 +246,7 @@ public sealed class AuthorizationServiceTests
         dbContext.UserPresenceDevices.Add(new UserPresenceDevice(guestsPhone, guest.Id, DeviceKind.Phone, null));
         dbContext.DeviceAccessOverrides.Add(new DeviceAccessOverride(guest.Id, membersCar, DeviceAccessOverrideMode.ViewOnly, now));
         await dbContext.SaveChangesAsync();
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var guestSees = await dbContext.LogicalDevices.Where(await service.GetAccessibleDevicesFilterAsync(guest.Id)).Select(d => d.Id).ToListAsync();
         var guestSeesIgnoringWindows = await dbContext.LogicalDevices
@@ -280,7 +280,7 @@ public sealed class AuthorizationServiceTests
         LogicalDeviceTestBuilder.AddLogicalDevice(dbContext, openDeviceId, "zigbee/open", "Lamp", "Light", null, DeviceAvailability.Online, DateTimeOffset.UtcNow);
         await dbContext.SaveChangesAsync();
         var logger = new RecordingLogger<Reeve.Infrastructure.Authentication.AuthorizationService>();
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock, logger);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock, logger);
 
         var visibleIds = await dbContext.LogicalDevices.Where(await service.GetAccessibleDevicesFilterAsync(user.Id)).Select(d => d.Id).ToListAsync();
         var pointAccess = await service.GetEffectiveDeviceAccessAsync(user.Id, restrictedDeviceId);
@@ -317,7 +317,7 @@ public sealed class AuthorizationServiceTests
             Guid.NewGuid(), user.Id, restrictedDeviceId, windowDay, new TimeOnly(startHour, 0), new TimeOnly(endHour, 0)));
         await dbContext.SaveChangesAsync();
         _clock.UtcNow.Returns(new DateTimeOffset(2026, 1, utcDay, utcHour, utcMinute, 0, TimeSpan.Zero));
-        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock);
+        var service = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock);
 
         var visibleIds = await dbContext.LogicalDevices.Where(await service.GetAccessibleDevicesFilterAsync(user.Id)).Select(d => d.Id).ToListAsync();
         var pointAccess = await service.GetEffectiveDeviceAccessAsync(user.Id, restrictedDeviceId);

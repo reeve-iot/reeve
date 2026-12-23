@@ -6,7 +6,7 @@ production stack, because operators already run those. Dashboards and alert rule
 
 | File | Content |
 |---|---|
-| `deploy/observability/grafana/dashboards/*.json` | Dashboards for Grafana 10.0 or later, including `reeve-cluster.json` (membership, change-log convergence, ownership and mutexes, the replica bus). They expect a Prometheus data source and tell replicas apart by the scrape target's `instance` label |
+| `deploy/observability/grafana/dashboards/*.json` | Dashboards for Grafana 10.0 or later, including `reeve-cluster.json` (membership, ownership and mutexes, the replica bus). They expect a Prometheus data source and tell replicas apart by the scrape target's `instance` label |
 | `deploy/observability/prometheus/alerts.yml` | Alert rules: group `reeve` for every installation, group `reeve-cluster` for the cluster library's series (several of its rules need more than one replica to fire). Check them with `promtool check rules deploy/observability/prometheus/alerts.yml` |
 
 The Helm chart can also bundle the dashboards as a ConfigMap and render a ServiceMonitor ([Kubernetes](#kubernetes)).
@@ -54,31 +54,28 @@ scrape_configs:
 | Endpoint | Contract | Purpose |
 |---|---|---|
 | `GET /health/live` | `200` `text/plain` `Healthy` | Liveness: healthy whenever the process runs |
-| `GET /health/ready` | `200` when every `ready`-tagged check passes, else `503` | Readiness: PostgreSQL, safe mode and the replica's own cluster state (a fenced, loading or not yet admitted replica fails it) |
-| `GET /health/details` | `200` `application/json`. Anonymous: `{ status, safeMode, checks[{ name, status }] }`. With `home.manage`: also `duration`, `safeModeReason`, `unresolvedSecretReferenceCount`, `unresolvedSecretReferencesAsOf` and each check's `description` and `duration` | Report for monitors and dashboards, including checks that do not affect readiness. A caller without `home.manage` gets the anonymous form, never a 401 or 403. It answers 503 on a replica in safe mode, since the `safe-mode` check is unhealthy there. The secret count is per replica; `null` means that replica's scan failed or has not completed |
+| `GET /health/ready` | `200` when every `ready`-tagged check passes, else `503` | Readiness: this replica has started and is not stopping. A fence or a PostgreSQL or Redis outage does not change it |
+| `GET /health/details` | `200` `application/json`. Anonymous: `{ status, checks[{ name, status }] }`. With `home.manage`: also `duration`, `unresolvedSecretReferenceCount`, `unresolvedSecretReferencesAsOf` and each check's `description` and `duration` | Report for monitors and dashboards, including checks that do not affect readiness. A caller without `home.manage` gets the anonymous form, never a 401 or 403. It answers 503 when a check is unhealthy. The secret count is per replica; `null` means that replica's scan failed or has not completed |
 
 Unmatched routes, a bare `/health` included, return an RFC 7807 `application/problem+json` document carrying a trace
 id, not a health response.
 
 | Check | Tag | Probe | Why that tag |
 |---|---|---|---|
-| `postgresql` | `ready` | Open a connection | Nothing can be served without it |
-| `reeve-cluster` | `ready` | The cluster library's serving check and its readiness reasons, from memory | The replica serves only in the library's `Serving` phase; an open skip is reported in the description and never changes the status |
-| `safe-mode` | `ready` | Unhealthy while the replica runs in safe mode | A safe-mode replica leaves rotation; recovery goes through a peer or a restart |
+| `postgresql` | `degraded` | Open a connection | Every replica shares the database, so a replica that left rotation would help nobody |
+| `host` | `ready` | The host has started and is not stopping | A replica takes requests from the end of its start to the begin of its stop |
 | `self` | `live` | None | Liveness only |
 | `postgresql-replica` | `degraded` | Open a connection to `ReplicaDatabase` and check `pg_is_in_recovery()`; healthy when none is configured | Replica-safe reads fall back to the primary |
-| `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the realtime backplane and the session store degrade meanwhile |
-| `discovery` | `degraded` | The last discovery scan completed within twice its `IntervalSeconds` | A stuck scan only delays new devices |
+| `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the features that use it degrade meanwhile |
 | `secret-provider-<id>` | `degraded` | Authenticated provider health request | A provider outage affects references, not the whole instance |
-| `observation-replication` | `degraded`, never unhealthy | In-process state only, never Redis ([details](running-multiple-replicas.md#health-sweep-and-diagnostics)) | Without replication, plugins do what they do on a single replica |
 
 Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked separately: the host does not start until
 Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
 
 No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
 replica whose pool is
-not connected stays ready; its signals are the `Faulted` instances (on a host whose roster read fails, the system status line of each pooled instance that found the pool away when it
-started, with the cause `Pool`, linking to the Pools tab; otherwise the cause `Pool` is read from the roster's
+not connected stays ready; its signals are the `Faulted` instances (on a host that cannot read the fleet, the system status line of each pooled instance that found the pool away when it
+started, with the cause `Pool`, linking to the Pools tab; otherwise the cause `Pool` is read from the fleet's
 reports instead, for an instance of a pool that every serving replica reports a client fault of; an instance whose own
 call was running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which instances the pool's alert
 counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the alert
@@ -114,8 +111,8 @@ with a `home.manage` credential. Degraded checks never pull a pod out of rotatio
 ### The `reeve-cluster` group
 
 The `reeve_cluster_*` series exist on every installation, a single replica included; rules about peers, fencing a replica beside others or the replica bus have nothing to report on one node. The timings are
-the cluster defaults: `LeaseTtl` 30 s, `ReconcileTimeout` 15 s, applier stall fence 45 s, `ReleaseGrace` 12 s, and a
-library drain of up to 131 s, which starts after the member-request drain (up to 5/16 of the shutdown timeout). A
+the cluster defaults: `LeaseTtl` 30 s, `ReleaseGrace` 12 s, and a
+stop of up to 45 s, the shutdown timeout. A
 rolling deploy drains and fences one pod at a time and moves every owned kind once, so each rule either excludes a
 draining pod, waits out the drain with `for:`, or is silenced for an hour by a replica that started or restarted (a new
 `instance` label or a counter reset). Replicas are told apart by `instance`.
@@ -123,66 +120,30 @@ draining pod, waits out the drain with `for:`, or is silenced for an hour by a r
 | Alert | Fires when | Severity |
 |---|---|---|
 | `ClusterReplicaNotServing` | A replica is outside the serving phase for 2 minutes, a draining pod excepted | Critical |
-| `ClusterReplicaFenced` | Any fence not caused by a graceful stop (`applier_stall`, `stuck_attempt`, `fatal_fault`, `zero_row_renewal`, `timeline`, `unanswered_activation`) | Critical |
+| `ClusterReplicaFenced` | Any fence not caused by a graceful stop (`fatal_fault`, `zero_row_renewal`, `timeline`, `unanswered_activation`) | Critical |
 | `ClusterReplicaFencedOutsideDeploy` | A `fence_start` fence, with the process still scraped 3 minutes later (a deploy's pod exits within its drain) | Critical |
 | `ClusterReplicaRejoined` | A rejoin of either decision | Critical |
-| `ClusterCaptureDiscarded`, `ClusterWriteRefused` | Any increase over 15 minutes | Critical |
-| `ClusterSkipOpen` | An open skip for 2 minutes | Critical |
-| `ClusterApplierLagging` | The change-log head is ahead of a serving replica's generation for 45 s | Critical |
 | `ClusterSlotRenewalLost` | A mutex renewal answers anything but `renewed` | Critical |
-| `ClusterReplicaBehindRefusals` | Requests refused with `replica_behind` (`replica_not_serving` and `replica_fenced` follow every deploy and are not alerted) | Warning |
-| `ClusterApplierAttemptsFailing` | Reconciler attempts end `failed` or `timed_out` | Warning |
 | `ClusterReleaseOverdue` | A release request is past `ReleaseGrace` for 2 minutes | Warning |
 | `ClusterTakeoverAtSteadyState` | Owned work changed owner and no replica started or stopped within the hour | Warning |
 | `ClusterLeaseRenewalSlow`, `ClusterLeaseRenewalUnanswered` | Renewal p99 above 1 s over 30 minutes, held for 10; any `unknown` or `not_mine` outcome | Warning |
-| `ClusterSupersededPinsGrowing` | Pins on superseded generations above 20 and up by more than 20 in an hour, held for 30 minutes | Warning |
 | `ClusterBusReceiveShortfall` | A replica receives under half of what the others publish, for 15 minutes, outside the hour after a restart | Warning |
 | `ClusterWorkflowWakesLost` | Suspension wakes ending `lost`, `dropped` or `failed` | Warning |
 | `ClusterTriggerRunsDropped` | `reeve_trigger_runs_dropped_total`, `shutting_down` excepted (every deploy produces it) | Warning |
-| `ClusterTelemetryDedupStoreFailing` | `reeve_telemetry_dedup_store_failures_total` rises for 5 minutes | Warning |
 
-`ClusterApplierLagging` needs `reeve_cluster_change_log_head` and `reeve_cluster_generation_head` on the same scrape
-target; the change-log head stands still while a replica is not polling, so it is checked on serving replicas only. A
-replica that is gone stops reporting rather than reporting a bad phase, so pair `ClusterReplicaNotServing` with an `up`
+A replica that is gone stops reporting rather than reporting a bad phase, so pair `ClusterReplicaNotServing` with an `up`
 alert on the backend target.
 
 ### Worth watching beyond the shipped rules
 
 - Any increase in `reeve_trigger_runs_dropped_total`: a trigger fired and its run never ran. With
-  `reason="queue_full"`, raise `Automations:TriggerRuns:MaxConcurrent` if long-sleeping automations fill every slot.
-- Any increase in `reeve_trigger_runs_unordered_total`: a run gave up waiting for the fire queued before it (same
-  automation, `Automations:TriggerRuns:AdmissionOrderWaitSeconds`) and was admitted out of order; the same advice about
-  `MaxConcurrent` applies.
-- Any increase in `reeve_telemetry_dedup_store_failures_total`: Redis operations failed or were skipped during the
-  five-second backoff, so change-only de-duplication and cross-replica copy suppression are briefly unavailable and a
-  reading may be stored more than once ([telemetry de-duplication](running-multiple-replicas.md#telemetry-de-duplication)).
+  `reason="queue_full"`, 1,000 fires waited in one queue of a replica: look for automations that fire without pause, for
+  many runs that sleep without parking and hold the replica's 32 places, and for a slow PostgreSQL.
 - Any increase in `reeve_device_ingest_queue_dropped_total`: device ingest items were dropped before they were stored.
 - A gap between `reeve_cluster_bus_published_total` and `reeve_cluster_bus_received_total` for one channel: missed
   broadcasts.
-- `reeve_cluster_redis_policy_uses_total{policy="grant"}`: window claims admitted because Redis failed.
 - The count of automations parked in a suspended state, the depth of parked plugin updates, telemetry table growth on
   any history table with no retention policy, and the blocked-egress log.
-
-### Observation replication
-
-On a multi-replica installation with observation replication enabled, the degraded-tagged `observation-replication`
-check reports the budget and the views. Beyond the check, these are worth an alert, with thresholds taken from what
-your deployment normally shows; [running multiple replicas](running-multiple-replicas.md#observation-replication)
-explains how to read them.
-
-| Signal | What it means | What to do |
-|---|---|---|
-| `reeve_workload_observation_share_below_min` is 1 | Too many instances for the budget; histories are short | Raise the knob `reeve_workload_observation_budget_needed_bytes` is non-zero for (`maxmemory`, `total_budget` or `per_stream_budget`) to the value it gives |
-| `reeve_workload_observation_writer_paused` above 0 for minutes | Redis refuses writes as out of memory, and everything else in Redis is refusing too | Find what fills Redis; size `maxmemory` |
-| Sustained `reeve_workload_observation_incomplete{side="owner"}` (or `side="replica"`) | A view is known to be holed and nothing has closed the gap | Check that the plugin publishes checkpoints, and the gap reasons |
-| Rising `reeve_workload_observation_gaps_total{reason="trimmed-past"}` | Replicas fall behind by more than the history the share buys | More budget per instance, or find why the replica stalls |
-| Rising `…_gaps_total` with `writer-overflow`, `reader-overflow` or `entry-too-large` | Bursts larger than a queue, or frames larger than the entry limit | Raise the matching queue or entry limit, if the burst is normal for you |
-| `reeve_workload_observation_behind_owner_seconds` persistently above the configured reader interval | Replicas act on state that far behind | Check Redis latency and the poll loop; quiet `Adaptive` and `Interrupt` readers can add up to the idle interval |
-| `reeve_cluster_bus_received_total{channel="observation_appended"}` flat on a replica while `reeve_cluster_bus_published_total{channel="observation_appended"}` rises on another, under `Interrupt` or `Adaptive` | The hints do not reach that replica; it reads only on its full round | Check the silo port between the two replicas and the publisher's log (`failed to send a message on channel`); nothing is lost |
-| `reeve_workload_observation_hints_published_total` rising faster than `reeve_cluster_bus_published_total{channel="observation_appended"}` on the same owner pod | The owner sees no other active replica and so sends no hint, which is normal on a single replica | With several replicas, check that they reach each other's silo port; readers fall back to their full round |
-| `reeve_workload_observation_publish_delay_seconds` climbing | The owner's plugin is slow to handle frames, so the stream falls behind | Look at the plugin's dispatch, not at Redis; `behind_owner_seconds` does not show this |
-| `reeve_workload_observation_dispatch_gate_timeouts_total` increasing | A plugin call hung long enough that later sessions stopped waiting for it | Look at the plugin, not at replication |
-| Any increase in `reeve_workload_observation_taints_total{source="alive_lost"}` | No replica carrying the feature ran for two minutes, or Redis lost the liveness key; the next sweep marked every chain broken | Expected after a downgrade or full outage; otherwise check Redis persistence |
 
 ## Error reporting
 
@@ -242,11 +203,11 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.Domain` | Workflow execution, device commands, authentication, realtime delivery, discovery, the cluster bus |
 | `Reeve.Analytics` | Analytics query routing |
 | `Reeve.Workloads` | Managed workload instance state |
-| `Reeve.Workloads.Observation` | Observation replication: the owner's writer, each replica's reader, handovers, checkpoints, the sweep and the budget |
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
-| `Reeve.Cluster` | The cluster library (membership, ownership, fencing, change log, request admission), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
+| `Reeve.Cluster` | The cluster library (membership, ownership, fencing), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
+| `Microsoft.Orleans` | The Orleans silo of the backend: messages, membership, grains, storage and reminders. The instruments and names are Orleans' own |
 | `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |
 
 ### Plugin meters
@@ -315,8 +276,8 @@ reaches the exporters up to five seconds after the plugin records it.
 
 ### Conventions
 
-- **Labels are bounded.** No label carries an unbounded value: observation-replication metrics are labelled by the
-  manifest's workload id, never an instance id, and trigger drop metrics carry no automation label.
+- **Labels are bounded.** No label carries an unbounded value: trigger drop metrics, for example, carry no
+  automation label.
 - **Store-sampling gauges emit every state on each scrape**, 0 when absent, so a value that empties reports 0 instead
   of going stale. A store they cannot read publishes no measurement at all, so the series goes stale rather than
   reporting zero; a stale series is not "none".
@@ -335,9 +296,8 @@ limits itself:
 |---|---|
 | Every stream | `OpenTelemetry:MetricCardinalityLimit`, default 64; most labels are fixed enums |
 | `dotnet.exceptions`, `reeve_plugin_errors_total`, `reeve_device_commands_total`, `reeve_discovery_scan_duration_seconds` | At least 200: a series per exception type or per installed plugin |
-| `Reeve.Workloads.Observation`, every `Reeve.Plugins.*` meter | At least 200: a workload id, and labels the host never sees |
+| Every `Reeve.Plugins.*` meter | At least 200: labels the host never sees |
 | `reeve_workflow_node_errors_total`, `reeve_workflow_supersession_total` | At least 1 000 |
-| `reeve_workload_observations_appended_total` | At least 1 000: workload id times frame kind |
 | `aspnetcore.routing.match_attempts` | At least 1 000: route template times match status |
 | `http.server.request.duration` | At least 2 000 |
 
@@ -363,7 +323,6 @@ advises.
 | Login attempts | Result | Authentication health |
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
-| Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production
 data, use `tools/sql-plan-compare`.
@@ -386,19 +345,16 @@ data, use `tools/sql-plan-compare`.
 | `reeve_workflow_recovery_claimed_rows` | histogram | Run rows each recovery pass claimed, one measurement per pass on every replica, zero included. A row can be claimed by more than one pass. `_count` stops rising while a pass is busy as well as when the sweep has stopped or its claim fails. `le="0"` is passes that found nothing; buckets end at 1 000, the most `Workflow:Engine:ResumeMaxBatch` allows |
 | `reeve_workflow_recovery_endings_total` | counter | `reason` (`dispatched_by_another_run \| block_not_idempotent_during_recovery \| block_not_idempotent_at_reentry \| replayed_by_recovery \| resume_failed \| not_admitted \| resume_value_invalid`): claimed runs recovery ended without re-entering them, spelled as the `reason` of the run's `workflow.execution.ended_by_recovery` audit entry. `replayed_by_recovery` is not a lost run (it started again from the beginning); `resume_value_invalid` is a run whose checkpoint does not read back, abandoned rather than replayed |
 | `reeve_workflow_suspension_wakes_total` | counter | `outcome` (`taken \| not_ready \| not_mine \| lost \| held \| dropped \| failed`). `held` is not terminal: a held wake is counted again when a pass takes, refuses or drops it, so the terminal outcomes add up to the wakes published. A trigger's wake `held` or `dropped` is a run that waited a poll interval or more past its fire |
-| `reeve_trigger_runs_dropped_total` | counter | `reason` (`queue_full \| notification_queue_full \| shutting_down`) |
-| `reeve_trigger_runs_unordered_total` | counter | — |
+| `reeve_trigger_runs_dropped_total` | counter | `reason` (`queue_full \| shutting_down`) |
 | `reeve_device_commands_total` | counter | `plugin`, `result` |
 | `reeve_device_ingest_queue_dropped_total` | counter | `sink_kind`, `reason`: device ingest items dropped |
-| `reeve_window_claim_errors_total` | counter | `use`: window claims admitted because Redis failed in a way the cluster library does not decide |
 | `reeve_device_ingest_batch_size` | histogram | `plugin_type`: state updates per device ingest batch; buckets end at 50, the most one batch takes. Mostly `le="1"` means updates arrive further apart than `DeviceIngest:BatchWindow`, so the per-batch device view is loaded once per update |
-| `reeve_telemetry_dedup_store_failures_total` | counter | `operation` (`read \| claim \| release \| settle \| advance \| forget`): Redis failures and calls skipped during the five-second backoff. A failed `settle` leaves claims at the 30 s commit window, so copies are de-duplicated for longer rather than stored twice |
 | `reeve_plugin_errors_total` | counter | `plugin`, `error_type` |
 | `reeve_auth_logins_total` | counter | `result` (`success \| failure \| locked`) |
 | `reeve_signalr_messages_sent_total` | counter | `filtered` (`true \| false`; `true` marks a send that reached fewer users than were eligible) |
 | `reeve_discovery_candidates_total` | counter | `type` |
 | `reeve_discovery_scan_duration_seconds` | histogram | Per provider |
-| `reeve_matter_bridge_button_presses_total` | counter | `outcome` (`delivered \| deduplicated \| send_failed \| forwarded \| no_receiver \| dropped \| stale \| queue_full`) |
+| `reeve_matter_bridge_button_presses_total` | counter | `outcome` (`delivered \| deduplicated \| send_failed \| forwarded`) |
 | `reeve_cluster_bus_published_total` | counter | `channel`, counted once per message that is sent to at least one other replica |
 | `reeve_cluster_bus_received_total` | counter | `channel`, counted once per subscriber |
 | `reeve_workload_instances` | observable gauge | `state`, read from the repository on every scrape |
@@ -410,64 +366,25 @@ data, use `tools/sql-plan-compare`.
 | `reeve_known_secret_oversized_registrations_total` | counter | Observed secret values skipped by the masking registry for size ([secret masking](#secret-masking)) |
 | `reeve.analytics.routing` | counter | `source` (`raw \| hourly`) |
 | `reeve_cluster_replica_phase` | observable gauge | `phase` (`starting`, `loading`, `catching_up`, `activated`, `serving`, `fencing`, `fenced`, `draining`, `exited`): 1 for the current phase, 0 for the others |
-| `reeve_cluster_fences_total` | counter | `trigger` (`fence_start`, `applier_stall`, `stuck_attempt`, `fatal_fault`, `zero_row_renewal`, `timeline`, `unanswered_activation`). A database switchover or failover fences a serving replica once: with `timeline` when its renewal reaches the new primary before its fence start, otherwise with `fence_start` or `zero_row_renewal` |
+| `reeve_cluster_fences_total` | counter | `trigger` (`fence_start`, `fatal_fault`, `zero_row_renewal`, `timeline`, `unanswered_activation`). A database switchover or failover fences a serving replica once: with `timeline` when its renewal reaches the new primary before its fence start, otherwise with `fence_start` or `zero_row_renewal` |
 | `reeve_cluster_fence_step_overruns_total` | counter | `step` (`4`, `5`, `6`): fence steps not awaited past `StopBudget` |
 | `reeve_cluster_lease_renewal_duration_seconds` | histogram | `outcome` (`renewed`, `other_timeline`, `not_mine`, `unknown`): renewal round trips, the commit's wait for the standby included. `unknown` got no answer within `RenewTimeout` (3 s) or got an error |
-| `reeve_cluster_applier_full_load_duration_seconds` | histogram | `outcome` (`loaded`, `failed`): each full load on start and on every rejoin; size `ReconcileTimeout` from it |
-| `reeve_cluster_change_log_head` | observable gauge | The change-log head as the applier last read it |
-| `reeve_cluster_change_log_horizon` | observable gauge | `horizon_seq` as the applier last read it; 0 until retention first deletes |
-| `reeve_cluster_change_log_retained` | observable gauge | Entries the log keeps |
-| `reeve_cluster_generation_head` | observable gauge | The head the replica's current generation stands for |
-| `reeve_cluster_generation_pins` | observable up-down counter | `generation` (`current`, `superseded`): scopes holding a pin; pins on a superseded generation are the long-lived ones (a WebSocket or SSE connection keeps its connect-time pin) |
-| `reeve_cluster_applier_attempt_duration_seconds` | histogram | `aggregate_type`; `outcome` (`accepted`, `failed`, `timed_out`); `pass` (`full`, `incremental`) |
-| `reeve_cluster_applier_deferred_running` | observable up-down counter | `aggregate_type`: deferred work started by a publication and not yet returned |
-| `reeve_cluster_applier_deferred_oldest_age_seconds` | observable gauge | `aggregate_type`: age of the oldest running deferred work; it grows for work that ignores its `Superseded` token |
-| `reeve_cluster_applier_invalid_cursor_reloads_total` | counter | Passes that found the local cursor invalid and reloaded every type: the log was rewound (a failover that lost a suffix, a restore) or retention passed the cursor. Each is also an Information line |
 | `reeve_cluster_rejoins_total` | counter | `decision` (`rejoin`, `higher_epoch`) |
 | `reeve_cluster_rejoin_duration_seconds` | histogram | Time out of service a rejoin ended; with the defaults it includes `RejoinBackoff` (60 s) after a short epoch |
 | `reeve_cluster_drain_duration_seconds` | histogram | `outcome` (`drained`, `unanswered`, `taken_over`). `unanswered`: the `draining` write got no answer, so writers wait for the lease to expire as after a crash |
-| `reeve_cluster_drain_awaited_requests` | observable gauge | Requests and hub invocations running at drain step 1 that still are (at most `ProxyReadTimeout`) |
 | `reeve_cluster_activation_refusals_total` | counter | `reason` (`activation.protocol-floor`, `activation.version-floor`): one per `RenewInterval` while refused |
-| `reeve_cluster_commit_duration_seconds` | histogram | `transaction` (`library`, `fenced`); `outcome` (`committed`, `unknown`, `failed`). With synchronous replication, the wait for the standby plus the primary's flush and one round trip; a fenced commit also waits on the change-log append lock |
+| `reeve_cluster_commit_duration_seconds` | histogram | `transaction` (`library`, `fenced`); `outcome` (`committed`, `unknown`, `failed`). With synchronous replication, the wait for the standby plus the primary's flush and one round trip |
 | `reeve_cluster_owned_takeover_duration_seconds` | histogram | `kind`: from the write that gave a unit to its new owner to the new owner starting it |
 | `reeve_cluster_owned_release_overdue` | up-down counter | `kind`: release requests past `ReleaseGrace`, reported by the placer's replica only |
 | `reeve_cluster_owned_running` | observable gauge | `kind`: tenures this replica runs; `sum by (kind)` across replicas is the number of owners (a handover can sum to 0 or 2 for one scrape) |
-| `reeve_cluster_skip_open` | up-down counter | `aggregate_type`: open skips as each replica reads them; N replicas report N per skip |
-| `reeve_cluster_capture_discards_total` | counter | Transactions that ended around EF Core, whose captured entries were discarded |
-| `reeve_cluster_admission_refusals_total` | counter | `reason` (`replica_not_serving`, `replica_fenced`, `replica_behind`): requests refused by the library before anything ran; safe-mode refusals come from the host and are not counted here |
-| `reeve_cluster_write_refused_total` | counter | Requests answered `503 write_refused` |
-| `reeve_cluster_write_unconfirmed_total` | counter | Requests answered `202 write_unconfirmed` |
 | `reeve_cluster_slot_acquires_total` | counter | `store` (`postgresql`, `redis`); `result` (`acquired`, `full`, `not_serving`, `unknown`) |
 | `reeve_cluster_slot_renewals_total` | counter | `store`; `result` (`renewed`, `ended`, `not_serving`, `unknown`) |
 | `reeve_cluster_slot_held` | observable gauge | `store`: slots this process holds |
 | `reeve_cluster_retention_deleted_total` | counter | `record` (`claim`, `once`, `flight`, `budget`, `budget_id`, `counter`, `slot`) |
 | `reeve_cluster_redis_policy_uses_total` | counter | `primitive` (`claim`, `single_flight`, `budget`, `slot`); `policy` (`grant`, `refuse`): times a Redis primitive applied its unavailable-Redis policy |
-| `reeve_workload_observations_appended_total` | counter | `workload`, `kind`: entries the owner appended |
-| `reeve_workload_observation_bytes` | observable gauge | `workload`: stream and checkpoint bytes at the last trim, summed over the sessions this replica owns |
-| `reeve_workload_observation_share_bytes` | observable gauge | `workload`: the share streams are trimmed to; the largest where a workload has several instances |
-| `reeve_workload_observation_gaps_total` | counter | `workload`, `reason` (`cold-start \| sequence-jump \| trimmed-past \| chain-broken \| session-ended-unclean \| entry-too-large \| writer-overflow \| writer-paused \| reader-overflow \| redis-restarted \| owner-incomplete \| not-replicated \| observer-failed`) |
-| `reeve_workload_observation_behind_owner_seconds` | histogram | `workload`: Redis time minus the owner's last high-water refresh, sampled every poll |
-| `reeve_workload_observation_publish_delay_seconds` | histogram | `workload`: from arrival at the gateway to the stream, the owner's dispatch included |
-| `reeve_workload_observation_writer_paused` | up-down counter | `reason` (`oom`) |
-| `reeve_workload_observation_transaction_retries_total` | counter | `operation`: guarded writes that lost a race and were retried |
-| `reeve_workload_observation_share_below_min` | observable gauge | 1 while the share is under `MinShareBytes` |
-| `reeve_workload_observation_budget_needed_bytes` | observable gauge | `knob` (`maxmemory \| total_budget \| per_stream_budget`): while the share is under `MinShareBytes`, what the binding knob must be raised to; 0 for the others |
-| `reeve_workload_observation_handover_seconds` | histogram | `workload`, `outcome` (`clean \| forced \| buffer-full \| timeout \| redis-error`) |
-| `reeve_workload_observation_dispatch_gate_wait_seconds` | histogram | `workload` |
-| `reeve_workload_observation_dispatch_gate_timeouts_total` | counter | Gate holders given up on after `HandoverDrainTimeout` |
-| `reeve_workload_observation_superseded_closes_total` | counter | `workload`, `path` (`pending \| not-current \| registration`) |
-| `reeve_workload_observation_taints_total` | counter | `source` (`not_replicating \| alive_lost`) |
-| `reeve_workload_observation_incomplete` | observable gauge | `workload`, `side` (`owner \| replica`) |
-| `reeve_workload_observation_checkpoint_bytes` | histogram | `workload` |
-| `reeve_workload_observation_checkpoint_age_seconds` | histogram | `workload` |
-| `reeve_workload_observation_reader_rounds_total` | counter | `kind` (`full \| dirty`), `cause` (`timer \| hint \| busy \| full-reply \| requested \| retry`) |
-| `reeve_workload_observation_hints_published_total` | counter | `workload`: hints handed to the cluster bus |
-| `reeve_workload_observation_reader_mode` | observable gauge | `mode` (`polling \| interrupt \| adaptive`), `state` (`steady \| busy \| idle`) |
 
-**The change-log gauges** report what the replica's applier last read, at its poll (every `ApplyPollInterval`) or in a
-pass's snapshot. They report nothing before the applier's first read, stand still while it does not poll (`starting`,
-`fenced`, after the exit), and a replaced pod's series goes stale with the pod, so a query over a window that spans a
-deploy also finds the old pod's series. On a serving pod a series that stays missing past the first poll is a fault.
+**Series without a use here.** The cluster library also exports series about a change log, generations and skips. Reeve does
+not use those parts of the library, so the series stand still.
 
 ## Traces
 
@@ -530,10 +447,8 @@ Permission denials are logged with the exact missing code; the client sees a gen
 - A cluster mutex lost without being asked logs `Mutex <key> is lost: <reason>` at Warning (a validity deadline that
   passed, a renewal the library refused, or a fence). A loss the holder asked for, or one caused by a graceful stop, is
   Debug.
-- A `/health/ready` 503 whose only cause is the replica's own boot or stop phase (starting, loading, catching up,
-  activated, draining, exited), with every other ready check healthy, logs at Information; so does one whose only cause
-  is safe mode, and a `/health/details` 503 whose only unhealthy check is `safe-mode`. Any other unready answer logs at
-  Error. A request a safe-mode replica refuses logs at Warning, like a fenced member's.
+- A `/health/ready` 503 whose only cause is that the replica starts or stops logs at Information. Any other unready answer
+  logs at Error.
 
 ### Secret masking
 
@@ -552,7 +467,7 @@ base64/base64url substrings. Every new pattern rebuilds the matcher under a lock
 snapshot at the cost of work proportional to all registered patterns for each new value.
 
 The matcher cannot recover a hashed, truncated or split value, workload container stdout, workflow run payloads or
-memory dumps, and two safe-mode start-up writes to standard error bypass Serilog. Masking is a safety net:
+memory dumps, and the `[start]` and `[managed]` lines a failed start writes to standard error bypass Serilog. Masking is a safety net:
 code still avoids logging secrets, and workflow payload key masking stays in force. A pooled plugin's log lines are
 written by the pool to its own output and never pass the backend's sinks, so they are not masked: a plugin that logs a
 secret has a bug. Whoever can read the pool's workload log reads them unmasked, which takes `integrations.manage`

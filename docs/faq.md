@@ -21,7 +21,7 @@ No. It exports metrics, traces and logs and delegates backup, identity and TLS t
 
 ### Why does readiness stay green while something is broken?
 
-Readiness covers PostgreSQL, safe mode and the replica's cluster state (a fenced or not yet admitted replica fails it), so most other degradation is deliberately invisible to it. Alert on
+Readiness says only that the replica has started and is not stopping. A fenced replica stays ready. PostgreSQL, Redis and everything else that all replicas share are deliberately left out of it. Alert on
 `/health/details` instead; it answers in full only to an administrator's session or token. See
 [Observability](operations/observability.md).
 
@@ -31,45 +31,24 @@ Only someone you would trust with root on the nodes. It approves privileged cont
 paths. In the same way, install a native plugin only from a publisher you would trust to run any program on the
 host: nothing sandboxes a native plugin, and network policy and an egress firewall are the only containment.
 
-### The page shows a network error right after a recovery restart
+### The page shows a network error right after a restart from the Cluster tab
 
 Cause: the restart succeeded. Stopping the host would close the socket that carries the `202` acknowledgement, so
 the host acknowledges first and stops a moment later; the page then loses its connection.
 
 Fix: nothing. Wait for the replica to come back and reload.
 
-### Why does a discovery scan report success but miss a device whose plugin runs on another replica?
+### A plugin is installed but not offered
 
-A scan covers the providers and plugin instances running on the replica that executes it. A plugin loaded only on a
-peer contributes nothing to that scan, which still reports success. Results are stored and every replica runs its own
-scans, so the inventory converges within one scan interval.
+Cause: this backend refuses the installed version, for example because it needs a newer Reeve. The badge of the plugin's
+instances and the replica's log name the reason. Installing a plugin never needs a restart.
 
-### A request for a just-installed plugin answers 503, or the plugin shows "restart required"
-
-Cause: an install made on one replica reaches the others by broadcast and by catch-up. A replica that has not loaded the
-type yet waits up to `Plugins:TypeCatchUpTimeout` (it may have to pull the artifact) and then answers 503. A native
-plugin's alert subscribers need a restart only when one could not be built or activated (the badge's reason then ends
-with `alert subscribers after restart:` and why). What an install reads and what the badge shows after any other
-activation is in [the table of an install's
-outcome](architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help);
-the replica's log names the failed call and says `blocks not swapped:` and why. Where the table says no outcome, the
-blocks stay at the version before until an activation succeeds or the backend starts, and the plugin's replica outcomes
-and the log name the failure. A plugin without instances has no badge, so its outcome is in the install's response and
-in each replica's log.
-
-Fix: retry after the `Retry-After` interval, or restart the replica the badge names. The badge tells a plain
-restart-needed apart from a refusal of the artifact (install another version) and from a backend that is too old
-(run a backend the version supports, or install a version this backend supports). See
+Fix: when the badge reads *Backend too old*, run a backend the version supports or install a version this backend
+supports. When it reads *Rejected*, install another version. See [the table of an install's
+outcome](architecture/plugins.md#an-install-reports-why-its-version-is-not-offered) and
 [Running several replicas](operations/troubleshooting.md#running-several-replicas).
 
 ## Installing and container images
-
-### Plugin install fails with `plugin_directory_not_writable`
-
-The replica cannot write its plugin folder, which the error names. The Helm chart gives every backend pod a folder it can
-write, so there the node's disk is usually full. The shipped Compose files mount a volume at `/var/lib/reeve/plugins`, a folder the image creates owned by the application user. If you
-mount a volume of your own there, make it writable by that user, and name the folder in
-`Plugins__CustomPluginsDirectory`.
 
 ### Npgsql fails with "Cannot load library libgssapi_krb5.so.2"
 
@@ -154,8 +133,8 @@ detail, check the backend and ingress health.
   networking, a network attachment) and the caller lacks `workloads.approve`.
 - 422: the caller holds it but did not acknowledge the consent panel, or required new parameters are missing. A
   refusal for a protocol-floor raise means the update cannot keep its session and has to be run another way.
-- 409: another replica holds the install lock for that identity, an update with different parameters is already
-  running, or the pass was abandoned because the cluster lock was lost. Retry on a serving replica.
+- 409: an install, update or uninstall of the plugin is running, or the install was closed while it ran. Wait until
+  it ends, then retry.
 
 An unattended auto-update that escalates privileges is parked for an operator to approve, not failed. A parked
 version that needs a newer Reeve (a higher SDK floor) is skipped quietly, because approving cannot fix it.
@@ -208,7 +187,7 @@ Fix: upgrade the backend; the next sync releases the hold and installs the relea
 Cause: the plugin was built and signed before the plugin SDK moved to its own repository. Its manifest declares no
 `minSdkVersion` (it names `minBackendVersion`, or nothing), which reads `sdk_floor_missing`, or it carries an Ed25519
 signature, which reads `signature_retired`. A manifest with both reads `signature_retired`. Reeve refuses such a release
-at install, at load and on a replica that restores it, whatever `Plugins:RequireSignature` and
+at install and at load, whatever `Plugins:RequireSignature` and
 `Repositories:CompatibilityEnforcement` say. The instances read `Faulted`, and the installation record, grant and
 consent stay.
 
@@ -227,8 +206,7 @@ Fix: run a backend that provides the SDK the version needs, or install a release
 
 ### Devices are missing after a plugin version moved
 
-At boot, a plugin type found in a separate install root without an installation record is refused and its version
-directories deleted, and an empty per-replica plugin store is restored in the background after the scan. See
+A plugin type is offered at the version its installation record names, whatever lies on a replica's disk. See
 [Plugin storage at boot](operations/troubleshooting.md#plugin-storage-at-boot).
 
 ### A Manual-provider workload stops connecting after a token rotation

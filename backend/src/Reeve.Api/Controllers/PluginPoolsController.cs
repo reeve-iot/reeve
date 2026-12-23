@@ -281,7 +281,8 @@ public sealed partial class PluginPoolsController(
                 replica.Key, replica.HostName, replica.State, replica.Build, replica.StartedAt, replica.LastSeenAt))],
             [.. view.Instances.Select(instance => new PluginPoolDetailInstanceResponse(
                 instance.InstanceId, instance.Name, instance.PluginTypeId, instance.Enabled, instance.State,
-                instance.HealthStatus, instance.HealthMessage, instance.FaultCode, instance.FaultMessage, instance.ReplicaKey))],
+                instance.HealthStatus, instance.HealthMessage, instance.FaultCode, instance.FaultMessage, instance.ReplicaKey,
+                instance.FailedStarts, instance.NextStartAt))],
             view.StatesReadable,
             view.PlacementReadable);
 

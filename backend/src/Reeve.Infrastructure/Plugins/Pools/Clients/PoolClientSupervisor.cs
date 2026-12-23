@@ -2,16 +2,15 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
+using Reeve.PluginHost.Grains.PoolCluster;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
 public sealed partial class PoolClientSupervisor(
     PoolClients clients,
     PoolClusterStores stores,
-    IReplicaPhase phase,
     IConfigView<PluginConfig> config,
     TimeProvider clock,
     ILogger<PoolClientSupervisor> logger) : BackgroundService, IPoolClientIntake
@@ -29,9 +28,8 @@ public sealed partial class PoolClientSupervisor(
             while (!stoppingToken.IsCancellationRequested)
             {
                 offered.Reader.TryRead(out _);
-                var seen = phase.Current;
-                await ApplyAsync(seen, stoppingToken).ConfigureAwait(false);
-                await WaitAsync(seen, stoppingToken).ConfigureAwait(false);
+                await ApplyAsync(stoppingToken).ConfigureAwait(false);
+                await WaitAsync(stoppingToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -45,19 +43,18 @@ public sealed partial class PoolClientSupervisor(
         await clients.CloseAsync().ConfigureAwait(false);
     }
 
-    private IReadOnlyDictionary<string, string>? CurrentTokenHashes() =>
-        config.TryGet()?.Pools.TokenHashes;
-
-    private async Task ApplyAsync(ReplicaPhase seen, CancellationToken stoppingToken)
+    private async Task ApplyAsync(CancellationToken stoppingToken)
     {
+        if (config.TryGet()?.Pools.TokenHashes is not { } hashes)
+        {
+            return;
+        }
+
         try
         {
-            var hashes = CurrentTokenHashes();
-            await clients.ApplyAsync(PoolClientDemand.Of(seen, hashes ?? new Dictionary<string, string>()), stoppingToken).ConfigureAwait(false);
-            if (hashes is not null)
-            {
-                stores.Retain(hashes.Keys.ToHashSet(StringComparer.Ordinal));
-            }
+            var wanted = hashes.ToDictionary(pair => pair.Key, pair => PoolTokenFingerprint.OfHash(pair.Value), StringComparer.Ordinal);
+            await clients.ApplyAsync(wanted, stoppingToken).ConfigureAwait(false);
+            stores.Retain(hashes.Keys.ToHashSet(StringComparer.Ordinal));
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {
@@ -65,33 +62,15 @@ public sealed partial class PoolClientSupervisor(
         }
     }
 
-    private async Task WaitAsync(ReplicaPhase seen, CancellationToken stoppingToken)
+    private async Task WaitAsync(CancellationToken stoppingToken)
     {
-        using var round = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        Task[] waits =
-        [
-            Task.Delay(Recheck, clock, round.Token),
-            offered.Reader.WaitToReadAsync(round.Token).AsTask(),
-            phase.WaitForChangeAsync(seen, round.Token),
-        ];
+        using var recheck = new CancellationTokenSource(Recheck, clock);
+        using var round = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, recheck.Token);
         try
         {
-            await Task.WhenAny(waits).ConfigureAwait(false);
+            await offered.Reader.WaitToReadAsync(round.Token).ConfigureAwait(false);
         }
-        finally
-        {
-            await round.CancelAsync().ConfigureAwait(false);
-            await Task.WhenAll(waits.Select(Observe)).ConfigureAwait(false);
-        }
-    }
-
-    private static async Task Observe(Task wait)
-    {
-        try
-        {
-            await wait.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
         {
         }
     }

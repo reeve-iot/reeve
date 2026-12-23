@@ -90,7 +90,7 @@ public sealed class StepUpFallbackMethodTests
         var token = await f.Sut.VerifyPasswordAsync(
             f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "hunter2-long-enough");
         token.Should().NotBeNull();
-        f.Sut.TryPeek(token!, f.UserId, StepUpPurpose.AddFactor).Should().BeTrue();
+        (await f.Sut.TryPeekAsync(token!, f.UserId, StepUpPurpose.AddFactor)).Should().BeTrue();
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class StepUpFallbackMethodTests
         var token = await f.Sut.VerifyPasswordAsync(
             f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "hunter2-long-enough");
         token.Should().NotBeNull();
-        f.Sut.TryPeek(token!, f.UserId, StepUpPurpose.AddFactor).Should().BeTrue();
+        (await f.Sut.TryPeekAsync(token!, f.UserId, StepUpPurpose.AddFactor)).Should().BeTrue();
     }
 
     [Fact]
@@ -452,13 +452,13 @@ public sealed class StepUpFallbackMethodTests
                     StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
                     CallbackBaseUrl = "http://localhost:5000"
                 }),
-                new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()), Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance),
+                new LoginAttemptGate(clock, Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance),
                 Substitute.For<IOidcBackchannelClient>(),
                 TestDomainMetrics.Create(),
                 totpService,
                 webAuthnService,
                 backupCodeService,
-                    new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock),
+                    new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock),
                 new InMemoryOidcHandoffStore(clock),
                 Options.Create(new BabyMonitorOptions()),
                 Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);

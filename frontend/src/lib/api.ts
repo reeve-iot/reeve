@@ -43,7 +43,6 @@ import {
   adminRevokeAllTokensResponseSchema,
   type CreatePersonalAccessTokenRequest,
   objectStorageBackendStateSchema,
-  objectStorageMigrationStateSchema,
   objectStorageProviderSchema,
   switchBackendResultSchema,
   purgeResultSchema,
@@ -102,6 +101,7 @@ import {
   pluginMarketplaceDetailSchema,
   pluginMarketplaceSearchResponseSchema,
   pluginNavEntryResponseSchema,
+  pluginOperationSchema,
   pluginPermissionsResponseSchema,
   type PluginPoolDeployRequest,
   type PluginPoolUpdateRequest,
@@ -111,7 +111,6 @@ import {
   pluginPoolTypeResponseSchema,
   pluginReloadPreviewResponseSchema,
   pluginReloadResponseSchema,
-  pluginReplicaOutcomesResponseSchema,
   pluginRepositoryReleaseSchema,
   pluginRepositorySchema,
   pluginTypeResponseSchema,
@@ -315,17 +314,16 @@ import {
 import {
   type CompleteOnboardingRequest,
   type RepairFlowSubmitRequest,
+  type SystemReplicaRestartRequest,
   completeOnboardingResponseSchema,
   demoContentPreflightResponseSchema,
   demoContentSeedStatusResponseSchema,
   onboardingStatusResponseSchema,
-  recoveryPluginRowSchema,
-  recoveryPluginToggleResponseSchema,
-  recoveryRestartResponseSchema,
-  recoveryStatusResponseSchema,
   repairFlowStartResponseSchema,
   repairFlowSubmitResponseSchema,
+  systemBackgroundWorkResponseSchema,
   systemReplicaLogsResponseSchema,
+  systemReplicaRestartResponseSchema,
 } from '../contracts/generated/ops'
 import { systemStatusResponseSchema } from '../contracts/systemStatusContracts'
 import { deviceModelEventListSchema } from '../contracts/deviceModelEventContracts'
@@ -356,6 +354,7 @@ import type {
   UpsertTariffVariableRequest,
 } from '../contracts/utilityContracts'
 import {
+  objectStorageMigrationStateSchema,
   saveObjectStorageProviderRequestSchema,
   type SaveObjectStorageProviderRequest,
 } from '../contracts/storageContracts'
@@ -394,8 +393,6 @@ import {
   workloadUpdateIntentDetailResponseSchema,
   workloadUpdateParkedResponseSchema,
   workloadUpdateAbandonResponseSchema,
-  pluginRollActionResponseSchema,
-  pluginRollResponseSchema,
   type SetWorkloadVolumeSizeRequest,
   type SetWorkloadResourcesRequest,
   workloadInstanceCommandResponseSchema,
@@ -424,7 +421,7 @@ import {
   type ApplicationUpdateRequest,
 } from '../contracts/generated/applications'
 import { api as axiosInstance, apiRequest, apiRequestWithHeader } from './http'
-import { submitWhileFlowUnavailable } from './flowSubmitRetry'
+import { submitWhilePluginLoads } from './flowSubmitRetry'
 
 function withQuery(path: string, query: string | null | undefined): string {
   return query ? `${path}?${query}` : path
@@ -484,8 +481,17 @@ export const apiClient = {
   },
   system: {
     getStatus: (signal?: AbortSignal) => apiRequest({ method: 'GET', url: '/api/system/status' }, systemStatusResponseSchema, signal),
-    removeReplica: (replicaId: string) =>
-      apiRequest({ method: 'DELETE', url: `/api/system/replicas/${encodeURIComponent(replicaId)}` }, z.undefined()),
+    getBackgroundWork: (signal?: AbortSignal) =>
+      apiRequest({ method: 'GET', url: '/api/system/background-work' }, systemBackgroundWorkResponseSchema, signal),
+    restartReplica: (replicaId: string) =>
+      apiRequest(
+        {
+          method: 'POST',
+          url: `/api/system/replicas/${encodeURIComponent(replicaId)}/restart`,
+          data: { confirm: true } satisfies SystemReplicaRestartRequest,
+        },
+        systemReplicaRestartResponseSchema,
+      ),
     getReplicaLogs: (replicaId: string, count: number, signal?: AbortSignal) =>
       apiRequest(
         { method: 'GET', url: `/api/system/replicas/${encodeURIComponent(replicaId)}/logs?count=${count}` },
@@ -1896,12 +1902,8 @@ export const apiClient = {
         },
         pluginUninstallResponseSchema.or(z.undefined()),
       ),
-    replicaOutcomes: (pluginTypeId: string, signal?: AbortSignal) =>
-      apiRequest(
-        { method: 'GET', url: `/api/plugins/types/${encodeURIComponent(pluginTypeId)}/replica-outcomes` },
-        pluginReplicaOutcomesResponseSchema,
-        signal,
-      ),
+    getOperations: (signal?: AbortSignal) =>
+      apiRequest({ method: 'GET', url: '/api/plugins/operations' }, z.array(pluginOperationSchema), signal),
     setEnabled: (instanceId: string, payload: SetPluginInstanceEnabledRequest) =>
       apiRequest(
         {
@@ -1964,7 +1966,7 @@ export const apiClient = {
         configFlowStartResponseSchema,
       ),
     submit: (flowId: string, payload: ConfigFlowSubmitRequest) =>
-      submitWhileFlowUnavailable(() =>
+      submitWhilePluginLoads(() =>
         apiRequest(
           { method: 'POST', url: `/api/plugins/config-flow/${flowId}/submit`, data: payload },
           configFlowSubmitResponseSchema,
@@ -3857,12 +3859,13 @@ export const apiClient = {
       ),
     logs: (
       id: string,
-      options?: { tailLines?: number; previous?: boolean },
+      options?: { tailLines?: number; previous?: boolean; replica?: string },
       signal?: AbortSignal,
     ) => {
       const search = new URLSearchParams()
       if (options?.tailLines !== undefined) search.set('tailLines', String(options.tailLines))
       if (options?.previous !== undefined) search.set('previous', String(options.previous))
+      if (options?.replica !== undefined) search.set('replica', options.replica)
       const qs = search.toString()
       return apiRequest(
         { method: 'GET', url: withQuery(`/api/workloads/${id}/logs`, qs) },
@@ -4042,22 +4045,6 @@ export const apiClient = {
           workloadUpdateAbandonResponseSchema,
           signal,
         ),
-      roll: (intentId: string, signal?: AbortSignal) =>
-        apiRequest(
-          { method: 'GET', url: `/api/workloads/updates/${encodeURIComponent(intentId)}/roll` },
-          pluginRollResponseSchema,
-          signal,
-        ),
-      retryRoll: (intentId: string, haltId: string) =>
-        apiRequest(
-          { method: 'POST', url: `/api/workloads/updates/${encodeURIComponent(intentId)}/roll/retry`, data: { haltId } },
-          pluginRollActionResponseSchema,
-        ),
-      giveUpRoll: (intentId: string) =>
-        apiRequest(
-          { method: 'POST', url: `/api/workloads/updates/${encodeURIComponent(intentId)}/roll/give-up` },
-          pluginRollActionResponseSchema,
-        ),
     },
   },
   pluginMarketplace: {
@@ -4166,43 +4153,6 @@ export const apiClient = {
         discoveryScanResponseSchema,
       ),
   },
-  recovery: {
-    getStatus: (signal?: AbortSignal) =>
-      apiRequest(
-        {
-          method: 'GET',
-          url: '/api/admin/recovery/status',
-        },
-        recoveryStatusResponseSchema,
-        signal,
-      ),
-    getPlugins: (signal?: AbortSignal) =>
-      apiRequest(
-        {
-          method: 'GET',
-          url: '/api/admin/recovery/plugins',
-        },
-        z.array(recoveryPluginRowSchema),
-        signal,
-      ),
-    togglePlugin: (id: string) =>
-      apiRequest(
-        {
-          method: 'POST',
-          url: `/api/admin/recovery/plugins/${id}/toggle`,
-        },
-        recoveryPluginToggleResponseSchema,
-      ),
-    requestRestart: (replicaId: string) =>
-      apiRequest(
-        {
-          method: 'POST',
-          url: '/api/admin/recovery/restart',
-          data: { confirm: true, replicaId },
-        },
-        recoveryRestartResponseSchema,
-      ),
-  },
   repairs: {
     startRepairFlow: (issueId: string) =>
       apiRequest(
@@ -4210,7 +4160,7 @@ export const apiClient = {
         repairFlowStartResponseSchema,
       ),
     submitRepairFlow: (issueId: string, flowId: string, payload: RepairFlowSubmitRequest) =>
-      submitWhileFlowUnavailable(() =>
+      submitWhilePluginLoads(() =>
         apiRequest(
           { method: 'POST', url: `/api/alerts/${issueId}/repair/${flowId}/submit`, data: payload },
           repairFlowSubmitResponseSchema,

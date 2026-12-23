@@ -1,4 +1,3 @@
-using System.Runtime.Loader;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Builder;
@@ -6,10 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.PluginAbstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.EntityFrameworkCore;
 using Xunit;
@@ -21,25 +17,11 @@ public sealed class CompilationSweepNativeTypesTests
     private const string BlockTypeId = "declared.counting";
 
     [Fact]
-    public async Task The_sweep_registers_the_parts_of_the_native_types_the_way_a_running_backend_does()
-    {
-        var boot = Substitute.For<IPooledPartsBoot>();
-        var services = new ServiceCollection();
-        services.AddSingleton(boot);
-        services.AddSingleton(NewPluginRegistry());
-        await using var provider = services.BuildServiceProvider();
-
-        await CompilationSweepCommand.RegisterNativeTypesAsync(provider);
-
-        await boot.Received(1).RegisterBootAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task The_sweep_lists_a_block_that_only_the_native_registration_adds()
+    public async Task The_sweep_lists_a_block_that_only_an_installed_plugin_adds()
     {
         var blocks = new WorkflowBlockRegistry([], [], true);
-        var boot = Substitute.For<IPooledPartsBoot>();
-        boot.RegisterBootAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        var types = Substitute.For<IPluginTypeView>();
+        types.RefreshAsync(Arg.Any<CancellationToken>()).Returns(_ =>
         {
             blocks.ReplaceOwnedBlocks("declared-owner", [new DeclaredBlock()]);
             return Task.CompletedTask;
@@ -48,8 +30,7 @@ public sealed class CompilationSweepNativeTypesTests
         builder.Services.AddWorkflows(workflows => workflows.ConfigureDbContext(
             options => options.UseInMemoryDatabase("sweep-" + Guid.NewGuid().ToString("N"))));
         builder.Services.AddSingleton(blocks);
-        builder.Services.AddSingleton(boot);
-        builder.Services.AddSingleton(NewPluginRegistry());
+        builder.Services.AddSingleton(types);
         await using var host = builder.Build();
         blocks.Find(BlockTypeId).Should().BeNull();
         using var output = new StringWriter();
@@ -57,14 +38,10 @@ public sealed class CompilationSweepNativeTypesTests
         var exit = await CompilationSweepCommand.RunAsync(host, _ => Task.CompletedTask, output);
 
         exit.Should().Be(0);
-        await boot.Received(1).RegisterBootAsync(Arg.Any<CancellationToken>());
         using var report = JsonDocument.Parse(output.ToString());
         report.RootElement.GetProperty("catalogue").EnumerateArray().Select(entry => entry.GetString())
             .Should().Contain(BlockTypeId);
     }
-
-    private static PluginRegistry NewPluginRegistry() => new(
-        new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
 
     private sealed class DeclaredBlock : IWorkflowBlockFactory
     {

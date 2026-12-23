@@ -8,12 +8,14 @@ irreversible happens on a guess.
 
 A provider emits candidates into one table. Each row carries a provider type tag, an identifier stable for that source
 type, allowlisted metadata, first- and last-seen timestamps, a time-to-live, an optional suggested plugin type, and a
-dismissal timestamp. A background service calls every registered provider on a timer, and one provider throwing does
-not abort the scan. Candidates are ephemeral runtime data. A plugin claims
+dismissal timestamp. The background step `discovery-scan` asks every provider at once, one scan at a time in the whole
+home. What the other providers found is kept when one fails; the scan fails only when every provider failed or nothing
+could be saved. Candidates that workloads report over their sessions need no scan: each replica writes what its sessions
+reported every 30 s. Candidates are ephemeral runtime data. A plugin claims
 candidates by declaring **matchers**; a matched candidate pre-fills a suggested plugin type so the operator creates
 the instance in one action.
 
-The TTL slides forward on every observation: each scan advances `LastSeenUtc` and refreshes `ExpiresAtUtc`, including
+The TTL slides forward on every observation: each one advances `LastSeenUtc` and refreshes `ExpiresAtUtc`, including
 when the candidate content has not changed. Unchanged allowlisted metadata is not rewritten to object storage.
 
 | Provider | Type tag | Identifier | Requirement | Privacy note |
@@ -68,7 +70,7 @@ All endpoints require the `integrations.manage` permission.
 |---|---|---|
 | GET | `/api/discovery/candidates` | Filters: `?type=`, `?dismissed=true` (include dismissed candidates) |
 | POST | `/api/discovery/candidates/{id}/dismiss` | Kept until the time-to-live expires |
-| POST | `/api/discovery/scan` | Manual scan; `202 Accepted` with a job id. Rate-limited to 5 per hour per user. |
+| POST | `/api/discovery/scan` | Runs a scan and answers when it is over: `200` with `completedAtUtc` and `candidatesSeen`, `502` with the reason when it failed, `503` while the replica has no silo in the backend cluster. Rate-limited to 5 per hour per user. |
 
 The candidate list defaults to showing only candidates a matcher claimed; its empty state offers a switch to the
 unfiltered view when devices were found but none are claimed.
@@ -83,8 +85,7 @@ unfiltered view when devices were found but none are claimed.
 The values shown are the defaults. `InventoryTtlMinutes` is how long a hardware-inventory row counts as present.
 
 `MaxCandidates` is a hard cap; the oldest rows are evicted when it is exceeded. Setting `Mdns.ServiceTypes` to `[]`
-disables multicast discovery entirely. The health check reports healthy when the last scan finished within twice the
-interval, degraded when it is older or no scan has run.
+disables multicast discovery entirely.
 
 ## Traps
 

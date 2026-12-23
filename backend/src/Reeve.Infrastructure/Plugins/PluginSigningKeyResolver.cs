@@ -41,6 +41,18 @@ public static class PluginSigningKeyResolver
     public static IReadOnlyList<SigningKeyCandidate> ResolveForRepository(PluginRepository repo, TrustedKeysConfig trusted)
         => Resolve(repo.PublicKeyMlDsa65, repo.SignedByIdentifier, trusted);
 
+    public static IReadOnlyList<SigningKeyCandidate> ResolveWithoutRepository(string? verifiedUnderKey, TrustedKeysConfig trusted)
+    {
+        var candidates = Resolve(null, null, trusted);
+        if (string.IsNullOrWhiteSpace(verifiedUnderKey))
+            return candidates;
+
+        var stored = PluginManifestSignatureValidator.CanonicalPublicKey(verifiedUnderKey.Trim());
+        return trusted.Revoked.Contains(stored) || candidates.Any(candidate => candidate.PublicKeyMlDsa65 == stored)
+            ? candidates
+            : [new SigningKeyCandidate(stored, null), .. candidates];
+    }
+
     public static IReadOnlyList<SigningKeyCandidate> ThatAccept(IReadOnlyList<SigningKeyCandidate> candidates, string? manifestSignedBy)
         => candidates.Where(c => c.AcceptsSigner(manifestSignedBy)).ToList();
 }

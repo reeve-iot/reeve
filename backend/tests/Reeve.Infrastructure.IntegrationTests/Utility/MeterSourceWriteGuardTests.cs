@@ -5,11 +5,9 @@ using Npgsql;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Utility;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Utility;
 using MeasurementKind = Reeve.Domain.Entities.MeasurementKind;
 using UtilityType = Reeve.Domain.Entities.UtilityType;
@@ -20,37 +18,20 @@ namespace Reeve.Infrastructure.IntegrationTests.Utility;
 public sealed class MeterSourceWriteGuardTests
 {
     private const string PluginTypeId = "test-plugin";
-    private const string DeleteHolder = "live-delete";
     private static readonly DateTimeOffset At = new(2026, 11, 18, 10, 0, 0, TimeSpan.Zero);
-
-    private readonly IClusterSlots slots = Substitute.For<IClusterSlots>();
 
     [Fact]
     public async Task A_meter_on_a_device_whose_only_plugin_instance_is_being_deleted_is_refused()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var (deviceId, instanceId) = await SeedDeviceAsync(db);
-        await MarkAsync(db, instanceId, DeleteHolder);
-        HeldBy(DeleteHolder);
+        await BeginDeletingAsync(db, instanceId);
 
         var act = () => Service(db).CreateMeterAsync(Guid.NewGuid(), Request(deviceId));
 
         (await act.Should().ThrowAsync<UtilityMeterSourceBeingDeletedException>()).Which.DeviceId.Should().Be(deviceId);
         db.ChangeTracker.Clear();
         (await db.UtilityMeters.AnyAsync()).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_mark_whose_delete_no_longer_holds_the_update_start_mutex_is_ignored()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var (deviceId, instanceId) = await SeedDeviceAsync(db);
-        await MarkAsync(db, instanceId, "crashed-delete");
-        HeldBy(DeleteHolder);
-
-        var created = await Service(db).CreateMeterAsync(Guid.NewGuid(), Request(deviceId));
-
-        created.SourceDeviceId.Should().Be(deviceId);
     }
 
     [Fact]
@@ -65,8 +46,7 @@ public sealed class MeterSourceWriteGuardTests
         device.AttachSource(second, At);
         db.Entry(second).State = EntityState.Added;
         await db.SaveChangesAsync();
-        await MarkAsync(db, instanceId, DeleteHolder);
-        HeldBy(DeleteHolder);
+        await BeginDeletingAsync(db, instanceId);
 
         var created = await Service(db).CreateMeterAsync(Guid.NewGuid(), Request(deviceId));
 
@@ -83,8 +63,7 @@ public sealed class MeterSourceWriteGuardTests
             MeasurementKind.CumulativeCounter, null, null, true, null, At);
         db.UtilityMeters.Add(meter);
         await db.SaveChangesAsync();
-        await MarkAsync(db, deletedInstanceId, DeleteHolder);
-        HeldBy(DeleteHolder);
+        await BeginDeletingAsync(db, deletedInstanceId);
 
         var act = () => Service(db).UpdateMeterAsync(Guid.NewGuid(), meter.Id, new UpdateUtilityMeterRequest(
             "Main", "Electricity", deletedDeviceId, "energy", "kWh", "CumulativeCounter", null, null, true, null));
@@ -95,15 +74,14 @@ public sealed class MeterSourceWriteGuardTests
     }
 
     [Fact]
-    public async Task A_meter_waiting_on_the_instance_row_reads_the_mark_committed_while_it_waited()
+    public async Task A_meter_waiting_on_the_instance_row_reads_the_delete_that_committed_while_it_waited()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var (deviceId, instanceId) = await SeedDeviceAsync(db);
-        HeldBy(DeleteHolder);
         await using var deleteConnection = new NpgsqlConnection(db.Database.GetConnectionString());
         await deleteConnection.OpenAsync();
         await using var deleteTransaction = await deleteConnection.BeginTransactionAsync();
-        await MarkAsync(deleteConnection, deleteTransaction, instanceId, DeleteHolder);
+        await BeginDeletingAsync(deleteConnection, deleteTransaction, instanceId);
 
         var create = Service(db).CreateMeterAsync(Guid.NewGuid(), Request(deviceId));
         await UntilWaitingOnALockAsync(db, create);
@@ -114,14 +92,13 @@ public sealed class MeterSourceWriteGuardTests
     }
 
     [Fact]
-    public async Task A_mark_waits_for_a_meter_that_holds_the_instance_row_so_the_delete_check_after_it_sees_that_meter()
+    public async Task A_delete_waits_for_a_meter_that_holds_the_instance_row_so_the_delete_check_after_it_sees_that_meter()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var (deviceId, instanceId) = await SeedDeviceAsync(db);
-        HeldBy(DeleteHolder);
         var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var guard = new PluginDeletionMeterSourceGuard(db, new Lazy<IClusterSlots>(slots));
+        var guard = new PluginDeletionMeterSourceGuard(db);
 
         var write = guard.WriteAsync(deviceId, async () =>
         {
@@ -135,11 +112,11 @@ public sealed class MeterSourceWriteGuardTests
 
         await using var deleteConnection = new NpgsqlConnection(db.Database.GetConnectionString());
         await deleteConnection.OpenAsync();
-        var mark = MarkAsync(deleteConnection, null, instanceId, DeleteHolder);
-        await UntilWaitingOnALockAsync(db, mark);
+        var delete = BeginDeletingAsync(deleteConnection, null, instanceId);
+        await UntilWaitingOnALockAsync(db, delete);
         release.SetResult();
         await write.WaitAsync(TimeSpan.FromSeconds(30));
-        await mark.WaitAsync(TimeSpan.FromSeconds(30));
+        await delete.WaitAsync(TimeSpan.FromSeconds(30));
 
         await using var check = new NpgsqlCommand(
             "SELECT count(*) FROM utility.utility_meters WHERE \"SourceDeviceId\" = @device", deleteConnection);
@@ -152,15 +129,11 @@ public sealed class MeterSourceWriteGuardTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(At);
         return new UtilityMeterService(db, clock, TestAccessContexts.Create(db), Substitute.For<IDeviceModelRevalidator>(),
-            new PluginDeletionMeterSourceGuard(db, new Lazy<IClusterSlots>(slots)));
+            new PluginDeletionMeterSourceGuard(db));
     }
 
     private static CreateUtilityMeterRequest Request(Guid deviceId) =>
         new("Main", "Electricity", deviceId, "energy", "kWh", "CumulativeCounter", null, null, true, null);
-
-    private void HeldBy(string holder) =>
-        slots.ReadHoldersAsync(PluginInstallLocks.UpdateStartLockKey(PluginTypeId), Arg.Any<CancellationToken>())
-            .Returns([new SlotHolder { Id = holder, ReplicaId = "replica-a", Epoch = 1 }]);
 
     private static async Task<(Guid DeviceId, Guid InstanceId)> SeedDeviceAsync(ReeveDbContext db)
     {
@@ -173,20 +146,20 @@ public sealed class MeterSourceWriteGuardTests
         return (deviceId, instanceId);
     }
 
-    private static Task MarkAsync(ReeveDbContext db, Guid instanceId, string holder) =>
+    private static Task BeginDeletingAsync(ReeveDbContext db, Guid instanceId) =>
         db.PluginInstances.Where(row => row.Id == instanceId)
-            .ExecuteUpdateAsync(row => row.SetProperty(entity => entity.DeletionHolder, holder));
+            .ExecuteUpdateAsync(row => row.SetProperty(entity => entity.DeletingSinceUtc, At));
 
-    private static async Task MarkAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid instanceId, string holder)
+    private static async Task BeginDeletingAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid instanceId)
     {
-        await using var mark = new NpgsqlCommand(
-            "UPDATE integration.plugin_instances SET deletion_holder = @holder WHERE \"Id\" = @id", connection, transaction);
-        mark.Parameters.AddWithValue("holder", holder);
-        mark.Parameters.AddWithValue("id", instanceId);
-        await mark.ExecuteNonQueryAsync();
+        await using var begin = new NpgsqlCommand(
+            "UPDATE integration.plugin_instances SET deleting_since_utc = @since WHERE \"Id\" = @id", connection, transaction);
+        begin.Parameters.AddWithValue("since", At);
+        begin.Parameters.AddWithValue("id", instanceId);
+        await begin.ExecuteNonQueryAsync();
     }
 
-    private static async Task UntilWaitingOnALockAsync(ReeveDbContext db, Task pending)
+    internal static async Task UntilWaitingOnALockAsync(ReeveDbContext db, Task pending)
     {
         await using var observer = new NpgsqlConnection(db.Database.GetConnectionString());
         await observer.OpenAsync();

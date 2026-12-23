@@ -14,7 +14,6 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Observability;
-using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared.Fakes;
 using Xunit;
 
@@ -40,21 +39,12 @@ public sealed class AutomationServiceTriggerRefusalTests : IAsyncDisposable
 
     private AutomationService Service()
     {
-        var registry = new TriggerPluginRegistry([Factory("StateChange"), Factory("Cron")], []);
         var protector = new TriggerConfigProtector(
-            new EphemeralDataProtectionProvider(), registry, NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
+            new EphemeralDataProtectionProvider(), NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
         var conditions = new TriggerStateConditionRegistry([new StateChangeStateCondition(Substitute.For<IServiceScopeFactory>())]);
         return new AutomationService(
-            db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), registry, protector, conditions,
+            db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), protector, conditions,
             Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
-    }
-
-    private static ITriggerPluginFactory Factory(string triggerTypeId)
-    {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns(triggerTypeId);
-        factory.ConfigurationSchema.Returns(Array.Empty<PluginConfigField>());
-        return factory;
     }
 
     private async Task SeedAutomationAsync()

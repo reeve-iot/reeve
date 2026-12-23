@@ -26,7 +26,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     private const string Type = "fixture.plugin";
 
     private readonly Guid instance = Guid.NewGuid();
-    private readonly PluginDeviceOwnershipIndex ownership = new();
+    private readonly FakeDeviceView ownership = new();
     private readonly InfrastructureDeviceStateFeed stateFeed = new(NullLogger<InfrastructureDeviceStateFeed>.Instance);
     private readonly InfrastructureTypedDeviceStateFeed typedFeed = new(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
     private readonly Dictionary<string, (Orleans.IClusterClient Client, RecordingFeedGrains Grains)> entries = [];
@@ -45,9 +45,9 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase));
-        proxies = new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers, new FixedPluginConfig(), TimeProvider.System);
         scopes = new ScriptedScopes();
-        forwarder = new PooledFeedForwarder(stateFeed, typedFeed, proxies, scopes, ownership, callers, NullLogger<PooledFeedForwarder>.Instance);
+        forwarder = new PooledFeedForwarder(stateFeed, typedFeed, proxies, scopes, ownership.Index, callers, NullLogger<PooledFeedForwarder>.Instance);
     }
 
     public async ValueTask InitializeAsync() => await forwarder.StartAsync(CancellationToken.None);
@@ -56,7 +56,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
 
     private Dictionary<string, RecordingFeedGrains> pools => entries.ToDictionary(entry => entry.Key, entry => entry.Value.Grains);
 
-    private void Foreign(string deviceType = "Lock") => ownership.Upsert(Source, new OwnedDevice(Guid.NewGuid(), Device, deviceType));
+    private void Foreign(string deviceType = "Lock") => ownership.Own(Source, new OwnedDevice(Guid.NewGuid(), Device, deviceType));
 
     private (Orleans.IClusterClient Client, RecordingFeedGrains Grains) PoolOf(string pool)
     {
@@ -77,7 +77,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     {
         PoolOf(pool);
         proxies.Apply(pool, new PoolObserved(
-            1, "build",
+            "build",
             [.. running.Select(id => new ObservedInstance(id, 1, new InstanceState.Running([], new InstanceBuild(pluginTypeId, "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1)))],
             new ObservationStamp(Guid.Empty, 1, entries.Count)));
     }
@@ -151,7 +151,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     {
         Foreign();
         PoolOf(Pool);
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], new ObservationStamp(Guid.Empty, 1, 1)));
+        proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], new ObservationStamp(Guid.Empty, 1, 1)));
 
         await stateFeed.PublishAsync(State(), CancellationToken.None);
         await PublishTypedAsync();
@@ -175,7 +175,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     [Fact]
     public async Task A_device_of_the_instance_itself_is_delivered_whatever_the_granted_device_types()
     {
-        ownership.Upsert(Source, new OwnedDevice(instance, Device, "Lock"));
+        ownership.Own(Source, new OwnedDevice(instance, Device, "Lock"));
         ((ScriptedScopes)scopes).Grant(Type, PluginDeviceTypeScope.NoTypes);
         Observe(Pool, instance);
 
@@ -220,7 +220,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
         ((ScriptedScopes)scopes).Grant("other.plugin", PluginDeviceTypeScope.FromNames(["Climate"]));
         ((ScriptedScopes)scopes).Grant(Type, PluginDeviceTypeScope.FromNames(["Lock"]));
         PoolOf(Pool);
-        proxies.Apply(Pool, new PoolObserved(1, "build",
+        proxies.Apply(Pool, new PoolObserved("build",
             [
                 new ObservedInstance(instance, 1, Running(Type)),
                 new ObservedInstance(other, 1, Running("other.plugin")),
@@ -303,7 +303,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     private static InstanceState.Running Running(string pluginTypeId) =>
         new([], new InstanceBuild(pluginTypeId, "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1);
 
-    private sealed class ScriptedScopes() : PooledFeedScopes(new FakePluginConfigView(), null!)
+    private sealed class ScriptedScopes() : PooledFeedScopes(new FixedPluginConfig(), null!)
     {
         private readonly Dictionary<string, PluginDeviceTypeScope?> granted = new(StringComparer.Ordinal);
 

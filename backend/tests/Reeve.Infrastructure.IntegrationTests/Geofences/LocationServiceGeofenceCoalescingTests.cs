@@ -1,11 +1,13 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations.Matching;
 using Reeve.Infrastructure.Geofences;
 using Reeve.Infrastructure.Locations;
 using Reeve.Infrastructure.Persistence;
@@ -25,9 +27,8 @@ public class LocationServiceGeofenceCoalescingTests
 
     private readonly string dbKey = Guid.NewGuid().ToString();
     private readonly ReeveDbContext dbContext;
-    private readonly IUserLocationFeed userLocationFeed = Substitute.For<IUserLocationFeed>();
     private readonly ISystemClock systemClock = Substitute.For<ISystemClock>();
-    private readonly List<UserLocationSnapshot> published = [];
+    private readonly GeofenceFireRig fires;
     private readonly LocationService service;
     private readonly Guid userId = Guid.NewGuid();
     private readonly DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -37,18 +38,17 @@ public class LocationServiceGeofenceCoalescingTests
         dbContext = TestDbContextFactory.Create(dbKey);
         dbContext.SeedUser(userId);
         systemClock.UtcNow.Returns(now);
-        userLocationFeed
-            .When(feed => feed.PublishAsync(Arg.Any<UserLocationSnapshot>(), Arg.Any<CancellationToken>()))
-            .Do(call => published.Add(call.Arg<UserLocationSnapshot>()));
+        fires = new GeofenceFireRig(userId);
 
         service = new LocationService(
             dbContext,
             Substitute.For<IDeviceRealtimeNotifier>(),
             new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>()),
-            userLocationFeed,
+            fires,
+            fires,
             systemClock,
             HomeConfigs.Over(dbContext),
-            WindowClaimRig.FirstWins());
+            NullLogger<LocationService>.Instance);
     }
 
     private Guid AddHomeGeofence()
@@ -56,6 +56,7 @@ public class LocationServiceGeofenceCoalescingTests
         var geofence = new Geofence(Guid.NewGuid(), "Home", HomeLat, HomeLon, 200, userId);
         dbContext.Geofences.Add(geofence);
         dbContext.SaveChanges();
+        fires.Watch(geofence.Id);
         return geofence.Id;
     }
 
@@ -67,8 +68,7 @@ public class LocationServiceGeofenceCoalescingTests
             CancellationToken.None);
     }
 
-    private IReadOnlyList<GeofenceEvent> Events =>
-        published.SelectMany(snapshot => snapshot.GeofenceEvents).ToList();
+    private IReadOnlyList<ZoneCrossing> Events => fires.Fired;
 
     [Fact]
     public async Task Two_handsets_arriving_together_fire_one_enter()
@@ -76,13 +76,13 @@ public class LocationServiceGeofenceCoalescingTests
         AddHomeGeofence();
         await ReportAsync("install-a", AwayLat, AwayLon, now);
         await ReportAsync("install-b", AwayLat, AwayLon, now);
-        published.Clear();
+        fires.Clear();
 
         await ReportAsync("install-a", HomeLat, HomeLon, now.AddMinutes(10));
         await ReportAsync("install-b", HomeLat, HomeLon, now.AddMinutes(14));
 
         Events.Should().ContainSingle()
-            .Which.EventType.Should().Be(GeofenceEventType.Enter);
+            .Which.Entered.Should().BeTrue();
     }
 
     [Fact]
@@ -91,14 +91,14 @@ public class LocationServiceGeofenceCoalescingTests
         AddHomeGeofence();
         await ReportAsync("install-a", HomeLat, HomeLon, now);
         await ReportAsync("install-b", HomeLat, HomeLon, now);
-        published.Clear();
+        fires.Clear();
 
         await ReportAsync("install-a", AwayLat, AwayLon, now.AddMinutes(10));
         await ReportAsync("install-b", HomeLat, HomeLon, now.AddMinutes(11));
         await ReportAsync("install-b", HomeLat, HomeLon, now.AddMinutes(16));
 
         Events.Should().ContainSingle()
-            .Which.EventType.Should().Be(GeofenceEventType.Leave);
+            .Which.Entered.Should().BeFalse();
     }
 
     [Fact]
@@ -126,28 +126,23 @@ public class LocationServiceGeofenceCoalescingTests
         var geofenceId = AddHomeGeofence();
 
         var secondContext = TestDbContextFactory.Create(dbKey, ensureFresh: false, ensureCreated: false);
-        var secondFeed = Substitute.For<IUserLocationFeed>();
-        var secondPublished = new List<UserLocationSnapshot>();
-        secondFeed
-            .When(feed => feed.PublishAsync(Arg.Any<UserLocationSnapshot>(), Arg.Any<CancellationToken>()))
-            .Do(call => secondPublished.Add(call.Arg<UserLocationSnapshot>()));
         var secondClock = Substitute.For<ISystemClock>();
         var secondService = new LocationService(
             secondContext,
             Substitute.For<IDeviceRealtimeNotifier>(),
             new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>()),
-            secondFeed,
+            fires,
+            fires,
             secondClock,
             HomeConfigs.Over(secondContext),
-            WindowClaimRig.FirstWins());
+            NullLogger<LocationService>.Instance);
 
         await ReportAsync("install-a", AwayLat, AwayLon, now);
         secondClock.UtcNow.Returns(now);
         await secondService.UpdateLocationAsync(userId, null,
             new UpdateUserLocationRequest(AwayLat, AwayLon, null, 10, null, null, now, DeviceKind.Phone, "install-b", "install-b"),
             CancellationToken.None);
-        published.Clear();
-        secondPublished.Clear();
+        fires.Clear();
 
         var arrival = now.AddMinutes(10);
         systemClock.UtcNow.Returns(arrival);
@@ -161,11 +156,8 @@ public class LocationServiceGeofenceCoalescingTests
                 new UpdateUserLocationRequest(HomeLat, HomeLon, null, 10, null, null, arrival, DeviceKind.Phone, "install-b", "install-b"),
                 CancellationToken.None));
 
-        var enters = published.Concat(secondPublished)
-            .SelectMany(snapshot => snapshot.GeofenceEvents)
-            .Where(fired => fired.GeofenceId == geofenceId && fired.EventType == GeofenceEventType.Enter)
-            .ToList();
-        enters.Should().ContainSingle("exactly one replica may announce the arrival");
+        Events.Should().ContainSingle("exactly one replica may announce the arrival")
+            .Which.Should().Be(new ZoneCrossing(geofenceId, Entered: true));
 
         secondContext.ChangeTracker.Clear();
         var arrivals = await secondContext.UserLocations
@@ -183,7 +175,7 @@ public class LocationServiceGeofenceCoalescingTests
             new UpdateUserLocationRequest(HomeLat, HomeLon, null, 10, null, null, now, DeviceKind.Phone, null, null),
             CancellationToken.None);
         await ReportAsync("install-a", AwayLat, AwayLon, now);
-        published.Clear();
+        fires.Clear();
 
         systemClock.UtcNow.Returns(now.AddMinutes(10));
         await service.UpdateLocationAsync(userId, null,
@@ -191,7 +183,7 @@ public class LocationServiceGeofenceCoalescingTests
             CancellationToken.None);
 
         Events.Should().ContainSingle()
-            .Which.EventType.Should().Be(GeofenceEventType.Leave);
+            .Which.Entered.Should().BeFalse();
     }
 
     [Fact]
@@ -200,8 +192,8 @@ public class LocationServiceGeofenceCoalescingTests
         var geofenceId = AddHomeGeofence();
         await ReportAsync("install-a", AwayLat, AwayLon, now);
         await ReportAsync("install-a", HomeLat, HomeLon, now.AddMinutes(5));
-        Events.Should().ContainSingle().Which.EventType.Should().Be(GeofenceEventType.Enter);
-        published.Clear();
+        Events.Should().ContainSingle().Which.Entered.Should().BeTrue();
+        fires.Clear();
 
         var geofences = new GeofenceService(dbContext);
         await geofences.UpdateGeofenceAsync(
@@ -210,7 +202,7 @@ public class LocationServiceGeofenceCoalescingTests
         await ReportAsync("install-a", AwayLat, AwayLon, now.AddMinutes(10));
 
         Events.Should().ContainSingle()
-            .Which.EventType.Should().Be(GeofenceEventType.Enter);
+            .Which.Entered.Should().BeTrue();
     }
 
     [Fact]
@@ -219,8 +211,8 @@ public class LocationServiceGeofenceCoalescingTests
         AddHomeGeofence();
         await ReportAsync("install-old", HomeLat, HomeLon, now);
         await ReportAsync("install-old", AwayLat, AwayLon, now.AddMinutes(5));
-        Events.Should().ContainSingle().Which.EventType.Should().Be(GeofenceEventType.Leave);
-        published.Clear();
+        Events.Should().ContainSingle().Which.Entered.Should().BeFalse();
+        fires.Clear();
 
         await ReportAsync("install-new", HomeLat, HomeLon, now.AddMinutes(10));
 
@@ -230,7 +222,7 @@ public class LocationServiceGeofenceCoalescingTests
         Events.Should().BeEmpty("the latch already read outside — one departure is swallowed");
 
         await ReportAsync("install-new", HomeLat, HomeLon, now.AddMinutes(30));
-        Events.Should().ContainSingle().Which.EventType.Should().Be(GeofenceEventType.Enter);
+        Events.Should().ContainSingle().Which.Entered.Should().BeTrue();
     }
 
     [Fact]
@@ -239,14 +231,14 @@ public class LocationServiceGeofenceCoalescingTests
         AddHomeGeofence();
         await ReportAsync("carried", HomeLat, HomeLon, now);
         await ReportAsync("carried", AwayLat, AwayLon, now.AddMinutes(5));
-        Events.Should().ContainSingle().Which.EventType.Should().Be(GeofenceEventType.Leave);
-        published.Clear();
+        Events.Should().ContainSingle().Which.Entered.Should().BeFalse();
+        fires.Clear();
 
         await ReportAsync("left-at-home", HomeLat, HomeLon, now.AddMinutes(10));
         Events.Should().BeEmpty("nobody arrived — that handset never went anywhere");
 
         await ReportAsync("carried", HomeLat, HomeLon, now.AddMinutes(20));
-        Events.Should().ContainSingle().Which.EventType.Should().Be(GeofenceEventType.Enter);
+        Events.Should().ContainSingle().Which.Entered.Should().BeTrue();
     }
 
     [Fact]
@@ -264,12 +256,11 @@ public class LocationServiceGeofenceCoalescingTests
     {
         AddHomeGeofence();
         await ReportAsync("install-a", HomeLat, HomeLon, now);
-        published.Clear();
+        fires.Clear();
 
         await ReportAsync("install-a", AwayLat, AwayLon, now.AddMinutes(10));
         await ReportAsync("install-a", HomeLat, HomeLon, now.AddMinutes(20));
 
-        Events.Select(fired => fired.EventType).Should()
-            .Equal(GeofenceEventType.Leave, GeofenceEventType.Enter);
+        Events.Select(fired => fired.Entered).Should().Equal(false, true);
     }
 }

@@ -47,5 +47,5 @@ public sealed class UtilityMeterSourceAvailabilityTests
     }
 
     private static PluginDeletionMeterSourceGuard Guard(Reeve.Infrastructure.Persistence.ReeveDbContext db) =>
-        new(db, new Lazy<Reeve.Cluster.IClusterSlots>(() => Substitute.For<Reeve.Cluster.IClusterSlots>()));
+        new(db);
 }

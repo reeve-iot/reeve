@@ -20,11 +20,13 @@ public class TestControllerMarketplaceManifestTests
     private const string Author = "octocat";
     private const string Capability = "lighting";
 
+    private static readonly E2EStubPlugin Stub = new(PluginTypeId, Version, DisplayName, Description);
+
     private static string PinnedNoDeploymentManifest =>
         "{\"pluginTypeId\":\"acme-widget\",\"version\":\"1.2.3\",\"displayName\":\"Acme Widget\","
         + "\"description\":\"Acme Widget description\",\"author\":\"octocat\",\"capabilities\":[\"lighting\"],"
         + "\"dllAssetName\":\"HelloWorldPlugin.dll\",\"minSdkVersion\":\"" + Reeve.Application.Versioning.LoadedSdkVersion.Current + "\",\"sha256\":\""
-        + E2EPluginFixture.StubBinarySha256Hex
+        + Stub.Sha256Hex
         + "\"}";
 
     private const string DeploymentFixtureJson = """
@@ -78,10 +80,7 @@ public class TestControllerMarketplaceManifestTests
 
     private static string BuildSeedManifest(JsonElement? deployment) =>
         TestController.BuildMarketplaceManifest(
-            pluginTypeId: PluginTypeId,
-            version: Version,
-            displayName: DisplayName,
-            description: Description,
+            Stub,
             author: Author,
             capability: Capability,
             permissions: null,
@@ -95,10 +94,11 @@ public class TestControllerMarketplaceManifestTests
             new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
 
         return TestController.BuildMarketplaceManifest(
-            pluginTypeId: request.PluginTypeId ?? request.Slug.Replace('/', '-'),
-            version: request.Version ?? "1.0.0",
-            displayName: string.IsNullOrWhiteSpace(request.DisplayName) ? request.Slug : request.DisplayName,
-            description: request.Description ?? $"{request.Slug} description",
+            new E2EStubPlugin(
+                request.PluginTypeId ?? request.Slug.Replace('/', '-'),
+                request.Version ?? "1.0.0",
+                string.IsNullOrWhiteSpace(request.DisplayName) ? request.Slug : request.DisplayName,
+                request.Description ?? $"{request.Slug} description"),
             author: request.Author ?? "octocat",
             capability: request.Capability ?? "lighting",
             permissions: request.Permissions,
@@ -122,7 +122,6 @@ public class TestControllerMarketplaceManifestTests
         Assert.Empty(factory.RequestedDeviceTypes);
         Assert.Empty(factory.RequestedHosts);
         Assert.Empty(reading.Declaration.Parts.Blocks);
-        Assert.Empty(reading.Declaration.Parts.Triggers);
         Assert.Empty(reading.Declaration.Parts.AlertSubscribers);
     }
 

@@ -44,8 +44,10 @@ export function PluginUninstallDialog({ open, pluginTypeId, displayName, canView
     onSuccess: (answer) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginReplicaOutcomes(pluginTypeId) })
       if (answer === undefined) onClose()
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginOperations })
     },
   })
 
@@ -88,8 +90,8 @@ export function PluginUninstallDialog({ open, pluginTypeId, displayName, canView
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <Typography variant="body2">
-            The plugin&apos;s files are deleted from every replica in this deployment, and the access you granted
-            it is dropped along with the consent you recorded. Installing it again asks for that consent afresh.
+            The plugin is removed, and the access you granted it is dropped along with the consent you recorded.
+            Installing it again asks for that consent afresh.
           </Typography>
           {blocking !== null && (
             <Alert severity="warning" data-testid="uninstall-blocked-by-instances">
@@ -142,7 +144,7 @@ function UninstallAnswer({ answer, pluginTypeId, canViewRuns }: {
     case 'none':
       return (
         <Alert severity="success" data-testid="uninstall-answer">
-          This replica had no native workflow blocks of the plugin loaded, so it had none to retire.
+          It had no workflow blocks to remove.
         </Alert>
       )
     case 'removed':
@@ -154,12 +156,12 @@ function UninstallAnswer({ answer, pluginTypeId, canViewRuns }: {
     case 'kept':
       return (
         <Alert severity="warning" data-testid="uninstall-answer">
-          <AlertTitle>Its workflow blocks stay until the restart</AlertTitle>
+          <AlertTitle>Its workflow blocks stay for now</AlertTitle>
           <Typography variant="body2">
             {answer.reason
               ? `Whether a live run still uses them is unknown: ${answer.reason}.`
               : `${answer.runs.length === 1 ? 'One live run still uses' : answer.runs.length + ' live runs still use'} them and keeps running.`}{' '}
-            New starts of workflows that use them are refused until the restart.
+            New starts of workflows that use them are refused.
           </Typography>
           {answer.runs.length > 0 && (
             <List dense disablePadding>

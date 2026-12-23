@@ -87,9 +87,8 @@ internal sealed class UnitJournal
 internal sealed class AcceptanceProbeUnit(
     UnitJournal journal,
     IOptions<ClusterOptions> cluster,
-    HeldUnitKinds held,
     TimeProvider time,
-    ILogger<AcceptanceProbeUnit> logger) : OwnedUnitHost(held, time, logger)
+    ILogger<AcceptanceProbeUnit> logger) : OwnedUnitHost(time, logger)
 {
     private ProbeTenure? current;
 

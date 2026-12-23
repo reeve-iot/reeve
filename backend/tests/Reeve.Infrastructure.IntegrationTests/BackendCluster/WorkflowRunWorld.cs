@@ -330,23 +330,18 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return services.BuildServiceProvider();
     }
 
-    public IWorkflowStarts FrontDoor(ClusterSilo silo, string replicaId = "replica-a") =>
-        FrontDoorServices(silo, replicaId).GetRequiredService<IWorkflowStarts>();
+    public IWorkflowStarts FrontDoor(ClusterSilo silo) => FrontDoorServices(silo).GetRequiredService<IWorkflowStarts>();
 
-    public ServiceProvider FrontDoorServices(ClusterSilo silo, string replicaId = "replica-a")
+    public ServiceProvider FrontDoorServices(ClusterSilo silo)
     {
         var services = new ServiceCollection();
         Register(services, $"front-door-{frontDoors.Count}");
         var cluster = Substitute.For<IBackendCluster>();
         cluster.Grains.Returns(silo.Grains);
         services.AddSingleton(cluster);
-        var replica = Substitute.For<IReplicaIdentity>();
-        replica.ReplicaId.Returns(replicaId);
-        services.AddSingleton(replica);
         services.Configure<WorkflowOptions>(options =>
         {
             options.TraceMode = WorkflowTraceMode.Full;
-            options.Engine.FireDedupWindowSeconds = 300;
         });
         services.AddSingleton<IWorkflowStartAdmission>(
             new ReeveWorkflowStartAdmission(Enablement, new NothingScripted(), new NothingRetiring()));
@@ -574,8 +569,15 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                     return true;
                 }
 
-                await grain.AsReference<IGrainManagementExtension>().DeactivateOnIdle();
-                return false;
+                try
+                {
+                    await grain.AsReference<IGrainManagementExtension>().DeactivateOnIdle();
+                    return false;
+                }
+                catch (WorkflowBlocksNotRegisteredYetException)
+                {
+                    return true;
+                }
             },
             Generous,
             "the run grain stayed active");

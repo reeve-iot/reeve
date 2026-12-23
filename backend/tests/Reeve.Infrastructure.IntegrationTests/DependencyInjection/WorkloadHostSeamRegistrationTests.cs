@@ -10,8 +10,7 @@ using Reeve.Application.Workloads;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Workloads;
-using Reeve.Infrastructure.Workloads.ModuleSwap;
-using Reeve.Infrastructure.Workloads.PluginRoll;
+using Reeve.Infrastructure.Workloads.Engine;
 using Reeve.Pipeline;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain;
@@ -51,8 +50,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(NSubstitute.Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         return services.BuildServiceProvider();
     }
 
@@ -96,39 +94,27 @@ public sealed class WorkloadHostSeamRegistrationTests
     }
 
     [Fact]
-    public async Task The_cross_replica_seams_resolve_to_the_forwards_onto_Reeve_s_own_bus_census_and_locks()
+    public async Task The_cross_replica_seams_resolve_to_the_forwards_onto_Reeve_s_own_bus_and_engine_seat()
     {
         var services = BaseServices();
         services.AddSingleton<IConfiguration>(Configuration());
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
 
         Implementations<IWorkloadClusterBus>(services).Should().Equal(
             typeof(InProcessWorkloadClusterBus), typeof(WorkloadClusterBus));
         Implementations<IWorkloadLockProvider>(services).Should().Equal(
-            typeof(InProcessWorkloadLockProvider), typeof(WorkloadLockProvider));
+            typeof(InProcessWorkloadLockProvider));
 
-        Implementations<IWorkloadLeaderElection>(services)[^1].Should().Be<WorkloadLeaderElection>();
         Implementations<IWorkloadLeaderElection>(services).Should().NotContain(
             typeof(Reeve.Workloads.EntityFrameworkCore.PostgreSql.PostgreSqlAdvisoryLockLeaderElection));
 
-        services.Should().ContainSingle(d => d.ServiceType == typeof(IPluginRollCensus));
         await using var provider = BuildProvider();
-        provider.GetRequiredService<IPluginRollCensus>().Should().BeOfType<PluginRollCensus>();
+        provider.GetRequiredService<IWorkloadLeaderElection>().Should().BeSameAs(provider.GetRequiredService<WorkloadsEngineSeat>());
     }
 
     private static IReadOnlyList<Type?> Implementations<TPort>(IServiceCollection services)
         => services.Where(d => d.ServiceType == typeof(TPort)).Select(d => d.ImplementationType).ToList();
-
-    [Fact]
-    public void The_evacuator_is_the_very_registry_the_sessions_live_in()
-    {
-        using var provider = BuildProvider();
-
-        provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.IWorkloadLocalSessionEvacuator>()
-            .Should().BeSameAs(provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>());
-    }
 
     [Fact]
     public void The_credential_seam_resolves_to_the_narrowing_over_the_token_service()
@@ -140,7 +126,6 @@ public sealed class WorkloadHostSeamRegistrationTests
             .Should().BeOfType<WorkloadCredentialPort>();
     }
 
-
     [Fact]
     public void The_singleton_manual_provider_can_still_be_built_from_the_root()
     {
@@ -149,67 +134,12 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
 
         provider.GetServices<Reeve.Workloads.Abstractions.Providers.IWorkloadProvider>()
             .Should().NotBeEmpty();
-    }
-
-    [Fact]
-    public void The_roll_claim_port_resolves_from_the_root_to_the_postgres_statements()
-    {
-        var configuration = Configuration();
-        var services = BaseServices();
-        services.AddSingleton(configuration);
-        services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
-        using var provider = services.BuildServiceProvider(
-            new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
-
-        provider.GetRequiredService<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollTurns>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.PluginRoll.PostgresPluginRollTurns>();
-    }
-
-    [Fact]
-    public async Task The_turn_runner_resolves_from_the_root_beside_the_broadcaster_it_turns_under()
-    {
-        var configuration = Configuration();
-        var services = BaseServices();
-        services.AddSingleton(configuration);
-        services.AddSingleton(NSubstitute.Substitute.For<IHostApplicationLifetime>());
-        services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
-        await using var provider = services.BuildServiceProvider(
-            new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
-
-        provider.GetRequiredService<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRunner>().Should().NotBeNull();
-        provider.GetRequiredService<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnsInFlight>()
-            .Should().BeSameAs(provider.GetRequiredService<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnsInFlight>());
-        provider.GetRequiredService<PluginRollLocalTurnQueue>()
-            .Should().BeSameAs(provider.GetRequiredService<PluginRollLocalTurnQueue>());
-    }
-
-    [Fact]
-    public void The_drain_stops_before_the_broadcaster()
-    {
-        var services = BaseServices();
-        services.AddSingleton<IConfiguration>(Configuration());
-        services.AddInfrastructure(Configuration(), new StubEnvironment());
-        services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
-
-        var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType).ToList();
-        hosted.Should().ContainSingle(t => t == typeof(PluginRollTurnDrain));
-        hosted.IndexOf(typeof(PluginRollTurnDrain)).Should()
-            .BeGreaterThan(hosted.IndexOf(typeof(Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime)));
-        hosted.Should().Contain(typeof(Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime));
     }
 
     [Fact]
@@ -220,14 +150,14 @@ public sealed class WorkloadHostSeamRegistrationTests
 
         scope.ServiceProvider.GetServices<IWorkloadHealthContributor>()
             .Should().ContainSingle().Which
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceHealthContributor>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceHealthContributor>();
         scope.ServiceProvider.GetServices<Reeve.Workloads.Core.HealthGate.IRolloutCertifier>()
             .Should().ContainSingle().Which
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceRolloutCertifier>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceRolloutCertifier>();
         scope.ServiceProvider.GetRequiredService<IWorkloadExternalLiveness>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceExternalLiveness>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceExternalLiveness>();
         scope.ServiceProvider.GetRequiredService<Reeve.Workloads.Core.Update.IObservedWorkloadVersionReader>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceObservedVersionReader>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceObservedVersionReader>();
     }
 
     [Fact]
@@ -279,8 +209,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddScoped<ICurrentUserAccessor, StubCurrentUser>();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
-        services.AddClusterCapture(Configuration());
+        services.AddClusterServices(Configuration());
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
@@ -294,8 +223,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         var services = BaseServices();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
-        services.AddClusterCapture(Configuration());
+        services.AddClusterServices(Configuration());
         services.AddScoped<ICurrentUserAccessor, StubCurrentUser>();
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -347,7 +275,6 @@ public sealed class WorkloadHostSeamRegistrationTests
 
         var sinkFactory = provider.GetRequiredService<IWorkloadDiagnosticsSinkFactory>();
         sinkFactory.Should().BeOfType<WorkloadDiagnosticsSinkFactory>();
-        sinkFactory.Should().BeSameAs(provider.GetRequiredService<Reeve.Application.Alerts.IPluginRollAlertClearer>());
         provider.GetRequiredService<IWorkloadDiagnosticsAnnouncer>()
             .Should().BeOfType<WorkloadDiagnosticsAnnouncer>();
     }
@@ -380,7 +307,7 @@ public sealed class WorkloadHostSeamRegistrationTests
     }
 
     [Fact]
-    public async Task An_update_ends_in_the_plugin_roll_before_the_commit_of_parameters_and_only_those_two_are_irreversible()
+    public async Task An_update_ends_in_the_commit_of_the_plugin_version_before_the_commit_of_parameters_and_only_those_two_are_irreversible()
     {
         await using var provider = BuildProvider();
         await using var scope = provider.CreateAsyncScope();
@@ -389,35 +316,32 @@ public sealed class WorkloadHostSeamRegistrationTests
 
         pipeline.Order.Should().Equal(
             [.. WorkloadUpdateStages.Core.Where(id => id != WorkloadUpdateStages.CommitParams),
-                PluginRollStage.StageId, WorkloadUpdateStages.CommitParams]);
+                PluginVersionCommitStage.StageId, WorkloadUpdateStages.CommitParams]);
         pipeline.Order.Where(id => !pipeline.Find(id)!.Reversibility.IsReversible)
-            .Should().Equal(PluginRollStage.StageId, WorkloadUpdateStages.CommitParams);
+            .Should().Equal(PluginVersionCommitStage.StageId, WorkloadUpdateStages.CommitParams);
     }
 
     [Fact]
-    public void A_replica_acks_what_its_started_plugins_run_and_announces_it_after_they_start()
+    public void A_replica_marks_its_plugin_boot_as_finished_once()
     {
         var services = BaseServices();
         services.AddSingleton<IConfiguration>(Configuration());
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
 
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType).ToList();
-        hosted.Should().ContainSingle(t => t == typeof(ModuleSwapBootAnnouncer));
-        hosted.IndexOf(typeof(ModuleSwapBootAnnouncer)).Should()
-            .BeGreaterThan(hosted.IndexOf(typeof(Reeve.Infrastructure.Plugins.PluginHostedService)));
+        hosted.Should().ContainSingle(t => t == typeof(Reeve.Infrastructure.Plugins.Runtime.PluginBootFinish));
         services.Should().ContainSingle(d => d.ServiceType == typeof(Reeve.Infrastructure.Plugins.Runtime.IPluginRuntimeState));
     }
 
     [Fact]
-    public void The_settings_seam_resolves_to_the_managed_composite_as_one_singleton()
+    public void The_settings_seam_resolves_to_the_database_source_as_one_singleton()
     {
         using var provider = BuildProvider();
         using var scope = provider.CreateScope();
 
         scope.ServiceProvider.GetRequiredService<IWorkloadOrchestratorSettingsSource>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Managed.ManagedWorkloadSettingsSource>()
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.HostSettings.DatabaseWorkloadSettingsSource>()
             .And.BeSameAs(provider.GetRequiredService<IWorkloadOrchestratorSettingsSource>());
     }
 
@@ -438,6 +362,8 @@ public sealed class WorkloadHostSeamRegistrationTests
         [
             nameof(IWorkloadClock),
 
+            nameof(IWorkloadLockProvider),
+
             nameof(IWorkloadInstallationIdentity),
 
             nameof(IWorkloadOrchestratorSettingsService),
@@ -453,7 +379,6 @@ public sealed class WorkloadHostSeamRegistrationTests
         var services = BaseServices();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         var report = Report(services);
 
         foreach (var port in report.Defaulted.Except(report.OnLibraryDefaults))
@@ -474,7 +399,6 @@ public sealed class WorkloadHostSeamRegistrationTests
             services = BaseServices();
             services.AddInfrastructure(Configuration(), new StubEnvironment());
             services.AddPermissivePluginGenerationGuard();
-            services.WithFixedBackendSilos();
         }
 
         return (Reeve.Infrastructure.Workloads.WorkloadDefaultedPortsReport)services
@@ -488,7 +412,6 @@ public sealed class WorkloadHostSeamRegistrationTests
         var services = BaseServices();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
 
         services.Should().Contain(
             d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
@@ -503,18 +426,6 @@ public sealed class WorkloadHostSeamRegistrationTests
         named.Should().HaveCount(Report(services).OnLibraryDefaults.Count);
         named.Should().Contain(e => e.Message.Contains(nameof(IWorkloadClock), StringComparison.Ordinal));
         named.Should().Contain(e => e.Message.Contains(nameof(IWorkloadInstallationIdentity), StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void The_observation_store_resolves_on_a_connection_of_its_own_created_only_when_used()
-    {
-        using var provider = BuildProvider();
-
-        var store = provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.RedisObservationStore>();
-
-        store.Should().BeSameAs(provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.RedisObservationStore>());
-        provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.ObservationRedisConnection>()
-            .IsConnectionCreated.Should().BeFalse();
     }
 
     private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Workloads.WorkloadDefaultedPortsLogger>

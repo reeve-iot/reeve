@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Reeve.Cluster;
 
@@ -65,35 +65,19 @@ internal sealed class FencedReplica : IAsyncDisposable
 
     public async Task FenceAsync()
     {
-        var connectionString = host.Services.GetRequiredService<IConfiguration>().GetConnectionString("PrimaryDatabase");
-        await using (var connection = new NpgsqlConnection(connectionString))
-        {
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand("DELETE FROM reeve_cluster.member WHERE replica_id = @id", connection);
-            command.Parameters.AddWithValue("id", replicaId);
-            (await command.ExecuteNonQueryAsync()).Should().Be(1, "the replica holds exactly one member row");
-        }
-
-        var health = host.Services.GetRequiredService<HealthCheckService>();
-        using var bound = new CancellationTokenSource(Wait);
-        string? phase;
-        while ((phase = await PhaseAsync(health, bound.Token)) != nameof(ReplicaPhase.Fenced))
-        {
-            try
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(50), bound.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                throw new TimeoutException($"The replica did not fence: it is {phase}.");
-            }
-        }
+        await EndMembershipAsync(host.Services);
+        await host.Services.WaitUntilAsync(ReplicaPhase.Fenced);
     }
 
-    private static async Task<string?> PhaseAsync(HealthCheckService health, CancellationToken cancellationToken)
+    public static async Task EndMembershipAsync(IServiceProvider services)
     {
-        var report = await health.CheckHealthAsync(registration => registration.Name == ClusterReadiness.CheckName, cancellationToken);
-        return report.Entries[ClusterReadiness.CheckName].Data["phase"] as string;
+        await using var connection = new NpgsqlConnection(
+            services.GetRequiredService<IConfiguration>().GetConnectionString("PrimaryDatabase"));
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "UPDATE reeve_cluster.member SET state = 'fenced', lease_expires_at = now() WHERE replica_id = @id", connection);
+        command.Parameters.AddWithValue("id", services.GetRequiredService<IOptions<ClusterOptions>>().Value.ReplicaId!);
+        (await command.ExecuteNonQueryAsync()).Should().Be(1, "the replica holds exactly one member row");
     }
 
     public Task DrainAsync(CancellationToken cancellationToken) => host.Services.GetServices<IHostedService>()

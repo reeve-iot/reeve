@@ -36,7 +36,7 @@ public sealed class PartialTypeLoadAlertSubscriber : ISystemAlertSubscriber
 }
 
 /// <summary>Cannot load once the missing assembly is absent, which makes the assembly's type list partial.</summary>
-public sealed class BrokenTriggers : MissingBase, ITriggerPluginRegistration
+public sealed class BrokenAlertSubscriber : MissingBase, ISystemAlertSubscriber
 {
-    public IReadOnlyCollection<ITriggerPluginFactory> GetTriggerPluginFactories() => [];
+    public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct) => Task.CompletedTask;
 }

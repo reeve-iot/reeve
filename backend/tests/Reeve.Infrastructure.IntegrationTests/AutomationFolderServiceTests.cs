@@ -30,7 +30,7 @@ public sealed class AutomationFolderServiceTests
         var db = TestDbContextFactory.Create(nameof(GetFoldersAsync_returns_empty_when_no_folders));
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
-        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock);
 
         var result = await service.GetFoldersAsync(userId);
 
@@ -41,7 +41,7 @@ public sealed class AutomationFolderServiceTests
     public async Task CreateFolderAsync_persists_folder()
     {
         var db = TestDbContextFactory.Create(nameof(CreateFolderAsync_persists_folder));
-        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock);
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var request = new CreateAutomationFolderRequest("My Folder", "folder", "#FF0000");
@@ -63,7 +63,7 @@ public sealed class AutomationFolderServiceTests
         var folder = new AutomationFolder(Guid.NewGuid(), "Old", null, null, userId, DateTimeOffset.UtcNow);
         db.AutomationFolders.Add(folder);
         await db.SaveChangesAsync();
-        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock);
 
         var request = new UpdateAutomationFolderRequest("New", "new-icon", "#00FF00");
         var result = await service.UpdateFolderAsync(userId, folder.Id, request);
@@ -90,7 +90,7 @@ public sealed class AutomationFolderServiceTests
         db.Automations.Add(automation);
 
         await db.SaveChangesAsync();
-        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock);
 
         await service.DeleteFolderAsync(userId, folder.Id);
 
@@ -120,7 +120,7 @@ public sealed class AutomationFolderServiceTests
         await db.SaveChangesAsync();
         await db.WorkflowStore().Database.ExecuteSqlAsync(
             $"UPDATE automation.workflows SET host_metadata = jsonb_build_object('folderId', {doomed.Id.ToString("D")}, 'note', 'by hand') WHERE id = {withOtherKey.Id}");
-        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock);
 
         await service.DeleteFolderAsync(userId, doomed.Id);
 
@@ -148,7 +148,7 @@ public sealed class AutomationFolderServiceTests
             await db.SeedWorkflowAsync(workflow);
         await db.SaveChangesAsync();
         var before = await db.WorkflowStore().Workflows.AsNoTracking().ToDictionaryAsync(w => w.Id, w => w.Revision);
-        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+        var service = new AutomationFolderService(db, db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db), _clock);
 
         await service.DeleteFolderAsync(userId, doomed.Id);
 
@@ -182,7 +182,7 @@ public sealed class AutomationFolderServiceTests
         await using var workflowDb = WorkflowContextForTests.Over(connectionString);
 
         var service = new AutomationFolderService(
-            faulting, workflowDb, new ReeveWorkflowEditorTransaction(faulting, workflowDb, new RecordingWorkflowWriteLog()), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+            faulting, workflowDb, new ReeveWorkflowEditorTransaction(faulting, workflowDb), _clock);
 
         var delete = async () => await service.DeleteFolderAsync(userId, folder.Id);
         await delete.Should().ThrowAsync<InvalidOperationException>();

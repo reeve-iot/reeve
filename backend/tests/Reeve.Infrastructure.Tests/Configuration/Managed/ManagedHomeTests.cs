@@ -115,7 +115,7 @@ public sealed class ManagedHomeTests
     public void An_applied_declaration_is_installed_and_logged_under_the_feature_without_its_coordinates()
     {
         var recorder = new TrustedKeysLogRecorder();
-        using var services = new ServiceCollection().AddLogging(b => b.AddProvider(recorder)).AddSingleton<HomeConfigProvider>().BuildServiceProvider();
+        using var services = new ServiceCollection().AddLogging(b => b.AddProvider(recorder)).AddSingleton(HomeConfigs.Provider()).BuildServiceProvider();
         var declared = ManagedHome.Build(Valid());
 
         ManagedHome.Binding.Changed(services)(declared);

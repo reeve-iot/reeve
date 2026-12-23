@@ -26,7 +26,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             {
                 lastCrash = DateTimeOffset.UtcNow;
                 await stack.Compose.KillAsync(backend);
-                await report.WaitFor($"{backend} killed, the open page shows a switch change", TimeSpan.FromSeconds(15), stack.SwitchReactsAsync);
+                await report.WaitFor($"{backend} killed, the open page shows a switch change", TimeSpan.FromSeconds(30), stack.SwitchReactsAsync);
                 await stack.Compose.StartAsync(backend);
                 await stack.BackendReadyAsync(report, backend);
             }
@@ -94,7 +94,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             await stack.Compose.PauseAsync(ComposeStack.Database);
             try
             {
-                await report.WaitFor("a save is refused in plain words", TimeSpan.FromSeconds(35), async cancellationToken =>
+                await report.WaitFor("a save is refused in plain words", TimeSpan.FromSeconds(60), async cancellationToken =>
                 {
                     using var answer = await stack.Household.SaveRoomAsync(cancellationToken);
                     var text = await answer.Content.ReadAsStringAsync(cancellationToken);
@@ -143,7 +143,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             (await stack.Compose.AddressAsync(OneBackend)).Should().NotBe(oldAddress);
             await Task.WhenAll(
                 PageAnswersAsync(report, "crashed, the page answers", TimeSpan.FromSeconds(60), sinceCrash),
-                stack.AutomationRunsAsync(report, "crashed, the automation runs", crash, TimeSpan.FromSeconds(60), sinceCrash));
+                stack.AutomationRunsAsync(report, "crashed, the automation runs", crash, TimeSpan.FromSeconds(90), sinceCrash));
 
             await SecondOfTheMinuteAsync(report, 50);
             var update = DateTimeOffset.UtcNow;

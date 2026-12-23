@@ -11,14 +11,13 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads;
 
-internal sealed class WorkloadDiagnosticsSinkFactory : IWorkloadDiagnosticsSinkFactory, IPluginRollAlertClearer
+internal sealed class WorkloadDiagnosticsSinkFactory : IWorkloadDiagnosticsSinkFactory
 {
     private readonly IServiceScopeFactory scopeFactory;
     private readonly ISystemClock clock;
     private readonly ILoggerFactory loggerFactory;
     private readonly ISystemAlertBus alertBus;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, IWorkloadDiagnosticsSink> cache = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, PluginIssueRegistry> registries = new();
 
     public WorkloadDiagnosticsSinkFactory(
         IServiceScopeFactory scopeFactory,
@@ -33,17 +32,12 @@ internal sealed class WorkloadDiagnosticsSinkFactory : IWorkloadDiagnosticsSinkF
     }
 
     public IWorkloadDiagnosticsSink Create(Guid instanceId) =>
-        cache.GetOrAdd(instanceId, id => new Sink(GetRegistry(id)));
-
-    public Task ClearRollAsync(Guid instanceId, string code, Guid intentId, CancellationToken cancellationToken) =>
-        GetRegistry(instanceId).ClearRollIssueAsync(code, intentId, cancellationToken);
-
-    private PluginIssueRegistry GetRegistry(Guid instanceId) => registries.GetOrAdd(instanceId, id => new PluginIssueRegistry(
-        id,
-        scopeFactory,
-        clock,
-        loggerFactory.CreateLogger($"WorkloadRepairs.{id:N}.IssueRegistry"),
-        alertBus));
+        cache.GetOrAdd(instanceId, id => new Sink(new PluginIssueRegistry(
+            id,
+            scopeFactory,
+            clock,
+            loggerFactory.CreateLogger($"WorkloadRepairs.{id:N}.IssueRegistry"),
+            alertBus)));
 
     public void Prune(IEnumerable<Guid> liveInstanceIds)
     {
@@ -59,11 +53,6 @@ internal sealed class WorkloadDiagnosticsSinkFactory : IWorkloadDiagnosticsSinkF
             {
                 cache.TryRemove(id, out _);
             }
-        }
-
-        foreach (var id in registries.Keys)
-        {
-            if (!live.Contains(id)) registries.TryRemove(id, out _);
         }
     }
 

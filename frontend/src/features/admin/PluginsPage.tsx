@@ -22,13 +22,15 @@ import { queryKeys } from '../../lib/queryKeys'
 import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { toneToChipColor } from '../ui/statusTone'
 import type { ConfigFlowStep as ConfigFlowStepDtoForOptions } from '../../contracts/generated/configFlow'
-import type { PluginInstanceResponse, PluginTypeResponse } from '../../contracts/generated/plugins'
+import type { PluginInstanceResponse, PluginOperation, PluginTypeResponse } from '../../contracts/generated/plugins'
 import { PluginInstanceCard } from './PluginInstanceCard'
 import { PluginInstanceForm } from './PluginInstanceForm'
+import { PluginOperationLine } from './PluginOperationLine'
 import { PluginReloadModal } from './PluginReloadModal'
 import { PluginVerifiedBadge } from './PluginVerifiedBadge'
 import { PluginListFilter } from './PluginListFilter'
 import { startingRefetchDelay } from './startingInstancePoll'
+import { usePluginOperations } from './usePluginOperations'
 import {
   PLUGIN_LIST_FILTER_DEFAULT,
   pluginPassesFilter,
@@ -91,6 +93,7 @@ function DeleteRetentionNotice({ instanceId }: { instanceId: string }) {
 
 function renderPluginTypeCard(
   pluginType: PluginTypeResponse,
+  operation: PluginOperation | undefined,
   pluginInstallOn: boolean,
   onAddInstance: (pluginType: PluginTypeResponse) => void,
 ) {
@@ -153,6 +156,7 @@ function renderPluginTypeCard(
         {pluginType.loadError ? (
           <Alert severity="error">{pluginType.loadError}</Alert>
         ) : null}
+        <PluginOperationLine operation={operation} instanceId={null} />
         <Button
           variant="contained"
           size="small"
@@ -173,11 +177,12 @@ interface TypesTabProps {
   onFilterChange: (next: PluginListFilterValue) => void
   types: PluginTypeResponse[]
   filteredTypes: PluginTypeResponse[]
+  operationOf: (pluginTypeId: string) => PluginOperation | undefined
   pluginInstallOn: boolean
   onAddInstance: (pluginType: PluginTypeResponse) => void
 }
 
-function renderTypesTab({ filter, onFilterChange, types, filteredTypes, pluginInstallOn, onAddInstance }: TypesTabProps) {
+function renderTypesTab({ filter, onFilterChange, types, filteredTypes, operationOf, pluginInstallOn, onAddInstance }: TypesTabProps) {
   return (
     <CardContent sx={{ p: 3 }}>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 1 }}>
@@ -186,16 +191,16 @@ function renderTypesTab({ filter, onFilterChange, types, filteredTypes, pluginIn
             Available plugins
           </Typography>
           <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
-            Plugin types discovered from the plugins directory.
+            Plugin types installed on this hub.
           </Typography>
         </Box>
         <PluginListFilter value={filter} onChange={onFilterChange} />
       </Box>
       {types.length === 0 ? (
         <Box sx={{ py: 3, textAlign: 'center' }}>
-          <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>No plugins discovered</Typography>
+          <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>No plugins installed</Typography>
           <Typography variant="body2" color="textSecondary">
-            Place plugin assemblies in the configured plugins directory and restart the server.
+            Install one from the marketplace.
           </Typography>
         </Box>
       ) : filteredTypes.length === 0 ? (
@@ -207,7 +212,7 @@ function renderTypesTab({ filter, onFilterChange, types, filteredTypes, pluginIn
         </Box>
       ) : (
         <Stack spacing={2}>
-          {filteredTypes.map((pluginType) => renderPluginTypeCard(pluginType, pluginInstallOn, onAddInstance))}
+          {filteredTypes.map((pluginType) => renderPluginTypeCard(pluginType, operationOf(pluginType.pluginTypeId), pluginInstallOn, onAddInstance))}
         </Stack>
       )}
     </CardContent>
@@ -297,7 +302,7 @@ function renderInstanceNotices(instance: PluginInstanceResponse, props: Instance
                 {isDisabling ? (
                   <Alert severity="warning" data-testid="plugin-disable-confirm">
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>Disable {instance.displayName}?</Typography>
-                    <Typography variant="body2">The plugin stops on every replica and its workloads are stopped until you enable it again. Devices that come only from this plugin stop updating and cannot be controlled, so scenes, automations and dashboards that use them stop working with them. Nothing is deleted: enabling the plugin again brings them back.</Typography>
+                    <Typography variant="body2">The plugin and its workloads stop until you enable it again. Devices that come only from this plugin stop updating and cannot be controlled, so scenes, automations and dashboards that use them stop working with them. Nothing is deleted: enabling the plugin again brings them back.</Typography>
                     {toggleEnabledMutation.error && toggleEnabledMutation.variables?.instanceId === instance.id ? (
                       <Typography variant="body2" sx={{ color: 'error.main', mt: 1 }}>{toggleEnabledMutation.error.message}</Typography>
                     ) : null}
@@ -356,6 +361,7 @@ function renderInstanceNotices(instance: PluginInstanceResponse, props: Instance
 }
 
 interface InstanceCardContext {
+  operation: PluginOperation | undefined
   canManage: boolean
   pluginType: PluginTypeResponse | undefined
   workloads: Parameters<typeof unsettledWorkloadOf>[1]
@@ -401,6 +407,7 @@ function renderInstanceCard(instance: PluginInstanceResponse, context: InstanceC
       onView={context.onView}
       onDelete={context.onDelete}
     >
+      <PluginOperationLine operation={context.operation} instanceId={instance.id} />
       {renderInstanceNotices(instance, {
         feedback: context.resyncFeedback,
         diagnosticsFeedback: context.diagnosticsFeedback,
@@ -493,6 +500,7 @@ export function PluginsPage() {
     throwOnError: false,
   })
   useWorkloadRealtimeSync()
+  const operationOf = usePluginOperations(canManage)
 
   const [activeTab, setActiveTab] = useState<TabValue>('instances')
   const [formMode, setFormMode] = useState<FormMode>(null)
@@ -716,6 +724,7 @@ export function PluginsPage() {
               onFilterChange: applyFilter,
               types,
               filteredTypes,
+              operationOf,
               pluginInstallOn,
               onAddInstance: handleAddInstance,
             })
@@ -748,6 +757,7 @@ export function PluginsPage() {
               onAdd: () => setActiveTab('types'),
               renderInstance: (instance) =>
                 renderInstanceCard(instance, {
+                  operation: operationOf(instance.pluginTypeId),
                   canManage,
                   pluginType: findPluginType(instance.pluginTypeId),
                   workloads: workloadsQuery.data,

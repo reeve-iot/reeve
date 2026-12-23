@@ -29,7 +29,7 @@ public sealed class AlertQueryServiceTests
     private static AlertViewer Viewer(Guid userId, params string[] codes) => new(userId, new HashSet<string>(codes, StringComparer.Ordinal));
 
     private AlertQueryService Service(ReeveDbContext db) =>
-        new(db, db.WorkflowStore(), new AuthorizationService(db, HomeConfigs.Over(db), clock), Substitute.For<IPatScopeFilter>(), clock);
+        new(db, db.WorkflowStore(), new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock), Substitute.For<IPatScopeFilter>(), clock);
 
     private static async Task<Guid> SeedAdminAsync(ReeveDbContext db)
     {
@@ -334,7 +334,7 @@ public sealed class AlertQueryServiceTests
             new Claim(PatScopeClaims.TokenIdClaim, Guid.NewGuid().ToString()),
             new Claim(PatScopeClaims.ScopeJsonClaim, "{}")
         ], "pat"));
-        var service = new AlertQueryService(db, db.WorkflowStore(), new AuthorizationService(db, HomeConfigs.Over(db), clock), patScope, clock);
+        var service = new AlertQueryService(db, db.WorkflowStore(), new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock), patScope, clock);
         var viewer = new AlertViewer(user, new HashSet<string>([PermissionCodes.DevicesManage], StringComparer.Ordinal), principal);
 
         var page = await service.ListAsync(viewer, new AlertListQuery());
@@ -484,13 +484,13 @@ public sealed class AlertQueryServiceTests
         db.PluginInstances.Add(new PluginInstance(plugin, "plugin.test", "Instance", true, T0));
         await db.SaveChangesAsync();
         Dictionary<string, string?> Issue(string code) => new() { ["pluginInstanceId"] = plugin.ToString("D"), ["code"] = code };
-        var safeMode = await RaiseAsync(db, "cluster.safe_mode", new() { ["replica"] = "reeve-1" }, IssueSeverity.Critical);
-        await RaiseAsync(db, "cluster.start_refused", new() { ["replica"] = "reeve-2" }, IssueSeverity.Warning);
+        var refused = await RaiseAsync(db, "configuration.invalid", new() { ["feature"] = "egress", ["replica"] = "reeve-1" }, IssueSeverity.Error);
+        await RaiseAsync(db, "configuration.pending", new() { ["feature"] = "egress", ["replica"] = "reeve-2" }, IssueSeverity.Warning);
         var snoozed = await RaiseAsync(db, "plugin.issue", Issue("snoozed"), IssueSeverity.Error);
         var silenced = await RaiseAsync(db, "plugin.issue", Issue("silenced"), IssueSeverity.Critical);
         await RaiseAsync(db, "plugin.issue", Issue("open"), IssueSeverity.Warning);
         var resolved = await RaiseAsync(db, "workload.volumes_awaiting_decision", new() { ["volumeId"] = "v" }, IssueSeverity.Warning);
-        await registry.AcknowledgeAsync(safeMode.Fingerprint, user, T0);
+        await registry.AcknowledgeAsync(refused.Fingerprint, user, T0);
         await registry.SnoozeAsync(snoozed.Fingerprint, TimeSpan.FromHours(1), user, null, T0);
         await registry.SilenceAsync(silenced.Fingerprint, user, null, T0);
         await registry.ClearAsync(resolved.Fingerprint, T0);
@@ -499,8 +499,8 @@ public sealed class AlertQueryServiceTests
 
         worst.Should().BeEquivalentTo(new Dictionary<string, AlertKindSeverities>
         {
-            ["cluster.safe_mode"] = new(IssueSeverity.Critical, null),
-            ["cluster.start_refused"] = new(IssueSeverity.Warning, IssueSeverity.Warning),
+            ["configuration.invalid"] = new(IssueSeverity.Error, null),
+            ["configuration.pending"] = new(IssueSeverity.Warning, IssueSeverity.Warning),
             ["plugin.issue"] = new(IssueSeverity.Critical, IssueSeverity.Warning),
         });
     }

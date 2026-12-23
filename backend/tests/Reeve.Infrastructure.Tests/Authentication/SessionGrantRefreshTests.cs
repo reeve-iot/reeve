@@ -1,268 +1,185 @@
 using System.Net.Sockets;
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using Npgsql;
 using Reeve.Application.Authentication;
-using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
-using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Integrations;
-using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Authentication.Sessions;
+using Reeve.Infrastructure.Authorization.Reconciling;
 
 namespace Reeve.Infrastructure.Tests.Authentication;
 
-public sealed class SessionGrantRefreshTests : IDisposable
+public sealed class SessionGrantRefreshTests
 {
-    private const int IntervalMinutes = 60;
     private const string SessionId = "session-a";
-    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(IntervalMinutes);
 
     private readonly ISessionStore sessionStore = Substitute.For<ISessionStore>();
     private readonly IUserGrantSource grantSource = Substitute.For<IUserGrantSource>();
-    private readonly MemoryCache cache = new(new MemoryCacheOptions());
-    private readonly ManualClock clock = new(new DateTimeOffset(2026, 11, 5, 12, 0, 0, TimeSpan.Zero));
-    private readonly SessionSlideThrottle throttle;
+    private readonly IConfigView<AccessState> access = Substitute.For<IConfigView<AccessState>>();
+    private readonly IOidcSessionRefresh oidcRefresh = Substitute.For<IOidcSessionRefresh>();
+    private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 11, 5, 12, 0, 0, TimeSpan.Zero));
     private readonly Guid userId = Guid.NewGuid();
-    private readonly ReeveDbContext unusedDbContext = new(
-        new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=unused.invalid").Options);
-
-    private StoredSession stored;
 
     public SessionGrantRefreshTests()
     {
-        throttle = new SessionSlideThrottle(cache, Options.Create(new RedisOptions { SessionSlideIntervalMinutes = IntervalMinutes }));
-        stored = new StoredSession(
-            userId,
-            new CurrentUserResponse(userId, "taylor", "Taylor", null, false, ["Household Member"], ["devices.view"]),
-            clock.GetUtcNow());
-        sessionStore.GetSessionAsync(SessionId, Arg.Any<CancellationToken>()).Returns(_ => stored);
-        sessionStore.ReplaceSessionUserAsync(SessionId, Arg.Any<CurrentUserResponse>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                stored = stored with { User = call.ArgAt<CurrentUserResponse>(1) };
-                return true;
-            });
-    }
-
-    public void Dispose()
-    {
-        cache.Dispose();
-        unusedDbContext.Dispose();
+        SessionIs(provider: null, lastSync: null);
     }
 
     [Fact]
-    public async Task A_grant_the_database_gained_is_honoured_by_the_request_that_finds_it()
+    public async Task A_right_withdrawn_in_the_snapshot_is_gone_on_the_next_request()
     {
-        DatabaseHolds(["Household Member"], ["devices.view", "scenes.control"]);
+        SnapshotGrants("devices.view", "scenes.control");
+        PermissionsOf(await AuthenticateAsync()).Should().BeEquivalentTo("devices.view", "scenes.control");
+
+        SnapshotGrants("devices.view");
+
+        PermissionsOf(await AuthenticateAsync()).Should().BeEquivalentTo("devices.view");
+        await grantSource.DidNotReceive().ReadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_principal_names_the_user_and_the_session()
+    {
+        SnapshotGrants("devices.view");
 
         var principal = await AuthenticateAsync();
 
-        principal.HasClaim(AuthenticationConstants.PermissionsClaim, "scenes.control").Should().BeTrue();
-        stored.User.Permissions.Should().Contain("scenes.control", "the next request on any replica reads the refreshed snapshot");
+        principal.FindFirstValue(ClaimTypes.NameIdentifier).Should().Be(userId.ToString());
+        principal.Identity!.Name.Should().Be("taylor");
+        principal.FindFirstValue(AuthenticationConstants.SessionIdClaim).Should().Be(SessionId);
+        principal.FindFirstValue(AuthenticationConstants.TokenTypeClaim).Should().Be(AuthenticationConstants.AccessTokenType);
     }
 
     [Fact]
-    public async Task A_grant_the_database_lost_is_refused_once_the_interval_has_passed()
+    public async Task A_user_the_snapshot_does_not_know_yet_gets_the_rights_the_database_holds()
     {
-        stored = stored with { User = stored.User with { Permissions = ["devices.view", "scenes.control"] } };
-        DatabaseHolds(["Household Member"], ["devices.view", "scenes.control"]);
-        await AuthenticateAsync();
-        DatabaseHolds(["Household Member"], ["devices.view"]);
-        clock.Advance(Interval);
+        SnapshotGrantsNothing();
+        DatabaseGrants("devices.view");
 
-        var principal = await AuthenticateAsync();
-
-        principal.HasClaim(AuthenticationConstants.PermissionsClaim, "scenes.control").Should().BeFalse();
-        principal.HasClaim(AuthenticationConstants.PermissionsClaim, "devices.view").Should().BeTrue();
+        PermissionsOf(await AuthenticateAsync()).Should().BeEquivalentTo("devices.view");
     }
 
     [Fact]
-    public async Task The_database_is_not_read_again_inside_the_interval_and_is_once_it_passes()
+    public async Task A_replica_without_a_snapshot_reads_the_rights_from_the_database()
     {
-        DatabaseHolds(["Household Member"], ["devices.view"]);
-        await AuthenticateAsync();
-        DatabaseHolds(["Household Member"], ["devices.view", "scenes.control"]);
-        clock.Advance(Interval - TimeSpan.FromMinutes(1));
+        access.TryGet().Returns((AccessState?)null);
+        DatabaseGrants("home.manage");
 
-        var inside = await AuthenticateAsync();
-        clock.Advance(TimeSpan.FromMinutes(1));
-        var after = await AuthenticateAsync();
-
-        inside.HasClaim(AuthenticationConstants.PermissionsClaim, "scenes.control").Should().BeFalse();
-        after.HasClaim(AuthenticationConstants.PermissionsClaim, "scenes.control").Should().BeTrue();
-        await grantSource.Received(2).ReadAsync(userId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Grants_the_session_already_holds_are_not_written_back()
-    {
-        DatabaseHolds(["Household Member"], ["devices.view"]);
-
-        await AuthenticateAsync();
-
-        await sessionStore.DidNotReceive().ReplaceSessionUserAsync(Arg.Any<string>(), Arg.Any<CurrentUserResponse>(), Arg.Any<CancellationToken>());
+        PermissionsOf(await AuthenticateAsync()).Should().BeEquivalentTo("home.manage");
     }
 
     [Fact]
     public async Task A_user_who_can_no_longer_sign_in_has_the_session_refused_and_removed()
     {
+        SnapshotGrantsNothing();
         grantSource.ReadAsync(userId, Arg.Any<CancellationToken>()).Returns((UserGrants?)null);
 
-        var result = await TryAuthenticateAsync();
+        (await TryAuthenticateAsync()).Succeeded.Should().BeFalse();
 
-        result.Succeeded.Should().BeFalse();
         await sessionStore.Received(1).DeleteSessionAsync(SessionId, userId, Arg.Any<CancellationToken>());
-        await sessionStore.DidNotReceive().ReplaceSessionUserAsync(Arg.Any<string>(), Arg.Any<CurrentUserResponse>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task A_refused_user_is_asked_about_again_by_the_next_request_not_after_an_interval()
+    public async Task A_database_that_is_away_fails_the_request_of_an_unknown_user_and_keeps_the_session()
     {
-        grantSource.ReadAsync(userId, Arg.Any<CancellationToken>()).Returns((UserGrants?)null);
-        await TryAuthenticateAsync();
-        clock.Advance(TimeSpan.FromMinutes(1));
-
-        var result = await TryAuthenticateAsync();
-
-        result.Succeeded.Should().BeFalse();
-        await grantSource.Received(2).ReadAsync(userId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_session_revoked_while_its_grants_were_refreshed_still_answers_from_the_database()
-    {
-        DatabaseHolds(["Household Member"], ["devices.view", "scenes.control"]);
-        sessionStore.ReplaceSessionUserAsync(SessionId, Arg.Any<CurrentUserResponse>(), Arg.Any<CancellationToken>()).Returns(false);
-
-        var principal = await AuthenticateAsync();
-
-        principal.HasClaim(AuthenticationConstants.PermissionsClaim, "scenes.control").Should().BeTrue();
-        stored.User.Permissions.Should().NotContain("scenes.control");
-    }
-
-    [Fact]
-    public async Task A_due_slide_the_database_cannot_answer_keeps_the_expiry_and_serves_the_snapshot()
-    {
-        DatabaseIsDown();
-
-        var principal = await AuthenticateAsync();
-
-        principal.HasClaim(AuthenticationConstants.PermissionsClaim, "devices.view").Should().BeTrue();
-        await sessionStore.DidNotReceive().RefreshSessionTtlAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_slide_the_database_could_not_answer_is_retried_after_a_minute_not_by_every_request()
-    {
-        DatabaseIsDown();
-        await AuthenticateAsync();
-        clock.Advance(TimeSpan.FromSeconds(59));
-
-        await AuthenticateAsync();
-        await grantSource.Received(1).ReadAsync(userId, Arg.Any<CancellationToken>());
-        clock.Advance(TimeSpan.FromSeconds(1));
-        DatabaseHolds(["Household Member"], ["devices.view"]);
-        await AuthenticateAsync();
-
-        await sessionStore.Received(1).RefreshSessionTtlAsync(SessionId, userId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_database_that_refuses_the_connection_through_ef_core_skips_the_slide()
-    {
-        await using var unreachable = new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=127.0.0.1;Port=1;Timeout=5;Pooling=false").Options);
-
-        var result = await TryAuthenticateAsync(new DatabaseUserGrantSource(unreachable));
-
-        result.Succeeded.Should().BeTrue();
-        await sessionStore.DidNotReceive().RefreshSessionTtlAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_session_removed_from_the_store_is_refused_while_the_database_is_down()
-    {
-        DatabaseIsDown();
-        sessionStore.GetSessionAsync(SessionId, Arg.Any<CancellationToken>()).Returns((StoredSession?)null);
-
-        var result = await TryAuthenticateAsync();
-
-        result.Succeeded.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_database_error_that_is_not_an_outage_still_fails_the_request()
-    {
-        grantSource.ReadAsync(userId, Arg.Any<CancellationToken>())
-            .ThrowsAsync(new PostgresException("relation does not exist", "ERROR", "ERROR", PostgresErrorCodes.UndefinedTable));
-
-        var act = () => TryAuthenticateAsync();
-
-        await act.Should().ThrowAsync<PostgresException>();
-        await sessionStore.DidNotReceive().RefreshSessionTtlAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    private void DatabaseIsDown() =>
+        SnapshotGrantsNothing();
         grantSource.ReadAsync(userId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new NpgsqlException("Failed to connect", new SocketException((int)SocketError.ConnectionRefused)));
 
-    private void DatabaseHolds(string[] roles, string[] permissions) =>
-        grantSource.ReadAsync(userId, Arg.Any<CancellationToken>()).Returns(new UserGrants(roles, permissions));
+        var act = TryAuthenticateAsync;
 
-    private async Task<System.Security.Claims.ClaimsPrincipal> AuthenticateAsync()
+        await act.Should().ThrowAsync<NpgsqlException>();
+        await sessionStore.DidNotReceive().DeleteSessionAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_provider_session_synced_more_than_five_minutes_ago_asks_for_a_refresh_and_goes_on()
+    {
+        SnapshotGrants("devices.view");
+        SessionIs(Guid.NewGuid(), clock.GetUtcNow() - TimeSpan.FromMinutes(6));
+
+        PermissionsOf(await AuthenticateAsync()).Should().BeEquivalentTo("devices.view");
+
+        oidcRefresh.Received(1).Request(SessionKeys.Of(SessionId));
+    }
+
+    [Fact]
+    public async Task A_provider_session_that_never_synced_counts_from_its_sign_in()
+    {
+        SnapshotGrants("devices.view");
+        SessionIs(Guid.NewGuid(), lastSync: null);
+        await AuthenticateAsync();
+        oidcRefresh.DidNotReceive().Request(Arg.Any<string>());
+
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await AuthenticateAsync();
+
+        oidcRefresh.Received(1).Request(SessionKeys.Of(SessionId));
+    }
+
+    [Fact]
+    public async Task A_session_that_needs_no_refresh_asks_for_none()
+    {
+        SnapshotGrants("devices.view");
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await AuthenticateAsync();
+        SessionIs(Guid.NewGuid(), clock.GetUtcNow() - TimeSpan.FromMinutes(4));
+        await AuthenticateAsync();
+
+        oidcRefresh.DidNotReceive().Request(Arg.Any<string>());
+    }
+
+    private void SessionIs(Guid? provider, DateTimeOffset? lastSync)
+    {
+        var now = clock.GetUtcNow();
+        sessionStore.GetSessionAsync(SessionId, Arg.Any<CancellationToken>())
+            .Returns(new StoredSession(userId, "taylor", now, now + TimeSpan.FromDays(30), provider, lastSync));
+    }
+
+    private void SnapshotGrants(params string[] codes) =>
+        access.TryGet().Returns(AccessState.Build(
+            new AccessRows([(userId, UserStatus.Active)], [.. codes.Select(code => (userId, code))], [], [], [])));
+
+    private void SnapshotGrantsNothing() => access.TryGet().Returns(AccessState.Build(new AccessRows([], [], [], [], [])));
+
+    private void DatabaseGrants(params string[] permissions) =>
+        grantSource.ReadAsync(userId, Arg.Any<CancellationToken>()).Returns(new UserGrants([], permissions));
+
+    private static string[] PermissionsOf(ClaimsPrincipal principal) =>
+        principal.FindAll(AuthenticationConstants.PermissionsClaim).Select(claim => claim.Value).ToArray();
+
+    private async Task<ClaimsPrincipal> AuthenticateAsync()
     {
         var result = await TryAuthenticateAsync();
         result.Succeeded.Should().BeTrue();
         return result.Principal!;
     }
 
-    private Task<AuthenticateResult> TryAuthenticateAsync() => TryAuthenticateAsync(grantSource);
-
-    private async Task<AuthenticateResult> TryAuthenticateAsync(IUserGrantSource grants)
+    private async Task<AuthenticateResult> TryAuthenticateAsync()
     {
         var options = new SessionCookieAuthenticationOptions { TimeProvider = clock };
         var optionsMonitor = Substitute.For<IOptionsMonitor<SessionCookieAuthenticationOptions>>();
         optionsMonitor.Get(Arg.Any<string>()).Returns(options);
-        optionsMonitor.CurrentValue.Returns(options);
 
         var handler = new SessionCookieAuthenticationHandler(
-            optionsMonitor,
-            NullLoggerFactory.Instance,
-            UrlEncoder.Default,
-            sessionStore,
-            Substitute.For<IOidcRefreshLease>(),
-            Substitute.For<Reeve.Application.Configuration.IOidcSettingsReader>(),
-            Substitute.For<IOidcBackchannelClient>(),
-            unusedDbContext,
-            throttle,
-            new OidcRoleSyncGate(Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>()),
-            grants);
-
-        var httpContext = new DefaultHttpContext();
-        httpContext.Request.Headers.Cookie = $"{SessionCookieDefaults.CookieName}={SessionId}";
+            optionsMonitor, NullLoggerFactory.Instance, UrlEncoder.Default, sessionStore,
+            Options.Create(new SessionOptions()), access, grantSource, oidcRefresh);
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Cookie = $"{SessionCookieDefaults.CookieName}={SessionId}";
         await handler.InitializeAsync(
-            new AuthenticationScheme(SessionCookieDefaults.SchemeName, null, typeof(SessionCookieAuthenticationHandler)),
-            httpContext);
+            new AuthenticationScheme(SessionCookieDefaults.SchemeName, null, typeof(SessionCookieAuthenticationHandler)), context);
 
         return await handler.AuthenticateAsync();
-    }
-
-    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
-    {
-        private DateTimeOffset now = start;
-
-        public override DateTimeOffset GetUtcNow() => now;
-
-        public void Advance(TimeSpan by) => now += by;
     }
 }

@@ -350,7 +350,7 @@ public sealed class AuthService(
     }
 
     public async Task CreatePasswordAsync(
-        Guid userId, string newPassword, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+        Guid userId, string newPassword, Func<CancellationToken, Task<bool>>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Creating a password is refused.");
         var user = await dbContext.Users
@@ -369,10 +369,7 @@ public sealed class AuthService(
 
         passwordPolicyValidator.Validate(newPassword);
 
-        if (commitGate is not null && !commitGate())
-        {
-            throw new StepUpRequiredException();
-        }
+        await using var gate = await StepUpGate.PassAsync(dbContext, commitGate, cancellationToken);
 
         var now = systemClock.UtcNow;
 
@@ -382,6 +379,7 @@ public sealed class AuthService(
         dbContext.AuditEntries.Add(new AuditEntry(
             Guid.NewGuid(), userId, "auth.password.created", "auth", "User set a first password on their account.", null, now));
         await dbContext.SaveChangesAsync(cancellationToken);
+        await gate.CommitAsync(cancellationToken);
     }
 
     public async Task LogoutAsync(Guid userId, CancellationToken cancellationToken = default)
