@@ -227,12 +227,6 @@ A pod that finishes stopping exits at once, so a longer grace period costs a rol
 renders after these values and wins: a `Hosting__ShutdownTimeoutSeconds` set there is not checked against the grace
 period.
 
-`automations.durableSleep.parkWhenAtLeastSeconds` (1 to 86400, default 30) makes a wait at least that long park its run
-as a database row instead of holding it in memory. Set it on every replica in one rollout, because a replica without
-parking support admits fires blind to parked runs. To turn parking off, set the value to `null` or `""` (the chart then
-sends an empty value). To do that safely, first set `86400`, wait until no parked sleep is left, then set `null`; see
-[automation and workflows](../reference/automation-and-workflows.md).
-
 ## Cluster timings
 
 The `cluster` block carries the cluster library's timings as `Cluster__*` variables on every replica (seconds in the
