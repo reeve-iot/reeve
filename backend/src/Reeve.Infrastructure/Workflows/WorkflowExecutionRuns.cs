@@ -24,11 +24,15 @@ public sealed class WorkflowExecutionRuns(IWorkflowExecutionStateStore stateStor
         WorkflowExecutionFilter filter, int page, int pageSize, CancellationToken cancellationToken)
     {
         var (number, size) = Paging.ClampPage(page, pageSize, MaxPageSize);
-        var engine = await EngineRowsAsync(filter, number, size, cancellationToken).ConfigureAwait(false);
         var machine = await MachineRowsAsync(filter, number, size, cancellationToken).ConfigureAwait(false);
+        if (machine.Count == 0)
+            return await EnginePageAsync(filter, number, size, cancellationToken).ConfigureAwait(false);
+
+        var engine = await EngineRowsAsync(filter, number, size, cancellationToken).ConfigureAwait(false);
         return
         [
             .. engine.Concat(machine)
+                .DistinctBy(row => row.ExecutionId)
                 .OrderByDescending(row => row.StartedAtUtc)
                 .ThenByDescending(row => row.ExecutionId)
                 .ApplyPage(number, size, MaxPageSize),
@@ -46,9 +50,7 @@ public sealed class WorkflowExecutionRuns(IWorkflowExecutionStateStore stateStor
         var read = new List<WorkflowExecutionStateRow>();
         for (var page = 1; page <= pages; page++)
         {
-            var rows = await stateStore.ListAsync(
-                filter.WorkflowId, filter.Statuses?.ToArray(), filter.FromUtc, filter.ToUtc, page, pageSize,
-                filter.ExecutionIds, cancellationToken).ConfigureAwait(false);
+            var rows = await EnginePageAsync(filter, page, pageSize, cancellationToken).ConfigureAwait(false);
             read.AddRange(rows);
             if (rows.Count < pageSize)
                 break;
@@ -56,6 +58,12 @@ public sealed class WorkflowExecutionRuns(IWorkflowExecutionStateStore stateStor
 
         return read;
     }
+
+    private Task<IReadOnlyList<WorkflowExecutionStateRow>> EnginePageAsync(
+        WorkflowExecutionFilter filter, int page, int pageSize, CancellationToken cancellationToken) =>
+        stateStore.ListAsync(
+            filter.WorkflowId, filter.Statuses?.ToArray(), filter.FromUtc, filter.ToUtc, page, pageSize,
+            filter.ExecutionIds, cancellationToken);
 
     private async Task<IReadOnlyList<WorkflowExecutionStateRow>> MachineRowsAsync(
         WorkflowExecutionFilter filter, int pages, int pageSize, CancellationToken cancellationToken)
@@ -85,7 +93,7 @@ public sealed class WorkflowExecutionRuns(IWorkflowExecutionStateStore stateStor
         await using var scope = scopes.CreateAsyncScope();
         var numbers = await VersionNumbersAsync(
             scope.ServiceProvider.GetRequiredService<WorkflowDbContext>(), versionIds, cancellationToken).ConfigureAwait(false);
-        return [.. read.Select(row => MachineRunViews.ToStateRow(row, VersionNumberOf(row, row.RootVersionId, numbers)))];
+        return [.. read.Select(row => MachineRunViews.ToStateRow(row, VersionNumberOf(row.RootVersionId, numbers)))];
     }
 
     private async Task<WorkflowExecutionStateRow> DetailOfAsync(MachineRunSnapshot snapshot, CancellationToken cancellationToken)
@@ -97,7 +105,7 @@ public sealed class WorkflowExecutionRuns(IWorkflowExecutionStateStore stateStor
             .FirstOrDefaultAsync(log => log.Id == snapshot.Row.ExecutionId, cancellationToken).ConfigureAwait(false);
         var numbers = await VersionNumbersAsync(db, [image.RootVersionId], cancellationToken).ConfigureAwait(false);
         return MachineRunViews.ToDetailRow(
-            snapshot.Row, image, history, VersionNumberOf(snapshot.Row, image.RootVersionId, numbers));
+            snapshot.Row, image, history, VersionNumberOf(image.RootVersionId, numbers));
     }
 
     private static Task<Dictionary<Guid, int>> VersionNumbersAsync(
@@ -106,11 +114,6 @@ public sealed class WorkflowExecutionRuns(IWorkflowExecutionStateStore stateStor
             .Where(version => versionIds.Contains(version.Id))
             .ToDictionaryAsync(version => version.Id, version => version.VersionNumber, cancellationToken);
 
-    private static int VersionNumberOf(MachineRunRow row, Guid? versionId, Dictionary<Guid, int> numbers) =>
-        versionId is { } id && numbers.TryGetValue(id, out var number)
-            ? number
-            : row.State == MachineRunState.Finished
-                ? 0
-                : throw new InvalidOperationException(
-                    $"Run {row.ExecutionId} of workflow {row.WorkflowId} is unfinished and names no stored version of it. Cancel the run.");
+    private static int VersionNumberOf(Guid? versionId, Dictionary<Guid, int> numbers) =>
+        versionId is { } id ? numbers.GetValueOrDefault(id) : 0;
 }

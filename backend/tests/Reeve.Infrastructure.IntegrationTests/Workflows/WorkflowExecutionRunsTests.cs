@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workflows;
@@ -138,6 +139,58 @@ public sealed class WorkflowExecutionRunsTests
         (await world.ListAsync(new WorkflowExecutionFilter())).Should().ContainSingle().Which.WorkflowVersion.Should().Be(0);
     }
 
+    [Fact]
+    public async Task An_unfinished_run_that_names_no_version_is_listed_with_version_zero()
+    {
+        await using var world = await World.CreateAsync();
+        var id = await world.MachineAsync(Base);
+        await world.Database.WorkflowStore().Database.ExecuteSqlAsync(
+            $"UPDATE automation.machine_runs SET root_version_id = NULL WHERE execution_id = {id}");
+
+        var row = (await world.ListAsync(new WorkflowExecutionFilter())).Should().ContainSingle().Subject;
+
+        row.ExecutionId.Should().Be(id);
+        row.WorkflowVersion.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Without_machine_runs_the_1x_store_is_asked_once_for_the_asked_page()
+    {
+        await using var world = await World.CreateAsync();
+        var row = EngineRow(Base);
+        var engine = Substitute.For<IWorkflowExecutionStateStore>();
+        engine.ListAsync(default, default, default, default, default, default, default, default).ReturnsForAnyArgs([row]);
+
+        var listed = await world.RunsOver(engine).ListAsync(new WorkflowExecutionFilter(), 3, 2, CancellationToken.None);
+
+        listed.Should().Equal(row);
+        engine.ReceivedCalls().Should().ContainSingle();
+        await engine.Received(1).ListAsync(null, null, null, null, 3, 2, null, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_run_that_shifts_between_two_page_reads_is_listed_once()
+    {
+        await using var world = await World.CreateAsync();
+        var machine = await world.MachineAsync(Base);
+        var (first, shifted, last) = (EngineRow(Base.AddMinutes(3)), EngineRow(Base.AddMinutes(2)), EngineRow(Base.AddMinutes(1)));
+        var engine = Substitute.For<IWorkflowExecutionStateStore>();
+        engine.ListAsync(null, null, null, null, 1, 2, null, CancellationToken.None).Returns([first, shifted]);
+        engine.ListAsync(null, null, null, null, 2, 2, null, CancellationToken.None).Returns([shifted, last]);
+
+        var listed = await world.RunsOver(engine).ListAsync(new WorkflowExecutionFilter(), 2, 2, CancellationToken.None);
+
+        listed.Select(run => run.ExecutionId).Should().Equal(last.ExecutionId, machine);
+    }
+
+    private static WorkflowExecutionStateRow EngineRow(DateTimeOffset startedAt) => new()
+    {
+        ExecutionId = Guid.NewGuid(),
+        WorkflowId = Guid.NewGuid(),
+        Status = WorkflowExecutionStateStatus.Running,
+        StartedAtUtc = startedAt,
+    };
+
     private sealed class World(ReeveDbContext database, Guid userId, Guid workflowId, Guid versionId) : IAsyncDisposable
     {
         private readonly IServiceScopeFactory scopes = ScopesOver(database);
@@ -190,9 +243,10 @@ public sealed class WorkflowExecutionRunsTests
             database.WorkflowStore().Database.ExecuteSqlAsync(
                 $"UPDATE automation.machine_runs SET state = {state}, parked_kind = {parkedKind}, outcome = {outcome} WHERE execution_id = {executionId}");
 
+        public WorkflowExecutionRuns RunsOver(IWorkflowExecutionStateStore engine) => new(engine, new EfMachineRunStore(scopes), scopes);
+
         public Task<IReadOnlyList<WorkflowExecutionStateRow>> ListAsync(WorkflowExecutionFilter filter, int page = 1, int pageSize = 50) =>
-            new WorkflowExecutionRuns(
-                    new WorkflowExecutionStateStore(scopes, NullLogger<WorkflowExecutionStateStore>.Instance), new EfMachineRunStore(scopes), scopes)
+            RunsOver(new WorkflowExecutionStateStore(scopes, NullLogger<WorkflowExecutionStateStore>.Instance))
                 .ListAsync(filter, page, pageSize, CancellationToken.None);
 
         public async Task<IReadOnlyList<Guid>> IdsAsync(WorkflowExecutionFilter filter) =>
