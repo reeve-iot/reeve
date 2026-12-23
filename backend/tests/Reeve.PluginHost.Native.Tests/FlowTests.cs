@@ -23,7 +23,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     public async Task A_config_flow_starts_with_its_first_step() =>
         (await SameAsync(async plugin =>
         {
-            await plugin.OpenScopeAsync();
+            await plugin.OpenScopeAsync(Side.InstanceId);
             await ConfigStartAsync(plugin);
         })).Should().Contain(line => line.StartsWith("answer plugin.config.start") && line.Contains("\"allowBack\":true") && line.Contains("Second"));
 
@@ -39,7 +39,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     public async Task The_next_step_is_passed_on(string step, string expected) =>
         (await SameAsync(async plugin =>
         {
-            await plugin.OpenScopeAsync();
+            await plugin.OpenScopeAsync(Side.InstanceId);
             await ConfigSubmitAsync(plugin, "next", Values($$"""{ "step": "{{step}}" }"""));
         })).Should().Contain(line => line.Contains(expected));
 
@@ -56,7 +56,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     public async Task The_answers_to_a_step_lead_to_the_same_result(string step, string expected) =>
         (await SameAsync(async plugin =>
         {
-            await plugin.OpenScopeAsync();
+            await plugin.OpenScopeAsync(Side.InstanceId);
             await ConfigSubmitAsync(plugin, step, []);
         })).Should().Contain(line => line.Contains(expected));
 
@@ -64,7 +64,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     public async Task A_step_is_given_all_the_host_knows_about_the_flow() =>
         (await SameAsync(async plugin =>
         {
-            await plugin.OpenScopeAsync();
+            await plugin.OpenScopeAsync(Side.InstanceId);
             await ConfigSubmitAsync(plugin, "echo", Answers, Tokens, Side.InstanceId);
             await ConfigSubmitAsync(plugin, "echo", Answers, Tokens with { RefreshToken = null });
             await ConfigSubmitAsync(plugin, "echo", []);
@@ -74,7 +74,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     public Task A_step_that_is_given_up_ends() =>
         SameAsync(async plugin =>
         {
-            await plugin.OpenScopeAsync();
+            await plugin.OpenScopeAsync(Side.InstanceId);
             using var giveUp = new CancellationTokenSource();
             var waiting = ConfigSubmitAsync(plugin, "wait", [], cancellationToken: giveUp.Token);
             await giveUp.CancelAsync();
@@ -90,7 +90,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     public async Task The_end_of_a_config_flow_is_told(FlowEndReason reason) =>
         (await SameAsync(async plugin =>
         {
-            await plugin.OpenScopeAsync();
+            await plugin.OpenScopeAsync(Side.InstanceId);
             await ConfigEndedAsync(plugin, "flow-1", reason);
             await ConfigEndedAsync(plugin, "fail", reason);
         })).Should().Contain(line => line.StartsWith("failure") && line.Contains($"Ended fail: {reason}"));
@@ -99,7 +99,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     public async Task A_plugin_may_leave_out_the_end_of_a_config_flow()
     {
         await using var plugin = await StartNativeAsync(leftOut: "config_flow.ended");
-        await plugin.OpenScopeAsync();
+        await plugin.OpenScopeAsync(Side.InstanceId);
 
         await ConfigEndedAsync(plugin, "fail", FlowEndReason.Aborted);
 
@@ -112,7 +112,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
         var declared = TwinSide.Description;
         await using var plugin = await StartNativeAsync(
             declared with { Factory = declared.Factory! with { SupportsConfigFlow = false } }, "config_flow.,repair_flow.,repairFlowIds");
-        await plugin.OpenScopeAsync();
+        await plugin.OpenScopeAsync(Side.InstanceId);
 
         await ConfigStartAsync(plugin);
         await ConfigSubmitAsync(plugin, "retry", []);
@@ -133,7 +133,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     public async Task An_answer_that_is_not_complete_fails_with_its_reason(string step, string expected)
     {
         await using var plugin = await StartNativeAsync();
-        await plugin.OpenScopeAsync();
+        await plugin.OpenScopeAsync(Side.InstanceId);
 
         await ConfigSubmitAsync(plugin, step, []);
 
@@ -152,7 +152,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
                 await plugin.StartAsync();
             }
 
-            await plugin.OpenScopeAsync();
+            await plugin.OpenScopeAsync(Side.InstanceId);
             foreach (var flow in (string[])["reconnect", "broken", "unknown"])
             {
                 await RepairStartAsync(plugin, flow);
@@ -180,7 +180,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     public async Task A_repair_step_is_asked_for_the_instance_while_it_runs()
     {
         await using var plugin = await StartNativeAsync();
-        await plugin.OpenScopeAsync();
+        await plugin.OpenScopeAsync(Side.InstanceId);
 
         await RepairSubmitAsync(plugin, "reconnect", "whose");
         await plugin.StartAsync();
@@ -196,7 +196,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     public async Task A_repair_step_without_its_instance_cannot_report_for_a_device()
     {
         await using var plugin = await StartNativeAsync();
-        await plugin.OpenScopeAsync();
+        await plugin.OpenScopeAsync(Side.InstanceId);
 
         await RepairSubmitAsync(plugin, "reconnect", "report");
 
@@ -210,7 +210,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
         {
             flows.InstancesOn = instances;
             await instances.StartAsync();
-            await flows.OpenScopeAsync();
+            await flows.OpenScopeAsync(Side.InstanceId);
             await RepairStartAsync(flows, "reconnect");
             await RepairSubmitAsync(flows, "reconnect", "report");
             await RepairSubmitAsync(flows, "reconnect", "echo");
@@ -231,7 +231,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
         var lines = await SameAsync(async plugin =>
         {
             await plugin.StartAsync();
-            await plugin.OpenScopeAsync();
+            await plugin.OpenScopeAsync(Side.InstanceId);
             foreach (var action in (string[])["pair", "scan", "unknown"])
             {
                 await ActionStartAsync(plugin, action);
@@ -280,7 +280,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     {
         await using var plugin = await StartNativeAsync(leftOut: "action_flow.");
         await plugin.StartAsync();
-        await plugin.OpenScopeAsync();
+        await plugin.OpenScopeAsync(Side.InstanceId);
 
         await ActionStartAsync(plugin, "pair");
         await ActionSubmitAsync(plugin, "pair", "retry");
@@ -301,7 +301,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
             plugin.Permissions = ["devices.read"];
             await plugin.StartAsync();
             plugin.Permissions = ["scenes.read"];
-            await plugin.OpenScopeAsync();
+            await plugin.OpenScopeAsync(Side.InstanceId);
             await ActionSubmitAsync(plugin, "pair", "rights");
             await RepairSubmitAsync(plugin, "reconnect", "rights");
             await ConfigSubmitAsync(plugin, "rights", []);
@@ -312,7 +312,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     {
         await using var plugin = await StartNativeAsync();
         await plugin.StartAsync();
-        await plugin.OpenScopeAsync();
+        await plugin.OpenScopeAsync(Side.InstanceId);
 
         await ActionSubmitAsync(plugin, "pair", "keep-host");
         await ActionSubmitAsync(plugin, "pair", "use-kept-host");
@@ -327,7 +327,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
         {
             flows.InstancesOn = instances;
             await instances.StartAsync();
-            await flows.OpenScopeAsync();
+            await flows.OpenScopeAsync(Side.InstanceId);
             await ActionSubmitAsync(flows, "pair", "report");
             await ActionSubmitAsync(flows, "pair", "echo");
             await ActionSubmitAsync(flows, "pair", "boom");

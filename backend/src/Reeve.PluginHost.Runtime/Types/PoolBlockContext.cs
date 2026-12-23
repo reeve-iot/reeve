@@ -16,7 +16,7 @@ internal static class PoolBlockContext
             NodeId = request.NodeId,
             DeclaredOutputs = request.DeclaredOutputs,
             Logger = scope.HostServices.Logger,
-            HostServices = new PoolBlockHostServices(scope.HostServices, new PoolScriptHostServices(scope, request, cancellationToken)),
+            HostServices = new PoolBlockHostServices(scope.HostServices, new PoolScriptHostServices(scope, request, cancellationToken), request),
             Services = DenyAllServiceProvider.Instance,
             Types = new Dictionary<string, ClosedPortType>(),
             Expressions = ExpressionRefusal.Instance,
@@ -25,9 +25,11 @@ internal static class PoolBlockContext
         };
 }
 
-internal sealed class PoolBlockHostServices(PoolHostServices inner, IScriptHostServices script) : IWorkflowHostServices
+internal sealed class PoolBlockHostServices(PoolHostServices inner, IScriptHostServices script, BlockExecuteRequest request) : IWorkflowHostServices
 {
     public PoolHostServices Inner => inner;
+
+    public BlockExecuteRequest Request => request;
 
     public IReadOnlyCollection<string> GrantedPermissions => inner.GrantedPermissions;
 
