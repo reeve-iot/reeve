@@ -1,9 +1,10 @@
-import { lazy, Suspense, useReducer, useRef, useState } from 'react'
+import { lazy, Suspense, useReducer, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import Snackbar, { type SnackbarCloseReason } from '@mui/material/Snackbar'
 import Alert from '@mui/material/Alert'
 import { queryKeys } from '../../lib/queryKeys'
 import { BELOW_OVERLAYS_TOAST_SX } from '../../lib/toastLayer'
+import { useCoveredByOverlay } from '../../lib/useCoveredByOverlay'
 import { isDemoRunActive } from '../../contracts/onboardingContracts'
 import type { DemoContentSeedStatusResponse } from '../../contracts/generated/ops'
 import { DemoContentRunStatus } from './DemoContentRunStatus'
@@ -44,12 +45,11 @@ export function OnboardingMount() {
     rerender()
   }
 
-  const runToastRef = useRef<HTMLDivElement>(null)
+  const [runToast, setRunToast] = useState<HTMLDivElement | null>(null)
+  const runToastCovered = useCoveredByOverlay(runToast)
 
   function handleRunToastClose(_event: unknown, reason: SnackbarCloseReason) {
-    if (reason !== 'timeout') return
-    if (runToastRef.current?.closest('[aria-hidden="true"]')) return
-    dismissRun()
+    if (reason === 'timeout') dismissRun()
   }
 
   return (
@@ -75,9 +75,9 @@ export function OnboardingMount() {
         </Alert>
       </Snackbar>
       <Snackbar
-        ref={runToastRef}
+        ref={setRunToast}
         open={showRun}
-        autoHideDuration={run?.state === 'succeeded' ? DEMO_SUCCESS_HIDE_MS : null}
+        autoHideDuration={run?.state === 'succeeded' && !runToastCovered ? DEMO_SUCCESS_HIDE_MS : null}
         onClose={handleRunToastClose}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         sx={BELOW_OVERLAYS_TOAST_SX}

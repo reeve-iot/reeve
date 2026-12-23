@@ -86,6 +86,7 @@ This covers device pages, the Basic drawer and the dashboard chart widget.
 - The bar sits below the sidebar, the Basic drawer and every dialog in the stacking order.
 - A page reserves the bar's height plus the device's bottom inset through the `--reeve-bottom-nav-height` CSS variable (0 without the bar). A page sized to the viewport subtracts it.
 - Page-level toasts sit beneath drawers, dialogs and menus. A toast that belongs to a dialog stays above it.
+- A page-level toast that must be seen before it hides itself passes `autoHideDuration={null}` while `useCoveredByOverlay` says an overlay covers it, so its time starts again when the overlay closes. Never ignore the `timeout` close instead: MUI does not report it again by itself, so the toast can stay indefinitely.
 - On a phone, list filters show one search field and a Filters button (badged with the filter count) that opens a bottom sheet. From 600 px the search and filters share one card.
 
 ### When a control may be offered
