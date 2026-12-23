@@ -39,8 +39,11 @@ public sealed partial class TwinPlugin : IInputPlugin
         RegisterRefreshContext();
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken) =>
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        leases.Clear();
         await host.DeviceEvents.DeviceAvailabilityChangedAsync(Lamp, false, cancellationToken);
+    }
 
     public PluginHealthReport GetHealth() => health;
 

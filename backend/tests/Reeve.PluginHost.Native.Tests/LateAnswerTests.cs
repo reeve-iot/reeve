@@ -56,7 +56,7 @@ public sealed class LateAnswerTests
         };
         var parts = new PluginPartsDescriptor([], []);
         var file = new NativePluginFile("suite", "1.0.0", "suite", PluginDeclarations.Of(new PluginTypeDescriptor("suite", null, parts)));
-        return NativeType.Open(PluginTable.Read(&plugin), file, OperationGroups.All);
+        return NativeType.Open(PluginTable.Read(&plugin), file, OperationGroups.All, null!);
     }
 
     private static unsafe byte* Text(string value) => (byte*)Marshal.StringToCoTaskMemUTF8(value);

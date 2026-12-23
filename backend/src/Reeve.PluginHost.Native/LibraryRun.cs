@@ -52,7 +52,7 @@ internal static partial class LibraryRun
         NativeType type;
         try
         {
-            type = NativeType.Open(table, NativePluginFile.ReadFrom(directory), OperationGroups.All);
+            type = NativeType.Open(table, NativePluginFile.ReadFrom(directory), OperationGroups.All, link);
         }
         catch (Exception refusal) when (refusal is InvalidOperationException or PluginManifestException or IOException)
         {
