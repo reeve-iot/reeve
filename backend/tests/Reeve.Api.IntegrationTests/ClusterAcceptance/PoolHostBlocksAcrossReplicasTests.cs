@@ -151,7 +151,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
             log.Status.Should().Be(
                 WorkflowExecutionStatus.Succeeded, await WorkflowExecutionDiagnostics.DescribeAsync(database, log.Id));
             rig.Probe.Lines().Should().Equal("entered");
-            (await Record.ExceptionAsync(() => run)).Should().Match(
+            (await Record.ExceptionAsync(() => PoolHostArrangement.Within(run, PoolHostBounds.Settled, "the caller is answered"))).Should().Match(
                 lost => lost == null || lost is WorkflowOutcomeLostException, "a caller can lose the answer with the replica, never the run");
         });
     }
