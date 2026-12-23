@@ -5,6 +5,7 @@ using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Storage;
 using Reeve.PluginNative;
 
 namespace Reeve.PluginHost.Native;
@@ -26,7 +27,8 @@ internal static class NativeFailures
         WorkflowParkedException parked => With(NativeErrorCodes.WorkflowParked, parked, new WorkflowParkedDetails(parked.WorkflowId, parked.ExecutionId)),
         ObjectStorageMigrationInProgressException => Plain(NativeErrorCodes.StorageMigrating, exception),
         ObjectStorageUnavailableException => Plain(NativeErrorCodes.StorageUnavailable, exception),
-        HostLimitReachedException => Plain(NativeErrorCodes.LimitReached, exception),
+        StorageStreamClosedException => Plain(NativeErrorCodes.StorageHandleClosed, exception),
+        HostLimitReachedException or IOException { InnerException: HostLimitReachedException } => Plain(NativeErrorCodes.LimitReached, exception),
         CryptographicException => Plain(NativeErrorCodes.CryptographyFailed, exception),
         ObjectDisposedException => Plain(NativeErrorCodes.InvalidState, exception),
         NotSupportedException => Plain(NativeErrorCodes.NotSupported, exception),
