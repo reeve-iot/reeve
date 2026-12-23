@@ -63,7 +63,8 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         string process,
         IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null,
         IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null,
-        NativePluginSettings? native = null)
+        NativePluginSettings? native = null,
+        string poolId = "")
     {
         var homes = new BindingHomes();
         var replicas = new HostReplicas(observers, homes, clock, loggerFactory.CreateLogger<HostReplicas>());
@@ -86,7 +87,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         instanceHandlers.Seal();
         scopeHandlers.Seal();
         lifecycleHandlers.Seal();
-        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(instanceRuntime, new HostInstanceSpecs(caller), PoolBuild.Current), scopeHost, [meters, plugins, types, instances, files, caller, replicas]);
+        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(instanceRuntime, new HostInstanceSpecs(caller), PoolBuild.Current, poolId), scopeHost, [meters, plugins, types, instances, files, caller, replicas]);
     }
 
     public async Task<CallResult> CallInstanceAsync(Guid instanceId, PoolCall call, CancellationToken cancellationToken) =>

@@ -128,6 +128,10 @@ internal sealed class RecordingScopeHost : IScopeHost
         }
     }
 
+    public CancellationTokenSource Ended { get; } = new();
+
+    public CancellationToken EndedOf(Guid bindingId) => Ended.Token;
+
     public Task ReleaseAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
         lock (gate)

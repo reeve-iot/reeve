@@ -54,6 +54,26 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
+    public async Task An_instance_that_ends_by_itself_is_reported_with_its_incarnation_and_started_anew_by_the_next_start()
+    {
+        var reported = new TaskCompletionSource<(long Incarnation, Fault Fault)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lifecycle = new InstanceLifecycle(id, runtime, specs, drain, clock, NullLogger.Instance, (incarnation, fault) =>
+        {
+            reported.SetResult((incarnation, fault));
+            return Task.CompletedTask;
+        });
+        var running = (InstanceState.Running)await lifecycle.StartAsync(V1);
+        var crash = new Fault(InstanceFaults.ProcessEnded, "It crashed.", new Dictionary<string, string>());
+
+        runtime.End.SetResult(crash);
+
+        (await reported.Task.WaitAsync(Guard)).Should().Be((running.Incarnation, crash));
+        lifecycle.IsRunning.Should().BeFalse();
+        (await lifecycle.StartAsync(V1)).Should().BeOfType<InstanceState.Running>().Which.Incarnation.Should().NotBe(running.Incarnation);
+        runtime.Log.Should().Equal("create", "start", "create", "start");
+    }
+
+    [Fact]
     public async Task A_stop_requested_during_a_start_waits_for_it_and_then_stops_the_instance()
     {
         var lifecycle = Lifecycle();
@@ -549,6 +569,10 @@ public sealed class InstanceLifecycleTests
         }
 
         public PluginTypeDescriptor? Described { get; set; }
+
+        public TaskCompletionSource<Fault> End { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<Fault> EndOf(Guid instanceId) => End.Task;
 
         public Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, string? home, CancellationToken cancellationToken)
         {

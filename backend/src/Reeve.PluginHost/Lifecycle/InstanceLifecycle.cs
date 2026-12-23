@@ -15,7 +15,8 @@ internal sealed partial class InstanceLifecycle(
     IInstanceSpecs specs,
     IDrainStore drain,
     TimeProvider clock,
-    ILogger logger)
+    ILogger logger,
+    Func<long, Fault, Task>? ended = null)
 {
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
@@ -124,10 +125,16 @@ internal sealed partial class InstanceLifecycle(
             var spec = pulled.Create;
             attempted = true;
             var capabilities = await BoundAsync(token => runtime.CreateAsync(spec, token)).ConfigureAwait(true);
+            var end = runtime.EndOf(instanceId);
             var health = await BoundAsync(token => runtime.StartAsync(instanceId, token)).ConfigureAwait(true);
             var running = new Live(build, capabilities, HealthOf(health), Interlocked.Increment(ref tokens));
             Volatile.Write(ref live, running);
             await RestoreAsync(carried).ConfigureAwait(true);
+            if (end is not null)
+            {
+                _ = ReportEndAsync(running.Incarnation, end);
+            }
+
             return RunningState(running);
         }
         catch (Exception exception)
@@ -141,6 +148,18 @@ internal sealed partial class InstanceLifecycle(
 
             return new InstanceState.Failed(FaultOf(exception));
         }
+    }
+
+    private async Task ReportEndAsync(long incarnation, Task<Fault> end)
+    {
+        var fault = await end.ConfigureAwait(true);
+        LogEnded(logger, instanceId, fault.Message);
+        if (Volatile.Read(ref live)?.Incarnation == incarnation)
+        {
+            Volatile.Write(ref live, null);
+        }
+
+        await QuietlyAsync(ended?.Invoke(incarnation, fault) ?? Task.CompletedTask).ConfigureAwait(true);
     }
 
     private async Task<TypeDescription> DescribeAsync(InstanceBuild build)
@@ -287,6 +306,9 @@ internal sealed partial class InstanceLifecycle(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool holds no slot for the instance {InstanceId} that the grain believed running; it is begun again.")]
     private static partial void LogSlotGone(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The instance {InstanceId} ended by itself: {Reason}")]
+    private static partial void LogEnded(ILogger logger, Guid instanceId, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Starting the instance {InstanceId} failed.")]
     private static partial void LogStartFailed(ILogger logger, Exception exception, Guid instanceId);

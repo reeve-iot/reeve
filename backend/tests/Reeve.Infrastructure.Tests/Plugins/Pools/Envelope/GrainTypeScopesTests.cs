@@ -214,6 +214,19 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_scope_that_ended_by_itself_is_gone()
+    {
+        var scopes = Scopes();
+        judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
+        await using var scope = await scopes.OpenAsync(Request(), CancellationToken.None).WaitAsync(Guard);
+
+        await scopeHost.Ended.CancelAsync();
+        await scopeHost.ClosedAsync().WaitAsync(Guard);
+
+        (await scope.ProbeAsync(CancellationToken.None).WaitAsync(Guard)).Should().Be(ScopeState.Gone);
+    }
+
+    [Fact]
     public async Task An_activation_that_was_never_opened_answers_not_open_for_any_binding()
     {
         var grain = client.GetGrain<ITypeScopeGrain>(ScopeKeys.Of(TypeId, Guid.NewGuid()));

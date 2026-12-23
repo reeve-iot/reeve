@@ -20,6 +20,8 @@ internal abstract record InstanceEvent
 
     public sealed record Moved(long Incarnation) : InstanceEvent;
 
+    public sealed record Ended(long Incarnation, Fault Fault) : InstanceEvent;
+
     public sealed record StartSettled(InstanceState Result) : InstanceEvent;
 
     public sealed record StopSettled(Fault? Failure) : InstanceEvent;
