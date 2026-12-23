@@ -39,6 +39,7 @@ internal sealed class NativeInstanceRuntime(NativePluginHost plugins, IInstanceR
     {
         if (await plugins.UseAsync(spec.Grant.PluginTypeId, spec.Grant.FilesDigest, null, cancellationToken).ConfigureAwait(false) is not { } use)
         {
+            LeaveEnded(spec.InstanceId);
             return await pool.CreateAsync(spec, cancellationToken).ConfigureAwait(false);
         }
 
@@ -46,7 +47,7 @@ internal sealed class NativeInstanceRuntime(NativePluginHost plugins, IInstanceR
         if (!instances.TryAdd(spec.InstanceId, instance) && !TryReplaceEnded(spec.InstanceId, instance))
         {
             use.Dispose();
-            throw new PoolCallException(PluginCallCodes.InstanceExists, $"The instance {spec.InstanceId:N} already exists in this pool.");
+            throw Exists(spec.InstanceId);
         }
 
         use.ActFor(spec.InstanceId);
@@ -120,6 +121,27 @@ internal sealed class NativeInstanceRuntime(NativePluginHost plugins, IInstanceR
         var exit = await plugin.Ended.ConfigureAwait(false);
         return new Fault(InstanceFaults.ProcessEnded, exit.Text, new Dictionary<string, string>());
     }
+
+    private void LeaveEnded(Guid instanceId)
+    {
+        if (!instances.TryGetValue(instanceId, out var ended))
+        {
+            return;
+        }
+
+        if (!ended.Use.Plugin.IsGone)
+        {
+            throw Exists(instanceId);
+        }
+
+        if (instances.TryRemove(new KeyValuePair<Guid, Instance>(instanceId, ended)))
+        {
+            ended.Use.Dispose();
+        }
+    }
+
+    private static PoolCallException Exists(Guid instanceId) =>
+        new(PluginCallCodes.InstanceExists, $"The instance {instanceId:N} already exists in this pool.");
 
     private bool TryReplaceEnded(Guid instanceId, Instance instance)
     {

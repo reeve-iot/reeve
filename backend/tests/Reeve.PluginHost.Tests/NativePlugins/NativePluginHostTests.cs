@@ -408,6 +408,34 @@ public sealed class NativePluginHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_instance_that_moves_to_managed_code_leaves_its_ended_process_behind()
+    {
+        var instanceId = Guid.NewGuid();
+        await instances.CreateAsync(Creation(instanceId, rig.Offer([.. Answers, (Command, "exit")])), Token);
+        var plugin = PluginOf(instanceId);
+        await RefusedAsync(CallAsync(Handlers(instances.Find), Context(instanceId), "{}"));
+        await plugin.Ended.WaitAsync(NativeRig.HangGuard);
+
+        await instances.CreateAsync(Creation(instanceId, rig.OfferForeign()), Token);
+
+        instances.EndOf(instanceId).Should().BeNull();
+        await instances.DisposeAsync(instanceId, Token);
+        pool.Calls.Should().Equal("create", "dispose");
+    }
+
+    [Fact]
+    public async Task A_running_native_instance_is_not_created_again_in_managed_code()
+    {
+        var instanceId = Guid.NewGuid();
+        await instances.CreateAsync(Creation(instanceId, rig.Offer(Answers)), Token);
+
+        var refused = await RefusedAsync(instances.CreateAsync(Creation(instanceId, rig.OfferForeign()), Token));
+
+        refused.Code.Should().Be(PluginCallCodes.InstanceExists);
+        pool.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_pool_that_stops_ends_its_plugins_and_starts_no_more()
     {
         var instanceId = Guid.NewGuid();
