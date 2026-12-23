@@ -58,19 +58,17 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
     public async Task<byte[]?> GetBytesAsync(string key, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(key);
-        var route = TransferRoute();
-        var open = await ReadOpenAsync(key, route, ct).ConfigureAwait(false);
+        var (open, opened) = await ReadOpenAsync(key, ct).ConfigureAwait(false);
         if (!open.Found)
         {
             return null;
         }
 
-        if (open.End)
+        if (opened is not { } handle)
         {
             return open.Data;
         }
 
-        var handle = new StorageHandle(open.HandleId!.Value, route);
         if (open.Length > Array.MaxLength)
         {
             CloseInBackground(handle);
@@ -114,9 +112,8 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
     public async Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(key);
-        var route = TransferRoute();
-        var open = await ReadOpenAsync(key, route, ct).ConfigureAwait(false);
-        return open.Found ? new PoolRemoteReadStream(this, open.End ? null : new StorageHandle(open.HandleId!.Value, route), open.Length, open.Data) : null;
+        var (open, handle) = await ReadOpenAsync(key, ct).ConfigureAwait(false);
+        return open.Found ? new PoolRemoteReadStream(this, handle, open.Length, open.Data) : null;
     }
 
     public async Task PutBytesAsync(string key, ReadOnlyMemory<byte> data, PutOptions? options = null, CancellationToken ct = default)
@@ -191,9 +188,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
 
     public async IAsyncEnumerable<string> ListKeysAsync(string? keyPrefix = null, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var route = TransferRoute();
-        var page = await SendAsync(StorageTargets.ListOpen, new StorageListOpenRequest(instanceId, keyPrefix), Json.StorageListOpenRequest, Json.StorageListResponse, ct, route: route).ConfigureAwait(false);
-        StorageHandle? handle = page.End ? null : new StorageHandle(page.HandleId!.Value, route);
+        var (page, handle) = await ListOpenAsync(keyPrefix, ct).ConfigureAwait(false);
         try
         {
             while (true)
@@ -209,7 +204,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
                 }
 
                 handle = null;
-                page = await StepAsync(open, StorageTargets.ListNext, new StorageHandleRequest(instanceId, open.Id), Json.StorageHandleRequest, Json.StorageListResponse, ct).ConfigureAwait(false);
+                page = await ListNextAsync(open, ct).ConfigureAwait(false);
                 handle = page.End ? null : open;
             }
         }
@@ -222,13 +217,34 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
         }
     }
 
+    internal async Task<(StorageReadOpenResponse Open, StorageHandle? Handle)> ReadOpenAsync(string key, CancellationToken cancellationToken)
+    {
+        var route = TransferRoute();
+        var open = await SendAsync(StorageTargets.ReadOpen, new StorageKeyRequest(instanceId, key), Json.StorageKeyRequest, Json.StorageReadOpenResponse, cancellationToken, ReadOpenDeadline, route).ConfigureAwait(false);
+        return (open, open is { Found: true, End: false } ? new StorageHandle(open.HandleId!.Value, route) : null);
+    }
+
     internal Task<StorageChunkResponse> ReadNextAsync(StorageHandle handle, CancellationToken cancellationToken) =>
         StepAsync(handle, StorageTargets.ReadNext, new StorageHandleRequest(instanceId, handle.Id), Json.StorageHandleRequest, Json.StorageChunkResponse, cancellationToken);
 
-    internal void CloseInBackground(StorageHandle handle) => _ = CloseAsync(handle);
+    internal async Task<(StorageListResponse Page, StorageHandle? Handle)> ListOpenAsync(string? keyPrefix, CancellationToken cancellationToken)
+    {
+        var route = TransferRoute();
+        var page = await SendAsync(StorageTargets.ListOpen, new StorageListOpenRequest(instanceId, keyPrefix), Json.StorageListOpenRequest, Json.StorageListResponse, cancellationToken, route: route).ConfigureAwait(false);
+        return (page, page.End ? null : new StorageHandle(page.HandleId!.Value, route));
+    }
 
-    private Task<StorageReadOpenResponse> ReadOpenAsync(string key, PoolRoute? route, CancellationToken cancellationToken) =>
-        SendAsync(StorageTargets.ReadOpen, new StorageKeyRequest(instanceId, key), Json.StorageKeyRequest, Json.StorageReadOpenResponse, cancellationToken, ReadOpenDeadline, route);
+    internal Task<StorageListResponse> ListNextAsync(StorageHandle handle, CancellationToken cancellationToken) =>
+        StepAsync(handle, StorageTargets.ListNext, new StorageHandleRequest(instanceId, handle.Id), Json.StorageHandleRequest, Json.StorageListResponse, cancellationToken);
+
+    internal async Task<StorageHandle> WriteOpenAsync(string key, long? sizeHint, bool sensitive, CancellationToken cancellationToken)
+    {
+        var route = TransferRoute();
+        var open = await SendAsync(StorageTargets.WriteOpen, new StorageWriteOpenRequest(instanceId, key, sizeHint, sensitive), Json.StorageWriteOpenRequest, Json.StorageWriteOpenResponse, cancellationToken, route: route).ConfigureAwait(false);
+        return new StorageHandle(open.HandleId, route);
+    }
+
+    internal void CloseInBackground(StorageHandle handle) => _ = CloseAsync(handle);
 
     private PoolRoute? TransferRoute()
     {
@@ -246,7 +262,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
         return new PoolRoute.Replica(replica.ReplicaId);
     }
 
-    private async Task WriteChunkAsync(StorageHandle handle, byte[] data, CancellationToken cancellationToken)
+    internal async Task WriteChunkAsync(StorageHandle handle, byte[] data, CancellationToken cancellationToken)
     {
         try
         {
@@ -258,7 +274,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
         }
     }
 
-    private async Task CommitAsync(StorageHandle handle, CancellationToken cancellationToken)
+    internal async Task CommitAsync(StorageHandle handle, CancellationToken cancellationToken)
     {
         try
         {
@@ -276,9 +292,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
 
     private async Task UploadAsync(string key, long? sizeHint, bool sensitive, Func<StorageHandle, CancellationToken, Task> send, CancellationToken cancellationToken)
     {
-        var route = TransferRoute();
-        var open = await SendAsync(StorageTargets.WriteOpen, new StorageWriteOpenRequest(instanceId, key, sizeHint, sensitive), Json.StorageWriteOpenRequest, Json.StorageWriteOpenResponse, cancellationToken, route: route).ConfigureAwait(false);
-        var handle = new StorageHandle(open.HandleId, route);
+        var handle = await WriteOpenAsync(key, sizeHint, sensitive, cancellationToken).ConfigureAwait(false);
         try
         {
             await send(handle, cancellationToken).ConfigureAwait(false);
@@ -322,7 +336,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
         }
     }
 
-    private async Task CloseAsync(StorageHandle handle)
+    internal async Task CloseAsync(StorageHandle handle)
     {
         try
         {
