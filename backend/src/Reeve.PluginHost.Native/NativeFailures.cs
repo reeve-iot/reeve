@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Reeve.PluginAbstractions;
@@ -29,7 +30,8 @@ internal static class NativeFailures
         ObjectStorageMigrationInProgressException => Plain(NativeErrorCodes.StorageMigrating, exception),
         ObjectStorageUnavailableException => Plain(NativeErrorCodes.StorageUnavailable, exception),
         StorageStreamClosedException => Plain(NativeErrorCodes.StorageHandleClosed, exception),
-        HostLimitReachedException or IOException { InnerException: HostLimitReachedException } => Plain(NativeErrorCodes.LimitReached, exception),
+        HostLimitReachedException limit => LimitReached(limit),
+        IOException { InnerException: HostLimitReachedException limit } => LimitReached(limit),
         CryptographicException => Plain(NativeErrorCodes.CryptographyFailed, exception),
         ObjectDisposedException => Plain(NativeErrorCodes.InvalidState, exception),
         NotSupportedException => Plain(NativeErrorCodes.NotSupported, exception),
@@ -77,6 +79,11 @@ internal static class NativeFailures
     }
 
     private static NativeError Plain(string code, Exception exception) => new(code, exception.Message);
+
+    private static NativeError LimitReached(HostLimitReachedException reached) =>
+        reached.Resource is { } resource && int.TryParse(reached.Limit, NumberStyles.None, CultureInfo.InvariantCulture, out var limit)
+            ? With(NativeErrorCodes.LimitReached, reached, new LimitReachedDetails(resource, limit))
+            : Plain(NativeErrorCodes.LimitReached, reached);
 
     private static NativeError With<TDetails>(string code, Exception exception, TDetails details) =>
         NativeFailure.With(code, exception.Message, details).Error;

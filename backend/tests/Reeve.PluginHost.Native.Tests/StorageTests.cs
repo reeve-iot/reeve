@@ -162,12 +162,12 @@ public sealed class StorageTests(NativeBuild build) : BehaviourTests(build)
     }
 
     [Fact]
-    public async Task A_reached_limit_of_uploads_is_named()
+    public async Task A_reached_limit_of_uploads_is_named_with_its_details()
     {
         await using var plugin = await StartedAsync();
-        plugin.Host.Answer(StorageTargets.WriteOpen, _ => throw new PoolCallException(HostFaultCodes.LimitReached, "Four uploads run."));
+        plugin.Host.Answer(StorageTargets.WriteOpen, _ => throw HostLimitRefusal.Reached(HostLimitResources.Uploads, 4));
 
-        (await plugin.HostAsync("storage.write.open", """{"key":"log"}"""))!.Body.Should().Be($"{NativeErrorCodes.LimitReached}: Four uploads run.");
+        (await plugin.HttpAsync("/storage/write-refused"))!.Body.Should().Be("""LIMIT_REACHED: The binding reached its limit of 4 uploads. {"limit":4,"resource":"uploads"}""");
     }
 
     [Theory]

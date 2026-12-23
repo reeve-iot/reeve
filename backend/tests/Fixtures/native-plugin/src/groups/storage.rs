@@ -21,6 +21,7 @@ pub fn play(case: &str, host: Host) -> Result<String, Failure> {
         "read" => read_all(host),
         "read-first" => read_first(host),
         "write" => write_all(host),
+        "write-refused" => Ok(why_not_written(host)),
         "write-given-up" => give_up_writing(host),
         "list" => list_all(host),
         "list-first" => list_first(host),
@@ -46,6 +47,12 @@ fn read_first(host: Host) -> Result<String, Failure> {
     let chunk = host.call("storage.read.open", json!({ "key": "log" }))?;
     close(host, &chunk["handleId"])?;
     Ok(text(&chunk["data"]))
+}
+
+fn why_not_written(host: Host) -> String {
+    let refusal = open_write(host).expect_err("a refusal");
+    let details = refusal.details.unwrap_or_default();
+    format!("{}: {} {details}", refusal.code, refusal.message)
 }
 
 fn write_all(host: Host) -> Result<String, Failure> {
