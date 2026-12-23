@@ -107,6 +107,11 @@ fn sign_in(definition: Value) -> Value {
     json!({ "id": "oauth", "title": "Sign in", "mode": "OAuth2", "oAuth2Definition": definition })
 }
 
+fn report(call: &Call, request: Value) -> Answer {
+    call.host.call(call.text("stepId"), request)?;
+    Ok(json!({ "kind": "Retry", "message": "Reported" }))
+}
+
 fn submit(call: &Call) -> Answer {
     match call.text("stepId") {
         "echo" => Ok(json!({ "kind": "Finish", "finalConfig": { "seen": call.request } })),
@@ -132,6 +137,29 @@ fn submit(call: &Call) -> Answer {
             )?;
             Ok(json!({ "kind": "Retry", "message": "Reported" }))
         }
+        "device.discovered" => report(
+            call,
+            json!({ "device": { "deviceKind": "light", "sourceId": "lamp-2", "friendlyName": "Lamp", "state": { "stateKey": "isOn", "displayName": "Power", "isControllable": true } } }),
+        ),
+        "device.removed" => report(call, json!({ "sourceId": "lamp-1" })),
+        "device.state" => report(
+            call,
+            json!({
+                "sourceId": "lamp-1",
+                "state": { "type": "Light", "sourceId": "lamp-1", "friendlyName": "Lamp", "online": true, "isOn": true },
+                "reportedKeys": ["isOn"],
+                "rawPayload": "{\"on\":1}",
+            }),
+        ),
+        "device.capabilities" => report(
+            call,
+            json!({ "sourceId": "lamp-1", "descriptor": { "deviceType": "Light", "capabilities": [] } }),
+        ),
+        "device.availability" => report(call, json!({ "sourceId": "lamp-1", "online": true })),
+        "device.event" => report(
+            call,
+            json!({ "sourceId": "lamp-1", "event": { "eventType": "button", "payload": { "buttonIndex": 1 }, "occurredAtUtc": "1970-01-01T00:00:00+00:00" } }),
+        ),
         "rights" => {
             let info = call.host.call("host.info", json!({}))?;
             Ok(json!({ "kind": "Retry", "message": info["grantedPermissions"].to_string() }))

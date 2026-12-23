@@ -22,6 +22,7 @@ internal sealed partial class NativeHost
     private readonly bool ownsState;
     private readonly bool forCall;
     private readonly ConcurrentDictionary<(string Code, string Message), Exception> failedCalls = new();
+    private NativeOperation? answered;
 
     private NativeHost(NativeType type, NativeScopes scope, IPluginHostServices services, NativePlugin? plugin, WorkflowBlockContext? run, HostState? state, CancellationToken? call)
     {
@@ -52,6 +53,8 @@ internal sealed partial class NativeHost
     public HostState State { get; }
 
     public IPoolCaller Pool => type.Pool;
+
+    public bool IsOfRepairFlow => answered == NativeOperations.RepairFlowStart || answered == NativeOperations.RepairFlowSubmit;
 
     public bool IsGivenUp => givenUp.IsCancellationRequested;
 
@@ -128,6 +131,7 @@ internal sealed partial class NativeHost
             throw new NotSupportedException($"The plugin does not answer {operation.Name}.");
         }
 
+        answered = operation;
         var json = NativeJson.Write(request);
         var reply = new NativeReply(End);
         try

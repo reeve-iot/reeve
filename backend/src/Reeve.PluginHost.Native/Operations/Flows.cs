@@ -43,7 +43,7 @@ internal sealed partial class NativeFactory : IConfigFlowFactory, IRepairFlowFac
         }
     }
 
-    public IReadOnlyCollection<IRepairFlow> RepairFlows => [.. type.Table.RepairFlowIds.Select(id => new RepairFlow(type, made, id))];
+    public IReadOnlyCollection<IRepairFlow> RepairFlows => [.. (type.Table.Facts.RepairFlowIds ?? []).Select(id => new RepairFlow(type, made, id))];
 
     public async Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, ConfigFlowContext context, CancellationToken ct)
     {
