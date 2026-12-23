@@ -109,6 +109,7 @@ FROM final AS e2e
 COPY --from=e2e-build /app/e2e/Reeve.Api.E2E.dll .
 
 FROM final AS plugin-pool
+ENV DOTNET_EnableDiagnostics_IPC=0
 COPY --from=native-build /native/app /app/native
 RUN said="$(/app/native/reeve-launch /tmp /app/native /app/native 0 LD_PRELOAD=libreeve.so.1 -- /usr/bin/true 2>&1)" \
  && [ -z "$said" ] || { \
