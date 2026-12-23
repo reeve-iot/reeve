@@ -22,7 +22,7 @@ internal sealed partial class Transcript
     {
         lock (gate)
         {
-            lines.Add(Exponent().Replace(Moment().Replace(line, moment => IsNow(moment.Value) ? "<now>" : moment.Value), "E"));
+            lines.Add(Exponent().Replace(Moment().Replace(line, moment => IsNow(moment.Value) ? "<now>" : moment.Value), "$1E"));
         }
     }
 
@@ -32,6 +32,6 @@ internal sealed partial class Transcript
     [GeneratedRegex(@"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)")]
     private static partial Regex Moment();
 
-    [GeneratedRegex(@"(?<=\d)[eE]\+(?=\d)")]
+    [GeneratedRegex(@"(?<![\w-])(-?\d+(?:\.\d+)?)[eE]\+?(?=\d+(?![\w-]))")]
     private static partial Regex Exponent();
 }

@@ -248,9 +248,9 @@ public sealed class BlockTests(NativeBuild build) : BehaviourTests(build)
             var givenUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             plugin.Host.Answer(BlockHostTargets.RevealSecret, async (_, token) =>
             {
-                await using var giving = token.Register(givenUp.SetResult);
-                await Task.Delay(Timeout.Infinite, token);
-                return Revealed(true);
+                await Task.Delay(Timeout.Infinite, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                givenUp.SetResult();
+                throw new OperationCanceledException(token);
             });
             await plugin.OpenScopeAsync();
 
