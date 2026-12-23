@@ -6,7 +6,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.External;
 public sealed class PoolTokenUnreadableException(string poolId, Exception inner)
     : InvalidOperationException(
         $"The token of the pool '{poolId}' cannot be read with this installation's data protection keys, so its workload "
-        + "cannot be given it. Rotate the pool's token in Settings > Plugins > Pools.",
+        + "cannot be given it. Rotate the pool's token in Extensions > Plugins > Pools.",
         inner)
 {
     public string PoolId { get; } = poolId;

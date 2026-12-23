@@ -4,9 +4,9 @@ services:
       Plugins__Pools__EgressProxy__AdvertisedHost: reeve-backend
       Cameras__MediaPlane__IngestAddress: http://reeve-backend:8080/
     group_add:
-      - "${DOCKER_GID:?set DOCKER_GID in .env to the group id that owns /var/run/docker.sock}"
+      - "${DOCKER_GID:?run ./scripts/setup.sh, which writes DOCKER_GID to .env}"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
     networks:
       default: {}
       reeve-workloads:

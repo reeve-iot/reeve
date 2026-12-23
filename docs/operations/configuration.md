@@ -1021,12 +1021,13 @@ How to bring it up is in [deployment](deployment.md).
 
 ### The `.env` file
 
-Copy `deploy/.env.example` to `deploy/.env`. The base file reads these variables; a variable it substitutes with a
+`scripts/setup.sh` creates `deploy/.env` from `deploy/.env.example`. The base file reads these variables; a variable it substitutes with a
 default may be left out.
 
 | Variable | Default | Sets | Effect |
 |---|---|---|---|
 | `POSTGRES_DB`, `POSTGRES_USER` | `reeve`, `reeve` (in `.env.example`) | the database container and `ConnectionStrings__PrimaryDatabase` | Database name and owner. Required: the base file has no default |
+| `REEVE_VERSION` | the release the checkout belongs to | the tag of the backend and frontend images | Another published release, or `local` for [images built from the checkout](../development/getting-started.md#running-the-stack) |
 | `POSTGRES_PORT` | `5432` | the database publish | Port Postgres is published on, on loopback only |
 | `BACKEND_PORT` | `8080` | the backend publish and the bridge's default URLs | Port the backend is published on, on loopback only; the multi-replica overlay publishes its peers on `BACKEND2_PORT` and `BACKEND3_PORT` (`8081`, `8082`) |
 | `TLS_TRUSTED_CA_CERTIFICATES` | empty | `Tls__TrustedCaCertificates` | One-line PEM with each line break written `\n`; see [TLS trust](#tls-trust) |
@@ -1053,9 +1054,10 @@ default may be left out.
 | `CAMERAMOTION__PTZQUIETSECONDS` | `10` | `CameraMotion__PtzQuietSeconds` | |
 | `REEVE_POOL_EGRESS_PORT` | `1080` | `Plugins__Pools__EgressProxy__Port` | The port of each backend's egress proxy for the pools, in `docker-compose.yml` and `docker-compose.multi.yml`. The port is published on no host interface. What Reeve gives a pool's workload is in [plugin pools](plugin-pools.md#settings-of-the-pool) |
 | `DATABASE__POOL__MAXSIZE` | `20` | `Database__Pool__MaxSize` | Raise with Postgres `max_connections` |
-| `DOCKER_GID` | none; required by `docker-compose.docker-workloads.yml` | the backend's supplementary group | The group owning `/var/run/docker.sock` on the host (`stat -c '%g' /var/run/docker.sock`). Read only by the Docker workloads overlay |
-| `COMPOSE_FILE` | unset | Compose itself | `docker-compose.yml:docker-compose.docker-workloads.yml` keeps the Docker workloads overlay in every later `docker compose` command run in `deploy/` |
-| `VITE_API_BASE_URL` | empty | frontend build argument | Must stay empty: the application calls the API on its own origin |
+| `DOCKER_GID` | none; required by `docker-compose.docker-workloads.yml`, written by `setup.sh` | the backend's supplementary group | The group owning the Docker socket as a container sees it. Read only by the Docker workloads overlay |
+| `DOCKER_SOCKET` | `/var/run/docker.sock` | the Docker workloads overlay's mount | The Docker socket on the host. `setup.sh` writes it when Docker listens elsewhere, as rootless Docker does |
+| `COMPOSE_FILE` | unset; `setup.sh` writes `docker-compose.yml:docker-compose.docker-workloads.yml` | Compose itself | Keeps the Docker workloads overlay in every later `docker compose` command run in `deploy/` |
+| `VITE_API_BASE_URL` | empty | frontend build argument of `docker-compose.build.yml` | Must stay empty: the application calls the API on its own origin |
 | `ASSETLINKS_OVERRIDE_FILE` | the repository's `frontend/public/.well-known/assetlinks.json` | the frontend's `/.well-known/assetlinks.json` | Your own Digital Asset Links file for Android passkeys. The file must exist |
 | `FRONTEND_BIND`, `FRONTEND_PORT` | `127.0.0.1`, `5173` | the frontend publish | The one port to publish. Publish the frontend, never the backend: plugin pages embedded in the application need one origin |
 | `SECRET_PROVIDER_ID`, `SECRET_PROVIDER_ADDRESS`, `SECRET_PROVIDER_KV_MOUNT`, `SECRET_PROVIDER_ALLOWED_PREFIX` | none | `SecretProviders__0__*` in the secret-provider overlay | Replace the example address and references before starting Reeve |
@@ -1071,7 +1073,8 @@ on port 5433 and the test broker fixture on 1884. `deploy/demo.env.example` adds
 | File | Use |
 |---|---|
 | `docker-compose.yml` | The base stack: TimescaleDB, the backend and the frontend. The Matter bridge and the media plane are not part of it: Reeve deploys them as applications ([Matter bridge](matter-bridge.md#deploying-it), [media plane](media-plane.md#deploying-it)), the bridge through the Docker workloads overlay or, without it, the Manual provider, and the media plane only through the Docker workloads overlay |
-| `docker-compose.docker-workloads.yml` | Opt-in. Gives the backend the Docker socket, the socket's group (`DOCKER_GID`) and the `reeve-workloads` network, so the Docker workload provider can run sidecars and plugin pools, and advertises the egress proxy there as `reeve-backend`. Root on the host; single backend only. See [the Docker socket](deployment.md#the-docker-socket) |
+| `docker-compose.build.yml` | For development. Builds the backend and frontend images from the checkout |
+| `docker-compose.docker-workloads.yml` | Turned on by `setup.sh`. Gives the backend the Docker socket, the socket's group (`DOCKER_GID`) and the `reeve-workloads` network, so the Docker workload provider can run sidecars and plugin pools, and advertises the egress proxy there as `reeve-backend`. Single backend only. See [the Docker socket](deployment.md#the-docker-socket) |
 | `docker-compose.multi.yml` | Three backend replicas behind a balancer. Each has its own egress proxy address; see [running multiple replicas](running-multiple-replicas.md) |
 | `docker-compose.secret-providers.yml` | Declares one Vault or OpenBao provider and moves the start-up secrets to references. AppRole by default; the token method is `Auth__Method=token` with `Auth__Token__File` |
 | `docker-compose.secret-providers-agent.yml` | An OpenBao Agent (`openbao/openbao:2.7.3`) that renders the database password into a tmpfs file the backend reads with `_FILE`, with AppRole credentials and CA setup (`secrets-providers/agent.hcl`, `postgres-password.ctmpl`) |
@@ -1101,18 +1104,16 @@ Moving these values to a secret store is in [secrets](secrets.md).
 
 | Service | Configuration |
 |---|---|
-| `timescaledb` | `timescale/timescaledb:2.32.1-pg18`. `PGDATA=/var/lib/postgresql/data/pgdata`, because PostgreSQL 18 refuses the volume root as its data directory. `max_connections=100` (raise it together with both pools) and `shared_buffers=128MB`. Memory limit 512 MiB, stop grace 1 minute |
-| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, the variables above, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 55s`, which is `Hosting__ShutdownTimeoutSeconds` (45) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
-| `frontend` | Built from `frontend/`; nginx serves the application and proxies `/api` and `/hubs` to the backend (camera sockets live under `/api`). Health check `/healthz`, memory limit 64 MiB |
+| `timescaledb` | `timescale/timescaledb:2.32.3-pg18`. `PGDATA=/var/lib/postgresql/data/pgdata`, because PostgreSQL 18 refuses the volume root as its data directory. `max_connections=100` (raise it together with both pools) and `shared_buffers=128MB`. Memory limit 512 MiB, stop grace 1 minute |
+| `backend` | `ghcr.io/reeve-iot/reeve-backend`. `ASPNETCORE_URLS=http://+:8080`, the variables above, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 55s`, which is `Hosting__ShutdownTimeoutSeconds` (45) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
+| `frontend` | `ghcr.io/reeve-iot/reeve-frontend`; nginx serves the application and proxies `/api` and `/hubs` to the backend (camera sockets live under `/api`). Health check `/healthz`, memory limit 64 MiB |
 
 Volume: `postgres-data`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
 Docker workloads overlay declares.
 
-**The Docker socket is root on the host.** The base backend has no socket and no docker group, and Automatic then
-resolves to the Manual provider. `docker-compose.docker-workloads.yml` mounts `/var/run/docker.sock` and joins the
-socket's group (`DOCKER_GID`) so the Docker workload provider can run sidecars; anything that controls the backend
-process can then start a privileged container. Add it only when you run workloads on Docker; see
-[the Docker socket](deployment.md#the-docker-socket).
+**The Docker socket.** `docker-compose.docker-workloads.yml` mounts it and joins its group (`DOCKER_GID`), so Reeve can run
+pools and plugin containers. Without the overlay Automatic resolves to the Manual provider. What the socket grants, and
+how to run without root on the machine, is in [the Docker socket](deployment.md#the-docker-socket).
 
 ## Configuration files
 

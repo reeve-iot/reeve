@@ -84,7 +84,7 @@ describe('PluginMarketplaceDetailPage without a plugin pool', () => {
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?install=1` })
 
-    expect(await screen.findByTestId('no-plugin-pool-notice')).toHaveTextContent('Deploy a pool in Settings > Plugins > Pools and make it the default.')
+    expect(await screen.findByTestId('no-plugin-pool-notice')).toHaveTextContent('Deploy a pool in Extensions > Plugins > Pools and make it the default.')
     const installButton = screen.getByRole('button', { name: /^install$/i })
     expect(installButton).toBeDisabled()
     expect(installButton).toHaveAttribute('title', expect.stringContaining('no plugin pool exists'))

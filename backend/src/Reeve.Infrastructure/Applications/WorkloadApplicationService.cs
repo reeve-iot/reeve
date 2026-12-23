@@ -185,10 +185,10 @@ public sealed partial class WorkloadApplicationService(
     }
 
     public const string PoolDeployedByPoolsText =
-        "A plugin pool is deployed and removed in Settings > Plugins > Pools, which creates and deletes its pool with it.";
+        "A plugin pool is deployed and removed in Extensions > Plugins > Pools, which creates and deletes its pool with it.";
 
     public const string PoolsUpdatedTogetherText =
-        "The plugin pools are updated together in Settings > Plugins > Pools, where Reeve brings every pool to the manifest of its own build.";
+        "The plugin pools are updated together in Extensions > Plugins > Pools, where Reeve brings every pool to the manifest of its own build.";
 
     public Task<ApplicationDto> DeployAsync(
         Guid actorUserId, string typeId, ApplicationDeployRequest request, CancellationToken cancellationToken)
@@ -813,7 +813,7 @@ public sealed partial class WorkloadApplicationService(
 
         throw new ApplicationRefusedException(
             ApplicationRefusedException.Held,
-            $"The deployed plugin pools run version {installed} of their manifest, and this build of Reeve has version {type.Version}. Reeve brings them to this build first, on its own or once their update is reviewed in Settings > Plugins > Pools; deploy this pool after that.");
+            $"The deployed plugin pools run version {installed} of their manifest, and this build of Reeve has version {type.Version}. Reeve brings them to this build first, on its own or once their update is reviewed in Extensions > Plugins > Pools; deploy this pool after that.");
     }
 
     private async Task RefuseAPluginPoolAsync(Guid id, CancellationToken cancellationToken)
