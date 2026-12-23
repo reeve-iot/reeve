@@ -290,6 +290,24 @@ public sealed class BlockTests(NativeBuild build) : BehaviourTests(build)
         return new Func<string, string>[] { value => value, value => $"[{value}]", value => $$"""{"k":{{value}}}""", value => $"[[{value}]]" }.SelectMany(plain.Select);
     }
 
+    [Theory]
+    [InlineData("false")]
+    [InlineData("true")]
+    public async Task An_instance_ends_properly_while_a_block_runs_at_the_end_of_the_pool(string forever)
+    {
+        await using var plugin = await StartNativeAsync();
+        await plugin.StartAsync(("destroy", "log"));
+        await plugin.OpenScopeAsync();
+        var running = ExecuteAsync(plugin, Request("block.wait", ("forever", forever)));
+        await plugin.WaitForAsync("waiting");
+
+        await plugin.EndAsync();
+
+        plugin.Lines.Should().Contain(line => line.StartsWith("host ") && line.Contains("\"online\":false"));
+        plugin.Lines.Should().Contain("log Information Destroyed");
+        await running;
+    }
+
     private static BlockExecuteRequest Request(string block, params (string Name, string Json)[] inputs) =>
         new(
             block,

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginHost.Native.Tests.Suite;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginNative;
 using Xunit;
@@ -179,6 +180,35 @@ public sealed class LibraryTests(NativeBuild build) : BehaviourTests(build)
         var refused = () => StartNativeAsync(leftOut: fact);
 
         await refused.Should().ThrowAsync<Exception>().WithMessage($"*{operation}*{fact}*");
+    }
+
+    [Theory]
+    [InlineData("camera.session_open")]
+    [InlineData("camera.session_signal")]
+    [InlineData("camera.session_close")]
+    [InlineData("drain.capture")]
+    [InlineData("drain.restore")]
+    [InlineData("onboarding.context")]
+    [InlineData("onboarding.complete")]
+    [InlineData("notification.send")]
+    [InlineData("notification.test")]
+    public async Task Operations_that_belong_together_are_answered_together(string leftOut)
+    {
+        var refused = () => StartNativeAsync(leftOut: leftOut);
+
+        await refused.Should().ThrowAsync<Exception>().WithMessage($"*{leftOut}*");
+    }
+
+    [Fact]
+    public async Task A_plugin_that_answers_no_feed_cannot_subscribe_to_it()
+    {
+        await using var plugin = await StartNativeAsync(leftOut: "feed.event");
+        plugin.Facades = [HostFacades.DevicesRead];
+        await plugin.StartAsync();
+
+        var answer = await plugin.HostAsync("devices.feed.subscribe", """{"feed":"State"}""");
+
+        answer!.Body.Should().Contain("INVALID_OPERATION").And.Contain("feed.event");
     }
 
     [Fact]

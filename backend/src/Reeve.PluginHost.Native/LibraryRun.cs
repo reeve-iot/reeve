@@ -13,6 +13,8 @@ namespace Reeve.PluginHost.Native;
 
 internal static partial class LibraryRun
 {
+    private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(2);
+
     private static ILogger logger = NullLogger.Instance;
     private static int running;
     private static int repeatedReplyLogged;
@@ -86,6 +88,9 @@ internal static partial class LibraryRun
             receiver.Open(new EnvelopeDispatcher(handlers, clock, logger), instances);
             refresh = replicas.RefreshAsync(refreshing.Token);
             await Task.WhenAny(ended, receiver.Stopped).ConfigureAwait(false);
+            var teardown = new TeardownClock(StopPatience, clock);
+            link.GiveUpServed();
+            await Task.WhenAll(types.CloseAllAsync(teardown), instances.StopAllAsync(teardown.Fork())).ConfigureAwait(false);
         }
 
         await refreshing.CancelAsync().ConfigureAwait(false);

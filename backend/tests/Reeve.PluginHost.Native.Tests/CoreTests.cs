@@ -76,6 +76,28 @@ public sealed class CoreTests(NativeBuild build) : BehaviourTests(build)
         })).Should().Contain(line => line.Contains("one lamp is gone") && line.StartsWith("answer"));
 
     [Fact]
+    public async Task Health_the_plugin_is_asked_for_is_what_the_pool_reads() =>
+        (await SameAsync(
+            async plugin =>
+            {
+                await plugin.StartAsync();
+                await RawAsync(plugin, "degrade", "one lamp is gone");
+                await plugin.CallAsync(LifecycleTargets.Health, new InstanceRef(Side.InstanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
+            },
+            leftOut: string.Empty)).Should().Contain(line => line.Contains("one lamp is gone") && line.StartsWith("answer"));
+
+    [Fact]
+    public async Task A_plugin_that_is_asked_for_its_health_cannot_report_it()
+    {
+        await using var plugin = await StartNativeAsync(leftOut: string.Empty);
+        await plugin.StartAsync();
+
+        var answer = await plugin.HostAsync("health.report", """{"status":"Degraded","checkedAtUtc":"1970-01-01T00:00:00+00:00"}""");
+
+        answer!.Body.Should().Contain("INVALID_OPERATION").And.Contain("health.get");
+    }
+
+    [Fact]
     public Task A_plugin_notices_that_its_call_was_given_up() =>
         SameAsync(async plugin =>
         {

@@ -64,7 +64,8 @@ unsafe extern "C" fn stop(instance: *mut c_void, reply: *mut reeve_reply) {
 }
 
 unsafe extern "C" fn destroy(instance: *mut c_void) {
-    drop(unsafe { Box::from_raw(instance as *mut Instance) });
+    let ended = unsafe { Box::from_raw(instance as *mut Instance) };
+    groups::core::destroy(&ended);
 }
 
 unsafe extern "C" fn call(

@@ -1,6 +1,6 @@
 namespace Reeve.PluginHost.Native;
 
-internal sealed class CallbackGate
+internal sealed class CallbackGate(TaskScheduler? threads = null)
 {
     private readonly Lock gate = new();
     private readonly TaskCompletionSource empty = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -15,17 +15,27 @@ internal sealed class CallbackGate
             running++;
         }
 
-        _ = PluginThread.Run(() =>
+        try
         {
-            try
-            {
-                callback();
-            }
-            finally
-            {
-                Leave();
-            }
-        });
+            _ = PluginThread.Run(
+                () =>
+                {
+                    try
+                    {
+                        callback();
+                    }
+                    finally
+                    {
+                        Leave();
+                    }
+                },
+                threads);
+        }
+        catch (TaskSchedulerException)
+        {
+            Leave();
+            throw;
+        }
     }
 
     public Task CloseAsync()

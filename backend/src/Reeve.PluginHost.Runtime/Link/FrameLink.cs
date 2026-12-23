@@ -50,10 +50,7 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
             answer.TrySetResult(Gone());
         }
 
-        foreach (var call in serving.Values)
-        {
-            call.Cancel();
-        }
+        GiveUpServed();
     }
 
     public void Post(string target, ReadOnlyMemory<byte> payload, IReadOnlyDictionary<string, string>? meta = null) =>
@@ -64,6 +61,14 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
         if (Interlocked.Read(ref pendingBytes) < BusyBytes)
         {
             Post(target, payload);
+        }
+    }
+
+    public void GiveUpServed()
+    {
+        foreach (var call in serving.Values)
+        {
+            call.Cancel();
         }
     }
 

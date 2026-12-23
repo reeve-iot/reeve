@@ -45,7 +45,7 @@ pub fn operations() -> Vec<&'static str> {
         .collect()
 }
 
-fn is_left_out(name: &str) -> bool {
+pub fn is_left_out(name: &str) -> bool {
     let program = std::env::current_exe().expect("the program");
     std::fs::read_to_string(program.with_file_name("left-out"))
         .expect("the left-out file")

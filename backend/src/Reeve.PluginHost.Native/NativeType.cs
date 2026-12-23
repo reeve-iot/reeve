@@ -137,9 +137,21 @@ internal sealed class NativeType : IPluginBuilds, IPluginBuild, IPluginCode
         Require(file.Declared.Factory is { SupportsConfigFlow: true }, "a config flow", NativeOperations.ConfigFlowStart, NativeOperations.ConfigFlowSubmit);
         Require(Answers(NativeOperations.ActionFlowStart), "actions", NativeOperations.ActionFlowSubmit, NativeOperations.MenuGet);
         Require(Table.Facts.RepairFlowIds is { Count: > 0 }, "repair flows", NativeOperations.RepairFlowStart, NativeOperations.RepairFlowSubmit);
+        RequireTogether(NativeOperations.CameraSessionOpen, NativeOperations.CameraSessionSignal, NativeOperations.CameraSessionClose);
+        RequireTogether(NativeOperations.DrainCapture, NativeOperations.DrainRestore);
+        RequireTogether(NativeOperations.OnboardingContext, NativeOperations.OnboardingComplete);
+        RequireTogether(NativeOperations.NotificationSend, NativeOperations.NotificationTest);
         if (Answers(NativeOperations.RepairFlowStart) && Table.Facts.RepairFlowIds is null or { Count: 0 })
         {
             throw new InvalidOperationException($"The plugin answers '{NativeOperations.RepairFlowStart.Name}', but its facts name no 'repairFlowIds'.");
+        }
+    }
+
+    private void RequireTogether(params NativeOperation[] operations)
+    {
+        if (operations.FirstOrDefault(Answers) is { } answers && operations.FirstOrDefault(operation => !Answers(operation)) is { } missing)
+        {
+            throw new InvalidOperationException($"The plugin answers '{answers.Name}', but not the operation '{missing.Name}', which belongs to it.");
         }
     }
 

@@ -17,6 +17,7 @@ namespace Reeve.PluginHost.Native.Tests.Suite;
 
 public sealed class NativeBuild : IAsyncLifetime
 {
+    public const string UsuallyLeftOut = "health.get";
     public const string PluginName = "native-plugin";
 
     private const string LibraryVariable = "REEVE_LIBRARY_DIR";
@@ -68,9 +69,9 @@ public sealed class NativeBuild : IAsyncLifetime
         writesAndStarts.Dispose();
     }
 
-    internal async Task<string> OfferAsync(PluginTypeDescriptor? declared, string leftOut = "")
+    internal async Task<string> OfferAsync(PluginTypeDescriptor? declared, string leftOut = UsuallyLeftOut)
     {
-        if (declared is null && leftOut.Length == 0 && digest is not null)
+        if (declared is null && leftOut == UsuallyLeftOut && digest is not null)
         {
             return digest;
         }

@@ -116,6 +116,9 @@ fn secret(call: &Call) -> Answer {
 
 fn wait(call: &Call) -> Value {
     call.host.log(2, "waiting");
+    while input(call, "forever") == true {
+        thread::park();
+    }
     let given_up = call.host.wait_until_cancelled(i32::MAX);
     if input(call, "log") == true {
         call.host.log(2, &format!("given up: {given_up}"));

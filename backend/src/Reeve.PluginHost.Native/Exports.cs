@@ -67,7 +67,7 @@ internal static unsafe partial class Exports
             var call = NativeHost.Of(host).CallAsync(Utf8.Read(operation, "operation"), Utf8.ReadOptional(request, "request_json"));
             var (callback, user) = ((nint)done, (nint)state);
             call.ContinueWith(
-                finished => PluginThread.Run(() => Finish(finished, callback, user)),
+                finished => PluginThread.RunSurely(() => Finish(finished, callback, user)),
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);

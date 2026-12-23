@@ -2,11 +2,14 @@ use super::Group;
 use crate::host::{Answer, Host, fail};
 use crate::{Call, Instance};
 use serde_json::{Value, json};
+use std::sync::Mutex;
 
 const LAMP: &str = "lamp-1";
 
+static HEALTH: Mutex<Option<Value>> = Mutex::new(None);
+
 pub const GROUP: Group = Group {
-    operations: &["input.command", "input.command_raw", "input.resync"],
+    operations: &["health.get", "input.command", "input.command_raw", "input.resync"],
     facts: "{}",
     call,
 };
@@ -25,6 +28,12 @@ pub fn start(instance: &Instance) -> Answer {
     discover(instance.host)
 }
 
+pub fn destroy(instance: &Instance) {
+    if instance.config["destroy"] == "log" {
+        instance.host.log(2, "Destroyed");
+    }
+}
+
 pub fn stop(instance: &Instance) -> Answer {
     if instance.config["stop"] == "log" {
         let stopping = instance.host.wait_until_cancelled(0);
@@ -38,6 +47,7 @@ pub fn stop(instance: &Instance) -> Answer {
 
 fn call(call: &Call) -> Answer {
     match call.operation {
+        "health.get" => Ok(HEALTH.lock().unwrap().clone().unwrap_or(json!({ "status": "Healthy" }))),
         "input.command" => command(call),
         "input.command_raw" => command_raw(call),
         _ => discover(call.host),
@@ -69,10 +79,15 @@ fn command_raw(call: &Call) -> Answer {
             "device.event",
             json!({ "sourceId": source, "event": { "eventType": "button", "payload": { "buttonIndex": 1 }, "occurredAtUtc": "1970-01-01T00:00:00+00:00" } }),
         ),
-        "degrade" => call.host.call(
-            "health.report",
-            json!({ "status": "Degraded", "message": call.text("payloadJson"), "checkedAtUtc": "1970-01-01T00:00:00+00:00" }),
-        ),
+        "degrade" => {
+            let health = json!({ "status": "Degraded", "message": call.text("payloadJson"), "checkedAtUtc": "1970-01-01T00:00:00+00:00" });
+            if super::is_left_out("health.get") {
+                call.host.call("health.report", health)
+            } else {
+                *HEALTH.lock().unwrap() = Some(health);
+                Ok(Value::Null)
+            }
+        }
         "argument" => fail("INVALID_ARGUMENT", "The payload is wrong."),
         "timeout" => fail("TIMEOUT", "The lamp does not answer."),
         "wait" => {

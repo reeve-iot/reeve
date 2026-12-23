@@ -42,7 +42,7 @@ internal sealed class NativeSide : Side
 
     protected override string? FilesDigest => digest;
 
-    public static async Task<NativeSide> StartAsync(NativeBuild build, PluginTypeDescriptor? declared = null, string leftOut = "")
+    public static async Task<NativeSide> StartAsync(NativeBuild build, PluginTypeDescriptor? declared = null, string leftOut = NativeBuild.UsuallyLeftOut)
     {
         var side = new NativeSide(build, await build.OfferAsync(declared, leftOut));
         try

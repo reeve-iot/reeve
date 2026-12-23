@@ -104,7 +104,15 @@ internal sealed partial class NativePlugin : IReevePlugin
             ?? new PluginHealthReport(started ? PluginHealthStatus.Healthy : PluginHealthStatus.Unknown, null, DateTimeOffset.UtcNow);
     }
 
-    public void Report(HealthReport health) => Volatile.Write(ref reported, Stamped(health));
+    public void Report(HealthReport health)
+    {
+        if (type.Answers(NativeOperations.HealthGet))
+        {
+            throw new InvalidOperationException($"The plugin answers '{NativeOperations.HealthGet.Name}', so Reeve asks it for its health and takes no report.");
+        }
+
+        Volatile.Write(ref reported, Stamped(health));
+    }
 
     public void Opened(NativeHost call) => open[call] = true;
 

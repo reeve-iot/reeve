@@ -90,6 +90,7 @@ internal sealed class DeviceOperations : OperationGroup
 
     private static Task SubscribeAsync(NativePlugin plugin, IDeviceReadAccess devices, FeedKind feed)
     {
+        plugin.RequireFeed();
         if (feed == FeedKind.State)
         {
             devices.StateFeed.Subscribe(plugin.TakeStateAsync);
@@ -145,6 +146,14 @@ internal sealed partial class NativePlugin
 {
     public Task TakeStateAsync(DeviceStateSnapshot state, CancellationToken cancellationToken) =>
         AskAsync(NativeOperations.FeedEvent, new FeedEventRequest { State = state }, cancellationToken);
+
+    public void RequireFeed()
+    {
+        if (!type.Answers(NativeOperations.FeedEvent))
+        {
+            throw new InvalidOperationException($"The plugin does not answer '{NativeOperations.FeedEvent.Name}', so it cannot subscribe to a feed.");
+        }
+    }
 
     public Task TakeTypedStateAsync(TypedDeviceSnapshot state, CancellationToken cancellationToken) =>
         AskAsync(NativeOperations.FeedEvent, new FeedEventRequest { Typed = state }, cancellationToken);
