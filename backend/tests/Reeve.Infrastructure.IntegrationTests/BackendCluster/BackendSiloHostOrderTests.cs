@@ -74,6 +74,28 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
         (await cluster.ActiveSiloNamesAsync()).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task The_work_of_the_silo_is_drained_while_the_host_says_it_stops_and_before_a_hosted_service_stops()
+    {
+        var drain = new HeldDrain();
+        using var host = ProductionHost(services => services.AddSingleton(new BackendSiloExtension(
+            silo => silo.Services.AddSingleton<ISiloDrain>(drain))));
+        var witness = host.Services.GetRequiredService<Witness>();
+        var stopping = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+        await host.StartAsync();
+
+        var stop = host.StopAsync();
+        await drain.Reached;
+        var saidStopping = stopping.IsCancellationRequested;
+        var serviceStopped = witness.Stopped;
+        drain.Release();
+        await stop;
+
+        saidStopping.Should().BeTrue();
+        serviceStopped.Should().BeFalse();
+        witness.Stopped.Should().BeTrue();
+    }
+
     private IHost ProductionHost(Action<IServiceCollection>? configure = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
@@ -106,7 +128,13 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
 
         public async Task StartAsync(CancellationToken cancellationToken) => HostsAtStart = await CountAsync();
 
-        public async Task StopAsync(CancellationToken cancellationToken) => HostsAtStop = await CountAsync();
+        public bool Stopped { get; private set; }
+
+        public async Task StopAsync(CancellationToken cancellationToken)
+        {
+            Stopped = true;
+            HostsAtStop = await CountAsync();
+        }
 
         private async Task<int> CountAsync() =>
             (await backend.Grains.GetGrain<IManagementGrain>(0).GetHosts(onlyActive: true)).Count;
@@ -125,6 +153,22 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
             lifecycle.Subscribe(nameof(HeldDeparture), ServiceLifecycleStage.Last, _ => Task.CompletedTask, HoldAsync);
 
         private Task HoldAsync(CancellationToken cancellationToken)
+        {
+            reached.TrySetResult();
+            return released.Task;
+        }
+    }
+
+    private sealed class HeldDrain : ISiloDrain
+    {
+        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Reached => reached.Task;
+
+        public void Release() => released.TrySetResult();
+
+        public Task DrainAsync(CancellationToken cancellationToken)
         {
             reached.TrySetResult();
             return released.Task;

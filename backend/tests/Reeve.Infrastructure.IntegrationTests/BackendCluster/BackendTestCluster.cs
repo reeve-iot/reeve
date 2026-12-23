@@ -205,6 +205,8 @@ internal sealed record SiloSetup
     public IReadOnlyCollection<Assembly> GrainAssemblies { get; init; } = [.. BackendSilo.GrainAssemblies, typeof(SiloSetup).Assembly];
 
     public bool ProductionMembership { get; init; }
+
+    public bool DrainsBeforeStop { get; init; }
 }
 
 internal sealed class ClusterSilo : IHostedLifecycleService
@@ -316,7 +318,10 @@ internal sealed class ClusterSilo : IHostedLifecycleService
 
     Task IHostedLifecycleService.StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    Task IHostedLifecycleService.StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    Task IHostedLifecycleService.StoppingAsync(CancellationToken cancellationToken) =>
+        setup.DrainsBeforeStop && silo is not null
+            ? BackendSilo.DrainAsync(silo.Services, Main.GetRequiredService<IHostApplicationLifetime>(), cancellationToken)
+            : Task.CompletedTask;
 
     Task IHostedService.StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

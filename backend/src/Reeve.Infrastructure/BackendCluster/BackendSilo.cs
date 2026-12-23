@@ -39,6 +39,8 @@ internal sealed partial class BackendSilo : IAsyncDisposable
         this.logger = logger;
     }
 
+    public IServiceProvider Services => host.Services;
+
     public IGrainFactory Grains => host.Services.GetRequiredService<IGrainFactory>();
 
     public SiloAddress Address => host.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
@@ -62,6 +64,12 @@ internal sealed partial class BackendSilo : IAsyncDisposable
 
         LogActive(logger, plan.SiloName, plan.Address.ToString(), plan.SiloPort);
         return new BackendSilo(host, plan, logger);
+    }
+
+    internal static Task DrainAsync(IServiceProvider silo, IHostApplicationLifetime application, CancellationToken cancellationToken)
+    {
+        application.StopApplication();
+        return Task.WhenAll(silo.GetServices<ISiloDrain>().Select(drain => drain.DrainAsync(cancellationToken)));
     }
 
     internal static IHost Build(BackendSiloPlan plan)
