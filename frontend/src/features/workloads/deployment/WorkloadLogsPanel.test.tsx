@@ -88,7 +88,7 @@ describe('WorkloadLogsPanel — restart-boundary markers', () => {
 })
 
 describe('WorkloadLogsPanel — the previous log of a container', () => {
-  const NOTE = 'This container has not restarted, so there is no previous log. This is its current log.'
+  const NOTE = 'There is no log of a previous container. This is the log of the current one.'
   const line = (text: string, isRestartMarker = false) => ({ text, atUtc: null, isRestartMarker, isGapMarker: false })
 
   function serve(previousLines: ReturnType<typeof line>[]) {
