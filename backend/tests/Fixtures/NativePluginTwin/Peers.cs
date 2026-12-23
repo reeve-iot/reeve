@@ -21,11 +21,7 @@ public sealed partial class TwinPlugin : IPeerCallHandler, IPluginDrainable
             case "onward":
                 return await Peers().InvokeAsync("next", "from a call", null, ct);
             case "own time":
-                using (ExecutionContext.SuppressFlow())
-                {
-                    return await Task.Run(() => Peers().InvokeAsync("next", "from the instance"), CancellationToken.None);
-                }
-
+                return await OnItsOwnAsync(() => Peers().InvokeAsync("next", "from the instance"));
             case "one of them":
                 return await Peers().InvokeAsync("next", "for one", Peer, ct);
             case "list":
@@ -79,6 +75,14 @@ public sealed partial class TwinPlugin : IPeerCallHandler, IPluginDrainable
                 _ => "FAILED",
             };
             return $"{code} {exception.Message}";
+        }
+    }
+
+    private static Task<string> OnItsOwnAsync(Func<Task<string>> work)
+    {
+        using (ExecutionContext.SuppressFlow())
+        {
+            return Task.Run(work, CancellationToken.None);
         }
     }
 
