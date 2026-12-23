@@ -62,7 +62,7 @@ internal sealed class SuiteServices : IPoolCaller, IPoolOutputs, IReplicaView, I
     private sealed class OwnInstances(Func<Side> side) : IInstanceCalls
     {
         public async Task<TResponse> CallAsync<TRequest, TResponse>(Guid instanceId, string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, JsonTypeInfo<TResponse> responseInfo, TimeSpan? deadline, CancellationToken cancellationToken) =>
-            await side().SendAsync(target, JsonSerializer.SerializeToUtf8Bytes(request, requestInfo), null, cancellationToken) switch
+            await side().SendAsync(target, JsonSerializer.SerializeToUtf8Bytes(request, requestInfo), Side.Meta(instanceId), cancellationToken) switch
             {
                 EnvelopeOutcome.Ok ok => JsonSerializer.Deserialize(ok.Payload.Span, responseInfo)!,
                 EnvelopeOutcome.Failed failed => throw failed.ToException(),
