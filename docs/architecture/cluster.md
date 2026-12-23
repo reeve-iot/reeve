@@ -551,8 +551,6 @@ waits for it as long as it is held ([advisory locks](#advisory-locks)).
 | Schedule occurrences, minimum intervals of camera triggers | Conditional write in PostgreSQL (`automations.trigger_marks`) | Refuses: nothing starts, and no run could start without PostgreSQL |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
-A slot is held by a run on one replica, so it must end at that replica's fence, which only the database's member rows
-can tell. Only a serving replica takes a slot.
 
 A single node behaves the same: it takes a PostgreSQL slot for each `Parallel` or `Queued` run.
 
