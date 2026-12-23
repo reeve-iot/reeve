@@ -9,7 +9,7 @@ using Reeve.PluginPackaging;
 
 namespace Reeve.PluginHost.NativePlugins;
 
-internal sealed record NativeSurroundings(NativePluginSettings Settings, NativeStarter Starter, LinkedServices Services, TimeProvider Clock);
+internal sealed record NativeSurroundings(NativePluginSettings Settings, NativeStarter Starter, LandlockCheck Landlock, LinkedServices Services, TimeProvider Clock);
 
 internal sealed record NativeSession(NativePluginFile File, FrameLink Link);
 
@@ -27,6 +27,7 @@ internal sealed class NativePlugin
     private readonly FetchedBuild build;
     private readonly TaskCompletionSource<NativeSession> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource stopping = new();
+    private readonly CancellationTokenSource crash = new();
     private readonly TaskCompletionSource hurrying = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public NativePlugin(NativeSurroundings surroundings, FetchedBuild build)
@@ -39,6 +40,8 @@ internal sealed class NativePlugin
     public Task<NativeSession> Ready => ready.Task;
 
     public Task<NativeExit> Ended { get; }
+
+    public CancellationToken Crash => crash.Token;
 
     public bool IsGone => Ended.IsCompleted || ready.Task.IsFaulted || (ready.Task.IsCompletedSuccessfully && ready.Task.Result.Link.HasEnded);
 
@@ -85,6 +88,7 @@ internal sealed class NativePlugin
         var logger = surroundings.Services.Loggers.CreateLogger<NativePlugin>();
         using var patience = new CancellationTokenSource(StartPatience, clock);
         using var starting = CancellationTokenSource.CreateLinkedTokenSource(patience.Token, stopping.Token);
+        await surroundings.Landlock.WarnOnceAsync().ConfigureAwait(false);
         await using var launch = await NativeLaunch.StartAsync(surroundings.Settings, surroundings.Starter, file.PluginTypeId, build.Location, file.Executable, clock, logger, starting.Token).ConfigureAwait(false);
         using var receiver = new PoolLinkReceiver(surroundings.Services, clock);
         using var link = new FrameLink(launch.Stream, receiver, clock, logger);
@@ -99,18 +103,21 @@ internal sealed class NativePlugin
         await receiver.Hello.ConfigureAwait(false);
         ready.SetResult(new NativeSession(file, link));
         await Task.WhenAny(over, Task.Delay(Timeout.Infinite, stopping.Token)).ConfigureAwait(false);
-        await EndAsync(link, launch.Process).ConfigureAwait(false);
+        if (stopping.IsCancellationRequested)
+        {
+            await StopAsync(link, launch.Process).ConfigureAwait(false);
+        }
+        else
+        {
+            await launch.Process.StopAsync(ExitPatience).ConfigureAwait(false);
+            await crash.CancelAsync().ConfigureAwait(false);
+        }
+
         return await launch.Process.Exited.ConfigureAwait(false);
     }
 
-    private async Task EndAsync(FrameLink link, NativeProcess process)
+    private async Task StopAsync(FrameLink link, NativeProcess process)
     {
-        if (!stopping.IsCancellationRequested)
-        {
-            await process.StopAsync(ExitPatience).ConfigureAwait(false);
-            return;
-        }
-
         link.Post(LinkTargets.Stop, "{}"u8.ToArray());
         await Task.WhenAny(process.StopAsync(StopPatience), hurrying.Task).ConfigureAwait(false);
         await process.StopAsync(ShutdownPatience).ConfigureAwait(false);

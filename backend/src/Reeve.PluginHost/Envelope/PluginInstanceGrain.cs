@@ -19,7 +19,7 @@ internal sealed class PluginInstanceGrain(
 
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        lifecycle = new InstanceLifecycle(this.GetPrimaryKey(), runtime.Lifecycle.Instances, runtime.Lifecycle.Specs, new PersistedDrain(persisted), runtime.Clock, runtime.Logger);
+        lifecycle = new InstanceLifecycle(this.GetPrimaryKey(), runtime.Lifecycle.Instances, runtime.Lifecycle.Specs, new PersistedDrain(persisted), runtime.Clock, runtime.Logger, EndedAsync);
         switch (arrived)
         {
             case InstanceCarry.Running running:
@@ -66,6 +66,12 @@ internal sealed class PluginInstanceGrain(
     {
         runtime.Lifecycle.Instances.Feed(this.GetPrimaryKey(), delivery);
         return Task.CompletedTask;
+    }
+
+    private Task EndedAsync(long incarnation, Fault fault)
+    {
+        migrants.Remove(this.GetGrainId());
+        return GrainFactory.GetGrain<IPoolSupervisorGrain>(runtime.Lifecycle.PoolId).Ended(this.GetPrimaryKey(), incarnation, fault);
     }
 
     private async Task StartArrivedAsync(InstanceCarry.Running running)
