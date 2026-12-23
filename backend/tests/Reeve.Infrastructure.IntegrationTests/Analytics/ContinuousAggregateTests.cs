@@ -303,7 +303,7 @@ public sealed class ContinuousAggregateTests
 
         countBefore.Should().Be(1, "CA must exist before rolling back the migration");
 
-        await TestDbContextFactory.RollBackEveryChainAsync(dbContext);
+        await dbContext.Database.MigrateAsync(Migration.InitialDatabase);
 
         var countAfter = await RawScalarAsync<long>(
             dbContext,
