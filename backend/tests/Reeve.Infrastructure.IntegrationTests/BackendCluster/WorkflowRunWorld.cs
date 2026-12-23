@@ -610,6 +610,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             silo.Services.Configure<WorkflowRunGrainOptions>(options =>
             {
                 options.RetryInterval = settings.RetryInterval;
+                options.ReminderPeriod = settings.RetryInterval;
                 options.LeafStopGrace = settings.LeafStopGrace;
             });
             silo.Services.AddSingleton(Places);
