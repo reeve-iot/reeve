@@ -111,17 +111,28 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_block_that_outlives_the_grace_of_a_stopping_host_is_cancelled_and_runs_on_another_silo()
+    public async Task A_block_that_outlives_the_grace_of_a_stopping_host_runs_on_another_silo_before_anything_is_stopped()
     {
-        world = await WorkflowRunWorld.StartAsync(
-            2, TwoProbes, new WorkflowRunWorldSettings { RetryInterval = TimeSpan.FromHours(1), DrainsBeforeStop = true });
+        var witness = new StopWitness();
+        world = await WorkflowRunWorld.StartAsync(2, TwoProbes, new WorkflowRunWorldSettings
+        {
+            RetryInterval = TimeSpan.FromHours(1),
+            DrainsBeforeStop = true,
+            HostedWitness = () => witness,
+        });
         var hold = world.Board.HoldFirst("a", honorsCancellation: true);
         var id = await world.AdmitAsync();
         await world.Grain(world.Cluster.Silos[0], id).Run();
         var stopping = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
+        witness.Look = async () =>
+        {
+            await world.FinishedAsync(id);
+            return (hold.IsReleased, await world.StepNodesAsync(id));
+        };
 
         await world.Cluster.StopAsync(stopping);
 
+        witness.Seen.Should().ContainSingle().Which.Steps.Should().Equal("a", "b");
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         hold.IsReleased.Should().BeFalse();
         world.Board.CountOf("a").Should().Be(2);

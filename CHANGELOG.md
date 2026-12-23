@@ -83,8 +83,9 @@ Changed:
 
 Fixed:
 
-- **A restart or an update no longer fails the runs that are inside a plugin block.** A replica that stops waits up to
-  20 seconds for its running blocks before it stops anything they use, such as its connection to a plugin pool.
+- **A restart or an update no longer cuts off a plugin block that is about to finish.** A replica that stops waits up to
+  20 seconds for its running blocks before it closes what they use, such as its connection to a plugin pool. A block that
+  takes longer is cancelled and runs again on another replica only if it is idempotent; otherwise it fails.
 - **Device states no longer stand still after a node drops out of the network.** When the answer to a plugin's report was
   lost, the reports of that plugin instance could wait for up to 30 minutes.
 - **The first state change after a restart starts its automation**, and a state-change trigger on one channel of a device

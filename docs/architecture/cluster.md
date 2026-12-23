@@ -352,16 +352,17 @@ same holds while a block is not registered on the replica, or its pool is not co
 unavailable for `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` ends the run
 `machine_block_not_registered`.
 
-**Stop.** A replica that stops waits up to 20 s for the leaves that run on it, until their results are saved, and stops
-nothing before that. It then cancels the ones left, and their runs move to another silo. The silo's own stop gives no
-further time. A sleeping, parked or paused run is not waited for. The activation sends what was queued for it,
-deliveries and a cancel, to the next activation (the hand-back). A run whose silo is lost
-instead is brought back by `backstop`, and a leaf that was running runs again only if its block is idempotent; what was
-queued on that silo is lost with it. The hand-back needs another active silo and an activation that succeeds there. It
-waits in [the run's lane](#waking-a-parked-run), so one whose activation fails is repeated. On an installation with one
-replica, or when the replica stops before the next activation took it, a cancel or a delivery still queued at the stop is
-lost with a warning, although its caller was told that it was taken: cancel the run again. An activation that loses its
-run to another writer hands back the same way; a delivery that was lost twice this way is dropped with a warning.
+**Stop.** A replica that stops waits up to 20 s for the leaves that run on it, until their results are saved, and stops no
+hosted service before that. It then cancels the ones left, and their runs move to another silo. The silo's own stop gives
+no further time. A sleeping, parked or paused run is not waited for. The activation sends what was queued for it,
+deliveries and a cancel, to the next activation (the hand-back). A run whose silo is lost instead is brought back by
+`backstop`; what was queued on that silo is lost with it. In both cases a leaf that was cut off runs again only if its
+block is idempotent, and otherwise fails `block_not_idempotent_during_recovery`. The hand-back needs another active silo
+and an activation that succeeds there. It waits in [the run's lane](#waking-a-parked-run), so one whose activation fails
+is repeated. On an installation with one replica, or when the replica stops before the next activation took it, a cancel
+or a delivery still queued at the stop is lost with a warning, although its caller was told that it was taken: cancel
+the run again. An activation that loses its run to another writer hands back the same way; a delivery that was lost
+twice this way is dropped with a warning.
 
 **Start.** A silo starts before the plugins. A run that was started before this replica, such as one a restart
 interrupted, waits before its next block until the plugins are ready, at most 2 minutes from the start of the replica. A
