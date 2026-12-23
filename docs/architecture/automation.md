@@ -422,6 +422,9 @@ step, step into, step over, resume and kill. Mutating variables is refused, beca
 wrong type slot. A command sent to a replica that does not hold the session is not confirmed, and a lost command leaves
 the run paused until the orphan timeout (300 s by default) kills it.
 
+This describes the workflow library's engine, which runs every debugged workflow. A machine run holds its pause in its
+[run grain](cluster.md#the-debugger-of-a-machine-run), which every replica reaches; no start site uses it yet.
+
 ## Blocks the host provides
 
 ### Scripts run in the `csharp-script` plugin behind `workflows.scripting`

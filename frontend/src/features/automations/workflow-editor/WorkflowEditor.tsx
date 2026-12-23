@@ -699,8 +699,46 @@ function isReportedByClientCheck(
     && findingKey(finding.nodeId, finding.canvasPath ?? ROOT_CANVAS) === findingKey(problem.nodeId, problem.canvasPath))
 }
 
+const CALLEE_RUN_POLICY_RULE = 'subworkflow-callee-run-policy'
+
+interface LastSave {
+  diagnostics: CompilationDiagnosticResponse[]
+  validatorFindings: boolean
+}
+
+function lastSaveKeeping(previous: LastSave, answered: CompilationDiagnosticResponse[], liveKnown: boolean): LastSave {
+  const answers = answered.length > 0
+  const held = answers ? savedProblemsOf(previous, liveKnown) : previous.diagnostics
+  const kept = held.filter((finding) => finding.ruleId !== CALLEE_RUN_POLICY_RULE
+    && !answered.some((diagnostic) => isSameFinding(diagnostic, finding)))
+  return { diagnostics: [...kept, ...answered], validatorFindings: answers || previous.validatorFindings }
+}
+
+function isSameFinding(left: CompilationDiagnosticResponse, right: CompilationDiagnosticResponse): boolean {
+  return left.ruleId === right.ruleId && left.portName === right.portName
+    && findingKey(left.nodeId, left.canvasPath) === findingKey(right.nodeId, right.canvasPath)
+}
+
+class RollbackStoredAsDraft extends Error {
+  readonly refused: unknown
+  readonly versionNumber: number
+
+  constructor(refused: unknown, versionNumber: number) {
+    super('The rollback was refused and left a draft behind.')
+    this.refused = refused
+    this.versionNumber = versionNumber
+  }
+}
+
+function refusalOf(error: unknown): WorkflowSaveRefusal {
+  if (!(error instanceof RollbackStoredAsDraft)) return readWorkflowSaveRefusal(error)
+  const refusal = readWorkflowSaveRefusal(error.refused)
+  return { ...refusal, detail: `${refusal.detail} A copy of version ${error.versionNumber} was stored as a draft and is not published.` }
+}
+
 interface SubmitEffects {
   setSavedProblems: (diagnostics: CompilationDiagnosticResponse[], compiledClean: boolean) => void
+  keepSavedProblems: (diagnostics: CompilationDiagnosticResponse[]) => void
   setLastSave: (value: { diagnostics: CompilationDiagnosticResponse[]; validatorFindings: boolean }) => void
   unchangedSince: (base: WorkflowDocument | null) => boolean
   markSentSaved: (sent: WorkflowSettings) => void
@@ -719,7 +757,9 @@ function recordSaveAnswer(answer: SentAnswer, facts: SentRequestFacts, effects: 
   const { saved, base, compiledCleanAtSend } = facts
   const reading = readWorkflowSaveOutcome(answer.outcome, answer.versionNumber)
   if (reading.markers === 'set') effects.setSavedProblems(answer.diagnostics, compiledCleanAtSend)
-  if (reading.markers === 'clear') effects.setLastSave({ diagnostics: [], validatorFindings: false })
+  else if (reading.markers === 'keep') effects.keepSavedProblems(answer.diagnostics)
+  else if (answer.diagnostics.length > 0) effects.setSavedProblems(answer.diagnostics, true)
+  else effects.setLastSave({ diagnostics: [], validatorFindings: false })
   const settled = effects.unchangedSince(base)
   if (saved !== null && settled) effects.markSentSaved(saved)
   if (saved !== null) effects.setChangeMessage((current) => (current === (saved.changeMessage ?? '') ? '' : current))
@@ -734,7 +774,7 @@ function recordSaveRefusal(
   effects: SubmitEffects,
 ) {
   const { saved, base, compiledCleanAtSend } = facts
-  const refusal = readWorkflowSaveRefusal(error)
+  const refusal = refusalOf(error)
   if (refusal.kind === 'doesNotCompile') effects.setSavedProblems(refusal.diagnostics, compiledCleanAtSend)
   if (refusal.kind === 'publishOwed' && saved !== null && effects.unchangedSince(base)) effects.markSentSaved(saved)
   const repeat = requestToRepeat(request, refusal)
@@ -1307,6 +1347,10 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     setLastSave({ diagnostics, validatorFindings: compiledClean })
     if (diagnostics.length > 0) setProblemsOpen(true)
   }
+  const keepSavedProblems = (diagnostics: CompilationDiagnosticResponse[]) => {
+    setLastSave((previous) => lastSaveKeeping(previous, diagnostics, liveKnown))
+    if (diagnostics.length > 0) setProblemsOpen(true)
+  }
   const reportedByClientCheck = (problem: ClientCheckedProblem) => isReportedByClientCheck(validationErrorFindings, problem)
   const compileProblems = compileProblemsOf(liveAnswer, liveKnown, reportedByClientCheck)
   const savedProblems = savedProblemsOf(lastSave, liveKnown)
@@ -1337,6 +1381,20 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     void queryClient.invalidateQueries({ queryKey: queryKeys.workflowScriptHolders })
   }
 
+  const rollbackTo = async (workflowId: string, versionNumber: number): Promise<WorkflowResponse> => {
+    try {
+      return await api.workflows.rollback(workflowId, versionNumber)
+    } catch (error) {
+      if (readWorkflowSaveRefusal(error).kind !== 'doesNotCompile') throw error
+      const stored = await api.workflows.get(workflowId).catch(() => null)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflow(workflowId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflowVersions(workflowId) })
+      refreshWorkflowList()
+      if (!stored?.draftVersionId || stored.draftVersionId === workflow?.draftVersionId) throw error
+      throw new RollbackStoredAsDraft(error, versionNumber)
+    }
+  }
+
   const sendRequest = async (request: WorkflowRequest, base: WorkflowDocument | null): Promise<SentAnswer> => {
     switch (request.door) {
       case 'update': {
@@ -1358,7 +1416,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
         return { outcome: 'Published', versionNumber: published.currentVersionNumber ?? null, diagnostics: [], disabledAutomations: 0 }
       }
       case 'rollback': {
-        const current = await api.workflows.rollback(request.workflowId, request.versionNumber)
+        const current = await rollbackTo(request.workflowId, request.versionNumber)
         setReloadAccepted(unchangedSince(base))
         queryClient.setQueryData(queryKeys.workflow(request.workflowId), current)
         void queryClient.invalidateQueries({ queryKey: queryKeys.workflowVersions(request.workflowId) })
@@ -1382,6 +1440,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
 
   const submitEffects: SubmitEffects = {
     setSavedProblems,
+    keepSavedProblems,
     setLastSave,
     unchangedSince,
     markSentSaved,

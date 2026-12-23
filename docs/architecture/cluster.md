@@ -211,8 +211,10 @@ installs plugin updates. The install side never calls a sync grain ([why](#work-
 `WorkflowGrain`, one per workflow, decides when the workflow library's kernel is asked about that workflow's budget. Only
 [the front door](#the-front-door) starts a run through it.
 
-- `Open` is the call before a run is admitted. It arms the backstop. `Admit` reconciles and answers what became of the run: started, queued, waiting for a restart, refused, cancelled
-  before it got a place, or missing. `PlaceReleased`, `Reconcile` and `Cancel` are the other calls.
+- `Open` is the call before a run is admitted. It arms the backstop. `Admit` reconciles and answers what became of the
+  run: started, queued, waiting for a restart, refused, cancelled before it got a place, or missing. `PlaceReleased`,
+  `Reconcile` and `Cancel` are the other calls, and `Placed` waits until a queued or restart-pending run has a place or
+  never gets one ([waiting callers](#a-caller-that-waits-for-the-outcome)).
 - A reconcile asks the kernel to decide, records the decisions, and tells the run grains to cancel or to run. The grain
   never awaits a run grain. Every reconcile tells every running run to run again, so a lost message is sent again.
 - The backstop is a reminder of one minute, armed before the first reconcile of an activation. A tick reconciles, and
@@ -227,6 +229,11 @@ installs plugin updates. The install side never calls a sync grain ([why](#work-
 - A reconcile that fails after the commit loses these records, never the run itself, because running runs are told to
   run at every reconcile. A remembered refusal is lost with them, so a repeated `Admit` answers that the run is missing. A failing sink,
   meter or read is logged and does not change the decision.
+- The cancel endpoints reach `Cancel` for a run that has a row in the run store. A run that waits for a place ends at
+  once; for a running or parked one the grain forwards the cancel to the run grain, and the endpoint answers success
+  when it was forwarded, not when the run has ended. A run without such a row is a run of the workflow library's engine
+  and is cancelled there. The admin list and detail, the list of a workflow's active runs, the uninstall check of a plugin's blocks and the check
+  before a helper's type change read both stores.
 - `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
   It never delays or fails the start.
 
@@ -252,7 +259,7 @@ references this installation could not resolve, refuses the whole start, not onl
 
 | What happened | The caller gets | History row |
 |---|---|---|
-| This replica is in safe mode, or its silo is not up | `WorkflowHostStartingException` | No |
+| The silo of this replica is not up yet | `WorkflowHostStartingException` | No |
 | Too deep | `WorkflowCallDepthExceededException` | No |
 | No such workflow, no published version or unresolved import references | The library's not-found or validation exception | No |
 | The host refuses the root or a called workflow | `WorkflowStartRefusedException` with the host's code | No |
@@ -270,18 +277,48 @@ run. A run that would end while it starts and was asked for by a trigger writes 
 `automation.run.refused_at_start`, because no caller is there to read the error: give the workflow a block, or fix the
 container that refuses its entry.
 
-`WorkflowStartUnansweredException` carries the workflow's and the run's id and has two meanings, told apart by its
-message:
+`WorkflowStartUnansweredException` carries the workflow's and the run's id, and its `Kind` tells its two meanings
+apart. Over HTTP both carry the ids as `workflowId` and `executionId`.
 
-- `Admit` failed. The run is stored and the workflow grain's `backstop` decides it
-  ([except when the grain's silo was lost too](#the-workflow-grain)), so do not start the workflow again. Look the run up
-  in the history of the workflow. A queued run appears there once it gets a place; one that never does was refused by the
-  budget or cancelled while it waited.
-- The grain no longer holds the run. It was refused or removed and did not start, and it may be started again.
+- `Undecided` (504, `workflow_start_undecided`): `Admit` failed. The run is stored and the workflow grain's `backstop`
+  decides it ([except when the grain's silo was lost too](#the-workflow-grain)), so do not start the workflow again. Look
+  the run up in the history of the workflow. A queued run appears there once it gets a place; one that never does was
+  refused by the budget or cancelled while it waited.
+- `RunGone` (409, `workflow_run_gone`): the grain no longer holds the run. It was refused or removed and did not start,
+  and it may be started again.
 
-Two other faults reach the caller as they are. When `Open` fails with an Orleans error, nothing was stored. When the database fails while the run is stored, it is unknown
-whether the run was stored. The `backstop` decides a stored run within about a minute (with the same exception), and it
-appears in the history once it gets a place, so wait for that before starting the workflow again.
+`machine_run_ends_at_start` answers 400. Two other faults reach the caller as they are. When `Open` fails with an Orleans
+error, nothing was stored. When the database fails while the run is stored, it is unknown whether the run was stored. The `backstop` decides a stored run within about a
+minute (with the same exception), and it appears in the history once it gets a place, so wait for that before starting
+the workflow again.
+
+### A caller that waits for the outcome
+
+`WorkflowCalls` starts a run through the front door and follows it to its end, for a script that starts a workflow and
+for the execute endpoint. No start site uses it yet. A grain says only that a run got its place (`Placed`) or settled
+(`Settled`); the caller then reads how it ended from the run's row.
+
+- A queued or restart-pending run is waited for until it has a place. One that is refused or stands aside for a newer one
+  answers not started, and one that is cancelled answers cancelled.
+- A run that sleeps is waited through. A run that parks until something happens, on a trigger or on a recheck, answers
+  parked, and goes on without the caller.
+- A silo that begins to stop fails the waiting calls of a run that is not running a step (asleep, held or waiting to try
+  again) and of a queued or restart-pending run. A step that is running keeps the grace of a stop, and a run that ends
+  within it answers its outcome. A step that is cut off fails the call as well.
+- A reconcile or a cancel of the workflow grain that fails also fails the calls that wait for a place: every one for a
+  reconcile, the cancelled run's for a cancel.
+- When a waiting call fails, the row is read once. A finished run answers its outcome. Otherwise the caller gets
+  `child_outcome_lost` (504 over HTTP): the run may still be going, so look it up in the history of the workflow, where a
+  queued run appears once it gets a place, and do not assume it did nothing. Nothing asks again after a failed call; a
+  run that moves to another silo without a silo stop, or loses its row to another writer, makes the caller ask again.
+- After `child_outcome_lost` or `workflow_start_undecided`, a retry policy of the script block does not repeat the block,
+  but a retry policy of the workflow repeats the run and so starts the workflow again: leave that one off where the
+  workflow must not run twice.
+- One waiting call lasts at most 24 hours. A run that neither ends nor parks in that time is answered as lost.
+
+A caller of the execute endpoint that goes away cancels its run. A script that goes away does not cancel the run it
+started, and neither does a cancel of the script's own run. A workflow called by a `SubWorkflow` block runs inside its
+caller's run, so a cancel reaches it.
 
 ### The workflow run grain
 
@@ -289,14 +326,16 @@ appears in the history once it gets a place, so wait for that before starting th
 [the front door](#the-front-door) creates a machine run, and no start site calls it yet, so none is driven.
 
 **Threads.** The calls the grain takes (`Run`, `Cancel`, `Deliver`, `HandBack`, a reminder) interleave with a running step:
-they only tell the kernel, which applies them between two instructions. A step runs off the grain's scheduler, so a block
+they only tell the kernel, which applies them between two instructions. `Settled` interleaves too and only waits until the
+run ends or parks ([waiting callers](#a-caller-that-waits-for-the-outcome)). A step runs off the grain's scheduler, so a block
 that blocks its thread does not stop the grain from taking a cancel. Each activation has its own kernel; its blocks share
 one application scope from one park to the next.
 
 **Schedule.** A running run holds the reminder `backstop`, due every retry interval (one minute), which brings it back when
 its silo is lost. A run parked on a sleep or a recheck keeps `backstop` and wakes by a timer of the activation. A run
 parked on a trigger holds no `backstop` while nothing is queued for it, and its timeout, if it has one, is the reminder
-`wake`. It does not keep its activation alive, and a delivery that finds none activates one.
+`wake`. It does not keep its activation alive, and a delivery that finds none activates one. A `WaitForDuration` ends no
+earlier than its duration on the workflow clock, and possibly later.
 
 **Place.** Only a replica that is eligible ([fencing](#fencing)) starts a leaf, and only a leaf whose block is registered
 and, for a pooled block, whose pool serves the plugin type. A replica that was fenced finishes the leaf it is running and
@@ -307,10 +346,11 @@ interval. A block that stays unavailable for `Workflow:Engine:RefusedReplayGiveU
 **Stop.** A silo that stops gives a running leaf 20 s and then cancels it. The activation sends what was queued for it,
 deliveries and a cancel, to the next activation (the hand-back), which starts on another silo. A run whose silo is lost
 instead is brought back by `backstop`, and a leaf that was running runs again only if its block is idempotent; what was
-queued on that silo is lost with it. The hand-back needs another active silo and an activation that succeeds there. On an
-installation with one replica, or when that activation fails, a cancel or a delivery still queued at the stop is lost with
-a warning, although its caller was told that it was taken: cancel the run again. An activation that loses its run to
-another writer hands back the same way; a delivery that was lost twice this way is dropped with a warning.
+queued on that silo is lost with it. The hand-back needs another active silo and an activation that succeeds there. It
+waits in [the run's lane](#waking-a-parked-run), so one whose activation fails is repeated. On an installation with one
+replica, or when the replica stops before the next activation took it, a cancel or a delivery still queued at the stop is
+lost with a warning, although its caller was told that it was taken: cancel the run again. An activation that loses its
+run to another writer hands back the same way; a delivery that was lost twice this way is dropped with a warning.
 
 **Sweep.** A silo that starts calls `Run` for every running and parked run, so that a run whose reminder is gone, such as
 after the cluster store was emptied, is driven too. The backend silo runs this sweep and `WorkflowBootSweep`.
@@ -326,18 +366,20 @@ that moves between them ends the same way. Nothing recovers such a run: the oper
 **Scripting.** The owner of the run's workflow, and of each workflow it calls, needs the scripting permission for a
 privileged block of that workflow's version; a script block counts as privileged even while it is not registered. The
 permission is asked at every activation, once for each version after it compiled, and again before a parked run is woken
-by a trigger, by a recheck or when its timeout passes, because an activation can outlive a park. It is not asked again
-when a `WaitForDuration`, or a deadline that passes during one, ends in a living activation. A plugin's privileged block
-that is not registered when its run is woken counts as unprivileged, and it is not asked about again when it registers
-while the run waits for it. A denial ends the whole run `Failed` as `scripting_denied` and is written to the audit log
-with the run's id; a called workflow that is denied ends its caller too.
+by a trigger, by a recheck, when its timeout passes, or when a `WaitForDuration` ends, because an activation can outlive a
+park. The run's own deadline ends the run without asking. A plugin's privileged block that is not registered when its run
+is woken counts as unprivileged, and it is not asked about again when it registers while the run waits for it. A denial
+ends the whole run `Failed` as `scripting_denied` and is written to the audit log with the run's id; a called workflow
+that is denied ends its caller too.
 
 **A block that is not registered.** After a restart a plugin may not have registered its blocks yet. An activation that
 meets such a block fails and leaves the run as it is. A running run, and a run parked on a sleep or a recheck, is tried
 again once per retry interval by `backstop`. A run parked on a trigger has only the `wake` reminder, which first fires
 at the timeout and then once per retry interval, so before that only a delivery or a call tries again, and without a
-timeout nothing else does. A delivery or a cancel that caused the failed activation is not kept: the run grain's caller
-gets the error, which the workflow grain only logs for a cancel it forwarded. Once the block has been missing for
+timeout nothing else does. The run grain keeps nothing of a delivery or a cancel that caused the failed activation: its
+caller gets the error. [The run's lane](#waking-a-parked-run) repeats a delivery of the waker, what an activation hands
+back and a user's cancel until the run grain took it. A cancel sent because a newer `Restart` start waits is repeated by
+the next reconcile. Once the block has been missing for
 `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` the next activation ends the run `machine_block_not_registered`. Each
 replica counts that time for each version from the first failed activation, and starts again when the set of registered
 blocks changes. It counts separately for a block that goes missing after the run was activated, so a run can wait up to
@@ -348,6 +390,63 @@ that leaves the run running, until a commit parks or finishes it or the activati
 a run, it is counted in `reeve_workflow_executions_total` and `reeve_workflow_execution_duration_seconds`
 ([instruments](../operations/observability.md#instruments)) at most once: a crash right after that commit loses the
 count.
+
+**Live view.** After each commit the activation publishes the commit's block starts and ends to `WorkflowExecutionHub`,
+in the order they happened, and the run does not wait for it. A start carries no inputs; they come with the end of the
+block. The blocks of a called workflow are not published, because its canvas is not the one the viewer has open: the
+call block shows as running, and the steps inside it are in the history. A block that a cancel, the run's timeout or another early end
+of the run interrupts is published as failed, unless the run ends in a later activation than the one that started the
+block: then nothing is sent, and the view shows the block as running until it is opened again. A failed publish is
+logged and does not touch the run: the history, written in the commit, stays complete.
+
+### The debugger of a machine run
+
+`MachineDebugSessions` debugs a machine run. The debugger controller and hub reach the workflow library's engine through
+the same interface, and only that implementation is registered for them, so no start site uses the machine one yet.
+
+`WorkflowDebugSessionGrain`, one per debug session, holds the session, its breakpoints and its last 50 snapshots in
+memory. The session id is the execution id of its run. The grain records what happens: audit events, metrics and the
+notices to the hub. Its activation is kept for 24 hours after the last call, and a session whose grain is lost with its
+silo is gone. The grain reads the run's row when the session is read and the run reported no end.
+
+A debug start goes through [the front door](#the-front-door) like any other. The workflow grain marks the call that runs
+such a run, and the run grain attaches the session before the first step, so the run holds at a breakpoint on its first
+block. A run that waits for its place leaves the session `Bound` until it gets one. A session that was deleted or ended
+before its run attaches cancels the run. The pause itself is in the run grain, and every replica reaches it: step and
+resume release it, breakpoints set while the run runs apply to it, and a pause nobody answers within the orphan timeout
+(300 s by default) cancels the run. Step, step into and step over are one command.
+
+A debug session follows one activation of its run. A run that is activated again, after its silo stopped or died, goes
+on without its debugger, and so does every attempt after the first of a run that is retried. Debugging also ends when the
+run moves without a silo stop: its replica was fenced, or another writer took over its row. The workflow grain keeps the
+mark of a debug run in memory until the debugger attached, and then forgets it: a queued debug run whose workflow grain
+is lost runs without its debugger.
+
+A silo that dies tells no session. A resumed run is no longer marked, so its session on a living silo stays `Running`, or
+`Paused` until a command finds that the run is not held; a read of the session ends it once the run's row is finished.
+When only the session's silo is lost, a held run stays held until the orphan timeout and is then cancelled, and every
+debugger call answers as for a session that does not exist.
+
+### Waking a parked run
+
+`WorkflowRunWaker` wakes the machine runs that are parked on a trigger or a device property. Nothing calls it yet: the
+runs of the installation are woken by the workflow library's engine.
+
+It finds the runs in the wait index of the run store (`IMachineRunStore.FindWaitersAsync`). The index keys are the ones
+the blocks name, with no prefix: a trigger id, and for a property wait the device id and `{deviceId}/{propertyKey}`. Every
+delivery carries the wait sequence of the waiter the index returned, and the kernel drops one whose sequence or key is not
+the run's, so a repeated or late delivery does nothing and one fire never passes two waits.
+
+A fire asks its gate and builds its payload only when a run waits for the trigger. The lookup is complete before the
+fire is answered, so a run the same fire starts afterwards is not woken by it. A device report makes one lookup over the
+keys of the values it holds, and wakes only the runs whose workflow owner may view the device at that moment.
+
+The waker does not wait for a delivery to be taken. `WorkflowRunCalls` keeps one ordered lane for each run, which the run
+grain also uses for what it hands back, and the workflow grain for a user's cancel whose first call failed. The first call of an empty lane is sent at once. A call that fails, for example
+because the activation meets a block that is not registered yet, is sent again after the retry interval (one minute), and
+the calls behind it wait; other runs are not held up. A delivery that finds 256 calls waiting replaces the oldest delivery
+that still waits, with a warning, so the newest value of a property is not the one that is lost. The lanes live in memory:
+a replica that stops loses the calls that were not confirmed as taken, with a warning that counts them.
 
 ### A stopping replica leaves the others' grains alone
 

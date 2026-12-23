@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Data.Common;
 using System.Text.Json;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
@@ -718,7 +719,7 @@ private static Task<DeviceModelReconcileResult> ScanRaisingWorkflowErrorAsync(Re
 
     private static AutomationService NewService(ReeveDbContext db, IDeviceModelRevalidator revalidator)
     {
-        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
+        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }
 
     internal static async Task<Guid> SeedDeviceAsync(ReeveDbContext db, params string[]? descriptorKeys)

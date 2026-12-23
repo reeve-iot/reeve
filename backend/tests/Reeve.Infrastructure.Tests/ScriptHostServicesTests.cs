@@ -410,6 +410,72 @@ public sealed class ScriptHostServicesTests
     }
 
     [Fact]
+    public async Task TriggerWorkflowAsync_WithAStarter_GivesItTheChainOldestFirst_AndNeverAsksTheEngine()
+    {
+        var outer = Guid.NewGuid();
+        var inner = Guid.NewGuid();
+        var starter = Substitute.For<IScriptWorkflowStarter>();
+        var starts = new List<ScriptWorkflowStart>();
+        ScriptHostServices? sut = null;
+        starter.StartAsync(Arg.Any<ScriptWorkflowStart>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
+            .Returns<Task<Infrastructure.Automations.WorkflowStartAnswer>>(async call =>
+            {
+                var start = call.Arg<ScriptWorkflowStart>();
+                starts.Add(start);
+                if (start.WorkflowId == outer)
+                    await sut!.TriggerWorkflowAsync(inner);
+                return new Infrastructure.Automations.WorkflowStartAnswer.Returned(new Dictionary<string, object?>());
+            });
+        Owns(outer);
+        Owns(inner);
+        await using var provider = WithStarter(starter);
+        sut = new ScriptHostServices(
+            _ownerUserId, _executionId, _logger, provider.GetRequiredService<IServiceScopeFactory>(),
+            provider.GetRequiredService<IHttpClientFactory>(), cancellationToken: CancellationToken.None);
+
+        await sut.TriggerWorkflowAsync(outer);
+
+        starts.Should().HaveCount(2);
+        starts[0].StartChain.Should().Equal(outer);
+        starts[1].StartChain.Should().Equal(outer, inner);
+        starts[0].ParentExecutionId.Should().Be(_executionId);
+        _workflowEngine.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TriggerWorkflowAsync_WithAStarterWhoseRunParks_ThrowsParkedNamingTheRun()
+    {
+        var workflowId = Guid.NewGuid();
+        var runId = Guid.NewGuid();
+        var starter = Substitute.For<IScriptWorkflowStarter>();
+        starter.StartAsync(Arg.Any<ScriptWorkflowStart>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
+            .Returns(new Infrastructure.Automations.WorkflowStartAnswer.Parked(runId));
+        Owns(workflowId);
+        await using var provider = WithStarter(starter);
+        var sut = new ScriptHostServices(
+            _ownerUserId, _executionId, _logger, provider.GetRequiredService<IServiceScopeFactory>(),
+            provider.GetRequiredService<IHttpClientFactory>(), cancellationToken: CancellationToken.None);
+
+        var act = async () => await sut.TriggerWorkflowAsync(workflowId);
+
+        (await act.Should().ThrowExactlyAsync<WorkflowParkedException>()).Which.ExecutionId.Should().Be(runId);
+    }
+
+    private void Owns(Guid workflowId) =>
+        _workflowService.GetWorkflowAsync(_ownerUserId, workflowId, Arg.Any<CancellationToken>())
+            .Returns(MakeWorkflowResponse(workflowId));
+
+    private ServiceProvider WithStarter(IScriptWorkflowStarter starter)
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _workflowService);
+        services.AddScoped(_ => _workflowEngine);
+        services.AddSingleton(starter);
+        services.AddHttpClient(string.Empty);
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
     public async Task TriggerWorkflowAsync_WhenNotOwned_Throws_AndNeverExecutes()
     {
         var workflowId = Guid.NewGuid();

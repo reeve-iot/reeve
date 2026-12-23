@@ -14,6 +14,8 @@ internal sealed partial class WorkflowRunGrain(
     IWorkflowRunKernels kernels,
     WorkflowRunStop stop,
     ISiloStatusOracle silos,
+    IMachineRunStore store,
+    WorkflowRunCalls calls,
     IOptions<WorkflowRunGrainOptions> options,
     ILogger<WorkflowRunGrain> logger) : Grain, IWorkflowRunGrain, IRemindable, IWorkflowRunAlarms
 {
@@ -30,6 +32,7 @@ internal sealed partial class WorkflowRunGrain(
     private IWorkflowRunKernel? run;
     private Closure closure;
     private bool scheduled;
+    private bool delayed;
     private bool ticking;
     private bool firstStepDelayed;
     private bool wakeBeforeStep;
@@ -44,6 +47,8 @@ internal sealed partial class WorkflowRunGrain(
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
+        var marked = WorkflowDebugMark.Read();
+        WorkflowDebugMark.Remove();
         scheduler = TaskScheduler.Current;
         stepTimer = CreateTimer(StepAsync);
         wakeTimer = CreateTimer(WakeTimerAsync);
@@ -62,6 +67,7 @@ internal sealed partial class WorkflowRunGrain(
         run = opened;
         LogFailures(activation.Failures);
         ReportPromotion(activation.PromoteWorkflow, opened);
+        var refused = marked && activation is MachineRunActivation.Step or MachineRunActivation.Idle && !await AttachAsync(opened);
         switch (activation)
         {
             case MachineRunActivation.Step:
@@ -78,6 +84,11 @@ internal sealed partial class WorkflowRunGrain(
             default:
                 throw new InvalidOperationException($"The kernel answered an activation the run grain does not know: {activation.GetType().Name}.");
         }
+
+        if (refused)
+        {
+            CancelOpen(opened);
+        }
     }
 
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
@@ -87,6 +98,7 @@ internal sealed partial class WorkflowRunGrain(
             return;
         }
 
+        debugger?.Close();
         var wasStepping = scheduled || ticking;
         run = null;
         closure = Closure.Resend;
@@ -112,12 +124,15 @@ internal sealed partial class WorkflowRunGrain(
 
     public Task Run()
     {
-        if (run is null)
+        var marked = WorkflowDebugMark.Read();
+        WorkflowDebugMark.Remove();
+        if (run is not { } open)
         {
             Refuse(grain => grain.Run());
+            return Task.CompletedTask;
         }
 
-        return Task.CompletedTask;
+        return marked && !attachAsked ? AttachOrCancelAsync(open) : Task.CompletedTask;
     }
 
     public Task Cancel()
@@ -238,6 +253,7 @@ internal sealed partial class WorkflowRunGrain(
     private void StepAfter(TimeSpan due)
     {
         scheduled = true;
+        delayed = due > TimeSpan.Zero;
         firstStepDelayed = false;
         stepTimer.Change(due, Timeout.InfiniteTimeSpan);
     }
@@ -313,6 +329,8 @@ internal sealed partial class WorkflowRunGrain(
                 StepAfter(retryInterval);
             }
 
+            ticking = false;
+            AnswerIfStopping();
             return;
         }
         finally
@@ -322,6 +340,7 @@ internal sealed partial class WorkflowRunGrain(
 
         LogFailures(result.Failures);
         ReportPromotion(result.PromoteWorkflow, open);
+        debugger?.Announced(result.Announce);
         await ApplyAsync(result);
     }
 
@@ -335,11 +354,13 @@ internal sealed partial class WorkflowRunGrain(
                 break;
             case MachineRunStep.Idle idle:
                 missed.Clear();
-                DelayDeactivation(idle.KeepAlive ? TimeSpan.MaxValue : TimeSpan.Zero);
+                DelayDeactivation(idle.KeepAlive || Debugged ? TimeSpan.MaxValue : TimeSpan.Zero);
+                await AnswerOnIdleAsync();
                 break;
             case MachineRunStep.Held:
                 missed.Clear();
                 DelayDeactivation(TimeSpan.MaxValue);
+                AnswerIfStopping();
                 break;
             case MachineRunStep.Ended:
                 var ended = CloseAsync(Closure.Final);
@@ -363,6 +384,11 @@ internal sealed partial class WorkflowRunGrain(
                 await moving;
                 break;
             case MachineRunStep.Stopped stopped:
+                if (stop.Stopping)
+                {
+                    FailForStop();
+                }
+
                 var stopping = CloseAsync(Closure.Resend);
                 DeactivateOnIdle();
                 HandOver(stopped.Undelivered, stopped.CancelPending, afterLost: false);
@@ -379,6 +405,8 @@ internal sealed partial class WorkflowRunGrain(
         run = null;
         closure = reason;
         scheduled = false;
+        debugger?.Close();
+        AnswerClosed(reason);
         return closing.DisposeAsync();
     }
 
@@ -446,15 +474,8 @@ internal sealed partial class WorkflowRunGrain(
         }
     }
 
-    private void Send(Func<IWorkflowRunGrain, Task> call)
-    {
-        var executionId = ExecutionId;
-        _ = call(GrainFactory.GetGrain<IWorkflowRunGrain>(executionId)).ContinueWith(
-            failed => LogSendFailed(logger, failed.Exception!, executionId),
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
-            TaskScheduler.Default);
-    }
+    private void Send(Func<IWorkflowRunGrain, Task> call) =>
+        calls.Send(GrainFactory.GetGrain<IWorkflowRunGrain>(ExecutionId), ExecutionId, call);
 
     private void ReportPromotion(bool promote, IWorkflowRunKernel open)
     {
@@ -483,9 +504,6 @@ internal sealed partial class WorkflowRunGrain(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The delivery {Key} at wait {WaitSequence} of the workflow run {ExecutionId} is dropped: two activations in a row lost the run to another writer.")]
     private static partial void LogDeliveryDropped(ILogger logger, Guid executionId, string key, long waitSequence);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A call of the workflow run {ExecutionId} did not reach its next activation. The run goes on, by its reminders or when a silo starts. A cancel or a delivery the call carried is lost, and a cancel has to be sent again.")]
-    private static partial void LogSendFailed(ILogger logger, Exception exception, Guid executionId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "This silo is stopping and no other is active, so what was queued for the workflow run {ExecutionId} is lost (cancel lost: {CancelLost}, deliveries lost: {Deliveries}). The run goes on when a silo is back; a lost cancel has to be sent again.")]
     private static partial void LogHandBackLost(ILogger logger, Guid executionId, bool cancelLost, int deliveries);

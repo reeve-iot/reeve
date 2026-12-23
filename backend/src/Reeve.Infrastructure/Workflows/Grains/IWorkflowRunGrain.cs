@@ -11,6 +11,11 @@ public interface IWorkflowRunGrain : IGrainWithGuidKey
     Task Run();
 
     [AlwaysInterleave]
+    [ResponseTimeout("1.00:00:00")]
+    [Alias("Settled")]
+    Task<WorkflowRunSettling> Settled(CancellationToken cancellationToken);
+
+    [AlwaysInterleave]
     [Alias("Cancel")]
     Task Cancel();
 
@@ -21,4 +26,12 @@ public interface IWorkflowRunGrain : IGrainWithGuidKey
     [AlwaysInterleave]
     [Alias("HandBack")]
     Task HandBack(WorkflowRunHandBack handBack);
+
+    [AlwaysInterleave]
+    [Alias("Debug")]
+    Task<WorkflowRunDebugAnswer> Debug(WorkflowRunDebugCommand command);
+
+    [AlwaysInterleave]
+    [Alias("SetBreakpoints")]
+    Task SetBreakpoints(string[] nodeIds);
 }

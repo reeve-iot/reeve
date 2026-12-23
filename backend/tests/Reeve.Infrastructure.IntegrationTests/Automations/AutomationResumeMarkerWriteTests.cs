@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -49,7 +50,7 @@ public sealed class AutomationResumeMarkerWriteTests
 
     private AutomationService ServiceOver(ReeveDbContext db)
     {
-        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), alerts: Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
+        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), alerts: Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }
 
     private static async Task<bool> StoredMarkerAsync(string dbName, Guid automationId)

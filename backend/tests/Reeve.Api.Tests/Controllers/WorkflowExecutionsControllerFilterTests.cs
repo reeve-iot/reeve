@@ -1,11 +1,14 @@
+#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Api.Controllers;
 using Reeve.Application.Automations;
 using Reeve.Application.Workflows;
 using Reeve.Contracts;
+using ReeveWorkflow.Core.Hosting;
 using Xunit;
 
 namespace Reeve.Api.Tests.Controllers;
@@ -15,6 +18,7 @@ public sealed class WorkflowExecutionsControllerFilterTests
     private const string Plugin = "acme.notify";
 
     private readonly IWorkflowExecutionStateStore _store = Substitute.For<IWorkflowExecutionStateStore>();
+    private readonly IMachineRunStore _machineRuns = NoMachineRuns();
 
     [Fact]
     public async Task The_plugin_filter_lists_only_the_live_runs_the_uninstall_wait_would_count_under_the_other_filters()
@@ -32,6 +36,10 @@ public sealed class WorkflowExecutionsControllerFilterTests
         var result = await controller.ListExecutions(status: ["Running"], pluginTypeId: Plugin);
 
         Rows(result).Select(row => row.ExecutionId).Should().Equal(counted.ExecutionId);
+        await _machineRuns.Received(1).ListAsync(
+            Arg.Is<MachineRunQuery>(query => query.ExecutionIds != null && query.ExecutionIds.SequenceEqual(new[] { counted.ExecutionId })
+                && query.Statuses != null && query.Statuses.States.SequenceEqual(new[] { MachineRunState.Running })),
+            Arg.Any<CancellationToken>());
         liveRuns.Asked.Should().ContainSingle().Which.Should().BeEquivalentTo(["acme.notify.send", "acme.notify.ring"]);
         AppliedFilters(controller).Should().BeEquivalentTo(["status", "pluginTypeId"]);
     }
@@ -107,8 +115,15 @@ public sealed class WorkflowExecutionsControllerFilterTests
         return blocks;
     }
 
+    private static IMachineRunStore NoMachineRuns()
+    {
+        var store = Substitute.For<IMachineRunStore>();
+        store.ListAsync(Arg.Any<MachineRunQuery>(), Arg.Any<CancellationToken>()).Returns(new MachineRunPage([], false));
+        return store;
+    }
+
     private WorkflowExecutionsController Controller(ILiveRunsUsingBlocks liveRuns, IPluginBlockTypeIds blocks) =>
-        new(_store, new Reeve.Infrastructure.Workflows.WorkflowRunCanceller(_store, Substitute.For<IWorkflowSuspensionService>(), runResumer: null!, Substitute.For<IWorkflowExecutionNotifier>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Workflows.WorkflowRunCanceller>.Instance), blocks, liveRuns)
+        new(new Reeve.Infrastructure.Workflows.WorkflowExecutionRuns(_store, _machineRuns, Substitute.For<IServiceScopeFactory>()), new Reeve.Infrastructure.Workflows.WorkflowRunCanceller(_store, Substitute.For<IWorkflowSuspensionService>(), runResumer: null!, Substitute.For<IWorkflowExecutionNotifier>(), _machineRuns, Substitute.For<Reeve.Infrastructure.BackendCluster.IBackendCluster>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Workflows.WorkflowRunCanceller>.Instance), blocks, liveRuns)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

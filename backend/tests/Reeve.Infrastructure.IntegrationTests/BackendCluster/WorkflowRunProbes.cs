@@ -1,5 +1,7 @@
 #pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
+using AwesomeAssertions;
+using Reeve.Application.Automations;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +14,7 @@ using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.IntegrationTests.BackendCluster;
@@ -33,9 +36,14 @@ internal sealed class RecordingWorkflowGrain(PlaceRecorder places) : Grain, IWor
         return Task.CompletedTask;
     }
 
-    public Task Open() => throw new NotSupportedException();
+    public Task Open(Guid? debugRunId = null) => throw new NotSupportedException();
+
+    public Task DebuggerAttached(Guid executionId) => throw new NotSupportedException();
 
     public Task<WorkflowStartAnswer> Admit(Guid executionId) => throw new NotSupportedException();
+
+    public Task<WorkflowStartAnswer> Placed(Guid executionId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     public Task Reconcile() => throw new NotSupportedException();
 
@@ -72,7 +80,11 @@ internal sealed class LeafBoard
 
     public void Resume(JsonElement outcome) => resumed.Enqueue(outcome.GetRawText());
 
+    private readonly ConcurrentDictionary<string, bool> failing = new(StringComparer.Ordinal);
+
     public int CountOf(string node) => executions.Count(execution => execution.Node == node);
+
+    public void Fail(string node) => failing[node] = true;
 
     public LeafHold HoldFirst(string node, bool honorsCancellation)
     {
@@ -93,6 +105,11 @@ internal sealed class LeafBoard
     public Task ExecuteAsync(string silo, string node, CancellationToken cancellationToken)
     {
         executions.Enqueue((silo, node));
+        if (failing.ContainsKey(node))
+        {
+            throw new InvalidOperationException("the probe failed");
+        }
+
         return holds.TryRemove(node, out var hold) ? hold.WaitAsync(silo, cancellationToken) : Task.CompletedTask;
     }
 }
@@ -340,6 +357,41 @@ internal sealed class PermissionBook : IWorkflowAuthorization
         Task.FromResult(!revoked.ContainsKey(principalId));
 }
 
+internal sealed class LiveViewBook : IWorkflowExecutionNotifier
+{
+    private readonly ConcurrentQueue<(Guid WorkflowId, Guid ExecutionId, string Said)> told = new();
+
+    public Exception? Fault { get; set; }
+
+    private readonly SemaphoreSlim arrived = new(0);
+
+    public IReadOnlyList<(Guid WorkflowId, Guid ExecutionId, string Said)> Told => [.. told];
+
+    public async Task ToldAsync(int count, TimeSpan patience)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            (await arrived.WaitAsync(patience)).Should().BeTrue("the live view was not told");
+        }
+    }
+
+    public Task NotifyNodeStartedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default) =>
+        Tell(workflowId, executionId, $"started {nodeId}");
+
+    public Task NotifyNodeCompletedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, IReadOnlyDictionary<string, object?> outputs, long durationMs, CancellationToken cancellationToken = default) =>
+        Tell(workflowId, executionId, $"completed {nodeId}");
+
+    public Task NotifyNodeFailedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, string error, long durationMs, CancellationToken cancellationToken = default) =>
+        Tell(workflowId, executionId, $"failed {nodeId}");
+
+    private Task Tell(Guid workflowId, Guid executionId, string said)
+    {
+        told.Enqueue((workflowId, executionId, said));
+        arrived.Release();
+        return Fault is { } fault ? Task.FromException(fault) : Task.CompletedTask;
+    }
+}
+
 internal sealed class AuditBook : IWorkflowAuditSink
 {
     private readonly ConcurrentQueue<WorkflowAuditEvent> events = new();
@@ -426,6 +478,14 @@ internal sealed class HeldKernel(bool holdsStep) : IWorkflowRunKernel
         cancelled.TrySetResult();
         return MachineRunSignal.Noted;
     }
+
+    public MachineRunSignal BeginDebug(IReadOnlyList<string> breakpointNodeIds, WorkflowRunDebugger debugger) =>
+        MachineRunSignal.Dropped;
+
+    public MachineRunSignal SetBreakpoints(IReadOnlyList<string> breakpointNodeIds) => MachineRunSignal.Dropped;
+
+    public (MachineDebugCommandResult Result, MachineRunSignal Signal) Command(MachineDebugCommand command) =>
+        throw new NotSupportedException();
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

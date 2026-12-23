@@ -21,6 +21,7 @@ import { apiClient } from '../../../../lib/api'
 import { queryKeys } from '../../../../lib/queryKeys'
 import { usePermissions } from '../../../auth/authStore'
 import { StateTimeline } from './StateTimeline'
+import { versionText } from './pluginRuns'
 import { PageHeader } from '../../../../components/PageHeader'
 import type { WorkflowExecutionSummaryResponse } from '../../../../contracts/automationContracts'
 
@@ -109,8 +110,8 @@ function renderCancelPanel({ cancelError, pending, onDismissError, onCancel }: {
         {pending ? 'Cancelling…' : 'Cancel execution'}
       </Button>
       <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
-        This will attempt a CAS transition to Cancelled. The request will be rejected (409) if the
-        execution is already in a terminal state or has been claimed by another replica.
+        The run is cancelled and a block that is running is stopped. A run that has already ended
+        cannot be cancelled: the request is refused.
       </Typography>
     </Paper>
   )
@@ -242,7 +243,7 @@ export function ExecutionDetailPage() {
               <Typography variant="caption" color="textSecondary">
                 Version
               </Typography>
-              <Typography variant="body2">{execution.workflowVersion}</Typography>
+              <Typography variant="body2">{versionText(execution.workflowVersion)}</Typography>
             </Box>
             {renderTrigger(execution.triggerSource)}
           </Stack>

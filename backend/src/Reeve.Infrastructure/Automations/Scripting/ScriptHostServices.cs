@@ -187,18 +187,10 @@ internal sealed class ScriptHostServices : IScriptHostServices
         _triggerChain.Value = chain.Push(workflowId);
         try
         {
-            var start = new WorkflowStart(workflowId)
-            {
-                Inputs = inputs,
-                ParentExecutionId = ExecutionId,
-            };
-            var answer = await WithScopedAsync<IWorkflowEngine, WorkflowStartAnswer>(
-                (engine, _, innerCt) => Starts.StartAsync(engine, Logger, start, innerCt),
-                ct);
+            var answer = await StartAsync(workflowId, inputs, [.. chain.Push(workflowId).Reverse()], ct);
             return answer switch
             {
-                WorkflowStartAnswer.Returned when start.Outcome.Parked =>
-                    throw new WorkflowParkedException(workflowId, start.Outcome.ExecutionLogId),
+                WorkflowStartAnswer.Parked parked => throw new WorkflowParkedException(workflowId, parked.ExecutionId),
                 WorkflowStartAnswer.Returned returned => returned.Outputs,
                 WorkflowStartAnswer.Refused refused => throw RefusalTheScriptCanName(refused.Refusal),
                 _ => throw new InvalidOperationException($"Unknown start answer {answer.GetType().Name}."),
@@ -211,6 +203,28 @@ internal sealed class ScriptHostServices : IScriptHostServices
     }
 
     private static readonly WorkflowStartRefusalLog Starts = new();
+
+    private async Task<WorkflowStartAnswer> StartAsync(
+        Guid workflowId, IReadOnlyDictionary<string, object?>? inputs, IReadOnlyList<Guid> startChain, CancellationToken cancellationToken)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        if (scope.ServiceProvider.GetService<IScriptWorkflowStarter>() is { } starter)
+        {
+            return await starter.StartAsync(
+                new ScriptWorkflowStart(workflowId, inputs, ExecutionId, startChain), Logger, cancellationToken);
+        }
+
+        var start = new WorkflowStart(workflowId)
+        {
+            Inputs = inputs,
+            ParentExecutionId = ExecutionId,
+        };
+        var answer = await Starts.StartAsync(
+            scope.ServiceProvider.GetRequiredService<IWorkflowEngine>(), Logger, start, cancellationToken);
+        return answer is WorkflowStartAnswer.Returned && start.Outcome.Parked
+            ? new WorkflowStartAnswer.Parked(start.Outcome.ExecutionLogId)
+            : answer;
+    }
 
     private static WorkflowStartRefusedException RefusalTheScriptCanName(WorkflowStartRefusal refusal) =>
         refusal.Exception switch

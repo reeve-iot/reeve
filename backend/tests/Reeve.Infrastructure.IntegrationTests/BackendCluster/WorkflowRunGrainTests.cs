@@ -5,7 +5,9 @@ using Orleans;
 using Orleans.Core.Internal;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Infrastructure.Workflows;
 using Reeve.Infrastructure.Workflows.Grains;
 using ReeveWorkflow.Machine.Kernel;
 using ReeveWorkflow.Core.Hosting;
@@ -170,6 +172,9 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
 
         row.Outcome.Should().Be(MachineRunOutcome.Failed);
         (await world.LogAsync(id)).ErrorMessage.Should().Contain("has been unavailable");
+        var detail = await world.Executions().FindAsync(id, CancellationToken.None);
+        detail!.Status.Should().Be(WorkflowExecutionStateStatus.Failed);
+        detail.FailureReason.Should().Contain("has been unavailable");
         world.Board.CountOf("l").Should().Be(0);
     }
 
@@ -192,6 +197,23 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
 
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         world.Board.CountOf("l").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_cancel_that_meets_a_failed_activation_ends_the_run_once_the_activation_works_again()
+    {
+        world = await WorkflowRunWorld.StartAsync(1, TwoProbes, new WorkflowRunWorldSettings { RealWorkflowGrain = true });
+        var id = await world.AdmitAsync();
+        world.ProgramFault = new WorkflowBlocksNotRegisteredYetException(
+            world.WorkflowId, world.VersionOf(world.WorkflowId), "The block is not registered.");
+        var answer = await world.Cluster.Silos[0].Grains.GetGrain<IWorkflowGrain>(world.WorkflowId).Cancel(id);
+        await world.ProgramFaultThrown.Task.WaitAsync(WorkflowRunWorld.Generous);
+
+        world.ProgramFault = null;
+
+        answer.Should().Be(WorkflowCancelAnswer.ForwardedToRun);
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        world.Board.CountOf("a").Should().Be(0);
     }
 
     [Fact]
@@ -436,8 +458,137 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
 
         await StopDuringLeafAsync(only, hold);
 
-        world.Logs.Entries.Should().NotContain(entry =>
-            (entry.Event.Name == "LogHandBackLost" || entry.Event.Name == "LogSendFailed") && entry.Message.Contains(id.ToString()));
+        world.Logs.Entries
+            .Where(entry => entry.Event.Name is "LogHandBackLost" or "LogCallFailed" or "LogCallsLost" && entry.Message.Contains(id.ToString()))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_canceller_ends_a_parked_and_a_running_machine_run_through_the_workflow_grain_and_refuses_a_finished_one()
+    {
+        world = await WorkflowRunWorld.StartAsync(1, AroundAWait, new WorkflowRunWorldSettings { RealWorkflowGrain = true });
+        world.Waits.Trigger("w", ["k"]);
+        var only = world.Cluster.Silos[0];
+        var parked = await world.AdmitAsync();
+        await world.Grain(only, parked).Run();
+        await world.ParkedAsync(parked);
+        var hold = world.Board.HoldFirst("a", honorsCancellation: true);
+        var running = await world.AdmitAsync();
+        await world.Grain(only, running).Run();
+        await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
+        var canceller = world.Canceller(only);
+
+        var parkedResult = await canceller.CancelAsync(parked, world.WorkflowId, CancellationToken.None);
+        var runningResult = await canceller.CancelAsync(running, null, CancellationToken.None);
+        (await world.FinishedAsync(parked)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        (await world.FinishedAsync(running)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        var again = await canceller.CancelAsync(parked, null, CancellationToken.None);
+
+        parkedResult.Outcome.Should().Be(WorkflowRunCancelOutcome.Cancelled);
+        runningResult.Outcome.Should().Be(WorkflowRunCancelOutcome.Cancelled);
+        again.Should().Be(new WorkflowRunCancelResult(WorkflowRunCancelOutcome.AlreadyEnded, WorkflowExecutionStateStatus.Cancelled));
+        await world.Live.ToldAsync(6, WorkflowRunWorld.Generous);
+        world.Live.Told.Where(told => told.ExecutionId == parked).Select(told => told.Said).Should().Equal(
+            "started a", "completed a", "started w", "failed w");
+        world.Live.Told.Where(told => told.ExecutionId == running).Select(told => told.Said).Should().Equal("started a", "failed a");
+    }
+
+    [Fact]
+    public async Task The_live_view_is_told_of_the_root_blocks_and_the_call_and_of_no_block_of_a_called_workflow()
+    {
+        world = await WorkflowRunWorld.StartAsync(
+            1, [("a", Probe), ("call", "SubWorkflow"), ("b", Probe)],
+            new WorkflowRunWorldSettings
+            {
+                StoredPrograms = true,
+                Callee = [("inner", Probe), ("deeper", "SubWorkflow")],
+                InnerCallee = [("inner", Probe)],
+            });
+        world.Permissions.Shared = true;
+        var id = await world.AdmitAsync();
+
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+
+        await world.Live.ToldAsync(6, WorkflowRunWorld.Generous);
+        world.Live.Told.Should().OnlyContain(told => told.WorkflowId == world.WorkflowId && told.ExecutionId == id);
+        world.Live.Told.Select(told => told.Said).Should().Equal(
+            "started a", "completed a", "started call", "completed call", "started b", "completed b");
+    }
+
+    [Fact]
+    public async Task A_cancel_while_a_block_of_a_called_workflow_runs_closes_the_call_block_alone()
+    {
+        world = await WorkflowRunWorld.StartAsync(
+            1, [("call", "SubWorkflow")], new WorkflowRunWorldSettings { StoredPrograms = true, Callee = [("inner", Probe)] });
+        world.Permissions.Shared = true;
+        var hold = world.Board.HoldFirst("inner", honorsCancellation: true);
+        var id = await world.AdmitAsync();
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+        await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
+
+        await world.Grain(world.Cluster.Silos[0], id).Cancel();
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
+
+        await world.Live.ToldAsync(2, WorkflowRunWorld.Generous);
+        world.Live.Told.Select(told => (told.WorkflowId, told.Said)).Should().Equal(
+            (world.WorkflowId, "started call"), (world.WorkflowId, "failed call"));
+    }
+
+    [Fact]
+    public async Task The_detail_of_a_machine_run_says_where_it_stands_while_it_runs_waits_and_after_it_ended()
+    {
+        world = await WorkflowRunWorld.StartAsync(1, AroundAWait);
+        world.Waits.Trigger("w", ["k"], TimeSpan.FromHours(1));
+        var hold = world.Board.HoldFirst("a", honorsCancellation: true);
+        var executions = world.Executions();
+        var id = await world.AdmitAsync();
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+        await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
+
+        var running = (await executions.FindAsync(id, CancellationToken.None))!;
+        var runningRow = await world.RowAsync(id);
+        hold.Release();
+        var parkedRow = await world.ParkedAsync(id);
+        var parked = (await executions.FindAsync(id, CancellationToken.None))!;
+        var waiting = (RunImageWaiting)(await world.ImageAsync(id)).Pending;
+        await world.Grain(world.Cluster.Silos[0], id).Deliver(new WorkflowRunDelivery("k", parkedRow.WaitSequence, null, null));
+        var finishedRow = await world.FinishedAsync(id);
+        var finished = (await executions.FindAsync(id, CancellationToken.None))!;
+
+        running.Status.Should().Be(WorkflowExecutionStateStatus.Running);
+        running.CurrentBlockPath.Should().Be("a");
+        running.WorkflowVersion.Should().Be(1);
+        running.Version.Should().Be((int)runningRow.Revision);
+        running.StartedAtUtc.Should().Be(runningRow.AdmittedAt);
+        running.OwnedByReplicaId.Should().BeNull();
+        running.WaitUntilUtc.Should().BeNull();
+
+        parked.Status.Should().Be(WorkflowExecutionStateStatus.Suspended);
+        parked.CurrentBlockPath.Should().Be("w");
+        parked.WaitForEventKey.Should().Be("k");
+        parked.WaitUntilUtc.Should().Be(waiting.Since + TimeSpan.FromHours(1));
+        parked.LastTransitionUtc.Should().Be(parkedRow.UpdatedAt);
+
+        finished.Status.Should().Be(WorkflowExecutionStateStatus.Completed);
+        finished.CompletedAtUtc.Should().Be(finishedRow.FinishedAt);
+        finished.WaitUntilUtc.Should().BeNull();
+        finished.WaitForEventKey.Should().BeNull();
+        finished.FailureReason.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_live_view_that_throws_does_not_hold_the_run_up()
+    {
+        world = await WorkflowRunWorld.StartAsync(1, TwoProbes, new WorkflowRunWorldSettings { RetryInterval = TimeSpan.FromHours(1) });
+        world.Live.Fault = new InvalidOperationException("hub gone");
+        var id = await world.AdmitAsync();
+
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        world.Board.CountOf("a").Should().Be(1);
+        world.Board.CountOf("b").Should().Be(1);
     }
 
     private async Task StopDuringLeafAsync(ClusterSilo silo, LeafHold hold)

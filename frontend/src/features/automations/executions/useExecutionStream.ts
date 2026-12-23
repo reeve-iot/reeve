@@ -41,8 +41,10 @@ function inputsText(inputs: Record<string, unknown> | null | undefined): string 
   return inputs ? JSON.stringify(inputs, null, 2) : null
 }
 
-export function useExecutionStream(workflowId: string | undefined, enabled: boolean = true) {
-  const [highlights, setHighlights] = useState<RuntimeHighlight[]>([])
+const NO_HIGHLIGHTS: RuntimeHighlight[] = []
+
+export function useExecutionStream(workflowId: string | undefined, executionId: string, enabled: boolean = true) {
+  const [seen, setSeen] = useState({ executionId, highlights: NO_HIGHLIGHTS })
 
   useEffect(() => {
     if (!enabled || !workflowId) return
@@ -50,6 +52,14 @@ export function useExecutionStream(workflowId: string | undefined, enabled: bool
     let connection: signalR.HubConnection | null = null
     let restartLoop: RestartLoop | null = null
     let isMounted = true
+
+    const show = (event: { executionId: string }, highlight: RuntimeHighlight) => {
+      if (!isMounted || event.executionId !== executionId) return
+      setSeen(prev => ({
+        executionId,
+        highlights: withHighlight(prev.executionId === executionId ? prev.highlights : NO_HIGHLIGHTS, highlight),
+      }))
+    }
 
     const connect = async () => {
       const hub = hubConnectionBuilder('/hubs/workflows')
@@ -65,31 +75,28 @@ export function useExecutionStream(workflowId: string | undefined, enabled: bool
       restartLoop = loop
 
       hub.on('NodeStarted', (event: NodeStartedEvent) => {
-        if (!isMounted) return
-        setHighlights(prev => withHighlight(prev, {
+        show(event, {
           nodeId: event.nodeId,
           status: 'running',
           inputsJson: inputsText(event.inputs),
-        }))
+        })
       })
 
       hub.on('NodeCompleted', (event: NodeCompletedEvent) => {
-        if (!isMounted) return
-        setHighlights(prev => withHighlight(prev, {
+        show(event, {
           nodeId: event.nodeId,
           status: 'success',
           inputsJson: inputsText(event.inputs),
           outputsJson: inputsText(event.outputs),
-        }))
+        })
       })
 
       hub.on('NodeFailed', (event: NodeFailedEvent) => {
-        if (!isMounted) return
-        setHighlights(prev => withHighlight(prev, {
+        show(event, {
           nodeId: event.nodeId,
           status: 'error',
           inputsJson: inputsText(event.inputs),
-        }))
+        })
       })
 
       hub.onreconnected(() => {
@@ -122,7 +129,7 @@ export function useExecutionStream(workflowId: string | undefined, enabled: bool
         connection.stop().catch((err) => console.error('Failed to stop workflow hub:', err))
       }
     }
-  }, [workflowId, enabled])
+  }, [workflowId, executionId, enabled])
 
-  return { highlights, setHighlights }
+  return { highlights: seen.executionId === executionId ? seen.highlights : NO_HIGHLIGHTS }
 }

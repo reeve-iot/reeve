@@ -8,21 +8,30 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Application.Automations;
+using Reeve.Application.Workflows;
+using Reeve.Infrastructure.Workflows;
 using Npgsql;
 using Orleans;
 using Orleans.Configuration;
 using Orleans.Core.Internal;
 using Orleans.Runtime;
+using Reeve.Application.Authorization;
+using Reeve.Application.Automations;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Infrastructure.IntegrationTests.Workflows.Debugging;
+using Reeve.Infrastructure.Workflows.Debugging;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Starts;
+using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
@@ -49,6 +58,12 @@ internal sealed record WorkflowRunWorldSettings
     public bool RealWorkflowGrain { get; init; }
 
     public IReadOnlyList<(string Id, string BlockTypeId)>? Callee { get; init; }
+
+    public IReadOnlyList<(string Id, string BlockTypeId)>? InnerCallee { get; init; }
+
+    public bool Traced { get; init; }
+
+    public bool Debugging { get; init; }
 }
 
 internal sealed class OffsetClock : TimeProvider
@@ -70,9 +85,39 @@ internal sealed class OffsetClock : TimeProvider
         base.GetTimestamp() + (long)(TimeSpan.FromTicks(Interlocked.Read(ref monotonicTicks)).TotalSeconds * TimestampFrequency);
 }
 
+internal sealed class WaitArrivals : IIncomingGrainCallFilter
+{
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> arrived = new();
+
+    public Task OfAsync(Guid executionId) => Of(executionId).Task.WaitAsync(WorkflowRunWorld.Generous);
+
+    public async Task Invoke(IIncomingGrainCallContext context)
+    {
+        var invoked = context.Invoke();
+        switch (context.InterfaceMethod.Name)
+        {
+            case nameof(IWorkflowRunGrain.Settled):
+                Of(context.TargetId.GetGuidKey()).TrySetResult();
+                break;
+            case nameof(IWorkflowGrain.Placed) when context.InterfaceMethod.DeclaringType == typeof(IWorkflowGrain):
+                Of((Guid)context.Request.GetArgument(0)!).TrySetResult();
+                break;
+        }
+
+        await invoked;
+    }
+
+    private TaskCompletionSource Of(Guid executionId) =>
+        arrived.GetOrAdd(executionId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+}
+
 internal sealed class WorkflowRunWorld : IAsyncDisposable
 {
+    public const string SleepBlockTypeId = "WaitForDuration";
+
     public static readonly TimeSpan Generous = TimeSpan.FromMinutes(2);
+
+    public static readonly TimeSpan SleepDuration = TimeSpan.FromHours(10);
 
     public static readonly Guid Owner = Guid.Parse("55555555-5555-5555-5555-555555555555");
 
@@ -83,6 +128,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     private readonly ConcurrentDictionary<string, ReplicaEligibility> eligibility = new();
     private readonly ConcurrentDictionary<string, WorkflowBlockRegistry> registries = new();
     private readonly List<ServiceProvider> frontDoors = [];
+    private readonly ConcurrentBag<ServiceProvider> providers = [];
     private MachineCompiledWorkflow compiled = null!;
 
     private WorkflowRunWorld(WorkflowRunWorldSettings settings) => this.settings = settings;
@@ -99,13 +145,19 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 
     public RecordedLogs Logs { get; } = new();
 
+    public KernelTrace Trace { get; } = new();
+
     public WaitPlan Waits { get; } = new();
 
     public ConcurrentDictionary<string, int> MissingBlocks { get; } = new();
 
     public Exception? ProgramFault { get; set; }
 
+    public TaskCompletionSource ProgramFaultThrown { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public ConcurrentBag<WorkflowRunStop> Stops { get; } = [];
+
+    public WaitArrivals Arrivals { get; } = new();
 
     private ConcurrentDictionary<Guid, int> Loads { get; } = new();
 
@@ -113,11 +165,53 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 
     public Guid CalleeId { get; } = Guid.NewGuid();
 
+    public Guid InnerCalleeId { get; } = Guid.NewGuid();
+
     public Guid VersionOf(Guid workflowId) => pins[workflowId];
 
     public PermissionBook Permissions { get; } = new();
 
+    public LiveViewBook Live { get; } = new();
+
+    public WorkflowRunCanceller Canceller(ClusterSilo silo)
+    {
+        var cluster = Substitute.For<IBackendCluster>();
+        cluster.Grains.Returns(silo.Grains);
+        var provider = DatabaseProvider();
+        providers.Add(provider);
+        return new WorkflowRunCanceller(
+            Substitute.For<IWorkflowExecutionStateStore>(), Substitute.For<IWorkflowSuspensionService>(), runResumer: null!,
+            Substitute.For<IWorkflowExecutionNotifier>(), new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()),
+            cluster, NullLogger<WorkflowRunCanceller>.Instance);
+    }
+
+    public async Task SupersedeAsync(Guid workflowId)
+    {
+        var versionId = Guid.NewGuid();
+        await using (var provider = DatabaseProvider())
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            database.WorkflowVersions.Add(new WorkflowVersion(
+                versionId, workflowId, 2, "{}", null, null, Owner, Clock.GetUtcNow(), isPublished: true));
+            await database.SaveChangesAsync();
+        }
+
+        await ExecuteAsync($"UPDATE automation.workflows SET current_version_id = '{versionId}' WHERE id = '{workflowId}'");
+    }
+
+    public async Task<bool> VersionExistsAsync(Guid versionId)
+    {
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowVersions.AnyAsync(version => version.Id == versionId);
+    }
+
     public AuditBook Audits { get; } = new();
+
+    public DebugBook Debugger { get; } = new();
+
+    public IWorkflowMetrics DebugMetrics { get; } = Substitute.For<IWorkflowMetrics>();
 
     public RunMeter Meter { get; } = new();
 
@@ -236,7 +330,9 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return services.BuildServiceProvider();
     }
 
-    public IWorkflowStarts FrontDoor(ClusterSilo silo)
+    public IWorkflowStarts FrontDoor(ClusterSilo silo) => FrontDoorServices(silo).GetRequiredService<IWorkflowStarts>();
+
+    public ServiceProvider FrontDoorServices(ClusterSilo silo)
     {
         var services = new ServiceCollection();
         Register(services, $"front-door-{frontDoors.Count}");
@@ -255,10 +351,44 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddWorkflowStarts();
         var provider = services.BuildServiceProvider();
         frontDoors.Add(provider);
-        return provider.GetRequiredService<IWorkflowStarts>();
+        return provider;
     }
 
     public EnablementBook Enablement { get; } = new();
+
+    public ServiceProvider WakingHost(ClusterSilo silo, IAuthorizationService? authorization = null)
+    {
+        var services = new ServiceCollection();
+        Register(services, $"waking-{frontDoors.Count}");
+        var cluster = Substitute.For<IBackendCluster>();
+        cluster.Grains.Returns(silo.Grains);
+        services.AddSingleton(cluster);
+        if (authorization is not null)
+        {
+            services.AddSingleton(authorization);
+        }
+
+        services.AddWorkflowRunWaking();
+        var provider = services.BuildServiceProvider();
+        frontDoors.Add(provider);
+        return provider;
+    }
+
+    public async Task<ClusterSilo> HostOfAsync(Guid id)
+    {
+        var grain = Grain(Cluster.Silos[0], id).GetGrainId();
+        var statistics = await Cluster.Silos[0].Grains.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics();
+        var host = statistics.Single(active => active.GrainId == grain).SiloAddress;
+        return Cluster.Silos.Single(silo => silo.Address.Equals(host));
+    }
+
+    public async Task<string?> StepOutputsAsync(Guid id, string nodeId)
+    {
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionSteps.AsNoTracking()
+            .Where(step => step.ExecutionLogId == id && step.NodeId == nodeId).Select(step => step.OutputsJson).SingleAsync();
+    }
 
     public async Task ConfigureWorkflowAsync(
         Guid workflowId,
@@ -294,6 +424,14 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return ids;
     }
 
+    public WorkflowExecutionRuns Executions()
+    {
+        var provider = DatabaseProvider();
+        providers.Add(provider);
+        var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+        return new WorkflowExecutionRuns(Substitute.For<IWorkflowExecutionStateStore>(), new EfMachineRunStore(scopes), scopes);
+    }
+
     public async Task<RunImage> ImageAsync(Guid id)
     {
         await using var provider = DatabaseProvider();
@@ -317,15 +455,20 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             .Where(entry => entry.ExecutionLogId == executionLogId).Select(entry => (string?)entry.Message).ToListAsync();
     }
 
-    public async Task RewriteVersionAsync(Guid workflowId, IReadOnlyList<(string Id, string BlockTypeId)> nodes)
+    public Task RewriteVersionAsync(Guid workflowId, IReadOnlyList<(string Id, string BlockTypeId)> nodes) =>
+        RewriteDefinitionAsync(workflowId, GraphOf(nodes));
+
+    public async Task RewriteDefinitionAsync(Guid workflowId, WorkflowDefinition definition, string? outputParametersJson = null)
     {
-        var json = JsonSerializer.Serialize(GraphOf(nodes));
+        var json = JsonSerializer.Serialize(definition);
         var versionId = pins[workflowId];
         await using var provider = DatabaseProvider();
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowVersions
             .Where(version => version.Id == versionId)
-            .ExecuteUpdateAsync(set => set.SetProperty(version => version.DefinitionJson, json));
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(version => version.DefinitionJson, json)
+                .SetProperty(version => version.OutputParametersJson, outputParametersJson));
     }
 
     public Task MoveVersionToTheCalleeAsync(Guid workflowId) =>
@@ -448,6 +591,11 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             await frontDoor.DisposeAsync();
         }
 
+        foreach (var provider in providers)
+        {
+            await provider.DisposeAsync();
+        }
+
         await Cluster.DisposeAsync();
     }
 
@@ -464,6 +612,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                 options.LeafStopGrace = settings.LeafStopGrace;
             });
             silo.Services.AddSingleton(Places);
+            silo.AddIncomingGrainCallFilter(Arrivals);
+            silo.AddIncomingGrainCallFilter(Debugger);
             silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(provider =>
             {
                 Stops.Add(provider.GetRequiredService<WorkflowRunStop>());
@@ -497,6 +647,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.RemoveAll<TimeProvider>();
         services.AddSingleton<TimeProvider>(Clock);
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        services.AddSingleton<ILogger<WorkflowRunCalls>>(new Logger<WorkflowRunCalls>(Logs));
+        services.Configure<WorkflowRunGrainOptions>(options => options.RetryInterval = settings.RetryInterval);
         AddDatabase(services);
         services.AddSingleton<IMachineRunStore>(provider => new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()));
 
@@ -516,6 +668,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                 workflows.Seams.Authorization.Use(_ => Permissions);
                 workflows.Seams.AuditSink.Use(_ => Audits);
                 workflows.Seams.BlockSandbox.Use(_ => new SegmentSandbox());
+                workflows.Defaults.DurableSleepBlockTypeIds.Add(SleepBlockTypeId);
             })
             .AddPostgreSqlSchema()
             .AddWorkflowEngine();
@@ -526,10 +679,18 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddSingleton(Segments);
         services.AddScoped<SegmentMarker>();
         services.AddSingleton<IHelperResolver>(NullHelperResolver.Instance);
+        services.AddSingleton<IWorkflowExecutionNotifier>(Live);
         services.AddOptions<WorkflowOptions>();
         services.AddWorkflowGrains();
         services.AddSingleton(Meter.For(name));
         services.AddWorkflowRunGrain();
+        if (settings.Debugging)
+        {
+            services.AddSingleton<IWorkflowDebugNotifier>(Debugger);
+            services.AddSingleton(DebugMetrics);
+            services.AddWorkflowDebugging();
+        }
+
         if (!settings.StoredPrograms)
         {
             services.AddSingleton(_ => compiled.Compilation!);
@@ -539,6 +700,12 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         if (settings.Kernels is { } kernels)
         {
             services.AddSingleton(kernels);
+        }
+
+        if (settings.Traced)
+        {
+            services.AddSingleton<IWorkflowRunKernels>(provider =>
+                new TracedKernels(provider.GetRequiredService<WorkflowRunKernels>(), Trace));
         }
     }
 
@@ -550,6 +717,10 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         new AuthorizingSubWorkflowBlockFactory(),
         NewWaitBlock(),
         .. CheckedWaitBlocks(silo),
+        new WaitTemplateBlockFactory(TimeProvider.System),
+        new WaitForDurationBlockFactory(),
+        new PropertyWaitBlock(PropertyWaitBlock.NumberTypeId, PropertyTargets.NumberTerm, PropertyWaitBlock.Temperature, Board),
+        new PropertyWaitBlock(PropertyWaitBlock.TokensTypeId, PropertyTargets.TokenSetTerm, PropertyWaitBlock.Rooms, Board),
     ];
 
     private void AddDatabase(IServiceCollection services) =>
@@ -569,7 +740,12 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await SeedWorkflowAsync(WorkflowId, Owner, "run grain", nodes);
         if (settings.Callee is { } callee)
         {
-            await SeedWorkflowAsync(CalleeId, CalleeOwner, "callee", callee);
+            await SeedWorkflowAsync(CalleeId, CalleeOwner, "callee", callee, InnerCalleeId);
+        }
+
+        if (settings.InnerCallee is { } inner)
+        {
+            await SeedWorkflowAsync(InnerCalleeId, CalleeOwner, "inner callee", inner);
         }
 
         if (settings.StoredPrograms)
@@ -588,11 +764,12 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             workflowId: WorkflowId, versionId: pins[WorkflowId]) with { OwnerId = Owner };
     }
 
-    private async Task SeedWorkflowAsync(Guid workflowId, Guid owner, string name, IReadOnlyList<(string Id, string BlockTypeId)> nodes)
+    private async Task SeedWorkflowAsync(
+        Guid workflowId, Guid owner, string name, IReadOnlyList<(string Id, string BlockTypeId)> nodes, Guid? calls = null)
     {
         var versionId = Guid.NewGuid();
         pins[workflowId] = versionId;
-        var json = settings.StoredPrograms ? JsonSerializer.Serialize(GraphOf(nodes)) : "{}";
+        var json = settings.StoredPrograms ? JsonSerializer.Serialize(GraphOf(nodes, calls)) : "{}";
         await using (var provider = DatabaseProvider())
         {
             await using var scope = provider.CreateAsyncScope();
@@ -609,9 +786,9 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await ExecuteAsync($"INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{workflowId}') ON CONFLICT DO NOTHING");
     }
 
-    private WorkflowDefinition GraphOf(IReadOnlyList<(string Id, string BlockTypeId)> nodes)
+    private WorkflowDefinition GraphOf(IReadOnlyList<(string Id, string BlockTypeId)> nodes, Guid? calls = null)
     {
-        var all = nodes.Select(node => new WorkflowNodeDefinition { Id = node.Id, BlockTypeId = node.BlockTypeId, Config = ConfigOf(node.BlockTypeId) }).ToList();
+        var all = nodes.Select(node => new WorkflowNodeDefinition { Id = node.Id, BlockTypeId = node.BlockTypeId, Config = ConfigOf(node.BlockTypeId, calls ?? CalleeId) }).ToList();
         var path = new[] { "start" }.Concat(nodes.Select(node => node.Id)).ToList();
         return new WorkflowDefinition
         {
@@ -640,11 +817,18 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return WorkflowPrograms.CalleeOf(workflow, compiledVersion);
     }
 
-    private Dictionary<string, JsonElement> ConfigOf(string blockTypeId) => blockTypeId switch
+    private Dictionary<string, JsonElement> ConfigOf(string blockTypeId, Guid calls) => blockTypeId switch
     {
-        "SubWorkflow" => new() { ["WorkflowId"] = JsonSerializer.SerializeToElement(CalleeId.ToString()) },
+        "SubWorkflow" => new() { ["WorkflowId"] = JsonSerializer.SerializeToElement(calls.ToString()) },
         CheckedWaitBlock.FlagAndNumber => Predicate("expr:${item} && ${value} == 7"),
         CheckedWaitBlock.TextAndNumber => Predicate("expr:${item} == \"on\" && ${value} == 7"),
+        PropertyWaitBlock.NumberTypeId or PropertyWaitBlock.TokensTypeId => Predicate("expr:true"),
+        "WaitTemplate" => new()
+        {
+            [WaitTemplateBlockFactory.ExpressionInput] = JsonSerializer.SerializeToElement("expr:false"),
+            ["TimeoutSeconds"] = JsonSerializer.SerializeToElement(3600),
+        },
+        SleepBlockTypeId => new() { ["DurationMs"] = JsonSerializer.SerializeToElement((int)SleepDuration.TotalMilliseconds) },
         _ => [],
     };
 
@@ -699,6 +883,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             world.Loads.AddOrUpdate(image.ExecutionId, 1, (_, count) => count + 1);
             if (world.ProgramFault is { } fault)
             {
+                world.ProgramFaultThrown.TrySetResult();
                 return Task.FromException<MachineLinkRoot>(fault);
             }
 

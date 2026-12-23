@@ -69,6 +69,8 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Workflows.StrandedJournalEntryStore>();
         services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowJournalReconciler>();
         services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowRunCanceller>();
+        services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowExecutionRuns>();
+        services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowActiveRuns>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.WorkflowJournalReconcileOwnedUnit>(
             Reeve.Infrastructure.Cluster.OwnedUnits.WorkflowJournalReconcileOwnedUnit.Key);
     }

@@ -1,7 +1,11 @@
+#pragma warning disable RWMACHINE001
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Automations;
 using Reeve.Application.Workflows;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Workflows.Grains;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Infrastructure.Workflows;
 
@@ -20,6 +24,8 @@ public sealed partial class WorkflowRunCanceller(
     IWorkflowSuspensionService suspensions,
     WorkflowRunResumer runResumer,
     IWorkflowExecutionNotifier notifier,
+    IMachineRunStore machineRuns,
+    IBackendCluster cluster,
     ILogger<WorkflowRunCanceller> logger)
 {
     public static IReadOnlyList<WorkflowExecutionStateStatus> LiveStatuses { get; } =
@@ -31,8 +37,28 @@ public sealed partial class WorkflowRunCanceller(
         WorkflowExecutionStateStatus.Suspended,
     ];
 
-    public Task<WorkflowRunCancelResult> CancelAsync(Guid executionId, Guid? ofWorkflowId, CancellationToken cancellationToken) =>
-        CancelRunAsync(executionId, ofWorkflowId, [executionId], cancellationToken);
+    public async Task<WorkflowRunCancelResult> CancelAsync(Guid executionId, Guid? ofWorkflowId, CancellationToken cancellationToken) =>
+        await machineRuns.FindAsync(executionId, cancellationToken).ConfigureAwait(false) is { Row: var machine }
+            ? await CancelMachineRunAsync(machine, ofWorkflowId).ConfigureAwait(false)
+            : await CancelRunAsync(executionId, ofWorkflowId, [executionId], cancellationToken).ConfigureAwait(false);
+
+    private async Task<WorkflowRunCancelResult> CancelMachineRunAsync(MachineRunRow row, Guid? ofWorkflowId)
+    {
+        if (ofWorkflowId is { } workflowId && row.WorkflowId != workflowId)
+            return new WorkflowRunCancelResult(WorkflowRunCancelOutcome.NotFound);
+
+        var answer = await cluster.Grains.GetGrain<IWorkflowGrain>(row.WorkflowId).Cancel(row.ExecutionId).ConfigureAwait(false);
+        return answer switch
+        {
+            WorkflowCancelAnswer.Cancelled or WorkflowCancelAnswer.ForwardedToRun =>
+                new WorkflowRunCancelResult(WorkflowRunCancelOutcome.Cancelled),
+            WorkflowCancelAnswer.AlreadyFinished when row.State == MachineRunState.Finished =>
+                new WorkflowRunCancelResult(WorkflowRunCancelOutcome.AlreadyEnded, MachineRunViews.StatusOf(row)),
+            WorkflowCancelAnswer.AlreadyFinished => new WorkflowRunCancelResult(WorkflowRunCancelOutcome.ChangedConcurrently),
+            WorkflowCancelAnswer.Missing => new WorkflowRunCancelResult(WorkflowRunCancelOutcome.NotFound),
+            _ => throw new InvalidOperationException($"Unknown workflow cancel answer {answer}."),
+        };
+    }
 
     private async Task<WorkflowRunCancelResult> CancelRunAsync(
         Guid executionId, Guid? ofWorkflowId, HashSet<Guid> visited, CancellationToken cancellationToken)

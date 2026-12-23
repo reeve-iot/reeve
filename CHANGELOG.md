@@ -83,6 +83,10 @@ Fixed:
   disconnects, and answer 504 after 30 seconds.
 - **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
   stayed a member for minutes, and plugins that were reached through it did not answer.
+- **The live view of a run no longer mixes in other runs of the same workflow.** Every run lit the blocks of whichever
+  run was open.
+- **A refused rollback of a workflow is no longer reported as done.** The version stays as it was, the copy is kept as a
+  draft, and the editor says why it was not published.
 - **A plugin that crashes its pool during its start is held back.** The pool counts the start attempt that ended its
   process, so the delay between attempts grows up to 15 minutes, where a pool of one replica started the plugin again
   without a delay of its own after every crash
@@ -147,6 +151,16 @@ Upgrading:
   even when it repeats the last one, so a utility meter that sums deltas can count one twice. The settings
   `TelemetryIngest:CopyDedupWindow` and `TelemetryIngest:CopyClaimCommitWindow`, the metric
   `reeve_telemetry_dedup_store_failures_total` and the alert `ClusterTelemetryDedupStoreFailing` are gone.
+- **An execution timeout or a retry policy on a workflow that another workflow calls is refused.** Set the
+  timeout and the retry on the call node instead. A save that sets them on a called workflow, or a publish that adds a
+  call to a workflow that has them, is refused with `subworkflow-callee-run-policy`. Workflows already in this state
+  save, publish and run as before, and their save shows the finding
+  ([called workflows](docs/reference/automation-and-workflows.md#a-called-workflow-has-no-run-policy-of-its-own)).
+- **A `WaitForTrigger` or `WaitTemplate` with a timeout of zero or less no longer compiles.** Such a workflow, which used
+  to fail when the node ran, is refused at publish and at start with `wait-bound-required`. A run already parked on a
+  version that holds such a node ends at its next wake with `pinned_version_uncompilable`, whichever wait it is in. Write a
+  timeout above zero on the node, then publish and start the workflow again
+  ([wait blocks](docs/reference/automation-and-workflows.md#wait-blocks)).
 - **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
   stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
 - **Update the Frigate events plugin right after the backend**, to a release that reports `camera.listening`. That release

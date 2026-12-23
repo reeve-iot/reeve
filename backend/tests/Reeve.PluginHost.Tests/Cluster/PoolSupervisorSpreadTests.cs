@@ -1,5 +1,8 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Grains.Envelope;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Tests.Egress;
 using Xunit;
 
@@ -69,6 +72,20 @@ public sealed class PoolSupervisorSpreadTests
     }
 
     [Fact]
+    public async Task A_run_scope_on_the_replica_that_gives_up_instances_stays_where_it_is()
+    {
+        await using var silos = await InstanceMoveSilos.StartAsync();
+        var supervisor = await SupervisedOnLeavingAsync(silos, [.. Enumerable.Range(0, 4).Select(_ => Guid.NewGuid())]);
+        var (scope, binding) = await OpenRunScopeAsync(silos, silos.Leaving);
+
+        var spread = await Guarded.For(supervisor.Spread(), "the spread");
+        await Guarded.For(silos.Probe.WaitForLineAsync(InstanceMoveSilos.RestoredDrain, 2), "the restore of the moved drains");
+
+        spread.Should().Be(new SpreadAnswer.Moving(2));
+        (await Guarded.For(scope.IsOpen(binding), "the scope after the spread")).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_pool_with_one_active_replica_refuses_the_spread()
     {
         await using var silos = await InstanceMoveSilos.StartAsync();
@@ -93,6 +110,21 @@ public sealed class PoolSupervisorSpreadTests
 
         answer.Should().BeOfType<SpreadAnswer.Refused>().Which.Code.Should().Be(SpreadRefusals.MixedBuildsCode);
         silos.Leaving.Rig.Host.InstanceIds.Should().BeEquivalentTo(ids);
+    }
+
+    private static async Task<(ITypeScopeGrain Scope, Guid Binding)> OpenRunScopeAsync(InstanceMoveSilos silos, FlowStepSilo silo)
+    {
+        var binding = Guid.NewGuid();
+        var subject = Guid.NewGuid();
+        var opening = JsonSerializer.SerializeToUtf8Bytes(
+            new OpenScopeRequest(binding, subject, silo.Rig.Files.Prepared(PoolRig.ScopeGrantOf("sha-1"))),
+            PoolPluginJson.Default.OpenScopeRequest);
+        var scope = silos.Staying.Grains.GetGrain<ITypeScopeGrain>(ScopeKeys.Of(InstanceMoveSilos.PluginType, subject));
+        var opened = await Guarded.For(
+            InstanceMoveSilos.PlacedAsync(silo, () => scope.Open(new ScopeOpen(binding, ScopeKind.Run, PoolRig.ReplicaId, opening, subject, false))),
+            "the opening of the run scope");
+        opened.Should().BeOfType<CallResult.Ok>();
+        return (scope, binding);
     }
 
     private static async Task<IPoolSupervisorGrain> SupervisedOnLeavingAsync(InstanceMoveSilos silos, IReadOnlyList<Guid> ids)

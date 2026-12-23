@@ -1,6 +1,9 @@
 #pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using ReeveWorkflow.History;
 using Orleans;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
@@ -124,6 +127,40 @@ public sealed class WorkflowRunProductionTests : IAsyncLifetime
         await DeniedAsync(id, "p");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_owner_who_lost_the_scripting_permission_during_a_sleep_ends_the_run_before_its_next_block(bool activationGone)
+    {
+        var id = await SleepAsync([("s", WorkflowRunWorld.SleepBlockTypeId), ("p", Privileged)]);
+
+        await RevokeAndEndSleepAsync(id, WorkflowRunWorld.Owner, activationGone);
+
+        await DeniedAsync(id, "p");
+    }
+
+    [Fact]
+    public async Task A_callee_owner_who_lost_the_scripting_permission_during_a_sleep_ends_the_whole_run()
+    {
+        var id = await SleepAsync(
+            [("s", WorkflowRunWorld.SleepBlockTypeId), ("c", "SubWorkflow")], callee: [("p", Privileged)]);
+
+        await RevokeAndEndSleepAsync(id, WorkflowRunWorld.CalleeOwner, activationGone: false);
+
+        await DeniedAsync(id, "p");
+    }
+
+    [Fact]
+    public async Task A_sleep_of_an_owner_who_keeps_the_scripting_permission_ends_and_the_privileged_block_runs()
+    {
+        var id = await SleepAsync([("s", WorkflowRunWorld.SleepBlockTypeId), ("p", Privileged)]);
+
+        await EndSleepAsync(id);
+
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        world.Board.CountOf("p").Should().Be(1);
+    }
+
     [Fact]
     public async Task A_block_not_registered_at_activation_is_tried_again_and_the_run_goes_on_when_it_is_back()
     {
@@ -205,6 +242,30 @@ public sealed class WorkflowRunProductionTests : IAsyncLifetime
         await world.UntilAsync(admitted, row => row.State == MachineRunState.Parked, "the admitted run was not granted");
     }
 
+    [Fact]
+    public async Task Retention_keeps_the_callee_version_a_parked_run_pins_and_takes_it_once_the_run_ended()
+    {
+        var id = await ParkAsync([("call", "SubWorkflow")], [("w", Wait)]);
+        var pinned = world.VersionOf(world.CalleeId);
+        await world.SupersedeAsync(world.CalleeId);
+        await using var host = world.HostProvider("retention");
+        var clock = new OffsetClock();
+        clock.Advance(TimeSpan.FromDays(30));
+        var retention = new WorkflowVersionRetentionService(
+            host.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new WorkflowRetentionOptions { Versions = new WorkflowVersionRetentionOptions { RetentionDays = 1 } }),
+            clock, new SingleReplicaLeaderGate(), NullLogger<WorkflowVersionRetentionService>.Instance);
+
+        await retention.CleanupUnderLeaderAsync(CancellationToken.None);
+        var whileParked = await world.VersionExistsAsync(pinned);
+        await world.Grain(world.Cluster.Silos[0], id).Cancel();
+        await world.FinishedAsync(id);
+        await retention.CleanupUnderLeaderAsync(CancellationToken.None);
+
+        whileParked.Should().BeTrue();
+        (await world.VersionExistsAsync(pinned)).Should().BeFalse();
+    }
+
     private async Task<Guid> ParkAsync((string, string)[] nodes, (string, string)[]? callee = null)
     {
         world = await WorkflowRunWorld.StartAsync(
@@ -214,6 +275,34 @@ public sealed class WorkflowRunProductionTests : IAsyncLifetime
         await world.Grain(world.Cluster.Silos[0], id).Run();
         await world.ParkedAsync(id);
         return id;
+    }
+
+    private async Task<Guid> SleepAsync((string, string)[] nodes, (string, string)[]? callee = null)
+    {
+        world = await WorkflowRunWorld.StartAsync(
+            1, nodes, new WorkflowRunWorldSettings { StoredPrograms = true, Callee = callee });
+        var id = await world.AdmitAsync();
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+        await world.ParkedAsync(id);
+        return id;
+    }
+
+    private async Task RevokeAndEndSleepAsync(Guid id, Guid owner, bool activationGone)
+    {
+        if (activationGone)
+        {
+            await world.DeactivateAsync(world.Cluster.Silos[0], id);
+        }
+
+        world.Permissions.Revoke(owner);
+        await EndSleepAsync(id);
+    }
+
+    private async Task EndSleepAsync(Guid id)
+    {
+        world.Clock.Advance(WorkflowRunWorld.SleepDuration);
+        await world.Grain(world.Cluster.Silos[0], id).AsReference<IRemindable>()
+            .ReceiveReminder(WorkflowRunSchedule.WakeReminder, default);
     }
 
     private async Task<Guid> SleepBeforeALateBlockAsync()

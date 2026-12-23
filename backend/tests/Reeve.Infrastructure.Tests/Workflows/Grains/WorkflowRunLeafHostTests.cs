@@ -112,6 +112,28 @@ public sealed class WorkflowRunLeafHostTests
         scopes.Open.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_sleep_ends_only_for_an_owner_with_the_scripting_permission(bool permitted)
+    {
+        var (runner, program, image) = await ParkedOnAFalseCheckAsync();
+        await using var provider = Provider();
+        await using var host = new WorkflowRunLeafHost(
+            runner, provider.GetRequiredService<IServiceScopeFactory>(), Scripted(image, permitted).Scripting, Uncounted());
+
+        Func<Task> end = () => host.BeforeSleepEndsAsync(program, image, CancellationToken.None);
+
+        if (permitted)
+        {
+            await end.Should().NotThrowAsync();
+        }
+        else
+        {
+            (await end.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(WorkflowAbandonmentReasons.ScriptingDenied);
+        }
+    }
+
     [Fact]
     public async Task Rechecks_read_the_pinned_version_once_and_still_see_a_permission_lost_between_them()
     {

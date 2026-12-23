@@ -74,9 +74,12 @@ function ExecutionCanvasViewerInner({ execution }: { execution: WorkflowExecutio
   const [replayIndex, setReplayIndex] = useState(-1)
   const [isPlaying, setIsPlaying] = useState(false)
 
-  const stream = useExecutionStream(workflowId, isLive)
+  const stream = useExecutionStream(workflowId, execution.id, isLive)
 
-  const steps = useMemo(() => replayQuery.data ?? [], [replayQuery.data])
+  const steps = useMemo(
+    () => (replayQuery.data ?? []).filter((step) => !step.callStackJson),
+    [replayQuery.data],
+  )
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined

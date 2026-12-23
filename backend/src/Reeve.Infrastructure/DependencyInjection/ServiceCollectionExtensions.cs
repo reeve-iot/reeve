@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Workflows.Debugging;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Starts;
+using Reeve.Infrastructure.Workflows.Waking;
 
 namespace Reeve.Infrastructure.DependencyInjection;
 
@@ -39,6 +41,8 @@ public static partial class ServiceCollectionExtensions
         RegisterWorkflowEngine(services, configuration, boundConnectionString);
         services.AddWorkflowGrains();
         services.AddWorkflowRunGrain();
+        services.AddWorkflowDebugging();
+        services.AddWorkflowRunWaking();
         services.AddWorkflowStarts();
         RegisterReadDatabase(services, configuration, boundConnectionString);
         RegisterAuthentication(services, configuration);

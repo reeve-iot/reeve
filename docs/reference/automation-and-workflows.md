@@ -90,8 +90,8 @@ publishes. Closing it during the wait publishes nothing and removes the stored d
 
 Rollback creates a *new* version based on the target, so history is kept, and needs its own permission on top of
 ownership. Diff lists added, removed and modified nodes, added and removed edges, and parameter changes. A background
-service prunes versions past a maximum count and an age threshold, but never the active version, the latest draft or
-versions referenced by recent executions.
+service prunes versions past a maximum count and an age threshold, but never the active version, the latest draft,
+versions referenced by recent executions or versions an unfinished run is pinned to, called workflows included.
 
 **A publish disables only the automations it breaks.** Save, Publish of a draft and Rollback compare the input
 parameters the new version declares with those of the version it replaces. Editing inside the graph (configuration,
@@ -121,6 +121,31 @@ selects the live runs that use that plugin's workflow blocks. The plugin filter 
 replica holds, until that peer has reported its block ids. The answer carries `Reeve-Applied-Filters` naming the
 filters it applied. A replica that cannot filter sends no such header, and the page then shows that instead of a list
 with Cancel.
+
+**The detail of a run** lists its steps and log entries. A run with a retry policy keeps every attempt in one detail:
+when there are several, the steps stand under a heading for each attempt and the log entries name theirs. The steps of a called workflow stand under the call block they
+ran in, with the name of that workflow, and the replay on the canvas shows only the blocks of the run's own workflow. A
+run that waited for its place says so, and since when it has been running. The live view follows the opened run only,
+also while other runs of the same workflow are under way. Attempts, called steps and the wait are recorded for the runs
+of the run store; a run of the workflow library's engine shows one flat list.
+
+### A called workflow has no run policy of its own
+
+The execution timeout and the retry policy are settings of a workflow that is started. For a workflow that a
+`SubWorkflow` block calls, the timeout and the retry belong on the call node. A change that would give a called
+workflow an execution timeout or a retry policy of more than one attempt is refused with the code
+`subworkflow-callee-run-policy`:
+
+| Change | Answer |
+|---|---|
+| Setting or changing the timeout or the retry policy on a workflow that the current version or the draft of another workflow calls | The save is refused and names the callers. |
+| Publishing a call to a workflow that has such a setting, by a save, a publish or a rollback | The publish is refused. A draft is stored and shows the finding. |
+| Importing a workflow that calls one with such a setting | It is imported as a draft with the finding. |
+| Any other edit of a workflow that is in this state already | It saves and publishes, and the save shows the finding. |
+
+Remove the setting from the called workflow and set the timeout and the retry on the call node of each calling
+workflow. A start is not refused for it: a workflow that is in this state already runs, and its own timeout and retry
+apply to the call until you move them. A blueprint update is not judged either.
 
 ## A run is pinned to the version tree it started with
 
@@ -814,6 +839,13 @@ compare-and-swap decides which replica wakes the run.
 A wait's timeout counts on the system clock, the one the waker compares with the database's time, not on the host's
 workflow clock.
 
+**A wait needs a bound.** A `WaitForTrigger` or `WaitTemplate` node whose `TimeoutSeconds` is empty, or is a written
+number of zero or less, does not compile (`wait-bound-required`): the draft is kept with the finding, and a publish and a
+start are refused. A run already parked on a version that holds such a node ends at its next wake with
+`pinned_version_uncompilable`, whichever wait it is in. There is no upper limit. A bound that comes from a wire or an
+expression is checked when the node runs. An empty `TimeoutSeconds` on a `WaitForProperty` means 300 seconds, so that node
+compiles; zero or less fails it when it runs.
+
 **A wait must sit on the root canvas.** A wait inside a loop, a try/catch or any other container is refused by name.
 Move it out of the container.
 
@@ -839,6 +871,41 @@ offered because it would bypass this.
 
 If a trigger fire misses a parked row, that run waits to its timeout and takes the timeout branch, and no counter
 shows it. An oversize suspend payload fails with a structured error.
+
+### Modelling a process that takes hours or days
+
+A run is for work that is happening now. A run parked for hours or days stays on the version it started with, so an
+edit does not reach it, and it cannot be corrected except by cancelling it. While it sleeps, a `Single` workflow skips
+every new fire. When a process has a long pause, end the run at the pause and let a second workflow continue. The two
+share a [helper](helpers.md) that says what is due and when.
+
+Example: the filter fan should stop 8 hours after the last cleaning.
+
+| Part | What it does |
+|---|---|
+| Helper `fan_stop_at`, type `DateTime` | Holds the moment the work is due, as Unix seconds. `0` means nothing is due. |
+| Workflow A, started by the cleaning | Its last block is `SetHelperValue` on the helper, with the value `expr:${now.epoch} + 8 * 3600`. The run then ends. |
+| Workflow B, started by a `Cron` trigger, for example `*/5 * * * *` | An `IfElse` whose condition is `expr:${helper.fan_stop_at} > 0 && ${helper.fan_stop_at} <= ${now.epoch}`. `Then` turns the fan off and sets the helper back to `0`. `Else` stays empty. |
+
+What this gives, and what to decide:
+
+- **A second cleaning moves the moment.** A writes the helper again and B sees only the newest value.
+- **A missed check does no harm.** The condition compares with the current time, so the first check after a restart
+  finds work that came due meanwhile. The work starts up to one Cron interval late.
+- **The state is visible.** The helper shows what is due, and changing its value reschedules or drops the work.
+- **Where B resets the helper decides what a failure does.** Reset it after the work when repeating the work is
+  harmless, as turning a device off is: a failed run leaves the helper set and the next check tries again. Reset it
+  before the work when it must not happen twice: a failed run then does not repeat it.
+- **One helper holds one piece of work.** Give each device or process its own helper.
+
+When the second half waits for something to happen and not for a moment, use a helper that names the phase and give
+workflow B a `StateChange` trigger on that helper or on the device. The two do not replace the check above: a helper
+that holds a moment does not change when the moment comes, so a `StateChange` trigger on it can only notice that A
+wrote it. `Cron` and `StateChange` combined as [`All`](#combining-triggers) start B at a tick at which the state
+matches. That suits a helper that names a phase, but a trigger cannot compare a helper with the current time.
+
+A wait inside a run fits a pause of seconds or minutes: a light that goes off two minutes after the last motion, or a
+door that should close before the alarm is armed.
 
 ### A long sleep parks its run
 

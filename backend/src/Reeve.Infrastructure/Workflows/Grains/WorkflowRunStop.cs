@@ -7,6 +7,7 @@ namespace Reeve.Infrastructure.Workflows.Grains;
 internal sealed class WorkflowRunStop : ILifecycleParticipant<ISiloLifecycle>, IDisposable
 {
     private readonly CancellationTokenSource stopping = new();
+    private readonly CancellationTokenSource began = new();
     private readonly TimeSpan grace;
     private CancellationTokenRegistration abort;
 
@@ -14,9 +15,12 @@ internal sealed class WorkflowRunStop : ILifecycleParticipant<ISiloLifecycle>, I
     {
         grace = options.Value.LeafStopGrace;
         Token = stopping.Token;
+        Began = began.Token;
     }
 
     public CancellationToken Token { get; }
+
+    public CancellationToken Began { get; }
 
     public bool Stopping { get; private set; }
 
@@ -27,6 +31,7 @@ internal sealed class WorkflowRunStop : ILifecycleParticipant<ISiloLifecycle>, I
     {
         abort.Dispose();
         stopping.Dispose();
+        began.Dispose();
     }
 
     private Task BeginAsync(CancellationToken cancellationToken)
@@ -34,6 +39,6 @@ internal sealed class WorkflowRunStop : ILifecycleParticipant<ISiloLifecycle>, I
         Stopping = true;
         stopping.CancelAfter(grace);
         abort = cancellationToken.Register(() => _ = stopping.CancelAsync());
-        return Task.CompletedTask;
+        return began.CancelAsync();
     }
 }

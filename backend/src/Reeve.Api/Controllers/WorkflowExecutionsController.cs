@@ -14,7 +14,7 @@ namespace Reeve.Api.Controllers;
 [Route("api/workflows/executions")]
 [Authorize(Policy = PermissionCodes.AuditView)]
 public sealed class WorkflowExecutionsController(
-    IWorkflowExecutionStateStore stateStore,
+    WorkflowExecutionRuns executions,
     WorkflowRunCanceller canceller,
     IPluginBlockTypeIds pluginBlocks,
     ILiveRunsUsingBlocks liveRuns) : ReeveControllerBase
@@ -57,9 +57,9 @@ public sealed class WorkflowExecutionsController(
             executionIds = runs.Select(run => run.ExecutionId).ToArray();
         }
 
-        var rows = await stateStore.ListAsync(
-            workflowId, statusFilter.Count > 0 ? [.. statusFilter.Distinct()] : null, fromUtc, toUtc, page, pageSize,
-            executionIds, cancellationToken);
+        var filter = new WorkflowExecutionFilter(
+            workflowId, statusFilter.Count > 0 ? [.. statusFilter.Distinct()] : null, executionIds, fromUtc, toUtc);
+        var rows = await executions.ListAsync(filter, page, pageSize, cancellationToken);
         Response.Headers[AppliedFiltersHeader] = string.Join(", ", AppliedFilters(workflowId, statusFilter.Count > 0, executionIds is not null, fromUtc, toUtc));
         return Ok(rows.Select(MapToSummary).ToList());
     }
@@ -72,7 +72,7 @@ public sealed class WorkflowExecutionsController(
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var row = await stateStore.GetByIdAsync(id, cancellationToken);
+        var row = await executions.FindAsync(id, cancellationToken);
         if (row == null)
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Execution not found."));
 

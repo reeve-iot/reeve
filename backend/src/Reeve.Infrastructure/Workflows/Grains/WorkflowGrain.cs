@@ -13,22 +13,34 @@ namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed partial class WorkflowGrain(
     IMachineRunStore store,
+    WorkflowRunStop stop,
     WorkflowAdmissionRecorder recorder,
+    WorkflowRunCalls calls,
     IApplicationClock clock,
     IOptions<WorkflowGrainOptions> options,
     ILogger<WorkflowGrain> logger) : Grain, IWorkflowGrain, IRemindable
 {
     private const string Backstop = "backstop";
 
+    private static readonly TimeSpan DebugMarkLifetime = TimeSpan.FromHours(24);
+
     [SingleNodeState("Lives in the workflow's one activation. It only lets a repeated Admit give the same answer; without it the answer is Missing.")]
     private readonly RememberedRefusals refusals = new(clock.Time);
+
+    [SingleNodeState("Lives in the workflow's one activation. It only marks the run of a debug session when it is told to run; a lost activation sends it unmarked and it runs without its debugger.")]
+    private readonly ExpiringEntries<Guid, bool> debugged = new(clock.Time);
 
     private bool armed;
     private bool openedSinceTick;
 
-    public async Task Open()
+    public async Task Open(Guid? debugRunId = null)
     {
         await ArmAsync();
+        if (debugRunId is { } runId)
+        {
+            debugged.Set(runId, true, DebugMarkLifetime);
+        }
+
         openedSinceTick = true;
     }
 
@@ -61,17 +73,34 @@ internal sealed partial class WorkflowGrain(
 
     public Task PlaceReleased() => ReconcileCoreAsync();
 
+    public Task DebuggerAttached(Guid executionId)
+    {
+        debugged.Remove(executionId);
+        return Task.CompletedTask;
+    }
+
     public Task Reconcile() => ReconcileCoreAsync();
 
     public async Task<WorkflowCancelAnswer> Cancel(Guid executionId)
     {
-        var cancellation = await Kernel().CancelAsync(executionId, CancellationToken.None);
+        MachineWorkflowCancel cancellation;
+        try
+        {
+            cancellation = await Kernel().CancelAsync(executionId, CancellationToken.None);
+        }
+        catch (Exception fault)
+        {
+            placements.Fail(executionId, fault);
+            throw;
+        }
+
         switch (cancellation)
         {
             case MachineWorkflowCancel.Cancelled:
+                placements.Answer(executionId, new WorkflowStartAnswer.Cancelled());
                 return WorkflowCancelAnswer.Cancelled;
             case MachineWorkflowCancel.ForwardToRun:
-                _ = SendCancelAsync(executionId);
+                _ = SendCancelUntilTakenAsync(executionId);
                 return WorkflowCancelAnswer.ForwardedToRun;
             case MachineWorkflowCancel.Finished:
                 return WorkflowCancelAnswer.AlreadyFinished;
@@ -99,10 +128,24 @@ internal sealed partial class WorkflowGrain(
 
     private async Task<MachineWorkflowActions> ReconcileCoreAsync()
     {
+        try
+        {
+            return await ReconcileRunsAsync();
+        }
+        catch (Exception fault)
+        {
+            FailPlaced(fault);
+            throw;
+        }
+    }
+
+    private async Task<MachineWorkflowActions> ReconcileRunsAsync()
+    {
         var workflowId = this.GetPrimaryKey();
         await ArmAsync();
         var actions = await Kernel().ReconcileAsync(CancellationToken.None);
         Remember(actions.Audit);
+        AnswerPlaced(actions);
         await recorder.RecordAsync(workflowId, actions);
         foreach (var executionId in actions.Cancel)
         {
@@ -165,11 +208,37 @@ internal sealed partial class WorkflowGrain(
     {
         try
         {
+            MarkDebugged(executionId);
             await GrainFactory.GetGrain<IWorkflowRunGrain>(executionId).Run();
         }
         catch (Exception exception)
         {
             LogRunNotSent(logger, exception, this.GetPrimaryKey(), executionId);
+        }
+    }
+
+    private void MarkDebugged(Guid executionId)
+    {
+        if (debugged.TryGet(executionId, out _))
+        {
+            WorkflowDebugMark.Set();
+            return;
+        }
+
+        WorkflowDebugMark.Remove();
+    }
+
+    private async Task SendCancelUntilTakenAsync(Guid executionId)
+    {
+        var run = GrainFactory.GetGrain<IWorkflowRunGrain>(executionId);
+        try
+        {
+            await run.Cancel();
+        }
+        catch (Exception exception)
+        {
+            LogCancelNotSent(logger, exception, this.GetPrimaryKey(), executionId);
+            calls.Send(run, executionId, waiting => waiting.Cancel());
         }
     }
 

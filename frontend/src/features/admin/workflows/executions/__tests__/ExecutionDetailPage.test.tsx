@@ -245,3 +245,18 @@ describe('ExecutionDetailPage', () => {
     expect(cancelCalled).toBe(true)
   })
 })
+
+describe('ExecutionDetailPage — a run whose version is no longer known', () => {
+  it('says the version is not reported', async () => {
+    server.use(
+      http.get(`/api/workflows/executions/${TEST_EXECUTION_ID}`, () =>
+        HttpResponse.json({ ...completedDetailFixture, workflowVersion: 0 }),
+      ),
+    )
+    await renderApp({ path: DETAIL_PATH })
+
+    const label = await screen.findByText('Version')
+
+    expect(label.parentElement).toHaveTextContent('VersionNot reported')
+  })
+})
