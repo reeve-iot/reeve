@@ -21,6 +21,7 @@ import { apiClient } from '../../../../lib/api'
 import { queryKeys } from '../../../../lib/queryKeys'
 import { usePermissions } from '../../../auth/authStore'
 import { StateTimeline } from './StateTimeline'
+import { versionText } from './pluginRuns'
 import { PageHeader } from '../../../../components/PageHeader'
 import type { WorkflowExecutionSummaryResponse } from '../../../../contracts/automationContracts'
 
@@ -242,7 +243,7 @@ export function ExecutionDetailPage() {
               <Typography variant="caption" color="textSecondary">
                 Version
               </Typography>
-              <Typography variant="body2">{execution.workflowVersion}</Typography>
+              <Typography variant="body2">{versionText(execution.workflowVersion)}</Typography>
             </Box>
             {renderTrigger(execution.triggerSource)}
           </Stack>
