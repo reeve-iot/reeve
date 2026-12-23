@@ -7,6 +7,7 @@ using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Storage;
 using Reeve.PluginNative;
+using ReeveWorkflow.Abstractions;
 
 namespace Reeve.PluginHost.Native;
 
@@ -36,6 +37,10 @@ internal static class NativeFailures
         InvalidOperationException => Plain(NativeErrorCodes.InvalidOperation, exception),
         TimeoutException or PoolCallException { Code: PoolCallCodes.DeadlineExceeded } => Plain(NativeErrorCodes.Timeout, exception),
         OperationCanceledException => Plain(NativeErrorCodes.Cancelled, exception),
+        IWorkflowCodedException coded => With(
+            NativeErrorCodes.Failed,
+            exception,
+            new BlockFailureDetails { Kind = BlockFailureKind.Coded, WorkflowCode = coded.Code, ExceptionType = exception.GetType().Name }),
         _ => Plain(NativeErrorCodes.Failed, exception),
     };
 
