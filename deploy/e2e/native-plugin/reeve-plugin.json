@@ -3,7 +3,7 @@
   "displayName": "Native lamp",
   "version": "1.0.0",
   "executable": "lamp",
-  "minSdkVersion": "1.14.0",
+  "minSdkVersion": "1.14.1",
   "permissions": [
     {
       "code": "http.outbound",
