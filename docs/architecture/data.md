@@ -369,7 +369,7 @@ long.
 | Operation | Refused when |
 |---|---|
 | Delete a device | It backs a utility meter, the only restricting reference to the device table. A raw constraint violation is caught as a backstop, so a newly added restricting reference cannot surface as a server error. |
-| Delete a workflow | An automation binds it, a blueprint installation references it, or any execution state is non-terminal. Terminal execution state and suspensions are purged first, inside one transaction. |
+| Delete a workflow | An automation binds it, a blueprint installation references it, or a run of it is unfinished. |
 | Delete a role | It is still assigned; the conflict names the affected user count. |
 | Delete a user | They own a scene, automation, helper, workflow or workflow version. The first three are backed by a restricting foreign key; the two workflow counts are not (see below). Their automation folders, the fourth restricting reference, never refuse it: a folder is private to its creator, so the deletion deletes the user's folders as a folder deletion does, moving the automations and workflows filed in them to the root. |
 | Delete, disable or demote the last administrator | Always. |

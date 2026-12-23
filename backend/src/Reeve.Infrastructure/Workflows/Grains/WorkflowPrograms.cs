@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine;

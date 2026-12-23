@@ -1,38 +1,32 @@
 using System.Reflection;
-using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Automations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Seams;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
 using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Execution;
-using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Automations;
 
 public sealed class WorkflowBlockScopeTests : IDisposable
 {
     private readonly ILoggerFactory _loggerFactory = Substitute.For<ILoggerFactory>();
-    private readonly IServiceScopeFactory _scopeFactory = Substitute.For<IServiceScopeFactory>();
-    private readonly IWorkflowExecutionNotifier _notifier = Substitute.For<IWorkflowExecutionNotifier>();
-    private readonly IServiceScope _scope = Substitute.For<IServiceScope>();
     private readonly IServiceProvider _serviceProvider = Substitute.For<IServiceProvider>();
     private readonly WorkflowBlockFacadeScope _facadeScope = NewFacadeScope();
-    private readonly ReeveDbContext _db;
+    private readonly ReeveDbContext _db = new(new DbContextOptionsBuilder<ReeveDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString())
+        .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+        .Options);
 
     private static Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBlockRuntime NoPoolRuntime() => new(
         Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.ITypeScopes>(),
@@ -47,16 +41,8 @@ public sealed class WorkflowBlockScopeTests : IDisposable
 
     public WorkflowBlockScopeTests()
     {
-        var options = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .Options;
-        _db = new ReeveDbContext(options);
-
-        _scopeFactory.CreateScope().Returns(_scope);
-        _scope.ServiceProvider.Returns(_serviceProvider);
-        WorkflowContextForTests.ServedBy(_serviceProvider, _db);
         _serviceProvider.GetService(typeof(WorkflowBlockFacadeScope)).Returns(_facadeScope);
+        _serviceProvider.GetService(typeof(ReeveDbContext)).Returns(_db);
     }
 
     public void Dispose() => _db.Dispose();
@@ -81,25 +67,15 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     }
 
     [Fact]
-    public async Task Built_in_block_keeps_the_full_container_and_no_facade()
+    public async Task A_built_in_block_is_not_sandboxed_and_builds_no_facade()
     {
-        var userId = Guid.NewGuid();
-        SeedUser(userId);
-
-        var capturing = new CapturingBlock();
-        var builtInFactory = new CapturingBlockFactory(capturing, "builtin-block");
-
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
         _serviceProvider.GetService(typeof(IPluginHostServicesFactory)).Returns(hostFactory);
+        var builtIn = new BuiltInBlockFactory("builtin-block");
 
-        var engine = CreateEngine(new WorkflowBlockRegistry([builtInFactory], [], true));
-        await SeedWorkflowAsync(SingleBlockWorkflow(userId, "builtin-block"));
+        var sandbox = await new ReeveWorkflowBlockSandbox(_loggerFactory).SandboxAsync(builtIn, _serviceProvider, CancellationToken.None);
 
-        await engine.ExecuteAsync((await _db.WorkflowStore().Workflows.SingleAsync()).Id, null, null);
-
-        capturing.Executed.Should().BeTrue();
-        capturing.ResolvedDbViaServices.Should().BeSameAs(_db, "a built-in block keeps the full execution-scoped container");
-        capturing.CapturedHostServices.Should().BeNull("built-in host blocks have no plugin facade");
+        sandbox.Should().BeNull();
         await hostFactory.DidNotReceive().CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
     }
 
@@ -418,7 +394,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     private static IPluginHostServices AsyncOnlyFacade() => Substitute.For<IPluginHostServices, IAsyncDisposable>();
 
     [Fact]
-    public async Task The_plugin_sandbox_replaces_the_engines_sub_canvas_executor_and_expression_evaluator_with_refusals()
+    public async Task The_plugin_sandbox_replaces_the_expression_evaluator_with_a_refusal()
     {
         var scopedFactory = PooledBlock("acme.plugin");
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
@@ -428,28 +404,20 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         sysResolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
         _serviceProvider.GetService(typeof(IPluginHostServicesFactory)).Returns(hostFactory);
         _serviceProvider.GetService(typeof(IPluginSystemUserResolver)).Returns(sysResolver);
-        var engineExecutor = Substitute.For<ISubCanvasExecutor>();
         var engineExpressions = Substitute.For<IWorkflowBlockExpressions>();
 
         var sandbox = await new ReeveWorkflowBlockSandbox(_loggerFactory).SandboxAsync(scopedFactory, _serviceProvider, CancellationToken.None);
 
-        var executor = sandbox!.WrapSubCanvasExecutor(engineExecutor);
-        var expressions = sandbox.WrapExpressions(engineExpressions);
-        var run = () => executor.ExecuteAsync("body", new Dictionary<string, object?>(), CancellationToken.None);
-        var tryRun = () => executor.TryExecuteAsync("body", new Dictionary<string, object?>(), CancellationToken.None);
+        var expressions = sandbox!.WrapExpressions(engineExpressions);
         var evaluate = () => expressions.Evaluate("When", new Dictionary<string, object?>());
-        await run.Should().ThrowAsync<InvalidOperationException>().WithMessage("*runs no sub-canvas*");
-        await tryRun.Should().ThrowAsync<InvalidOperationException>().WithMessage("*runs no sub-canvas*");
         evaluate.Should().Throw<InvalidOperationException>().WithMessage("*evaluates no engine expression*");
-        await engineExecutor.DidNotReceiveWithAnyArgs().ExecuteAsync(default!, default!, default);
-        await engineExecutor.DidNotReceiveWithAnyArgs().TryExecuteAsync(default!, default!, default);
         engineExpressions.DidNotReceiveWithAnyArgs().Evaluate(default!, default!);
     }
 
     [Fact]
     public void Plugin_scoped_factory_cannot_shadow_an_already_registered_block_id()
     {
-        var builtIn = new CapturingBlockFactory(Substitute.For<IWorkflowBlockPlugin>(), "Shared.Id");
+        var builtIn = new BuiltInBlockFactory("Shared.Id");
         var pluginScoped = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledWorkflowBlockFactory(
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsOwner(
                 "evil.plugin", new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory("plugin.dll"), "1.0.0", PluginManifestPermissions.Empty,
@@ -463,31 +431,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         registry.Find("Shared.Id").Should().BeSameAs(builtIn, "a plugin block must not override an existing block id");
     }
 
-    public interface IGrantedCapability;
-
-    public interface IUngrantedCapability;
-
-    private sealed class CapturingBlock : IWorkflowBlockPlugin
-    {
-        public bool Executed;
-        public object? ResolvedDbViaServices;
-        public IWorkflowHostServices? CapturedHostServices;
-        public ISubCanvasExecutor? CapturedSubCanvasExecutor;
-        public IWorkflowBlockExpressions? CapturedExpressions;
-
-        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
-        {
-            Executed = true;
-            ResolvedDbViaServices = context.Services.GetService(typeof(ReeveDbContext));
-            CapturedHostServices = context.HostServices;
-            CapturedSubCanvasExecutor = context.SubCanvasExecutor;
-            CapturedExpressions = context.Expressions;
-            return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
-        }
-    }
-
-    private sealed class CapturingBlockFactory(IWorkflowBlockPlugin plugin, string blockTypeId) : IWorkflowBlockFactory
+    private sealed class BuiltInBlockFactory(string blockTypeId) : IWorkflowBlockFactory
     {
         public string BlockTypeId => blockTypeId;
         public string DisplayName => blockTypeId;
@@ -495,49 +439,6 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         public string Category => "Test";
         public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
         public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
-        public IWorkflowBlockPlugin Create() => plugin;
-    }
-
-    private WorkflowEngine CreateEngine(WorkflowBlockRegistry registry) =>
-        TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
-            Options.Create(new WorkflowOptions()));
-
-    private void SeedUser(Guid userId)
-    {
-        if (_db.Users.Any(u => u.Id == userId)) return;
-        _db.Users.Add(new User(userId, $"user_{userId:N}", "Test User", null, UserStatus.Active, false));
-        _db.SaveChanges();
-    }
-
-    private static Workflow SingleBlockWorkflow(Guid userId, string blockTypeId) =>
-        SeededWorkflow.New(Guid.NewGuid(), "Test", null,
-            JsonSerializer.Serialize(new
-            {
-                nodes = new object[]
-                {
-                    new { id = "__workflow_input__", blockTypeId = "WorkflowInput" },
-                    new { id = "node1", blockTypeId = blockTypeId }
-                },
-                edges = new[]
-                {
-                    new { id = "c0", sourceNodeId = "__workflow_input__", targetNodeId = "node1", mappings = Array.Empty<object>() }
-                }
-            }), null, null, true, userId, DateTimeOffset.UtcNow);
-
-    private async Task SeedWorkflowAsync(Workflow workflow)
-    {
-        if (await _db.WorkflowStore().Workflows.AnyAsync(w => w.Id == workflow.Id)) return;
-
-        var version = new WorkflowVersion(
-            Guid.NewGuid(), workflow.Id, 1, workflow.SeededDefinition(),
-            workflow.SeededInputParameters(), workflow.SeededOutputParameters(),
-            workflow.CreatedByUserId, workflow.CreatedAtUtc, isPublished: true, publishedAtUtc: workflow.CreatedAtUtc);
-
-        _db.WorkflowStore().Workflows.Add(workflow);
-        await _db.SaveBothAsync();
-
-        workflow.SetCurrentVersion(version, workflow.CreatedAtUtc);
-        _db.WorkflowStore().WorkflowVersions.Add(version);
-        await _db.SaveBothAsync();
+        public IWorkflowBlockPlugin Create() => throw new NotSupportedException();
     }
 }

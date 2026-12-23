@@ -73,6 +73,22 @@ public sealed class ManifestDeclarationParseTests
         PluginReleaseManifest.ParseManifest(manifest.ToJsonString());
 
     [Fact]
+    public void A_manifest_of_a_native_program_is_refused()
+    {
+        var manifest = Native(null);
+        manifest.Remove("dllAssetName");
+        manifest.Remove("deployment");
+        manifest.Remove("sha256");
+        manifest["executable"] = "acme-foo";
+        manifest["builds"] = new JsonArray(new JsonObject { ["runtimeIdentifier"] = "linux-x64", ["sha256"] = new string('a', 64) });
+
+        var parse = () => Parse(manifest);
+
+        parse.Should().Throw<Reeve.Application.Plugins.PluginInstallFailedException>()
+            .Which.Reason.Should().Be("native_plugin_unsupported");
+    }
+
+    [Fact]
     public void A_manifest_without_a_declaration_parses_as_before()
     {
         var parsed = Parse(Native(null));

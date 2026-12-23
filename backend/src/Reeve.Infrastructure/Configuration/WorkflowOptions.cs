@@ -13,7 +13,13 @@ public sealed class WorkflowOptions
 
     public const int DefaultMaxPayloadValueBytes = 1024;
 
-    public int MaxPayloadValueBytes { get; set; } = DefaultMaxPayloadValueBytes;
+    public int MaxPayloadValueBytes
+    {
+        get;
+        set => field = value >= 1
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "Workflow:MaxPayloadValueBytes must be 1 or more.");
+    } = DefaultMaxPayloadValueBytes;
 
     public WorkflowVersionRetentionOptions Retention { get; set; } = new();
 
@@ -24,49 +30,11 @@ public sealed class WorkflowOptions
 
     [Range(5, 3600)]
     public int WaitPollIntervalSeconds { get; set; } = 5;
-
-    [Range(1, 86400)]
-    public int JournalReconcileIntervalSeconds { get; set; } = 900;
-
-    [Range(1, 1440)]
-    public int JournalReconcileGraceMinutes { get; set; } = 15;
-
-    [Range(1, 5000)]
-    public int JournalReconcileMaxBatch { get; set; } = 200;
 }
 
 public sealed class WorkflowEngineOptions
 {
-    public int ResumeIntervalSeconds
-    {
-        get;
-        set => field = value is >= 1 and <= 3600
-            ? value
-            : throw new ArgumentOutOfRangeException(
-                nameof(value), value, "Workflow:Engine:ResumeIntervalSeconds must be between 1 and 3600.");
-    } = 30;
-
     public string? ReplicaId { get; set; }
-
-    public int ResumeMaxBatch
-    {
-        get;
-        set => field = value is >= 1 and <= 1000
-            ? value
-            : throw new ArgumentOutOfRangeException(
-                nameof(value), value, "Workflow:Engine:ResumeMaxBatch must be between 1 and 1000.");
-    } = 50;
-
-    public bool AuditTransitions { get; set; } = false;
-
-    public int CancellationPollSeconds
-    {
-        get;
-        set => field = value is >= 1 and <= 3600
-            ? value
-            : throw new ArgumentOutOfRangeException(
-                nameof(value), value, "Workflow:Engine:CancellationPollSeconds must be between 1 and 3600.");
-    } = 5;
 
     public bool RetryOnlyIdempotentBlocks { get; set; } = true;
 
@@ -79,17 +47,6 @@ public sealed class WorkflowEngineOptions
                 nameof(value), value,
                 "Workflow:Engine:ContainerTimeoutSeconds must be between 1 and 86400; leave it unset for none.");
     }
-
-    public int? DurableSleepParkWhenAtLeastSeconds
-    {
-        get;
-        set => field = value is null or (>= 1 and <= 86_400)
-            ? value
-            : throw new ArgumentOutOfRangeException(
-                nameof(value), value,
-                "Workflow:Engine:DurableSleepParkWhenAtLeastSeconds must be between 1 and 86400; leave it empty "
-                + "to keep every sleep in the process.");
-    } = 30;
 
     public int RefusedReplayGiveUpAfterSeconds
     {

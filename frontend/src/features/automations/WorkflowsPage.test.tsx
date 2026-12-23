@@ -37,7 +37,6 @@ vi.mock('./workflow-editor/WorkflowEditor', () => ({
             concurrency: { mode: 'Single', maxConcurrentRuns: 1, maxQueuedRuns: 10, overflowBehavior: 'Drop' },
             executionTimeoutSeconds: workflow.executionTimeoutSeconds ?? null,
             retryPolicyJson: workflow.retryPolicyJson ?? null,
-            checkpointPolicyJson: workflow.checkpointPolicyJson ?? null,
             changeMessage: null,
             autoPublish: true,
           }).catch(() => undefined)
@@ -58,7 +57,6 @@ vi.mock('./workflow-editor/WorkflowEditor', () => ({
             concurrency: { mode: 'Single', maxConcurrentRuns: 1, maxQueuedRuns: 10, overflowBehavior: 'Drop' },
             executionTimeoutSeconds: workflow.executionTimeoutSeconds ?? null,
             retryPolicyJson: workflow.retryPolicyJson ?? null,
-            checkpointPolicyJson: workflow.checkpointPolicyJson ?? null,
             changeMessage: null,
             autoPublish: true,
           }).catch(() => undefined)
@@ -446,7 +444,6 @@ describe('WorkflowsPage — publish cascade', () => {
     mode: 'Single',
     executionTimeoutSeconds: null,
     retryPolicyJson: null,
-    checkpointPolicyJson: null,
     maxConcurrentRuns: 1,
     maxQueuedRuns: 10,
     overflowBehavior: 'Drop',
@@ -524,7 +521,6 @@ describe('WorkflowsPage — publish cascade', () => {
       ...detailFor(summaryA.id, summaryA.name),
       executionTimeoutSeconds: 45,
       retryPolicyJson: '{"MaxAttempts":3}',
-      checkpointPolicyJson: '{"Mode":"EveryBlock"}',
     })
     const updateSpy = vi.spyOn(apiClient.workflows, 'update').mockResolvedValue({
       workflow: detailFor(summaryA.id, summaryA.name),
@@ -540,7 +536,6 @@ describe('WorkflowsPage — publish cascade', () => {
     expect(updateSpy.mock.calls[0][1]).toMatchObject({
       executionTimeoutSeconds: 45,
       retryPolicyJson: '{"MaxAttempts":3}',
-      checkpointPolicyJson: '{"Mode":"EveryBlock"}',
     })
   })
 

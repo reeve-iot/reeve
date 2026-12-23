@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -69,6 +68,8 @@ internal sealed record WorkflowRunWorldSettings
     public bool Traced { get; init; }
 
     public bool Debugging { get; init; }
+
+    public IReadOnlyList<IWorkflowBlockFactory> ExtraBlocks { get; init; } = [];
 }
 
 internal sealed class OffsetClock : TimeProvider
@@ -184,10 +185,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         cluster.Grains.Returns(silo.Grains);
         var provider = DatabaseProvider();
         providers.Add(provider);
-        return new WorkflowRunCanceller(
-            Substitute.For<IWorkflowExecutionStateStore>(), Substitute.For<IWorkflowSuspensionService>(), runResumer: null!,
-            Substitute.For<IWorkflowExecutionNotifier>(), new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()),
-            cluster, NullLogger<WorkflowRunCanceller>.Instance);
+        return new WorkflowRunCanceller(new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()), cluster);
     }
 
     public async Task SupersedeAsync(Guid workflowId)
@@ -387,6 +385,14 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return Cluster.Silos.Single(silo => silo.Address.Equals(host));
     }
 
+    public async Task<string?> StepInputsAsync(Guid id, string nodeId)
+    {
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionSteps.AsNoTracking()
+            .Where(step => step.ExecutionLogId == id && step.NodeId == nodeId).Select(step => step.InputsJson).SingleAsync();
+    }
+
     public async Task<string?> StepOutputsAsync(Guid id, string nodeId)
     {
         await using var provider = DatabaseProvider();
@@ -434,7 +440,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         var provider = DatabaseProvider();
         providers.Add(provider);
         var scopes = provider.GetRequiredService<IServiceScopeFactory>();
-        return new WorkflowExecutionRuns(Substitute.For<IWorkflowExecutionStateStore>(), new EfMachineRunStore(scopes), scopes);
+        return new WorkflowExecutionRuns(new EfMachineRunStore(scopes), scopes);
     }
 
     public async Task<RunImage> ImageAsync(Guid id)
@@ -739,6 +745,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         new WaitForDurationBlockFactory(),
         new PropertyWaitBlock(PropertyWaitBlock.NumberTypeId, PropertyTargets.NumberTerm, PropertyWaitBlock.Temperature, Board),
         new PropertyWaitBlock(PropertyWaitBlock.TokensTypeId, PropertyTargets.TokenSetTerm, PropertyWaitBlock.Rooms, Board),
+        .. settings.ExtraBlocks,
     ];
 
     private void AddDatabase(IServiceCollection services) =>
@@ -751,7 +758,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return services.BuildServiceProvider();
     }
 
-    private WaitBlock NewWaitBlock() => new(new RecordingLedger(), Waits, Clock);
+    private WaitBlock NewWaitBlock() => new(new RecordingLedger(), Waits);
 
     private async Task SeedAsync(IReadOnlyList<(string Id, string BlockTypeId)> nodes)
     {

@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using Reeve.Contracts.Household;
 using Reeve.Contracts.Devices;
 using AwesomeAssertions;
@@ -18,7 +16,6 @@ using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.Debug;
 using ReeveWorkflow.EntityFrameworkCore;
 using Xunit;
 using Reeve.Tests.Shared;
@@ -106,10 +103,8 @@ public sealed class WorkflowHostSeamRegistrationTests
 
     [Theory]
     [InlineData(typeof(IWorkflowMetrics), typeof(ReeveWorkflowMetrics), ServiceLifetime.Singleton)]
-    [InlineData(typeof(IWorkflowDebugNotifier), typeof(ReeveWorkflowDebugNotifier), ServiceLifetime.Singleton)]
     [InlineData(typeof(IWorkflowAuditSink), typeof(ReeveWorkflowAuditSink), ServiceLifetime.Scoped)]
     [InlineData(typeof(IWorkflowAuthorization), typeof(ReeveWorkflowAuthorization), ServiceLifetime.Scoped)]
-    [InlineData(typeof(IWorkflowDebugBlobStore), typeof(ReeveWorkflowDebugBlobStore), ServiceLifetime.Singleton)]
     public void The_registration_a_resolve_would_use_is_Reeves(Type seam, Type expected, ServiceLifetime lifetime)
     {
         var descriptor = Effective(Collection(), seam);
@@ -118,75 +113,11 @@ public sealed class WorkflowHostSeamRegistrationTests
         descriptor.Lifetime.Should().Be(lifetime);
     }
 
-    [Theory]
-    [InlineData(typeof(IWorkflowRunStateStore), typeof(Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore))]
-    [InlineData(typeof(IWorkflowBlockSandbox), typeof(ReeveWorkflowBlockSandbox))]
-    [InlineData(typeof(IWorkflowSuspensionStore), typeof(ReeveWorkflowSuspensionStore))]
-    public async Task A_seam_built_by_hand_resolves_to_Reeves_implementation(Type seam, Type expected)
-    {
-        await using var provider = Container();
-
-        provider.GetRequiredService(seam).Should().BeOfType(expected);
-    }
-
-    [Fact]
-    public async Task The_engine_s_recovery_store_is_Reeves_and_is_not_held_by_the_boot()
-    {
-        await using var provider = Container();
-
-        provider.GetRequiredService<IWorkflowRunRecoveryStore>().Should().BeOfType<Reeve.Infrastructure.Workflows.ReeveWorkflowRunRecoveryStore>();
-    }
-
-    [Fact]
-    public void The_run_state_seam_is_the_store_the_rest_of_Reeve_writes_through_and_not_a_second_one()
-    {
-        using var provider = Container();
-
-        provider.GetRequiredService<IWorkflowRunStateStore>().Should().BeSameAs(
-            provider.GetRequiredService<Reeve.Application.Workflows.IWorkflowExecutionStateStore>());
-    }
-
-    [Fact]
-    public void The_node_observer_seam_is_the_live_notifier_itself_and_not_a_copy_of_it()
-    {
-        var services = Collection();
-        using var provider = services.BuildServiceProvider();
-
-        provider.GetRequiredService<IWorkflowNodeObserver>().Should().BeSameAs(
-            provider.GetRequiredService<Reeve.Application.Automations.IWorkflowExecutionNotifier>());
-        Effective(services, typeof(IWorkflowNodeObserver)).Lifetime.Should().Be(
-            ServiceLifetime.Singleton,
-            "the engine is a singleton and captures this, so a scoped observer refuses to start the host");
-    }
-
     private sealed class StubLiveNotifier : Reeve.Application.Automations.IWorkflowExecutionNotifier
     {
         public Task NotifyNodeStartedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task NotifyNodeCompletedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, IReadOnlyDictionary<string, object?> outputs, long durationMs, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task NotifyNodeFailedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, string error, long durationMs, CancellationToken cancellationToken = default) => Task.CompletedTask;
-    }
-
-    [Fact]
-    public void Every_signal_the_engine_sends_travels_on_the_channels_Reeve_already_publishes_on()
-    {
-        using var provider = Container();
-        var channels = provider.GetRequiredService<WorkflowClusterSignalChannels>();
-
-        channels.RestartCancel.Should().Be(Reeve.Application.Abstractions.ClusterChannels.WorkflowRestartCancel);
-        channels.DebugCommands.Should().Be(Reeve.Application.Abstractions.ClusterChannels.WorkflowDebugCommands);
-        channels.DebugBreakpoints.Should().Be(Reeve.Application.Abstractions.ClusterChannels.WorkflowDebugBreakpoints);
-        channels.DebugCommandAcks.Should().Be(Reeve.Application.Abstractions.ClusterChannels.WorkflowDebugCommandAcks);
-        Reeve.Application.Abstractions.ClusterChannels.All.Should().Contain(Reeve.Application.Abstractions.ClusterChannels.WorkflowDebugCommandAcks);
-    }
-
-    [Fact]
-    public void The_run_lock_is_the_cluster_mutex_and_the_leader_gate_is_derived_from_it()
-    {
-        using var provider = Container();
-
-        provider.GetRequiredService<IWorkflowRunLockProvider>().Should().BeOfType<ClusterWorkflowRunLockProvider>();
-        provider.GetRequiredService<IWorkflowLeaderGate>()
-            .Should().BeOfType<ReeveWorkflow.Core.Hosting.Defaults.LockedLeaderGate>();
     }
 
     [Fact]
@@ -211,17 +142,6 @@ public sealed class WorkflowHostSeamRegistrationTests
     }
 
     [Fact]
-    public void One_implementation_answers_the_run_state_seam()
-    {
-        Collection().Where(d => d.ServiceType == typeof(IWorkflowRunStateStore))
-            .Should().ContainSingle();
-
-        using var provider = Container();
-        provider.GetRequiredService<IWorkflowRunStateStore>().Should()
-            .BeOfType<Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore>();
-    }
-
-    [Fact]
     public void The_run_log_contributor_is_the_same_object_the_blocks_write_into()
     {
         using var provider = Container();
@@ -240,12 +160,10 @@ public sealed class WorkflowHostSeamRegistrationTests
         var services = Collection();
         var reeveOwns = new[]
         {
-            typeof(IWorkflowMetrics), typeof(IWorkflowNodeObserver),
+            typeof(IWorkflowMetrics),
             typeof(IWorkflowAuditSink), typeof(IWorkflowAuthorization),
-            typeof(IWorkflowRunStateStore),
             typeof(ReeveWorkflow.Core.Execution.IWorkflowBlocks),
-            typeof(IWorkflowDebugNotifier), typeof(IWorkflowDebugBlobStore),
-            typeof(IWorkflowRunLockProvider),
+            typeof(IWorkflowLeaderGate),
         };
 
         var reeveAssembly = typeof(ReeveWorkflowMetrics).Assembly;
@@ -310,109 +228,6 @@ public sealed class WorkflowHostSeamRegistrationTests
 
         sweepTimers.Should().BeEmpty(
             "CompilationSweep.Enabled must stay false; the --compilation-sweep operator command runs it on demand instead");
-    }
-
-    [Fact]
-    public async Task The_engine_the_container_hands_out_is_the_librarys_composition_over_those_seams()
-    {
-        var services = Collection();
-        services.AddSingleton<Reeve.Application.Automations.IWorkflowExecutionNotifier>(new StubNotifier());
-        await using var provider = services.BuildServiceProvider();
-
-        var engine = provider.GetRequiredService<ReeveWorkflow.Abstractions.IWorkflowEngine>();
-
-        engine.Should().BeOfType<WorkflowEngine>(
-            "the composition is AddWorkflowEngine's, and a Reeve type here means a second engine won the slot");
-        engine.Should().BeSameAs(provider.GetRequiredService<WorkflowEngine>());
-
-        provider.GetService<IWorkflowSuspensionStore>().Should().NotBeNull();
-        provider.GetService<IWorkflowDebugSessions>().Should().NotBeNull();
-        provider.GetService<IWorkflowBlocks>().Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task The_resolved_engine_exposes_the_librarys_run_reentry_contract()
-    {
-        var services = Collection();
-        services.AddSingleton<Reeve.Application.Automations.IWorkflowExecutionNotifier>(new StubNotifier());
-        await using var provider = services.BuildServiceProvider();
-
-        var reentry = typeof(WorkflowEngine).Assembly
-            .GetType("ReeveWorkflow.Core.Execution.IWorkflowRunReentry", throwOnError: true)!;
-        reentry.IsInstanceOfType(provider.GetRequiredService<IWorkflowEngine>()).Should().BeTrue(
-            "the recovery sweep re-enters persisted runs through the resolved engine");
-    }
-
-    [Fact]
-    public async Task A_host_starts_because_every_cluster_seam_is_answered()
-    {
-        await using var provider = Collection().BuildServiceProvider();
-
-        provider.GetRequiredService<IWorkflowRunSlotGate>()
-            .Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveRunSlotGate>();
-        provider.GetRequiredService<ReeveWorkflow.Core.Execution.IWorkflowFireDedup>()
-            .Should().BeOfType<Reeve.Infrastructure.Automations.Seams.EveryFireIsNew>();
-        provider.GetRequiredService<IWorkflowRunLockProvider>()
-            .GetType().Assembly.Should().BeSameAs(typeof(ReeveWorkflowMetrics).Assembly);
-    }
-
-    [Fact]
-    public void The_engine_that_starts_no_run_neither_wakes_nor_recovers_one()
-    {
-        using var provider = Container();
-        var engine = provider.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>();
-
-        engine.Waker.Enabled.Should().BeFalse("a run parked by this host is woken by the machine");
-        engine.Recovery.Enabled.Should().BeFalse("and a run whose replica went away is driven on by its grain");
-    }
-
-    [Fact]
-    public void A_take_nobody_re_entered_is_taken_over_on_the_same_window_an_abandoned_run_is()
-    {
-        using var provider = Container();
-        var engine = provider.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>();
-
-        (engine.Waker.RetakeAbandonedTakesAfter ?? engine.Recovery.AbandonedAfter)
-            .Should().Be(Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore.AbandonedAfter,
-                "two notions of abandonment over one table is a row one of them calls live and the other dead");
-    }
-
-    [Fact]
-    public void The_trigger_kind_the_waker_took_has_a_wake_source_to_be_answered_from()
-    {
-        using var provider = Container();
-
-        provider.GetRequiredService<IWorkflowSuspensionWakeSource>().Should().BeOfType<ReeveWorkflowWakeSource>(
-            "without it every wait on a trigger in this host would leave its run on the timeout branch, "
-            + "at the hour its own config named, with nothing logged anywhere");
-    }
-
-    [Fact]
-    public void The_row_carries_a_checkpoint_before_every_root_block_and_a_beat_between_the_writes()
-    {
-        using var provider = Collection().BuildServiceProvider();
-        var engine = provider.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>();
-
-        var packageDefaults = new ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions();
-        engine.RunStateWriteMode.Kind.Should().Be(RunStateWriteModeKind.EveryBlock,
-            "every root block writes its position, so a replica that dies inside one costs that block; under "
-            + "a narrower mode the row can be blocks behind and Reeve's runner replays from further back");
-        engine.RunStateWriteMode.Should().Be(packageDefaults.RunStateWriteMode);
-        engine.RunHeartbeatInterval.Should().Be(packageDefaults.RunHeartbeatInterval,
-            "the beat is what tells a slow replica from a dead one between two writes, and it is also how "
-            + "often a running Restart run looks for a newer trigger waiting for it");
-        engine.RunHeartbeatInterval.Should().NotBeNull("null turns the beat off, and nothing else fences the gap");
-    }
-
-    [Fact]
-    public void No_sweep_over_the_suspension_or_run_state_tables_is_hosted()
-    {
-        var hosted = Collection()
-            .Where(d => d.ServiceType == typeof(IHostedService))
-            .Select(d => (d.ImplementationFactory?.Method.ReturnType ?? d.ImplementationType)?.Name)
-            .ToArray();
-
-        hosted.Should().NotContain(["WorkflowRunRecoveryService", "WorkflowSuspensionWakeService"]);
     }
 
     [Fact]

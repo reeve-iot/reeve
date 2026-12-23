@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -114,10 +113,10 @@ internal static class ReeveMachinePostgresWorlds
     public static Func<TimeProvider, IHelperResolver> HelpersOver(SeededOwner owner) =>
         _ => new HelperResolver(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(owner.DatabaseName)), NullLogger<HelperResolver>.Instance);
 
-    public static async Task<DifferentialRun> DifferentialAsync(
+    public static async Task<RecordedRun> RecordAsync(
         string name, Func<ReeveMachineEffects, MachineWorld> build, bool cut)
     {
-        var run = await ReeveMachineChecks.DifferentialAsync(name, build);
+        var run = await ReeveMachineChecks.RecordAsync(name, build);
         if (cut)
         {
             var report = await MachineHarness.CutAnywhereAsync(new MachineScenario(name, () => build(new ReeveMachineEffects())));

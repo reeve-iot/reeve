@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -338,7 +336,7 @@ public sealed class WorkflowStartsTests
                 blocks, scopes, compilation, NullLogger<WorkflowCompilationService>.Instance)),
             recorder);
         var runner = new MachineLeafRunner(
-            blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, executorOptions, TimeSpan.FromSeconds(5),
+            blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, executorOptions, TimeSpan.FromSeconds(5), sandbox: null,
             compilation: compilation);
         var admitter = new WorkflowStartAdmitter(
             guards, recorder, runner, blocks, executorOptions, store, Options.Create(options), time,

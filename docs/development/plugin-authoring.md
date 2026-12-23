@@ -664,9 +664,12 @@ usual. The refused block is absent from the palette and from every run, the repl
 every rule it breaks, and a live update's outcome lists it (`blocks swapped live, except …`).
 
 `ExecuteAsync` receives the inputs as values and returns the outputs. `context.HostServices` is the facade built from
-the plugin's grant, as for an instance. `context.Services` resolves nothing, `context.SubCanvasExecutor` is absent, and
-`context.Expressions.Evaluate` throws. A block cannot park the run: the suspension types live in `ReeveWorkflow.Core`,
-which a plugin does not reference (see [what a plugin may reference](../reference/plugins.md#what-a-plugin-may-reference)).
+the plugin's grant, as for an instance. `context.Services` resolves nothing and `context.Expressions.Evaluate` throws.
+A block cannot park the run.
+
+No block runs a sub-canvas: `ISubCanvasExecutor` and `context.SubCanvasExecutor` do not exist. A plugin whose assembly
+names the type is refused `preflight_host_type_missing` before it loads, and the message names it. Delete the calls and
+build the plugin again.
 
 ### Blocks of a pooled type
 

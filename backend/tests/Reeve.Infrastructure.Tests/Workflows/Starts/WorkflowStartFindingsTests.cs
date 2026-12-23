@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using AwesomeAssertions;
 using Reeve.Infrastructure.Workflows.Starts;
 using ReeveWorkflow.Core.Hosting;

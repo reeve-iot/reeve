@@ -26,7 +26,7 @@ public sealed class WaitForTriggerBlockTests
     {
         var inputs = new Dictionary<string, object?> { ["TriggerIds"] = "not-a-guid", ["TimeoutSeconds"] = 60L };
 
-        var act = async () => await new WaitForTriggerBlock(TimeProvider.System).ExecuteAsync(inputs, Context(), CancellationToken.None);
+        var act = async () => await new WaitForTriggerBlock(TimeProvider.System).ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>();
     }
@@ -37,7 +37,7 @@ public sealed class WaitForTriggerBlockTests
         var block = new WaitForTriggerBlock(TimeProvider.System);
         var inputs = new Dictionary<string, object?> { ["TimeoutSeconds"] = 60L };
 
-        var act = async () => await block.ExecuteAsync(inputs, Context(), CancellationToken.None);
+        var act = async () => await block.ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>()
             .WithMessage("*TriggerIds*");
@@ -49,7 +49,7 @@ public sealed class WaitForTriggerBlockTests
         var block = new WaitForTriggerBlock(TimeProvider.System);
         var inputs = new Dictionary<string, object?> { ["TriggerIds"] = "", ["TimeoutSeconds"] = 60L };
 
-        var act = async () => await block.ExecuteAsync(inputs, Context(), CancellationToken.None);
+        var act = async () => await block.ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>()
             .WithMessage("*TriggerIds*");
@@ -61,7 +61,7 @@ public sealed class WaitForTriggerBlockTests
         var block = new WaitForTriggerBlock(TimeProvider.System);
         var inputs = new Dictionary<string, object?> { ["TriggerIds"] = "t1", ["TimeoutSeconds"] = -5L };
 
-        var act = async () => await block.ExecuteAsync(inputs, Context(), CancellationToken.None);
+        var act = async () => await block.ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>()
             .WithMessage("*TimeoutSeconds*");
@@ -73,7 +73,7 @@ public sealed class WaitForTriggerBlockTests
         var block = new WaitForTriggerBlock(TimeProvider.System);
         var inputs = new Dictionary<string, object?> { ["TriggerIds"] = new List<object?> { "t1", "t2", "t3" }, ["TimeoutSeconds"] = 60L };
 
-        var act = async () => await block.ExecuteAsync(inputs, Context(), CancellationToken.None);
+        var act = async () => await block.ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>().WithMessage("*'TriggerIds' must be a string*");
     }

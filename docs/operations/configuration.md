@@ -240,9 +240,8 @@ of one. The chart's `wait-for-postgres` init container holds a new pod; the back
 restart inside the pod and a Compose host reboot, where the Docker daemon restarts containers in no
 particular order.
 
-The chart checks the values it renders (`backend.shutdown.*`, `backend.postgresStartupWaitSeconds`,
-`automations.durableSleep.parkWhenAtLeastSeconds`) at render time; a value passed through `backend.extraEnv` goes
-around that check.
+The chart checks the values it renders (`backend.shutdown.*`, `backend.postgresStartupWaitSeconds`) at render time; a
+value passed through `backend.extraEnv` goes around that check.
 
 ## Database
 
@@ -304,7 +303,7 @@ because a host started with another content root has no `appsettings.json`.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host requires one; the same precedence selects it for the backend cluster, the cluster library, workflow state and the plugins' `ReplicaId`. Every live replica needs a unique id: duplicates overwrite membership and can place a unit on two replicas. Nothing detects them; the Cluster tab shows the id twice. On Kubernetes set it from the pod name, at most 100 characters |
+| `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host requires one; the same precedence selects it for the backend cluster, the cluster library and the plugins' `ReplicaId`. Every live replica needs a unique id: duplicates overwrite membership and can place a unit on two replicas. Nothing detects them; the Cluster tab shows the id twice. On Kubernetes set it from the pod name. `backend/<build>/<replica id>` may have at most 150 characters |
 
 The replica and workload alerts are raised and cleared every 30 seconds by the
 [health pass](../reference/alerts.md#the-health-pass), which runs on one replica. Running a fleet is described in [running multiple replicas](running-multiple-replicas.md).
@@ -806,7 +805,6 @@ alert catalogue.
 | `Workflow:ExecutionHistory:DeleteBatchSize` | `1000` | 50-50000. Rows per delete statement |
 | `Workflow:ExecutionHistory:MaxDeletesPerSweep` | `50000` | 50-5000000. Per-table ceiling for one sweep, so a first run over years of backlog does not monopolise the database; the rest waits for the next pass |
 | `Workflow:ExecutionHistory:MaxSweepSeconds` | `60` | 1-3600. Seconds one sweep spends per table; a sweep that stops with rows still expired comes back after a pause rather than after the interval |
-| `Debug:SnapshotRetentionDays` | `7` | 1-365. No effect: debug sessions live in memory ([workflow debug sessions](#workflow-debug-sessions)) |
 | `Debug:OrphanedSessionTimeoutSeconds` | `300` | A paused debug session nobody drives for this long is abandoned and its run is ended |
 | `EgressLog:RetentionDays` | `90` | See [outbound network control](#outbound-network-control) |
 
@@ -828,39 +826,29 @@ negative day count would put the cutoff at or beyond now and delete versions tha
 ### Workflow debug sessions
 
 A debug session and its newest 50 snapshots live in memory for 24 hours after the last use and are lost with their
-replica. `Debug:SnapshotRetentionDays` has no effect; a value outside its range still stops the host at start-up.
+replica.
 
 ### Automation run history
 
 `Workflow:ExecutionHistory` covers everything one run leaves behind: the execution log, its log entries, its
-`execution_node_log` node steps, its wait-block suspensions, and the terminal `workflow_executions_state` row.
-Deleting the log cascades to the rest, so one retention setting governs all five tables.
+`execution_node_log` node steps and the stored run. One retention setting governs them.
 
-Only *finished* runs are eligible. A run still executing, and a state row still Pending, Running, Sleeping or
-Suspended, is live engine state, not history, so age alone never makes it a candidate; a run suspended on a wait
-block survives however long it waits. The sweep is gated on a cluster mutex, so exactly one replica performs it per
-tick.
+Only *finished* runs are eligible. A run that is running, waiting for a place or parked is live engine state, not
+history, so age alone never makes it a candidate; a run parked on a wait survives however long it waits. The sweep runs
+under a cluster mutex, so one replica performs it at a time, and stops if that replica loses the mutex.
 
 ## Automations
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Workflow:Engine:ReplicaId` | none, required unless `REPLICA_ID` is set | The replica id, also stamped on execution rows. `REPLICA_ID` wins when both are set. On Kubernetes, set it from the pod name, which must be 100 characters or fewer; a longer one stops the replica starting. Unset, with no `REPLICA_ID`, the host refuses to start |
-| `Workflow:Engine:ResumeIntervalSeconds` | `30` | 1-3600. No effect |
+| `Workflow:Engine:ReplicaId` | none, required unless `REPLICA_ID` is set | The replica id. `REPLICA_ID` wins when both are set. On Kubernetes, set it from the pod name. The host refuses to start when `backend/<build>/<replica id>` is longer than 150 characters. Unset, with no `REPLICA_ID`, the host refuses to start |
 | `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | How long the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain) waits for an unavailable block before it ends a run `machine_block_not_registered`. 60-86400 |
 | `Workflow:Engine:RunImageWarningBytes` | `1048576` | A run image larger than this is logged as a Warning, once per activation of the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain). 65536-1073741824 |
-| `Workflow:Engine:ResumeMaxBatch` | `50` | 1-1000. No effect |
-| `Workflow:Engine:CancellationPollSeconds` | `5` | 1-3600. No effect |
-| `Workflow:Engine:AuditTransitions` | `false` | No effect |
 | `Workflow:Engine:ContainerTimeoutSeconds` | unset | A deadline on every loop, if/else and try/catch that names none of its own. Unset means none: the engine cannot size a container's body, and a guessed deadline cuts a branch between opening a valve and closing it, and repeats the branch whole wherever that container's retry is on. 1-86400 when set |
-| `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` | `30` | 1-86400 or empty. No effect: every `WaitForDuration` parks its run |
 | `Workflow:Engine:RetryOnlyIdempotentBlocks` | `true` | A node that says nothing about retry is retried only when its block declares it may be repeated. `false` retries every such node on a timeout, an `HttpRequestException` or a cancellation the run did not cause, notifications, containers and HTTP requests included, and `HttpRequest` raises that exception for any non-success status. A node's own On or Off wins either way. The editor's **Default: the block decides** is worded for `true` |
 | `Workflow:TraceMode` | `Errors` | How much of a run the engine traces: `Errors` or `Full` |
 | `Workflow:MaxPayloadValueBytes` | `1024` | Size bound the engine applies to a payload value it records. Above 0 |
 | `Workflow:WaitPollIntervalSeconds` | `5` | How often a parked `WaitTemplate` is evaluated again; a block's `PollIntervalSecondsOverride` is not read. 5-3600 |
-| `Workflow:JournalReconcileIntervalSeconds` | `900` | 1-86400. How often the owning replica closes journal entries left open over a run that has ended |
-| `Workflow:JournalReconcileGraceMinutes` | `15` | 1-1440. How long the pass waits before it closes an entry, applied to the entry's age and to the end of its run |
-| `Workflow:JournalReconcileMaxBatch` | `200` | 1-5000. Most entries one pass closes; the rest wait for the next pass |
 | `Automations:Freshness:StaleTtlSeconds` | `120` | A state change older than this may not fire automations |
 | `Automations:Freshness:SensorLabelTtlSeconds` | `1800` | When a sensor that reports on a cadence reads stale in the interface and its source health decays |
 | `Automations:Freshness:PresenceLabelTtlSeconds` | `900` | The same for a presence reporter. Every other device type has no silence window and is judged by its driver's availability |
@@ -1446,7 +1434,6 @@ the backend's side. See
 | `analytics.rawRetentionDays` | `90` | `Analytics__RawRetentionDays`: how long raw telemetry is kept. |
 | `analytics.hourlyRetentionDays` | `1825` | `Analytics__HourlyRetentionDays`: how long hourly aggregates are kept. |
 | `analytics.routingThresholdDays` | `7` | `Analytics__RoutingThresholdDays`: a query window up to this width reads raw telemetry; a wider one reads the hourly aggregates. |
-| `automations.durableSleep.parkWhenAtLeastSeconds` | `30` | `Workflow__Engine__DurableSleepParkWhenAtLeastSeconds`: no effect. The chart still refuses a value outside 1-86400; `null` or `""` sends an empty value |
 | `automations.freshness.presenceLabelTtlSeconds` | `2700` | `Automations__Freshness__PresenceLabelTtlSeconds`: how long a phone may be silent before its card reads "stale" and its source health decays to Degraded. The compiled default, 900 s, assumes the client's 5-minute reporting interval holds; Android Doze stretches a stationary handset past it. 45 minutes clears that without hiding a handset that has gone quiet. The other freshness thresholds stay at their compiled defaults, because they depend on device cadences the chart cannot know. |
 
 ### Observability

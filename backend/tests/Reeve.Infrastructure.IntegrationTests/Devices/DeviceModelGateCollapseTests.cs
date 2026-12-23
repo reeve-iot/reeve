@@ -766,11 +766,13 @@ public sealed class DeviceModelGateCollapseTests
         """[{"name":"lamp","type":"Device"},{"name":"target","type":"Property<Boolean>"},{"name":"note","type":"String"},{"name":"unrelated","type":"String"}]""";
 
     private static async Task<ReeveWorkflow.Core.Model.Workflow> SeedDraftedAsync(ReeveDbContext seed, Rig rig, string title,
-        string? checkpointPolicy = null, string? draftDefinition = null, Guid? id = null)
+        string? retryPolicy = null, string? draftDefinition = null, Guid? id = null)
     {
         var drafted = SeededWorkflow.New(id ?? Guid.NewGuid(), title, null, SeededWorkflow.WellFormed(BlocksOn(rig.PlugA, "light.isOn")), null, null, true, rig.User, Now, null);
-        if (checkpointPolicy is not null) drafted.SetCheckpointPolicyJson(checkpointPolicy, Now);
         await seed.SeedWorkflowAsync(drafted);
+        if (retryPolicy is not null)
+            await seed.WorkflowStore().Workflows.Where(item => item.Id == drafted.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(item => item.RetryPolicyJson, retryPolicy));
         var draft = new ReeveWorkflow.Core.Model.WorkflowVersion(Guid.NewGuid(), drafted.Id, 2,
             SeededWorkflow.WellFormed(draftDefinition ?? BlocksOn(rig.PlugA, "light.isOn")), null, null, rig.User, Now);
         seed.WorkflowStore().WorkflowVersions.Add(draft);
@@ -780,11 +782,11 @@ public sealed class DeviceModelGateCollapseTests
         return drafted;
     }
 
-    private static async Task<CriticalSites> SeedCriticalSitesAsync(string name, Rig rig, string? draftCheckpointPolicy = null, string? draftDefinition = null)
+    private static async Task<CriticalSites> SeedCriticalSitesAsync(string name, Rig rig, string? draftRetryPolicy = null, string? draftDefinition = null)
     {
         await using var seed = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
         var published = SeededWorkflow.WellFormed(BlocksOn(rig.PlugA, "light.isOn"));
-        var drafted = await SeedDraftedAsync(seed, rig, "Drafted", draftCheckpointPolicy, draftDefinition);
+        var drafted = await SeedDraftedAsync(seed, rig, "Drafted", draftRetryPolicy, draftDefinition);
         var publishedOnly = SeededWorkflow.New(Guid.NewGuid(), "Published only", null, published, DeclaredInputs, null, true, rig.User, Now, null);
         await seed.SeedWorkflowAsync(publishedOnly);
 
@@ -872,7 +874,7 @@ public sealed class DeviceModelGateCollapseTests
     {
         var name = $"collapse-refused-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
-        var sites = await SeedCriticalSitesAsync(name, rig, draftCheckpointPolicy: "not json");
+        var sites = await SeedCriticalSitesAsync(name, rig, draftRetryPolicy: "not json");
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
 
         var result = await Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null,

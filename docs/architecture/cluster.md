@@ -230,9 +230,9 @@ installs plugin updates. The install side never calls a sync grain ([why](#work-
   meter or read is logged and does not change the decision.
 - The cancel endpoints reach `Cancel` for a run that has a row in the run store. A run that waits for a place ends at
   once; for a running or parked one the grain forwards the cancel to the run grain, and the endpoint answers success
-  when it was forwarded, not when the run has ended. A run that has only a state row of the workflow library's engine,
-  which nothing drives, is cancelled there. The admin list and detail, the list of a workflow's active runs, the uninstall check of a plugin's blocks and the check
-  before a helper's type change read both stores.
+  when it was forwarded, not when the run has ended.
+  The admin list and detail, the list of a workflow's active runs, the uninstall check of a plugin's blocks and the check
+  before a helper's type change read the run store.
 - `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
   It never delays or fails the start.
 
@@ -518,8 +518,8 @@ nothing.
 The unit host retries a start that threw, with a backoff growing from 1 s to 30 s. A single node starts its unit kinds one
 placement pass after it serves.
 
-Singleton work placed this way is the workflow journal reconcile. The operator's list is in
-[placed unit kinds](../operations/running-multiple-replicas.md#placed-unit-kinds). Periodic clean-up and refresh work is
+Reeve registers no unit kind of its own today; the library places its own units
+([placed unit kinds](../operations/running-multiple-replicas.md#placed-unit-kinds)). Periodic clean-up and refresh work is
 not a unit kind but a maintenance step ([background work](#background-work)).
 
 ### Each placed job is a unit kind of its own
@@ -527,13 +527,17 @@ not a unit kind but a maintenance step ([background work](#background-work)).
 A placed job is its own unit kind, run only while its replica owns the kind. One kind per job lets the placer spread jobs
 over the fleet and hand each over on its own.
 
-A job checks its tenure before each effect outside the cluster. The workflow journal reconcile runs its first pass at the
-start of its tenure instead of waiting for its interval.
+A job checks its tenure before each effect outside the cluster.
 
 ### A per-key mutex is a held slot with a limit of one
 
 `ClusterMutex` is a held slot with a limit of one: a 30 s time to live renewed every 10 s, and a final `Lost` token. A
-drain does not end it. It stays held until its holder releases it. The lock of a workflow sweep is such a mutex.
+drain does not end it. It stays held until its holder releases it.
+
+The retention sweeps of the workflow library, of execution history and of superseded versions, run on one replica at a
+time under such a mutex: `ClusterWorkflowLeaderGate` is Reeve's `IWorkflowLeaderGate`, without which every replica would
+sweep. A replica that does not get the mutex skips the pass. One that loses it cancels the pass, and the next one goes
+on.
 
 No mutex is granted before the replica serves or while it is fenced, at any replica count. A crashed holder's key is free
 after 30 s ([constraint](constraints.md#a-per-key-mutex-is-a-held-slot-that-its-holder-checks)).
@@ -732,7 +736,7 @@ Every replica keeps the configuration in memory. PostgreSQL holds the truth, a m
 [hint bus](#the-hint-bus) says what changed, and a replica that missed one reads every group again as soon as it learns of that ([loss and reconcile](#the-hint-bus)).
 
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
-workflows, Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane and workloads. Each group is
+Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane and workloads. Each group is
 one immutable state that a replica loads in one read from the primary database and swaps as a whole. A read of equal rows
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).

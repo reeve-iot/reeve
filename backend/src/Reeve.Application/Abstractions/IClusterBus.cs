@@ -7,12 +7,6 @@ namespace Reeve.Application.Abstractions;
 
 public static class ClusterChannels
 {
-    public const string WorkflowRestartCancel = "workflow_restart_cancel";
-    public const string WorkflowDebugCommands = "workflow_debug_commands";
-    public const string WorkflowDebugBreakpoints = "workflow_debug_breakpoints";
-
-    public const string WorkflowDebugCommandAcks = "workflow_debug_command_acks";
-
     public const string ObjectStorageStateChanged = "object_storage_state_changed";
 
     public const string MatterBridgeLiveState = "matter_bridge_live_state";
@@ -34,10 +28,6 @@ public static class ClusterChannels
 
     public static readonly IReadOnlyList<string> All = new[]
     {
-        WorkflowRestartCancel,
-        WorkflowDebugCommands,
-        WorkflowDebugBreakpoints,
-        WorkflowDebugCommandAcks,
         ObjectStorageStateChanged,
         MatterBridgeLiveState,
         WorkloadReconcileRequest,

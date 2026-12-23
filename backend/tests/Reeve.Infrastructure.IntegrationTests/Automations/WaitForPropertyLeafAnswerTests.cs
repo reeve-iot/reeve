@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -70,16 +69,13 @@ public sealed class WaitForPropertyLeafAnswerTests
     }
 
     [Fact]
-    public async Task A_state_that_already_satisfies_the_predicate_answers_done_with_the_outputs_the_one_x_path_returns()
+    public async Task A_state_that_already_satisfies_the_predicate_answers_done_with_a_satisfied_outcome_and_the_value()
     {
-        var seeded = Seed(nameof(A_state_that_already_satisfies_the_predicate_answers_done_with_the_outputs_the_one_x_path_returns), stateIsOn: true, holds: true);
-        var block = new WaitForPropertyBlock(time);
+        var answer = await AnswerAsync(nameof(A_state_that_already_satisfies_the_predicate_answers_done_with_a_satisfied_outcome_and_the_value), stateIsOn: true, holds: true);
 
-        var answer = await block.ExecuteOrWaitAsync(Inputs(seeded.DeviceId), seeded.Context, CancellationToken.None);
-        var oneX = await block.ExecuteAsync(Inputs(seeded.DeviceId), seeded.Context, CancellationToken.None);
-
-        answer.Should().BeOfType<WorkflowLeafAnswer.DoneAnswer>().Which.Outputs.Should().BeEquivalentTo(oneX);
-        oneX["Outcome"].Should().Be("satisfied");
+        var outputs = answer.Should().BeOfType<WorkflowLeafAnswer.DoneAnswer>().Which.Outputs;
+        outputs["Outcome"].Should().Be("satisfied");
+        outputs["Value"].Should().Be(true);
     }
 
     [Fact]
@@ -121,19 +117,14 @@ public sealed class WaitForPropertyLeafAnswerTests
     }
 
     [Fact]
-    public async Task Each_path_reads_the_clock_once_and_agrees_on_the_instant_the_wait_times_out()
+    public async Task The_wait_times_out_exactly_the_timeout_after_one_reading_of_the_clock()
     {
-        var seeded = Seed(nameof(Each_path_reads_the_clock_once_and_agrees_on_the_instant_the_wait_times_out), stateIsOn: false, holds: false);
-        var block = new WaitForPropertyBlock(time);
         time.AutoAdvanceAmount = TimeSpan.FromSeconds(1);
 
-        var answer = await block.ExecuteOrWaitAsync(Inputs(seeded.DeviceId, 60), seeded.Context, CancellationToken.None);
-        var parked = await Assert.ThrowsAsync<WorkflowSuspendException>(
-            () => block.ExecuteAsync(Inputs(seeded.DeviceId, 60), seeded.Context, CancellationToken.None));
+        var answer = await AnswerAsync(nameof(The_wait_times_out_exactly_the_timeout_after_one_reading_of_the_clock), stateIsOn: false, holds: false, 60);
 
-        var wait = answer.Should().BeOfType<WorkflowLeafAnswer.WaitAnswer>().Which.Request.Should().BeOfType<WorkflowWaitTrigger>().Subject;
-        wait.Timeout.Should().Be(TimeSpan.FromSeconds(60));
-        parked.SuspendResult.TimeoutAtUtc.Should().Be(Now.AddSeconds(1 + 60));
+        answer.Should().BeOfType<WorkflowLeafAnswer.WaitAnswer>().Which.Request
+            .Should().BeOfType<WorkflowWaitTrigger>().Which.Timeout.Should().Be(TimeSpan.FromSeconds(60));
     }
 
     [Fact]

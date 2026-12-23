@@ -4,8 +4,10 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Reeve.Api.Controllers;
 using Reeve.Api.Routing;
+using ReeveWorkflow.AspNetCore;
 using Xunit;
 
 namespace Reeve.Api.Tests.Controllers;
@@ -26,6 +28,7 @@ public sealed class WorkflowRouteSurfaceTests
     {
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddControllers().AddApplicationPart(typeof(WorkflowsController).Assembly);
+        builder.Services.AddSingleton(Substitute.For<IWorkflowExecuteStarter>());
         var app = builder.Build();
         app.MapControllers();
 

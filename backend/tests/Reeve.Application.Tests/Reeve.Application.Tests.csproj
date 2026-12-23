@@ -28,7 +28,6 @@
     <ProjectReference Include="..\..\src\Reeve.Application\Reeve.Application.csproj" />
     <PackageReference Include="Reeve.Workloads.DeploymentFixtures" />
     <PackageReference Include="ReeveWorkflow.Abstractions" />
-    <PackageReference Include="ReeveWorkflow.Debug" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
   </ItemGroup>
 

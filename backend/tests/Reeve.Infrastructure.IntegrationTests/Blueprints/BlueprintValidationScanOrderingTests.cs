@@ -264,7 +264,7 @@ public sealed class BlueprintValidationScanOrderingTests
             db, db.WorkflowStore(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
             WorkflowContextForTests.TransactionFor(db),
             BuildWorkflowService(db, clock, blockRegistry), WorkflowContextForTests.DraftPublisherFor(db, blockRegistry),
-            Reeve.Tests.Shared.TestWorkflowEngine.CompilerOver(db.WorkflowStore(), blockRegistry),
+            Reeve.Tests.Shared.TestWorkflowCompiler.CompilerOver(db.WorkflowStore(), blockRegistry),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, null), audit, clock,
             Substitute.For<IHttpClientFactory>(), new BlueprintBindingValidator(entityResolver),
             Options.Create(new BlueprintsOptions()), provider,

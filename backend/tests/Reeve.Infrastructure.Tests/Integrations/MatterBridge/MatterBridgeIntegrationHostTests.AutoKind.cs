@@ -13,7 +13,6 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Adapters.Protocol;
 using Reeve.Infrastructure.Cameras;
-using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;

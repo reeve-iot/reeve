@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Machine;
@@ -56,5 +55,60 @@ public sealed class WaitTemplateMachineTests
         ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("timed_out");
         run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At
             .Should().Be(ReeveMachineWorlds.T0.AddSeconds(20));
+    }
+
+    private static readonly GraphStep HelperWait = new("w", "WaitTemplate")
+    {
+        Config = new Dictionary<string, object?> { ["Expression"] = "expr:${helper.k} == \"hv\"", ["TimeoutSeconds"] = 20 },
+    };
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_template_on_a_helper_followed_by_a_durable_sleep_finishes_at_every_cut()
+    {
+        var graph = MachineGraphs.Chain(
+            HelperWait,
+            new GraphStep("sleep", "WaitForDuration") { Config = new Dictionary<string, object?> { ["DurationMs"] = 5000 } },
+            new GraphStep("after", "recording"));
+        var options = new ReeveMachineWorldOptions { Helpers = clock => new HelperTrueFrom(clock, TimeSpan.FromSeconds(12)) };
+        var compiled = await ReeveMachineWorlds.CompileAsync(graph, options);
+        MachineWorld Build(ReeveMachineEffects effects) => ReeveMachineWorlds.Build(compiled, effects, options);
+
+        var cut = await MachineHarness.CutAnywhereAsync(new MachineScenario("template then sleep", () => Build(new ReeveMachineEffects())));
+        var run = await new MachineReferenceDriver(Build(new ReeveMachineEffects())).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        cut.Cuts.Should().BeGreaterThan(0);
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("satisfied");
+        run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "after").At
+            .Should().Be(ReeveMachineWorlds.T0.AddSeconds(20));
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_template_that_reads_a_helper_and_the_trigger_namespace_is_satisfied()
+    {
+        var graph = MachineGraphs.Chain(
+            new GraphStep("w", "WaitTemplate")
+            {
+                Config = new Dictionary<string, object?>
+                {
+                    ["Expression"] = "expr:${helper.k} == \"hv\" && jsonPath(${trigger.door}, \"$\", \"String\") == \"open\"",
+                    ["TimeoutSeconds"] = 20,
+                },
+            },
+            new GraphStep("after", "recording"));
+        var options = new ReeveMachineWorldOptions
+        {
+            Helpers = clock => new HelperTrueFrom(clock, TimeSpan.FromSeconds(12)),
+            TriggerId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+            Envelope = new ReeveWorkflow.Core.Execution.TriggerEnvelope(ReeveMachineWorlds.T0, new Dictionary<string, object?> { ["door"] = "open" }),
+        };
+        var compiled = await ReeveMachineWorlds.CompileAsync(graph, options);
+
+        var run = await new MachineReferenceDriver(ReeveMachineWorlds.Build(compiled, new ReeveMachineEffects(), options))
+            .RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("satisfied");
+        run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At.Should().Be(ReeveMachineWorlds.T0.AddSeconds(15));
     }
 }

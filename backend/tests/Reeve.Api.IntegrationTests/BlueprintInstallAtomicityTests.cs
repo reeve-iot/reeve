@@ -190,7 +190,7 @@ public sealed class BlueprintInstallAtomicityTests : IDisposable
 
         var exportDto = new WorkflowExportDto(
             "1.0", factory.Clock.UtcNow, "Direct Import", "Direct import path",
-            SeededWorkflow.StartOnly, null, null);
+            SeededWorkflow.OneBlock, null, null);
         var importRequest = new WorkflowImportRequest(exportDto, "Direct Import", null, null, null);
 
         var response = await client.PostAsJsonAsync("api/workflows/import", importRequest);
@@ -222,7 +222,7 @@ public sealed class BlueprintInstallAtomicityTests : IDisposable
 
         var exportDto = new WorkflowExportDto(
             "1.0", factory.Clock.UtcNow, "Direct Import Fault", null,
-            SeededWorkflow.StartOnly, null, null);
+            SeededWorkflow.OneBlock, null, null);
         var importRequest = new WorkflowImportRequest(exportDto, "Direct Import Fault", null, null, null);
 
         factory.WorkflowInsertFaultInjector.Arm(new InvalidOperationException(
@@ -283,7 +283,7 @@ public sealed class BlueprintInstallAtomicityTests : IDisposable
 
         var exportDto = new WorkflowExportDto(
             "1.0", factory.Clock.UtcNow, blueprintId, null,
-            SeededWorkflow.StartOnly, null, null);
+            SeededWorkflow.OneBlock, null, null);
         var contentJson = JsonSerializer.Serialize(exportDto);
 
         var entryId = Guid.NewGuid();

@@ -14,7 +14,6 @@ export interface WorkflowSettings {
   concurrency: ConcurrencySectionValue
   executionTimeoutSeconds: number | null
   retryPolicyJson: string | null
-  checkpointPolicyJson: string | null
 }
 
 export interface WorkflowSaveBody extends WorkflowDocument {
@@ -59,5 +58,4 @@ export function sameSettings(a: WorkflowSettings, b: WorkflowSettings): boolean 
     && a.concurrency.overflowBehavior === b.concurrency.overflowBehavior
     && a.executionTimeoutSeconds === b.executionTimeoutSeconds
     && a.retryPolicyJson === b.retryPolicyJson
-    && a.checkpointPolicyJson === b.checkpointPolicyJson
 }

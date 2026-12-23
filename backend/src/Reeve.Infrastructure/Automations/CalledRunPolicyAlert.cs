@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;

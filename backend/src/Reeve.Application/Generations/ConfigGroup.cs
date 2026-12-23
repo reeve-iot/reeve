@@ -7,7 +7,6 @@ public enum ConfigGroup
     Access,
     Helpers,
     Automations,
-    Workflows,
     Matter,
     Egress,
     UtilityMeters,

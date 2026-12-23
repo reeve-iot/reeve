@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using AwesomeAssertions;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Automations.Triggers;

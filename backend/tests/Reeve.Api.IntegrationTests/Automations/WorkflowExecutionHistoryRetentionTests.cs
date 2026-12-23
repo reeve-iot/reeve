@@ -85,34 +85,6 @@ public sealed class WorkflowExecutionHistoryRetentionTests
     }
 
     [Fact]
-    public async Task Sweep_deletes_terminal_execution_state_rows_but_keeps_suspended_ones()
-    {
-        var (workflowId, _) = await CreateWorkflowAsync();
-        var completed = Guid.NewGuid();
-        var suspended = Guid.NewGuid();
-        var aged = factory.Clock.UtcNow.AddDays(-(RetentionDays + 1));
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            db.WorkflowStore().WorkflowExecutionStates.Add(
-                new WorkflowExecutionState(completed, workflowId, 1, "Completed", "{}", "manual", null, aged));
-            db.WorkflowStore().WorkflowExecutionStates.Add(
-                new WorkflowExecutionState(suspended, workflowId, 1, "Suspended", "{}", "manual", null, aged));
-            await db.SaveBothAsync();
-        }
-
-        await SweepAsync();
-
-        using var verifyScope = factory.Services.CreateScope();
-        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        (await verifyDb.WorkflowStore().WorkflowExecutionStates.CountAsync(s => s.ExecutionId == completed)).Should()
-            .Be(0, "a terminal state row past the window is history");
-        (await verifyDb.WorkflowStore().WorkflowExecutionStates.CountAsync(s => s.ExecutionId == suspended)).Should()
-            .Be(1, "a suspended run is still resumable — it is not history yet");
-    }
-
-    [Fact]
     public async Task Cutoff_follows_the_injected_clock()
     {
         var (workflowId, versionId) = await CreateWorkflowAsync();

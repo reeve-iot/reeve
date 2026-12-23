@@ -17,16 +17,8 @@ public sealed class WorkflowDbContextPlainPostgresTests(PlainPostgresFixture fix
         "machine_run_waits",
         "machine_runs",
         "workflow_compilations",
-        "workflow_debug_blobs",
-        "workflow_debug_sessions",
-        "workflow_debug_snapshots",
         "workflow_execution_log_entries",
         "workflow_execution_logs",
-        "workflow_executions_state",
-        "workflow_restart_generations",
-        "workflow_restart_waiters",
-        "workflow_suspension_dependency_keys",
-        "workflow_suspensions",
         "workflow_versions",
         "workflows"
     ];

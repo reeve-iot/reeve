@@ -533,7 +533,7 @@ public sealed class BlueprintMarketplaceApiTests : IDisposable
             id = Guid.NewGuid().ToString(),
             name,
             version = "1.0.0",
-            definitionJson = SeededWorkflow.StartOnly
+            definitionJson = SeededWorkflow.OneBlock
         });
     }
 }

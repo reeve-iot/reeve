@@ -19,7 +19,6 @@ using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Security.Reconciling;
 using Reeve.Infrastructure.Utility.Reconciling;
-using Reeve.Infrastructure.Workflows.Reconciling;
 
 namespace Reeve.Api.IntegrationTests.Configuration.Live;
 
@@ -37,7 +36,7 @@ public sealed class ConfigGroupLoadTests(ReeveApiFactory factory)
             await snapshot.ReloadAsync(CancellationToken.None);
         }
 
-        services.GetServices<IConfigSnapshot>().Should().HaveCount(12).And.OnlyContain(snapshot => snapshot.Status.IsLoaded);
+        services.GetServices<IConfigSnapshot>().Should().HaveCount(11).And.OnlyContain(snapshot => snapshot.Status.IsLoaded);
     }
 
     [Fact]
@@ -108,7 +107,6 @@ public sealed class ConfigGroupLoadTests(ReeveApiFactory factory)
             .AddAccessConfigGroup()
             .AddHelpersConfigGroup()
             .AddAutomationsConfigGroup()
-            .AddWorkflowsConfigGroup()
             .AddMatterConfigGroup()
             .AddEgressConfigGroup()
             .AddUtilityMetersConfigGroup()

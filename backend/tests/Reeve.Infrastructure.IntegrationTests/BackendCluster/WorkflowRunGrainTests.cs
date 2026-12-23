@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
@@ -544,10 +543,14 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         (await world.FinishedAsync(parked)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
         (await world.FinishedAsync(running)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
         var again = await canceller.CancelAsync(parked, null, CancellationToken.None);
+        var unknown = await canceller.CancelAsync(Guid.NewGuid(), null, CancellationToken.None);
+        var ofAnotherWorkflow = await canceller.CancelAsync(parked, Guid.NewGuid(), CancellationToken.None);
 
         parkedResult.Outcome.Should().Be(WorkflowRunCancelOutcome.Cancelled);
         runningResult.Outcome.Should().Be(WorkflowRunCancelOutcome.Cancelled);
         again.Should().Be(new WorkflowRunCancelResult(WorkflowRunCancelOutcome.AlreadyEnded, WorkflowExecutionStateStatus.Cancelled));
+        unknown.Outcome.Should().Be(WorkflowRunCancelOutcome.NotFound);
+        ofAnotherWorkflow.Outcome.Should().Be(WorkflowRunCancelOutcome.NotFound);
         await world.Live.ToldAsync(6, WorkflowRunWorld.Generous);
         world.Live.Told.Where(told => told.ExecutionId == parked).Select(told => told.Said).Should().Equal(
             "started a", "completed a", "started w", "failed w");
@@ -622,7 +625,6 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         running.WorkflowVersion.Should().Be(1);
         running.Version.Should().Be((int)runningRow.Revision);
         running.StartedAtUtc.Should().Be(runningRow.AdmittedAt);
-        running.OwnedByReplicaId.Should().BeNull();
         running.WaitUntilUtc.Should().BeNull();
 
         parked.Status.Should().Be(WorkflowExecutionStateStatus.Suspended);

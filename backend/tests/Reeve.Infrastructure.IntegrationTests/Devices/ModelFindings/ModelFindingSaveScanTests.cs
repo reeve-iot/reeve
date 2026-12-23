@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Data.Common;
 using System.Text.Json;
 using CmdScale.EntityFrameworkCore.TimescaleDB;

@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using AwesomeAssertions;
 using ReeveWorkflow.Machine;
@@ -15,34 +14,17 @@ internal static class ReeveMachineChecks
 
     public static int ResumesInsideAWait(MachineCutReport cut) => cut.Resumes - cut.Cuts - (cut.CrashCuts - cut.SkippedLaterResumes);
 
-    public static async Task<DifferentialRun> DifferentialAsync(
-        string name, Func<ReeveMachineEffects, MachineWorld> build, IReadOnlyList<MachineIntendedDifference>? intended = null)
+    public static async Task<RecordedRun> RecordAsync(string name, Func<ReeveMachineEffects, MachineWorld> build)
     {
         var sides = new List<ReeveMachineEffects>();
-        var scenario = new MachineScenario(name, () =>
+        var record = await MachineHarness.RecordAsync(new MachineScenario(name, () =>
         {
             var effects = new ReeveMachineEffects();
             sides.Add(effects);
             return build(effects);
-        });
-        var report = await MachineHarness.DifferentialAsync(scenario, intended ?? []);
-        sides.Should().HaveCount(2);
-        return new DifferentialRun(report, sides[0], sides[1]);
-    }
-
-    public static void AssertWalk(MachineDifferentialReport report)
-    {
-        report.OneXCalls.Should().Be(0);
-        report.OneXParks.Should().Be(0);
-        report.AppliedDifferences.Should().BeEmpty();
-    }
-
-    public static void AssertEngine(MachineDifferentialReport report, int calls, int parks)
-    {
-        report.OneXCalls.Should().Be(calls);
-        report.OneXParks.Should().Be(parks);
-        report.AppliedDifferences.Should().BeEmpty();
+        }));
+        return new RecordedRun(record, sides.Should().ContainSingle().Subject);
     }
 }
 
-internal sealed record DifferentialRun(MachineDifferentialReport Report, ReeveMachineEffects Machine, ReeveMachineEffects OneX);
+internal sealed record RecordedRun(MachineRunRecord Record, ReeveMachineEffects Effects);

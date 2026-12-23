@@ -77,7 +77,7 @@ internal static class WorkflowContextForTests
         new ReeveWorkflow.Editor.WorkflowEditor(
             host.WorkflowStore(),
             TransactionFor(host),
-            Reeve.Tests.Shared.TestWorkflowEngine.CompilerOver(host.WorkflowStore(), blocks),
+            Reeve.Tests.Shared.TestWorkflowCompiler.CompilerOver(host.WorkflowStore(), blocks),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),
             clock is null ? null : new HostClock(clock),
             blocks);
@@ -89,7 +89,7 @@ internal static class WorkflowContextForTests
         new ReeveWorkflow.Editor.WorkflowEditor(
             host.WorkflowStore(),
             new InHostTransaction(),
-            Reeve.Tests.Shared.TestWorkflowEngine.CompilerOver(host.WorkflowStore(), blocks),
+            Reeve.Tests.Shared.TestWorkflowCompiler.CompilerOver(host.WorkflowStore(), blocks),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),
             clock is null ? null : new HostClock(clock),
             blocks);
@@ -128,7 +128,7 @@ internal static class WorkflowContextForTests
     internal static IWorkflowCatalog CatalogOver(
         ReeveDbContext host, Reeve.Infrastructure.Automations.WorkflowBlockRegistry blocks) =>
         new WorkflowCatalog(host.WorkflowStore(), blocks,
-            Reeve.Tests.Shared.TestWorkflowEngine.CompilerOver(host.WorkflowStore(), blocks),
+            Reeve.Tests.Shared.TestWorkflowCompiler.CompilerOver(host.WorkflowStore(), blocks),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null));
 
     internal static IServiceCollection AddWorkflowContextOver(this IServiceCollection services, string storeName) =>

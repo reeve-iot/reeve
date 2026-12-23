@@ -104,7 +104,7 @@ public sealed class PluginFacadeRecordMapperTests
 
         var request = PluginFacadeRecordMapper.ToDto(workflow);
 
-        AssertSame(Shape(request), Shape(workflow), nameof(request));
+        AssertSame(Shape(request), Shape(workflow, ["checkpointPolicyJson"]), nameof(request));
     }
 
     [Theory]
@@ -116,7 +116,7 @@ public sealed class PluginFacadeRecordMapperTests
 
         var request = PluginFacadeRecordMapper.ToDto(update);
 
-        AssertSame(Shape(request), Shape(update), nameof(request));
+        AssertSame(Shape(request), Shape(update, ["checkpointPolicyJson"]), nameof(request));
     }
 
     [Theory]

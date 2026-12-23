@@ -37,7 +37,7 @@ public sealed class AuditCompletenessTests : IDisposable
     private async Task<WorkflowResponse> CreateWorkflowAsync(string name = "Audit Test WF")
     {
         var response = await client.PostAsJsonAsync("api/workflows",
-            new CreateWorkflowRequest(name, null, SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest(name, null, SeededWorkflow.OneBlock, null, null));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return (await response.Content.ReadCreatedWorkflowAsync())!;
     }
@@ -125,7 +125,7 @@ public sealed class AuditCompletenessTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var workflow = await CreateWorkflowAsync("Rollback Audit WF");
-        await UpdateWorkflowAsync(workflow.Id, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}");
+        await UpdateWorkflowAsync(workflow.Id, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"n1\",\"targetNodeId\":\"math\",\"mappings\":{}}]}");
 
         var actorId = TestAuthHandler.UserId;
 
@@ -207,8 +207,8 @@ public sealed class AuditCompletenessTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var workflow = await CreateWorkflowAsync("FromVersion WF");
-        await UpdateWorkflowAsync(workflow.Id, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}");
-        await UpdateWorkflowAsync(workflow.Id, "{\"nodes\":[{\"id\":\"n2\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}");
+        await UpdateWorkflowAsync(workflow.Id, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"n1\",\"targetNodeId\":\"math\",\"mappings\":{}}]}");
+        await UpdateWorkflowAsync(workflow.Id, "{\"nodes\":[{\"id\":\"n2\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"n2\",\"targetNodeId\":\"math\",\"mappings\":{}}]}");
 
         var actorId = TestAuthHandler.UserId;
 

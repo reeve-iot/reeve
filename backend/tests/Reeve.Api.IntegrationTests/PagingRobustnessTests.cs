@@ -35,7 +35,7 @@ public sealed class PagingRobustnessTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var created = await client.PostAsJsonAsync("/api/workflows",
-            new CreateWorkflowRequest("paging-wf", null, SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest("paging-wf", null, SeededWorkflow.OneBlock, null, null));
         var id = (await created.Content.ReadCreatedWorkflowAsync())!.Id;
 
         var resp = await client.GetAsync($"/api/workflows/{id}/versions?{query}");

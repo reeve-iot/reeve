@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Cluster.Slots;
 using Reeve.Infrastructure.DependencyInjection;
-using Reeve.Infrastructure.Workflows.Reconciling;
 
 namespace Reeve.Api.Tests.ClusterHost;
 
@@ -172,15 +171,12 @@ public sealed class ClusterHostRegistrationTests
         await using var provider = services.BuildServiceProvider();
 
         IClusterSlots? slots = null;
-        object? fireDedup = null;
         var resolution = Task.Run(() =>
         {
             slots = provider.GetRequiredService<IClusterSlots>();
             provider.GetRequiredService<IClusterStatus>();
-            fireDedup = provider.GetRequiredService<ReeveWorkflow.Core.Execution.IWorkflowFireDedup>();
             provider.GetRequiredService<IConfigView<AccessState>>();
             provider.GetRequiredService<IConfigView<Reeve.Infrastructure.Automations.Reconciling.AutomationState>>();
-            provider.GetRequiredService<IConfigView<WorkflowState>>();
             provider.GetRequiredService<IConfigView<OidcConfig>>();
             provider.GetRequiredService<IFeatureConfig<OidcConfig>>();
             provider.GetRequiredService<IConfigView<Reeve.Infrastructure.Cameras.MediaPlane.StoredMediaPlaneSwitches>>();
@@ -201,7 +197,6 @@ public sealed class ClusterHostRegistrationTests
         finished.Should().BeSameAs(resolution, "a circular dependency never finishes resolving");
         (await resolution).Should().OnlyHaveUniqueItems().And.BeEquivalentTo(Enum.GetValues<ConfigGroup>());
         slots.Should().BeOfType<DeadlockRetryingClusterSlots>("every mutex acquire goes through the deadlock retry");
-        fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.EveryFireIsNew>("every start is made once, so none is held back as a duplicate");
     }
 
     [Fact]

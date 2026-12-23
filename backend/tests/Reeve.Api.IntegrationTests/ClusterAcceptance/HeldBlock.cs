@@ -8,14 +8,11 @@ using Reeve.Contracts;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Execution;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
 internal sealed class HeldRun(string replicaId, Guid executionId, long enteredAt)
 {
-    private readonly object sync = new();
-    private readonly List<long> ticks = [];
     private long cancelled;
     private long exited;
 
@@ -25,29 +22,9 @@ internal sealed class HeldRun(string replicaId, Guid executionId, long enteredAt
 
     public long EnteredAt { get; } = enteredAt;
 
-    public IReadOnlyList<long> Ticks
-    {
-        get
-        {
-            lock (sync)
-            {
-                return [.. ticks];
-            }
-        }
-    }
-
     public long? CancelledAt => Read(ref cancelled);
 
     public long? ExitedAt => Read(ref exited);
-
-    internal void Tick()
-    {
-        var at = Stopwatch.GetTimestamp();
-        lock (sync)
-        {
-            ticks.Add(at);
-        }
-    }
 
     internal void Cancelled() => Interlocked.CompareExchange(ref cancelled, Stopwatch.GetTimestamp(), 0);
 
@@ -58,16 +35,12 @@ internal sealed class HeldRun(string replicaId, Guid executionId, long enteredAt
 
 internal sealed class RunJournal
 {
-    public static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(200);
-
-    public static readonly TimeSpan CancelTime = TimeSpan.FromSeconds(1);
+    public static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(200);
 
     private readonly object sync = new();
     private readonly List<HeldRun> runs = [];
     private readonly HashSet<Guid> finishing = [];
     private volatile bool finishAll;
-
-    internal bool TeardownHeld { get; set; }
 
     internal IReadOnlyList<HeldRun> Runs
     {
@@ -156,31 +129,21 @@ internal sealed class HeldBlockFactory(IServiceProvider host, string blockTypeId
             {
                 while (!owner.Journal.Finishes(run))
                 {
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        run.Cancelled();
-                        var stopAt = Stopwatch.GetTimestamp() + (long)(RunJournal.CancelTime.TotalSeconds * Stopwatch.Frequency);
-                        while (owner.Journal.TeardownHeld ? !owner.Journal.Finishes(run) : Stopwatch.GetTimestamp() < stopAt)
-                        {
-                            run.Tick();
-                            await Task.Delay(RunJournal.TickInterval, CancellationToken.None);
-                        }
-
-                        cancellationToken.ThrowIfCancellationRequested();
-                    }
-
-                    run.Tick();
-                    await Task.Delay(RunJournal.TickInterval, CancellationToken.None);
+                    await Task.Delay(RunJournal.PollInterval, cancellationToken);
                 }
 
                 return new Dictionary<string, object?>();
+            }
+            catch (OperationCanceledException)
+            {
+                run.Cancelled();
+                throw;
             }
             finally
             {
                 run.Exited();
             }
         }
-
     }
 }
 
@@ -188,9 +151,12 @@ internal sealed class HeldWorkflow : IDisposable
 {
     private readonly List<(WorkflowBlockRegistry Registry, HeldBlockFactory Block)> registered = [];
     private readonly List<Task> triggers = [];
+    private readonly Dictionary<IServiceProvider, HttpClient> clients = [];
+    private readonly ClusterAcceptanceFactory factory;
 
-    private HeldWorkflow(string blockTypeId, RunJournal journal)
+    private HeldWorkflow(ClusterAcceptanceFactory factory, string blockTypeId, RunJournal journal)
     {
+        this.factory = factory;
         BlockTypeId = blockTypeId;
         Journal = journal;
     }
@@ -205,15 +171,10 @@ internal sealed class HeldWorkflow : IDisposable
 
     private string Mode { get; set; } = "Single";
 
-    public string BudgetKey => $"WorkflowRunBudget_{WorkflowId:N}";
-
-    public static TimeSpan HeartbeatOf(IServiceProvider host) =>
-        host.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>().RunHeartbeatInterval!.Value;
-
     public static async Task<HeldWorkflow> CreateAsync(
         ClusterAcceptanceFactory factory, string mode = "Single", int maxConcurrentRuns = 1)
     {
-        var held = new HeldWorkflow($"acceptance.held.{Guid.NewGuid():N}", new RunJournal());
+        var held = new HeldWorkflow(factory, $"acceptance.held.{Guid.NewGuid():N}", new RunJournal());
         foreach (var host in factory.Hosts)
         {
             var block = new HeldBlockFactory(host, held.BlockTypeId, held.Journal);
@@ -240,7 +201,7 @@ internal sealed class HeldWorkflow : IDisposable
         return held;
     }
 
-    public async Task<HttpResponseMessage> SetLimitAsync(ClusterAcceptanceFactory factory, int maxConcurrentRuns)
+    public async Task<HttpResponseMessage> SetLimitAsync(int maxConcurrentRuns)
     {
         using var client = factory.CreateClient();
         return await client.PutAsJsonAsync($"api/workflows/{WorkflowId}", new UpdateWorkflowRequest(
@@ -249,14 +210,30 @@ internal sealed class HeldWorkflow : IDisposable
 
     public Task TriggerOn(IServiceProvider host)
     {
-        var engine = host.GetRequiredService<WorkflowEngine>();
-        var run = Task.Run(() => engine.ExecuteAsync(WorkflowId, fire: null, inputParameters: null));
         lock (triggers)
         {
+            var run = ExecuteAsync(ClientOf(host));
             triggers.Add(run);
+            return run;
+        }
+    }
+
+    private HttpClient ClientOf(IServiceProvider host)
+    {
+        if (!clients.TryGetValue(host, out var client))
+        {
+            client = factory.ReplicaOf(host) is { } replica ? replica.CreateUnboundedClient() : factory.CreateClient();
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            clients[host] = client;
         }
 
-        return run;
+        return client;
+    }
+
+    private async Task ExecuteAsync(HttpClient client)
+    {
+        using var response = await client.PostAsJsonAsync($"api/workflows/{WorkflowId}/execute", new { });
+        response.EnsureSuccessStatusCode();
     }
 
     public Task TriggerOnEach(IEnumerable<IServiceProvider> hosts) => Task.WhenAll(hosts.Select(TriggerOn).ToArray());
@@ -312,6 +289,11 @@ internal sealed class HeldWorkflow : IDisposable
         foreach (var (registry, block) in registered)
         {
             registry.RemoveOwnedBlocks(block.BlockTypeId, [block.BlockTypeId]);
+        }
+
+        foreach (var client in clients.Values)
+        {
+            client.Dispose();
         }
     }
 }

@@ -18,11 +18,7 @@ public sealed record CreateWorkflowRequest(
     [StringLength(256)] [NoControlCharacters] string? Mode = null,
     int? MaxConcurrentRuns = null,
     int? MaxQueuedRuns = null,
-    [StringLength(256)] [NoControlCharacters] string? OverflowBehavior = null)
-{
-    [UnboundedText("free-form JSON payload")]
-    public string? CheckpointPolicyJson { get; init; }
-}
+    [StringLength(256)] [NoControlCharacters] string? OverflowBehavior = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateWorkflowRequest(
@@ -41,9 +37,6 @@ public sealed record UpdateWorkflowRequest(
     int? MaxQueuedRuns = null,
     [StringLength(256)] [NoControlCharacters] string? OverflowBehavior = null)
 {
-    [UnboundedText("free-form JSON payload")]
-    public string? CheckpointPolicyJson { get; init; }
-
     public int? ExpectedRevision { get; init; }
 }
 

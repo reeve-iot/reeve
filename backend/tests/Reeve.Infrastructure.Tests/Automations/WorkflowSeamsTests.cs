@@ -1,19 +1,15 @@
 using System.Reflection;
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Seams;
-using Reeve.Infrastructure.Configuration;
 using ReeveWorkflow.Core.Hosting;
 using Xunit;
-using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Automations;
 
@@ -28,8 +24,6 @@ public sealed class WorkflowSeamsTests
     [InlineData(ReeveWorkflowAuditSink.RefusedAtStart, "automation.run.refused_at_start", "Workflow")]
     [InlineData(WorkflowAuditEventKinds.RunCancelledByUpgrade, "automation.run.cancelled_by_upgrade", "WorkflowExecution")]
     [InlineData(WorkflowAuditEventKinds.ScriptingDenied, "workflow.scripting.denied", "Workflow")]
-    [InlineData(WorkflowAuditEventKinds.ExecutionTransitioned, "workflow.execution.transitioned", "WorkflowExecution")]
-    [InlineData(WorkflowAuditEventKinds.EndedByRecovery, "workflow.execution.ended_by_recovery", "WorkflowExecution")]
     public async Task EveryKindWritesTheActionNameItAlwaysWrote(string kind, string action, string entityType)
     {
         var actor = Guid.NewGuid();
@@ -92,30 +86,5 @@ public sealed class WorkflowSeamsTests
 
         (await authorization.HasCapabilityAsync(principal, WorkflowCapabilities.Scripting)).Should().BeTrue();
         (await authorization.HasCapabilityAsync(principal, "workflow.invented_later")).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task ASuspendedGateStopsTheRunBeforeAnythingIsResolved()
-    {
-        var runScopes = Substitute.For<IWorkflowRunScopeFactory>();
-        runScopes.CreateScope().Returns(_ => TestWorkflowEngine.CompileOnlyScopes.CreateScope());
-        var gate = Substitute.For<IWorkflowExecutionGate>();
-        gate.IsExecutionSuspended.Returns(true);
-
-        using var engine = TestWorkflowEngine.Create(
-            Substitute.For<IServiceScopeFactory>(),
-            new WorkflowBlockRegistry([], [], true),
-            NullLoggerFactory.Instance,
-            Substitute.For<IWorkflowMetrics>(),
-            Substitute.For<IWorkflowNodeObserver>(),
-            Options.Create(new WorkflowOptions()),
-            executionGate: gate,
-            runScopes: runScopes);
-        runScopes.ClearReceivedCalls();
-
-        var outputs = await engine.ExecuteAsync(Guid.NewGuid(), null, null);
-
-        outputs.Should().BeEmpty();
-        runScopes.DidNotReceive().CreateScope();
     }
 }

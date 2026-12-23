@@ -1,4 +1,3 @@
-using Reeve.Infrastructure.IntegrationTests.Automations;
 using Reeve.Infrastructure.Workflows.Waking;
 using System.Collections.Concurrent;
 using System.Text.Json;
@@ -11,15 +10,12 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Automations.Seams;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAuthoring.Building;
-using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.Core.Model;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -200,23 +196,10 @@ public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
         db.SeedPluginInstance(instanceId);
         var (deviceId, _, _) = SeedTwoSourceDevice(db, instanceId, "Light", "light-primary", "light-secondary", clock.UtcNow);
 
-        var parked = new WorkflowParkedWait(Guid.NewGuid(), Guid.NewGuid(), WorkflowSuspensionKind.Predicate,
-            new HashSet<string>(StringComparer.Ordinal)
-            {
-                WorkflowDependencyKeys.PredicatePrefix + deviceId.ToString("D"),
-                WorkflowDependencyKeys.PredicatePrefix + deviceId.ToString("D") + "/light.brightness"
-            },
-            clock.UtcNow);
-        var wakeSource = new ReeveWorkflowWakeSource(new ParkedOnKeys(parked), NullLogger<ReeveWorkflowWakeSource>.Instance);
-        var wakes = new ConcurrentQueue<WorkflowSuspensionWake>();
-        using var subscription = wakeSource.Subscribe((wake, _) =>
-        {
-            wakes.Enqueue(wake);
-            return Task.CompletedTask;
-        });
+        var waker = new RecordingWaker();
         var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
         var predicateFeed = new WorkflowRunPropertyWakeFeed(
-            typedFeed, new OneXRunWaker(wakeSource), Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<WorkflowRunPropertyWakeFeed>.Instance);
+            typedFeed, waker, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<WorkflowRunPropertyWakeFeed>.Instance);
         await predicateFeed.StartAsync(CancellationToken.None);
 
         await using var sink = CreateSink(provider, instanceId, clock, typedFeed);
@@ -229,41 +212,37 @@ public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
 
         await sink.DeviceStateChangedAsync("light-secondary", Light("light-secondary", brightness: 90, clock.UtcNow), "{}", CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
-        wakes.Should().BeEmpty("the standby source's value is not the device's state");
+        waker.Reports.Should().BeEmpty("the standby source's value is not the device's state");
 
         await sink.DeviceStateChangedAsync("light-primary", Light("light-primary", brightness: 10, clock.UtcNow), "{}", CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
-        var wake = wakes.Should().ContainSingle().Subject;
-        wake.SuspensionId.Should().Be(parked.SuspensionId);
-        wake.Reason.Should().Be(WorkflowSuspensionWakeReasons.Poll);
-        wake.Variables.Should().ContainKey("value").WhoseValue.Should().Be(10d);
+        var report = waker.Reports.Should().ContainSingle().Subject;
+        report.DeviceId.Should().Be(deviceId);
+        report.State["light.brightness"]!.Number.Should().Be(10d);
 
         await predicateFeed.StopAsync(CancellationToken.None);
     }
 
-    private sealed class ParkedOnKeys(params WorkflowParkedWait[] rows) : IWorkflowSuspensionResumeStore
+    private sealed class RecordingWaker : IWorkflowRunWaker
     {
-        public Task<WorkflowParkedWaitScan> ScanParkedWaitsByDependencyKeyAsync(
-            string dependencyKey, WorkflowSuspensionScanCursor after, int limit, CancellationToken cancellationToken) =>
-            Task.FromResult(new WorkflowParkedWaitScan(
-                rows.Where(row => row.DependencyKeys.Contains(dependencyKey)).ToArray(), WorkflowSuspensionScanCursor.Start));
+        public ConcurrentQueue<(Guid DeviceId, IReadOnlyDictionary<string, CanonicalContracts.CanonicalCapabilityStateValue?> State)> Reports { get; } = new();
 
-        public Task<WorkflowParkedWaitScan> ScanParkedWaitsAsync(
-            WorkflowSuspensionScanCursor after, int limit, IReadOnlyCollection<WorkflowSuspensionKind>? kinds,
+        public Task<IReadOnlyList<Guid>> FireAsync(
+            Guid triggerId,
+            Func<IReadOnlyDictionary<string, object?>?> payload,
+            Func<CancellationToken, Task<bool>> shouldWake,
             CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            Task.FromResult<IReadOnlyList<Guid>>([]);
 
-        public Task<WorkflowSuspensionScan> ScanAsync(int afterPosition, int limit, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<ResumeContext?> TryResolveAsync(
-            Guid suspensionId, WorkflowSuspensionStatus status, string outcomeJson, DateTimeOffset resolvedAtUtc,
-            CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<bool> ReleaseAsync(
-            Guid suspensionId, WorkflowSuspensionStatus takenAs, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public Task<int> ReportAsync(
+            Guid deviceId,
+            IReadOnlyDictionary<string, CanonicalContracts.CanonicalCapabilityStateValue?> state,
+            IWorkflowOwnerDeviceView ownerDeviceView,
+            CancellationToken cancellationToken)
+        {
+            Reports.Enqueue((deviceId, state));
+            return Task.FromResult(0);
+        }
     }
 
     private static (Guid deviceId, Guid primarySourceId, Guid secondarySourceId) SeedTwoSourceDevice(

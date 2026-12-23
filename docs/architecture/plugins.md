@@ -308,7 +308,7 @@ start); a sub-workflow start is admitted, because its root run was admitted earl
 The replica then waits up to 30 s, or `Cluster:ActionTimeBudget` when that is shorter (the request is a writing
 handler), for the live runs that use the blocks: unfinished runs, waiting for a place, running or parked, whose own version, or any
 version their pins name, holds a block id; a run whose pins cannot be read counts as using them
-(`ILiveRunsUsingBlocks`). A state row of the workflow library's engine that is not terminal counts the same way. The
+(`ILiveRunsUsingBlocks`). The
 count is read from the database, so every
 replica judges the same runs. At zero it removes the plugin's block ids, owner-checked and under
 the replica's gate for plugin types. Otherwise the
@@ -568,7 +568,7 @@ available", and one that may have run as a failed call.
 
 A plugin's workflow block has fixed ports and runs once from inputs to outputs with the facade its grant builds. It
 declares no sub-canvas, declared or dynamic outputs, generic ports, ports resolved through another workflow,
-suspension, or expression-typed port, and inside a run its sub-canvas executor and expression evaluator refuse. The
+suspension, or expression-typed port, and inside a run its expression evaluator refuses. The
 block registry applies the rule to every plugin block at boot and on every swap, and refuses the
 offending block alone: the plugin, its other blocks and its types load as usual. Keeping a plugin block to
 one call from inputs to outputs is what lets that call run in a pool process. Branches, loops,
@@ -2316,8 +2316,8 @@ request. `Logger` is the scope's logger, so a line goes to the pool's log as any
 carries the category `Plugin.<plugin type id>.<subject id>`; the two scope properties of the
 workflow engine (`WorkflowExecutionId` and `WorkflowNodeId`) are absent, and the engine records no block log
 line with a run. `HostServices` answers the grant of the scope: `GrantedPermissions`, and `TryGet<T>()` is non-null
-only for a facade the grant names. `Services` answers null for every service, `Types` is empty, and `Expressions` and
-`SubCanvasExecutor` refuse with the messages the workflow engine gives a plugin block. `Secrets` is described below.
+only for a facade the grant names. `Services` answers null for every service, `Types` is empty, and `Expressions`
+refuses every evaluation. `Secrets` is described below.
 
 Outputs are written with `PluginValues.ToElement`: a date crosses as its ISO text with its offset and a null as JSON
 null. A value that cannot be carried fails the call `block_output_not_carried` with the data `output` and
@@ -2332,7 +2332,7 @@ exception's message cut with `PoolCallLimits.CutMessage`:
 | `coded` | an exception that implements `IWorkflowCodedException` with a readable, non-blank `Code` | `workflowCode` |
 | `http` | an `HttpRequestException` that carries no code | |
 | `task_cancelled` | a `TaskCanceledException` thrown while the call's own token is not cancelled | |
-| `other` | everything else, including an `ArgumentException`, an exception whose code is blank or throws, and a suspend request, which a plugin block cannot make | |
+| `other` | everything else, including an `ArgumentException`, and an exception whose code is blank or throws | |
 
 `PoolTypeHost.Handle` passes no `OperationCanceledException` to the mapper, so the handler itself turns a
 `TaskCanceledException` of the block into the `task_cancelled` failure while its token is not cancelled; a cancelled

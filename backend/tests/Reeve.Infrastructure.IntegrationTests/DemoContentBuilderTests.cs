@@ -1,3 +1,4 @@
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using System.Text.Json;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json.Serialization;
@@ -39,6 +40,8 @@ using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Blocks;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
 using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
+using ReeveWorkflow.Machine;
+using ReeveWorkflow.Machine.Testing;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -477,14 +480,13 @@ public sealed partial class DemoContentBuilderTests
         await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
 
         var harness = new RecordingDeviceHarness(dbContext);
-        var engine = BuildEngine(dbContext, harness);
 
         await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
 
         var sensorId = harness.AddSensorWithIlluminance(illuminanceLux: 5);
         var lamp = harness.AddControllableLight("light.isOn");
 
-        await RunSeededWorkflowByNameAsync(dbContext, engine, "Motion light (when dark)",
+        await RunSeededWorkflowByNameAsync(dbContext, harness, "Motion light (when dark)",
             new Dictionary<string, object?> { ["MotionSensor"] = new PropertyRef(sensorId, "sensor.illuminance"), ["DarkBelow"] = 1000.0, ["Light"] = new PropertyRef(lamp.DeviceId, "light.isOn") });
 
         lamp.Plugin.ReceivedCommands.Should().ContainSingle("dark → the Then branch must switch the forwarded light on");
@@ -495,7 +497,7 @@ public sealed partial class DemoContentBuilderTests
         command.Command.Values[0].Kind.Should().Be(CapabilityKind.Toggle);
         command.Command.Values[0].BoolValue.Should().Be(true);
 
-        await RunSeededWorkflowByNameAsync(dbContext, engine, "Motion light (when dark)",
+        await RunSeededWorkflowByNameAsync(dbContext, harness, "Motion light (when dark)",
             new Dictionary<string, object?> { ["MotionSensor"] = new PropertyRef(sensorId, "sensor.illuminance"), ["DarkBelow"] = 0.0, ["Light"] = new PropertyRef(lamp.DeviceId, "light.isOn") });
 
         lamp.Plugin.ReceivedCommands.Should().ContainSingle("a false condition takes the empty Else branch and dispatches nothing new");
@@ -510,7 +512,6 @@ public sealed partial class DemoContentBuilderTests
         await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
 
         var harness = new RecordingDeviceHarness(dbContext);
-        var engine = BuildEngine(dbContext, harness);
         await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
 
         var sensorId = harness.AddSensorWithIlluminance(illuminanceLux: 5);
@@ -518,7 +519,7 @@ public sealed partial class DemoContentBuilderTests
 
         var darkBelow = JsonElement.Parse("1000");
 
-        await RunSeededWorkflowByNameAsync(dbContext, engine, "Motion light (when dark)",
+        await RunSeededWorkflowByNameAsync(dbContext, harness, "Motion light (when dark)",
             new Dictionary<string, object?> { ["MotionSensor"] = new PropertyRef(sensorId, "sensor.illuminance"), ["DarkBelow"] = darkBelow, ["Light"] = new PropertyRef(lamp.DeviceId, "light.isOn") });
 
         lamp.Plugin.ReceivedCommands.Should().ContainSingle(
@@ -527,59 +528,42 @@ public sealed partial class DemoContentBuilderTests
     }
 
 
-    private static WorkflowEngine BuildEngine(
+    private static async Task RunSeededWorkflowByNameAsync(
         ReeveDbContext db,
         RecordingDeviceHarness harness,
+        string workflowName,
+        Dictionary<string, object?> inputs,
         Reeve.Application.Scenes.ISceneService? sceneService = null,
         IAutomationNotificationService? notificationService = null)
     {
-        var services = Substitute.For<IServiceProvider>();
-        WorkflowContextForTests.ServedBy(services, db);
-        services.GetService(typeof(IDeviceService)).Returns(harness.DeviceService);
-        services.GetService(typeof(IPluginInstanceManager)).Returns(harness.PluginManager);
-        services.GetService(typeof(IAutomationNotificationService))
-            .Returns(notificationService ?? Substitute.For<IAutomationNotificationService>());
-        services.GetService(typeof(IAuthorizationService)).Returns(harness.AuthorizationService);
-
-        services.GetService(typeof(Reeve.Application.Scenes.ISceneService))
-            .Returns(sceneService ?? Substitute.For<Reeve.Application.Scenes.ISceneService>());
-
-        var scope = Substitute.For<IServiceScope>();
-        scope.ServiceProvider.Returns(services);
-        var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        scopeFactory.CreateScope().Returns(scope);
-
-        services.GetService(typeof(Reeve.Infrastructure.Automations.Scripting.IScriptHostServicesFactory))
-            .Returns(new Reeve.Infrastructure.Automations.Scripting.ScriptHostServicesFactory(
-                scopeFactory, Substitute.For<System.Net.Http.IHttpClientFactory>()));
-
-        var registry = DemoBlocks();
-
-        var engine = TestWorkflowEngine.Create(
-            scopeFactory, registry, NullLoggerFactory.Instance, TestDomainMetrics.Create(),
-            Substitute.For<IWorkflowExecutionNotifier>(), Options.Create(new WorkflowOptions()));
-
-        services.GetService(typeof(ReeveWorkflow.Abstractions.IWorkflowEngine)).Returns(engine);
-        services.GetService(typeof(Reeve.Infrastructure.Automations.IWorkflowEnabledGate)).Returns(TestWorkflowEnabledGate.AllEnabled);
-
-        services.GetService(typeof(Reeve.Application.Automations.IWorkflowService)).Returns(
-            new Reeve.Infrastructure.Automations.WorkflowService(
-                db,
-                db.WorkflowStore(),
-                WorkflowContextForTests.EditorFor(db, registry),
-                WorkflowContextForTests.CatalogOver(db, registry),
-                new TestClock(DateTimeOffset.UtcNow),
-                registry,
-                Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
-                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), DeploymentCapabilities.All));
-        return engine;
+        var run = await DriveSeededWorkflowByNameAsync(db, harness, workflowName, inputs, sceneService, notificationService);
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
-    private static async Task<IReadOnlyDictionary<string, object?>> RunSeededWorkflowByNameAsync(
-        ReeveDbContext db, WorkflowEngine engine, string workflowName, Dictionary<string, object?> inputs)
+    private static async Task<MachineDriveResult> DriveSeededWorkflowByNameAsync(
+        ReeveDbContext db,
+        RecordingDeviceHarness harness,
+        string workflowName,
+        Dictionary<string, object?> inputs,
+        Reeve.Application.Scenes.ISceneService? sceneService = null,
+        IAutomationNotificationService? notificationService = null)
     {
         var workflowId = (await db.WorkflowStore().Workflows.AsNoTracking().SingleAsync(w => w.Name == workflowName)).Id;
-        return await engine.ExecuteAsync(workflowId, fire: null, inputParameters: inputs);
+        return await StoredWorkflowRuns.RunAsync(db, DemoBlocks(), workflowId, new ReeveMachineWorldOptions
+        {
+            Parameters = inputs,
+            Configure = (services, _) =>
+            {
+                services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(db.Database.GetConnectionString()).UseTimescaleDb());
+                services.AddSingleton(harness.DeviceService);
+                services.AddSingleton(harness.PluginManager);
+                services.AddSingleton<IAuthorizationService>(harness.AuthorizationService);
+                if (sceneService is not null)
+                    services.AddSingleton(sceneService);
+                if (notificationService is not null)
+                    services.AddSingleton(notificationService);
+            },
+        });
     }
 
     private sealed class RecordingDeviceHarness
@@ -796,7 +780,6 @@ public sealed partial class DemoContentBuilderTests
         sceneService.ActivateSceneAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(new SceneActivationResult(1, []));
         var harness = new RecordingDeviceHarness(dbContext);
-        var engine = BuildEngine(dbContext, harness, sceneService);
 
         await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
 
@@ -806,7 +789,7 @@ public sealed partial class DemoContentBuilderTests
         var @lock = harness.AddControllableLock();
         var sceneId = Guid.NewGuid();
 
-        await RunSeededWorkflowByNameAsync(dbContext, engine, "Emergency response (visual)",
+        await RunSeededWorkflowByNameAsync(dbContext, harness, "Emergency response (visual)",
             new Dictionary<string, object?>
             {
                 ["Scene"] = sceneId,
@@ -814,7 +797,7 @@ public sealed partial class DemoContentBuilderTests
                 ["EscapeLight"] = new PropertyRef(escapeLight.DeviceId, "light.isOn"),
                 ["Cover"] = new PropertyRef(cover.DeviceId, "cover.position"),
                 ["Lock"] = new PropertyRef(@lock.DeviceId, "lock.lockState"),
-            });
+            }, sceneService: sceneService);
 
         await sceneService.Received(1).ActivateSceneAsync(target.WorkflowOwnerUserId, sceneId, Arg.Any<CancellationToken>());
 
@@ -842,7 +825,6 @@ public sealed partial class DemoContentBuilderTests
             .Returns(new SceneActivationResult(0, []));
         var notifications = Substitute.For<IAutomationNotificationService>();
         var harness = new RecordingDeviceHarness(dbContext);
-        var engine = BuildEngine(dbContext, harness, leakSceneService, notifications);
 
         await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
 
@@ -850,13 +832,13 @@ public sealed partial class DemoContentBuilderTests
         var siren = harness.AddControllableSiren();
         var sceneId = Guid.NewGuid();
 
-        await RunSeededWorkflowByNameAsync(dbContext, engine, "Emergency response (water leak)",
+        await RunSeededWorkflowByNameAsync(dbContext, harness, "Emergency response (water leak)",
             new Dictionary<string, object?>
             {
                 ["Scene"] = sceneId,
                 ["Valve"] = new PropertyRef(valve.DeviceId, "valve.isOpen"),
                 ["Siren"] = new PropertyRef(siren.DeviceId, "siren.isOn"),
-            });
+            }, sceneService: leakSceneService, notificationService: notifications);
 
         await leakSceneService.Received(1).ActivateSceneAsync(target.WorkflowOwnerUserId, sceneId, Arg.Any<CancellationToken>());
 
@@ -901,21 +883,20 @@ public sealed partial class DemoContentBuilderTests
                 [new SkippedSceneAction(Guid.NewGuid(), "light.isOn", SkippedSceneActionReason.ValidationRejected, null)]));
         var notifications = Substitute.For<IAutomationNotificationService>();
         var harness = new RecordingDeviceHarness(dbContext);
-        var engine = BuildEngine(dbContext, harness, leakSceneService, notifications);
 
         await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
 
         var valve = harness.AddControllableValve();
         var siren = harness.AddControllableSiren();
 
-        var run = () => RunSeededWorkflowByNameAsync(dbContext, engine, "Emergency response (water leak)",
+        var run = await DriveSeededWorkflowByNameAsync(dbContext, harness, "Emergency response (water leak)",
             new Dictionary<string, object?>
             {
                 ["Scene"] = Guid.NewGuid(),
                 ["Valve"] = new PropertyRef(valve.DeviceId, "valve.isOpen"),
                 ["Siren"] = new PropertyRef(siren.DeviceId, "siren.isOn"),
-            });
-        await run.Should().ThrowAsync<Exception>();
+            }, sceneService: leakSceneService, notificationService: notifications);
+        run.Outcome.Should().BeOfType<MachineOutcome.Failed>();
 
         valve.Plugin.ReceivedCommands.Should().ContainSingle("the valve shuts before the scene is attempted")
             .Which.Command.Values[0].BoolValue.Should().Be(false);
@@ -934,14 +915,13 @@ public sealed partial class DemoContentBuilderTests
         await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
 
         var harness = new RecordingDeviceHarness(dbContext);
-        var engine = BuildEngine(dbContext, harness);
 
         await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
 
         var soilId = harness.AddSoilSensor(soilMoisture: 31);
         var valve = harness.AddControllableValve();
 
-        await RunSeededWorkflowByNameAsync(dbContext, engine, "Smart watering",
+        await RunSeededWorkflowByNameAsync(dbContext, harness, "Smart watering",
             new Dictionary<string, object?>
             {
                 ["SoilSensor"] = new PropertyRef(soilId, "sensor.soilMoisture"),
@@ -969,7 +949,7 @@ public sealed partial class DemoContentBuilderTests
         closeCommand.Command.Values[0].BoolValue.Should().Be(false,
             "the close reads the valve forwarded THROUGH the Wait node (FromOutput(\"Valve\")) and shuts it");
 
-        await RunSeededWorkflowByNameAsync(dbContext, engine, "Smart watering",
+        await RunSeededWorkflowByNameAsync(dbContext, harness, "Smart watering",
             new Dictionary<string, object?>
             {
                 ["SoilSensor"] = new PropertyRef(soilId, "sensor.soilMoisture"),
@@ -993,13 +973,12 @@ public sealed partial class DemoContentBuilderTests
         await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
 
         var harness = new RecordingDeviceHarness(dbContext);
-        var engine = BuildEngine(dbContext, harness);
 
         await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
 
         var @lock = harness.AddControllableLock();
 
-        await RunSeededWorkflowByNameAsync(dbContext, engine, "Auto-lock",
+        await RunSeededWorkflowByNameAsync(dbContext, harness, "Auto-lock",
             new Dictionary<string, object?> { ["Lock"] = new PropertyRef(@lock.DeviceId, "lock.lockState"), ["DelayMs"] = 0L });
 
         @lock.Plugin.ReceivedCommands.Should().ContainSingle(
@@ -1104,7 +1083,6 @@ public sealed partial class DemoContentBuilderTests
 
         var notifications = Substitute.For<IAutomationNotificationService>();
         var harness = new RecordingDeviceHarness(dbContext);
-        var engine = BuildEngine(dbContext, harness, notificationService: notifications);
 
         await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
 
@@ -1112,13 +1090,13 @@ public sealed partial class DemoContentBuilderTests
         var curtains = harness.AddControllableCover();
         var outdoorLight = harness.AddControllableLight("light.isOn");
 
-        await RunSeededWorkflowByNameAsync(dbContext, engine, "Evening routine",
+        await RunSeededWorkflowByNameAsync(dbContext, harness, "Evening routine",
             new Dictionary<string, object?>
             {
                 ["Blinds"] = new PropertyRef(blinds.DeviceId, "cover.position"),
                 ["Curtains"] = new PropertyRef(curtains.DeviceId, "cover.position"),
                 ["OutdoorLight"] = new PropertyRef(outdoorLight.DeviceId, "light.isOn"),
-            });
+            }, notificationService: notifications);
 
         foreach (var (cover, which) in new[] { (blinds, "Blinds"), (curtains, "Curtains") })
         {

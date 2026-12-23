@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Workflows;
@@ -12,13 +10,6 @@ namespace Reeve.Infrastructure.Workflows;
 
 public sealed class LiveRunsUsingBlocks(IServiceScopeFactory scopes, IMachineRunStore machineRuns) : ILiveRunsUsingBlocks
 {
-    private static readonly string[] TerminalStatuses =
-    [
-        nameof(WorkflowExecutionStateStatus.Completed),
-        nameof(WorkflowExecutionStateStatus.Failed),
-        nameof(WorkflowExecutionStateStatus.Cancelled),
-    ];
-
     public async Task<IReadOnlyList<LiveBlockRun>> ListAsync(
         IReadOnlyCollection<string> blockTypeIds, CancellationToken cancellationToken)
     {
@@ -27,15 +18,11 @@ public sealed class LiveRunsUsingBlocks(IServiceScopeFactory scopes, IMachineRun
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
-        List<LiveRun> live =
-        [
-            .. await EngineRunsAsync(db, cancellationToken).ConfigureAwait(false),
-            .. await MachineRunsAsync(db, cancellationToken).ConfigureAwait(false),
-        ];
+        var live = await MachineRunsAsync(db, cancellationToken).ConfigureAwait(false);
         if (live.Count == 0)
             return [];
 
-        var named = live.SelectMany(run => run.Versions ?? []).Distinct().ToList();
+        var named = live.SelectMany(run => run.Versions).Distinct().ToList();
         var definitions = await db.WorkflowVersions.AsNoTracking()
             .Where(version => named.Contains(version.Id))
             .Select(version => new { version.Id, version.DefinitionJson })
@@ -46,7 +33,7 @@ public sealed class LiveRunsUsingBlocks(IServiceScopeFactory scopes, IMachineRun
             .Select(version => version.Id)
             .ToHashSet();
 
-        var usingRuns = live.Where(run => run.Versions is not { } ids || ids.Any(holding.Contains)).ToList();
+        var usingRuns = live.Where(run => run.Versions.Any(holding.Contains)).ToList();
         if (usingRuns.Count == 0)
             return [];
 
@@ -63,36 +50,7 @@ public sealed class LiveRunsUsingBlocks(IServiceScopeFactory scopes, IMachineRun
             .ToList();
     }
 
-    private sealed record LiveRun(Guid ExecutionId, Guid WorkflowId, WorkflowExecutionStateStatus Status, IReadOnlyCollection<Guid>? Versions);
-
-    private sealed record LiveState(Guid ExecutionId, Guid WorkflowId, int WorkflowVersion, string Status, string? PinnedVersionsJson);
-
-    private static async Task<IReadOnlyList<LiveRun>> EngineRunsAsync(WorkflowDbContext db, CancellationToken cancellationToken)
-    {
-        var live = await db.WorkflowExecutionStates.AsNoTracking()
-            .Where(state => !TerminalStatuses.Contains(state.Status))
-            .Select(state => new LiveState(state.ExecutionId, state.WorkflowId, state.WorkflowVersion, state.Status, state.PinnedVersionsJson))
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (live.Count == 0)
-            return [];
-
-        var workflowIds = live.Select(state => state.WorkflowId).Distinct().ToList();
-        var numbered = await db.WorkflowVersions.AsNoTracking()
-            .Where(version => workflowIds.Contains(version.WorkflowId))
-            .Select(version => new { version.Id, version.WorkflowId, version.VersionNumber })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var versionIdOf = numbered.ToDictionary(version => (version.WorkflowId, version.VersionNumber), version => version.Id);
-
-        return
-        [
-            .. live.Select(state => new LiveRun(
-                state.ExecutionId,
-                state.WorkflowId,
-                Enum.TryParse<WorkflowExecutionStateStatus>(state.Status, out var status) ? status : WorkflowExecutionStateStatus.Running,
-                VersionsNamedBy(state, versionIdOf))),
-        ];
-    }
-
+    private sealed record LiveRun(Guid ExecutionId, Guid WorkflowId, WorkflowExecutionStateStatus Status, IReadOnlyCollection<Guid> Versions);
     private async Task<IReadOnlyList<LiveRun>> MachineRunsAsync(WorkflowDbContext db, CancellationToken cancellationToken)
     {
         var rows = await machineRuns.ListUnfinishedAsync(null, cancellationToken).ConfigureAwait(false);
@@ -110,26 +68,5 @@ public sealed class LiveRunsUsingBlocks(IServiceScopeFactory scopes, IMachineRun
             .. rows.Select(row => new LiveRun(
                 row.ExecutionId, row.WorkflowId, MachineRunViews.StatusOf(row), [.. pins[row.ExecutionId]])),
         ];
-    }
-
-    private static HashSet<Guid>? VersionsNamedBy(LiveState state, IReadOnlyDictionary<(Guid, int), Guid> versionIdOf)
-    {
-        var named = new HashSet<Guid>();
-        if (versionIdOf.TryGetValue((state.WorkflowId, state.WorkflowVersion), out var own))
-            named.Add(own);
-        if (string.IsNullOrWhiteSpace(state.PinnedVersionsJson))
-            return named;
-        try
-        {
-            var manifest = JsonSerializer.Deserialize<Dictionary<Guid, Guid>>(state.PinnedVersionsJson, WorkflowGraphHelpers.JsonOptions);
-            if (manifest is not null)
-                named.UnionWith(manifest.Values);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-
-        return named;
     }
 }

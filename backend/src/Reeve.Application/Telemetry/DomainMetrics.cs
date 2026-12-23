@@ -21,13 +21,8 @@ public sealed class DomainMetrics : IDisposable
     private readonly Counter<long> workflowSupersessions;
     private readonly Counter<long> workflowDebugSessions;
     private readonly Histogram<double> workflowDebugPauseDuration;
-    private readonly Counter<long> workflowSuspensionsTotal;
-    private readonly Histogram<double> workflowSuspensionDuration;
-    private readonly Counter<long> workflowSuspensionWakes;
     private Func<IReadOnlyDictionary<string, int>?>? suspensionCountProvider;
-    private readonly Histogram<int> workflowRecoveryClaimedRows;
     private readonly Histogram<long> workflowRunImageSize;
-    private readonly Counter<long> workflowRecoveryEndings;
     private readonly Counter<long> clusterBusPublished;
     private readonly Counter<long> clusterBusReceived;
     private readonly Counter<long> matterBridgeButtonPresses;
@@ -98,25 +93,10 @@ public sealed class DomainMetrics : IDisposable
             unit: "s",
             description: "Duration the workflow engine spent awaiting a debugger step/resume command from the UI.");
 
-        workflowSuspensionsTotal = meter.CreateCounter<long>(
-            "reeve_workflow_suspensions_total",
-            description: "Total workflow suspensions. Labels: kind (trigger|template), outcome (satisfied|timed_out|cancelled).");
-        workflowSuspensionDuration = meter.CreateHistogram<double>(
-            "reeve_workflow_suspension_duration_seconds",
-            unit: "s",
-            description: "Duration of workflow suspensions from suspend to resume. Labels: kind.");
         meter.CreateObservableGauge(
             "reeve_workflow_active_suspensions",
             ObserveActiveSuspensions,
-            description: "Suspension rows currently Suspended, read from the store once per scrape. Labels: kind (trigger|template|sleep).");
-
-        workflowRecoveryClaimedRows = meter.CreateHistogram<int>(
-            "reeve_workflow_recovery_claimed_rows",
-            description: "Run rows each workflow recovery pass claimed, one measurement per pass, zero included.",
-            advice: new InstrumentAdvice<int>
-            {
-                HistogramBucketBoundaries = [0, 1, 5, 10, 25, 50, 100, 250, 500, 1000]
-            });
+            description: "Parked workflow runs, read from the store once per scrape. Labels: kind (trigger|template|sleep).");
 
         workflowRunImageSize = meter.CreateHistogram<long>(
             "reeve_workflow_run_image_size_bytes",
@@ -126,14 +106,6 @@ public sealed class DomainMetrics : IDisposable
             {
                 HistogramBucketBoundaries = [1_024, 4_096, 16_384, 65_536, 262_144, 1_048_576, 4_194_304, 16_777_216]
             });
-
-        workflowRecoveryEndings = meter.CreateCounter<long>(
-            "reeve_workflow_recovery_endings_total",
-            description: "Claimed runs recovery ended without re-entering them. Labels: reason.");
-
-        workflowSuspensionWakes = meter.CreateCounter<long>(
-            "reeve_workflow_suspension_wakes_total",
-            description: "Wakes published to the engine's waker, by what it did with each. Labels: outcome (taken|not_ready|not_mine|lost|held|dropped|failed); held is not terminal.");
 
         clusterBusPublished = meter.CreateCounter<long>(
             "reeve_cluster_bus_published_total",
@@ -297,20 +269,6 @@ public sealed class DomainMetrics : IDisposable
         Volatile.Write(ref suspensionCountProvider, provider);
     }
 
-    public void RecordSuspensionResolved(string kind, string outcome, double durationSeconds)
-    {
-        workflowSuspensionsTotal.Add(1,
-            new KeyValuePair<string, object?>("kind", kind),
-            new KeyValuePair<string, object?>("outcome", outcome));
-        workflowSuspensionDuration.Record(durationSeconds,
-            new KeyValuePair<string, object?>("kind", kind));
-    }
-
-    public void RecordSuspensionWake(string outcome)
-    {
-        workflowSuspensionWakes.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
-    }
-
     private IEnumerable<Measurement<int>> ObserveActiveSuspensions()
     {
         if (Volatile.Read(ref suspensionCountProvider)?.Invoke() is not { } counts) yield break;
@@ -328,57 +286,7 @@ public sealed class DomainMetrics : IDisposable
         public const string Template = "template";
         public const string Sleep = "sleep";
 
-        public const string SubWorkflow = "sub_workflow";
-        public const string Property = "property";
-
-        public static readonly ImmutableArray<string> All = [Trigger, Template, Sleep, SubWorkflow, Property];
-
-        public static string? Of(ReeveWorkflow.Core.Model.WorkflowSuspensionKind kind) => kind switch
-        {
-            ReeveWorkflow.Core.Model.WorkflowSuspensionKind.WaitForTrigger => Trigger,
-            ReeveWorkflow.Core.Model.WorkflowSuspensionKind.WaitTemplate => Template,
-            ReeveWorkflow.Core.Model.WorkflowSuspensionKind.Sleep => Sleep,
-            ReeveWorkflow.Core.Model.WorkflowSuspensionKind.SubWorkflow => SubWorkflow,
-            ReeveWorkflow.Core.Model.WorkflowSuspensionKind.Predicate => Property,
-            _ => null,
-        };
-    }
-
-    public static class SuspensionOutcomeLabel
-    {
-        public const string TimedOut = "timed_out";
-        public const string Cancelled = "cancelled";
-        public const string Succeeded = "succeeded";
-        public const string Failed = "failed";
-    }
-
-    public void RecordWorkflowRecoveryClaim(int rows) => workflowRecoveryClaimedRows.Record(rows);
-
-    public void RecordWorkflowRecoveryEnding(string reason) =>
-        workflowRecoveryEndings.Add(1, new KeyValuePair<string, object?>("reason", reason));
-
-    public static class RecoveryEndingReasonLabel
-    {
-        public const string DispatchedByAnotherRun = "dispatched_by_another_run";
-        public const string NotIdempotent = "block_not_idempotent_during_recovery";
-        public const string RefusedAtReentry = "block_not_idempotent_at_reentry";
-        public const string Replayed = "replayed_by_recovery";
-        public const string ResumeFailed = "resume_failed";
-        public const string NotAdmitted = "not_admitted";
-        public const string ResumeValueInvalid = "resume_value_invalid";
-    }
-
-    public static class SuspensionWakeOutcomeLabel
-    {
-        public const string Taken = "taken";
-        public const string NotReady = "not_ready";
-        public const string NotMine = "not_mine";
-        public const string Lost = "lost";
-        public const string Held = "held";
-        public const string Dropped = "dropped";
-        public const string Failed = "failed";
-
-        public static readonly ImmutableArray<string> All = [Taken, NotReady, NotMine, Lost, Held, Dropped, Failed];
+        public static readonly ImmutableArray<string> All = [Trigger, Template, Sleep];
     }
 
     public void RecordClusterBusPublished(string channel) =>

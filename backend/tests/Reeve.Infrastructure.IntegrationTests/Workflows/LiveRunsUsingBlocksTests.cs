@@ -1,9 +1,7 @@
 using System.Text.Json;
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NSubstitute;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Persistence;
@@ -50,118 +48,78 @@ public sealed class LiveRunsUsingBlocksTests
         await using var db = TestDbContextFactory.Create($"live-runs-status-{Guid.NewGuid():N}");
         var userId = SeedUser(db);
         var holder = await SeedAsync(db, userId, "Notify", Holding(Block));
-        var live = new Dictionary<Guid, string>();
-        foreach (var status in new[] { "Pending", "Running", "Sleeping", "Waiting", "Suspended" })
-            live[await AddRunAsync(db, holder.WorkflowId, status, Pins((holder.WorkflowId, holder.VersionId)))] = status;
-        foreach (var status in new[] { "Completed", "Failed", "Cancelled" })
-            await AddRunAsync(db, holder.WorkflowId, status, Pins((holder.WorkflowId, holder.VersionId)));
+        var live = new Dictionary<Guid, WorkflowExecutionStateStatus>();
+        foreach (var (state, parked, status) in new[]
+        {
+            ("Admitted", (string?)null, WorkflowExecutionStateStatus.Pending),
+            ("Queued", null, WorkflowExecutionStateStatus.Pending),
+            ("RestartPending", null, WorkflowExecutionStateStatus.Pending),
+            ("Running", null, WorkflowExecutionStateStatus.Running),
+            ("Parked", "Sleep", WorkflowExecutionStateStatus.Sleeping),
+            ("Parked", "Trigger", WorkflowExecutionStateStatus.Suspended),
+            ("Parked", "Recheck", WorkflowExecutionStateStatus.Suspended),
+        })
+        {
+            var id = await AdmitAsync(db, new MachineRunPin(holder.WorkflowId, holder.VersionId));
+            await MoveAsync(db, id, state, parked, outcome: null);
+            live[id] = status;
+        }
+
+        foreach (var outcome in new[] { "Completed", "Failed", "TimedOut", "Cancelled" })
+        {
+            var id = await AdmitAsync(db, new MachineRunPin(holder.WorkflowId, holder.VersionId));
+            await MoveAsync(db, id, "Finished", parkedKind: null, outcome);
+        }
 
         var runs = await QueryOver(db).ListAsync([Block.ToUpperInvariant()], CancellationToken.None);
 
-        runs.Select(run => run.ExecutionId).Should().BeEquivalentTo(live.Keys,
+        runs.Select(run => (run.ExecutionId, run.Status)).Should().BeEquivalentTo(
+            live.Select(run => (run.Key, run.Value)),
             "a suspended or pending run resumes on its pinned version later, so it still needs the block");
-        runs.Should().NotBeEmpty().And.OnlyContain(run => run.WorkflowName == "Notify" && run.WorkflowId == holder.WorkflowId);
-        runs.Select(run => run.Status.ToString()).Should().BeEquivalentTo(live.Values);
+        runs.Should().OnlyContain(run => run.WorkflowName == "Notify" && run.WorkflowId == holder.WorkflowId);
     }
 
     [Fact]
-    public async Task A_run_whose_pinned_callee_holds_the_block_is_listed()
+    public async Task An_unfinished_run_whose_pinned_callee_holds_the_block_is_listed_until_it_ends()
     {
         await using var db = TestDbContextFactory.Create($"live-runs-callee-{Guid.NewGuid():N}");
         var userId = SeedUser(db);
         var child = await SeedAsync(db, userId, "Child", Holding(Block));
         var parent = await SeedAsync(db, userId, "Parent", Calling(child.WorkflowId));
-        var execution = await AddRunAsync(db, parent.WorkflowId, "Running",
-            Pins((parent.WorkflowId, parent.VersionId), (child.WorkflowId, child.VersionId)));
-
-        var runs = await QueryOver(db).ListAsync([Block], CancellationToken.None);
-
-        runs.Should().ContainSingle().Which.Should().Be(
-            new LiveBlockRun(execution, parent.WorkflowId, "Parent", WorkflowExecutionStateStatus.Running));
-    }
-
-    [Fact]
-    public async Task A_run_without_pins_is_judged_by_its_own_version_and_runs_of_other_blocks_are_left_out()
-    {
-        await using var db = TestDbContextFactory.Create($"live-runs-unpinned-{Guid.NewGuid():N}");
-        var userId = SeedUser(db);
-        var holder = await SeedAsync(db, userId, "Notify", Holding(Block));
-        var other = await SeedAsync(db, userId, "Other", Holding("other.plugin.block"));
-        var unpinned = await AddRunAsync(db, holder.WorkflowId, "Waiting", pinned: null);
-        await AddRunAsync(db, other.WorkflowId, "Running", Pins((other.WorkflowId, other.VersionId)));
-
-        var runs = await QueryOver(db).ListAsync([Block], CancellationToken.None);
-
-        runs.Select(run => run.ExecutionId).Should().Equal([unpinned]);
-    }
-
-    [Fact]
-    public async Task A_run_whose_pins_cannot_be_read_counts_as_using_the_blocks()
-    {
-        await using var db = TestDbContextFactory.Create($"live-runs-unreadable-{Guid.NewGuid():N}");
-        var userId = SeedUser(db);
-        var other = await SeedAsync(db, userId, "Other", Holding("other.plugin.block"));
-        var unreadable = await AddRunAsync(db, other.WorkflowId, "Suspended", """{"not-a-workflow-id": 1}""");
-
-        var runs = await QueryOver(db).ListAsync([Block], CancellationToken.None);
-
-        runs.Select(run => run.ExecutionId).Should().Equal([unreadable],
-            "a callee its pins name may hold the block, and removing the block under it would abandon the run on resume");
-    }
-
-    [Fact]
-    public async Task An_unfinished_machine_run_whose_pinned_callee_holds_the_block_is_listed_until_it_ends()
-    {
-        await using var db = TestDbContextFactory.Create($"live-runs-machine-{Guid.NewGuid():N}");
-        var userId = SeedUser(db);
-        var child = await SeedAsync(db, userId, "Child", Holding(Block));
-        var parent = await SeedAsync(db, userId, "Parent", Calling(child.WorkflowId));
         var plain = await SeedAsync(db, userId, "Plain", Holding("other.plugin.block"));
-        var calling = await AdmitMachineRunAsync(
+        var calling = await AdmitAsync(
             db, new MachineRunPin(parent.WorkflowId, parent.VersionId), new MachineRunPin(child.WorkflowId, child.VersionId));
-        await AdmitMachineRunAsync(db, new MachineRunPin(plain.WorkflowId, plain.VersionId));
-        var engineRun = await AddRunAsync(db, child.WorkflowId, "Running", Pins((child.WorkflowId, child.VersionId)));
+        await AdmitAsync(db, new MachineRunPin(plain.WorkflowId, plain.VersionId));
 
         var runs = await QueryOver(db).ListAsync([Block], CancellationToken.None);
         await MachineRuns(db).CancelPendingAsync(calling, Now);
         var after = await QueryOver(db).ListAsync([Block], CancellationToken.None);
 
-        runs.Should().BeEquivalentTo(
-        [
-            new LiveBlockRun(calling, parent.WorkflowId, "Parent", WorkflowExecutionStateStatus.Pending),
-            new LiveBlockRun(engineRun, child.WorkflowId, "Child", WorkflowExecutionStateStatus.Running),
-        ]);
-        after.Select(run => run.ExecutionId).Should().Equal([engineRun]);
+        runs.Should().Equal(new LiveBlockRun(calling, parent.WorkflowId, "Parent", WorkflowExecutionStateStatus.Pending));
+        after.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task The_active_runs_of_a_workflow_are_the_newest_of_both_stores_with_their_pinned_version_numbers()
+    public async Task The_active_runs_of_a_workflow_are_its_newest_live_runs_with_their_pinned_version_numbers()
     {
         await using var db = TestDbContextFactory.Create($"active-runs-{Guid.NewGuid():N}");
         var userId = SeedUser(db);
         var workflow = await SeedAsync(db, userId, "Notify", Holding(Block));
         var caller = await SeedAsync(db, userId, "Parent", Calling(workflow.WorkflowId));
-        var machine = await AdmitMachineRunAsync(db, new MachineRunPin(workflow.WorkflowId, workflow.VersionId));
-        await AdmitMachineRunAsync(
+        var older = await AdmitAsync(db, Now.AddMinutes(-1), new MachineRunPin(workflow.WorkflowId, workflow.VersionId));
+        var newer = await AdmitAsync(db, new MachineRunPin(workflow.WorkflowId, workflow.VersionId));
+        var ended = await AdmitAsync(db, new MachineRunPin(workflow.WorkflowId, workflow.VersionId));
+        await MoveAsync(db, ended, "Finished", parkedKind: null, "Completed");
+        await AdmitAsync(
             db, new MachineRunPin(caller.WorkflowId, caller.VersionId), new MachineRunPin(workflow.WorkflowId, workflow.VersionId));
-        var engine = await AddRunAsync(db, workflow.WorkflowId, "Waiting", pinned: null);
-        var stateStore = Substitute.For<IWorkflowExecutionStateStore>();
-        stateStore.ListAsync(default, default, default, default, default, default, default, default).ReturnsForAnyArgs(
-        [
-            new WorkflowExecutionStateRow
-            {
-                ExecutionId = engine, WorkflowId = workflow.WorkflowId, WorkflowVersion = 1,
-                Status = WorkflowExecutionStateStatus.Waiting, StartedAtUtc = Now.AddMinutes(-1),
-            },
-        ]);
-        var active = new WorkflowActiveRuns(new WorkflowExecutionRuns(stateStore, MachineRuns(db), ScopesOver(db)));
+        var active = new WorkflowActiveRuns(new WorkflowExecutionRuns(MachineRuns(db), ScopesOver(db)));
 
         var both = await active.ListNewestAsync(workflow.WorkflowId, 100, CancellationToken.None);
         var newest = await active.ListNewestAsync(workflow.WorkflowId, 1, CancellationToken.None);
 
         both.Select(run => (run.ExecutionId, run.Status, run.WorkflowVersion)).Should().Equal(
-            (machine, WorkflowExecutionStateStatus.Pending, 1), (engine, WorkflowExecutionStateStatus.Waiting, 1));
-        newest.Select(run => run.ExecutionId).Should().Equal([machine]);
+            (newer, WorkflowExecutionStateStatus.Pending, 1), (older, WorkflowExecutionStateStatus.Pending, 1));
+        newest.Select(run => run.ExecutionId).Should().Equal([newer]);
     }
 
     [Fact]
@@ -188,24 +146,12 @@ public sealed class LiveRunsUsingBlocksTests
         return userId;
     }
 
-    private static string Pins(params (Guid WorkflowId, Guid VersionId)[] pins) =>
-        JsonSerializer.Serialize(pins.ToDictionary(pin => pin.WorkflowId, pin => pin.VersionId));
-
     private static async Task<(Guid WorkflowId, Guid VersionId)> SeedAsync(ReeveDbContext db, Guid userId, string name, string definition)
     {
         var workflow = SeededWorkflow.New(Guid.NewGuid(), name, null, definition, null, null, true, userId, Now, null);
         await db.SeedWorkflowAsync(workflow);
         var versionId = await db.WorkflowStore().WorkflowVersions.Where(v => v.WorkflowId == workflow.Id).Select(v => v.Id).SingleAsync();
         return (workflow.Id, versionId);
-    }
-
-    private static async Task<Guid> AddRunAsync(ReeveDbContext db, Guid workflowId, string status, string? pinned)
-    {
-        var executionId = Guid.NewGuid();
-        db.WorkflowStore().WorkflowExecutionStates.Add(new WorkflowExecutionState(
-            executionId, workflowId, 1, status, "{}", null, "replica", Now, pinned));
-        await db.WorkflowStore().SaveChangesAsync();
-        return executionId;
     }
 
     private static IServiceScopeFactory ScopesOver(ReeveDbContext db)
@@ -219,12 +165,18 @@ public sealed class LiveRunsUsingBlocksTests
 
     private static EfMachineRunStore MachineRuns(ReeveDbContext db) => new(ScopesOver(db));
 
-    private static async Task<Guid> AdmitMachineRunAsync(ReeveDbContext db, params MachineRunPin[] pinned)
+    private static Task<Guid> AdmitAsync(ReeveDbContext db, params MachineRunPin[] pinned) => AdmitAsync(db, Now, pinned);
+
+    private static async Task<Guid> AdmitAsync(ReeveDbContext db, DateTimeOffset admittedAt, params MachineRunPin[] pinned)
     {
         var executionId = Guid.NewGuid();
         await MachineRuns(db).AdmitAsync(new MachineRunAdmission(
             executionId, pinned[0].WorkflowId, "{}"u8.ToArray(), "{}", Guid.NewGuid(), null, WorkflowStartKind.Manual,
-            WorkflowTraceMode.Full, true, Now, pinned));
+            WorkflowTraceMode.Full, true, admittedAt, pinned));
         return executionId;
     }
+
+    private static Task MoveAsync(ReeveDbContext db, Guid executionId, string state, string? parkedKind, string? outcome) =>
+        db.WorkflowStore().Database.ExecuteSqlAsync(
+            $"UPDATE automation.machine_runs SET state = {state}, parked_kind = {parkedKind}, outcome = {outcome} WHERE execution_id = {executionId}");
 }

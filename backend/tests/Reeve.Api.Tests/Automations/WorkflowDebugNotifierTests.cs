@@ -6,14 +6,14 @@ using NSubstitute;
 using Reeve.Api.Hubs;
 using Reeve.Api.Services;
 using Reeve.Infrastructure.Configuration;
-using ReeveWorkflow.Debug;
+using Reeve.Application.Workflows;
 
 namespace Reeve.Api.Tests.Automations;
 
 public sealed class WorkflowDebugNotifierTests
 {
     [Fact]
-    public async Task Library_snapshot_event_shapes_are_masked_before_they_reach_the_hub()
+    public async Task Debugger_snapshot_event_shapes_are_masked_before_they_reach_the_hub()
     {
         var (sent, hub) = Capture();
         var notifier = new WorkflowDebugNotifier(hub, Options.Create(new WorkflowOptions { MaxPayloadValueBytes = 1024 }));
@@ -21,8 +21,8 @@ public sealed class WorkflowDebugNotifierTests
             { ["outer"] = new Dictionary<string, object?> { ["password"] = "PAUSE-SECRET", ["label"] = "safe" } });
         var variables = JsonSerializer.Serialize(new Dictionary<string, object?>
             { ["node"] = new Dictionary<string, object?> { ["token"] = "VARIABLE-SECRET" } });
-        var pausePayload = JsonSerializer.Serialize(new WorkflowDebugSnapshotResponse(
-            Guid.NewGuid(), Guid.NewGuid(), "node", DateTimeOffset.UtcNow, inputs, null, variables, "{}"));
+        var pausePayload = JsonSerializer.Serialize(new WorkflowDebugSnapshotView(
+            Guid.NewGuid(), Guid.NewGuid(), "node", DateTimeOffset.UnixEpoch, inputs, null, variables, "{}"), JsonSerializerOptions.Web);
         await notifier.NotifyPausedAsync(Guid.NewGuid(), pausePayload);
 
         var nodeOutputs = JsonSerializer.Serialize(new Dictionary<string, object?>
@@ -36,18 +36,17 @@ public sealed class WorkflowDebugNotifierTests
     }
 
     [Fact]
-    public async Task Library_truncated_snapshot_preview_is_redacted_before_broadcast()
+    public async Task A_truncated_snapshot_value_reaches_the_client_as_a_mask()
     {
         var (sent, hub) = Capture();
         var notifier = new WorkflowDebugNotifier(hub, Options.Create(new WorkflowOptions { MaxPayloadValueBytes = 1024 }));
-        var raw = JsonSerializer.Serialize(new Dictionary<string, object?>
-            { ["password"] = "PREVIEW-SECRET", ["large"] = new string('x', 1_100_000) });
-        var truncated = WorkflowDebugSessionService.TruncateSnapshotJson(raw);
-        var payload = JsonSerializer.Serialize(new WorkflowDebugSnapshotResponse(
-            Guid.NewGuid(), Guid.NewGuid(), "node", DateTimeOffset.UtcNow, truncated, null, "{}", "{}"));
+        var truncated = JsonSerializer.Serialize(new Dictionary<string, object?> { ["_truncated"] = true, ["_original_size_bytes"] = 1_100_000 });
+        var payload = JsonSerializer.Serialize(new WorkflowDebugSnapshotView(
+            Guid.NewGuid(), Guid.NewGuid(), "node", DateTimeOffset.UnixEpoch, truncated, null, "{}", "{}"), JsonSerializerOptions.Web);
         await notifier.NotifyPausedAsync(Guid.NewGuid(), payload);
 
-        sent.Single().Payload.Should().NotContain("PREVIEW-SECRET");
+        using var delivered = JsonDocument.Parse(sent.Single().Payload);
+        delivered.RootElement.GetProperty("inputsJson").GetString().Should().Be("***");
     }
 
     [Fact]

@@ -61,8 +61,8 @@ in effect for it, and the tool warns when the source has one.
   `integration.data_protection_keys`, `integration.oauth_client_tokens`, `integration.repository_credentials`,
   `integration.workload_tokens`, `integration.integration_settings`,
   `core.runtime_settings`, `core.object_storage`,
-  `workloads.workload_instances` (parameters may carry secrets), `automations.webhook_invocations` (headers),
-  `automation.workflow_debug_blobs` and `automation.workflow_debug_snapshots`. For a hypertable among them the chunks
+  `workloads.workload_instances` (parameters may carry secrets) and `automations.webhook_invocations` (headers).
+  For a hypertable among them the chunks
   are excluded too, and the restore fails if any listed table holds a row.
 - Secrets also hide in configuration columns, such as a webhook trigger's `secret`. After the restore,
   `strip-secrets.sql` removes every key named like `secret`, `token`, `password`, `apiKey`, `private key`, `credential`

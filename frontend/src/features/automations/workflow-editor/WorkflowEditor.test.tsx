@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { screen, waitFor, act, within } from '@testing-library/react'
+import { screen, waitFor, act, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setupUser } from '../../../test/userEvent'
 import { useState } from 'react'
@@ -84,16 +84,20 @@ vi.mock('./components/MappingDialog', () => ({
   MappingDialog: () => <div data-testid="mapping-dialog" />,
 }))
 const { debugSessionCalls } = vi.hoisted(() => ({
-  debugSessionCalls: { createSession: vi.fn(), startExecution: vi.fn() },
+  debugSessionCalls: {
+    createSession: vi.fn(),
+    startExecution: vi.fn(),
+    setBreakpoints: vi.fn(),
+    session: null as { status: string } | null,
+  },
 }))
 vi.mock('./hooks/useWorkflowDebugSession', () => ({
   useWorkflowDebugSession: () => ({
-    session: null,
+    session: debugSessionCalls.session,
     snapshots: [],
     latestSnapshot: null,
     isPaused: false,
     currentPauseNodeId: null,
-    breakpoints: [],
     isConnected: false,
     createSession: debugSessionCalls.createSession,
     startExecution: debugSessionCalls.startExecution,
@@ -103,7 +107,7 @@ vi.mock('./hooks/useWorkflowDebugSession', () => ({
     resume: vi.fn(),
     kill: vi.fn(),
     deleteSession: vi.fn(),
-    setBreakpoints: vi.fn(),
+    setBreakpoints: debugSessionCalls.setBreakpoints,
   }),
 }))
 
@@ -1943,6 +1947,111 @@ describe('starting the debugger from the editor', () => {
 
     await waitFor(() => expect(debugPanelProps.at(-1)?.startRefusal).toMatchObject({ detail: 'Network Error' }))
     expect(deleteSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('breakpoints', () => {
+  const block = (id: string) => ({ id, blockTypeId: 'delay', configuration: {}, position: { x: 0, y: 0 } })
+  const twoBlocks = makeWorkflow({ definitionJson: JSON.stringify({ nodes: [block('first'), block('second')], edges: [] }) })
+  const shownOnCanvas = () => screen.getByTestId('workflow-canvas-breakpoints').textContent
+  const rightClick = async (id: string) =>
+    fireEvent.contextMenu(await screen.findByRole('button', { name: `block ${id}` }))
+
+  const renderEditor = () => renderWithDataRouter(
+    <WorkflowEditor workflow={twoBlocks} blockTypes={blockTypes} onSave={vi.fn()} onClose={vi.fn()} />,
+  )
+
+  beforeEach(() => {
+    debugPanelProps.length = 0
+    debugSessionCalls.session = null
+    debugSessionCalls.createSession.mockResolvedValue({ id: DEBUG_SESSION_ID })
+    debugSessionCalls.startExecution.mockResolvedValue(undefined)
+    debugSessionCalls.setBreakpoints.mockResolvedValue(undefined)
+  })
+
+  afterEach(() => { debugSessionCalls.session = null })
+
+  it('creates the session with a breakpoint set by right click before the start', async () => {
+    renderEditor()
+    const user = setupUser()
+
+    await rightClick('second')
+    expect(shownOnCanvas()).toBe('["second"]')
+    expect(debugPanelProps.at(-1)?.breakpoints).toEqual(['second'])
+    await user.click(await startButton())
+
+    await waitFor(() => expect(debugSessionCalls.createSession).toHaveBeenCalledWith(['second']))
+    expect(debugSessionCalls.setBreakpoints).not.toHaveBeenCalled()
+  })
+
+  it('starts with no breakpoint when a second right click took it away', async () => {
+    renderEditor()
+    const user = setupUser()
+
+    await rightClick('first')
+    await rightClick('first')
+    await user.click(await startButton())
+
+    await waitFor(() => expect(debugSessionCalls.createSession).toHaveBeenCalledWith([]))
+  })
+
+  it('leaves out the breakpoint of a block that was deleted', async () => {
+    renderEditor()
+    const user = setupUser()
+
+    await rightClick('first')
+    await rightClick('second')
+    act(() => { useWorkflowEditorStore.getState().removeNode('first') })
+
+    expect(shownOnCanvas()).toBe('["second"]')
+    await user.click(await startButton())
+    await waitFor(() => expect(debugSessionCalls.createSession).toHaveBeenCalledWith(['second']))
+  })
+
+  it('sends nothing to a run that has ended', async () => {
+    debugSessionCalls.session = { status: 'Completed' }
+    renderEditor()
+
+    await rightClick('first')
+
+    expect(shownOnCanvas()).toBe('["first"]')
+    expect(debugSessionCalls.setBreakpoints).not.toHaveBeenCalled()
+  })
+
+  it.each(['Bound', 'Running', 'Paused'])('sends the full new list while the run is %s', async (status) => {
+    debugSessionCalls.session = { status }
+    renderEditor()
+
+    await rightClick('first')
+    await rightClick('second')
+
+    expect(debugSessionCalls.setBreakpoints.mock.calls).toEqual([[['first']], [['first', 'second']]])
+  })
+
+  it('puts the old list back when the run refuses the new one', async () => {
+    debugSessionCalls.session = { status: 'Running' }
+    renderEditor()
+    await rightClick('first')
+    debugSessionCalls.setBreakpoints.mockRejectedValueOnce(new Error('refused'))
+
+    await rightClick('second')
+
+    await waitFor(() => expect(shownOnCanvas()).toBe('["first"]'))
+  })
+  it('says of a never published workflow that nothing runs it, not that a published version does', async () => {
+    server.use(http.get(`/api/workflows/${WORKFLOW_ID}/versions/1`, () => HttpResponse.json({}, { status: 404 })))
+    renderWithDataRouter(
+      <WorkflowEditor
+        workflow={makeWorkflow({ currentVersionNumber: null, draftVersionId: DRAFT_VERSION_ID, draftVersionNumber: 1 })}
+        blockTypes={blockTypes}
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const banner = await screen.findByTestId('workflow-unpublished-banner')
+    expect(banner).toHaveTextContent('has no published version, so nothing runs it yet')
+    expect(banner).not.toHaveTextContent('run the published version')
   })
 })
 

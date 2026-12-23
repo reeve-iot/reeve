@@ -54,6 +54,7 @@ import { LoadedDocumentFaultNotice } from './components/LoadedDocumentFaultNotic
 import {
   canvasNodesAt,
   canvasOpening,
+  allNodeIds,
   openCanvasPath,
   rootCanvasNodes,
   sameCanvasPath,
@@ -80,7 +81,7 @@ import { DebugToolbarButton } from './components/DebugToolbarButton'
 import { DebugPanel } from './components/DebugPanel'
 import { DebugStartDialog } from './components/DebugStartDialog'
 import { declaresNoInputs, readDebugStartRefusal, type DebugStartRefusal } from './debugStartRefusal'
-import { useWorkflowDebugSession } from './hooks/useWorkflowDebugSession'
+import { useWorkflowDebugSession, type DebugSessionStatus } from './hooks/useWorkflowDebugSession'
 import { PortTypeVocabularyGate } from './library/PortTypeVocabularyGate'
 import { fieldValueText } from './library/fieldValueText'
 
@@ -132,7 +133,6 @@ function settingsOf(document: WorkflowSettings): WorkflowSettings {
     concurrency: document.concurrency,
     executionTimeoutSeconds: document.executionTimeoutSeconds,
     retryPolicyJson: document.retryPolicyJson,
-    checkpointPolicyJson: document.checkpointPolicyJson,
   }
 }
 
@@ -144,7 +144,6 @@ function storedSettingsOf(workflow?: WorkflowResponse): Omit<WorkflowSettings, '
     concurrency: readConcurrencyFromWorkflow(workflow),
     executionTimeoutSeconds: workflow?.executionTimeoutSeconds ?? null,
     retryPolicyJson: workflow?.retryPolicyJson ?? null,
-    checkpointPolicyJson: workflow?.checkpointPolicyJson ?? null,
   }
 }
 
@@ -576,7 +575,6 @@ interface SyncTargets {
   setConcurrency: (value: ConcurrencySectionValue) => void
   setExecutionTimeoutSeconds: (value: WorkflowSettings['executionTimeoutSeconds']) => void
   setRetryPolicyJson: (value: WorkflowSettings['retryPolicyJson']) => void
-  setCheckpointPolicyJson: (value: WorkflowSettings['checkpointPolicyJson']) => void
   setLoadedSettings: Dispatch<SetStateAction<WorkflowSettings>>
   loadParameters: (inputsJson: string | null | undefined, outputsJson: string | null | undefined) => void
   loadStoredWorkflow: EditorStoreState['loadStoredWorkflow']
@@ -595,7 +593,6 @@ function loadStoredWorkflowSettings(workflow: WorkflowResponse | undefined, targ
   targets.setConcurrency(stored.concurrency)
   targets.setExecutionTimeoutSeconds(stored.executionTimeoutSeconds)
   targets.setRetryPolicyJson(stored.retryPolicyJson)
-  targets.setCheckpointPolicyJson(stored.checkpointPolicyJson)
   targets.setLoadedSettings((current) => ({ ...current, ...stored }))
 
   if (!workflow?.draftVersionId) {
@@ -811,6 +808,7 @@ function focusFindingOn(nodeId: string | null, canvasPath: readonly CanvasPathSe
 }
 
 interface DebugStartTargets {
+  breakpoints: string[]
   debugSession: ReturnType<typeof useWorkflowDebugSession>
   setIsDebugStartDialogOpen: (value: boolean) => void
   setIsDebugLoading: (value: boolean) => void
@@ -830,7 +828,7 @@ async function runDebugStart(
   targets.setDebugStartRefusal(null)
   let sessionId: string | null = null
   try {
-    const session = await targets.debugSession.createSession()
+    const session = await targets.debugSession.createSession(targets.breakpoints)
     sessionId = session.id
     targets.setDebugSessionId(session.id)
     targets.setIsDebugPanelOpen(true)
@@ -886,9 +884,9 @@ function EditorBanners(ctx: EditorBannersProps) {
           </Button>
         }
       >
-        This workflow has unpublished changes. Automations currently run the published
-        version{workflow.currentVersionNumber != null ? ` (v${workflow.currentVersionNumber})` : ''}
-        {' '}— publish to make these edits take effect.
+        {workflow.currentVersionNumber == null
+          ? 'This workflow has no published version, so nothing runs it yet. Publish it to make it runnable.'
+          : `This workflow has unpublished changes. Automations currently run the published version (v${workflow.currentVersionNumber}) — publish to make these edits take effect.`}
       </Alert>
     )}
 
@@ -1124,6 +1122,16 @@ function draftVersionNumberOf(workflow: WorkflowResponse | undefined): number | 
   return workflow?.draftVersionId ? workflow.draftVersionNumber ?? null : null
 }
 
+function toggled(ids: string[], id: string): string[] {
+  return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]
+}
+
+const ENDED_DEBUG_STATUSES: readonly DebugSessionStatus[] = ['Completed', 'Cancelled', 'Failed']
+
+function hasOpenDebugSession({ session }: ReturnType<typeof useWorkflowDebugSession>): boolean {
+  return session !== null && !ENDED_DEBUG_STATUSES.includes(session.status)
+}
+
 async function stopDebugSession(
   debugSession: ReturnType<typeof useWorkflowDebugSession>,
   targets: Pick<DebugStartTargets, 'setDebugSessionId' | 'setDebugStartRefusal' | 'setIsDebugPanelOpen'>,
@@ -1217,6 +1225,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
   const [isDebugLoading, setIsDebugLoading] = useState(false)
   const [isDebugStartDialogOpen, setIsDebugStartDialogOpen] = useState(false)
   const [debugStartRefusal, setDebugStartRefusal] = useState<DebugStartRefusal | null>(null)
+  const [breakpoints, setBreakpoints] = useState<string[]>([])
   const [changeMessage, setChangeMessage] = useState('')
 
   const [initialSettings] = useState(() => storedSettingsOf(workflow))
@@ -1226,7 +1235,6 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
   const [concurrency, setConcurrency] = useState(initialSettings.concurrency)
   const [executionTimeoutSeconds, setExecutionTimeoutSeconds] = useState(initialSettings.executionTimeoutSeconds)
   const [retryPolicyJson, setRetryPolicyJson] = useState(initialSettings.retryPolicyJson)
-  const [checkpointPolicyJson, setCheckpointPolicyJson] = useState(initialSettings.checkpointPolicyJson)
   const [inputParameters, setInputParameters] = useState<WorkflowParameter[]>(() => readParameters(workflow?.inputParametersJson))
   const [outputParameters, setOutputParameters] = useState<WorkflowParameter[]>(() => readParameters(workflow?.outputParametersJson))
 
@@ -1239,7 +1247,6 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     concurrency,
     executionTimeoutSeconds,
     retryPolicyJson,
-    checkpointPolicyJson,
   })
   const [loadedSettings, setLoadedSettings] = useState<WorkflowSettings>(readSettings)
   const settingsDirty = !sameSettings(readSettings(), loadedSettings)
@@ -1288,7 +1295,6 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     setConcurrency,
     setExecutionTimeoutSeconds,
     setRetryPolicyJson,
-    setCheckpointPolicyJson,
     setLoadedSettings,
     loadParameters,
     loadStoredWorkflow,
@@ -1512,11 +1518,28 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
   const debugSession = useWorkflowDebugSession({
     workflowId: workflow?.id ?? '',
     sessionId: debugSessionId,
-    enabled: !!workflow && isDebugPanelOpen,
+    enabled: !!workflow,
   })
+
+  const blockIds = new Set(allNodeIds(rootNodes))
+  const existingBlocks = (ids: string[]) => ids.filter((id) => blockIds.has(id))
+  const shownBreakpoints = existingBlocks(breakpoints)
+
+  const toggleBreakpoint = async (nodeId: string) => {
+    const next = toggled(breakpoints, nodeId)
+    setBreakpoints(next)
+    if (!hasOpenDebugSession(debugSession)) return
+    try {
+      await debugSession.setBreakpoints(existingBlocks(next))
+    } catch {
+      setBreakpoints(breakpoints)
+      setIsDebugPanelOpen(true)
+    }
+  }
 
   const handleDebugStart = (inputParametersJson: string) =>
     runDebugStart(workflow, inputParametersJson, {
+      breakpoints: shownBreakpoints,
       debugSession,
       setIsDebugStartDialogOpen,
       setIsDebugLoading,
@@ -1540,7 +1563,8 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
             <WorkflowCanvas
               onCanvasClick={handleCanvasClick}
               describeUnavailableBlock={describeUnavailableScriptBlock}
-              debugBreakpoints={isDebugPanelOpen ? debugSession.breakpoints : undefined}
+              debugBreakpoints={shownBreakpoints}
+              onToggleBreakpoint={(nodeId) => void toggleBreakpoint(nodeId)}
               debugPausedNodeId={isDebugPanelOpen ? debugSession.currentPauseNodeId : undefined}
             />
           ) : (
@@ -1583,8 +1607,6 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
         setExecutionTimeoutSeconds={setExecutionTimeoutSeconds}
         retryPolicyJson={retryPolicyJson}
         setRetryPolicyJson={setRetryPolicyJson}
-        checkpointPolicyJson={checkpointPolicyJson}
-        setCheckpointPolicyJson={setCheckpointPolicyJson}
       />
 
       <CloseConfirmDialog setIsCloseConfirmOpen={setIsCloseConfirmOpen} discardEditsAndClose={discardEditsAndClose} isCloseConfirmOpen={isCloseConfirmOpen} />
@@ -1603,7 +1625,8 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
         latestSnapshot={debugSession.latestSnapshot}
         isPaused={debugSession.isPaused}
         currentPauseNodeId={debugSession.currentPauseNodeId}
-        breakpoints={debugSession.breakpoints}
+        breakpoints={shownBreakpoints}
+        draftDiffers={!!workflow?.draftVersionId || isDirty}
         isConnected={debugSession.isConnected}
         commandError={debugSession.commandError}
         commandPending={debugSession.isCommandPending}

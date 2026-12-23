@@ -28,7 +28,7 @@ public sealed class ScriptingPermissionTests : IDisposable
         """;
 
     private static readonly string ScriptingDefinitionJson = MakeScriptingDefinition(SentinelExfiltrationCode);
-    private static readonly string NonScriptingDefinitionJson = SeededWorkflow.StartOnly;
+    private static readonly string NonScriptingDefinitionJson = SeededWorkflow.OneBlock;
 
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
@@ -477,7 +477,7 @@ public sealed class ScriptingPermissionTests : IDisposable
     [InlineData("""{"nodes":[{"id":"s","blockTypeId":"CSharpScript","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""", true)]
     [InlineData("""{"nodes":[{"id":"s","blockTypeId":"csharpscript","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""", true)]
     [InlineData("""{"nodes":[{"id":"s","blockTypeId":"HttpRequest","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""", false)]
-    [InlineData(SeededWorkflow.StartOnly, false)]
+    [InlineData(SeededWorkflow.OneBlock, false)]
     [InlineData(null, false)]
     [InlineData("", false)]
     [InlineData("invalid-json", false)]

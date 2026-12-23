@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Net;
@@ -197,6 +196,8 @@ internal sealed record ReeveMachineWorldOptions
     public TriggerEnvelope? Envelope { get; init; }
 
     public ReeveWorkflow.Core.Model.WorkflowRetryPolicy? RunRetryPolicy { get; init; }
+
+    public int? ContainerTimeoutSeconds { get; init; }
 }
 
 internal static class ReeveMachineWorlds
@@ -281,6 +282,7 @@ internal static class ReeveMachineWorlds
                 TimeProvider = time,
                 ExpressionNamespaces = Namespaces(clock, options),
                 DurableSleepBlockTypeIds = ["WaitForDuration"],
+                DefaultContainerTimeoutSeconds = options.ContainerTimeoutSeconds,
             },
             helpers: () => options.Helpers?.Invoke(world!.Time) ?? NullHelperResolver.Instance,
             services: () => Services(clock, effects, options),

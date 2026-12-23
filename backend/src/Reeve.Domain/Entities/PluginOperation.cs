@@ -5,6 +5,7 @@ namespace Reeve.Domain.Entities;
 public sealed class PluginOperation
 {
     public const int ReasonLength = 2000;
+    public const int ReplicaIdLength = 200;
 
     private PluginOperation() { }
 

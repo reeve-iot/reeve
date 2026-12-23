@@ -20,7 +20,6 @@ internal static class PoolBlockContext
             Services = DenyAllServiceProvider.Instance,
             Types = new Dictionary<string, ClosedPortType>(),
             Expressions = ExpressionRefusal.Instance,
-            SubCanvasExecutor = SubCanvasRefusal.Instance,
             Secrets = new PoolBlockSecrets(scope, request.RevealHandle),
         };
 }
@@ -87,26 +86,6 @@ internal sealed class DenyAllServiceProvider : IServiceProvider
     }
 
     public object? GetService(Type serviceType) => null;
-}
-
-internal sealed class SubCanvasRefusal : ISubCanvasExecutor
-{
-    public static readonly SubCanvasRefusal Instance = new();
-
-    private SubCanvasRefusal()
-    {
-    }
-
-    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-        string subCanvasName, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken) =>
-        Task.FromException<IReadOnlyDictionary<string, object?>>(Refused());
-
-    public Task<SubCanvasResult> TryExecuteAsync(
-        string subCanvasName, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken) =>
-        Task.FromException<SubCanvasResult>(Refused());
-
-    private static InvalidOperationException Refused() =>
-        new("A plugin block runs no sub-canvas: sub-canvases belong to the host's built-in control-flow blocks.");
 }
 
 internal sealed class ExpressionRefusal : IWorkflowBlockExpressions

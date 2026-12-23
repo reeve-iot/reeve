@@ -335,9 +335,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_workflow_supersession_total` | counter | `workflow_id`, `mode`, `outcome` |
 | `reeve_workflow_debug_sessions_total` | counter | `outcome` (`completed \| failed \| cancelled \| killed \| abandoned`) |
 | `reeve_workflow_debug_pause_duration_seconds` | histogram | — |
-| `reeve_workflow_suspensions_total` | counter | `kind`, `outcome`. Has no measurements |
-| `reeve_workflow_suspension_duration_seconds` | histogram | `kind`. Has no measurements |
-| `reeve_workflow_active_suspensions` | observable gauge | `kind` (`trigger \| template \| sleep \| sub_workflow \| property`). Parked runs, read from the store once per collection and per reader: `trigger` includes a wait on a device property, `template` is a wait that is rechecked, and a run waiting to retry is not counted. `sub_workflow` and `property` count only rows of the workflow library's engine. Every replica reports the same cluster-wide number |
+| `reeve_workflow_active_suspensions` | observable gauge | `kind` (`trigger \| template \| sleep`). Parked runs, read from the store once per collection and per reader: `trigger` includes a wait on a device property, `template` is a wait that is rechecked, and a run waiting to retry is not counted. Every replica reports the same cluster-wide number |
 | `reeve_trigger_runs_dropped_total` | counter | `reason` (`queue_full \| shutting_down`) |
 | `reeve_device_commands_total` | counter | `plugin`, `result` |
 | `reeve_device_ingest_queue_dropped_total` | counter | `sink_kind`, `reason`: device ingest items dropped |
@@ -386,17 +384,12 @@ EF Core and Npgsql spans.
 **`Reeve.Infrastructure.Automations.WorkflowEngine`**:
 
 ```text
-workflow.execute                          one span per execution
-  workflow.id, automation.id, trigger.id, workflow.result
-  ├── workflow.block.execute              one span per node executed
-  │     workflow.id, workflow.execution.id, workflow.node.id,
-  │     workflow.node.block_type_id, workflow.block.display_name,
-  │     workflow.depth, workflow.outputs.count
-  │     [on error] status=Error, workflow.node.error_policy, workflow.node.error_caught
-  └── (EF Core, HTTP, Npgsql spans from auto-instrumentation)
+trigger.fire                              one span per fire that was queued for its start
+  └── trigger.run                         automation.id, trigger.id
+        └── (EF Core, HTTP, Npgsql spans from auto-instrumentation)
 ```
 
-The parent span is set to error status and tagged with `workflow.result` on non-success paths.
+A run has no span of its own, and neither has a block.
 
 The pool process exports no traces and no metrics of its own runtime. The HTTP client spans and the runtime metrics
 describe the backend process, so a native plugin's HTTP calls, threads and allocations are in neither, and the pool's

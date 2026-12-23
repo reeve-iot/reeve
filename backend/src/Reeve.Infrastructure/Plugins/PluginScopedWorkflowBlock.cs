@@ -23,23 +23,6 @@ internal sealed class DenyAllBlockServiceProvider : IServiceProvider
     public object? GetService(Type serviceType) => null;
 }
 
-internal sealed class PluginBlockSubCanvasRefusal : ISubCanvasExecutor
-{
-    public static readonly PluginBlockSubCanvasRefusal Instance = new();
-    private PluginBlockSubCanvasRefusal() { }
-
-    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-        string subCanvasName, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken)
-        => Task.FromException<IReadOnlyDictionary<string, object?>>(Refused());
-
-    public Task<SubCanvasResult> TryExecuteAsync(
-        string subCanvasName, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken)
-        => Task.FromException<SubCanvasResult>(Refused());
-
-    private static InvalidOperationException Refused() =>
-        new("A plugin block runs no sub-canvas: sub-canvases belong to the host's built-in control-flow blocks.");
-}
-
 internal sealed class PluginBlockExpressionRefusal : IWorkflowBlockExpressions
 {
     public static readonly PluginBlockExpressionRefusal Instance = new();

@@ -1,7 +1,4 @@
-#pragma warning disable RWMACHINE001
-using System.Collections.Immutable;
 using AwesomeAssertions;
-using Reeve.Infrastructure.Automations.Scripting;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Testing;
@@ -53,28 +50,6 @@ public sealed class ScriptTriggerChainMachineTests
         cut.Cuts.Should().BeGreaterThan(0);
         var starts = worlds.SelectMany(effects => effects.Starter.Starts).ToList();
         starts.Should().NotBeEmpty().And.OnlyContain(start => start.Chain.SequenceEqual(new[] { C, B, A }));
-    }
-
-    [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task The_1x_engine_with_an_ambient_chain_and_the_machine_with_a_start_chain_give_the_script_trigger_the_same_chain()
-    {
-        var probeOnly = MachineGraphs.Chain(new GraphStep("probe", ScriptTriggerProbeBlock.TypeId));
-
-        var run = await ScriptHostServices.WithTriggerChainAsync(
-            ImmutableStack.CreateRange([A, B]),
-            () => ReeveMachineChecks.DifferentialAsync(
-                "ambient chain",
-                effects => ReeveMachineWorlds.Build(
-                    probeOnly, effects, new ReeveMachineWorldOptions { Mode = MachineLeafMode.Awaited, ExtraBlocks = [new ScriptTriggerProbeBlock(C)] })));
-
-        run.OneX.Starter.Starts.Should().ContainSingle().Which.Chain.Should().Equal(C, B, A);
-
-        var started = new ReeveMachineEffects();
-        var machine = await new MachineReferenceDriver(ReeveMachineWorlds.Build(
-            probeOnly, started, new ReeveMachineWorldOptions { Mode = MachineLeafMode.Awaited, StartChain = [A, B], ExtraBlocks = [new ScriptTriggerProbeBlock(C)] }))
-            .RunAsync(cancellationToken: TestContext.Current.CancellationToken);
-        machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
-        started.Starter.Starts.Should().ContainSingle().Which.Chain.Should().Equal(C, B, A);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]

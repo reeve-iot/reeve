@@ -181,7 +181,7 @@ public sealed class GlobalExceptionHandlerValidationTests : IDisposable
         var request = new CreateWorkflowRequest(
             oversizedName,
             null,
-            SeededWorkflow.StartOnly,
+            SeededWorkflow.OneBlock,
             null,
             null);
 

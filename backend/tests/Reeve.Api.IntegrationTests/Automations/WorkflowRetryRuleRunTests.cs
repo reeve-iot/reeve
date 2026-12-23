@@ -1,17 +1,12 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Security;
-using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.EntityFrameworkCore;
 using Xunit;
 using Reeve.Tests.Shared;
 
@@ -33,55 +28,26 @@ public sealed class WorkflowRetryRuleRunTests : IDisposable
     [Fact]
     public async Task A_block_that_cannot_be_repeated_runs_once_on_a_deployment_that_says_nothing()
     {
-        using var host = HostWithTheShippedEgressAllowlist(_ => { });
-
-        var retries = await RetriesOfABlockedRequestAsync(host);
+        var retries = await RetriesOfAFailingRequestAsync(factory);
 
         retries.Should().Be(0,
             "HttpRequest declares itself non-idempotent, and this host gates retry on that unless told otherwise");
     }
 
-    [Fact]
-    public async Task A_deployment_that_turned_the_rule_off_retries_that_block()
-    {
-        using var host = HostWithTheShippedEgressAllowlist(builder =>
-            builder.UseSetting("Workflow:Engine:RetryOnlyIdempotentBlocks", "false"));
-
-        var retries = await RetriesOfABlockedRequestAsync(host);
-
-        retries.Should().Be(3, "with the rule off a silent node is retried on this failure whatever its block declares, three times after the first");
-    }
-
-    private WebApplicationFactory<Program> HostWithTheShippedEgressAllowlist(Action<IWebHostBuilder> configure) =>
-        factory.WithWebHostBuilder(builder =>
-        {
-            configure(builder);
-            builder.ConfigureTestServices(services =>
-            {
-                services.RemoveAll<IEgressAllowlistProvider>();
-                services.AddSingleton<IEgressAllowlistProvider>(sp => sp.GetRequiredService<EgressAllowlistProvider>());
-            });
-        });
-
-    private async Task<int> RetriesOfABlockedRequestAsync(WebApplicationFactory<Program> host)
+    internal static async Task<int> RetriesOfAFailingRequestAsync(ReeveApiFactory factory)
     {
         await factory.SeedHouseholdMemberAsync();
-        using var client = host.CreateClient();
+        using var client = factory.CreateClient();
         var workflowId = await CreateWorkflowAsync(client);
 
-        var engine = host.Services.GetRequiredService<IWorkflowEngine>();
-        using (WorkflowRunObservationScope.Push(new WorkflowRunObservation { RecordLogEntries = true }))
-        {
-            var run = () => engine.ExecuteAsync(workflowId, fire: null, inputParameters: null);
+        using var response = await factory.Clock.RunUntilAsync(client.PostAsJsonAsync($"api/workflows/{workflowId}/execute", new { }));
+        response.EnsureSuccessStatusCode();
 
-            (await run.Should().ThrowAsync<WorkflowNodeExecutionException>())
-                .WithInnerException<HttpRequestException>().WithMessage("*blocked by the SSRF egress guard*");
-        }
-
-        using var scope = host.Services.CreateScope();
+        using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var log = await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking()
             .SingleAsync(l => l.WorkflowId == workflowId);
+        log.Status.Should().Be(WorkflowExecutionStatus.Failed);
 
         return await db.WorkflowStore().WorkflowExecutionLogEntries.AsNoTracking()
             .CountAsync(e => e.ExecutionLogId == log.Id && e.Message.StartsWith("Retrying block"));

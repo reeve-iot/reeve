@@ -15,17 +15,29 @@ internal sealed class ReeveWorkflowNodeValidator(IServiceScopeFactory scopeFacto
 {
     public const string HelperTypeArgumentMismatch = "helper-type-argument-mismatch";
 
+    public const string WorkflowHasNoBlocks = "workflow-has-no-blocks";
+
     public async ValueTask<IReadOnlyList<WorkflowValidationFinding>> ValidateAsync(
         WorkflowNodeValidationRequest request, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         return
         [
+            .. ValidateHasBlocks(request),
             .. await ValidateHelperNodesAsync(request, scope.ServiceProvider, cancellationToken).ConfigureAwait(false),
             .. await ValidateDeviceLiteralsAsync(request, scope.ServiceProvider, cancellationToken).ConfigureAwait(false),
             .. await ValidateCalleeRunPoliciesAsync(request, scope.ServiceProvider, cancellationToken).ConfigureAwait(false),
         ];
     }
+
+    private static IReadOnlyList<WorkflowValidationFinding> ValidateHasBlocks(WorkflowNodeValidationRequest request) =>
+        request.Phase is WorkflowValidationPhase.Publish && request.Nodes.All(IsBoundary)
+            ? [new WorkflowValidationFinding(WorkflowHasNoBlocks, "The workflow was not published: it has no blocks to run. Add a block.")]
+            : [];
+
+    private static bool IsBoundary(WorkflowNodeToValidate node) =>
+        string.Equals(node.BlockTypeId, WorkflowGraphHelpers.WorkflowInputBlockTypeId, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(node.BlockTypeId, WorkflowGraphHelpers.WorkflowOutputBlockTypeId, StringComparison.OrdinalIgnoreCase);
 
     private static async Task<IReadOnlyList<WorkflowValidationFinding>> ValidateCalleeRunPoliciesAsync(
         WorkflowNodeValidationRequest request, IServiceProvider services, CancellationToken cancellationToken)

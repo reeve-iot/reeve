@@ -100,10 +100,7 @@ public sealed partial class WorkflowBundleService(
                     Mode: workflow.Mode.ToString(),
                     MaxConcurrentRuns: workflow.MaxConcurrentRuns,
                     MaxQueuedRuns: workflow.MaxQueuedRuns,
-                    OverflowBehavior: workflow.OverflowBehavior.ToString())
-                {
-                    CheckpointPolicyJson = workflow.CheckpointPolicyJson,
-                };
+                    OverflowBehavior: workflow.OverflowBehavior.ToString());
 
                 workflowExports[finalSlug] = exportDto;
                 workflowManifestItems.Add(new BundleManifestItem(finalSlug, workflow.Name, workflow.Description, workflow.Id));
@@ -406,10 +403,7 @@ public sealed partial class WorkflowBundleService(
                 await workflowService.UpdateWorkflowAsync(userId, imported.Id, new UpdateWorkflowRequest(
                     imported.Name, imported.Description, pointed, imported.InputParametersJson, imported.OutputParametersJson,
                     imported.HostMetadata, imported.ExecutionTimeoutSeconds, imported.RetryPolicyJson, ChangeMessage: null, AutoPublish: false,
-                    imported.Mode, imported.MaxConcurrentRuns, imported.MaxQueuedRuns, imported.OverflowBehavior)
-                {
-                    CheckpointPolicyJson = imported.CheckpointPolicyJson,
-                }, CancellationToken.None);
+                    imported.Mode, imported.MaxConcurrentRuns, imported.MaxQueuedRuns, imported.OverflowBehavior), CancellationToken.None);
             }
             catch (Exception failure)
             {
@@ -488,7 +482,7 @@ public sealed partial class WorkflowBundleService(
             {
                 var json = await ReadEntryAsync(workflowEntry, cancellationToken);
                 var workflowExport = ParseEntry(json, $"workflows/{workflowItem.Slug}.json",
-                    text => JsonSerializer.Deserialize<WorkflowExportDto>(text, JsonSerializerOptionsDefaults.CanonicalWire));
+                    text => JsonSerializer.Deserialize<WorkflowExportDto>(text, WorkflowExportFiles.Wire));
                 if (workflowExport != null)
                     workflows[workflowItem.Slug] = workflowExport;
             }

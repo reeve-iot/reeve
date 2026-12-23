@@ -142,7 +142,7 @@ public sealed class AuthzConsistencyTests : IDisposable
     private async Task<Guid> CreateWorkflowAsync(string name)
     {
         var response = await client.PostAsJsonAsync("api/workflows",
-            new CreateWorkflowRequest(name, null, SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest(name, null, SeededWorkflow.OneBlock, null, null));
         response.StatusCode.Should().Be(HttpStatusCode.Created,
             $"Failed to create test workflow '{name}'");
         var workflow = await response.Content.ReadCreatedWorkflowAsync();
