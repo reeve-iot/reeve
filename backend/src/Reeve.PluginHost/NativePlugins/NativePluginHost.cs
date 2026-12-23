@@ -16,11 +16,11 @@ internal sealed class NativePluginHost : IAsyncDisposable
     private readonly List<Entry> entries = [];
     private bool stopped;
 
-    public NativePluginHost(NativePluginSettings settings, PoolPluginFiles files, LinkedServices services, TimeProvider clock)
+    public NativePluginHost(NativePluginSettings settings, string homes, PoolPluginFiles files, LinkedServices services, TimeProvider clock)
     {
         this.files = files;
         var starter = new NativeStarter();
-        surroundings = new NativeSurroundings(settings, starter, new LandlockCheck(settings, starter, services.Loggers.CreateLogger<LandlockCheck>()), services, clock);
+        surroundings = new NativeSurroundings(settings, homes, starter, new LandlockCheck(settings, starter, services.Loggers.CreateLogger<LandlockCheck>()), services, clock);
     }
 
     public async Task<NativeUse?> UseAsync(string pluginTypeId, string? digest, string? home, CancellationToken cancellationToken)

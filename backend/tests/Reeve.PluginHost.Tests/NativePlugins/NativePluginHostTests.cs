@@ -133,12 +133,47 @@ public sealed class NativePluginHostTests : IAsyncLifetime
         var instanceId = Guid.NewGuid();
         await instances.CreateAsync(Creation(instanceId, rig.Offer([.. Answers, (Command, "host host.devices.list")])), Token);
 
-        var answer = await CallAsync(Handlers(instances.Find), Context(instanceId), """{"n":1}""");
+        var asking = $$"""{"instanceId":"{{instanceId}}"}""";
+        var answer = await CallAsync(Handlers(instances.Find), Context(instanceId), asking);
 
         var asked = rig.NextHostCall();
         asked.Target.Should().Be("host.devices.list");
-        asked.Payload.Should().Be("""{"n":1}""");
+        asked.Payload.Should().Be(asking);
         answer.Should().Be("""{"from":"host"}""");
+    }
+
+    [Fact]
+    public async Task A_plugin_cannot_ask_the_host_in_the_name_of_another_plugin()
+    {
+        var (own, other) = (Guid.NewGuid(), Guid.NewGuid());
+        await instances.CreateAsync(Creation(own, rig.Offer([.. Answers, (Command, "host host.oauth.tokens.get")])), Token);
+        await instances.CreateAsync(Creation(other, rig.Offer([.. Answers, ("other", "plugin")])), Token);
+
+        var asking = () => CallAsync(Handlers(instances.Find), Context(own), $$"""{"instanceId":"{{other}}"}""");
+
+        await asking.Should().ThrowAsync<PoolCallException>();
+        rig.HostCalls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Only_the_process_the_pool_started_gets_the_connection()
+    {
+        await DescribeAsync(rig.Offer(("start", "stranger")));
+
+        rig.Logs.Entries.Should().ContainSingle(static entry => entry.Message.Contains("another process"));
+    }
+
+    [Fact]
+    public async Task What_a_plugin_left_behind_is_gone_when_the_pool_starts_again()
+    {
+        var instanceId = Guid.NewGuid();
+        await instances.CreateAsync(Creation(instanceId, rig.Offer([.. Answers, (Command, "home")])), Token);
+        var home = JsonSerializer.Deserialize<string>(await CallAsync(Handlers(instances.Find), Context(instanceId), "{}"))!;
+        Directory.Exists(home).Should().BeTrue();
+
+        rig.StartPoolAgain();
+
+        Directory.Exists(home).Should().BeFalse();
     }
 
     [Fact]
@@ -147,9 +182,10 @@ public sealed class NativePluginHostTests : IAsyncLifetime
         var instanceId = Guid.NewGuid();
         await instances.CreateAsync(Creation(instanceId, rig.Offer(Answers)), Token);
 
-        instances.Feed(instanceId, new FeedDelivery(FeedChannel.Typed, """{"on":true}"""u8.ToArray(), Guid.NewGuid(), 3));
+        var state = $$"""{"instanceId":"{{instanceId}}","on":true}""";
+        instances.Feed(instanceId, new FeedDelivery(FeedChannel.Typed, System.Text.Encoding.UTF8.GetBytes(state), Guid.NewGuid(), 3));
 
-        rig.NextHostCall().Payload.Should().Be("""{"on":true}""");
+        rig.NextHostCall().Payload.Should().Be(state);
     }
 
     [Fact]

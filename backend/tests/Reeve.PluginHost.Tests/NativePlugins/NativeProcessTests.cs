@@ -59,6 +59,34 @@ public sealed class NativeProcessTests : IDisposable
         (await process.Exited.WaitAsync(HangGuard)).Text.Should().StartWith("The plugin's process was ended by the signal SIGKILL.");
     }
 
+    [Theory]
+    [InlineData("wait", false)]
+    [InlineData("wait", true)]
+    [InlineData("exit 3", null)]
+    public async Task The_programs_a_plugin_has_started_end_with_it(string then, bool? kill)
+    {
+        var process = Launch($"sleep infinity & echo $! > \"$HOME/child\"; echo ready; {then}");
+        await LineAsync("ready");
+        var child = (await File.ReadAllTextAsync(Path.Combine(root, "private", "child"))).Trim();
+
+        var end = kill switch
+        {
+            true => process.KillAsync(),
+            false => process.StopAsync(Patience),
+            null => process.Exited,
+        };
+        while (await Task.WhenAny(end, Task.Delay(20)) != end)
+        {
+            clock.Advance(Patience);
+        }
+
+        using var guard = new CancellationTokenSource(HangGuard);
+        while (IsRunning(child))
+        {
+            await Task.Delay(20, guard.Token);
+        }
+    }
+
     [Fact]
     public async Task The_exit_names_the_code_and_the_last_errors()
     {
@@ -150,6 +178,18 @@ public sealed class NativeProcessTests : IDisposable
         var process = Launch("head -c 1000000 /dev/zero | tr '\\0' x >&2; exit 1");
 
         (await process.Exited.WaitAsync(HangGuard)).Text.Length.Should().BeLessThan(6 * NativeOutput.LineLength);
+    }
+
+    private static bool IsRunning(string process)
+    {
+        try
+        {
+            return File.ReadAllText($"/proc/{process}/stat").Split(") ")[1][0] != 'Z';
+        }
+        catch (Exception exception) when (exception is IOException)
+        {
+            return false;
+        }
     }
 
     private IEnumerable<string> Lines() => log.Entries.Select(static record => record.Message);

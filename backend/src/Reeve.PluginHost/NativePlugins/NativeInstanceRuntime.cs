@@ -49,6 +49,7 @@ internal sealed class NativeInstanceRuntime(NativePluginHost plugins, IInstanceR
             throw new PoolCallException(PluginCallCodes.InstanceExists, $"The instance {spec.InstanceId:N} already exists in this pool.");
         }
 
+        use.ActFor(spec.InstanceId);
         var created = await use.ManageAsync(LifecycleTargets.Create, spec, Json.CreateInstanceRequest, Json.CreateInstanceResponse, cancellationToken).ConfigureAwait(false);
         instance.IsDrainable = created.Capabilities.Contracts.Contains(InstanceContracts.Drain);
         return created.Capabilities;
@@ -80,10 +81,16 @@ internal sealed class NativeInstanceRuntime(NativePluginHost plugins, IInstanceR
             return;
         }
 
-        await instance.Use.EndAsync(LifecycleTargets.Dispose, new InstanceRef(instanceId), Json.InstanceRef, cancellationToken).ConfigureAwait(false);
-        if (instances.TryRemove(new KeyValuePair<Guid, Instance>(instanceId, instance)))
+        try
         {
-            instance.Use.Dispose();
+            await instance.Use.EndAsync(LifecycleTargets.Dispose, new InstanceRef(instanceId), Json.InstanceRef, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (instances.TryRemove(new KeyValuePair<Guid, Instance>(instanceId, instance)))
+            {
+                instance.Use.Dispose();
+            }
         }
     }
 
@@ -92,7 +99,7 @@ internal sealed class NativeInstanceRuntime(NativePluginHost plugins, IInstanceR
 
     public Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken) =>
         Find(instanceId) is { } instance
-            ? instance.Use.ManageAsync(LifecycleTargets.Health, new InstanceRef(instanceId), Json.InstanceRef, Json.PluginHealthReport, cancellationToken)
+            ? instance.Use.ManageAsync(LifecycleTargets.Health, new InstanceRef(instanceId), Json.InstanceRef, Json.PluginHealthReport, cancellationToken, PoolDeadlines.Health)
             : pool.HealthAsync(instanceId, cancellationToken);
 
     public void Feed(Guid instanceId, FeedDelivery delivery)

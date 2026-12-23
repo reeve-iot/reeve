@@ -30,7 +30,7 @@ internal sealed class NativeSide : Side
     {
         this.digest = digest;
         pool = new PoolHosts(Host, new NoBuilds());
-        plugins = new NativePluginHost(build.Settings, build.Files, Host.Linked, TimeProvider.System);
+        plugins = new NativePluginHost(build.Settings, build.Homes, build.Files, Host.Linked, TimeProvider.System);
         instances = new NativeInstanceRuntime(plugins, new PoolInstanceRuntime(pool.Instances));
         scopes = new NativeScopeHost(plugins, pool.Types);
         var handlers = new PoolHandlerRegistry();

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 enum { CALL, CANCEL, OK, FAILED, POST };
@@ -20,6 +21,7 @@ struct frame {
 static int pool;
 static char build[4096];
 static long last_id;
+static char subject[128] = "{}";
 
 static void fail(const char *text)
 {
@@ -109,6 +111,25 @@ static void hang(void)
         pause();
 }
 
+static int connected(void)
+{
+    struct sockaddr_un address = { .sun_family = AF_UNIX };
+    snprintf(address.sun_path, sizeof address.sun_path, "%s", getenv("REEVE_SOCKET"));
+    pool = socket(AF_UNIX, SOCK_STREAM, 0);
+    return connect(pool, (struct sockaddr *)&address, sizeof address) == 0;
+}
+
+static void let_a_stranger_go_first(void)
+{
+    char byte;
+    pid_t stranger = fork();
+    if (stranger == 0)
+        _exit(connected() && read(pool, &byte, 1) == 0 ? 0 : 1);
+    int status;
+    if (waitpid(stranger, &status, 0) != stranger || status != 0)
+        fail("the pool kept the stranger");
+}
+
 static void take_memory(void)
 {
     for (;;) {
@@ -138,9 +159,14 @@ static void serve(struct frame frame)
     if (frame.kind == OK || frame.kind == FAILED)
         return;
     if (frame.kind == CANCEL) {
-        send_frame(CALL, ++last_id, "host.cancelled", "{}", 2);
+        send_frame(CALL, ++last_id, "host.cancelled", subject, (uint32_t)strlen(subject));
         return;
     }
+
+    char id[64];
+    const char *named = strstr(frame.payload, "\"instanceId\":\"");
+    if (named != NULL && sscanf(named + strlen("\"instanceId\":\""), "%63[^\"]", id) == 1)
+        snprintf(subject, sizeof subject, "{\"instanceId\":\"%s\"}", id);
 
     char *does = script(frame.target);
     if (does != NULL && strcmp(does, "exit") == 0)
@@ -149,6 +175,8 @@ static void serve(struct frame frame)
         hang();
     if (does != NULL && strcmp(does, "memory") == 0)
         take_memory();
+    if (does != NULL && strcmp(does, "stopped") == 0)
+        raise(SIGSTOP);
     if (frame.kind == POST) {
         if (strcmp(frame.target, "library.stop") == 0)
             exit(0);
@@ -160,7 +188,10 @@ static void serve(struct frame frame)
         send_frame(OK, frame.id, NULL, frame.payload, frame.length);
     else if (strncmp(does, "host ", 5) == 0) {
         struct frame answer = ask(does + 5, frame.payload, frame.length);
-        send_frame(OK, frame.id, NULL, answer.payload, answer.length);
+        send_frame(answer.kind, frame.id, NULL, answer.payload, answer.length);
+    } else if (strcmp(does, "home") == 0) {
+        char home[4200];
+        send_frame(OK, frame.id, NULL, home, (uint32_t)snprintf(home, sizeof home, "\"%s\"", getenv("HOME")));
     } else if (strcmp(does, "wait") != 0)
         send_frame(OK, frame.id, NULL, does, (uint32_t)strlen(does));
 }
@@ -176,10 +207,9 @@ int main(int argc, char **argv)
     if (start != NULL && strcmp(start, "hang") == 0)
         hang();
 
-    struct sockaddr_un address = { .sun_family = AF_UNIX };
-    snprintf(address.sun_path, sizeof address.sun_path, "%s", getenv("REEVE_SOCKET"));
-    pool = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (connect(pool, (struct sockaddr *)&address, sizeof address) != 0)
+    if (start != NULL && strcmp(start, "stranger") == 0)
+        let_a_stranger_go_first();
+    if (!connected())
         fail("the pool cannot be reached");
     if (start != NULL && strcmp(start, "silent") == 0)
         hang();

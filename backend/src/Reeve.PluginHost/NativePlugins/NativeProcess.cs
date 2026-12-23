@@ -6,6 +6,9 @@ namespace Reeve.PluginHost.NativePlugins;
 
 internal sealed class NativeProcess
 {
+    private const int Terminate = 15;
+    private const int Kill = 9;
+
     private static readonly TimeSpan LastOutputPatience = TimeSpan.FromSeconds(1);
 
     private readonly Process process;
@@ -20,6 +23,8 @@ internal sealed class NativeProcess
 
     public Task<NativeExit> Exited { get; }
 
+    public int Id => process.Id;
+
     public static NativeProcess Start(NativeStarter starter, NativeCommand command, string plugin, TimeProvider clock, ILogger logger)
     {
         var start = command.ToStart();
@@ -32,7 +37,7 @@ internal sealed class NativeProcess
     public async Task StopAsync(TimeSpan patience)
     {
         var over = Task.Delay(patience, clock);
-        foreach (var end in new Action[] { () => process.SafeHandle.Signal(PosixSignal.SIGTERM), process.SafeHandle.Kill })
+        foreach (var signal in new[] { Terminate, Kill })
         {
             if (await Task.WhenAny(Exited, over).ConfigureAwait(false) == Exited)
             {
@@ -40,7 +45,7 @@ internal sealed class NativeProcess
             }
 
             over = Task.Delay(patience, clock);
-            end();
+            Send(signal);
         }
 
         await Exited.ConfigureAwait(false);
@@ -48,9 +53,26 @@ internal sealed class NativeProcess
 
     public Task KillAsync()
     {
-        process.SafeHandle.Kill();
+        if (!Exited.IsCompleted)
+        {
+            Send(Kill);
+        }
+
         return Exited;
     }
+
+    private void Send(int signal)
+    {
+        if (SendToGroup(signal) != 0)
+        {
+            process.SafeHandle.Signal((PosixSignal)signal);
+        }
+    }
+
+    private int SendToGroup(int signal) => SendSignal(-process.Id, signal);
+
+    [DllImport("libc", EntryPoint = "kill")]
+    private static extern int SendSignal(int process, int signal);
 
     private async Task<NativeExit> WatchAsync(NativeOutput output)
     {
@@ -59,6 +81,7 @@ internal sealed class NativeProcess
             Task.Run(() => output.ReadAsync(process.StandardOutput, reading.Token), CancellationToken.None),
             Task.Run(() => output.ReadErrorsAsync(process.StandardError, reading.Token), CancellationToken.None));
         var status = await process.SafeHandle.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        SendToGroup(Kill);
         await Task.WhenAny(read, Task.Delay(LastOutputPatience, clock, reading.Token)).ConfigureAwait(false);
         await reading.CancelAsync().ConfigureAwait(false);
         await read.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);

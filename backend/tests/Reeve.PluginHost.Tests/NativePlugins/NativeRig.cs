@@ -43,9 +43,10 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
         offered.Register(handlers);
         handlers.Seal();
         backend = new EnvelopeDispatcher(handlers, TimeProvider.System, Logs.CreateLogger("backend"));
-        files = new PoolPluginFiles(Prepared(), this, TimeProvider.System, Logs.CreateLogger("files"));
+        var prepared = Prepared();
+        files = new PoolPluginFiles(prepared, this, TimeProvider.System, Logs.CreateLogger("files"));
         settings = new NativePluginSettings(launcherDirectory ?? Path.GetDirectoryName(NativeTestTools.Launcher)!, memoryLimitBytes);
-        Native = new NativePluginHost(settings, files, new LinkedServices(this, null!, null!, new NoReplicas(), new BindingHomes(), Logs), Time);
+        Native = new NativePluginHost(settings, prepared.PluginHomes, files, new LinkedServices(this, null!, null!, new NoReplicas(), new BindingHomes(), Logs), Time);
     }
 
     public FakeTimeProvider Time { get; } = new();
@@ -73,6 +74,8 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
 
         return offered.Offer(TypeId, [.. build.Select(static file => (file.Key, file.Value))]);
     }
+
+    public void StartPoolAgain() => Prepared();
 
     public string OfferForeign() => offered.Offer(TypeId, ("Plugin.dll", [1, 2, 3]));
 
