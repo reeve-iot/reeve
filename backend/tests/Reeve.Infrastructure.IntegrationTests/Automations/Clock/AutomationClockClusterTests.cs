@@ -115,22 +115,31 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_a_silo_that_started_alone_waits_for_the_adapters()
+    public async Task A_schedule_waits_for_the_adapters_when_every_replica_has_just_started()
     {
         plugins.AreAdaptersConnected = false;
         await ClockSeed.CronAsync(db, "0 12 * * *");
-        await cluster.AddSiloAsync();
+        await StartSilosAsync();
         await TickedAsync();
-        await cluster.AddSiloAsync();
-        await cluster.AddSiloAsync();
-        var alone = await HolderAsync();
         time.Advance(TimeSpan.FromMinutes(1));
         await TickedAsync();
         fired.Should().BeEmpty("an adapter is not connected yet");
 
-        await cluster.StopAsync(alone);
+        plugins.AreAdaptersConnected = true;
 
-        await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "the clock that moved waits for the adapters");
+        await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "the schedule was not caught up");
+    }
+
+    [Fact]
+    public async Task A_schedule_does_not_wait_for_the_adapters_when_the_replicas_have_run_for_a_while()
+    {
+        plugins.AreAdaptersConnected = false;
+        await ClockSeed.CronAsync(db, "0 12 * * *");
+        time.SetUtcNow(NoonLongAfterTheSilosStart());
+
+        await StartSilosAsync();
+
+        await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "the clock waits for the adapters");
     }
 
     [Fact]
@@ -223,6 +232,10 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         var address = await grains.GetGrain<IManagementGrain>(0).GetActivationAddress(Clock());
         return cluster.Silos.Single(silo => silo.Address.Equals(address));
     }
+
+    // The start of a silo is read from the real clock.
+    private static DateTimeOffset NoonLongAfterTheSilosStart() =>
+        new(TimeProvider.System.GetUtcNow().UtcDateTime.Date.AddDays(2).AddHours(12), TimeSpan.Zero);
 
     private Task TickedAsync()
     {

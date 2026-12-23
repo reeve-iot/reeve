@@ -70,6 +70,21 @@ public sealed class InterruptedRunHoldTests : IDisposable
         hold.WaitAsync(Started.AddSeconds(-1), CancellationToken.None).IsCompletedSuccessfully.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(-600, false)]
+    public async Task The_wait_includes_the_adapters_only_when_no_backend_ran_before_the_restart(int otherStartedSeconds, bool withAdapters)
+    {
+        var other = new ReplicaInfo("other", "build", "address", Started.AddSeconds(otherStartedSeconds));
+        var self = replicas.Self;
+        replicas.Active.Returns([self, other]);
+        plugins.AreReadyAsync(default, default).ReturnsForAnyArgs(true);
+
+        await hold.WaitAsync(Started.AddSeconds(-1), CancellationToken.None).AsTask().WaitAsync(Patience);
+
+        await plugins.Received(1).AreReadyAsync(withAdapters, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task A_run_is_released_two_minutes_after_the_replica_started_although_the_plugins_are_not_ready()
     {
