@@ -239,7 +239,7 @@ public sealed class PoolScriptHostServicesTests
     {
         var path = PoolFixtureAssemblies.PathOf("PluginForPool");
         var loadContext = PluginLoadContext.Open(path, "script-host-test");
-        return new PoolTypeContext(TypeId, "sha", null, PoolFactoryScan.LoadAssembly(loadContext, path), loadContext, new AnyClaims());
+        return new PoolTypeContext(TypeId, "sha", null, new AssemblyCode(PoolFactoryScan.LoadAssembly(loadContext, path), loadContext), new AnyClaims());
     });
 
     private sealed class AnyClaims : IPoolTypeClaims
