@@ -37,6 +37,7 @@ fn deliver(call: &Call) -> Answer {
     match text(alert, "code") {
         "record" => record(call, alert),
         "ask" => ask(call, message),
+        "audit" => audit(call, message),
         "wait" => wait(call, message),
         "fail" => broken(text(alert, "severity"), message),
         _ => {
@@ -79,6 +80,16 @@ fn ask(call: &Call, message: &str) -> Answer {
         .collect();
     call.host
         .log(2, &format!("{message} with {}", permissions.join(", ")));
+    Ok(Value::Null)
+}
+
+fn audit(call: &Call, actions: &str) -> Answer {
+    for action in actions.split(' ') {
+        call.host.call(
+            "audit.write",
+            json!({ "action": action, "entityType": "alert" }),
+        )?;
+    }
     Ok(Value::Null)
 }
 

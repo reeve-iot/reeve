@@ -60,8 +60,8 @@ internal sealed partial class NativeHost
     public static NativeHost ForInstance(NativeType type, IPluginHostServices services, NativePlugin plugin) =>
         new(type, NativeScopes.Instance, services, plugin, null, null, null);
 
-    public static NativeHost ForCall(NativeType type, NativePlugin plugin, CancellationToken cancellationToken) =>
-        new(type, NativeScopes.Instance, plugin.Host.Services, plugin, null, plugin.Host.State, cancellationToken);
+    public static NativeHost ForCall(NativeType type, NativePlugin plugin, IPluginHostServices? services, CancellationToken cancellationToken) =>
+        new(type, NativeScopes.Instance, services ?? plugin.Host.Services, plugin, null, services is null ? plugin.Host.State : null, cancellationToken);
 
     public static NativeHost ForType(NativeType type, IPluginHostServices services, CancellationToken cancellationToken) =>
         new(type, NativeScopes.Type, services, null, null, null, cancellationToken);

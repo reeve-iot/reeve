@@ -127,11 +127,35 @@ public sealed class LibraryTests(NativeBuild build) : BehaviourTests(build)
     [Fact]
     public async Task A_config_flow_that_is_declared_but_not_answered_is_refused()
     {
-        var declared = TwinSide.Description;
-
-        var refused = () => StartNativeAsync(declared with { Factory = declared.Factory! with { SupportsConfigFlow = true }, });
+        var refused = () => StartNativeAsync(leftOut: "config_flow.submit");
 
         await refused.Should().ThrowAsync<Exception>().WithMessage("*config flow*config_flow.*");
+    }
+
+    [Fact]
+    public async Task Repair_flows_that_are_named_but_not_answered_are_refused()
+    {
+        var refused = () => StartNativeAsync(leftOut: "repair_flow.");
+
+        await refused.Should().ThrowAsync<Exception>().WithMessage("*repair flows*repair_flow.start*");
+    }
+
+    [Theory]
+    [InlineData("action_flow.submit")]
+    [InlineData("menu.get")]
+    public async Task Actions_without_the_menu_or_their_steps_are_refused(string leftOut)
+    {
+        var refused = () => StartNativeAsync(leftOut: leftOut);
+
+        await refused.Should().ThrowAsync<Exception>().WithMessage($"*actions*{leftOut}*");
+    }
+
+    [Fact]
+    public async Task Repair_flows_that_are_answered_but_not_named_are_refused()
+    {
+        var refused = () => StartNativeAsync(leftOut: "repairFlowIds");
+
+        await refused.Should().ThrowAsync<Exception>().WithMessage("*repair_flow.start*repairFlowIds*");
     }
 
     [Fact]

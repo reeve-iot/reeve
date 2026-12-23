@@ -16,9 +16,11 @@ internal abstract class Side : IAsyncDisposable
     public static readonly Guid BindingId = Guid.Parse("22222222-2222-2222-2222-222222222222");
     public static readonly Guid ScopeId = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
-    protected Side() => Host = new SuiteServices(() => this);
+    protected Side() => Host = new SuiteServices(() => InstancesOn ?? this);
 
     public SuiteServices Host { get; }
+
+    public Side? InstancesOn { get; set; }
 
     public string[] Facades { get; set; } = [];
 
@@ -67,8 +69,8 @@ internal abstract class Side : IAsyncDisposable
     public Task DisposeInstanceAsync() =>
         CallAsync(LifecycleTargets.Dispose, new InstanceRef(InstanceId), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty);
 
-    public Task OpenScopeAsync() =>
-        CallAsync(ScopeTargets.Open, new OpenScopeRequest(BindingId, ScopeId, Grant()), PoolPluginJson.Default.OpenScopeRequest, PoolProtocolJson.Default.PoolEmpty);
+    public Task OpenScopeAsync(Guid? subject = null) =>
+        CallAsync(ScopeTargets.Open, new OpenScopeRequest(BindingId, subject ?? ScopeId, Grant()), PoolPluginJson.Default.OpenScopeRequest, PoolProtocolJson.Default.PoolEmpty);
 
     public Task CloseScopeAsync() =>
         CallAsync(ScopeTargets.Close, new ScopeRef(BindingId), PoolPluginJson.Default.ScopeRef, PoolProtocolJson.Default.PoolEmpty);

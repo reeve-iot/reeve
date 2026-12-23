@@ -4,6 +4,7 @@ using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginHost.Native.Tests.Suite;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.PluginHost.Native.Tests;
@@ -29,6 +30,64 @@ public sealed class AlertTests(NativeBuild build) : BehaviourTests(build)
             $"log Information subscribed with {PluginPermissions.DevicesRead}",
             $"log Information delivered 🏠 with {PluginPermissions.DevicesRead}",
             "log Information unsubscribed");
+
+    [Fact]
+    public async Task The_calls_of_a_delivery_reach_the_host_in_their_order_and_for_its_scope() =>
+        (await SameAsync(async plugin =>
+        {
+            await plugin.OpenScopeAsync();
+            await ActivateAsync(plugin, Subscriber);
+            await DeliverAsync(plugin, Alert("audit", "first second third"));
+        })).Where(line => line.StartsWith($"host {BaselineTargets.Audit}", StringComparison.Ordinal)).Should().SatisfyRespectively(
+            line => line.Should().Contain("first").And.Contain(Side.ScopeId.ToString()),
+            line => line.Should().Contain("second").And.Contain(Side.ScopeId.ToString()),
+            line => line.Should().Contain("third").And.Contain(Side.ScopeId.ToString()));
+
+    [Theory]
+    [InlineData(HostFaultCodes.InvalidOperation, PluginCallCodes.PluginFailed)]
+    [InlineData(HostFaultCodes.ArgumentInvalid, PluginCallCodes.PluginArgumentInvalid)]
+    [InlineData(HostFaultCodes.NotSupported, PluginCallCodes.PluginNotSupported)]
+    [InlineData(HostFaultCodes.PermissionDenied, PluginCallCodes.PluginFailed)]
+    [InlineData(HostFaultCodes.HostFailed, PluginCallCodes.PluginFailed)]
+    [InlineData(PoolCallCodes.DeadlineExceeded, PluginCallCodes.PluginFailed)]
+    public async Task A_refusal_of_the_host_ends_the_delivery_and_is_its_failure(string fault, string code)
+    {
+        var lines = await SameAsync(async plugin =>
+        {
+            plugin.Host.Answer(BaselineTargets.Audit, _ => throw new PoolCallException(fault, "The host refuses.", new Dictionary<string, string> { [HostFaultData.Permission] = "audit" }));
+            await plugin.OpenScopeAsync();
+            await ActivateAsync(plugin, Subscriber);
+            await DeliverAsync(plugin, Alert("audit", "first second"));
+            await DeliverAsync(plugin, Alert("ask", "after"));
+        });
+
+        FailuresOf(lines).Should().ContainSingle().Which.Should().StartWith($"failure {AlertTargets.Deliver} {code}: ");
+        lines.Should().ContainSingle(line => line.StartsWith($"host {BaselineTargets.Audit}", StringComparison.Ordinal));
+        LogsOf(lines)[^1].Should().Contain("after");
+    }
+
+    [Fact]
+    public async Task A_cancelled_delivery_gives_up_its_host_call() =>
+        await SameAsync(async plugin =>
+        {
+            var givenUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            plugin.Host.Answer(BaselineTargets.Audit, async (_, token) =>
+            {
+                await Task.Delay(Timeout.Infinite, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                givenUp.SetResult();
+                throw new OperationCanceledException(token);
+            });
+            await plugin.OpenScopeAsync();
+            await ActivateAsync(plugin, Subscriber);
+            using var cancel = new CancellationTokenSource();
+            var delivery = DeliverAsync(plugin, Alert("audit", "first second"), cancel.Token);
+            await plugin.WaitForAsync($"host {BaselineTargets.Audit}");
+
+            await cancel.CancelAsync();
+
+            await delivery.WaitAsync(HangGuard);
+            await givenUp.Task.WaitAsync(HangGuard);
+        });
 
     [Fact]
     public async Task An_unknown_subscriber_is_refused_by_name() =>

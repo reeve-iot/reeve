@@ -50,7 +50,7 @@ public sealed class NativeBuild : IAsyncLifetime
         var fetched = PoolFileDirectory.Resolve("suite", directory.FullName);
         fetched.Prepare();
         files = new PoolPluginFiles(fetched, source, TimeProvider.System, NullLogger.Instance);
-        digest = await OfferAsync(TwinSide.Description);
+        digest = await OfferAsync(null);
     }
 
     public async ValueTask DisposeAsync()
@@ -64,16 +64,18 @@ public sealed class NativeBuild : IAsyncLifetime
         writesAndStarts.Dispose();
     }
 
-    internal async Task<string> OfferAsync(PluginTypeDescriptor? declared)
+    internal async Task<string> OfferAsync(PluginTypeDescriptor? declared, string leftOut = "")
     {
-        if (declared is null)
+        if (declared is null && leftOut.Length == 0 && digest is not null)
         {
-            return digest!;
+            return digest;
         }
 
+        declared ??= TwinSide.Description;
         var build = directory!.CreateSubdirectory("build-" + Guid.NewGuid().ToString("N")).FullName;
         File.Copy(Path.Combine(PluginOutput, "release", PluginName), Path.Combine(build, PluginName));
         new NativePluginFile(declared.PluginTypeId, "7.8.9", PluginName, PluginDeclarations.Of(declared)).WriteTo(build);
+        await File.WriteAllTextAsync(Path.Combine(build, "left-out"), leftOut);
         var offered = source.Offer(build);
         await AloneAsync(async () => await files!.EnsureAsync(Side.PluginTypeId, offered, CancellationToken.None));
         return offered;
