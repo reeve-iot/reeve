@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Reeve.Application.Automations;

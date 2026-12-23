@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -89,23 +88,42 @@ public sealed class WaitForTriggerLeafAnswerTests
     }
 
     [Fact]
-    public async Task Each_path_reads_the_clock_once_and_agrees_on_the_instant_the_wait_times_out()
+    public async Task The_wait_times_out_exactly_the_timeout_after_one_reading_of_the_clock()
     {
-        var seeded = await SeedAsync(nameof(Each_path_reads_the_clock_once_and_agrees_on_the_instant_the_wait_times_out));
+        var seeded = await SeedAsync(nameof(The_wait_times_out_exactly_the_timeout_after_one_reading_of_the_clock));
         var time = new FakeTimeProvider(Now) { AutoAdvanceAmount = TimeSpan.FromSeconds(1) };
+
         var wait = await AnswerAsync(seeded, seeded.OwnTriggerId.ToString(), time);
 
-        var parked = await Assert.ThrowsAsync<WorkflowSuspendException>(
-            () => new WaitForTriggerBlock(time).ExecuteAsync(Inputs(seeded.OwnTriggerId.ToString()), seeded.Context, CancellationToken.None));
-
         wait.Timeout.Should().Be(TimeSpan.FromSeconds(90));
-        parked.SuspendResult.TimeoutAtUtc.Should().Be(Now.AddSeconds(1 + 90));
     }
 
     [Fact]
-    public async Task A_trigger_of_another_owner_is_refused_on_the_machine_path_with_the_one_x_text()
+    public async Task One_foreign_trigger_among_own_ones_refuses_the_whole_list()
     {
-        var seeded = await SeedAsync(nameof(A_trigger_of_another_owner_is_refused_on_the_machine_path_with_the_one_x_text));
+        var seeded = await SeedAsync(nameof(One_foreign_trigger_among_own_ones_refuses_the_whole_list));
+
+        var act = () => new WaitForTriggerBlock(new FakeTimeProvider(Now)).ExecuteOrWaitAsync(
+            Inputs($"{seeded.OwnTriggerId},{seeded.ForeignTriggerId}"), seeded.Context, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task An_unknown_trigger_id_is_refused()
+    {
+        var seeded = await SeedAsync(nameof(An_unknown_trigger_id_is_refused));
+
+        var act = () => new WaitForTriggerBlock(new FakeTimeProvider(Now)).ExecuteOrWaitAsync(
+            Inputs(Guid.NewGuid().ToString()), seeded.Context, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task A_trigger_of_another_owner_is_refused_on_the_machine_path_naming_it()
+    {
+        var seeded = await SeedAsync(nameof(A_trigger_of_another_owner_is_refused_on_the_machine_path_naming_it));
 
         var act = () => new WaitForTriggerBlock(new FakeTimeProvider(Now)).ExecuteOrWaitAsync(
             Inputs(seeded.ForeignTriggerId.ToString()), seeded.Context, CancellationToken.None);

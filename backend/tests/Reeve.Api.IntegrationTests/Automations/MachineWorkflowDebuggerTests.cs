@@ -102,6 +102,10 @@ public sealed class MachineWorkflowDebuggerTests : IDisposable
         await stranger.StartAsync();
         var join = () => stranger.InvokeAsync("JoinDebugSession", sessionId.ToString());
         await join.Should().ThrowAsync<Microsoft.AspNetCore.SignalR.HubException>().WithMessage("*not the owner*");
+        var step = () => stranger.InvokeAsync("Step", sessionId.ToString());
+        await step.Should().ThrowAsync<Microsoft.AspNetCore.SignalR.HubException>().WithMessage("*not the owner*");
+        var breakpoints = () => stranger.InvokeAsync("SetBreakpoints", sessionId.ToString(), new List<string> { "n2" });
+        await breakpoints.Should().ThrowAsync<Microsoft.AspNetCore.SignalR.HubException>().WithMessage("*not the owner*");
 
         TestAuthHandler.UserId = defaultUserId;
         TestAuthHandler.UserName = defaultUserName;

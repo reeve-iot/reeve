@@ -1,26 +1,17 @@
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
-using Reeve.Application.Auditing;
-using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Devices.Reconciling;
-using Reeve.Infrastructure.IntegrationTests.ObjectStorage;
-using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Model;
-using ReeveWorkflow.Debug;
 
 namespace Reeve.Infrastructure.IntegrationTests.Clock;
 
@@ -72,83 +63,5 @@ public sealed class ClockRepresentativesTests
             options,
             graphs,
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
-    }
-
-    [Fact]
-    public async Task WorkflowDebugSessionService_CreateAsync_stamps_created_from_injected_clock()
-    {
-        var clock = new TestClock(FixedInstant);
-        var databaseName = nameof(WorkflowDebugSessionService_CreateAsync_stamps_created_from_injected_clock);
-        await using var db = await TestDbContextFactory.CreateAsync(databaseName);
-        var (userId, workflowId) = await SeedWorkflowAsync(db);
-
-        var svc = CreateDebugService(db, databaseName, clock);
-
-        var response = await svc.CreateAsync(workflowId, userId);
-
-        response.CreatedAtUtc.Should().Be(FixedInstant);
-    }
-
-    private static WorkflowDebugSessionService CreateDebugService(
-        ReeveDbContext db, string databaseName, ISystemClock clock)
-    {
-        var connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(databaseName);
-        var provider = TestObjectStorageProviderHelpers.CreateProvider(new DatabaseObjectStorageBackend(
-            db,
-            new ObjectStorageEncryptor(TestDbContextFactory.DataProtectionProvider),
-            BackendCapReader.CreateForTests()));
-
-        var services = new ServiceCollection();
-        services.AddDbContext<ReeveDbContext>(opts => opts.UseNpgsql(connectionString).UseTimescaleDb());
-        services.AddWorkflowContextOver(connectionString);
-        services.AddScoped<IObjectStorageProvider>(_ => provider);
-        services.AddScoped(_ => Substitute.For<IAuditWriter>());
-        var sp = services.BuildServiceProvider();
-        var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
-
-        var notifier = Substitute.For<IWorkflowDebugNotifier>();
-        var debugOptions = Options.Create(new WorkflowDebugOptions());
-        return new WorkflowDebugSessionService(
-            scopeFactory,
-            notifier,
-            TestDomainMetrics.CreateWorkflowMetrics(),
-            Substitute.For<ReeveWorkflow.Core.Hosting.IWorkflowAuditSink>(),
-            new ScopeBlobStore(scopeFactory),
-            debugOptions,
-            NullLogger<WorkflowDebugSessionService>.Instance,
-            new ReeveWorkflowClock(clock));
-    }
-
-    private static async Task<(Guid UserId, Guid WorkflowId)> SeedWorkflowAsync(ReeveDbContext db)
-    {
-        var userId = Guid.NewGuid();
-        await db.SeedUserAsync(userId);
-        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Test Workflow", null, "{}", null, null, true, userId, FixedInstant, null);
-        await db.SeedWorkflowAsync(workflow);
-        return (userId, workflow.Id);
-    }
-
-    private sealed class ScopeBlobStore(IServiceScopeFactory scopeFactory) : IWorkflowDebugBlobStore
-    {
-        public async Task PutBytesAsync(string key, byte[] content, CancellationToken cancellationToken = default)
-        {
-            using var scope = scopeFactory.CreateScope();
-            await Storage(scope).PutBytesAsync(key, content, options: null, cancellationToken);
-        }
-
-        public async Task<byte[]?> GetBytesAsync(string key, CancellationToken cancellationToken = default)
-        {
-            using var scope = scopeFactory.CreateScope();
-            return await Storage(scope).GetBytesAsync(key, cancellationToken);
-        }
-
-        public async Task DeleteAsync(string key, CancellationToken cancellationToken = default)
-        {
-            using var scope = scopeFactory.CreateScope();
-            await Storage(scope).DeleteAsync(key, cancellationToken);
-        }
-
-        private static Reeve.PluginAbstractions.ObjectStorage.IObjectStorage Storage(IServiceScope scope) =>
-            scope.ServiceProvider.GetRequiredService<IObjectStorageProvider>().ForCore("workflow-debug");
     }
 }

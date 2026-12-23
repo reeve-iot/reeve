@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -53,9 +52,9 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         services.AddSingleton<IMachineRunStore>(sp => new EfMachineRunStore(sp.GetRequiredService<IServiceScopeFactory>()));
         services.AddLogging();
         services.AddScoped<IWorkflowAuditSink, ReeveWorkflowAuditSink>();
-        services.AddScoped(_ => TestWorkflowEngine.NoCapabilities);
+        services.AddScoped(_ => TestWorkflowCompiler.NoCapabilities);
         services.AddSingleton<IHelperResolver>(sp => new HelperResolver(sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<HelperResolver>.Instance));
-        services.AddSingleton(sp => TestWorkflowEngine.Compiler(
+        services.AddSingleton(sp => TestWorkflowCompiler.Compiler(
             sp.GetRequiredService<IServiceScopeFactory>(),
             new WorkflowBlockRegistry([new SetHelperValueBlockFactory(), new IncrementHelperBlockFactory(), new WaitForTriggerBlockFactory(TimeProvider.System)], [], true),
             sp.GetRequiredService<IHelperResolver>()));
@@ -192,12 +191,17 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         await _seed.SaveChangesAsync();
     }
 
-    private Task AddStateAsync(Workflow workflow, int version, string status, string? pinned = null)
+    private async Task<Guid> AdmitRunAsync(Workflow workflow)
     {
-        _seed.WorkflowStore().WorkflowExecutionStates.Add(new WorkflowExecutionState(
-            Guid.NewGuid(), workflow.Id, version, status, "{}", null, "replica", Now, pinned));
-        return _seed.WorkflowStore().SaveChangesAsync();
+        var run = Guid.NewGuid();
+        await _services.GetRequiredService<IMachineRunStore>().AdmitAsync(new MachineRunAdmission(
+            run, workflow.Id, "{}"u8.ToArray(), "{}", _userId, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Now,
+            [new MachineRunPin(workflow.Id, workflow.CurrentVersionId!.Value)]));
+        return run;
     }
+
+    private async Task EndedRunAsync(Workflow workflow) =>
+        await _services.GetRequiredService<IMachineRunStore>().CancelPendingAsync(await AdmitRunAsync(workflow), Now);
 
     [Fact]
     public async Task A_type_change_is_accepted_when_every_dependent_version_compiles_and_the_new_value_is_stored_graded()
@@ -254,7 +258,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         var level = await ValueHelperAsync(HelperType.Number, "level", "5");
         var broken = Definition(new Node("w", new { id = "w", blockTypeId = "NoSuchBlock" }));
         var workflow = await WorkflowAsync("Unrelated and broken", broken);
-        await AddStateAsync(workflow, 1, "Running");
+        await AdmitRunAsync(workflow);
 
         var changed = await _helpers.UpdateAsync(level.Id, Retype(level, HelperType.Counter, "1"), CancellationToken.None);
 
@@ -267,9 +271,9 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         var level = await ValueHelperAsync(HelperType.Number, "level", "5");
         var hot = await ValueHelperAsync(HelperType.Boolean, "hot", "false");
         var workflow = await WorkflowAsync("Heating", Definition(Writer("w", hot.Id, "Boolean", "expr:${helper.level} > 3")));
-        await AddStateAsync(workflow, 1, "Completed");
-        await AddStateAsync(workflow, 1, "Failed");
-        await AddStateAsync(workflow, 1, "Sleeping");
+        await EndedRunAsync(workflow);
+        await EndedRunAsync(workflow);
+        await AdmitRunAsync(workflow);
 
         var refused = await RefusedAsync(level.Id, Retype(level, HelperType.Counter, "1"));
 
@@ -277,29 +281,6 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         blocker.Code.Should().Be(HelperTypeChangeBlocker.UnfinishedRun);
         blocker.Detail.Should().Contain("1 unfinished");
         (await StoredAsync(level.Id)).Type.Should().Be("Number");
-    }
-
-    [Fact]
-    public async Task A_pin_manifest_that_names_an_older_dependent_version_refuses_the_change()
-    {
-        var level = await ValueHelperAsync(HelperType.Number, "level", "5");
-        var hot = await ValueHelperAsync(HelperType.Boolean, "hot", "false");
-        var callee = await WorkflowAsync("Callee", Definition(Writer("w", hot.Id, "Boolean", "expr:${helper.level} > 3")));
-        var olderVersion = callee.CurrentVersionId!.Value;
-        var newer = new WorkflowVersion(Guid.NewGuid(), callee.Id, 2, SeededWorkflow.WellFormed(SeededWorkflow.StartOnly), null, null, _userId, Now,
-            isPublished: true, publishedAtUtc: Now);
-        _seed.WorkflowStore().WorkflowVersions.Add(newer);
-        await _seed.WorkflowStore().SaveChangesAsync();
-        callee.SetCurrentVersion(newer, Now);
-        await _seed.WorkflowStore().SaveChangesAsync();
-        var caller = await WorkflowAsync("Caller", SeededWorkflow.StartOnly);
-        await AddStateAsync(caller, 1, "Suspended", JsonSerializer.Serialize(new Dictionary<Guid, Guid> { [callee.Id] = olderVersion }));
-
-        var refused = await RefusedAsync(level.Id, Retype(level, HelperType.Counter, "1"));
-
-        var blocker = refused.Blockers.Should().ContainSingle().Subject;
-        blocker.Code.Should().Be(HelperTypeChangeBlocker.UnfinishedRun);
-        blocker.Subject.Should().Contain("Callee").And.Contain("version 1");
     }
 
     [Fact]
@@ -330,31 +311,6 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         blocker.Code.Should().Be(HelperTypeChangeBlocker.UnfinishedRun);
         blocker.Subject.Should().Contain("Callee").And.Contain("version 1");
         (await StoredAsync(level.Id)).Type.Should().Be("Counter");
-    }
-
-    [Fact]
-    public async Task A_parked_suspension_of_a_dependent_version_refuses_the_change()
-    {
-        var level = await ValueHelperAsync(HelperType.Number, "level", "5");
-        var hot = await ValueHelperAsync(HelperType.Boolean, "hot", "false");
-        var workflow = await WorkflowAsync("Heating", Definition(Writer("w", hot.Id, "Boolean", "expr:${helper.level} > 3")));
-        var log = new WorkflowExecutionLog(Guid.NewGuid(), null, workflow.Id, workflow.CurrentVersionId!.Value, null, WorkflowExecutionStatus.Running, Now);
-        _seed.WorkflowStore().WorkflowExecutionLogs.Add(log);
-        await _seed.WorkflowStore().SaveChangesAsync();
-        var payload = JsonSerializer.Serialize(new WorkflowSuspensionStatePayload
-        {
-            VariablesJson = "{}",
-            PreviousOutputsJson = "{}",
-            TriggerEnvelopeJson = "{}",
-            ExecutionStateId = null,
-        });
-        _seed.WorkflowStore().WorkflowSuspensions.Add(new WorkflowSuspension(
-            Guid.NewGuid(), log.Id, workflow.Id, "wait", WorkflowSuspensionKind.WaitForTrigger, "{}", payload, Now, Now.AddHours(1)));
-        await _seed.WorkflowStore().SaveChangesAsync();
-
-        var refused = await RefusedAsync(level.Id, Retype(level, HelperType.Counter, "1"));
-
-        refused.Blockers.Should().ContainSingle().Which.Code.Should().Be(HelperTypeChangeBlocker.ParkedSuspension);
     }
 
     [Fact]
@@ -397,22 +353,17 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         changed.Type.Should().Be("Counter");
     }
 
-    [Theory]
-    [InlineData("run")]
-    [InlineData("suspension")]
-    public async Task A_change_that_leaves_the_term_alone_is_still_held_up_by_a_run_or_suspension_of_a_version_that_reads_the_helper(string held)
+    [Fact]
+    public async Task A_change_that_leaves_the_term_alone_is_still_held_up_by_an_unfinished_run_of_a_version_that_reads_the_helper()
     {
         var counter = await ValueHelperAsync(HelperType.Counter, "presses", "3");
         var hot = await ValueHelperAsync(HelperType.Boolean, "hot", "false");
         var workflow = await WorkflowAsync("Watching", Definition(Writer("w", hot.Id, "Boolean", "expr:${helper.presses} > 3")));
-        if (held == "run")
-            await AddStateAsync(workflow, 1, "Running");
-        else
-            await ParkAsync(workflow, null);
+        await AdmitRunAsync(workflow);
 
         var refused = await RefusedAsync(counter.Id, Retype(counter, HelperType.DateTime, "1760000000"));
 
-        refused.Blockers.Should().ContainSingle().Which.Code.Should().Be(held == "run" ? HelperTypeChangeBlocker.UnfinishedRun : HelperTypeChangeBlocker.ParkedSuspension);
+        refused.Blockers.Should().ContainSingle().Which.Code.Should().Be(HelperTypeChangeBlocker.UnfinishedRun);
     }
 
     [Theory]
@@ -523,64 +474,6 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         var refused = await RefusedAsync(level.Id, Retype(level, HelperType.Counter, "1"));
 
         refused.Blockers.Should().Contain(b => b.Code == HelperTypeChangeBlocker.SetHelperValueNode);
-    }
-
-    [Fact]
-    public async Task A_parked_suspension_whose_payload_manifest_names_an_older_dependent_version_refuses_the_change()
-    {
-        var level = await ValueHelperAsync(HelperType.Number, "level", "5");
-        var hot = await ValueHelperAsync(HelperType.Boolean, "hot", "false");
-        var callee = await WorkflowAsync("Callee", Definition(Writer("w", hot.Id, "Boolean", "expr:${helper.level} > 3")));
-        var olderVersion = callee.CurrentVersionId!.Value;
-        var newer = new WorkflowVersion(Guid.NewGuid(), callee.Id, 2, SeededWorkflow.WellFormed(SeededWorkflow.StartOnly), null, null, _userId, Now,
-            isPublished: true, publishedAtUtc: Now);
-        _seed.WorkflowStore().WorkflowVersions.Add(newer);
-        await _seed.WorkflowStore().SaveChangesAsync();
-        callee.SetCurrentVersion(newer, Now);
-        await _seed.WorkflowStore().SaveChangesAsync();
-        var caller = await WorkflowAsync("Caller", SeededWorkflow.StartOnly);
-        await ParkAsync(caller, JsonSerializer.Serialize(new Dictionary<Guid, Guid> { [callee.Id] = olderVersion }));
-
-        var refused = await RefusedAsync(level.Id, Retype(level, HelperType.Counter, "1"));
-
-        var blocker = refused.Blockers.Should().ContainSingle().Subject;
-        blocker.Code.Should().Be(HelperTypeChangeBlocker.ParkedSuspension);
-        blocker.Subject.Should().Contain("Callee").And.Contain("version 1");
-    }
-
-    private async Task ParkAsync(Workflow workflow, string? pinnedVersionsJson, string? rawPayload = null)
-    {
-        var log = new WorkflowExecutionLog(Guid.NewGuid(), null, workflow.Id, workflow.CurrentVersionId!.Value, null, WorkflowExecutionStatus.Running, Now);
-        _seed.WorkflowStore().WorkflowExecutionLogs.Add(log);
-        await _seed.WorkflowStore().SaveChangesAsync();
-        var payload = rawPayload ?? JsonSerializer.Serialize(new WorkflowSuspensionStatePayload
-        {
-            VariablesJson = "{}",
-            PreviousOutputsJson = "{}",
-            TriggerEnvelopeJson = "{}",
-            ExecutionStateId = null,
-            PinnedVersionsJson = pinnedVersionsJson,
-        });
-        _seed.WorkflowStore().WorkflowSuspensions.Add(new WorkflowSuspension(
-            Guid.NewGuid(), log.Id, workflow.Id, "wait", WorkflowSuspensionKind.WaitForTrigger, "{}", payload, Now, Now.AddHours(1)));
-        await _seed.WorkflowStore().SaveChangesAsync();
-    }
-
-    [Theory]
-    [InlineData("Pending")]
-    [InlineData("Running")]
-    [InlineData("Waiting")]
-    [InlineData("Suspended")]
-    public async Task Every_state_of_a_dependent_run_that_has_not_ended_refuses_the_change(string status)
-    {
-        var level = await ValueHelperAsync(HelperType.Number, "level", "5");
-        var hot = await ValueHelperAsync(HelperType.Boolean, "hot", "false");
-        var workflow = await WorkflowAsync("Heating", Definition(Writer("w", hot.Id, "Boolean", "expr:${helper.level} > 3")));
-        await AddStateAsync(workflow, 1, status);
-
-        var refused = await RefusedAsync(level.Id, Retype(level, HelperType.Counter, "1"));
-
-        refused.Blockers.Should().ContainSingle().Which.Code.Should().Be(HelperTypeChangeBlocker.UnfinishedRun);
     }
 
     [Fact]
@@ -797,19 +690,6 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         var changed = await _helpers.UpdateAsync(vacation.Id, Retype(vacation, HelperType.Number, "1"), CancellationToken.None);
 
         changed.Type.Should().Be("Number");
-    }
-
-    [Fact]
-    public async Task A_run_row_whose_pin_manifest_cannot_be_read_refuses_the_change_instead_of_failing()
-    {
-        var level = await ValueHelperAsync(HelperType.Number, "level", "5");
-        var workflow = await WorkflowAsync("Heating", SeededWorkflow.StartOnly);
-        await AddStateAsync(workflow, 1, "Running", "[1]");
-        await ParkAsync(workflow, null, rawPayload: "[1]");
-
-        var refused = await RefusedAsync(level.Id, Retype(level, HelperType.Counter, "1"));
-
-        refused.Blockers.Should().HaveCount(2).And.OnlyContain(b => b.Code == HelperTypeChangeBlocker.UnreadableRunRow);
     }
 
     [Fact]

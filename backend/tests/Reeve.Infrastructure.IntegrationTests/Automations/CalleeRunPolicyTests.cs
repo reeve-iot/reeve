@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
@@ -70,7 +69,7 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
         var secrets = new WorkflowDefinitionSecrets(blocks, null);
         var editor = new ReeveWorkflow.Editor.WorkflowEditor(
             db.WorkflowStore(), WorkflowContextForTests.TransactionFor(db),
-            TestWorkflowEngine.CompilerOver(db.WorkflowStore(), blocks), secrets, blocks: blocks, nodeValidator: validator);
+            TestWorkflowCompiler.CompilerOver(db.WorkflowStore(), blocks), secrets, blocks: blocks, nodeValidator: validator);
         service = new WorkflowService(
             db, db.WorkflowStore(), editor, WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks,
             audit, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(),
@@ -152,7 +151,7 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
         var callee = await SeedAsync("Callee", SeededWorkflow.StartOnly);
         var caller = await SeedAsync("Caller", SeededWorkflow.StartOnly);
         await UpdateAsync(caller, "Caller", Calling(callee), null, null, publish: true);
-        await UpdateAsync(caller, "Caller", SeededWorkflow.WellFormed(SeededWorkflow.StartOnly), null, null, publish: true);
+        await UpdateAsync(caller, "Caller", Waiting(bound: 5), null, null, publish: true);
         await db.WorkflowStore().Workflows.Where(workflow => workflow.Id == callee)
             .ExecuteUpdateAsync(set => set.SetProperty(workflow => workflow.ExecutionTimeoutSeconds, 60));
         db.ChangeTracker.Clear();

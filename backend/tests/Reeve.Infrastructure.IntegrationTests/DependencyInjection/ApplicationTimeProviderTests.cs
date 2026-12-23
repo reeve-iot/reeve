@@ -56,30 +56,6 @@ public sealed class ApplicationTimeProviderTests
         Injected(store).Should().BeSameAs(provider.GetRequiredService<TimeProvider>());
     }
 
-    [Fact]
-    public async Task The_wait_blocks_follow_the_system_clock_not_the_container_clock()
-    {
-        var pinned = new DateTimeOffset(2001, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        using var provider = BuildProvider(services => services.AddSingleton<ISystemClock>(new TestClock(pinned)));
-        provider.GetRequiredService<TimeProvider>().GetUtcNow().Should().Be(pinned);
-        var waitTemplate = provider.GetServices<IWorkflowBlockRegistration>()
-            .OfType<BuiltInWorkflowBlocks>().Single()
-            .GetWorkflowBlockFactories().Single(factory => factory.BlockTypeId == "WaitTemplate");
-        var context = new WorkflowBlockContext
-        {
-            ExecutionId = Guid.NewGuid(),
-            UserId = Guid.NewGuid(),
-            Logger = NullLogger.Instance,
-            Services = provider,
-        };
-        var inputs = new Dictionary<string, object?> { ["TimeoutSeconds"] = 60L };
-
-        var parked = await Assert.ThrowsAsync<WorkflowSuspendException>(
-            () => waitTemplate.Create().ExecuteAsync(inputs, context, CancellationToken.None));
-
-        parked.SuspendResult.TimeoutAtUtc.Should().BeAfter(pinned.AddDays(1));
-    }
-
     private static TimeProvider? Injected(object service)
         => service.GetType()
             .GetFields(BindingFlags.Instance | BindingFlags.NonPublic)

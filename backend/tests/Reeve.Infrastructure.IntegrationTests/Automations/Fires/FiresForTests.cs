@@ -6,6 +6,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Auditing;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Marks;
@@ -26,7 +28,7 @@ internal static class FiresForTests
             .AddWorkflowContextOver(connectionString)
             .AddScoped(_ => Substitute.For<IAuditWriter>())
             .AddScoped<IWorkflowAuditSink, ReeveWorkflowAuditSink>()
-            .AddScoped(_ => TestWorkflowEngine.NoCapabilities)
+            .AddScoped(_ => TestWorkflowCompiler.NoCapabilities)
             .AddLogging()
             .BuildServiceProvider();
 
@@ -38,7 +40,7 @@ internal static class FiresForTests
         new(
             new TriggerMarks(scopes, TimeProvider.System),
             TestMatchGate.Over(scopes),
-            waker ?? new OneXRunWaker(TestWakeSource.Over()),
+            waker ?? new NothingWaiting(),
             runStarts,
             Notes(scopes),
             TestDomainMetrics.Create(),
@@ -46,29 +48,23 @@ internal static class FiresForTests
             lifetime ?? new TestHostApplicationLifetime(),
             NullLogger<AutomationFires>.Instance);
 
-    public static async Task FireAsync(
-        ReeveDbContext db,
-        IServiceScopeFactory scopes,
-        ReeveWorkflowWakeSource wakeSource,
-        Guid triggerId,
-        IReadOnlyDictionary<string, object?> payload)
-    {
-        var trigger = await db.AutomationTriggers.AsNoTracking().SingleAsync(row => row.Id == triggerId);
-        using var fires = Over(scopes, AcceptEveryStart(), new OneXRunWaker(wakeSource));
-        await fires.FireAsync(
-            new AutomationFire(
-                trigger.AutomationId, trigger.Id, trigger.TriggerTypeId, trigger.ConfigurationJson, DateTimeOffset.UtcNow, payload, null, null),
-            CancellationToken.None);
-    }
-
-    private static IAutomationRunStarts AcceptEveryStart()
-    {
-        var starts = Substitute.For<IAutomationRunStarts>();
-        starts.StartAsync(Arg.Any<AutomationRunStart>(), Arg.Any<CancellationToken>())
-            .Returns(AutomationFireResult.Started);
-        return starts;
-    }
-
     public static DroppedPayloadKeyNotes Notes(IServiceScopeFactory scopes) =>
         new(scopes, new TestClock(DateTimeOffset.UtcNow), NullLogger<DroppedPayloadKeyNotes>.Instance);
+
+    private sealed class NothingWaiting : IWorkflowRunWaker
+    {
+        public Task<IReadOnlyList<Guid>> FireAsync(
+            Guid triggerId,
+            Func<IReadOnlyDictionary<string, object?>?> payload,
+            Func<CancellationToken, Task<bool>> shouldWake,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
+
+        public Task<int> ReportAsync(
+            Guid deviceId,
+            IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state,
+            IWorkflowOwnerDeviceView ownerDeviceView,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(0);
+    }
 }

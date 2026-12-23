@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json.Nodes;
@@ -115,6 +114,18 @@ public sealed class WorkflowServiceTests
         var auditWriter = Substitute.For<IAuditWriter>();
         return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _builtInBlockRegistry, _clock),
             WorkflowContextForTests.CatalogOver(db, _builtInBlockRegistry), _clock, _builtInBlockRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_builtInBlockRegistry, null), DeploymentCapabilities.All);
+    }
+
+    private async Task AdmitRunAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid workflowId, Guid owner)
+    {
+        var services = new ServiceCollection();
+        services.AddWorkflowContextOver(db.Database.GetConnectionString()!);
+        await using var provider = services.BuildServiceProvider();
+        var version = await db.WorkflowStore().WorkflowVersions
+            .Where(row => row.WorkflowId == workflowId).Select(row => row.Id).SingleAsync();
+        await new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()).AdmitAsync(new MachineRunAdmission(
+            Guid.NewGuid(), workflowId, "{}"u8.ToArray(), "{}", owner, null, WorkflowStartKind.Manual,
+            WorkflowTraceMode.Full, true, _now, [new MachineRunPin(workflowId, version)]));
     }
 
     [Fact]
@@ -889,67 +900,6 @@ public sealed class WorkflowServiceTests
     }
 
     [Fact]
-    public async Task DeleteWorkflowAsync_removes_workflow_with_terminal_execution_state_rows()
-    {
-        var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_removes_workflow_with_terminal_execution_state_rows));
-        var userId = Guid.NewGuid();
-        db.SeedUser(userId);
-        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Executed WF", null, "{}", null, null, true, userId, _now, null);
-        await db.SeedWorkflowAsync(workflow);
-
-        foreach (var terminal in new[]
-                 {
-                     WorkflowExecutionStateStatus.Completed,
-                     WorkflowExecutionStateStatus.Failed,
-                     WorkflowExecutionStateStatus.Cancelled
-                 })
-        {
-            db.WorkflowStore().WorkflowExecutionStates.Add(new WorkflowExecutionState(
-                Guid.NewGuid(), workflow.Id, 1, terminal.ToString(),
-                "{}", triggerSource: "manual", ownedByReplicaId: null, startedAtUtc: _now));
-        }
-        await db.SaveBothAsync();
-
-        db.ClearBoth();
-        var service = CreateService(db);
-
-        await service.DeleteWorkflowAsync(userId, workflow.Id);
-
-        db.WorkflowStore().Workflows.Should().BeEmpty();
-        (await db.WorkflowStore().WorkflowExecutionStates.AnyAsync(e => e.WorkflowId == workflow.Id))
-            .Should().BeFalse("terminal execution-state rows must be purged with the workflow, not orphaned");
-    }
-
-    [Fact]
-    public async Task DeleteWorkflowAsync_removes_workflow_with_suspension_rows()
-    {
-        var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_removes_workflow_with_suspension_rows));
-        var userId = Guid.NewGuid();
-        db.SeedUser(userId);
-        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Suspended WF", null, "{}", null, null, true, userId, _now, null);
-        await db.SeedWorkflowAsync(workflow);
-        var versionId = (await db.WorkflowStore().WorkflowVersions.FirstAsync(v => v.WorkflowId == workflow.Id)).Id;
-
-        var executionLog = new WorkflowExecutionLog(
-            Guid.NewGuid(), automationId: null, workflow.Id, versionId, triggerId: null,
-            WorkflowExecutionStatus.Succeeded, _now);
-        db.WorkflowStore().WorkflowExecutionLogs.Add(executionLog);
-        db.WorkflowStore().WorkflowSuspensions.Add(new WorkflowSuspension(
-            Guid.NewGuid(), executionLog.Id, workflow.Id, "block-1",
-            WorkflowSuspensionKind.WaitTemplate, "{}", "{}", _now, _now.AddMinutes(5)));
-        await db.SaveBothAsync();
-
-        db.ClearBoth();
-        var service = CreateService(db);
-
-        await service.DeleteWorkflowAsync(userId, workflow.Id);
-
-        db.WorkflowStore().Workflows.Should().BeEmpty();
-        (await db.WorkflowStore().WorkflowSuspensions.AnyAsync(s => s.WorkflowId == workflow.Id))
-            .Should().BeFalse("suspension rows must be purged with the workflow, not orphaned");
-    }
-
-    [Fact]
     public async Task DeleteWorkflowAsync_throws_WorkflowHasActiveExecutionsException_when_active_execution_exists()
     {
         var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_throws_WorkflowHasActiveExecutionsException_when_active_execution_exists));
@@ -957,10 +907,8 @@ public sealed class WorkflowServiceTests
         db.SeedUser(userId);
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "Running WF", null, "{}", null, null, true, userId, _now, null);
         await db.SeedWorkflowAsync(workflow);
-        db.WorkflowStore().WorkflowExecutionStates.Add(new WorkflowExecutionState(
-            Guid.NewGuid(), workflow.Id, 1, WorkflowExecutionStateStatus.Running.ToString(),
-            "{}", triggerSource: "manual", ownedByReplicaId: null, startedAtUtc: _now));
         await db.SaveBothAsync();
+        await AdmitRunAsync(db, workflow.Id, userId);
 
         var service = CreateService(db);
 
@@ -970,7 +918,6 @@ public sealed class WorkflowServiceTests
             .Where(e => e.WorkflowId == workflow.Id);
 
         (await db.WorkflowStore().Workflows.AnyAsync(w => w.Id == workflow.Id)).Should().BeTrue();
-        (await db.WorkflowStore().WorkflowExecutionStates.AnyAsync(e => e.WorkflowId == workflow.Id)).Should().BeTrue();
     }
 
     [Fact]
