@@ -68,37 +68,42 @@ internal sealed class PoolEgressAdmissionHandler(Guid instanceId, HostCalls call
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI is required.");
+        await AdmitAsync(request.RequestUri ?? throw new InvalidOperationException("Request URI is required."), cancellationToken).ConfigureAwait(false);
+        return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task AdmitAsync(Uri uri, CancellationToken cancellationToken)
+    {
         var host = uri.IdnHost;
         var port = uri.Port;
         var secure = uri.Scheme == Uri.UriSchemeHttps;
-        if (!admitted.Admits(host, port, secure))
+        if (admitted.Admits(host, port, secure))
         {
-            EgressAdmitResponse answer;
-            try
-            {
-                answer = await calls.CallAsync(
-                        EgressTargets.Admit,
-                        new EgressAdmitRequest(instanceId, host, port),
-                        PoolEgressJson.Default.EgressAdmitRequest,
-                        PoolEgressJson.Default.EgressAdmitResponse,
-                        cancellationToken,
-                        PoolDeadlines.Call)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-            {
-                throw new HttpRequestException("The backend could not be asked whether the host may be reached.", exception);
-            }
-
-            if (!answer.Admitted)
-            {
-                throw new PluginEgressNotAllowedException(uri.Host);
-            }
-
-            admitted.Remember(host, port, secure);
+            return;
         }
 
-        return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        EgressAdmitResponse answer;
+        try
+        {
+            answer = await calls.CallAsync(
+                    EgressTargets.Admit,
+                    new EgressAdmitRequest(instanceId, host, port),
+                    PoolEgressJson.Default.EgressAdmitRequest,
+                    PoolEgressJson.Default.EgressAdmitResponse,
+                    cancellationToken,
+                    PoolDeadlines.Call)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new HttpRequestException("The backend could not be asked whether the host may be reached.", exception);
+        }
+
+        if (!answer.Admitted)
+        {
+            throw new PluginEgressNotAllowedException(uri.Host);
+        }
+
+        admitted.Remember(host, port, secure);
     }
 }
