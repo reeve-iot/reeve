@@ -45,8 +45,8 @@ internal sealed class OperationRegistry
 
     public IReadOnlyList<string> ContractsOf(IEnumerable<string> operations, NativePluginFacts facts)
     {
-        var contracts = operations.SelectMany(name => answered[name](facts));
-        return (facts.IsOutput ? contracts.Append(InstanceContracts.Output) : contracts).Distinct(StringComparer.Ordinal).ToArray();
+        var contracts = operations.SelectMany(name => answered[name](facts)).ToHashSet(StringComparer.Ordinal);
+        return InstanceContracts.All.Where(contract => contracts.Contains(contract) || (facts.IsOutput && contract == InstanceContracts.Output)).ToArray();
     }
 
     public async Task<string> RunAsync(NativeHost host, string name, string? request, CancellationToken cancellationToken)

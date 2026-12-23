@@ -106,7 +106,7 @@ internal sealed partial class PoolInstance(
         }
         catch (Exception exception)
         {
-            failures.Add(new MenuFailure(member, exception.GetType().Name));
+            failures.Add(new MenuFailure(member, PluginFailureText.NameOf(exception)));
             return null;
         }
     }
