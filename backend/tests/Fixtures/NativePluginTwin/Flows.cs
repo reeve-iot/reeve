@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
@@ -156,6 +158,31 @@ internal static class TwinSteps
                 return new ConfigFlowResult.Retry("Logged");
             case "report":
                 await host.DeviceEvents.DeviceAvailabilityChangedAsync("lamp-1", false, cancellationToken);
+                return new ConfigFlowResult.Retry("Reported");
+            case "device.discovered":
+                await host.DeviceEvents.DeviceDiscoveredAsync(new DiscoveredLightDevice("lamp-2", "Lamp", null, new DiscoveredToggleFeature("isOn", "Power", true)), cancellationToken);
+                return new ConfigFlowResult.Retry("Reported");
+            case "device.removed":
+                await host.DeviceEvents.DeviceRemovedAsync("lamp-1", cancellationToken);
+                return new ConfigFlowResult.Retry("Reported");
+            case "device.state":
+                await host.DeviceEvents.DeviceStateChangedAsync(
+                    "lamp-1",
+                    new LightDevice(Guid.Empty, "lamp-1", "Lamp", true, null, true) { ReportedKeys = new HashSet<string> { "isOn" } },
+                    """{"on":1}""",
+                    cancellationToken);
+                return new ConfigFlowResult.Retry("Reported");
+            case "device.capabilities":
+                await host.DeviceEvents.DeviceCapabilitiesChangedAsync("lamp-1", new CapabilityAvailabilityDescriptor(DeviceType.Light, []), cancellationToken);
+                return new ConfigFlowResult.Retry("Reported");
+            case "device.availability":
+                await host.DeviceEvents.DeviceAvailabilityChangedAsync("lamp-1", true, cancellationToken);
+                return new ConfigFlowResult.Retry("Reported");
+            case "device.event":
+                await host.DeviceEvents.DeviceEventOccurredAsync(
+                    "lamp-1",
+                    new DeviceEventOccurredEvent(Guid.Empty, "button", new DeviceEventPayload(ButtonIndex: 1), DateTimeOffset.UnixEpoch),
+                    cancellationToken: cancellationToken);
                 return new ConfigFlowResult.Retry("Reported");
             case "rights":
                 return new ConfigFlowResult.Retry(JsonSerializer.Serialize(host.GrantedPermissions));
