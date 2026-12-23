@@ -12,14 +12,6 @@ internal static class OperationsToCome
         "action_flow.start",
         "action_flow.submit",
         "action_flow.ended",
-        "discovery.scan",
-        "onboarding.context",
-        "onboarding.complete",
-
-        "menu.get",
-        "view.build",
-        "diagnostics.collect",
-        "diagnostics.view",
 
         "camera.plane_ingest",
         "camera.can_negotiate",
@@ -34,12 +26,6 @@ internal static class OperationsToCome
         "peers.list",
         "peers.invoke",
 
-        "input.redescribe",
-        "input.describe_removal",
-        "input.sources_removed",
-
-        "notification.send",
-        "notification.test",
         "oauth.refresh_context",
     ];
 }
