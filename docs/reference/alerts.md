@@ -34,6 +34,7 @@ Severities are Info, Warning, Error and Critical.
 | `automation.disabled` | automations | Error | condition | `automations.manage` | An automation was switched off because something it depends on changed. Repair it and enable it. |
 | `workflow.scripting_switched_off` | automations | Warning | event | `automations.manage` | A workflow was not started because it holds a C# script block while `Managed:Capabilities:CSharpScripting` is `false`. |
 | `workflow.script_plugin_missing` | plugins | Warning | condition | `integrations.manage` | Workflows hold the C# Script block and the plugin `csharp-script` is not installed. Install it from the plugin catalogue. |
+| `workflow.called_run_policy` | automations | Warning | condition | `automations.manage` | Workflows call a workflow that has its own execution timeout or retry policy, so they do not start. Move the setting to the call node ([upgrading](../operations/upgrading.md#workflows-that-call-a-workflow-with-its-own-run-policy)). |
 | `automation.resumed` | automations | Info | event | `automations.manage` | The host re-enabled an automation after the devices it uses declared its targets again. |
 | `automation.trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger can never fire: its type does not exist, or its schedule or configuration is invalid. Correct it or choose another trigger. |
 | `automation.schedule_missed` | automations | Warning | event | `automations.manage` | A schedule or sun trigger did not run because no replica could start it within 10 minutes of its due time. Start the automation by hand if it still matters. |
@@ -214,6 +215,13 @@ A Warning condition in the plugins box, one for the installation. The one-minute
 
 - It clears once the plugin is installed, no such workflow is left, or scripting is switched off.
 - It links to the plugin catalogue and is shown to holders of `integrations.manage`, who can follow the link.
+
+### `workflow.called_run_policy`
+
+A Warning condition in the automations box, one for the installation, raised while at least one workflow calls a workflow
+that has an execution timeout or a retry policy of more than one attempt. The message carries the count and at most five
+names, then "and N more". It is raised again when the set changes and clears when none is left. See
+[the upgrade section](../operations/upgrading.md#workflows-that-call-a-workflow-with-its-own-run-policy).
 
 ### Missing references
 

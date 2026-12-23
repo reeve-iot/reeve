@@ -555,17 +555,34 @@ its block, no workflow that holds the block runs:
   `workflows.scripting`.
 - A workflow import or a blueprint install that holds the block is refused with `400` and the message "missing block
   types: CSharpScript". A workflow bundle import is refused the same way.
-- A run that was in flight or parked (`WaitForTrigger`, a wait) under 1.4.x ahead of a `CSharpScript` node is abandoned
-  when it wakes while the block is not registered. A resume is not admitted again, so the pinned version fails to
-  compile with `block-type-unknown` and the resumer abandons the run with the reason `pinned_version_uncompilable`. The
-  same holds after any later period in which the block is not registered, such as a crashed pool. Install the plugin
-  right after the upgrade, before such runs wake.
+- A run that was in flight or parked under 1.4.x does not go on
+  ([runs in progress](#runs-in-progress-at-the-upgrade)). A run that waits ahead of a `CSharpScript` node while the block
+  is not registered ends `machine_block_not_registered` once the block has been missing for
+  `Workflow:Engine:RefusedReplayGiveUpAfterSeconds`. Install the plugin right after the upgrade.
 
 Grant the plugin `workflows.script-host` so scripts reach the home through `Host`, and `http.outbound` if a script calls
 `CreateHttpClient`. Scripts that ran on the built-in block may need changes, listed in the changelog: inputs and
 outputs crossing as JSON values, `HostCallFailedException`, the plugin's egress and the missing `Reeve.Api.Contracts`
 types. A rollback to 1.4.x runs that release's own built-in block, which holds the id even while the plugin is
 installed.
+
+### Runs in progress at the upgrade
+
+A run that was in progress under the previous release does not go on: nothing resumes, wakes or recovers it. One that its
+stopping replica did not end stays unfinished, listed among the workflow's active runs. Cancel it there: an unfinished
+run keeps its workflow from being deleted, and counts for the plugin uninstall and helper type-change checks.
+
+### Workflows that call a workflow with its own run policy
+
+A workflow that calls one, through a `SubWorkflow` block, that has its own execution timeout or a retry policy of more
+than one attempt does not start: the start is refused with `subworkflow-callee-run-policy`. The alert
+`workflow.called_run_policy` gives the number of such workflows and names the first five. Fix each in one of two ways:
+
+- Remove the execution timeout and the retry policy from the called workflow.
+- Or set them on the call node instead (`timeoutSeconds`, `retryCount`, `retryEnabled`) and remove them from the called
+  workflow.
+
+The alert clears when none is left. See [called workflows](../reference/automation-and-workflows.md#a-called-workflow-has-no-run-policy-of-its-own).
 
 ### Migrations that refuse
 
@@ -588,7 +605,9 @@ A database outside the recognised schema states of the cluster library is refuse
 
 A non-zero `statement_timeout` is refused with `StatementTimeoutNotZero`, on the cluster library's connections at start and on the application's fenced, claim and slot transactions. Check it with `SHOW statement_timeout;` as that role, and clear it with `ALTER ROLE <role> RESET statement_timeout;` and `ALTER DATABASE <db> RESET statement_timeout;`. Set the Redis policy with `CONFIG SET maxmemory-policy noeviction` and in `redis.conf`.
 
-The workflow library's recovery sweep takes the host's settings `Workflow:Engine:ResumeIntervalSeconds`, `ResumeMaxBatch` and `RefusedReplayGiveUpAfterSeconds`.
+`Workflow:Engine:ResumeIntervalSeconds`, `ResumeMaxBatch`, `CancellationPollSeconds`, `AuditTransitions`,
+`DurableSleepParkWhenAtLeastSeconds` and `Debug:SnapshotRetentionDays` have no effect. A configured install starts with
+them.
 
 Deployment-managed sections (`Managed:*`, see [managed configuration](managed-configuration.md)) that a release introduces are ignored by a replica of the previous build. Declare a new section only after every replica runs the build that knows it, because during a roll an older replica keeps reading and writing the stored settings the section replaces. A set `Managed:Directory` that is missing or unreadable refuses the boot.
 

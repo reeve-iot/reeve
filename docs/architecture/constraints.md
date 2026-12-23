@@ -949,7 +949,7 @@ How each kind of holder learns of the loss:
 
 - A unit with an external effect calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
 - Idempotent units rely on the stop token.
-- Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap a peer's run by 10 s of steps, device commands included.
+- A workflow run takes no tenure: every commit is conditioned on its stored row, and a fenced replica starts no further block of it.
 - A plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
 - Plugin flows are not a tenure. A step holds a turn of the flow's dialog grain, and what it writes after the turn or the flow ended is refused.
 
@@ -957,7 +957,7 @@ How each kind of holder learns of the loss:
 
 The cluster library stops every unit kind at fence step 0, and every held mutex fires `Lost` there. The workflow run grain reads the singleton `ReplicaEligibility` before each leaf, which is turned off at fence step 4; a leaf that is running when the replica is fenced finishes. Every commit of a run is conditioned on the run's row, so a fenced replica cannot overwrite what another one wrote. The activation then moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)). Only `ReplicaReadmissionHostedService` turns it on again, after a `Serving` read of the cluster phase taken after the latest fence. Readiness is not an input.
 
-The start of a run by a trigger does not read the flag. The lock or the slot that the run takes is refused while the replica is fenced, so the run does not start. No peer starts it instead, because only the replica that took the event knows it.
+The start of a run by a trigger does not read the flag. The run is stored, and its run grain starts no block on a fenced replica but moves to another one.
 
 A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Nothing outside the workflow engine reads the phase or the flag: a fence says that this replica lost its lease, not that its other work is wrong. Such work is made safe where it writes, as plugin dispatch (the pool's supervisor grain), helper evaluation (a lock per helper) and the device-model job worker (a claim with a lease in the database) are.
 
@@ -971,13 +971,13 @@ An endpoint that holds a request open until its client leaves (a WebSocket, a li
 
 Every ownership and liveness decision goes through PostgreSQL, judged on the database's clock. A unit kind's owner is its row in `reeve_cluster.owned` with a fencing token, and a held mutex is its row in `reeve_cluster.slot`. A new at-most-once or concurrency-limit decision uses one of the cluster library's primitives, and each use states its store and what it does when the store does not answer.
 
-Held slots on PostgreSQL are the workflow run slots; they admit when the database does not answer. A replica that is not serving takes no slot.
+The budget of a workflow's run mode is decided in the workflow library's run store under a lock on the workflow's budget row.
 
 The camera motion gate keeps the motion stretch and the pan-tilt-zoom quiet window of a camera in the memory of the camera's grain. It reports no motion while the backend cluster does not answer.
 
 The app always runs as a cluster, with one replica or many: the Matter bridge's state messages run at every replica count, and no setting declares a single replica. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
-Rate limits are not a cluster primitive. The named policies, the failed-login gate and the workload handshake limiter count in the memory of each replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget or run lock unfilled refuses to start.
+Rate limits are not a cluster primitive. The named policies, the failed-login gate and the workload handshake limiter count in the memory of each replica. The workflow engine library is told it has peers at every replica count, so a host that leaves one of its cluster seams unfilled refuses to start.
 
 ### A request to another replica goes through a port
 
@@ -1021,7 +1021,7 @@ A request that writes configuration is answered once its own replica has reloade
 
 ### Redis is mandatory on every deployment
 
-Every host that serves requests needs a reachable Redis, whatever the replica count. It carries the workflow engine's restart and debugger signals. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
+Every host that serves requests needs a reachable Redis, whatever the replica count. The workflow library's engine subscribes its restart and debugger channels on it; no run publishes on them. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
 
 Redis keys can hold what a plugin puts into its cache keys. Redis diagnostics expose no keys, but `Exception.Data["Redis-Message"]` can contain one, so log sinks and enrichers must not capture `Exception.Data` unless they drop that entry.
 
