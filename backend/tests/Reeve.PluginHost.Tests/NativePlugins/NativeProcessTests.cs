@@ -150,6 +150,25 @@ public sealed class NativeProcessTests : IDisposable
         await Task.WhenAll(patient, hurried).WaitAsync(HangGuard);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_plugin_that_left_its_group_is_ended_all_the_same(bool kill)
+    {
+        var process = Start(NativeTestTools.LeavesItsGroup, string.Empty);
+        await LineAsync("ready");
+
+        var end = kill ? process.KillAsync() : process.StopAsync(Patience);
+        using var guard = new CancellationTokenSource(HangGuard);
+        while (await Task.WhenAny(end, Task.Delay(20, guard.Token)) != end)
+        {
+            guard.Token.ThrowIfCancellationRequested();
+            clock.Advance(Patience);
+        }
+
+        (await process.Exited).Text.Should().StartWith("The plugin's process was ended by the signal SIGKILL.");
+    }
+
     [Fact]
     public async Task What_the_plugin_prints_is_logged()
     {
@@ -196,10 +215,12 @@ public sealed class NativeProcessTests : IDisposable
 
     private Task LineAsync(string line) => log.WaitForAsync(entry => entry.Message == $"sonoff: {line}");
 
-    private NativeProcess Launch(string script)
+    private NativeProcess Launch(string script) => Start(NativeTestTools.Launcher, script);
+
+    private NativeProcess Start(string launcher, string script)
     {
         var privateDirectory = Directory.CreateDirectory(Path.Combine(root, "private")).FullName;
-        var command = new NativeCommand(NativeTestTools.Launcher, privateDirectory, root, root, 0, new Dictionary<string, string>(), "/bin/bash", ["-c", script]);
+        var command = new NativeCommand(launcher, privateDirectory, root, root, 0, new Dictionary<string, string>(), "/bin/bash", ["-c", script]);
         return NativeProcess.Start(starter, command, "sonoff", clock, logger);
     }
 }

@@ -63,7 +63,7 @@ internal sealed class NativeProcess
 
     private void Send(int signal)
     {
-        if (SendToGroup(signal) != 0)
+        if (SendToGroup(signal) != 0 || signal == Kill)
         {
             process.SafeHandle.Signal((PosixSignal)signal);
         }
