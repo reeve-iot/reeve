@@ -180,8 +180,10 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Publish the library
-        run: dotnet publish backend/src/Reeve.PluginHost.Native/Reeve.PluginHost.Native.csproj -c Release --use-current-runtime
+        run: dotnet publish backend/src/Reeve.PluginHost.Native/Reeve.PluginHost.Native.csproj -c Release --use-current-runtime -o "$RUNNER_TEMP/libreeve"
       - name: Behaviour suite
+        env:
+          REEVE_LIBRARY_DIR: ${{ runner.temp }}/libreeve
         run: dotnet test backend/tests/Reeve.PluginHost.Native.Tests/Reeve.PluginHost.Native.Tests.csproj --verbosity=minimal --blame-hang-timeout 300s --blame-hang-dump-type none
       - name: Launcher in the pool image
         run: |
@@ -726,6 +728,7 @@ jobs:
               - 'backend/tests/Fixtures/**'
               - 'backend/tests/Reeve.PluginHost.Native.Tests/**'
               - 'backend/tests/Reeve.PluginHost.Tests/**'
+              - 'backend/tests/Shared/**'
             integration:
               - *workflows
               - *dotnet
