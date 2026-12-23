@@ -62,6 +62,8 @@ internal sealed class PoolSupervisorGrain(
 
     public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation) => core.OperateAsync(instanceId, operation);
 
+    public Task Ended(Guid instanceId, long incarnation, Fault fault) => core.EndedAsync(instanceId, incarnation, fault);
+
     private sealed class PersistedSupervisor(IPersistentState<SupervisorState> state) : ISupervisorStore
     {
         public Task WriteAsync(SupervisorState snapshot)

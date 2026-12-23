@@ -23,6 +23,10 @@ internal sealed class ScriptedInstanceRuntime : IInstanceRuntime
 
     public byte[]? Captured { get; set; }
 
+    public TaskCompletionSource<Fault>? End { get; set; }
+
+    public Task<Fault>? EndOf(Guid instanceId) => End?.Task;
+
     public IReadOnlyList<string> Steps(Guid id)
     {
         lock (gate)
