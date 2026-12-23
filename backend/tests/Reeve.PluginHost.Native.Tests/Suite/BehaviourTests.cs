@@ -5,12 +5,14 @@ namespace Reeve.PluginHost.Native.Tests.Suite;
 
 public abstract class BehaviourTests(NativeBuild build)
 {
-    private protected async Task<IReadOnlyList<string>> SameAsync(Func<Side, Task> scenario)
+    private protected async Task<IReadOnlyList<string>> SameAsync(Func<Side, Task> scenario, bool inAnyOrder = false)
     {
         var twin = PlayAsync(new TwinSide(), scenario);
         var native = PlayAsync(await NativeSide.StartAsync(build), scenario);
-        string.Join("\n", await native).Should().Be(string.Join("\n", await twin));
+        Text(await native).Should().Be(Text(await twin));
         return await native;
+
+        string Text(IReadOnlyList<string> lines) => string.Join("\n", inAnyOrder ? lines.Order(StringComparer.Ordinal) : lines);
     }
 
     private protected Task<NativeSide> StartNativeAsync(PluginTypeDescriptor? declared = null, string leftOut = "") =>
