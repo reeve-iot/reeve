@@ -219,6 +219,18 @@ static void check_program(const char *path) {
   }
 }
 
+static void lead_a_group(void) {
+  if (setpgid(0, 0) != 0) {
+    fail("a process group cannot be made");
+  }
+}
+
+static void close_files_of_the_pool(void) {
+  if (close_range(STDERR_FILENO + 1, ~0U, CLOSE_RANGE_CLOEXEC) != 0) {
+    fail("the open files of the pool cannot be closed");
+  }
+}
+
 int main(int count, char **values) {
   if (count == 2 && strcmp(values[1], "--landlock") == 0) {
     printf("%d\n", landlock_version());
@@ -243,10 +255,11 @@ int main(int count, char **values) {
   }
   char **program = separator + 1;
 
+  lead_a_group();
   limit_memory(values[4]);
   lower_priority();
   end_before_the_pool();
-  close_range(STDERR_FILENO + 1, ~0U, CLOSE_RANGE_CLOEXEC);
+  close_files_of_the_pool();
   if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
     fail("new privileges cannot be refused");
   }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Feeds;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Lifecycle;
 using Reeve.PluginHost.Link;
 using Reeve.PluginHost.Loading;
@@ -29,7 +30,7 @@ internal sealed class NativeSide : Side
     {
         this.digest = digest;
         pool = new PoolHosts(Host, new NoBuilds());
-        plugins = new NativePluginHost(build.Settings, build.Files, Host.Linked, TimeProvider.System);
+        plugins = new NativePluginHost(build.Settings, build.Homes, build.Files, Host.Linked, TimeProvider.System);
         instances = new NativeInstanceRuntime(plugins, new PoolInstanceRuntime(pool.Instances));
         scopes = new NativeScopeHost(plugins, pool.Types);
         var handlers = new PoolHandlerRegistry();
@@ -60,6 +61,8 @@ internal sealed class NativeSide : Side
         dispatcher.RunAsync(new PoolRequestContext(target, meta ?? new Dictionary<string, string>()), payload, null, cancellationToken);
 
     public override void Feed(FeedFrame frame) => running!.Session.Link.PostFeed(InstanceId, frame);
+
+    public Task<Fault> EndOfInstanceAsync() => instances.EndOf(InstanceId)!;
 
     public async Task<string> EndAsync()
     {

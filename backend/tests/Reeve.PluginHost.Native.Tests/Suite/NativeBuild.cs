@@ -41,6 +41,8 @@ public sealed class NativeBuild : IAsyncLifetime
 
     internal PoolPluginFiles Files => files!;
 
+    internal string Homes { get; private set; } = string.Empty;
+
     public async ValueTask InitializeAsync()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Native plugins run on Linux.");
@@ -49,6 +51,7 @@ public sealed class NativeBuild : IAsyncLifetime
         directory = Directory.CreateTempSubdirectory("native-");
         var fetched = PoolFileDirectory.Resolve("suite", directory.FullName);
         fetched.Prepare();
+        Homes = fetched.PluginHomes;
         files = new PoolPluginFiles(fetched, source, TimeProvider.System, NullLogger.Instance);
         digest = await OfferAsync(null);
     }
@@ -58,6 +61,7 @@ public sealed class NativeBuild : IAsyncLifetime
         if (files is not null)
         {
             await files.DisposeAsync();
+            Directory.Delete(Homes, recursive: true);
         }
 
         directory?.Delete(recursive: true);

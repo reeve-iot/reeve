@@ -100,9 +100,9 @@ internal static class PluginBuildVerifier
             throw Invalid($"Build {label}: '{entryAssetName}' is missing from its directory.");
 
         if (declared.RuntimeIdentifier is { } runtimeIdentifier)
-            EnsureExecutable(directory, entry, runtimeIdentifier);
+            EnsureExecutable(manifestJson, directory, entry, runtimeIdentifier);
         else
-            EnsureAssembly(entry, declared.TargetFramework, isList);
+            EnsureAssembly(directory, entry, declared.TargetFramework, isList);
 
         var actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(entry))).ToLowerInvariant();
         if (!string.Equals(actual, declared.Sha256, StringComparison.Ordinal))
@@ -117,10 +117,11 @@ internal static class PluginBuildVerifier
         return new VerifiedBuild(declared, directory, entry, signature);
     }
 
-    private static void EnsureExecutable(string directory, string entry, string runtimeIdentifier)
+    private static void EnsureExecutable(string manifestJson, string directory, string entry, string runtimeIdentifier)
     {
         if (!NativePluginFile.IsIn(directory))
             throw Invalid($"Build {runtimeIdentifier}: '{NativePluginFile.FileName}' is missing from its directory. Pack the plugin again with reeve-plugindev.");
+        EnsurePluginFileMatches(PluginManifestReader.Read(manifestJson, static _ => null), directory, runtimeIdentifier);
 
         string? refusal;
         try
@@ -136,10 +137,28 @@ internal static class PluginBuildVerifier
             throw Invalid(refusal);
     }
 
-    private static void EnsureAssembly(string entry, string? targetFramework, bool isList)
+    private static void EnsurePluginFileMatches(PluginManifestDocument manifest, string directory, string runtimeIdentifier)
+    {
+        NativePluginFile file;
+        try
+        {
+            file = NativePluginFile.ReadFrom(directory);
+        }
+        catch (PluginManifestException unreadable)
+        {
+            throw Invalid($"Build {runtimeIdentifier}: its '{NativePluginFile.FileName}' is not valid: {unreadable.Message}");
+        }
+
+        if (file.FirstDifference(manifest) is { } difference)
+            throw Invalid($"Build {runtimeIdentifier}: its '{NativePluginFile.FileName}' differs from the manifest at {difference}. Pack the plugin again with reeve-plugindev.");
+    }
+
+    private static void EnsureAssembly(string directory, string entry, string? targetFramework, bool isList)
     {
         var entryAssetName = Path.GetFileName(entry);
         var label = targetFramework ?? "flat";
+        if (NativePluginFile.IsIn(directory))
+            throw Invalid($"Build {label} contains '{NativePluginFile.FileName}', the file that marks a native plugin, but the manifest names a .NET assembly. Remove the file.");
         if (!PluginAssemblyValidator.IsManagedAssembly(entry, out var assemblyReason))
             throw isList
                 ? Invalid($"Build {label}: '{entryAssetName}' is not a valid .NET assembly ({assemblyReason}).")

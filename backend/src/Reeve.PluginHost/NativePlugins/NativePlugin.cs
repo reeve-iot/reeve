@@ -9,11 +9,11 @@ using Reeve.PluginPackaging;
 
 namespace Reeve.PluginHost.NativePlugins;
 
-internal sealed record NativeSurroundings(NativePluginSettings Settings, NativeStarter Starter, LandlockCheck Landlock, LinkedServices Services, TimeProvider Clock);
+internal sealed record NativeSurroundings(NativePluginSettings Settings, string Homes, NativeStarter Starter, LandlockCheck Landlock, LinkedServices Services, TimeProvider Clock);
 
-internal sealed record NativeSession(NativePluginFile File, FrameLink Link);
+internal sealed record NativeSession(NativePluginFile File, FrameLink Link, NativeGuard Guard);
 
-internal sealed class NativePlugin
+internal sealed partial class NativePlugin
 {
     public static readonly TimeSpan StartPatience = TimeSpan.FromSeconds(15);
 
@@ -28,6 +28,7 @@ internal sealed class NativePlugin
     private readonly TaskCompletionSource<NativeSession> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource stopping = new();
     private readonly CancellationTokenSource crash = new();
+    private readonly TaskCompletionSource<string> unanswered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource hurrying = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public NativePlugin(NativeSurroundings surroundings, FetchedBuild build)
@@ -43,7 +44,9 @@ internal sealed class NativePlugin
 
     public CancellationToken Crash => crash.Token;
 
-    public bool IsGone => Ended.IsCompleted || ready.Task.IsFaulted || (ready.Task.IsCompletedSuccessfully && ready.Task.Result.Link.HasEnded);
+    public bool IsGone => Ended.IsCompleted || unanswered.Task.IsCompleted || ready.Task.IsFaulted || (ready.Task.IsCompletedSuccessfully && ready.Task.Result.Link.HasEnded);
+
+    public void EndUnanswered(string target) => unanswered.TrySetResult(target);
 
     public Task StopAsync()
     {
@@ -89,8 +92,9 @@ internal sealed class NativePlugin
         using var patience = new CancellationTokenSource(StartPatience, clock);
         using var starting = CancellationTokenSource.CreateLinkedTokenSource(patience.Token, stopping.Token);
         await surroundings.Landlock.WarnOnceAsync().ConfigureAwait(false);
-        await using var launch = await NativeLaunch.StartAsync(surroundings.Settings, surroundings.Starter, file.PluginTypeId, build.Location, file.Executable, clock, logger, starting.Token).ConfigureAwait(false);
-        using var receiver = new PoolLinkReceiver(surroundings.Services, file.PluginTypeId, clock);
+        await using var launch = await NativeLaunch.StartAsync(surroundings.Settings, surroundings.Homes, surroundings.Starter, file.PluginTypeId, build.Location, file.Executable, clock, logger, starting.Token).ConfigureAwait(false);
+        var guard = new NativeGuard(file.PluginTypeId, surroundings.Services);
+        using var receiver = new PoolLinkReceiver(guard.Services, file.PluginTypeId, clock);
         using var link = new FrameLink(launch.Stream, receiver, clock, logger, LinkLimits.OfPlugin);
         var over = Task.WhenAny(link.RunAsync(CancellationToken.None), launch.Process.Exited);
         await Task.WhenAny(receiver.Hello, over).WaitAsync(starting.Token).ConfigureAwait(false);
@@ -101,20 +105,37 @@ internal sealed class NativePlugin
         }
 
         await receiver.Hello.ConfigureAwait(false);
-        ready.SetResult(new NativeSession(file, link));
-        await Task.WhenAny(over, Task.Delay(Timeout.Infinite, stopping.Token)).ConfigureAwait(false);
+        ready.SetResult(new NativeSession(file, link, guard));
+        await Task.WhenAny(over, unanswered.Task, Task.Delay(Timeout.Infinite, stopping.Token)).ConfigureAwait(false);
         if (stopping.IsCancellationRequested)
         {
             await StopAsync(link, launch.Process).ConfigureAwait(false);
-        }
-        else
-        {
-            await launch.Process.StopAsync(ExitPatience).ConfigureAwait(false);
-            await crash.CancelAsync().ConfigureAwait(false);
+            return await launch.Process.Exited.ConfigureAwait(false);
         }
 
-        return await launch.Process.Exited.ConfigureAwait(false);
+        var exit = unanswered.Task.IsCompleted
+            ? await KillAsync(launch.Process, file.PluginTypeId, await unanswered.Task.ConfigureAwait(false), logger).ConfigureAwait(false)
+            : await EndAsync(launch.Process).ConfigureAwait(false);
+        await crash.CancelAsync().ConfigureAwait(false);
+        return exit;
     }
+
+    private static async Task<NativeExit> EndAsync(NativeProcess process)
+    {
+        await process.StopAsync(ExitPatience).ConfigureAwait(false);
+        return await process.Exited.ConfigureAwait(false);
+    }
+
+    private static async Task<NativeExit> KillAsync(NativeProcess process, string pluginTypeId, string target, ILogger logger)
+    {
+        LogUnanswered(logger, pluginTypeId, target);
+        await process.KillAsync().ConfigureAwait(false);
+        var exit = await process.Exited.ConfigureAwait(false);
+        return new NativeExit($"The plugin's process did not answer {target} in time and was ended. {exit.Text}");
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Plugin}: the process did not answer {Target} in time and is ended with everything that runs in it.")]
+    private static partial void LogUnanswered(ILogger logger, string plugin, string target);
 
     private async Task StopAsync(FrameLink link, NativeProcess process)
     {

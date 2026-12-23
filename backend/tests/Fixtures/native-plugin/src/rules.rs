@@ -50,6 +50,7 @@ pub fn check(rule: &str, call: &Call) -> Value {
             call.host.log(2, &"xü".repeat(20 << 20));
             Value::Null
         }
+        "abort" => std::process::abort(),
         "async" => both(call.host, "device.removed", json!({ "sourceId": "x" })),
         "async-failure" => both(call.host, "device.removed", json!({})),
         other => json!(format!("no rule {other}")),

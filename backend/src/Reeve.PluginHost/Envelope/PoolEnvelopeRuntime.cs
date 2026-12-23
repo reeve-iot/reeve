@@ -74,7 +74,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         var builds = new AssemblyBuilds(files, loggerFactory);
         var instances = new PoolInstanceHost(caller, replicas, builds, new PoolOutputLocators(observations, instanceCalls), clock, loggerFactory) { Homes = homes };
         var types = new PoolTypeHost(caller, replicas, builds, instances, clock, loggerFactory) { InstanceCalls = instanceCalls, Homes = homes };
-        var plugins = new NativePluginHost(native ?? NativePluginSettings.Default, files, new LinkedServices(caller, instanceCalls, observations, replicas, homes, loggerFactory), clock);
+        var plugins = new NativePluginHost(native ?? NativePluginSettings.Default, filesDirectory.PluginHomes, files, new LinkedServices(caller, instanceCalls, observations, replicas, homes, loggerFactory), clock);
         var instanceRuntime = new NativeInstanceRuntime(plugins, new PoolInstanceRuntime(instances));
         var scopeHost = new NativeScopeHost(plugins, types);
         var meters = new PluginMeterForwarder(caller, replicas, clock, loggerFactory.CreateLogger<PluginMeterForwarder>());

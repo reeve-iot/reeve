@@ -91,6 +91,85 @@ public sealed class NativeFailureTests
     }
 
     [Theory]
+    [InlineData("hang")]
+    [InlineData("stopped")]
+    public async Task A_process_that_does_not_answer_a_disposal_ends_with_all_its_instances(string does)
+    {
+        await using var rig = new NativeRig();
+        var (instances, _) = Hosts(rig);
+        var digest = rig.Offer((LifecycleTargets.Create, Created), (LifecycleTargets.Dispose, does));
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        await instances.CreateAsync(Creation(first, digest), Token);
+        await instances.CreateAsync(Creation(second, digest), Token);
+        var end = instances.EndOf(second)!;
+
+        await rig.PassTimeUntilAsync(instances.DisposeAsync(first, Token));
+        await rig.PassTimeUntilAsync(end);
+
+        (await end).Message.Should().Be($"The plugin's process did not answer {LifecycleTargets.Dispose} in time and was ended. The plugin's process was ended by the signal SIGKILL.");
+        await instances.CreateAsync(Creation(first, digest), Token);
+    }
+
+    [Fact]
+    public async Task An_instance_whose_creation_blocks_for_good_can_be_created_again()
+    {
+        await using var rig = new NativeRig();
+        var (instances, _) = Hosts(rig);
+        var digest = rig.Offer((LifecycleTargets.Create, "hang"));
+        var instanceId = Guid.NewGuid();
+        using var budget = new CancellationTokenSource();
+        var creation = instances.CreateAsync(Creation(instanceId, digest), budget.Token);
+        await rig.Logs.WaitForAsync(static entry => entry.Message == "sonoff: hanging");
+        await budget.CancelAsync();
+        await creation.Awaiting(static task => task).Should().ThrowAsync<OperationCanceledException>();
+        using var cleaning = new CancellationTokenSource();
+        var cleanup = instances.DisposeAsync(instanceId, cleaning.Token);
+
+        await cleaning.CancelAsync();
+        await cleanup.Awaiting(static task => task).Should().ThrowAsync<OperationCanceledException>();
+
+        using var again = new CancellationTokenSource();
+        var second = instances.CreateAsync(Creation(instanceId, digest), again.Token);
+        await rig.Logs.WaitForAsync(static entry => entry.Message == "sonoff: hanging", 2);
+        await again.CancelAsync();
+        await second.Awaiting(static task => task).Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Theory]
+    [InlineData(ScopeTargets.Open)]
+    [InlineData(ScopeTargets.Close)]
+    public async Task A_process_that_does_not_answer_for_a_scope_ends(string target)
+    {
+        await using var rig = new NativeRig();
+        var (instances, scopes) = Hosts(rig);
+        var digest = rig.Offer((LifecycleTargets.Create, Created), (target, "stopped"));
+        var (instanceId, binding) = (Guid.NewGuid(), Guid.NewGuid());
+        await instances.CreateAsync(Creation(instanceId, digest), Token);
+        var end = instances.EndOf(instanceId)!;
+
+        var use = UseScopeAsync(scopes, binding, digest);
+        await rig.PassTimeUntilAsync(use.ContinueWith(static _ => { }, TaskScheduler.Default));
+        await rig.PassTimeUntilAsync(end);
+
+        (await end).Message.Should().StartWith($"The plugin's process did not answer {ScopeTargets.Close} in time and was ended.");
+        scopes.Find(new PoolRequestContext(Fatal, Meta(PoolRequestMeta.Binding, binding))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_health_of_a_process_that_does_not_answer_is_given_up()
+    {
+        await using var rig = new NativeRig();
+        var (instances, _) = Hosts(rig);
+        var instanceId = Guid.NewGuid();
+        await instances.CreateAsync(Creation(instanceId, rig.Offer((LifecycleTargets.Create, Created), (LifecycleTargets.Health, "stopped"))), Token);
+
+        var health = instances.HealthAsync(instanceId, Token);
+        await rig.PassTimeUntilAsync(health.ContinueWith(static _ => { }, TaskScheduler.Default));
+
+        (await health.Awaiting(static task => task).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task A_process_that_hangs_at_its_stop_is_killed(bool poolStops)
@@ -122,14 +201,16 @@ public sealed class NativeFailureTests
         (await end.WaitAsync(NativeRig.HangGuard)).Message.Should().Be("The plugin's process was ended by the signal SIGABRT.");
     }
 
-    [Fact]
-    public async Task A_kernel_without_landlock_is_reported_once()
+    [Theory]
+    [InlineData(0, "files")]
+    [InlineData(5, "signals")]
+    public async Task What_the_kernel_cannot_refuse_a_plugin_is_reported_once(int landlock, string missing)
     {
         var tools = Directory.CreateTempSubdirectory("native-tools-");
         try
         {
             var launcher = Path.Combine(tools.FullName, "reeve-launch");
-            await File.WriteAllTextAsync(launcher, $"#!/bin/sh\nif [ \"$1\" = --landlock ]; then echo 0; else exec {NativeTestTools.Launcher} \"$@\"; fi\n", Token);
+            await File.WriteAllTextAsync(launcher, $"#!/bin/sh\nif [ \"$1\" = --landlock ]; then echo {landlock}; else exec {NativeTestTools.Launcher} \"$@\"; fi\n", Token);
             if (!OperatingSystem.IsWindows())
             {
                 File.SetUnixFileMode(launcher, UnixFileMode.UserRead | UnixFileMode.UserExecute);
@@ -141,7 +222,7 @@ public sealed class NativeFailureTests
             await instances.CreateAsync(Creation(Guid.NewGuid(), rig.Offer((LifecycleTargets.Create, Created))), Token);
             await instances.CreateAsync(Creation(Guid.NewGuid(), rig.Offer((LifecycleTargets.Create, Created), ("other", "build"))), Token);
 
-            rig.Logs.Entries.Where(static entry => entry.Level == LogLevel.Warning).Should().ContainSingle().Which.Message.Should().Contain("Landlock");
+            rig.Logs.Entries.Where(static entry => entry.Level == LogLevel.Warning).Should().ContainSingle().Which.Message.Should().Contain("Landlock").And.Contain(missing);
         }
         finally
         {
@@ -159,6 +240,12 @@ public sealed class NativeFailureTests
         await instances.DisposeAsync(instanceId, Token);
         rig.Time.Advance(NativePluginHost.IdleTime);
         await plugin.Ended;
+    }
+
+    private static async Task UseScopeAsync(NativeScopeHost scopes, Guid binding, string digest)
+    {
+        await scopes.OpenAsync(Opening(binding, digest), describe: false, Token);
+        await scopes.CloseAsync(binding, Token);
     }
 
     private static async Task CallFatalAsync(NativeInstanceRuntime instances, Guid instanceId) =>

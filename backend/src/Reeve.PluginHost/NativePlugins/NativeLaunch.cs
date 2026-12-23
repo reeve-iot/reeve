@@ -1,5 +1,7 @@
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Link;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -9,14 +11,17 @@ namespace Reeve.PluginHost.NativePlugins;
 internal sealed partial class NativeLaunch(NativeProcess process, Stream stream, string privateDirectory, ILogger logger) : IAsyncDisposable
 {
     private const string SocketName = "pool";
+    private const int SocketLevel = 1;
+    private const int PeerCredentials = 17;
 
     public NativeProcess Process => process;
 
     public Stream Stream => stream;
 
-    public static async Task<NativeLaunch> StartAsync(NativePluginSettings settings, NativeStarter starter, string pluginTypeId, string buildDirectory, string executable, TimeProvider clock, ILogger logger, CancellationToken cancellationToken)
+    public static async Task<NativeLaunch> StartAsync(NativePluginSettings settings, string homes, NativeStarter starter, string pluginTypeId, string buildDirectory, string executable, TimeProvider clock, ILogger logger, CancellationToken cancellationToken)
     {
-        var privateDirectory = Directory.CreateTempSubdirectory("reeve-native-").FullName;
+        var privateDirectory = Path.Combine(homes, Path.GetRandomFileName());
+        PoolFileDirectory.CreateForOwner(privateDirectory);
         NativeProcess? process = null;
         try
         {
@@ -28,7 +33,7 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
             MakeExecutable(program);
             var command = new NativeCommand(settings.Launcher, privateDirectory, buildDirectory, settings.Directory, settings.MemoryLimitBytes, EnvironmentOf(path), program, []);
             process = NativeProcess.Start(starter, command, pluginTypeId, clock, logger);
-            var stream = new NetworkStream(await AcceptAsync(listener, process, cancellationToken).ConfigureAwait(false), ownsSocket: true);
+            var stream = new NetworkStream(await AcceptAsync(listener, process, logger, cancellationToken).ConfigureAwait(false), ownsSocket: true);
             File.Delete(path);
             return new NativeLaunch(process, stream, privateDirectory, logger);
         }
@@ -62,17 +67,35 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
         }
     }
 
-    private static async Task<Socket> AcceptAsync(Socket listener, NativeProcess process, CancellationToken cancellationToken)
+    private static async Task<Socket> AcceptAsync(Socket listener, NativeProcess process, ILogger logger, CancellationToken cancellationToken)
     {
         using var accepting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var accept = listener.AcceptAsync(accepting.Token).AsTask();
-        if (await Task.WhenAny(accept, process.Exited).ConfigureAwait(false) == process.Exited)
+        while (true)
         {
-            await accepting.CancelAsync().ConfigureAwait(false);
-            throw new PoolCallException(PluginCallCodes.AssemblyNotLoadable, (await process.Exited.ConfigureAwait(false)).Text);
-        }
+            var accept = listener.AcceptAsync(accepting.Token).AsTask();
+            if (await Task.WhenAny(accept, process.Exited).ConfigureAwait(false) == process.Exited)
+            {
+                await accepting.CancelAsync().ConfigureAwait(false);
+                throw new PoolCallException(PluginCallCodes.AssemblyNotLoadable, (await process.Exited.ConfigureAwait(false)).Text);
+            }
 
-        return await accept.ConfigureAwait(false);
+            var connection = await accept.ConfigureAwait(false);
+            var peer = PeerOf(connection);
+            if (peer == process.Id)
+            {
+                return connection;
+            }
+
+            LogStranger(logger, peer);
+            connection.Dispose();
+        }
+    }
+
+    private static int PeerOf(Socket connection)
+    {
+        Span<byte> credentials = stackalloc byte[3 * sizeof(int)];
+        connection.GetRawSocketOption(SocketLevel, PeerCredentials, credentials);
+        return MemoryMarshal.Read<int>(credentials);
     }
 
     private static void MakeExecutable(string program)
@@ -96,6 +119,9 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
 
         return environment;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The connection for a native plugin was taken by another process ({Process}), which was turned away.")]
+    private static partial void LogStranger(ILogger logger, int process);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The directory {Directory} of a native plugin that has ended could not be deleted: {Reason}")]
     private static partial void LogNotDeleted(ILogger logger, string directory, string reason);

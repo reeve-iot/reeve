@@ -93,6 +93,24 @@ public sealed class LauncherTests : IDisposable
     }
 
     [Fact]
+    public async Task Files_of_the_pool_that_cannot_be_closed_stop_the_start()
+    {
+        var run = await RunAsync([NativeTestTools.WithoutCloseRange, .. Command(0, [], "/usr/bin/true")]);
+
+        run.Exit.Should().Be(LauncherFailed);
+        run.Error.Should().Contain("open files of the pool cannot be closed");
+    }
+
+    [Fact]
+    public async Task The_plugin_leads_a_process_group_of_its_own()
+    {
+        var run = await LaunchAsync(0, [], "/usr/bin/cut", "-d ", "-f1,5", "/proc/self/stat");
+
+        var ids = run.Output.Trim().Split(' ');
+        ids[1].Should().Be(ids[0]);
+    }
+
+    [Fact]
     public async Task The_plugin_reads_its_build_and_writes_only_to_its_private_directory()
     {
         RequireLandlock(1);

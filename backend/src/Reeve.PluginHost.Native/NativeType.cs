@@ -136,8 +136,8 @@ internal sealed class NativeType : IPluginBuilds, IPluginBuild, IPluginCode
         Require(file.Declared.Parts.AlertSubscribers.Count > 0, "alert subscribers", NativeOperations.AlertSubscribe, NativeOperations.AlertDeliver, NativeOperations.AlertUnsubscribe);
         Require(file.Declared.Factory is { SupportsConfigFlow: true }, "a config flow", NativeOperations.ConfigFlowStart, NativeOperations.ConfigFlowSubmit);
         Require(Answers(NativeOperations.ActionFlowStart), "actions", NativeOperations.ActionFlowSubmit, NativeOperations.MenuGet);
-        Require(Table.RepairFlowIds.Count > 0, "repair flows", NativeOperations.RepairFlowStart, NativeOperations.RepairFlowSubmit);
-        if (Answers(NativeOperations.RepairFlowStart) && Table.RepairFlowIds.Count == 0)
+        Require(Table.Facts.RepairFlowIds is { Count: > 0 }, "repair flows", NativeOperations.RepairFlowStart, NativeOperations.RepairFlowSubmit);
+        if (Answers(NativeOperations.RepairFlowStart) && Table.Facts.RepairFlowIds is null or { Count: 0 })
         {
             throw new InvalidOperationException($"The plugin answers '{NativeOperations.RepairFlowStart.Name}', but its facts name no 'repairFlowIds'.");
         }

@@ -86,7 +86,7 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
     {
         try
         {
-            await self.Close(binding).ConfigureAwait(false);
+            await self.Close(binding).ConfigureAwait(true);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
