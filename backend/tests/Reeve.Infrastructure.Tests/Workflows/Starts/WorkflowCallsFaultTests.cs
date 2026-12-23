@@ -88,6 +88,40 @@ public sealed class WorkflowCallsFaultTests
         await workflowGrain.Received(cancelsRun ? 1 : 0).Cancel(runId);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_host_that_stops_ends_the_wait_with_a_lost_outcome_and_leaves_the_run(bool queued, bool callerGoesToo)
+    {
+        await StartedAsync(queued ? new WorkflowStartResult.Queued(runId) : null);
+        using var stopping = new CancellationTokenSource();
+        using var caller = new CancellationTokenSource();
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        workflowGrain.Placed(runId, Arg.Any<CancellationToken>()).Returns(given =>
+        {
+            waiting.TrySetResult();
+            return new TaskCompletionSource<WorkflowStartAnswer>().Task.WaitAsync(given.Arg<CancellationToken>());
+        });
+        runGrain.Settled(Arg.Any<CancellationToken>()).Returns(given =>
+        {
+            waiting.TrySetResult();
+            return new TaskCompletionSource<WorkflowRunSettling>().Task.WaitAsync(given.Arg<CancellationToken>());
+        });
+
+        var call = Calls().CallAsync(
+            new WorkflowCall(new WorkflowStartCommand(workflowId)) { CancelsRun = true, HostStopping = stopping.Token }, caller.Token);
+        await waiting.Task;
+        await stopping.CancelAsync();
+        if (callerGoesToo)
+            await caller.CancelAsync();
+
+        var lost = (await FluentActions.Awaiting(() => call).Should().ThrowAsync<WorkflowOutcomeLostException>()).Which;
+        lost.ExecutionId.Should().Be(runId);
+        await workflowGrain.DidNotReceive().Cancel(runId);
+    }
+
     [Fact]
     public async Task A_row_that_cannot_be_read_after_the_run_finished_says_the_outcome_is_lost()
     {
@@ -195,8 +229,11 @@ public sealed class WorkflowCallsFaultTests
                 outcome is null ? null : DateTimeOffset.UnixEpoch),
             [], "{}"));
 
+    private WorkflowCalls Calls() =>
+        new(starts, cluster, store, null!, TimeProvider.System, NullLogger<WorkflowCalls>.Instance);
+
     private Task<WorkflowCallResult> CallAsync(bool cancelsRun = false, CancellationToken cancellationToken = default) =>
-        new WorkflowCalls(starts, cluster, store, null!, TimeProvider.System, NullLogger<WorkflowCalls>.Instance)
+        Calls()
             .CallAsync(
                 new WorkflowCall(new WorkflowStartCommand(workflowId)) { CancelsRun = cancelsRun }, cancellationToken);
 }
