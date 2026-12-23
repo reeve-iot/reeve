@@ -28,8 +28,8 @@ Readiness says only that the replica has started and is not stopping. A fenced r
 ### Who should hold `workloads.approve`?
 
 Only someone you would trust with root on the nodes. It approves privileged containers, device passthrough and host
-paths. In the same way, install a native plugin only from a publisher you would trust to run any program on the
-host: nothing sandboxes a native plugin, and network policy and an egress firewall are the only containment.
+paths. In the same way, install a plugin only from a publisher you would trust to run any program on the
+host: nothing sandboxes a plugin, .NET or native, and network policy and an egress firewall are the only containment.
 
 ### The page shows a network error right after a restart from the Cluster tab
 

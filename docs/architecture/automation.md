@@ -39,7 +39,7 @@ resolved elsewhere, suspension or an expression port is refused alone, and its p
 [plugins](plugins.md#a-plugin-block-is-an-action-control-flow-belongs-to-the-host)). A refused built-in block fails
 startup and a plugin block the library refuses to describe is declined at plugin load. A plugin update replaces the
 plugin's whole set and never removes a block another owner holds. A block factory that cannot describe itself is dropped from the palette with an Error log.
-A native plugin's blocks are registered from its manifest before any run can start.
+A plugin's blocks are registered from its manifest before any run can start.
 
 ### Every start passes one gate for switched-off workflows
 
@@ -56,7 +56,7 @@ answers as a refusal, not as a run with empty outputs. Admission also refuses, a
 |---|---|
 | `scripting-switched-off` | The version holds the C# script block while scripting is switched off. |
 | `script-plugin-missing` | The version holds the C# script block while scripting is on and no plugin has registered it (the plugin `csharp-script` is not installed, its pool is starting or has crashed, or its registration was refused). The message says the block is not available and names the plugin to install or its pool to check. |
-| `plugin-uninstalled` | The version holds a block of a native plugin this replica is retiring after an uninstall (`Manual` and `Trigger` starts only; see [plugins](plugins.md#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)). |
+| `plugin-uninstalled` | The version holds a block of a plugin this replica is retiring after an uninstall (`Manual` and `Trigger` starts only; see [plugins](plugins.md#an-uninstall-retires-a-plugins-blocks-once-no-live-run-uses-them)). |
 
 The library's execute endpoint answers these with `403` and the code, a debug-session start with `409`. A trigger start
 is logged.
@@ -384,7 +384,7 @@ debugger.
 
 ### Scripts run in the `csharp-script` plugin behind `workflows.scripting`
 
-The host ships no script block. The id `CSharpScript` belongs to the native plugin type `csharp-script`: the registry
+The host ships no script block. The id `CSharpScript` belongs to the plugin type `csharp-script`: the registry
 gives it to that plugin's block only when the block declares itself privileged and scripting is on, and refuses it to
 a host block at start. Its scripts run in the plugin's pool and reach the backend through the script host targets, as
 the run's owner and in the run's execution, as

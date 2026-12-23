@@ -376,10 +376,11 @@ refused.
 | `sdk_floor_missing` | The release declares no `minSdkVersion`: it was built before the SDK split | Update to a release built on SDK 1.4.0 or later |
 | `sdk_floor_below_build` | The verified signature covers a `deps.json` that names a `Reeve.PluginAbstractions` above the declared `minSdkVersion`, or in another major | The publisher packs it again |
 | `target_framework_unsupported` | The entry assembly targets a .NET major newer than the host's runtime, or no build of the list targets one the runtime can run. The compatibility warning mode does not admit it | Upgrade Reeve |
+| `runtime_identifier_unsupported` | A native plugin has no build for the platform the backend runs on. The detail names the platforms it is built for. The compatibility warning mode does not admit it | Ask the publisher for a build for that platform (`linux-x64` or `linux-arm64`) |
 | `signature_retired` | The manifest carries an Ed25519 signature, which Reeve no longer accepts | Update to a release signed with ML-DSA-65 |
 | `signature_required` | `Plugins:RequireSignature` is on and the artifact is unsigned or failed verification | Install a signed release, or trust its key |
-| `invalid_build` | A `builds` list is malformed or one of its builds fails verification. Malformed: declared beside a top-level `sha256`, `signature`, `minSdkVersion`, `minBackendVersion` or `compatibility`; empty; a framework that is not `netN.0` (N below 1000); two builds of one framework; some builds signed and others not; an unknown or malformed build field; on a GitHub or GitLab release. Failing: a missing build directory or entry, an entry that is not managed, a framework attribute or a SHA-256 that differs from the claim, builds that verify to different statuses or keys, or a `reeve-plugin.json` below the layer's top. A flat manifest's entry hash mismatch uses the same code. The detail names the build | The publisher packs the release again |
-| `invalid_asset_name`, `invalid_sha256` | The entry assembly's name has path separators or fails the filename pattern; a hash is not 64 lower-case hex characters | The publisher fixes the manifest |
+| `invalid_build` | A `builds` list is malformed or one of its builds fails verification. Malformed: declared beside a top-level `sha256`, `signature`, `minSdkVersion`, `minBackendVersion` or `compatibility`; empty; a framework that is not `netN.0` (N below 1000) or a platform that is not `linux-x64` or `linux-arm64`; two builds of one target; some builds signed and others not; an unknown or malformed build field; on a GitHub or GitLab release. Failing: a missing build directory or entry, an entry that is not managed, a framework attribute or a SHA-256 that differs from the claim, builds that verify to different statuses or keys, or a `reeve-plugin.json` below the layer's top. For a native plugin also: no `reeve-native.json` in a build or one that differs from the manifest, a program that is not a dynamically linked one for the build's platform or does not need `libreeve.so.1`, a glibc newer than 2.43, or a `libreeve.so` in the build. A flat manifest's entry hash mismatch uses the same code. The detail names the build | The publisher packs the release again |
+| `invalid_asset_name`, `invalid_sha256` | The name of the entry assembly or the executable has path separators or fails the filename pattern; a hash is not 64 lower-case hex characters | The publisher fixes the manifest |
 | `untrusted_host` | The download host is outside the allowlist | Add the host to `Repositories:AllowedHosts` |
 | `oci_pull_failed` | The registry did not deliver the artifact | Check the registry and its credential |
 | `sha256_mismatch`, `artifact_digest_mismatch` | The downloaded bytes do not hash to the digest the release declares | Install again; if it stays, the publisher's release is inconsistent |
@@ -394,9 +395,9 @@ The pool's own code and text answer with 422. The version before it goes on runn
 
 | Code | Meaning |
 |---|---|
-| `type_not_found` | The assembly exports no plugin of the manifest's type id |
-| `declaration_mismatch` | The assembly differs from the manifest's declaration; the text names the member |
-| `assembly_not_loadable`, `preflight_host_type_missing` | The assembly or one it needs cannot be loaded, or it uses a type this host does not provide |
+| `type_not_found` | The plugin's code holds no plugin of the manifest's type id |
+| `declaration_mismatch` | The assembly differs from the manifest's declaration, or a native plugin's program does not answer what its declaration needs; the text names what differs |
+| `assembly_not_loadable`, `preflight_host_type_missing` | The assembly or one it needs cannot be loaded, or it uses a type this host does not provide; a native plugin's program did not start, ended at once or brought its own `libreeve.so.1` |
 | `factory_failed`, `plugin_failed` | The plugin's own code failed while it was described |
 | `response_too_large`, `malformed_response` | The description cannot be used |
 | `plugin_files_unreadable` | The backend cannot read the build's files; the text says what is wrong |
@@ -514,8 +515,8 @@ every other replica with its next refresh. The uninstall then deletes the stored
 within 10 minutes in all. Installing the type again asks for consent again.
 
 The type's workflow blocks go once no live run uses them, and stay until the replica restarts when a run still does ([an
-uninstall retires a native plugin's
-blocks](../architecture/plugins.md#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)). Its
+uninstall retires a plugin's
+blocks](../architecture/plugins.md#an-uninstall-retires-a-plugins-blocks-once-no-live-run-uses-them)). Its
 discovery matchers go at once. No new alert reaches its alert subscribers, and each is disposed once the deliveries in
 progress end, waited for at most 30 seconds.
 

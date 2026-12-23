@@ -13,7 +13,15 @@ Added:
 - **Administrators can keep password sign-in while single sign-on is in use.**
   `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start. Under Compose set
   `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
-- **Reeve SDK 1.13.0.** The host provides SDK 1.13.0, so a plugin whose manifest requires it installs.
+- **Plugins in Rust, C and other compiled languages.** A plugin can be a Linux program instead of a .NET assembly. You
+  install, update and configure it like any other. It runs in a process of its own in the pool, so a crash ends that
+  plugin only, and Reeve starts it again and shows why it ended. The version list shows the platforms it is built for and
+  offers no install when yours is missing. It cannot deploy workloads, and the ports it opens are not limited, the same
+  as for a .NET plugin ([native plugins in a pool](docs/operations/plugin-pools.md#native-plugins-in-a-pool)).
+- **For plugin authors: a C interface and a Rust crate.** `reeve.h` and the crate `reeve-plugin` come with the SDK, and
+  `reeve-plugindev pack` builds a release for `linux-x64` and `linux-arm64`
+  ([native plugins](docs/development/plugin-authoring.md#native-plugins)).
+- **Reeve SDK 1.14.1.** The host provides SDK 1.14.1, so a plugin whose manifest requires it installs.
 - **A page for one plugin pool.** The name of a pool on the Pools tab opens its page: its replicas and their state, which
   instances run on each with their health and fault, how often a start failed and when the next try is due, the pool's
   open alerts, its actions, its deployment and its log, which for a pool with several replicas is that of the replica
@@ -1523,7 +1531,7 @@ Upgrading from 1.2.0:
   `plugin.load.rejected` with the reason `manifest_missing`. See
   [the declaration](docs/development/plugin-authoring.md#the-declaration),
   [upgrading](docs/operations/upgrading.md#before-you-start) and
-  [troubleshooting](docs/operations/troubleshooting.md#a-native-plugin-type-the-backend-refuses).
+  [troubleshooting](docs/operations/troubleshooting.md#a-plugin-type-the-backend-refuses).
 - **Breaking:** a native plugin runs only in a pool process, a child of the backend. The backend loads no plugin
   assembly, holds no load context and waits for no unload, and a plugin's code shares nothing with the backend's
   process: its static state is shared with the other plugins of its pool and never with the backend, its working
@@ -1549,7 +1557,7 @@ Upgrading from 1.2.0:
   is refused as `block_declaration_refused`; the code is 1.2.0's, and the block is now judged from the manifest's
   declaration, which also refuses a block with a port that is both an input and an output. `reeve-plugindev pack` runs
   none of these checks, so a release packed with it can be refused here. See
-  [troubleshooting](docs/operations/troubleshooting.md#a-native-plugin-type-the-backend-refuses).
+  [troubleshooting](docs/operations/troubleshooting.md#a-plugin-type-the-backend-refuses).
 - **Breaking:** a native plugin's host services cross the process boundary to the pool, with these limits:
   - The host facades its grant holds: device read, control and event contribution, scenes, settings, OAuth tokens and
     refresh context, the distributed cache, push devices, workload commands, observation and endpoint resolution, and

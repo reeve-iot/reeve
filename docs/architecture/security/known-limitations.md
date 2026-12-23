@@ -8,19 +8,40 @@ and [secrets and audit](secrets-and-audit.md).
 
 ## Code that runs with full trust
 
-### A native plugin is not contained
+### A plugin is not contained
 
-A native plugin is a .NET assembly that runs in the process of a
-[pool](../plugins.md#the-connection-of-a-pool), a process in a container of its own. Reeve deploys the pool as an
+A plugin runs in a
+[pool](../plugins.md#the-connection-of-a-pool), a container of its own: a .NET plugin in the pool's process, a native
+plugin, which is a Linux program, in a process beside it. Reeve deploys the pool as an
 application through the workload provider, which runs it as the user and group 1654 with a read-only root file system,
 a disk scratch directory for its files and a memory scratch `/tmp`, on the provider's network ([the pool's
 settings](../../operations/plugin-pools.md#settings-of-the-pool)). It has the network of its own container or pod and
 none of the backend's files, secrets, environment, loopback or ServiceAccount token (what a pool
 shares is [stated in plugin trust](plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend)). The
 plugin can reach whatever its process can read or connect to, whatever its declared permissions say. The permission
-prompt is consent and an audit trail, not containment. Mitigation: install native plugins only from publishers you would
+prompt is consent and an audit trail, not containment. Mitigation: install plugins only from publishers you would
 let run any program on the server, and pin or trust signing keys. See
 [plugin trust](plugin-trust.md#how-a-plugin-runs).
+
+A native plugin is separated from the pool and from other plugins by its process and, where the kernel has it, by
+Landlock. That is no containment either ([what separates a native plugin](plugin-trust.md#what-separates-a-native-plugin)).
+Four gaps are accepted:
+
+- **Its network is not limited.** It opens any port to any address the container reaches. The kernel's own means covers
+  TCP ports only and no addresses, and a .NET plugin has no such limit either. Mitigation: a network policy or an egress
+  firewall around the pool containers.
+- **A kernel without Landlock separates no files.** The plugin can then read the pool's files, its environment and token,
+  and the files of other plugins. The pool starts it all the same and logs a Warning, because the plugin is trusted code either way.
+  Before Linux 6.12 it can also signal the other processes of the pool, which the pool logs as well. Mitigation: run
+  the pools on Linux 6.12 or later with Landlock on.
+- **Its memory limit counts the data of one process.** A process it starts has the same limit again, and shared memory and
+  the files in its private directory below `/tmp` are not counted. All of it counts toward the pool's container. When
+  that runs out, the kernel may end the whole container on Kubernetes, with every plugin of the replica. Mitigation: give
+  a plugin that needs much memory a pool of its own.
+- **Backend and pools need one architecture.** The backend picks the build of a native plugin for the platform it runs on
+  itself and does not ask the pool for its own. In a cluster of mixed nodes a pool on the other architecture gets a
+  program it cannot start, and the instances fault with a text that says so. Mitigation: keep the backend and the pools on
+  nodes of one architecture.
 
 A pool runs a plugin from its own copy of the build, which it fetches into
 `reeve-pool-files/{pool id}` in its disk scratch directory, mounted at `/var/lib/reeve`. Four limits follow
@@ -37,7 +58,7 @@ A pool runs a plugin from its own copy of the build, which it fetches into
 - The operating system maps a native library as executable, so a library of such a plugin fails to load from a file
   system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. The pool's
   files directory is a disk directory and not a `tmpfs` for that reason.
-- A plugin writes nothing in the directory of its build, in any pool. A pool refuses the next
+- A plugin writes nothing in the directory of its build, in any pool. Landlock refuses it to a native plugin. A pool refuses the next
   load of a build whose copy holds a file that is not listed. The check runs when the pool loads the build: a start and
   a scope open that has to load it fail with a text that names the file and says to use a release that does not write
   there. A scope open that finds the build's context already loaded is not checked, and a file that the runtime reads
@@ -51,22 +72,23 @@ copy. The backend does not detect the file for a build whose signature it does n
 signed, a build whose signer no configured key accepts, or any build on a platform that cannot verify signatures; the
 rule holds all the same.
 
-### A native plugin's manifest is not signed
+### A plugin's manifest is not signed
 
-A native plugin's `reeve-plugin.json` carries the `declared` section that the backend builds the plugin's type, its
+A plugin's `reeve-plugin.json` carries the `declared` section that the backend builds the plugin's type, its
 workflow blocks and alert subscribers from, and the manifest is not covered by the artifact's signature: a
 signature covers the build's files, and the manifest is written by the host or the packer beside them. The backend reads the
 section from the installation record, so whoever can write the database can change it. Verification before the first use limits what that buys: the pool
-describes the assembly at the first use of a type on each pool process and the backend refuses the type when the
+describes the plugin at the first use of a type on each pool process and the backend refuses the type when the
 description differs from the section, so a section cannot make an assembly do or declare something it does not
-contain. The section grants nothing by itself: every permission, host and device type a plugin holds is an operator's
+contain. A native plugin is described from the declaration packed into its build, and its program is checked for the
+operations the declaration needs, not for its texts. The section grants nothing by itself: every permission, host and device type a plugin holds is an operator's
 grant, clamped to what the manifest requests, and consent is recorded per grant, so a changed section can widen only
 what a plugin requests and never what it holds. Mitigation: keep the
 database writable only by the backend.
 
-### A native plugin's own HTTP client bypasses the egress guard
+### A plugin's own HTTP client bypasses the egress guard
 
-Only the HTTP client the host vends to a plugin is guarded. A native plugin that builds its own client
+Only the HTTP client the host vends to a plugin is guarded. A plugin that builds its own client
 reaches any address, and the call appears in neither the block log nor the call log. The host does not
 try to intercept such calls in the application. Mitigation: a Kubernetes network policy or an egress firewall around the backend.
 
@@ -79,16 +101,17 @@ operator gives its container, which the backend does not see, so a raw socket or
 reaches any address the container reaches, and the backend sees nothing of it. Mitigation: a network policy or an egress
 firewall around the backend container and around the pool containers.
 
-The unit of isolation is the pool process, not the instance or the scope. The backend authenticates the pool, not the
-binding, so plugin code can name any instance and any binding of its pool on every `host.*` call. Within the grant of
+For .NET plugins the unit of isolation is the pool process, not the instance or the scope. The backend authenticates the
+pool, not the binding, so their code can name any instance and any binding of its pool on every `host.*` call. Within the grant of
 the one it names, that includes reading its tokens and configuration and using its egress grant; it can also read the proxy credentials of every binding in the process from memory,
 so one binding can borrow another's egress and file certificate reports for it. The password crosses the pools' network
 in clear, because SOCKS5 username and password authentication is not encrypted, and it protects one binding and its
 allowlist, not the backend. Every destination host name and port and the whole request and answer of a plain-HTTP target
 cross that hop in clear too, and TLS on the pool's gateway URL does not cover the proxy's port. When that URL is `http`
 or `ws`, the session itself is unencrypted as well ([with the Manual
-provider](../../operations/plugin-pools.md#with-the-manual-provider)). Every native type assigned to a pool shares that
-pool's process; no configuration separates two pooled types of one pool from each other. See [the pool process is the
+provider](../../operations/plugin-pools.md#with-the-manual-provider)). Every .NET plugin type assigned to a pool shares that
+pool's process; no configuration separates two of them from each other. A native plugin names only the instances and
+scopes of its own process and holds only their credentials. See [the pool process is the
 unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
 The proxy password of an instance is its pool id under ASP.NET data protection, which every replica can check and which
@@ -131,8 +154,8 @@ and started them again. Their calls to the backend fail, because their silo is g
 kept by the pool process itself, so a frozen copy still holds the leases it granted itself and the backend cannot take them. What they do on their own,
 over a device connection of the plugin's own, the backend does not see. It is accepted because a process in another
 container cannot be ended from the backend, and a frozen process that thaws finds its silo declared dead, stops that
-silo with its old copies and starts a new one. A plugin that does not stop within 5 s keeps running until the process is
-replaced. Mitigation: do not pause a pool container, and give it a restart policy.
+silo with its old copies and starts a new one. A .NET plugin that does not stop within 5 s keeps running until the process is
+replaced; a native one is killed. Mitigation: do not pause a pool container, and give it a restart policy.
 
 ### The mirrored meters of a pool grow until the pool leaves the roster
 
@@ -163,7 +186,7 @@ build order. Mitigation: run a pool from the image of the release, never from a 
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 
 After its stop begins, a pool process ends within 25 s whatever its plugins do, through `Environment.Exit`. A
-`ProcessExit` handler of a plugin runs inside `Environment.Exit` and is not covered: a handler that never returns keeps
+`ProcessExit` handler of a .NET plugin runs inside `Environment.Exit` and is not covered: a handler that never returns keeps
 the process alive: nothing asks it to stop and it does not exit, so the workload provider does not restart it either. It is accepted
 because a handler that never returns is a defect of the plugin, and the case is rare. Mitigation: none that acts by
 itself; an operator who finds a pool still running after its stop began stops and starts it on its card in the Pools
@@ -183,7 +206,7 @@ untrusted input into a script.
 The Compose stack leaves the Docker socket out by default, and workloads then run on the Manual provider. An operator
 who wants the Docker workload provider adds the `docker-compose.docker-workloads.yml` overlay, which mounts the socket
 and the socket's group into the backend. From then on anyone who controls the backend process or its pool process, so a
-native plugin or a workflow script, is root on the host: a read-only mount does not restrict the API, and a socket
+plugin or a workflow script, is root on the host: a read-only mount does not restrict the API, and a socket
 proxy cannot filter the container-create body the provider needs. Mitigation: keep the overlay off unless you run
 workloads on Docker, or use the Kubernetes provider, rootless Docker or Podman, or a dedicated virtual machine. See
 [the Docker socket](plugin-trust.md#the-docker-socket).
@@ -571,7 +594,7 @@ These are not security boundaries, but an operator reading the figures they affe
   not return holds nothing of the backend's: the handler and its queue run in the pool, a delivery is a one-way call
   that returns once the client has sent it, and the next update of that subscription is delivered when the deadline has
   passed.
-- **A refusal kept for a pool outlives that pool's restart.** A native type that the pool
+- **A refusal kept for a pool outlives that pool's restart.** A plugin type that the pool
   refused at its first use stays refused after the pool's process restarts, though the operator may have repaired the
   pool's image or files directory. A refusal of the pool the type is assigned to withdraws the type's blocks, triggers
   and alert subscribers, and only a registration or the backend's boot adds them again, so dropping it with the pool's
@@ -608,7 +631,8 @@ What holds for every pool, with one replica or several:
   rotation replaces all replicas without a hand-over ([the token and its
   rotation](../../operations/plugin-pools.md#the-token-and-its-rotation)). The replicas of a deleted pool end the
   same way, because the delete revokes the token first.
-- **A plugin that crashes its process takes the pool's replicas down one after another.** Its instance starts again on a
+- **A .NET plugin that crashes its process takes the pool's replicas down one after another.** A native plugin ends its
+  own process only. The instance of a .NET plugin starts again on a
   surviving replica and can end that one too, with every other instance there. A crash during the start is held back by
   the growing delay between start attempts, which also holds back the instances that were starting beside it, at most 15
   minutes at a time. A crash after a successful start is not held back: only the workload provider's restart delay slows

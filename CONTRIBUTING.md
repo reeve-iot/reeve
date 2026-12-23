@@ -11,7 +11,7 @@ cd deploy && cp .env.example .env
 docker compose up -d                 # TimescaleDB, backend, frontend
 ```
 
-The stack starts no plugin pool; native plugins need one that Reeve deploys through a workload provider
+The stack starts no plugin pool; plugins need one that Reeve deploys through a workload provider
 ([getting started](docs/development/getting-started.md)). Reeve ships no
 MQTT broker. An MQTT plugin connects to one you run.
 

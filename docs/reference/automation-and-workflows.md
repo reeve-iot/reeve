@@ -648,7 +648,7 @@ reason. `TimedOut` is the engine cancelling its own timeout.
 
 ## C# scripting
 
-The `CSharpScript` block is provided by the native plugin `csharp-script`, installed from the plugin catalogue. The
+The `CSharpScript` block is provided by the plugin `csharp-script`, installed from the plugin catalogue. The
 host ships no script block of its own and no host block may take the id. Scripts run in the plugin's pool and reach
 the host through the script host (`Host`), whose calls act as the workflow owner. A script runs arbitrary code with the access
 the plugin's grants and the owner's permissions give it, so the control is the privilege level: the block id needs
@@ -732,7 +732,7 @@ does not start a run immediately (skipped, restarted, queued, dropped) writes no
 | Overflow set to `Error` and the budget is exhausted | `409` | `{ workflowId, mode, outcome, message }` |
 | The version, or a sub-workflow it calls, holds the C# script block and the deployment turned scripting off | `403` | Problem details with `code: "scripting-switched-off"` |
 | The version, or a sub-workflow it calls, holds the C# script block and the plugin `csharp-script` is not installed | `403` | Problem details with `code: "script-plugin-missing"`, naming the plugin |
-| The version, or a sub-workflow it calls, holds a block of a native plugin whose uninstall this replica is retiring | `403` | Problem details with `code: "plugin-uninstalled"`, naming the plugin |
+| The version, or a sub-workflow it calls, holds a block of a plugin whose uninstall this replica is retiring | `403` | Problem details with `code: "plugin-uninstalled"`, naming the plugin |
 | The run was cancelled while the request was open | `499` | Empty |
 | The workflow's own timeout stopped the run | `200` | An empty map, like a run whose node failed |
 | A newer restart-mode trigger claimed the single permit (host shutdown and client disconnect are not mapped to `499`) | `499` | Empty |

@@ -24,6 +24,11 @@ Bring your own; see [Observability](observability.md) and [Backup and restore](b
 - **Images.** The published images (`ghcr.io/reeve-iot/reeve-backend`, `reeve-frontend`, `reeve-matter-bridge` and `reeve-media-plane`) are multi-architecture images for linux/amd64 and linux/arm64. The backend image is built on Microsoft's
   `aspnet:11.0` image, whose userland is Ubuntu 26.04 LTS (glibc 2.43, OpenSSL 3.5); an image you derive from it
   installs Ubuntu 26.04 packages. The machine's own distribution does not matter to the containers.
+- **Kernel.** Linux 6.12 or later with Landlock is recommended on the machines that run plugin pools, because it is what
+  keeps [native plugins](plugin-pools.md#native-plugins-in-a-pool) from the files and processes of the pool and of each
+  other. They run without it, and the pool logs a Warning.
+- **One architecture for backend and pools.** A native plugin is installed for the platform of the backend, so in a
+  Kubernetes cluster with amd64 and arm64 nodes keep the backend and the pools on one of them.
 - **Docker Compose.** Docker Engine with the Compose plugin (profiles and `--profile '*'` are used). The
   Docker workload provider needs the daemon socket and the host's docker group id, which only the opt-in
   `docker-compose.docker-workloads.yml` overlay provides; see [The Docker socket](deployment.md#the-docker-socket). Podman works best-effort through its

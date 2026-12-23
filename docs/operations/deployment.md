@@ -185,7 +185,7 @@ workloads run on the Manual provider: Reeve renders their artifacts and you run 
 workload provider run plugin sidecars on this machine, add the `docker-compose.docker-workloads.yml`
 overlay. It mounts `/var/run/docker.sock`, adds the socket's group to the backend and joins the backend to
 the `reeve-workloads` network. **The socket gives the backend control of the host daemon, which is root on
-the host**, and every native plugin and workflow script runs in that process; see
+the host**; see
 [the Docker socket](../architecture/security/plugin-trust.md#the-docker-socket) for what that means and the
 hardening options.
 
@@ -274,7 +274,7 @@ media plane needs the Docker workloads overlay.
 
 ### The plugin pool
 
-`docker-compose.yml` runs no pool, and no native plugin runs until you have deployed a pool in the panel, made it the
+`docker-compose.yml` runs no pool, and no plugin runs until you have deployed a pool in the panel, made it the
 default and assigned the types. Reeve runs the pool through the Docker workload provider, so the stack needs
 `docker-compose.docker-workloads.yml` ([the Docker socket](#the-docker-socket)); the pool's container is on the network
 `reeve-workloads` and not on the stack's default network. [Plugin pools](plugin-pools.md#the-pool-of-the-compose-stack)
@@ -451,7 +451,7 @@ Every Kubernetes resource of a Reeve workload (its pods, Service and the rest) w
 `reeve-iot.dev/module`, the id of the module the workload belongs to, and `reeve-iot.dev/workload`, the workload's id
 in that module's manifest. An application's module id is its application type (`plugin-pool`, `media-plane`,
 `matter-bridge`) and a plugin's is its plugin type id. A workload id is unique only within its module, so select with
-both labels. The pool of the native plugins is `reeve-iot.dev/module: plugin-pool` with `reeve-iot.dev/workload:
+both labels. The pool of the plugins is `reeve-iot.dev/module: plugin-pool` with `reeve-iot.dev/workload:
 plugin-pool`, the media plane `media-plane` with `media-plane`, and the Matter bridge `matter-bridge` with
 `matter-bridge`. An installation upgraded to a release that sets these labels applies every workload again once, so each
 restarts once.
@@ -502,7 +502,7 @@ The policies below are examples, not a recommended configuration. Each one cuts 
 installation may need, as stated with it. Replace `my-release` with your release name and check the namespace.
 
 Allow the workload pods to reach only the backend and DNS, and accept no connection, which also blocks the backend's calls to the pools' gateway port: the pool policy below opens that port and the pool rows of the table above add the rest. It assumes a workloads namespace
-of its own, `reeve-workloads` here, with the release in `my-namespace`, and selects every pod in it: the pools, so every native plugin runs under it, and
+of its own, `reeve-workloads` here, with the release in `my-namespace`, and selects every pod in it: the pools, so every plugin runs under it, and
 the sidecar workloads. It cuts off every socket a plugin or a sidecar opens itself to a device or service on the site
 network, and any name server other than the cluster's: what such a plugin needs has to go through the backend's egress
 proxy or be added as a rule. It also cuts off the media plane, which the backend and viewers dial and which dials cameras

@@ -11,7 +11,10 @@ A sidecar keeps the backend stateless and horizontally replicable and keeps nati
 off the host. **It is explicitly not a security boundary**: the sidecar and its companion plugin are
 equally trusted, and the sidecar never touches the database; all persistence flows through its plugin.
 Do not reason about a sidecar as a sandbox, and do not add one for a protocol that is just a socket. A plugin with no
-sidecar runs in a pool process like every native plugin.
+sidecar runs in a pool like every plugin.
+A library in Rust or C is no reason for a sidecar by itself: a [native
+plugin](plugins.md#a-native-plugin-runs-in-a-process-of-its-own) runs it in a process of its own. A native plugin cannot
+have a sidecar, so the companion of a sidecar is a .NET plugin.
 The rule is [Hardware-bound integrations run beside the backend](constraints.md#hardware-bound-integrations-run-beside-the-backend);
 how a sidecar is declared, consented to and updated is in [workloads.md](workloads.md).
 

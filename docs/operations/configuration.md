@@ -528,7 +528,7 @@ and a refusal attributed to its host allowlist is fixed by granting the host to 
 allowlist counts only at connect time: an `IpAddress` entry opens that exact address, and with
 `Plugins:Egress:LanOnlyThroughOwnerAddresses` on, a `PrivateHost` entry lets a granted name land on a LAN address
 ([network egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan)). The guard covers the vended
-HTTP client; a native plugin constructing its own client or a raw socket is ungated whatever its manifest
+HTTP client; a plugin constructing its own client or a raw socket is ungated whatever its manifest
 declares, and containing that is network policy's job.
 
 ### Repository hosts and registries
@@ -610,7 +610,7 @@ with the backend is in
 [plugin trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
 
 The pool process runs in a container of its own, so its memory is bounded by that container, and a pooled plugin that
-leaks memory ends the pool and not the replica ([sizing](requirements.md#sizing)). Every native plugin type placed in a
+leaks memory ends the pool and not the replica ([sizing](requirements.md#sizing)). Every plugin type placed in a
 pool shares its process, and the process is the unit of isolation: the backend authenticates the pool, not the instance
 or the scope, so one pooled plugin can reach another's tokens, configuration, egress grant and handles, and set its OAuth
 refresh context ([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
@@ -647,7 +647,7 @@ cover this port. See the limitation on reaching the network through the proxy in
 limitations](../architecture/security/known-limitations.md), and [plugin
 pools](plugin-pools.md#network-egress-of-a-pool).
 
-**What a pooled plugin carries.** Every native plugin type runs in the pool. A pooled plugin has the baseline host
+**What a pooled plugin carries.** Every plugin type runs in the pool. A pooled plugin has the baseline host
 services and the gated facades its grant holds, including object storage, the device state feeds, `IHostTlsTrust`
 whatever the grant and, when the grant holds `http.outbound`, the vended HTTP client, whose requests go through the
 backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)). It
@@ -656,7 +656,7 @@ needs no grant and which the pool answers itself. The driver, output, notificati
 diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera media origin, camera plane ingest, WebRTC
 source, adapter telemetry ingest, adapter data frame ingest and drain
 capabilities, its flows, and the workflow blocks and alert subscribers of its manifest are carried. A
-native plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks and
+plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks and
 alert subscribers from that section when it starts, whether or not the pool process is up.
 
 **Connection leases of pooled plugins.** A pooled plugin's connection lease is granted by the pool for as long as the

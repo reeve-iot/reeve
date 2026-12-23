@@ -26,7 +26,13 @@ certificate, the cap of a request's HTTP version at HTTP/2, so no request leaves
 The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a project reference to
 `Reeve.PluginAbstractions` only and a compile closure of the `Reeve.*` assemblies that project reaches
 (`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.PluginHost.Protocol`, `Reeve.PluginHost.Grains`, `Reeve.Egress` and `Reeve.PluginPackaging`; `Reeve.Infrastructure`
-has no list.
+has no list. `Reeve.PluginHost` admits `Reeve.PluginHost.Runtime` as well.
+
+`Reeve.PluginHost.Runtime` holds what runs a plugin and is the same in the pool process and in the library of a native
+plugin: the facades, the egress client, feeds, flows, blocks and metrics. It references `Reeve.PluginHost.Protocol` and
+`Reeve.Egress` only, no Orleans and no ASP.NET Core, and it compiles ahead of time, so it uses no reflection that
+trimming breaks. `Reeve.PluginHost.Native` is that library, `libreeve.so.1`, and references `Reeve.PluginHost.Runtime`
+only. No project but its tests references `Reeve.PluginHost.Native`.
 
 `Reeve.PluginHost.Grains` holds the Orleans grain interfaces and the `[GenerateSerializer]` records of a plugin pool's
 cluster, and the wire records, routes and certificate validator of the pool cluster's HTTP store. The build enforces its own references: it takes no `Reeve.*` project and compiles against no `Reeve.*`
@@ -46,10 +52,12 @@ the alert subscribers of a plugin are read from the `declared` section of its ma
 
 ### The plugin reference set
 
-A plugin references only the plugin-abstractions package, the contracts package, the plugin-authoring helpers,
+A .NET plugin references only the plugin-abstractions package, the contracts package, the plugin-authoring helpers,
 the shared adapter wire-protocol contracts and NuGet packages, never the application, infrastructure, domain or
 API-contracts assemblies. Those are the only assemblies shared with a plugin's load context. Anything else a plugin
-ships loads isolated, and a shared type whose identity splits fails with a missing-method error at first use.
+ships loads isolated, and a shared type whose identity splits fails with a missing-method error at first use. A native
+plugin references `reeve.h` of the SDK and links `libreeve.so.1`; it never ships that library, and the install and the
+pool refuse a build that does.
 
 The plugin SDK is not in this repository. Its projects live in the SDK repository and reach the host as NuGet packages
 at the one version in `ReeveSdkVersion` (`Directory.Packages.props`), and the build refuses a package downgrade
@@ -97,21 +105,22 @@ A plugin owns all vendor-to-canonical translation in both directions. It emits c
 canonical commands. No framework, API or client code parses a vendor key, coerces a wire value or branches on
 vendor identity.
 
-### A native plugin is trusted code, not a sandbox
+### A plugin is trusted code, not a sandbox
 
-For a native plugin the permission model is consent, least privilege and an audit trail, not containment. It can
+For a plugin the permission model is consent, least privilege and an audit trail, not containment. It can
 reach past its grants by reflection or its own socket. A plugin escaping its grants is not a vulnerability in itself.
 
 ### The backend loads no plugin assembly, and the manifest's section is the only source
 
-The backend never loads the assembly of a plugin into its own process. It builds a native plugin's factory, discovery
+The backend never loads the assembly of a plugin into its own process and never starts the program of a native one. It builds a plugin's factory, discovery
 matchers, workflow blocks and alert subscribers from the `declared` section of the plugin's
 `reeve-plugin.json`: when it reads the installation records, when an instance starts and when a flow opens a scope. The install gate
 judges the section and reads no code. The pool reads the assembly, and it does so to check the claim, not to supply it:
 a type is described on each pool process before its first use, and the backend refuses the type when the description
 differs from the section. The assembly is hashed once per file, length and write time, never read whole to open a scope
 or start an instance. A manifest without a section, or with one the backend refuses, makes its type unavailable and its
-instances fault with the refusal's text, which for a missing declaration says to update the plugin. The code that reads
+instances fault with the refusal's text, which for a missing declaration says to update the plugin. For a native plugin the pool starts the program and compares
+what it can do with the section. The code that reads
 the assembly does not step in for it: no code path falls back to loading the plugin, and a development build without a
 manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement and the
 update gates) read it whatever its declaration says; the points that
@@ -196,7 +205,7 @@ unique indexes on installations and auto-update subscriptions stay as a backstop
 ### A plugin's entry, hash, signature and floor come from one resolver
 
 Everything the host reads off a release manifest goes through `PluginEntryResolver`: the hash, signature and
-compatibility floor for every manifest kind, and the entry file for a native manifest. No other code reads `dllAssetName`, `signature` or `minSdkVersion`, so no two gates disagree. A release's build is chosen at load time by `PluginBuildSelector` from the declared builds, the running runtime and the SDK version the host provides, and every floor is judged by the SDK's `SdkCompatibility.Judge`: a plugin's floor is compared with the SDK this host provides, never with the application version. A manifest that was signed with a retired algorithm is told apart from the manifest text alone, before any strict reader parses it (`signature_retired`).
+compatibility floor for every manifest kind, and the entry file for a plugin manifest. No other code reads `dllAssetName`, `executable`, `signature` or `minSdkVersion`, so no two gates disagree. A release's build is chosen at load time by `PluginBuildSelector` from the declared builds, the running runtime, the platform and the SDK version the host provides, and every floor is judged by the SDK's `SdkCompatibility.Judge`: a plugin's floor is compared with the SDK this host provides, never with the application version. A manifest that was signed with a retired algorithm is told apart from the manifest text alone, before any strict reader parses it (`signature_retired`).
 
 ### The install order is fixed and non-bypassable
 
@@ -328,7 +337,7 @@ backend, and nothing but that image and the pool process that presents a token t
 a frame or message needs no compatibility shim: a call between two builds that cannot carry it fails and is repeated by the side that made it. While a pool runs a build other than the replica's, a describe failure that would judge a type's build is not kept as a verdict, and the next ensure repeats it. The sides can also differ for much longer than one rollout, as a pool that was forgotten on an old image, and that is the case the fault `BuildMismatch` names.
 
 One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the
-parts descriptor and every record they reach, are persisted in a native plugin's `reeve-plugin.json` under
+parts descriptor and every record they reach, are persisted in a plugin's `reeve-plugin.json` under
 `declared.schemaVersion`, and a plugin author's tool writes them for a release that is read long after the build that
 wrote it. They are SDK types, and their growth rules and the test that pins them against drift are in
 [the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/architecture/constraints.md); the host reads
@@ -345,7 +354,7 @@ next retire of any context releases the caches, and a pool restarts instances fa
 runs plugin instances](plugins.md#the-pool-runs-plugin-instances), [type
 scopes](plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)). The release is not replaced by
 serializer options or a resolver that keep the pool's own calls out of the cache: the plugin's calls fill the same
-caches ([the release](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)).
+caches ([the release](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-plugin-code-ends)).
 
 ### A pool's cluster store is scoped by its token and nothing the request says
 
@@ -1132,7 +1141,7 @@ The backend (`Reeve.Api.csproj`) and the pool process (`Reeve.PluginHost.csproj`
 
 ### Scripting is unsandboxed and the permission is the control
 
-The workflow scripting block runs user code with full privileges of the process that runs it. The host ships no script block: the native plugin type `csharp-script` registers the block id `CSharpScript` and runs scripts in its pool, where a script's calls to the script host targets act as the workflow owner and the script otherwise holds whatever the pool process holds. The block needs a dedicated permission held by administrators alone, checked at author time and again at execution against the workflow owner, and the id counts as privileged whether or not a plugin has registered it. Sandboxing inside a process is not achievable, so treat that permission as equivalent to deploy access to the process that runs the script and never feed untrusted input into a script. `Managed:Capabilities:CSharpScripting` turns the block off and refuses the plugin's registration of the id. The registry gives the id only to a privileged block of the plugin type `csharp-script`, compared exactly, and a host block that claims it stops the start. A workflow that holds the block does not start until the plugin has registered it. Any other user-authored expression surface (the tariff formula, for example) gets a hand-written parser, never a script host.
+The workflow scripting block runs user code with full privileges of the process that runs it. The host ships no script block: the plugin type `csharp-script` registers the block id `CSharpScript` and runs scripts in its pool, where a script's calls to the script host targets act as the workflow owner and the script otherwise holds whatever the pool process holds. The block needs a dedicated permission held by administrators alone, checked at author time and again at execution against the workflow owner, and the id counts as privileged whether or not a plugin has registered it. Sandboxing inside a process is not achievable, so treat that permission as equivalent to deploy access to the process that runs the script and never feed untrusted input into a script. `Managed:Capabilities:CSharpScripting` turns the block off and refuses the plugin's registration of the id. The registry gives the id only to a privileged block of the plugin type `csharp-script`, compared exactly, and a host block that claims it stops the start. A workflow that holds the block does not start until the plugin has registered it. Any other user-authored expression surface (the tariff formula, for example) gets a hand-written parser, never a script host.
 
 ### Sign-in rules
 

@@ -116,7 +116,7 @@ docker compose up -d
 The script creates the missing files under `deploy/secrets/`, in a directory only its owner can enter, and never
 replaces an existing file. The directory is ignored by git. The stack brings up TimescaleDB, the backend and the
 production frontend build on <http://localhost:5173>, which proxies the API to the backend. It starts no plugin pool: to
-run native plugins, add `deploy/docker-compose.docker-workloads.yml` and deploy a pool in Settings > Plugins > Pools
+run plugins, add `deploy/docker-compose.docker-workloads.yml` and deploy a pool in Settings > Plugins > Pools
 ([plugin pools](docs/operations/plugin-pools.md)). The default services bind their ports to
 loopback, and the backend itself listens on `BACKEND_PORT` (8080). The Swagger UI is served only by a backend running in the Development environment, not by this
 stack.
@@ -126,7 +126,7 @@ Open <http://localhost:5173> and sign in as `admin` with the password the script
 
 The default stack does not give the backend the host's Docker socket, so plugin sidecars run on the manual provider:
 Reeve renders them and you run them. To let Reeve run them on this machine's Docker, add
-`docker-compose.docker-workloads.yml` and set `DOCKER_GID`. That hands the backend, and every native plugin in it,
+`docker-compose.docker-workloads.yml` and set `DOCKER_GID`. That hands the backend, and every plugin in it,
 root on the host. See [the Docker socket](docs/operations/deployment.md#the-docker-socket).
 
 ### Demo
@@ -167,7 +167,7 @@ topologies, see the [operator guide](docs/operations/README.md).
 |---|---|
 | `ghcr.io/reeve-iot/reeve-backend` | The backend |
 | `ghcr.io/reeve-iot/reeve-frontend` | The web application behind nginx |
-| `ghcr.io/reeve-iot/reeve-plugin-pool` | The plugin pool, the process that runs native plugins |
+| `ghcr.io/reeve-iot/reeve-plugin-pool` | The plugin pool, the process that runs plugins |
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | The optional Matter bridge |
 | `ghcr.io/reeve-iot/reeve-media-plane` | The optional camera media plane: MediaMTX and the go2rtc remux |
 
@@ -192,13 +192,13 @@ tool, the template, the test kit and a minimal example plugin, and documents the
 built on (`minSdkVersion`), and the backend refuses one built on an SDK it does not provide
 ([the declaration](docs/development/plugin-authoring.md#the-declaration) and
 [compatibility](docs/development/plugin-authoring.md#compatibility-is-enforced)). The official plugins are the
-`reeve-iot/reeve-plugin-*` repositories and the native plugins in
+`reeve-iot/reeve-plugin-*` repositories and the plugins in
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins), and the official plugin index is
 [reeve-iot/reeve-index](https://github.com/reeve-iot/reeve-index).
 
 A plugin declares what it needs (permissions, device types, outbound hosts) and the operator grants it. Before
-publishing, read [plugin trust](docs/architecture/security/plugin-trust.md): a native plugin is trusted code that
-runs as the backend's operating-system user, and operators are entitled to know what they are consenting to.
+publishing, read [plugin trust](docs/architecture/security/plugin-trust.md): a plugin is trusted code that
+runs in a pool as the pool's operating-system user, and operators are entitled to know what they are consenting to.
 
 ## How it is built
 

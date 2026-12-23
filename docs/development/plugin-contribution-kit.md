@@ -15,6 +15,10 @@ can install through the marketplace UI. The kit has three parts:
    before it stops the running instance: a declaration that differs from the build, a manifest that is missing or a
    floor the SDK of this Reeve does not meet refuses the reload and the running instance keeps running.
 
+The tutorial builds a plugin in .NET. For one in Rust, C or another compiled language start at [native
+plugins](plugin-authoring.md#native-plugins); steps 1 to 3, the template and the reload loop, do not apply to it, and the
+operator installs it the same way.
+
 ## Prerequisites
 
 - The .NET 11 SDK. The SDK packages and the dev tool restore from nuget.org, so no feed configuration is needed.
@@ -96,7 +100,7 @@ Plugins__PluginsDirectory=<absolute-path>/MyWeatherInput/bin/Debug/net11.0 \
     dotnet run --project backend/src/Reeve.Api
 ```
 
-A native plugin runs in a plugin pool, a process of its own that Reeve deploys through a workload provider and that
+A plugin runs in a plugin pool, a process of its own that Reeve deploys through a workload provider and that
 fetches the plugin's files from the backend. The backend run from source needs an address the pool's container reaches
 and a pool image built from the same checkout; [getting started](getting-started.md#running-the-backend-from-source)
 gives the settings. Deploy a pool in Settings > Plugins > Pools, make it the default, and assign your plugin's type to

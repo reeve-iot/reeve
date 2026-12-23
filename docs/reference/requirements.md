@@ -511,7 +511,8 @@ Integrations are plugins. The pages [Plugins](plugins.md), [Plugin distribution]
 
 ### One manifest, one pipeline
 
-A plugin is a .NET assembly in its own load context in a pool process. It has one manifest, one permission and consent
+A plugin is a .NET assembly in its own load context in a pool process, or a Linux program in a process of its own beside
+it (a native plugin, in Rust, C or another compiled language). Both have one manifest, one permission and consent
 model and one install pipeline. What that guarantees is in [plugin trust](../architecture/security/plugin-trust.md).
 
 A plugin ships no frontend code. It declares a configuration schema and server-driven views, which the web
@@ -596,19 +597,22 @@ default an incompatible plugin is refused. A warning mode, for an operator's own
 floor is above the provided SDK (`sdk_too_old`); a plugin of another SDK major, one with no floor and one signed with a
 retired algorithm are refused in both modes.
 Auto-update never takes a version the running host cannot satisfy. It takes the newest compatible version, or
-holds the subscription with the host as the reason. A native plugin instance loaded under the warning that then fails to start
+holds the subscription with the host as the reason. A plugin instance loaded under the warning that then fails to start
 is faulted as `sdk_too_old`. The host does not fall back to an earlier version.
 
-A native plugin whose entry assembly targets a newer .NET major than the host runs is refused. The install answers
+A plugin whose entry assembly targets a newer .NET major than the host runs is refused. The install answers
 422 `target_framework_unsupported` and is audited as `plugin.install.failed`. An installed version this backend
-refuses is not offered, and a reload leaves the running copy running. `reeve-plugindev validate`
+refuses is not offered, and a reload leaves the running copy running. A native plugin lists one build per platform
+(`linux-x64`, `linux-arm64`) and is refused with `runtime_identifier_unsupported` where none fits. `reeve-plugindev validate`
 reports the same refusal. A release can list several `builds`, one per target framework. The host loads the
 highest framework it can run among the builds whose SDK floor it meets. Under `Plugins:RequireSignature` the
 selected build of an installed type that has no signing information is refused.
 
 ### Updates and lifecycle
 
-- The entry assembly is resolved from the manifest, and the factory's declared type must match it.
+- The entry file is resolved from the manifest, and the plugin type its code declares must match it.
+- A native plugin that crashes ends its own process only. Its instances show the reason and start again with a growing
+  delay; the pool and the other plugins go on.
 - A changed file never reloads an instance; that is an operator's action. A reload runs in the instance's pool, stops the running copy and starts the
   installed build; a build that is refused leaves the instance faulted with the reason.
 - Auto-update subscriptions follow the latest patch or minor version. A candidate with an identity or privilege
@@ -625,7 +629,7 @@ selected build of an installed type that has no signing information is refused.
   Neither is cured by a restart. An instance that cannot start at the new version shows it in its health. [The table of an
   install's outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered)
   holds the conditions.
-- Workflow blocks and alert subscribers of a native plugin change without a restart when a replica registers the new
+- Workflow blocks and alert subscribers of a plugin change without a restart when a replica registers the new
   version. A block that is running finishes on the old code. A subscriber that cannot be built is tried again within
   60 seconds.
 - An uninstall stops new starts of workflows that use the plugin's blocks at once. The blocks are removed without
