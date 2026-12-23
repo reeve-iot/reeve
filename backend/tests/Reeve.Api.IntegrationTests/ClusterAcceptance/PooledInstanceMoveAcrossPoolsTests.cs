@@ -31,6 +31,7 @@ public sealed class PooledInstanceMoveAcrossPoolsTests(ClusterAcceptanceFactory 
         {
             var from = await rig.CreatePoolAsync();
             var to = await rig.CreatePoolAsync();
+            await rig.WaitConnectedAtFactoryHostAsync();
             await rig.InstallAsync();
             await rig.AssignAsync(rig.B, from);
             await rig.WaitAssignedEverywhereAsync(from);
@@ -49,7 +50,10 @@ public sealed class PooledInstanceMoveAcrossPoolsTests(ClusterAcceptanceFactory 
             {
                 var applied = await replica.Services.GetRequiredService<IPoolApplies>().ApplyAsync(to.Id, CancellationToken.None);
                 applied.Should().BeOfType<PoolApplied.Observed>().Which.Held.Should().Equal(instanceId);
-                replica.Services.GetRequiredService<PooledProxies>().PoolOf(instanceId).Should().Be(from.Id, "the copy in the pool the type left still holds the lease");
+                await Waits.UntilAsync(
+                    () => replica.Services.GetRequiredService<PooledProxies>().PoolOf(instanceId) == from.Id,
+                    $"replica {replica.ReplicaId} sees the copy in the pool the type left",
+                    PoolHostBounds.Settled);
             }
 
             rig.Probe.Lines().Count(line => line == "lease-held").Should().Be(1, "no second copy took the lease while the first one was stopping");

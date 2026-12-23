@@ -64,8 +64,8 @@ internal static class PoolSupervisionRegistration
         services.AddBackendSiloService<IPoolClientRoster>();
         services.AddBackendSiloService<IPoolSupervisors>();
         services.AddBackendSiloService<IPooledTypeBuilds>();
-        services.AddBackendSiloService<IPoolLossAlerts>();
-        services.AddBackendSiloService<PooledProxies>();
+        services.AddSingleton<PoolCopySearch>();
+        services.AddBackendSiloService<PoolCopySearch>();
         services.AddHostedService<PoolInstanceReconciler>();
         services.AddHostedService<PooledFeedForwarder>();
         return services;
