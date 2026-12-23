@@ -90,8 +90,8 @@ internal sealed class NativePlugin
         using var starting = CancellationTokenSource.CreateLinkedTokenSource(patience.Token, stopping.Token);
         await surroundings.Landlock.WarnOnceAsync().ConfigureAwait(false);
         await using var launch = await NativeLaunch.StartAsync(surroundings.Settings, surroundings.Starter, file.PluginTypeId, build.Location, file.Executable, clock, logger, starting.Token).ConfigureAwait(false);
-        using var receiver = new PoolLinkReceiver(surroundings.Services, clock);
-        using var link = new FrameLink(launch.Stream, receiver, clock, logger);
+        using var receiver = new PoolLinkReceiver(surroundings.Services, file.PluginTypeId, clock);
+        using var link = new FrameLink(launch.Stream, receiver, clock, logger, LinkLimits.OfPlugin);
         var over = Task.WhenAny(link.RunAsync(CancellationToken.None), launch.Process.Exited);
         await Task.WhenAny(receiver.Hello, over).WaitAsync(starting.Token).ConfigureAwait(false);
         if (!receiver.Hello.IsCompleted)

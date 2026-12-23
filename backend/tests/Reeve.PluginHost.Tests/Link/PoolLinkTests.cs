@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Feeds;
@@ -122,15 +123,109 @@ public sealed class PoolLinkTests
         await using var pair = await StartAsync();
         using var linked = new LinkedLoggerFactory();
         linked.Use(pair.Plugin, LogLevel.Information);
-        var logger = linked.CreateLogger("Sonoff");
+        var category = $"Plugin.sonoff.{Subject:N}";
+        var logger = linked.CreateLogger(category);
 
         logger.LogDebug("not this");
         logger.LogWarning(new InvalidOperationException("broken"), "The device {Name} is {{gone}}", "lamp");
         await HelloAsync(pair, PoolBuild.Current);
 
-        var line = logs.Entries.Should().ContainSingle(entry => entry.Category == "Sonoff").Subject;
+        var line = logs.Entries.Should().ContainSingle(entry => entry.Category == category).Subject;
         line.Level.Should().Be(LogLevel.Warning);
         line.Message.Should().StartWith("The device lamp is {gone}").And.Contain("broken");
+    }
+
+    [Theory]
+    [InlineData("Reeve.Native", true)]
+    [InlineData("Reeve.PluginHost.Instances.PoolInstanceHost", true)]
+    [InlineData("Plugin.sonoff.33333333333333333333333333333333", true)]
+    [InlineData("Plugin.other.33333333333333333333333333333333", false)]
+    [InlineData("Plugin.sonoff.made-up", false)]
+    [InlineData("Microsoft.Hosting.Lifetime", false)]
+    public async Task Only_the_categories_of_the_library_are_taken_from_the_plugin(string category, bool taken)
+    {
+        await using var pair = await StartAsync();
+
+        Log(pair, category, "hello");
+        await HelloAsync(pair, PoolBuild.Current);
+
+        logs.Entries.Should().ContainSingle(entry => entry.Message == "hello").Which.Category.Should().Be(taken ? category : "Plugin.sonoff");
+        logs.CreatedCategories.Contains(category).Should().Be(taken);
+    }
+
+    [Fact]
+    public async Task A_plugin_that_invents_instances_does_not_make_a_category_for_each()
+    {
+        var clock = new FakeTimeProvider();
+        await using var pair = await LinkPair.StartAsync(Receiver(clock), new ScriptedReceiver());
+
+        for (var number = 0; number < 2 * PoolLinkReceiver.MaxCategories; number++)
+        {
+            Log(pair, $"Plugin.sonoff.{Guid.NewGuid():N}", "hello");
+            await HelloAsync(pair, PoolBuild.Current);
+            clock.Advance(LogWindow.Length);
+        }
+
+        logs.CreatedCategories.Count(category => category.StartsWith("Plugin.sonoff.")).Should().BeLessThanOrEqualTo(PoolLinkReceiver.MaxCategories);
+    }
+
+    [Fact]
+    public async Task Too_many_log_lines_of_the_plugin_are_left_out_and_counted()
+    {
+        var clock = new FakeTimeProvider();
+        await using var pair = await LinkPair.StartAsync(Receiver(clock), new ScriptedReceiver());
+
+        for (var number = 0; number < LogWindow.Lines + 6; number++)
+        {
+            Log(pair, "Reeve.Native", $"line {number}");
+        }
+
+        await HelloAsync(pair, PoolBuild.Current);
+        clock.Advance(LogWindow.Length);
+        Log(pair, "Reeve.Native", "later");
+        await HelloAsync(pair, PoolBuild.Current);
+
+        logs.Entries.Where(entry => entry.Message.StartsWith("line ")).Should().HaveCount(LogWindow.Lines);
+        logs.Entries.Select(entry => entry.Message).TakeLast(2).Should().Equal("sonoff: 6 lines were left out.", "later");
+    }
+
+    [Fact]
+    public async Task A_long_log_line_of_the_plugin_is_cut()
+    {
+        await using var pair = await StartAsync();
+        var text = new string('x', 100_000);
+
+        pair.Plugin.Post(LinkTargets.Log, JsonSerializer.SerializeToUtf8Bytes(new LinkLogLine("Reeve.Native", LogLevel.Error, text, text), LinkJson.Default.LinkLogLine));
+        await HelloAsync(pair, PoolBuild.Current);
+
+        logs.Entries.Should().ContainSingle(entry => entry.Category == "Reeve.Native").Which.Message.Length.Should().BeLessThan(3 * PoolLinkReceiver.LogTextLength);
+    }
+
+    [Theory]
+    [InlineData("pool.unknown", "{}")]
+    [InlineData(LinkTargets.Log, "no json")]
+    public async Task A_message_the_pool_cannot_read_ends_the_link(string target, string payload)
+    {
+        await using var pair = await StartAsync();
+
+        pair.Plugin.Post(target, ScriptedReceiver.Json(payload));
+
+        await pair.PoolRun.WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
+    [Fact]
+    public async Task A_plugin_that_lends_without_end_loses_the_link()
+    {
+        await using var pair = await StartAsync();
+        var linked = new LinkedBindingHomes(pair.Plugin);
+
+        for (var number = 0; number <= PoolLinkReceiver.MaxLoans; number++)
+        {
+            linked.Lend(Guid.NewGuid(), "replica-a", null);
+        }
+
+        await pair.PoolRun.WaitAsync(TimeSpan.FromSeconds(60));
+        homes.Lent.Should().HaveCount(PoolLinkReceiver.MaxLoans);
     }
 
     [Fact]
@@ -204,8 +299,11 @@ public sealed class PoolLinkTests
 
     private Task<LinkPair> StartAsync() => LinkPair.StartAsync(Receiver(), new ScriptedReceiver());
 
-    private PoolLinkReceiver Receiver() =>
-        new(new LinkedServices(host, instances, outputs, replicas, homes, logs), TimeProvider.System);
+    private static void Log(LinkPair pair, string category, string text) =>
+        pair.Plugin.Post(LinkTargets.Log, JsonSerializer.SerializeToUtf8Bytes(new LinkLogLine(category, LogLevel.Warning, text, null), LinkJson.Default.LinkLogLine));
+
+    private PoolLinkReceiver Receiver(TimeProvider? clock = null) =>
+        new(new LinkedServices(host, instances, outputs, replicas, homes, logs), "sonoff", clock ?? TimeProvider.System);
 
     private sealed class RecordedHost : IPoolCaller
     {

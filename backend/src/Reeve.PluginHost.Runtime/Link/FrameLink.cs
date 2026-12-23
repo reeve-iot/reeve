@@ -8,7 +8,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Link;
 
-internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, TimeProvider clock, ILogger logger) : IPoolCaller, IDisposable
+internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, TimeProvider clock, ILogger logger, LinkLimits? limits = null) : IPoolCaller, IDisposable
 {
     public static readonly TimeSpan AnswerMargin = TimeSpan.FromSeconds(2);
 
@@ -18,8 +18,11 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
     private readonly ConcurrentDictionary<long, CancellationTokenSource> serving = new();
     private readonly Channel<byte[]> outgoing = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
     private readonly CancellationTokenSource ended = new();
+    private readonly LinkLimits limits = limits ?? LinkLimits.None;
     private long lastId;
     private long pendingBytes;
+    private long servedBytes;
+    private int served;
 
     public bool HasEnded => ended.IsCancellationRequested;
 
@@ -169,7 +172,7 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
         {
             while (true)
             {
-                Take(await LinkFrame.ReadAsync(stream, ended.Token).ConfigureAwait(false));
+                Take(await LinkFrame.ReadAsync(stream, limits, ended.Token).ConfigureAwait(false));
             }
         }
         catch (Exception exception) when (IsEnd(exception))
@@ -190,7 +193,7 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
         switch (header.Kind)
         {
             case LinkFrameKind.Call:
-                _ = ServeAsync(header.Id, new LinkCall(ContextOf(header), frame.Payload, header.Options?.ToCallOptions() ?? default));
+                Serve(header, frame.Payload);
                 break;
             case LinkFrameKind.Post:
                 Receive(header, frame.Payload);
@@ -236,6 +239,26 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
         }
     }
 
+    private void Serve(LinkHeader header, ReadOnlyMemory<byte> payload)
+    {
+        var call = new LinkCall(ContextOf(header), payload, header.Options?.ToCallOptions() ?? default);
+        if (Interlocked.Increment(ref served) <= limits.Calls & Interlocked.Add(ref servedBytes, payload.Length) <= limits.CallBytes)
+        {
+            _ = ServeAsync(header.Id, call);
+        }
+        else
+        {
+            Release(payload);
+            Send(new LinkHeader(LinkFrameKind.Failed, header.Id, Code: PoolCallCodes.Busy, Message: "Too many calls of the plugin wait for an answer."), default);
+        }
+    }
+
+    private void Release(ReadOnlyMemory<byte> payload)
+    {
+        Interlocked.Add(ref servedBytes, -payload.Length);
+        Interlocked.Decrement(ref served);
+    }
+
     private async Task ServeAsync(long id, LinkCall call)
     {
         var cancelled = new CancellationTokenSource();
@@ -247,7 +270,7 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
 
         try
         {
-            var outcome = await OutcomeAsync(call, cancelled.Token).ConfigureAwait(false);
+            var outcome = await AnswerAsync(call, cancelled.Token).ConfigureAwait(false);
             if (outcome is EnvelopeOutcome.Ok ok)
             {
                 Send(new LinkHeader(LinkFrameKind.Ok, id), ok.Payload);
@@ -263,6 +286,18 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
         finally
         {
             serving.TryRemove(id, out _);
+        }
+    }
+
+    private async Task<EnvelopeOutcome> AnswerAsync(LinkCall call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await OutcomeAsync(call, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            Release(call.Payload);
         }
     }
 

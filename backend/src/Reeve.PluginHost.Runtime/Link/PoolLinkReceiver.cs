@@ -3,11 +3,14 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Envelope;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Metrics;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Types;
 
 namespace Reeve.PluginHost.Link;
 
@@ -21,6 +24,10 @@ internal sealed record LinkedServices(
 
 internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
 {
+    public const int LogTextLength = 2000;
+    public const int MaxCategories = 256;
+    public const int MaxLoans = 4096;
+
     private static readonly LogLevel[] Levels = [LogLevel.Trace, LogLevel.Debug, LogLevel.Information, LogLevel.Warning, LogLevel.Error, LogLevel.Critical];
 
     private readonly LinkedServices services;
@@ -29,10 +36,18 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
     private readonly TaskCompletionSource<LinkHello> hello = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ConcurrentDictionary<Guid, IDisposable> loans = new();
     private readonly PluginMeasurements measurements = new();
+    private readonly LogWindow logWindow;
+    private readonly ILogger logger;
+    private readonly string pluginTypeId;
+    private readonly HashSet<string> categories;
 
-    public PoolLinkReceiver(LinkedServices services, TimeProvider clock, string? build = null)
+    public PoolLinkReceiver(LinkedServices services, string pluginTypeId, TimeProvider clock, string? build = null)
     {
         this.services = services;
+        this.pluginTypeId = pluginTypeId;
+        logWindow = new LogWindow(clock);
+        logger = services.Loggers.CreateLogger<PoolLinkReceiver>();
+        categories = [LinkTargets.LibraryCategory, typeof(PoolInstanceHost).FullName!, typeof(PoolTypeHost).FullName!, typeof(PoolFacades).FullName!];
         this.build = build ?? PoolBuild.Current;
         var handlers = new PoolHandlerRegistry();
         handlers.Handle(LinkTargets.Hello, LinkJson.Default.LinkHello, LinkJson.Default.LinkWelcome, (request, _, _) => Task.FromResult(Welcome(request)));
@@ -42,7 +57,7 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
         handlers.Handle(LinkTargets.Home, LinkJson.Default.LinkHomeRequest, LinkJson.Default.LinkHome, async (request, _, token) => new LinkHome(await services.Homes.HomeAsync(request.BindingId, token).ConfigureAwait(false)));
         handlers.Handle(LinkTargets.Measurements, PoolPluginJson.Default.MetricsReport, PoolProtocolJson.Default.PoolEmpty, (report, _, _) => Task.FromResult(Record(report)));
         handlers.Seal();
-        dispatcher = new EnvelopeDispatcher(handlers, clock, services.Loggers.CreateLogger<PoolLinkReceiver>());
+        dispatcher = new EnvelopeDispatcher(handlers, clock, logger);
     }
 
     public Task<LinkHello> Hello => hello.Task;
@@ -63,6 +78,11 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
                 break;
             case LinkTargets.Lend:
                 var loan = Read(payload, LinkJson.Default.LinkLoan);
+                if (loans.Count == MaxLoans || loans.ContainsKey(loan.LoanId))
+                {
+                    throw new InvalidDataException($"The plugin lent more than {MaxLoans} homes, or the same one twice.");
+                }
+
                 loans[loan.LoanId] = services.Homes.Lend(loan.BindingId, loan.HomeReplicaId, loan.Incarnation);
                 break;
             case LinkTargets.Return:
@@ -73,7 +93,7 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
 
                 break;
             default:
-                throw new InvalidOperationException($"The pool takes no message for {context.Target}.");
+                throw new InvalidDataException($"The pool takes no message for {context.Target}.");
         }
     }
 
@@ -91,8 +111,17 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
         hello.TrySetException(new PoolCallException(PoolCallCodes.SessionEnded, "The plugin process ended before it was ready."));
     }
 
-    private static T Read<T>(ReadOnlyMemory<byte> payload, JsonTypeInfo<T> info) =>
-        JsonSerializer.Deserialize(payload.Span, info) ?? throw new JsonException("The payload is empty.");
+    private static T Read<T>(ReadOnlyMemory<byte> payload, JsonTypeInfo<T> info)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(payload.Span, info) ?? throw new InvalidDataException("A message of the plugin is empty.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"A message of the plugin cannot be read: {exception.Message}");
+        }
+    }
 
     private async Task<EnvelopeOutcome> CallHostAsync(LinkCall call, CancellationToken cancellationToken) =>
         new EnvelopeOutcome.Ok(PoolPayload.Bytes(await services.Host.CallAsync(call.Context.Target, PoolPayload.Element(call.Payload), JsonInfo, JsonInfo, call.Options, cancellationToken).ConfigureAwait(false)));
@@ -121,22 +150,56 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
             hello.TrySetResult(request);
         }
 
-        var logger = services.Loggers.CreateLogger("Reeve");
-        return new LinkWelcome(Levels.FirstOrDefault(logger.IsEnabled, LogLevel.None), LinkReplicaList.Of(services.Replicas));
+        var reeve = services.Loggers.CreateLogger("Reeve");
+        return new LinkWelcome(Levels.FirstOrDefault(reeve.IsEnabled, LogLevel.None), LinkReplicaList.Of(services.Replicas));
     }
 
     private void Write(LinkLogLine line)
     {
-        var logger = services.Loggers.CreateLogger(line.Category);
+        if (!logWindow.TryEnter(out var missed))
+        {
+            return;
+        }
+
+        if (missed > 0)
+        {
+            LogLeftOut(logger, pluginTypeId, missed);
+        }
+
+        var target = services.Loggers.CreateLogger(CategoryOf(line.Category));
+        var message = PoolCallLimits.CutTo(line.Message, LogTextLength);
         if (line.Exception is null)
         {
-            LogLine(logger, line.Level, line.Message);
+            LogLine(target, line.Level, message);
         }
         else
         {
-            LogLineWithException(logger, line.Level, line.Message, line.Exception);
+            LogLineWithException(target, line.Level, message, PoolCallLimits.CutTo(line.Exception, LogTextLength));
         }
     }
+
+    private string CategoryOf(string category)
+    {
+        var plugin = $"Plugin.{pluginTypeId}";
+        if (categories.Contains(category))
+        {
+            return category;
+        }
+
+        if (categories.Count < MaxCategories
+            && category.Length > plugin.Length
+            && category.StartsWith($"{plugin}.", StringComparison.OrdinalIgnoreCase)
+            && Guid.TryParseExact(category.AsSpan(plugin.Length + 1), "N", out _))
+        {
+            categories.Add(category);
+            return category;
+        }
+
+        return plugin;
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Plugin}: {Count} lines were left out.")]
+    private static partial void LogLeftOut(ILogger logger, string plugin, int count);
 
     [LoggerMessage(Message = "{PluginMessage}")]
     private static partial void LogLine(ILogger logger, LogLevel level, string pluginMessage);

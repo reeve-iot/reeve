@@ -227,6 +227,84 @@ public sealed class FrameLinkTests
         pair.PoolLogs.Entries.Should().ContainSingle(entry => entry.Exception is InvalidDataException);
     }
 
+    [Fact]
+    public async Task A_plugin_with_too_many_open_calls_is_refused_while_answers_and_cancellations_still_arrive()
+    {
+        var entered = new SemaphoreSlim(0);
+        var cancelled = NewSignal();
+        var release = NewSignal();
+        var pool = new ScriptedReceiver
+        {
+            OnCall = async (call, token) =>
+            {
+                entered.Release();
+                token.UnsafeRegister(_ => cancelled.TrySetResult(), null);
+                await release.Task.WaitAsync(token);
+                return new EnvelopeOutcome.Ok(call.Payload);
+            },
+        };
+        await using var pair = await LinkPair.StartAsync(pool, new ScriptedReceiver(), limits: LinkLimits.OfPlugin with { Calls = 2 });
+        using var caller = new CancellationTokenSource();
+        var kept = CallEmptyAsync(pair.Plugin);
+        var givenUp = CallEmptyAsync(pair.Plugin, default, caller.Token);
+        (await entered.WaitAsync(HangGuard) && await entered.WaitAsync(HangGuard)).Should().BeTrue();
+
+        (await RefusedAsync(CallEmptyAsync(pair.Plugin))).Should().Be(PoolCallCodes.Busy);
+        await CallEmptyAsync(pair.Pool).WaitAsync(HangGuard);
+        await caller.CancelAsync();
+        await cancelled.Task.WaitAsync(HangGuard);
+        release.SetResult();
+
+        await kept.WaitAsync(HangGuard);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givenUp);
+        await CallEmptyAsync(pair.Plugin).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task Open_calls_that_hold_too_many_bytes_are_refused()
+    {
+        var release = NewSignal();
+        var pool = new ScriptedReceiver
+        {
+            OnCall = async (call, token) =>
+            {
+                await release.Task.WaitAsync(token);
+                return new EnvelopeOutcome.Ok(ScriptedReceiver.Json("{}"));
+            },
+        };
+        await using var pair = await LinkPair.StartAsync(pool, new ScriptedReceiver(), limits: LinkLimits.OfPlugin with { CallBytes = 1500 });
+
+        var open = SendBytesAsync(pair.Plugin, 1000);
+        var refused = await SendBytesAsync(pair.Plugin, 1000).WaitAsync(HangGuard);
+        release.SetResult();
+
+        refused.Should().BeOfType<EnvelopeOutcome.Failed>().Which.Code.Should().Be(PoolCallCodes.Busy);
+        (await open.WaitAsync(HangGuard)).Should().BeOfType<EnvelopeOutcome.Ok>();
+        (await SendBytesAsync(pair.Plugin, 1000).WaitAsync(HangGuard)).Should().BeOfType<EnvelopeOutcome.Ok>();
+    }
+
+    [Theory]
+    [InlineData(1001, 10)]
+    [InlineData(10, 1001)]
+    public async Task A_frame_of_the_plugin_above_the_limit_ends_the_link_before_it_is_read(int header, int payload)
+    {
+        await using var pair = await LinkPair.StartAsync(new ScriptedReceiver(), new ScriptedReceiver(), runPlugin: false, new LinkLimits(1000, 1000, 10, 10_000));
+        var lengths = new byte[8];
+        BinaryPrimitives.WriteInt32LittleEndian(lengths, header);
+        BinaryPrimitives.WriteInt32LittleEndian(lengths.AsSpan(4), payload);
+
+        await pair.PluginStream.WriteAsync(lengths);
+
+        await pair.PoolRun.WaitAsync(HangGuard);
+        pair.PoolLogs.Entries.Should().ContainSingle(entry => entry.Exception is InvalidDataException);
+    }
+
+    private static Task<EnvelopeOutcome> SendBytesAsync(FrameLink link, int bytes) =>
+        link.SendAsync("host.thing", new byte[bytes], default, null, CancellationToken.None);
+
+    private static async Task<string> RefusedAsync(Task call) =>
+        (await Assert.ThrowsAsync<PoolCallException>(() => call.WaitAsync(HangGuard))).Code;
+
     private static Task<PoolEmpty> CallEmptyAsync(FrameLink link, PoolCallOptions options = default, CancellationToken cancellationToken = default) =>
         link.CallAsync("some.target", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, options, cancellationToken);
 

@@ -1,22 +1,21 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Link;
 
 namespace Reeve.PluginHost.NativePlugins;
 
 internal sealed partial class NativeOutput(string plugin, TimeProvider clock, ILogger logger)
 {
-    public const int LinesPerWindow = 20;
+    public const int LinesPerWindow = LogWindow.Lines;
     public const int LineLength = 500;
 
-    public static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan Window = LogWindow.Length;
 
     private const int LastErrorCount = 5;
 
     private readonly Lock gate = new();
     private readonly Queue<string> lastErrors = [];
-    private DateTimeOffset windowEnd = DateTimeOffset.MinValue;
-    private int logged;
-    private int leftOut;
+    private readonly LogWindow window = new(clock);
 
     public IReadOnlyList<string> LastErrors
     {
@@ -81,25 +80,9 @@ internal sealed partial class NativeOutput(string plugin, TimeProvider clock, IL
 
     private void Log(string line)
     {
-        int missed;
-        lock (gate)
+        if (!window.TryEnter(out var missed))
         {
-            var now = clock.GetUtcNow();
-            if (now >= windowEnd)
-            {
-                windowEnd = now + Window;
-                logged = 0;
-            }
-
-            if (logged == LinesPerWindow)
-            {
-                leftOut++;
-                return;
-            }
-
-            logged++;
-            missed = leftOut;
-            leftOut = 0;
+            return;
         }
 
         if (missed > 0)

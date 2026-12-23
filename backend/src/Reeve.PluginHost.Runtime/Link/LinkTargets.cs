@@ -4,6 +4,8 @@ internal static class LinkTargets
 {
     public const string SocketVariable = "REEVE_SOCKET";
 
+    public const string LibraryCategory = "Reeve.Native";
+
     public const string PoolPrefix = "pool.";
     public const string Hello = "pool.hello";
     public const string Log = "pool.log";

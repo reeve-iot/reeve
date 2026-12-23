@@ -81,15 +81,15 @@ internal sealed record LinkFrame(LinkHeader Header, ReadOnlyMemory<byte> Payload
         return frame;
     }
 
-    public static async Task<LinkFrame> ReadAsync(Stream stream, CancellationToken cancellationToken)
+    public static async Task<LinkFrame> ReadAsync(Stream stream, LinkLimits limits, CancellationToken cancellationToken)
     {
         var lengths = new byte[LengthBytes];
         await stream.ReadExactlyAsync(lengths, cancellationToken).ConfigureAwait(false);
         var headerLength = BinaryPrimitives.ReadInt32LittleEndian(lengths);
         var payloadLength = BinaryPrimitives.ReadInt32LittleEndian(lengths.AsSpan(4));
-        if (headerLength is <= 0 or > MaxBytes || payloadLength is < 0 or > MaxBytes)
+        if (headerLength <= 0 || headerLength > limits.HeaderBytes || payloadLength < 0 || payloadLength > limits.PayloadBytes)
         {
-            throw new InvalidDataException($"A frame of the link is larger than {MaxBytes} bytes.");
+            throw new InvalidDataException($"A frame of the link has a header of {headerLength} and a payload of {payloadLength} bytes; {limits.HeaderBytes} and {limits.PayloadBytes} are allowed.");
         }
 
         var body = new byte[headerLength + payloadLength];

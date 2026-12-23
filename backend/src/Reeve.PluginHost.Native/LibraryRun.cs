@@ -42,7 +42,7 @@ internal static partial class LibraryRun
         var path = Environment.GetEnvironmentVariable(LinkTargets.SocketVariable)
             ?? throw new InvalidOperationException($"{LinkTargets.SocketVariable} is not set. A plugin is started by Reeve, not by hand.");
         using var logs = new LinkedLoggerFactory();
-        logger = logs.CreateLogger("Reeve.Native");
+        logger = logs.CreateLogger(LinkTargets.LibraryCategory);
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         await socket.ConnectAsync(new UnixDomainSocketEndPoint(path)).ConfigureAwait(false);
         await using var stream = new NetworkStream(socket);

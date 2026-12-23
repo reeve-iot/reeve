@@ -8,11 +8,11 @@ namespace Reeve.PluginHost.Tests.Link;
 
 internal sealed class LinkPair : IAsyncDisposable
 {
-    private LinkPair(Stream pool, Stream plugin, ILinkReceiver poolReceiver, ILinkReceiver pluginReceiver)
+    private LinkPair(Stream pool, Stream plugin, ILinkReceiver poolReceiver, ILinkReceiver pluginReceiver, LinkLimits limits)
     {
         PoolStream = pool;
         PluginStream = plugin;
-        Pool = new FrameLink(pool, poolReceiver, Time, PoolLogs.CreateLogger("pool"));
+        Pool = new FrameLink(pool, poolReceiver, Time, PoolLogs.CreateLogger("pool"), limits);
         Plugin = new FrameLink(plugin, pluginReceiver, Time, PluginLogs.CreateLogger("plugin"));
     }
 
@@ -34,10 +34,10 @@ internal sealed class LinkPair : IAsyncDisposable
 
     public Task PluginRun { get; private set; } = Task.CompletedTask;
 
-    public static async Task<LinkPair> StartAsync(ILinkReceiver pool, ILinkReceiver plugin, bool runPlugin = true)
+    public static async Task<LinkPair> StartAsync(ILinkReceiver pool, ILinkReceiver plugin, bool runPlugin = true, LinkLimits? limits = null)
     {
         var (first, second) = await ConnectAsync();
-        var pair = new LinkPair(first, second, pool, plugin);
+        var pair = new LinkPair(first, second, pool, plugin, limits ?? LinkLimits.OfPlugin);
         pair.PoolRun = pair.Pool.RunAsync(CancellationToken.None);
         if (runPlugin)
         {
