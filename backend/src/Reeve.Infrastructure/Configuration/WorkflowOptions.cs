@@ -13,7 +13,13 @@ public sealed class WorkflowOptions
 
     public const int DefaultMaxPayloadValueBytes = 1024;
 
-    public int MaxPayloadValueBytes { get; set; } = DefaultMaxPayloadValueBytes;
+    public int MaxPayloadValueBytes
+    {
+        get;
+        set => field = value >= 1
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "Workflow:MaxPayloadValueBytes must be 1 or more.");
+    } = DefaultMaxPayloadValueBytes;
 
     public WorkflowVersionRetentionOptions Retention { get; set; } = new();
 

@@ -146,13 +146,15 @@ public sealed class ConfigurationBindingTests
         failure.ToString().Should().Contain($"{key}: The field RetentionDays must be between");
     }
 
-    [Fact]
-    public void A_workflow_engine_value_out_of_range_is_refused_naming_the_section()
+    [Theory]
+    [InlineData("Workflow:Engine:RefusedReplayGiveUpAfterSeconds", "1", "Workflow:Engine:RefusedReplayGiveUpAfterSeconds must be between 60 and 86400.")]
+    [InlineData("Workflow:MaxPayloadValueBytes", "0", "Workflow:MaxPayloadValueBytes must be 1 or more.")]
+    public void A_workflow_value_out_of_range_is_refused_naming_the_section_and_the_setting(string key, string value, string refusal)
     {
-        var compose = () => Provider(new Dictionary<string, string> { ["Workflow:Engine:RefusedReplayGiveUpAfterSeconds"] = "1" }, Source.Json);
+        var compose = () => Provider(new Dictionary<string, string> { [key] = value }, Source.Json);
 
         compose.Should().Throw<InvalidOperationException>()
-            .WithMessage("The 'Workflow' configuration section cannot be used: Workflow:Engine:RefusedReplayGiveUpAfterSeconds must be between 60 and 86400.*");
+            .WithMessage($"The 'Workflow' configuration section cannot be used: {refusal}*");
     }
 
     [Theory]
@@ -168,14 +170,6 @@ public sealed class ConfigurationBindingTests
 
         var failure = (await start.Should().ThrowAsync<Exception>()).Which;
         failure.ToString().Should().Contain(message);
-    }
-
-    [Fact]
-    public void A_payload_limit_that_records_nothing_is_refused_naming_the_setting()
-    {
-        var compose = () => Provider(new Dictionary<string, string> { ["Workflow:MaxPayloadValueBytes"] = "0" }, Source.Json);
-
-        compose.Should().Throw<ArgumentOutOfRangeException>().WithMessage("MaxPayloadValueBytes must be positive*");
     }
 
     [Fact]

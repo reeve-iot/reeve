@@ -36,16 +36,17 @@ public sealed class WorkflowDebugNotifierTests
     }
 
     [Fact]
-    public async Task A_truncated_snapshot_preview_is_redacted_before_broadcast()
+    public async Task A_truncated_snapshot_value_reaches_the_client_as_a_mask()
     {
         var (sent, hub) = Capture();
         var notifier = new WorkflowDebugNotifier(hub, Options.Create(new WorkflowOptions { MaxPayloadValueBytes = 1024 }));
-        var truncated = JsonSerializer.Serialize(new Dictionary<string, object?> { ["_truncated"] = true, ["preview"] = "PREVIEW-SECRET" });
+        var truncated = JsonSerializer.Serialize(new Dictionary<string, object?> { ["_truncated"] = true, ["_original_size_bytes"] = 1_100_000 });
         var payload = JsonSerializer.Serialize(new WorkflowDebugSnapshotView(
             Guid.NewGuid(), Guid.NewGuid(), "node", DateTimeOffset.UnixEpoch, truncated, null, "{}", "{}"), JsonSerializerOptions.Web);
         await notifier.NotifyPausedAsync(Guid.NewGuid(), payload);
 
-        sent.Single().Payload.Should().NotContain("PREVIEW-SECRET");
+        using var delivered = JsonDocument.Parse(sent.Single().Payload);
+        delivered.RootElement.GetProperty("inputsJson").GetString().Should().Be("***");
     }
 
     [Fact]
