@@ -658,7 +658,7 @@ The update flow has a consent mode and an observe-only progress-watch mode.
 
 - The aggregate health shows the worst non-suspended state and "any suspended" as separate chips. Suspended sorts below every ranked state. Instances sort worst-first, with `workloadId` as tie-breaker.
 - For a manual-mode workload the only connection signal is what the gateway observed. The copy-paste probe carries a `<REEVE_WORKLOAD_TOKEN>` placeholder, never the real token.
-- The log section shows the REST tail. The live tail uses SignalR only after the viewer turns on Follow live, only for the current container of a provider-backed workload. It keeps a bounded buffer, falls back silently to the REST snapshot and renders a restart marker as a divider.
+- The log section shows the REST tail. The live tail uses SignalR only after the viewer turns on Follow live, only for the current container of a provider-backed workload. It keeps a bounded buffer and renders a restart marker as a divider. After a reconnect it opens the stream again and replaces the shown lines with the resent tail. When the live view ends for good, it turns Follow live off, says so and keeps the lines.
 - Volume `unknown` renders as indeterminate, never "stable". A missing claim stays missing for observe-only, suspended or externally managed workloads. The volumes panel is hidden when the provider has no live status (docker, manual).
 
 ## Tests
