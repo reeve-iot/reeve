@@ -1,17 +1,29 @@
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Plugins.Cluster;
 
 namespace Reeve.Infrastructure.Plugins;
 
 internal interface IEnabledPlugins
 {
-    bool AllRun { get; }
+    Task<bool> AreReadyAsync(CancellationToken cancellationToken);
 }
 
-internal sealed class EnabledPlugins(IConfigView<PluginConfig> config, IPluginInstanceManager instances) : IEnabledPlugins
+internal sealed class EnabledPlugins(
+    IConfigView<PluginConfig> config, IPluginInstanceManager instances, SessionLossReader adapters) : IEnabledPlugins
 {
-    public bool AllRun =>
-        config.TryGet() is { } current
-        && current.Instances.Rows.All(row =>
-            !row.Value.IsEnabled || PlatformOwnedPluginInstance.IsPlatformOwned(row.Value.PluginTypeId) || instances.IsInstanceRunning(row.Key));
+    public async Task<bool> AreReadyAsync(CancellationToken cancellationToken)
+    {
+        if (config.TryGet() is not { } current)
+        {
+            return false;
+        }
+
+        var enabled = current.Instances.Rows
+            .Where(row => row.Value.IsEnabled && !PlatformOwnedPluginInstance.IsPlatformOwned(row.Value.PluginTypeId))
+            .Select(row => row.Key)
+            .ToArray();
+        return enabled.All(instances.IsInstanceRunning)
+            && (await adapters.ReadLostAsync(enabled, cancellationToken).ConfigureAwait(false)).Count == 0;
+    }
 }

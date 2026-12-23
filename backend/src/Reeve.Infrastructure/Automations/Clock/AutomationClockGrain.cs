@@ -27,7 +27,6 @@ internal sealed class AutomationClockGrain(
     private HelperClock helpers = null!;
     private IConfigView<AutomationState> automations = null!;
     private IBackendReplicas replicas = null!;
-    private IEnabledPlugins plugins = null!;
     private DateTimeOffset startsWithoutPluginsAt;
     private bool waitsForPlugins = true;
     private CancellationToken hostStopping;
@@ -43,7 +42,6 @@ internal sealed class AutomationClockGrain(
         helpers = scope.ServiceProvider.GetRequiredService<HelperClock>();
         automations = scope.ServiceProvider.GetRequiredService<IConfigView<AutomationState>>();
         replicas = scope.ServiceProvider.GetRequiredService<IBackendReplicas>();
-        plugins = scope.ServiceProvider.GetRequiredService<IEnabledPlugins>();
         startsWithoutPluginsAt = time.GetUtcNow() + LongestWaitForPlugins;
         hostStopping = scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
         automations.Changed += OnAutomationsChanged;
@@ -75,8 +73,9 @@ internal sealed class AutomationClockGrain(
             return;
         }
 
-        // After a start of the only backend the plugins come up last. A run started before them could not command a device.
-        waitsForPlugins = waitsForPlugins && !plugins.AllRun && time.GetUtcNow() < startsWithoutPluginsAt;
+        // After a start of the only backend the plugins and their adapters come up last. A run started before them could
+        // not command a device.
+        waitsForPlugins = waitsForPlugins && time.GetUtcNow() < startsWithoutPluginsAt && !await ArePluginsReadyAsync(cancellationToken);
         if (waitsForPlugins)
         {
             return;
@@ -87,6 +86,12 @@ internal sealed class AutomationClockGrain(
         var tick = await clock.TickAsync(triggers, cancellationToken);
         triggers = tick.Triggers;
         nextTick = time.GetUtcNow() + tick.Pause;
+    }
+
+    private async Task<bool> ArePluginsReadyAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.Open();
+        return await scope.ServiceProvider.GetRequiredService<IEnabledPlugins>().AreReadyAsync(cancellationToken);
     }
 
     private Task EnqueueClockDependentsAsync(CancellationToken cancellationToken)

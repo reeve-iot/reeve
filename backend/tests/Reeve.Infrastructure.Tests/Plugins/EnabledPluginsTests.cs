@@ -1,8 +1,11 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -14,12 +17,13 @@ public sealed class EnabledPluginsTests
 
     private readonly FakePluginConfigView config = new();
     private readonly IPluginInstanceManager instances = Substitute.For<IPluginInstanceManager>();
+    private readonly IAdapterSessionPresence presence = Substitute.For<IAdapterSessionPresence>();
 
     [Fact]
-    public void They_run_once_every_enabled_instance_of_the_household_runs()
+    public async Task They_are_ready_once_every_enabled_instance_of_the_household_runs_with_its_adapter()
     {
-        var plugins = new EnabledPlugins(config, instances);
-        plugins.AllRun.Should().BeFalse("the configuration is not loaded");
+        var plugins = new EnabledPlugins(config, instances, new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance));
+        (await plugins.AreReadyAsync(default)).Should().BeFalse("the configuration is not loaded");
 
         config.Publish(PluginInstanceState.Build(
             [
@@ -28,9 +32,17 @@ public sealed class EnabledPluginsTests
                 (SeedIds.SystemPluginInstanceId, SeedIds.SystemPluginTypeId, true, 1),
             ],
             null));
-        plugins.AllRun.Should().BeFalse("the lamps do not run yet");
+        AdapterReads(AdapterSessionReading.Absent);
+        (await plugins.AreReadyAsync(default)).Should().BeFalse("the lamps do not run yet");
 
         instances.IsInstanceRunning(Lamps).Returns(true);
-        plugins.AllRun.Should().BeTrue();
+        (await plugins.AreReadyAsync(default)).Should().BeFalse("the adapter of the lamps is not connected");
+
+        AdapterReads(AdapterSessionReading.Present);
+        (await plugins.AreReadyAsync(default)).Should().BeTrue();
     }
+
+    private void AdapterReads(AdapterSessionReading reading) =>
+        presence.ReadManyAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<Guid, AdapterSessionReading> { [Lamps] = reading });
 }

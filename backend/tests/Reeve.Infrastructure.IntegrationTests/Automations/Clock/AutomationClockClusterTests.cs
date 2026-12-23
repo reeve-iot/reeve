@@ -100,15 +100,15 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     [Fact]
     public async Task A_schedule_waits_for_the_plugins_after_a_start()
     {
-        plugins.AllRun = false;
+        plugins.AreReady = false;
         var trigger = await ClockSeed.CronAsync(db, "0 12 * * *");
         await StartSilosAsync();
         await TickedAsync();
         time.Advance(TimeSpan.FromMinutes(1));
         await TickedAsync();
-        fired.Should().BeEmpty("a plugin does not run yet");
+        fired.Should().BeEmpty("a plugin is not ready yet");
 
-        plugins.AllRun = true;
+        plugins.AreReady = true;
 
         await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "the schedule was not caught up");
         fired.Should().ContainSingle().Which.Fire.TriggerId.Should().Be(trigger.Id);
@@ -117,7 +117,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     [Fact]
     public async Task A_plugin_that_never_runs_holds_the_schedules_up_for_two_minutes_at_most()
     {
-        plugins.AllRun = false;
+        plugins.AreReady = false;
         await ClockSeed.CronAsync(db, "0 12 * * *");
         await StartSilosAsync();
         await TickedAsync();
@@ -229,7 +229,9 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
 
     private sealed class SwitchedPlugins : IEnabledPlugins
     {
-        public bool AllRun { get; set; } = true;
+        public bool AreReady { get; set; } = true;
+
+        public Task<bool> AreReadyAsync(CancellationToken cancellationToken) => Task.FromResult(AreReady);
     }
 
     private sealed class ChangeableAutomations : IConfigView<AutomationState>
