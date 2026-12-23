@@ -68,12 +68,13 @@
     <NativeLaunchDirectory>$(MSBuildThisFileDirectory)..\..\native\launch\</NativeLaunchDirectory>
   </PropertyGroup>
 
-  <Target Name="BuildNativeTestTools" BeforeTargets="AssignTargetPaths" Condition="'$(NativeLaunchDirectory)' != ''" Inputs="$(NativeLaunchDirectory)launch.c;$(NativeLaunchDirectory)build.sh;NativePlugins/plugin.c;NativePlugins/without-close-range.c;NativePlugins/leaves-its-group.c" Outputs="$(OutDir)native/reeve-launch;$(OutDir)native/plugin;$(OutDir)native/without-close-range;$(OutDir)native/leaves-its-group">
+  <Target Name="BuildNativeTestTools" BeforeTargets="AssignTargetPaths" Condition="'$(NativeLaunchDirectory)' != ''" Inputs="$(NativeLaunchDirectory)launch.c;$(NativeLaunchDirectory)build.sh;NativePlugins/plugin.c;NativePlugins/without-close-range.c;NativePlugins/leaves-its-group.c;NativePlugins/foreign-calls.c" Outputs="$(OutDir)native/reeve-launch;$(OutDir)native/plugin;$(OutDir)native/without-close-range;$(OutDir)native/leaves-its-group;$(OutDir)native/foreign-calls">
     <MakeDir Directories="$(OutDir)native" />
     <Exec Command="sh &quot;$(NativeLaunchDirectory)build.sh&quot; &quot;$(OutDir)native/reeve-launch&quot;" />
     <Exec Command="cc -std=gnu11 -O2 -Wall -Wextra -Werror -o &quot;$(OutDir)native/plugin&quot; NativePlugins/plugin.c" />
     <Exec Command="cc -std=gnu11 -O2 -Wall -Wextra -Werror -o &quot;$(OutDir)native/without-close-range&quot; NativePlugins/without-close-range.c" />
     <Exec Command="cc -std=gnu11 -O2 -Wall -Wextra -Werror -o &quot;$(OutDir)native/leaves-its-group&quot; NativePlugins/leaves-its-group.c" />
+    <Exec Command="cc -std=gnu11 -O2 -Wall -Wextra -Werror -o &quot;$(OutDir)native/foreign-calls&quot; NativePlugins/foreign-calls.c" />
   </Target>
 
 </Project>

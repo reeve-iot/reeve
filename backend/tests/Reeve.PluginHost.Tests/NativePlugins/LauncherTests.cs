@@ -125,6 +125,17 @@ public sealed class LauncherTests : IDisposable
     }
 
     [Fact]
+    public async Task No_call_of_another_architecture_leaves_the_process_group_either()
+    {
+        var program = Path.Combine(build, "foreign-calls");
+        File.Copy(NativeTestTools.ForeignCalls, program);
+
+        var run = await LaunchAsync(0, [], program);
+
+        run.Lines.Should().HaveCount(2).And.NotContain(line => line.EndsWith("not refused", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task The_plugin_reads_its_build_and_writes_only_to_its_private_directory()
     {
         RequireLandlock(1);

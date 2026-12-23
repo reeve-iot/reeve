@@ -1759,7 +1759,7 @@ becomes the program:
 | Files | With Landlock in the kernel: its build, `/usr`, `/bin`, `/lib`, `/lib64`, `/etc` and `/sys` to read, a few entries of `/proc` and `/dev`, and one private directory to write, which is its working directory, `HOME` and `TMPDIR` and is deleted when the process ends |
 | Environment | `HOME`, `TMPDIR`, `LD_LIBRARY_PATH`, `REEVE_SOCKET`, `TZ` and `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`. Nothing of the pool's environment, so not the pool's token |
 | Memory | 512 MiB of data, or the value of [`REEVE_POOL_NATIVE_MEMORY_LIMIT_MB`](../operations/plugin-pools.md#settings-of-the-pool). The limit counts each process by itself and its data only. When the container runs out of memory, the kernel prefers a native plugin to the pool where it ends single processes; on Kubernetes it may end the whole container |
-| Processes | A process group of its own, which no program of it can leave: `setsid` and `setpgid` fail with `EPERM`, except on a kernel without seccomp filters. What it started ends with it, and it ends with the pool. No core dump, no new privileges, a lower CPU priority than the pool |
+| Processes | A process group of its own, which no program of it can leave: `setsid`, `setpgid` and every system call of another architecture, such as a 32-bit program makes, fail with `EPERM`, except on a kernel without seccomp filters. What it started ends with it, and it ends with the pool. No core dump, no new privileges, a lower CPU priority than the pool |
 | Signals | With Landlock 6 or later (Linux 6.12) it cannot signal the pool or another plugin |
 | Network | **Not limited.** A socket it opens itself reaches whatever the pool's container reaches, on any port, like a .NET plugin's |
 

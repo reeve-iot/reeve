@@ -44,9 +44,11 @@
 #if defined(__x86_64__)
 #define OWN_MACHINE EM_X86_64
 #define OWN_CALLS AUDIT_ARCH_X86_64
+#define FIRST_FOREIGN_CALL 0x40000000U
 #elif defined(__aarch64__)
 #define OWN_MACHINE EM_AARCH64
 #define OWN_CALLS AUDIT_ARCH_AARCH64
+#define FIRST_FOREIGN_CALL UINT32_MAX
 #else
 #error "reeve-launch supports x86-64 and arm64"
 #endif
@@ -144,6 +146,7 @@ static void keep_in_the_group(void) {
       BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
       BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, OWN_CALLS, 0, 4),
       BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+      BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, FIRST_FOREIGN_CALL, 2, 0),
       BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_setsid, 1, 0),
       BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_setpgid, 0, 1),
       BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
