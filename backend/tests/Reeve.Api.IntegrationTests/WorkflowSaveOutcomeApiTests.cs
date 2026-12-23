@@ -16,8 +16,8 @@ namespace Reeve.Api.IntegrationTests;
 [Collection("IntegrationTests")]
 public sealed class WorkflowSaveOutcomeApiTests : IDisposable
 {
-    private const string Compiles = "{\"nodes\":[{\"id\":\"in\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}";
-    private const string CompilesToo = "{\"nodes\":[{\"id\":\"in2\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}";
+    private static readonly string Compiles = Graph("in");
+    private static readonly string CompilesToo = Graph("in2");
     private const string DoesNotCompile = "{\"nodes\":[{\"id\":\"in1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},"
         + "{\"id\":\"n1\",\"blockTypeId\":\"Math\",\"position\":{\"x\":200,\"y\":0},\"configuration\":{\"A\":\"expr:${parameter.missing}\",\"B\":2,\"Op\":\"Add\"}}],"
         + "\"edges\":[{\"id\":\"c0\",\"sourceNodeId\":\"in1\",\"targetNodeId\":\"n1\",\"mappings\":{}}]}";
@@ -258,7 +258,12 @@ public sealed class WorkflowSaveOutcomeApiTests : IDisposable
     private static Task<HttpResponseMessage> Put(HttpClient caller, Guid workflowId, UpdateWorkflowRequest body) =>
         caller.PutAsJsonAsync($"api/workflows/{workflowId}", body);
 
-    private static string Variant(int n) => $"{{\"nodes\":[{{\"id\":\"in{n}\",\"blockTypeId\":\"WorkflowInput\",\"position\":{{\"x\":0,\"y\":0}},\"configuration\":{{}}}}],\"edges\":[]}}";
+    private static string Variant(int n) => Graph($"in{n}");
+
+    private static string Graph(string start) =>
+        $"{{\"nodes\":[{{\"id\":\"{start}\",\"blockTypeId\":\"WorkflowInput\",\"position\":{{\"x\":0,\"y\":0}},\"configuration\":{{}}}},"
+        + "{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],"
+        + $"\"edges\":[{{\"id\":\"e0\",\"sourceNodeId\":\"{start}\",\"targetNodeId\":\"math\",\"mappings\":{{}}}}]}}";
 
     private async Task<WorkflowResponse> GetAsync(Guid workflowId) =>
         (await client.GetFromJsonAsync<WorkflowResponse>($"api/workflows/{workflowId}"))!;

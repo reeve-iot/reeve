@@ -55,7 +55,7 @@ public sealed class WorkflowPropertyLiteralApiTests : IDisposable
         var definition = Definition(literal);
 
         using var created = await client.PostAsJsonAsync("api/workflows",
-            new CreateWorkflowRequest("Malformed literal", null, SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest("Malformed literal", null, SeededWorkflow.OneBlock, null, null));
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var workflowId = (await created.Content.ReadCreatedWorkflowAsync()).Id;
 

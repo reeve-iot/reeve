@@ -102,7 +102,6 @@ public sealed class WaitForTriggerEndToEndTests : IDisposable
         var history = await MachineRunProbe.HistoryAsync(_factory.Services, executionId);
         history.Status.Should().Be(WorkflowExecutionStatus.Succeeded);
         history.OutputsJson.Should().Contain(waitOutcome);
-        (await MachineRunProbe.EngineRowsAsync(_factory.Services, workflowId)).Should().Be(0);
     }
 
     private async Task FireAsync(IReadOnlyDictionary<string, object?>? payload = null) =>

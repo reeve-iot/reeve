@@ -70,7 +70,7 @@ public sealed class WorkflowBundleApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         using var content = BundleUpload(
-            ("runs", """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}"""),
+            ("runs", ValidDefinition),
             ("broken", """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}},{"id":"end","blockTypeId":"WorkflowOutput","position":{"x":0,"y":0},"configuration":{}}],"edges":[{"id":"e1","sourceNodeId":"start","targetNodeId":"end","mappings":{"Result":{"type":"literal","literalValue":"x"}}}]}"""));
 
         var response = await client.PostAsync("/api/workflows/bundle/import", content);
@@ -300,7 +300,7 @@ public sealed class WorkflowBundleApiTests : IDisposable
         await ShouldHaveNoWorkflowsAsync();
     }
 
-    private const string ValidDefinition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""";
+    private const string ValidDefinition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}},{"id":"math","blockTypeId":"Math","position":{"x":100,"y":0},"configuration":{"A":1,"B":2,"Op":"Add"}}],"edges":[{"id":"e0","sourceNodeId":"start","targetNodeId":"math","mappings":{}}]}""";
 
     private static object Export(string name, string definitionJson, string? inputParametersJson = null) => new
     {
@@ -389,7 +389,7 @@ public sealed class WorkflowBundleApiTests : IDisposable
     internal static MultipartFormDataContent BundleUpload(params (string Slug, string DefinitionJson)[] workflows) =>
         BundleUploadOf([.. workflows.Select(w => (w.Slug, Export(w.Slug, w.DefinitionJson)))]);
 
-    private static MultipartFormDataContent BundleUploadOf(params (string Slug, object File)[] workflows) =>
+    internal static MultipartFormDataContent BundleUploadOf(params (string Slug, object File)[] workflows) =>
         BundleUploadOf(new Dictionary<string, Guid>(), workflows);
 
     private static MultipartFormDataContent BundleUploadOf(

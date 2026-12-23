@@ -38,7 +38,7 @@ public sealed class WorkflowBlockRegistryGenerationTests
     public async Task A_block_registered_after_the_first_compile_is_compiled_against_by_the_same_service()
     {
         var registry = Empty();
-        var compiler = TestWorkflowEngine.CompilerOver(registry);
+        var compiler = TestWorkflowCompiler.CompilerOver(registry);
         var version = VersionNaming(LateBlock);
 
         var before = await CompileAsync(compiler, version);
@@ -55,7 +55,7 @@ public sealed class WorkflowBlockRegistryGenerationTests
     {
         var registry = Empty();
         registry.ReplaceOwnedBlocks(LatePlugin, [new LateBlockFactory()]);
-        var compiler = TestWorkflowEngine.CompilerOver(registry);
+        var compiler = TestWorkflowCompiler.CompilerOver(registry);
         var version = VersionNaming(LateBlock);
 
         (await CompileAsync(compiler, version)).Diagnostics.Should().BeEmpty();
@@ -102,7 +102,7 @@ public sealed class WorkflowBlockRegistryGenerationTests
     {
         var registry = Empty();
         registry.ReplaceOwnedBlocks(LatePlugin, [new LateBlockFactory()]);
-        var compiler = TestWorkflowEngine.CompilerOver(registry);
+        var compiler = TestWorkflowCompiler.CompilerOver(registry);
         var version = VersionNaming(LateBlock);
         (await CompileAsync(compiler, version)).Diagnostics.Should().BeEmpty();
         var generationBefore = ((IWorkflowBlocks)registry).Generation;
@@ -120,7 +120,7 @@ public sealed class WorkflowBlockRegistryGenerationTests
     {
         var registry = Empty();
         registry.ReplaceOwnedBlocks(LatePlugin, [new LateBlockFactory()]);
-        var compiler = TestWorkflowEngine.CompilerOver(registry);
+        var compiler = TestWorkflowCompiler.CompilerOver(registry);
         var version = VersionNaming(LateBlock);
         (await CompileAsync(compiler, version)).Diagnostics.Should().BeEmpty();
         var generationBefore = ((IWorkflowBlocks)registry).Generation;

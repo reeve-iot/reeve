@@ -1,4 +1,3 @@
-using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -33,72 +32,10 @@ public sealed class WaitTemplateBlockTests
             ["PollIntervalSecondsOverride"] = 4L
         };
 
-        var act = async () => await block.ExecuteAsync(inputs, Context(), CancellationToken.None);
+        var act = async () => await block.ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>()
             .WithMessage("*PollIntervalSecondsOverride*");
-    }
-
-    [Fact]
-    public async Task Execute_throws_WorkflowSuspendException_with_WaitTemplate_kind()
-    {
-        var block = new WaitTemplateBlock(TimeProvider.System);
-        var inputs = new Dictionary<string, object?> { ["Expression"] = "expr:1 == 1", ["TimeoutSeconds"] = 60L };
-
-        var ex = await Assert.ThrowsAsync<WorkflowSuspendException>(
-            () => block.ExecuteAsync(inputs, Context(), CancellationToken.None));
-
-        ex.SuspendResult.Kind.Should().Be(WorkflowSuspensionKind.WaitTemplate);
-    }
-
-    [Fact]
-    public async Task Execute_parks_a_config_naming_the_Expression_input()
-    {
-        var block = new WaitTemplateBlock(TimeProvider.System);
-        var inputs = new Dictionary<string, object?> { ["TimeoutSeconds"] = 60L };
-
-        var ex = await Assert.ThrowsAsync<WorkflowSuspendException>(
-            () => block.ExecuteAsync(inputs, Context(), CancellationToken.None));
-
-        var config = JsonSerializer.Deserialize<WorkflowWaitTemplateConfig>(ex.SuspendResult.ConfigJson);
-
-        config.Should().NotBeNull();
-        config!.Input.Should().Be("Expression", "the waker evaluates the compiled tree of the input the config names");
-        config.PollIntervalSecondsOverride.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task Execute_ConfigJson_includes_PollIntervalSecondsOverride_when_provided()
-    {
-        var block = new WaitTemplateBlock(TimeProvider.System);
-        var inputs = new Dictionary<string, object?>
-        {
-            ["Expression"] = "expr:1 == 1",
-            ["TimeoutSeconds"] = 60L,
-            ["PollIntervalSecondsOverride"] = 10L
-        };
-
-        var ex = await Assert.ThrowsAsync<WorkflowSuspendException>(
-            () => block.ExecuteAsync(inputs, Context(), CancellationToken.None));
-
-        var config = JsonSerializer.Deserialize<WorkflowWaitTemplateConfig>(ex.SuspendResult.ConfigJson);
-
-        config!.PollIntervalSecondsOverride.Should().Be(10);
-    }
-
-    [Fact]
-    public async Task Execute_TimeoutAtUtc_approximately_correct()
-    {
-        var before = DateTimeOffset.UtcNow;
-        var block = new WaitTemplateBlock(TimeProvider.System);
-        var inputs = new Dictionary<string, object?> { ["Expression"] = "expr:1 == 1", ["TimeoutSeconds"] = 300L };
-
-        var ex = await Assert.ThrowsAsync<WorkflowSuspendException>(
-            () => block.ExecuteAsync(inputs, Context(), CancellationToken.None));
-
-        var after = DateTimeOffset.UtcNow;
-        ex.SuspendResult.TimeoutAtUtc.Should().BeOnOrAfter(before.AddSeconds(299));
-        ex.SuspendResult.TimeoutAtUtc.Should().BeOnOrBefore(after.AddSeconds(301));
     }
 
     [Fact]

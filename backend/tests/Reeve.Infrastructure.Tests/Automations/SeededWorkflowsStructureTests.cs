@@ -98,7 +98,7 @@ public sealed class SeededWorkflowsStructureTests
         var store = ctx.WorkflowStore();
         var workflows = await store.Workflows.Include(w => w.DraftVersion).ToDictionaryAsync(w => w.Id);
         var order = WorkflowDraftPublisher.CalleesFirst([.. workflows.Keys], workflows.ToDictionary(w => w.Key, w => (string?)w.Value.DraftVersion!.DefinitionJson));
-        var compiler = TestWorkflowEngine.CompilerOver(store, DemoBlocks());
+        var compiler = TestWorkflowCompiler.CompilerOver(store, DemoBlocks());
 
         var failures = new List<string>();
         foreach (var id in order)

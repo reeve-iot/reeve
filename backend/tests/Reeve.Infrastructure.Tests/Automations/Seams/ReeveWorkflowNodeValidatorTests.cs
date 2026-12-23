@@ -331,4 +331,36 @@ public sealed class ReeveWorkflowNodeValidatorTests : IDisposable
         (await Validate(WorkflowValidationPhase.Save, Node("call", "SubWorkflow", ("Plug", "null", "OutletChannel"))))
             .Should().ContainSingle().Which.Code.Should().Be("property.target-malformed");
     }
+
+    private Task<IReadOnlyList<WorkflowValidationFinding>> ValidateNodes(WorkflowValidationPhase phase, params string[] blockTypeIds) =>
+        _validator.ValidateAsync(new WorkflowNodeValidationRequest(Guid.NewGuid(), Guid.NewGuid(), phase,
+            [.. blockTypeIds.Select((blockTypeId, index) => new WorkflowNodeToValidate(
+                CanvasPath.Root, $"n{index}", blockTypeId,
+                new Dictionary<string, JsonElement>(), new Dictionary<string, WorkflowNodeLiteral>(), new Dictionary<string, string>()))]),
+            CancellationToken.None).AsTask();
+
+    [Theory]
+    [InlineData]
+    [InlineData("WorkflowInput")]
+    [InlineData("WorkflowInput", "WorkflowOutput")]
+    public async Task A_publish_of_a_workflow_with_no_blocks_to_run_is_refused(params string[] blockTypeIds)
+    {
+        var finding = (await ValidateNodes(WorkflowValidationPhase.Publish, blockTypeIds)).Should().ContainSingle().Subject;
+
+        finding.Code.Should().Be("workflow-has-no-blocks");
+    }
+
+    [Theory]
+    [InlineData(WorkflowValidationPhase.Save)]
+    [InlineData(WorkflowValidationPhase.Admission)]
+    public async Task A_workflow_with_no_blocks_is_refused_only_when_it_is_published(WorkflowValidationPhase phase)
+    {
+        (await ValidateNodes(phase, "WorkflowInput", "WorkflowOutput")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_publish_of_a_workflow_with_a_block_to_run_is_not_refused_for_having_none()
+    {
+        (await ValidateNodes(WorkflowValidationPhase.Publish, "WorkflowInput", "Delay", "WorkflowOutput")).Should().BeEmpty();
+    }
 }

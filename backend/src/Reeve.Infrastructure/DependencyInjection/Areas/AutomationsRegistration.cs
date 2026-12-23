@@ -21,7 +21,6 @@ public static partial class ServiceCollectionExtensions
             .AddOptions<WorkflowOptions>()
             .Bind(configuration.GetSection(WorkflowOptions.SectionName))
             .ValidateAnnotations<WorkflowOptions, WorkflowOptionsAnnotationsValidator>(WorkflowOptions.SectionName)
-            .Validate(options => options.MaxPayloadValueBytes > 0, "MaxPayloadValueBytes must be greater than 0")
             .ValidateOnStart();
 
         services

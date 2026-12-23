@@ -1,15 +1,15 @@
-#pragma warning disable RWMACHINE001
-
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations.Scripting;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.EntityFrameworkCore;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Xunit;
 
 namespace Reeve.Api.IntegrationTests.Automations;
@@ -64,15 +64,26 @@ public sealed class FrontDoorExecuteStarterTests : IDisposable
     }
 
     [Fact]
-    public async Task A_workflow_without_blocks_answers_400()
+    public async Task A_published_version_without_blocks_is_refused_at_its_start_with_400()
     {
         var workflowId = await CreateAsync(
             new
             {
-                nodes = new object[] { new { id = "in", blockTypeId = "WorkflowInput", configuration = new { } } },
-                edges = Array.Empty<object>(),
+                nodes = new object[]
+                {
+                    new { id = "in", blockTypeId = "WorkflowInput", configuration = new { } },
+                    new { id = "work", blockTypeId = "Math", configuration = new { A = 1, B = 2, Op = "Add" } },
+                },
+                edges = new object[] { new { id = "c0", sourceNodeId = "in", targetNodeId = "work", mappings = new { } } },
             },
             null);
+        await RewritePublishedDefinitionAsync(
+            workflowId,
+            SeededWorkflow.WellFormed(JsonSerializer.Serialize(new
+            {
+                nodes = new object[] { new { id = "in", blockTypeId = "WorkflowInput", configuration = new { } } },
+                edges = Array.Empty<object>(),
+            })));
 
         var response = await client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { });
 
@@ -130,6 +141,15 @@ public sealed class FrontDoorExecuteStarterTests : IDisposable
         var response = await client.PostAsJsonAsync("/api/workflows", request);
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadCreatedWorkflowAsync())!.Id;
+    }
+
+    private async Task RewritePublishedDefinitionAsync(Guid workflowId, string definition)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+        var rewritten = await db.WorkflowVersions.Where(version => version.WorkflowId == workflowId)
+            .ExecuteUpdateAsync(update => update.SetProperty(version => version.DefinitionJson, definition));
+        rewritten.Should().Be(1);
     }
 
     private async Task<long> MachineRunsAsync(Guid workflowId)

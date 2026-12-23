@@ -54,7 +54,7 @@ public sealed class ConfigurationBindingTests
         Setting<WorkflowOptions>("Workflow:Retention:MaxVersionsPerWorkflow", "7", o => o.Retention.MaxVersionsPerWorkflow, 7),
         Setting<WorkflowOptions>("Workflow:ExecutionHistory:RetentionDays", "30", o => o.ExecutionHistory.RetentionDays, 30),
         Setting<WorkflowOptions>("Workflow:ExecutionHistory:MaxSweepSeconds", "120", o => o.ExecutionHistory.MaxSweepSeconds, 120),
-        Setting<WorkflowOptions>("Workflow:Engine:ResumeIntervalSeconds", "45", o => o.Engine.ResumeIntervalSeconds, 45),
+        Setting<WorkflowOptions>("Workflow:WaitPollIntervalSeconds", "45", o => o.WaitPollIntervalSeconds, 45),
         Setting<WorkflowOptions>("Workflow:Engine:ContainerTimeoutSeconds", "600", o => o.Engine.ContainerTimeoutSeconds, 600),
         Setting<AutomationFreshnessOptions>("Automations:Freshness:StaleTtlSeconds", "77", o => o.StaleTtl, TimeSpan.FromSeconds(77)),
         Setting<CameraMotionOptions>("CameraMotion:PtzQuietSeconds", "33", o => o.PtzQuietSeconds, 33),
@@ -63,7 +63,7 @@ public sealed class ConfigurationBindingTests
         Setting<CameraMediaOptions>("Cameras:Media:MaxViewersPerCamera", "6", o => o.MaxViewers, 6),
         Setting<CameraMediaPlaneOptions>("Cameras:MediaPlane:IngestCapacity", "9", o => o.IngestCapacity, 9),
         Setting<HostingOptions>("Hosting:StartupTimeoutSeconds", "120", o => o.StartupTimeoutSeconds, 120),
-        Setting<DebugOptions>("Debug:SnapshotRetentionDays", "14", o => o.SnapshotRetentionDays, 14),
+        Setting<DebugOptions>("Debug:OrphanedSessionTimeoutSeconds", "140", o => o.OrphanedSessionTimeoutSeconds, 140),
         Setting<ApplicationOptions>("Application:BaseUrl", "https://reeve.example.test", o => o.BaseUrl, "https://reeve.example.test"),
         Setting<BlueprintMarketplaceOptions>("Blueprints:Marketplace:KeepLastVersions", "9", o => o.KeepLastVersions, 9),
         Setting<WidgetGalleryOptions>("Widgets:GalleryPageSize", "12", o => o.GalleryPageSize, 12),
@@ -149,17 +149,16 @@ public sealed class ConfigurationBindingTests
     [Fact]
     public void A_workflow_engine_value_out_of_range_is_refused_naming_the_section()
     {
-        var compose = () => Provider(new Dictionary<string, string> { ["Workflow:Engine:ResumeIntervalSeconds"] = "0" }, Source.Json);
+        var compose = () => Provider(new Dictionary<string, string> { ["Workflow:Engine:RefusedReplayGiveUpAfterSeconds"] = "1" }, Source.Json);
 
         compose.Should().Throw<InvalidOperationException>()
-            .WithMessage("The 'Workflow' configuration section cannot be used: Workflow:Engine:ResumeIntervalSeconds must be between 1 and 3600.*");
+            .WithMessage("The 'Workflow' configuration section cannot be used: Workflow:Engine:RefusedReplayGiveUpAfterSeconds must be between 60 and 86400.*");
     }
 
     [Theory]
     [InlineData("Sessions:LifetimeDays", "999", "The field LifetimeDays must be between 1 and 365.")]
     [InlineData("Authentication:Oidc:StateSigningKey", "too-short", "The field StateSigningKey must be a string or array type with a minimum length of '32'.")]
     [InlineData("BootstrapAdmin:Email", "not-an-address", "The Email field is not a valid e-mail address.")]
-    [InlineData("Workflow:MaxPayloadValueBytes", "0", "MaxPayloadValueBytes must be greater than 0")]
     [InlineData("Workflow:ExecutionHistory:RetentionDays", "0", "The field ExecutionHistory.RetentionDays must be between 1 and 3650.")]
     public async Task An_invalid_value_is_refused_naming_the_setting(string key, string value, string message)
     {
@@ -169,6 +168,14 @@ public sealed class ConfigurationBindingTests
 
         var failure = (await start.Should().ThrowAsync<Exception>()).Which;
         failure.ToString().Should().Contain(message);
+    }
+
+    [Fact]
+    public void A_payload_limit_that_records_nothing_is_refused_naming_the_setting()
+    {
+        var compose = () => Provider(new Dictionary<string, string> { ["Workflow:MaxPayloadValueBytes"] = "0" }, Source.Json);
+
+        compose.Should().Throw<ArgumentOutOfRangeException>().WithMessage("MaxPayloadValueBytes must be positive*");
     }
 
     [Fact]

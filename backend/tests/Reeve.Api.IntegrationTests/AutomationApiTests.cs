@@ -40,7 +40,7 @@ public sealed class AutomationApiTests : IDisposable
     public async Task Workflows_CRUD_Operations_Succeed()
     {
         await factory.SeedHouseholdMemberAsync();
-        var createRequest = new CreateWorkflowRequest("Test WF", "Desc", SeededWorkflow.StartOnly, null, null);
+        var createRequest = new CreateWorkflowRequest("Test WF", "Desc", SeededWorkflow.OneBlock, null, null);
 
         var createResponse = await client.PostAsJsonAsync("api/workflows", createRequest);
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -70,7 +70,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF for Auto", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF for Auto", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
 
         var createRequest = new CreateAutomationRequest("My Auto", "Desc", workflow!.Id, null, Array.Empty<CreateAutomationTriggerRequest>());
@@ -133,7 +133,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF In Use", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF In Use", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
 
         await client.PostAsJsonAsync("api/automations", new CreateAutomationRequest("Using Auto", null, workflow!.Id, null, Array.Empty<CreateAutomationTriggerRequest>()));
@@ -161,7 +161,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF List", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF List", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
         await client.PostAsJsonAsync("api/automations", new CreateAutomationRequest("Listed Auto", null, workflow!.Id, null, Array.Empty<CreateAutomationTriggerRequest>()));
 
@@ -199,7 +199,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
 
         var response = await client.PutAsJsonAsync($"api/automations/{Guid.NewGuid()}",
@@ -233,7 +233,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF Debug", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF Debug", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
         var createResponse = await client.PostAsJsonAsync("api/automations",
             new CreateAutomationRequest("Debug Auto", null, workflow!.Id, null, Array.Empty<CreateAutomationTriggerRequest>()));
@@ -261,7 +261,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF Trigger", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF Trigger", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
         var createResponse = await client.PostAsJsonAsync("api/automations",
             new CreateAutomationRequest("Trigger Auto", null, workflow!.Id, null, Array.Empty<CreateAutomationTriggerRequest>()));
@@ -284,7 +284,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF Plates", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF Plates", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
         var createResponse = await client.PostAsJsonAsync("api/automations",
             new CreateAutomationRequest("Plate Auto", null, workflow!.Id, null, Array.Empty<CreateAutomationTriggerRequest>()));
@@ -327,7 +327,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF UpdateTrig", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF UpdateTrig", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
         var autoResponse = await client.PostAsJsonAsync("api/automations",
             new CreateAutomationRequest("UpdateTrig Auto", null, workflow!.Id, null, Array.Empty<CreateAutomationTriggerRequest>()));
@@ -371,7 +371,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("Filter WF", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("Filter WF", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
         var autoResponse = await client.PostAsJsonAsync("api/automations",
             new CreateAutomationRequest("Filter Auto", null, workflow!.Id, null, Array.Empty<CreateAutomationTriggerRequest>()));
@@ -426,7 +426,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF Exec", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF Exec", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
         var autoResponse = await client.PostAsJsonAsync("api/automations",
             new CreateAutomationRequest("Exec Auto", null, workflow!.Id, null, Array.Empty<CreateAutomationTriggerRequest>()));
@@ -465,7 +465,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF ExecId", null, SeededWorkflow.StartOnly, null, null));
+        var wfResponse = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("WF ExecId", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
         var autoResponse = await client.PostAsJsonAsync("api/automations",
             new CreateAutomationRequest("ExecId Auto", null, workflow!.Id, null, Array.Empty<CreateAutomationTriggerRequest>()));
@@ -481,7 +481,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var createResp = await client.PostAsJsonAsync("api/workflows",
-            new CreateWorkflowRequest("ExportWF", "Desc", SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest("ExportWF", "Desc", SeededWorkflow.OneBlock, null, null));
         var created = await createResp.Content.ReadCreatedWorkflowAsync();
 
         var exportResp = await client.GetAsync($"api/workflows/{created!.Id}/export");
@@ -507,7 +507,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var createResp = await client.PostAsJsonAsync("api/workflows",
-            new CreateWorkflowRequest("ExportWF401", null, SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest("ExportWF401", null, SeededWorkflow.OneBlock, null, null));
         var created = await createResp.Content.ReadCreatedWorkflowAsync();
 
         TestAuthHandler.UserId = Guid.Empty;
@@ -521,7 +521,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var dto = new WorkflowExportDto("1.0", factory.Clock.UtcNow, "Validate Me", null,
-            SeededWorkflow.StartOnly, null, null);
+            SeededWorkflow.OneBlock, null, null);
 
         var response = await client.PostAsJsonAsync("api/workflows/import/validate", dto);
 
@@ -535,7 +535,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var dto = new WorkflowExportDto("1.0", factory.Clock.UtcNow, "Vocabulary", null,
-            SeededWorkflow.StartOnly, null, null);
+            SeededWorkflow.OneBlock, null, null);
 
         var response = await client.PostAsJsonAsync("api/workflows/import/validate", dto);
 
@@ -563,7 +563,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var dto = new WorkflowExportDto("1.0", factory.Clock.UtcNow, "Imported WF", "Desc",
-            SeededWorkflow.StartOnly, null, null);
+            SeededWorkflow.OneBlock, null, null);
         var request = new WorkflowImportRequest(dto, "New Name", null, null, null);
 
         var response = await client.PostAsJsonAsync("api/workflows/import", request);
@@ -578,7 +578,7 @@ public sealed class AutomationApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var dto = new WorkflowExportDto("1.0", factory.Clock.UtcNow, "WF", null,
-            SeededWorkflow.StartOnly, null, null);
+            SeededWorkflow.OneBlock, null, null);
         var request = new WorkflowImportRequest(dto, null, null, null, null);
 
         TestAuthHandler.UserId = Guid.Empty;
@@ -629,16 +629,7 @@ public sealed class AutomationApiTests : IDisposable
         }
 
         using var scope = factory.Services.CreateScope();
-        var engine = scope.ServiceProvider.GetRequiredService<ReeveWorkflow.Abstractions.IWorkflowEngine>();
-        var blockRegistry = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Automations.WorkflowBlockRegistry>();
-        var blocks = string.Join(", ", blockRegistry.GetAll().Select(b => b.BlockTypeId));
-        if (!blocks.Contains("Math")) throw new Exception("Math block not found. Available: " + blocks);
-
-        using var observationScope = ReeveWorkflow.Abstractions.WorkflowRunObservationScope.Push(
-            new ReeveWorkflow.Abstractions.WorkflowRunObservation { RecordLogEntries = true });
-        var executeTask = engine.ExecuteAsync(workflow.Id, null, new Dictionary<string, object?>(), null, null, null, CancellationToken.None);
-
-        await executeTask;
+        (await client.PostAsJsonAsync($"api/workflows/{workflow.Id}/execute", new { })).EnsureSuccessStatusCode();
 
         await Task.WhenAny(Task.WhenAll(tcsStarted.Task, tcsCompleted.Task), Task.Delay(5000));
 

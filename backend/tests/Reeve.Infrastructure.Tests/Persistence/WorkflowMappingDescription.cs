@@ -7,17 +7,16 @@ internal static class WorkflowMappingDescription
 {
     internal static readonly string[] Entities =
     [
+        "MachineRunBudgetEntity",
+        "MachineRunEntity",
+        "MachineRunPinEntity",
+        "MachineRunWaitEntity",
         "Workflow",
-        "WorkflowVersion",
+        "WorkflowCompilation",
         "WorkflowExecutionLog",
         "WorkflowExecutionLogEntry",
         "WorkflowExecutionStep",
-        "WorkflowExecutionState",
-        "WorkflowRestartGeneration",
-        "WorkflowRestartWaiter",
-        "WorkflowSuspension",
-        "WorkflowDebugSession",
-        "WorkflowDebugSnapshot"
+        "WorkflowVersion"
     ];
 
     internal static string[] Describe(IModel model)

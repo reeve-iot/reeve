@@ -1073,7 +1073,7 @@ public sealed class BlueprintApiTests : IDisposable
 
     private static string BuildMinimalWorkflowJson(string name)
     {
-        return BuildWorkflowExportJson(name, SeededWorkflow.StartOnly);
+        return BuildWorkflowExportJson(name, SeededWorkflow.OneBlock);
     }
 
     private static string BuildWorkflowJsonWithCSharpNode()
