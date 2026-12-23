@@ -19,7 +19,7 @@ internal sealed class PluginDevelopmentDirectory(IOptions<PluginsOptions> option
 
         return
         [
-            .. InstalledPluginManifest.ScanDirectory(root, path => logger.LogWarning("The plugin manifest '{Path}' cannot be read; its development build is not offered.", path))
+            .. InstalledPluginManifest.ScanDirectory(root, path => logger.LogWarning("The plugin manifest '{Path}' cannot be read or names no .NET assembly in 'dllAssetName' (native programs are not run); its development build is not offered.", path))
                 .GroupBy(manifest => manifest.PluginTypeId, StringComparer.OrdinalIgnoreCase)
                 .Select(ofType => ofType.MaxBy(manifest => manifest.Version, ByVersion)!)
                 .Select(manifest => new DevelopmentBuild(manifest, BuiltUtcOf(manifest.DirectoryPath))),

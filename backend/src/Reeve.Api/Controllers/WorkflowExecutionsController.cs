@@ -141,6 +141,5 @@ public sealed class WorkflowExecutionsController(
         WaitUntilUtc: row.WaitUntilUtc,
         WaitForEventKey: row.WaitForEventKey,
         FailureReason: row.FailureReason,
-        OwnedByReplicaId: row.OwnedByReplicaId,
         Version: row.Version);
 }

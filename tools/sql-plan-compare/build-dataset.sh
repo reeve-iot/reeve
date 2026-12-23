@@ -31,7 +31,6 @@ EXCLUDED_DATA=(
   integration.workload_tokens integration.integration_settings
   core.runtime_settings core.object_storage
   workloads.workload_instances automations.webhook_invocations
-  automation.workflow_debug_blobs automation.workflow_debug_snapshots
 )
 
 die() { echo "build-dataset: $*" >&2; exit 1; }

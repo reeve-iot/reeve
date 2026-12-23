@@ -290,9 +290,6 @@ cameraMotion:
   ptzQuietSeconds: 10
 
 automations:
-  durableSleep:
-    parkWhenAtLeastSeconds: 30
-
   freshness:
     presenceLabelTtlSeconds: 2700
 

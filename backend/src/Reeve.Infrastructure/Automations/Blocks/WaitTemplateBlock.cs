@@ -1,5 +1,4 @@
 #pragma warning disable RWMACHINE001
-using System.Text.Json;
 using Reeve.Application.Automations;
 using Reeve.Domain.Entities;
 using Reeve.PluginAbstractions;
@@ -15,7 +14,7 @@ public sealed class WaitTemplateBlock(TimeProvider time) : IWorkflowBlockPlugin,
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
         CancellationToken cancellationToken) =>
-        throw new WorkflowSuspendException(Park(inputs).Row);
+        throw new WorkflowBlockNotExecutableException("WaitTemplate");
 
     public Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
         IReadOnlyDictionary<string, object?> inputs,
@@ -27,30 +26,17 @@ public sealed class WaitTemplateBlock(TimeProvider time) : IWorkflowBlockPlugin,
     {
         var timeoutSeconds = ResolvePositiveInt(inputs, "TimeoutSeconds");
 
-        int? pollIntervalOverride = null;
-        if (inputs.TryGetValue("PollIntervalSecondsOverride", out var pollRaw) && pollRaw is not null)
+        if (inputs.TryGetValue("PollIntervalSecondsOverride", out var pollRaw) && pollRaw is not null
+            && IntPortInput.Read(pollRaw, "PollIntervalSecondsOverride") < 5)
         {
-            var parsed = IntPortInput.Read(pollRaw, "PollIntervalSecondsOverride");
-            if (parsed < 5)
-                throw new ArgumentException("'PollIntervalSecondsOverride' must be >= 5.");
-            pollIntervalOverride = parsed;
+            throw new ArgumentException("'PollIntervalSecondsOverride' must be >= 5.");
         }
 
         var now = time.GetUtcNow();
         var timeoutAtUtc = now.AddSeconds(timeoutSeconds);
 
-        var configJson = JsonSerializer.Serialize(new WorkflowWaitTemplateConfig
-        {
-            Input = WaitTemplateBlockFactory.ExpressionInput,
-            PollIntervalSecondsOverride = pollIntervalOverride,
-        });
-
-        return new WaitCoreResult.Park(new SuspendResult(
-            WorkflowSuspensionKind.WaitTemplate,
-            configJson,
-            timeoutAtUtc),
-            new WorkflowWaitRecheck(
-                null, new WorkflowWaitCheck(WaitTemplateBlockFactory.ExpressionInput), null, timeoutAtUtc - now, null));
+        return new WaitCoreResult.Park(new WorkflowWaitRecheck(
+            null, new WorkflowWaitCheck(WaitTemplateBlockFactory.ExpressionInput), null, timeoutAtUtc - now, null));
     }
 
     private static int ResolvePositiveInt(IReadOnlyDictionary<string, object?> inputs, string key)

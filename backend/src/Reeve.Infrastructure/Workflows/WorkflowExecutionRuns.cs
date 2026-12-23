@@ -16,7 +16,7 @@ public sealed record WorkflowExecutionFilter(
     DateTimeOffset? FromUtc = null,
     DateTimeOffset? ToUtc = null);
 
-public sealed class WorkflowExecutionRuns(IWorkflowExecutionStateStore stateStore, IMachineRunStore machineRuns, IServiceScopeFactory scopes)
+public sealed class WorkflowExecutionRuns(IMachineRunStore machineRuns, IServiceScopeFactory scopes)
 {
     private const int MaxPageSize = 500;
 
@@ -24,50 +24,6 @@ public sealed class WorkflowExecutionRuns(IWorkflowExecutionStateStore stateStor
         WorkflowExecutionFilter filter, int page, int pageSize, CancellationToken cancellationToken)
     {
         var (number, size) = Paging.ClampPage(page, pageSize, MaxPageSize);
-        var machine = await MachineRowsAsync(filter, number, size, cancellationToken).ConfigureAwait(false);
-        if (machine.Count == 0)
-            return await EnginePageAsync(filter, number, size, cancellationToken).ConfigureAwait(false);
-
-        var engine = await EngineRowsAsync(filter, number, size, cancellationToken).ConfigureAwait(false);
-        return
-        [
-            .. engine.Concat(machine)
-                .DistinctBy(row => row.ExecutionId)
-                .OrderByDescending(row => row.StartedAtUtc)
-                .ThenByDescending(row => row.ExecutionId)
-                .ApplyPage(number, size, MaxPageSize),
-        ];
-    }
-
-    public async Task<WorkflowExecutionStateRow?> FindAsync(Guid executionId, CancellationToken cancellationToken) =>
-        await machineRuns.FindAsync(executionId, cancellationToken).ConfigureAwait(false) is { } snapshot
-            ? await DetailOfAsync(snapshot, cancellationToken).ConfigureAwait(false)
-            : await stateStore.GetByIdAsync(executionId, cancellationToken).ConfigureAwait(false);
-
-    private async Task<List<WorkflowExecutionStateRow>> EngineRowsAsync(
-        WorkflowExecutionFilter filter, int pages, int pageSize, CancellationToken cancellationToken)
-    {
-        var read = new List<WorkflowExecutionStateRow>();
-        for (var page = 1; page <= pages; page++)
-        {
-            var rows = await EnginePageAsync(filter, page, pageSize, cancellationToken).ConfigureAwait(false);
-            read.AddRange(rows);
-            if (rows.Count < pageSize)
-                break;
-        }
-
-        return read;
-    }
-
-    private Task<IReadOnlyList<WorkflowExecutionStateRow>> EnginePageAsync(
-        WorkflowExecutionFilter filter, int page, int pageSize, CancellationToken cancellationToken) =>
-        stateStore.ListAsync(
-            filter.WorkflowId, filter.Statuses?.ToArray(), filter.FromUtc, filter.ToUtc, page, pageSize,
-            filter.ExecutionIds, cancellationToken);
-
-    private async Task<IReadOnlyList<WorkflowExecutionStateRow>> MachineRowsAsync(
-        WorkflowExecutionFilter filter, int pages, int pageSize, CancellationToken cancellationToken)
-    {
         var query = new MachineRunQuery
         {
             WorkflowId = filter.WorkflowId,
@@ -75,26 +31,24 @@ public sealed class WorkflowExecutionRuns(IWorkflowExecutionStateStore stateStor
             ExecutionIds = filter.ExecutionIds,
             StartedFrom = filter.FromUtc,
             StartedUntil = filter.ToUtc,
-            PageSize = pageSize,
+            Page = number,
+            PageSize = size,
         };
-        var read = new List<MachineRunRow>();
-        for (var page = 1; page <= pages; page++)
-        {
-            var answer = await machineRuns.ListAsync(query with { Page = page }, cancellationToken).ConfigureAwait(false);
-            read.AddRange(answer.Rows);
-            if (!answer.HasMore)
-                break;
-        }
-
-        if (read.Count == 0)
+        var rows = (await machineRuns.ListAsync(query, cancellationToken).ConfigureAwait(false)).Rows;
+        if (rows.Count == 0)
             return [];
 
-        var versionIds = read.Select(row => row.RootVersionId).OfType<Guid>().Distinct().ToList();
+        var versionIds = rows.Select(row => row.RootVersionId).OfType<Guid>().Distinct().ToList();
         await using var scope = scopes.CreateAsyncScope();
         var numbers = await VersionNumbersAsync(
             scope.ServiceProvider.GetRequiredService<WorkflowDbContext>(), versionIds, cancellationToken).ConfigureAwait(false);
-        return [.. read.Select(row => MachineRunViews.ToStateRow(row, VersionNumberOf(row.RootVersionId, numbers)))];
+        return [.. rows.Select(row => MachineRunViews.ToStateRow(row, VersionNumberOf(row.RootVersionId, numbers)))];
     }
+
+    public async Task<WorkflowExecutionStateRow?> FindAsync(Guid executionId, CancellationToken cancellationToken) =>
+        await machineRuns.FindAsync(executionId, cancellationToken).ConfigureAwait(false) is { } snapshot
+            ? await DetailOfAsync(snapshot, cancellationToken).ConfigureAwait(false)
+            : null;
 
     private async Task<WorkflowExecutionStateRow> DetailOfAsync(MachineRunSnapshot snapshot, CancellationToken cancellationToken)
     {

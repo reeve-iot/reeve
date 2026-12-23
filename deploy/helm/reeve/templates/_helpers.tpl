@@ -100,6 +100,7 @@ present at all, whatever it holds.
   (list "cluster.rollingUpdate" "was removed in 1.6.0: the backend is always a Deployment, which has no partition. Remove it from your values.")
   (list "cluster.ask" "was removed in 1.6.0: the replicas share no key. Remove the cluster.ask block from your values, and delete the Secret it named if you created one.")
   (list "redis" "was removed in 1.6.0: Reeve needs only PostgreSQL. Remove the redis block from your values. After the upgrade you may delete the volume claim of the built-in Redis (data-redis-0) and a password Secret you created for it.")
+  (list "automations.durableSleep" "was removed in 1.6.0: the threshold has no effect. Remove the automations.durableSleep block from your values.")
 -}}
 {{- range $removed -}}
 {{- $node := $.Values -}}
@@ -498,13 +499,6 @@ template:
             value: {{ .Values.analytics.routingThresholdDays | quote }}
           - name: CameraMotion__PtzQuietSeconds
             value: {{ .Values.cameraMotion.ptzQuietSeconds | quote }}
-          {{- $park := .Values.automations.durableSleep.parkWhenAtLeastSeconds }}
-          - name: Workflow__Engine__DurableSleepParkWhenAtLeastSeconds
-            {{- if or (kindIs "invalid" $park) (eq (toString $park) "") }}
-            value: ""
-            {{- else }}
-            value: {{ include "reeve.wholeNumber" (dict "key" "automations.durableSleep.parkWhenAtLeastSeconds" "value" $park "min" 1 "max" 86400) | quote }}
-            {{- end }}
           {{- /* The only freshness threshold the chart exports: a phone's reporting cadence is set by the
                  handset's power manager, not by anything the deployment can see, so it is the one window an
                  operator has to be able to widen. */}}

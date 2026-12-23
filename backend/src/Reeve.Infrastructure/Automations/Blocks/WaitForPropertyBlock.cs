@@ -10,19 +10,11 @@ namespace Reeve.Infrastructure.Automations.Blocks;
 
 public sealed class WaitForPropertyBlock(TimeProvider time) : IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
 {
-    public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
-        CancellationToken cancellationToken)
-    {
-        var result = await EvaluateAsync(inputs, context, cancellationToken);
-        return result switch
-        {
-            WaitCoreResult.Ready ready => ready.Outputs,
-            WaitCoreResult.Park park => throw new WorkflowSuspendException(park.Row),
-            _ => throw new UnreachableException(),
-        };
-    }
+        CancellationToken cancellationToken) =>
+        throw new WorkflowBlockNotExecutableException("WaitForProperty");
 
     public async Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
         IReadOnlyDictionary<string, object?> inputs,
@@ -62,16 +54,11 @@ public sealed class WaitForPropertyBlock(TimeProvider time) : IWorkflowBlockPlug
         var deviceKey = target.DeviceId.ToString("D");
         string[] keys = [deviceKey, $"{deviceKey}/{target.Key}"];
         var host = PropertyTargets.ToJson(target);
-        var config = new WorkflowPredicateWaitConfig(WaitForPropertyBlockFactory.PredicateInput, keys, host);
         var now = time.GetUtcNow();
         var timeoutAtUtc = now.AddSeconds(timeoutSeconds);
 
-        return new WaitCoreResult.Park(new SuspendResult(
-            WorkflowSuspensionKind.Predicate,
-            JsonSerializer.Serialize(config),
-            timeoutAtUtc),
-            new WorkflowWaitTrigger(
-                keys, new WorkflowWaitCheck(WaitForPropertyBlockFactory.PredicateInput), timeoutAtUtc - now, host.GetRawText()));
+        return new WaitCoreResult.Park(new WorkflowWaitTrigger(
+            keys, new WorkflowWaitCheck(WaitForPropertyBlockFactory.PredicateInput), timeoutAtUtc - now, host.GetRawText()));
     }
 
     public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context) =>

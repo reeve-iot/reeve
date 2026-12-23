@@ -1,5 +1,4 @@
 #pragma warning disable RWMACHINE001
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
@@ -13,19 +12,11 @@ namespace Reeve.Infrastructure.Automations.Blocks;
 
 public sealed class WaitForTriggerBlock(TimeProvider time) : IWorkflowBlockPlugin, IWorkflowLeafWaits
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
-
-    public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
-        CancellationToken cancellationToken)
-    {
-        var park = await ParkAsync(inputs, context, cancellationToken).ConfigureAwait(false);
-        throw new WorkflowSuspendException(park.Row);
-    }
+        CancellationToken cancellationToken) =>
+        throw new WorkflowBlockNotExecutableException("WaitForTrigger");
 
     public async Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
         IReadOnlyDictionary<string, object?> inputs,
@@ -52,13 +43,7 @@ public sealed class WaitForTriggerBlock(TimeProvider time) : IWorkflowBlockPlugi
         var now = time.GetUtcNow();
         var timeoutAtUtc = now.AddSeconds(timeoutSeconds);
 
-        var configJson = JsonSerializer.Serialize(new WaitForTriggerConfig(triggerIds), JsonOptions);
-
-        return new WaitCoreResult.Park(new SuspendResult(
-            WorkflowSuspensionKind.WaitForTrigger,
-            configJson,
-            timeoutAtUtc),
-            new WorkflowWaitTrigger(triggerIds, null, timeoutAtUtc - now, null));
+        return new WaitCoreResult.Park(new WorkflowWaitTrigger(triggerIds, null, timeoutAtUtc - now, null));
     }
 
     private static async Task EnsureOwnedByRunUserAsync(
@@ -117,9 +102,6 @@ public sealed class WaitForTriggerBlock(TimeProvider time) : IWorkflowBlockPlugi
         return value;
     }
 }
-
-public sealed record WaitForTriggerConfig(string[] TriggerIds);
-
 
 public sealed class WaitForTriggerBlockFactory(TimeProvider time) : IWorkflowBlockFactory
 {

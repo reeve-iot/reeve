@@ -371,11 +371,6 @@ public sealed class AdministrationService(
             .Select(entity => entity.Id)
             .ToListAsync(cancellationToken);
 
-        var debugSessions = await workflowDb.WorkflowDebugSessions
-            .Where(entity => entity.OwnerUserId == userId)
-            .ToListAsync(cancellationToken);
-        workflowDb.WorkflowDebugSessions.RemoveRange(debugSessions);
-
         if (user.LocalCredential is not null)
         {
             dbContext.LocalCredentials.Remove(user.LocalCredential);

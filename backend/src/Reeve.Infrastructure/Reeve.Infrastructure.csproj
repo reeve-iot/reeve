@@ -12,7 +12,6 @@
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
     <PackageReference Include="ReeveWorkflow.History" />
     <PackageReference Include="ReeveWorkflow.Machine" />
-    <PackageReference Include="ReeveWorkflow.Debug" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" />
     <ProjectReference Include="..\Reeve.Domain\Reeve.Domain.csproj" />
     <PackageReference Include="Reeve.Contracts" />

@@ -6,7 +6,7 @@ using Reeve.Application.Workflows;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.PluginAbstractions.Automations;
-using ReeveWorkflow.Debug;
+using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Api.Controllers;
 

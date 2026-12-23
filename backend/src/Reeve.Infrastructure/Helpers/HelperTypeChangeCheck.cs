@@ -59,19 +59,17 @@ internal static class HelperTypeChangeCheck
         var compiled = await CompileAsync(compiler, db, current.Concat(draft).Distinct().ToList(), helperId, comparing, proposal, cancellationToken)
             .ConfigureAwait(false);
 
-        var runs = await UnfinishedRunsAsync(db, unreadable, cancellationToken).ConfigureAwait(false);
-        await AddMachineRunsAsync(services.GetRequiredService<IMachineRunStore>(), db, runs, cancellationToken).ConfigureAwait(false);
-        var suspensions = await ParkedSuspensionsAsync(db, unreadable, cancellationToken).ConfigureAwait(false);
+        var runs = await UnfinishedRunsAsync(services.GetRequiredService<IMachineRunStore>(), db, cancellationToken).ConfigureAwait(false);
         var known = compiled.Select(c => c.VersionId).ToHashSet();
         var more = await CompileAsync(
-            compiler, db, runs.Keys.Concat(suspensions.Keys).Where(id => !known.Contains(id)).Distinct().ToList(), helperId, comparing, proposal, cancellationToken)
+            compiler, db, runs.Keys.Where(id => !known.Contains(id)).ToList(), helperId, comparing, proposal, cancellationToken)
             .ConfigureAwait(false);
 
         var versions = compiled.Concat(more).Select(c => new DependentVersionFacts(
             c.VersionId, c.WorkflowId, c.WorkflowName, c.VersionNumber,
             current.Contains(c.VersionId), draft.Contains(c.VersionId),
             ReadsHelper: c.Reads, WritesHelper: c.Sets, c.Diagnostics, c.Unanswered,
-            runs.GetValueOrDefault(c.VersionId), suspensions.GetValueOrDefault(c.VersionId),
+            runs.GetValueOrDefault(c.VersionId),
             IncrementsHelper: c.Increments, WaitsOnComparingTrigger: c.Waits)).ToList();
         return new HelperTypeChangeFacts(versions, unreadable, triggers);
     }
@@ -168,87 +166,15 @@ internal static class HelperTypeChangeCheck
         };
 
     private static async Task<Dictionary<Guid, int>> UnfinishedRunsAsync(
-        WorkflowDbContext db, List<string> unreadable, CancellationToken cancellationToken)
-    {
-        var counts = new Dictionary<Guid, int>();
-        var states = await db.WorkflowExecutionStates.AsNoTracking()
-            .Where(s => s.Status != nameof(WorkflowExecutionStateStatus.Completed)
-                        && s.Status != nameof(WorkflowExecutionStateStatus.Failed)
-                        && s.Status != nameof(WorkflowExecutionStateStatus.Cancelled))
-            .Select(s => new { s.ExecutionId, s.WorkflowId, s.WorkflowVersion, s.PinnedVersionsJson })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (states.Count == 0)
-            return counts;
-
-        var workflowIds = states.Select(s => s.WorkflowId).Distinct().ToList();
-        var numbered = (await db.WorkflowVersions.AsNoTracking()
-                .Where(v => workflowIds.Contains(v.WorkflowId))
-                .Select(v => new { v.Id, v.WorkflowId, v.VersionNumber })
-                .ToListAsync(cancellationToken).ConfigureAwait(false))
-            .ToDictionary(v => (v.WorkflowId, v.VersionNumber), v => v.Id);
-
-        foreach (var state in states)
-        {
-            var named = new HashSet<Guid>();
-            try
-            {
-                named.UnionWith(Manifest(state.PinnedVersionsJson));
-            }
-            catch (JsonException)
-            {
-                unreadable.Add($"run {state.ExecutionId}");
-            }
-
-            if (numbered.TryGetValue((state.WorkflowId, state.WorkflowVersion), out var root))
-                named.Add(root);
-            foreach (var id in named)
-                counts[id] = counts.GetValueOrDefault(id) + 1;
-        }
-
-        return counts;
-    }
-
-    private static async Task AddMachineRunsAsync(
-        IMachineRunStore machineRuns, WorkflowDbContext db, Dictionary<Guid, int> counts, CancellationToken cancellationToken)
+        IMachineRunStore machineRuns, WorkflowDbContext db, CancellationToken cancellationToken)
     {
         var workflowIds = await db.Workflows.AsNoTracking().Select(w => w.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var counts = new Dictionary<Guid, int>();
         foreach (var pin in await machineRuns.FindPinnedAsync(null, workflowIds, cancellationToken).ConfigureAwait(false))
             counts[pin.VersionId] = counts.GetValueOrDefault(pin.VersionId) + 1;
-    }
-
-    private static async Task<Dictionary<Guid, int>> ParkedSuspensionsAsync(
-        WorkflowDbContext db, List<string> unreadable, CancellationToken cancellationToken)
-    {
-        var counts = new Dictionary<Guid, int>();
-        var parked = await db.WorkflowSuspensions.AsNoTracking()
-            .Where(s => s.Status == WorkflowSuspensionStatus.Suspended)
-            .Select(s => new { s.Id, Root = s.ExecutionLog.WorkflowVersionId, s.StatePayloadJson })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        foreach (var row in parked)
-        {
-            var named = new HashSet<Guid> { row.Root };
-            try
-            {
-                var payload = JsonSerializer.Deserialize<WorkflowSuspensionStatePayload>(row.StatePayloadJson, WorkflowGraphHelpers.JsonOptions);
-                named.UnionWith(Manifest(payload?.PinnedVersionsJson));
-            }
-            catch (JsonException)
-            {
-                unreadable.Add($"suspension {row.Id}");
-            }
-
-            foreach (var id in named)
-                counts[id] = counts.GetValueOrDefault(id) + 1;
-        }
 
         return counts;
     }
-
-    private static IEnumerable<Guid> Manifest(string? json) =>
-        string.IsNullOrWhiteSpace(json)
-            ? []
-            : JsonSerializer.Deserialize<Dictionary<Guid, Guid>>(json, WorkflowGraphHelpers.JsonOptions)?.Values.AsEnumerable() ?? [];
 
     private static NodeFacts NodesOf(string? definitionJson, Guid helperId, IReadOnlySet<Guid> comparingTriggers)
     {

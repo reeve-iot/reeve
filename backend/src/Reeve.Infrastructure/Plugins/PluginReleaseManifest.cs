@@ -30,6 +30,8 @@ internal sealed record ManifestDocument(
 
 internal static partial class PluginReleaseManifest
 {
+    internal const string NativeProgramCode = "native_plugin_unsupported";
+
     [GeneratedRegex(@"^[A-Za-z0-9._-]+\.dll$")]
     internal static partial Regex DllAssetNameRegex { get; }
 
@@ -150,6 +152,12 @@ internal static partial class PluginReleaseManifest
         {
             throw new PluginInstallFailedException(ex.Reason, ex.Message, ex.InnerException);
         }
+
+        if (document.Executable is not null)
+            throw new PluginInstallFailedException(
+                NativeProgramCode,
+                $"Plugin '{document.PluginTypeId}' v{document.Version} is a native program (manifest field 'executable'), "
+                + "which this Reeve does not run. Install a release that ships a .NET assembly.");
 
         return new ManifestDocument(
             document.PluginTypeId,

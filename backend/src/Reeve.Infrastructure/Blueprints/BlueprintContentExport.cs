@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.Application.Blueprints;
+using Reeve.Infrastructure.Automations;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Blueprints;
@@ -13,7 +14,7 @@ internal static class BlueprintContentExport
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNameCaseInsensitive = true,
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver().WithAddedModifier(WorkflowExportFiles.IgnoreRemovedMembers),
     };
 
     private static readonly string[] ExportMembers = Options.GetTypeInfo<WorkflowExportDto>().Properties.Select(property => property.Name).ToArray();
