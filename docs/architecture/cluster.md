@@ -336,7 +336,7 @@ run ends or parks ([waiting callers](#a-caller-that-waits-for-the-outcome)). A s
 that blocks its thread does not stop the grain from taking a cancel. Each activation has its own kernel; its blocks share
 one application scope from one park to the next.
 
-**Schedule.** A running run holds the reminder `backstop`, due every retry interval (one minute), which brings it back when
+**Schedule.** A running run holds the reminder `backstop`, due every minute, which brings it back when
 its silo is lost. A run parked on a sleep or a recheck keeps `backstop` and wakes by a timer of the activation. A run
 parked on a trigger holds no `backstop` while nothing is queued for it, and its timeout, if it has one, is the reminder
 `wake`. It does not keep its activation alive, and a delivery that finds none activates one. A `WaitForDuration` ends no
@@ -345,7 +345,9 @@ earlier than its duration on the workflow clock, and possibly later.
 **Place.** Only a replica that is eligible ([fencing](#fencing)) starts a leaf, and only a leaf whose block is registered
 and, for a pooled block, whose pool serves the plugin type. A replica that was fenced, or whose host is stopping,
 finishes the leaf it is running and starts no other: the activation migrates to another silo, or on the only replica
-waits for the next start. While every silo is fenced, the run tries again once per retry interval. A block that stays unavailable for `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` ends the run
+waits for the next start. While every silo is fenced, the run tries again once per retry interval (ten seconds). The
+same holds while a block is not registered on the replica, or its pool is not connected there. A block that stays
+unavailable for `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` ends the run
 `machine_block_not_registered`.
 
 **Stop.** A silo that stops gives a running leaf 20 s and then cancels it. The activation sends what was queued for it,
@@ -451,7 +453,7 @@ keys of the values it holds, and wakes only the runs whose workflow owner may vi
 
 The waker does not wait for a delivery to be taken. `WorkflowRunCalls` keeps one ordered lane for each run, which the run
 grain also uses for what it hands back, and the workflow grain for a user's cancel whose first call failed. The first call of an empty lane is sent at once. A call that fails, for example
-because the activation meets a block that is not registered yet, is sent again after the retry interval (one minute), and
+because the activation meets a block that is not registered yet, is sent again after the retry interval (ten seconds), and
 the calls behind it wait; other runs are not held up. A delivery that finds 256 calls waiting replaces the oldest delivery
 that still waits, with a warning, so the newest value of a property is not the one that is lost. The lanes live in memory:
 a replica that stops loses the calls that were not confirmed as taken, with a warning that counts them.

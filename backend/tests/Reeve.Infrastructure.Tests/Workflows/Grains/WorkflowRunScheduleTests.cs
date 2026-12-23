@@ -9,12 +9,13 @@ namespace Reeve.Infrastructure.Tests.Workflows.Grains;
 
 public sealed class WorkflowRunScheduleTests
 {
-    private static readonly TimeSpan Retry = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan Retry = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Reminded = TimeSpan.FromMinutes(1);
 
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
     private readonly Alarms alarms = new();
 
-    private WorkflowRunSchedule Schedule() => new(alarms, clock, Retry);
+    private WorkflowRunSchedule Schedule() => new(alarms, clock, Retry, Reminded);
 
     [Fact]
     public async Task The_backstop_is_registered_and_unregistered_once_however_often_it_is_asked_for()
@@ -53,7 +54,7 @@ public sealed class WorkflowRunScheduleTests
         await schedule.SetWakeAsync(new MachineWake(clock.GetUtcNow() + TimeSpan.FromSeconds(5), Durable: false), CancellationToken.None);
         await schedule.SetWakeAsync(new MachineWake(clock.GetUtcNow() + TimeSpan.FromSeconds(9), Durable: false), CancellationToken.None);
 
-        alarms.Calls.Should().Equal("timer 00:00:05 00:01:00", "unregister wake", "timer 00:00:09 00:01:00");
+        alarms.Calls.Should().Equal("timer 00:00:05 00:00:10", "unregister wake", "timer 00:00:09 00:00:10");
     }
 
     [Fact]
@@ -66,7 +67,7 @@ public sealed class WorkflowRunScheduleTests
         await schedule.SetWakeAsync(new MachineWake(clock.GetUtcNow() + TimeSpan.FromSeconds(5), Durable: false), CancellationToken.None);
         await schedule.SetWakeAsync(null, CancellationToken.None);
 
-        alarms.Calls.Should().Equal("timer 00:00:05 00:01:00", "unregister wake", "clear timer");
+        alarms.Calls.Should().Equal("timer 00:00:05 00:00:10", "unregister wake", "clear timer");
     }
 
     [Fact]
@@ -79,8 +80,8 @@ public sealed class WorkflowRunScheduleTests
 
     [Theory]
     [InlineData(-5, true, "register wake 00:00:00 00:01:00")]
-    [InlineData(-5, false, "timer 00:00:00 00:01:00")]
-    [InlineData(100 * 86_400, false, "timer 1.00:00:00 00:01:00")]
+    [InlineData(-5, false, "timer 00:00:00 00:00:10")]
+    [InlineData(100 * 86_400, false, "timer 1.00:00:00 00:00:10")]
     [InlineData(100 * 86_400, true, "register wake 30.00:00:00 00:01:00")]
     public async Task A_due_time_is_never_negative_and_is_capped(int secondsAhead, bool durable, string expected)
     {

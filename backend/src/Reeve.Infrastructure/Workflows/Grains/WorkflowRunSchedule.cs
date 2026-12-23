@@ -3,7 +3,8 @@ using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
-internal sealed class WorkflowRunSchedule(IWorkflowRunAlarms alarms, TimeProvider clock, TimeSpan retryInterval) : IMachineWakeScheduler
+internal sealed class WorkflowRunSchedule(
+    IWorkflowRunAlarms alarms, TimeProvider clock, TimeSpan retryInterval, TimeSpan reminderPeriod) : IMachineWakeScheduler
 {
     public const string BackstopReminder = "backstop";
 
@@ -25,7 +26,7 @@ internal sealed class WorkflowRunSchedule(IWorkflowRunAlarms alarms, TimeProvide
 
         if (armed)
         {
-            await alarms.RegisterReminderAsync(BackstopReminder, retryInterval, retryInterval).ConfigureAwait(false);
+            await alarms.RegisterReminderAsync(BackstopReminder, reminderPeriod, reminderPeriod).ConfigureAwait(false);
         }
         else
         {
@@ -44,7 +45,7 @@ internal sealed class WorkflowRunSchedule(IWorkflowRunAlarms alarms, TimeProvide
                 await DisarmWakeReminderAsync().ConfigureAwait(false);
                 break;
             case { Durable: true }:
-                await alarms.RegisterReminderAsync(WakeReminder, DueIn(wake.At, LongestReminder), retryInterval).ConfigureAwait(false);
+                await alarms.RegisterReminderAsync(WakeReminder, DueIn(wake.At, LongestReminder), reminderPeriod).ConfigureAwait(false);
                 wakeReminderArmed = true;
                 alarms.ClearTimer();
                 break;
