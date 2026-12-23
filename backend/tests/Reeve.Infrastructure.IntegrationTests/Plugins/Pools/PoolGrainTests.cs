@@ -20,7 +20,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<PoolGrainCluster>
+public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<PoolGrainCluster>, IDisposable
 {
     private static readonly TimeSpan Guard = TimeSpan.FromMinutes(1);
 
@@ -142,6 +142,88 @@ public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<Poo
         cluster.SentTo(pool).Select(set => set.Desired.Instances.Count).Should().Equal(0, 1, 1);
     }
 
+    [Theory]
+    [InlineData("starting")]
+    [InlineData("running")]
+    [InlineData("stopping")]
+    public async Task An_instance_its_replica_has_seen_in_no_pool_is_held_back_while_the_pool_it_left_answers_that_it_may_still_run_there(string left)
+    {
+        var instance = await ArrangeAsync(first);
+        var old = Known(connected: true);
+        cluster.Answers[old] = () => Task.FromResult(Observed(instance, left switch
+        {
+            "starting" => new InstanceState.Starting(),
+            "running" => new InstanceState.Running([], new InstanceBuild(type, "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1),
+            _ => new InstanceState.Stopping(),
+        }));
+
+        var held = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+        cluster.Answers[old] = () => Task.FromResult(Observed(instance, new InstanceState.Stopped()));
+        var free = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+
+        held.Held.Should().Equal(instance);
+        held.Unready.Should().BeEmpty();
+        free.Held.Should().BeEmpty();
+        cluster.SentTo(pool).Select(set => set.Desired.Instances.Count).Should().Equal(0, 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_instance_its_replica_has_seen_in_no_pool_is_left_as_it_is_while_another_pool_with_a_live_silo_does_not_answer(bool connected)
+    {
+        var instance = await ArrangeAsync(first);
+        var old = Known(connected);
+        cluster.Answers[old] = () => throw new TimeoutException("The pool does not answer.");
+        first.Alive[old] = true;
+
+        var silent = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+        first.Alive.Clear();
+        var gone = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+
+        silent.Held.Should().BeEmpty();
+        var unready = silent.Unready.Should().ContainSingle().Subject;
+        unready.InstanceId.Should().Be(instance);
+        unready.Reason.Should().Contain(old);
+        gone.Unready.Should().BeEmpty();
+        var sent = cluster.SentTo(pool);
+        sent[0].Desired.Instances.Should().BeEmpty();
+        sent[0].Desired.Unready.Should().Equal(instance);
+        sent[1].Desired.Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
+        sent[1].Desired.Unready.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_instance_its_replica_sees_in_the_pool_follows_the_set_while_another_pool_does_not_answer()
+    {
+        var instance = await ArrangeAsync(first);
+        var other = Known(connected: false);
+        first.Alive[other] = true;
+        Shows(pool, instance, new InstanceState.Starting(), 1);
+
+        (await ApplyAsync(first)).Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
+    }
+
+    public void Dispose()
+    {
+        foreach (var replica in new[] { first, second })
+        {
+            replica.Connected.Clear();
+            replica.Unconnected.Clear();
+            replica.Alive.Clear();
+        }
+    }
+
+    private string Known(bool connected)
+    {
+        var poolId = $"{pool}-old";
+        (connected ? first.Connected : first.Unconnected)[poolId] = true;
+        return poolId;
+    }
+
+    private static PoolObserved Observed(Guid instance, InstanceState state) =>
+        new("build", [new ObservedInstance(instance, 0, state)], new ObservationStamp(Guid.Empty, 1, 1));
+
     private void Shows(string poolId, Guid instance, InstanceState state, long sequence) =>
         first.Proxies.Apply(poolId, new PoolObserved("build", [new ObservedInstance(instance, 0, state)], new ObservationStamp(Guid.Empty, 1, sequence)));
 
@@ -194,6 +276,8 @@ public sealed class PoolGrainCluster : IAsyncLifetime
 
     internal PoolReplica Second => replicas[1];
 
+    internal ConcurrentDictionary<string, Func<Task<PoolObserved>>> Answers { get; } = new();
+
     internal string Database { get; private set; } = null!;
 
     public async ValueTask InitializeAsync()
@@ -209,16 +293,15 @@ public sealed class PoolGrainCluster : IAsyncLifetime
                 var replica = new PoolReplica(name, Database);
                 replicas.Add(replica);
                 services.AddSingleton(replica.Roster);
-                services.AddSingleton<IPoolSupervisors>(new RecordingSupervisors(this, name));
+                var supervisors = new RecordingSupervisors(this, name);
+                services.AddSingleton<IPoolSupervisors>(supervisors);
                 services.AddSingleton(replica.Builds);
-                services.AddSingleton(replica.LossAlerts);
-                services.AddSingleton(replica.Proxies);
+                services.AddSingleton(new PoolCopySearch(replica.Roster, supervisors, replica.LossAlerts, replica.Liveness, replica.Proxies, TimeProvider.System));
                 services.AddScoped(_ => Open(replica.Database));
                 services.AddBackendSiloService<IPoolClientRoster>();
                 services.AddBackendSiloService<IPoolSupervisors>();
                 services.AddBackendSiloService<IPooledTypeBuilds>();
-                services.AddBackendSiloService<IPoolLossAlerts>();
-                services.AddBackendSiloService<PooledProxies>();
+                services.AddBackendSiloService<PoolCopySearch>();
             },
         });
         foreach (var (replica, silo) in replicas.Zip(silos.Silos))
@@ -260,7 +343,7 @@ public sealed class PoolGrainCluster : IAsyncLifetime
         public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("The grain of a pool only sends the set.");
+            cluster.Answers.TryGetValue(pool.PoolId, out var answer) ? answer() : Task.FromResult(new PoolObserved("build", [], new ObservationStamp(Guid.Empty, 1, 0)));
 
         public Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("The grain of a pool only sends the set.");
@@ -276,6 +359,8 @@ internal sealed class PoolReplica
         Name = name;
         Database = database;
         Roster.Connected().Returns(_ => [.. Connected.Keys.Select(poolId => new ConnectedPool(poolId, Substitute.For<IClusterClient>()))]);
+        Roster.Known().Returns(_ => Connected.Keys.Concat(Unconnected.Keys).ToHashSet());
+        Liveness.AnySiloAliveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => Alive.ContainsKey(call.ArgAt<string>(0)));
         Builds.LoadOf(Arg.Any<string>(), Arg.Any<string?>()).Returns(call => Loads.GetValueOrDefault(call.ArgAt<string>(0)) ?? new PooledTypeLoad.Loaded("1.0.0"));
         Builds.BuildAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new PooledTypeBuild("sha", "digest", "Plugin.dll"));
         LossAlerts.OpenAsync(Arg.Any<CancellationToken>()).Returns(_ => Lost.Keys.ToHashSet());
@@ -290,6 +375,10 @@ internal sealed class PoolReplica
 
     public ConcurrentDictionary<string, bool> Connected { get; } = new();
 
+    public ConcurrentDictionary<string, bool> Unconnected { get; } = new();
+
+    public ConcurrentDictionary<string, bool> Alive { get; } = new();
+
     public ConcurrentDictionary<string, bool> Lost { get; } = new();
 
     public ConcurrentDictionary<string, PooledTypeLoad> Loads { get; } = new();
@@ -299,6 +388,8 @@ internal sealed class PoolReplica
     public IPooledTypeBuilds Builds { get; } = Substitute.For<IPooledTypeBuilds>();
 
     public IPoolLossAlerts LossAlerts { get; } = Substitute.For<IPoolLossAlerts>();
+
+    public IPoolSiloLiveness Liveness { get; } = Substitute.For<IPoolSiloLiveness>();
 
     public PooledProxies Proxies { get; }
 

@@ -43,6 +43,7 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
             var heldBefore = await UnitKinds.OwnedByAsync(holder);
             var bound = cluster.RenewTimeout + (3 * cluster.PlacementInterval) + cluster.FencedTransactionTimeout;
 
+            await using var rejoinBar = await RejoinBar.RaiseAsync(factory, holder);
             chain = new StaleChain(holder, old, OpenTransactionsAsync);
             var refused = chain.RunUntilRefusedAsync(StaleInterval);
             await chain.FirstOpened.WaitAsync(Overrun);
@@ -81,6 +82,10 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
 
             (await MarkerExistsAsync(freshMarker)).Should().BeTrue("the new owner's fenced write commits, so the refusal above was the fence's");
 
+            await Waits.UntilAsync(
+                () => UnitKinds.RunOnAnyOfAsync([.. factory.Hosts.Where(host => host != holder)], heldBefore),
+                "every kind the fenced host held runs on a peer before the host is let back in");
+            await rejoinBar.DisposeAsync();
             await ReplicaPhases.WaitForPhaseAsync(holder, ReplicaPhase.Serving, ReadmissionBound);
             await Task.Delay(3 * cluster.PlacementInterval);
 

@@ -172,8 +172,12 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         var holder = await UnitKinds.WaitForHolderAsync(Hosts, kind);
         if (holder == Services)
         {
-            await FenceAsync(holder);
-            holder = await UnitKinds.WaitForHolderAsync(Hosts.Where(host => host != Services).ToArray(), kind);
+            await using (await RejoinBar.RaiseAsync(this, Services))
+            {
+                await FenceAsync(Services);
+                holder = await UnitKinds.WaitForHolderAsync(Hosts.Where(host => host != Services).ToArray(), kind);
+            }
+
             await ReplicaPhases.WaitForPhaseAsync(Services, ReplicaPhase.Serving, FleetServing);
         }
 

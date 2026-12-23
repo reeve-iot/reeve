@@ -3064,14 +3064,19 @@ failed with `instance_stop_failed` or an unknown outcome (`instance_lifecycle_ti
 instance that stopped, failed to start, or is no longer listed by the old pool opens the gate. A pool that is lost
 everywhere, which its open `plugin.pool_not_connected` alert says once no silo of it is alive, opens it as well, because
 no process of it is left to hold a lease. A reconciler that sees the old pool free of the copy asks for an apply at
-once, whose set lists the instance. A pool grain whose replica restarts in the middle of a move and has not yet observed
-the old pool does not know the copy exists; after the old pool's first observation the next set leaves the instance out,
-and the new pool stops it again. An instance whose old copy never stops stays out of the new pool; the way out is to
-stop or restart the old pool.
+once, whose set lists the instance. An instance the grain's replica has observed in no pool, as after a restart of the
+replica or while its client of the old pool is still connecting, says nothing about a copy, so the grain asks: it reads
+every other known pool that is not lost with `Observe()`, each within 3 seconds, and holds the instance out by the same
+rule. A pool that does not answer and has a live silo in its membership table may still run a copy. The grain then names
+the instance as not ready, which leaves it as it is, and logs the pools that do not answer; the next apply asks again.
+This holds for a new instance too, so while such a pool does not answer, a first start in another pool waits until the
+pool answers, has no live silo, or is lost everywhere. An instance whose old copy never stops stays out of the new pool;
+the way out is to stop or restart the old pool.
 
 | Proof | Test |
 |---|---|
 | The gate holds for each state of the old copy that may still live, opens for the others and for a pool lost everywhere, and asks for a pass | `PoolGrainTests`, `PoolInstanceReconcilerTests` |
+| An instance the replica has observed in no pool is held out while another pool answers that it may run there, and is left as it is while a pool with a live silo does not answer | `PoolGrainTests` |
 | A real second pool starts the instance only after the first pool ended its lease, with the lease taken once before and once after | `PooledInstanceMoveAcrossPoolsTests` |
 
 ### A lost pool ends its bindings
@@ -3701,6 +3706,7 @@ happens to it depends on what the grain's replica has loaded of the type:
 | Not loaded yet, or loaded in another version or from another artifact than the installed one, as during an upgrade | Is not ready: it is named beside the listed instances, and the supervisor leaves it as it is, with its old build. The grain logs "The plugin instance ... is left as it is in the pool ...", with the reason, at Information, once per change of the set. The other instances of the pool follow their changes meanwhile |
 | Loaded, and its files cannot be opened, as while the object storage does not answer | Is not ready: one that runs keeps running, and one that does not stands faulted with the cause until an apply opens the files |
 | Refused: it holds a registration refusal with a refusal code (`NativePluginRefusals`) for the installed version, or registers the type without running it in a pool | Leaves the set, so it stops, and stands faulted with the text of the refusal |
+| Any, observed in no pool by that replica while another pool with a live silo does not answer | Is not ready, because that pool [may hold a copy](#a-type-moved-to-another-pool-waits-for-the-copy-it-left) |
 | Any | Is held back while [the pool it left may hold a copy](#a-type-moved-to-another-pool-waits-for-the-copy-it-left) |
 
 A start verification that rejects a build leaves the type registered, so its instances stay in the set and are refused
