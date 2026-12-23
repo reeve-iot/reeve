@@ -215,8 +215,8 @@ seconds ahead. It also evaluates helpers that depend on the time ([evaluation](#
 - **Failover.** After a crash of its replica the grain activates on another one within seconds to about a minute, after a
   power cut within about 70 seconds. The marks make it run what was due in between.
 - **Plugins first.** A clock that has just activated starts nothing until every enabled plugin instance runs, for at most
-  2 minutes, because a run that starts earlier could not command a device. After a start of the only backend it also waits
-  for the adapters, within the same 2 minutes.
+  2 minutes, because a run that starts earlier could not command a device. When every backend has
+  just started, it also waits for the adapters, within the same 2 minutes.
 - **PostgreSQL away.** The mark, the gate and the run all need it, so nothing starts. The clock keeps its last list and
   tries again at each tick, under the same 10-minute rule.
 
