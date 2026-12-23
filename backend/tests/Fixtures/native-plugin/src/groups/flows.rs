@@ -1,6 +1,6 @@
 use super::Group;
-use crate::Call;
 use crate::host::{Answer, fail};
+use crate::{Call, rules};
 use serde_json::{Value, json};
 
 pub const GROUP: Group = Group {
@@ -10,6 +10,9 @@ pub const GROUP: Group = Group {
         "config_flow.ended",
         "repair_flow.start",
         "repair_flow.submit",
+        "action_flow.start",
+        "action_flow.submit",
+        "action_flow.ended",
         "oauth.refresh_context",
     ],
     facts: r#"{ "repairFlowIds": ["reconnect", "broken"] }"#,
@@ -21,7 +24,10 @@ fn call(call: &Call) -> Answer {
         "config_flow.start" => step("form"),
         "repair_flow.start" => repair(call.text("repairFlowId")),
         "oauth.refresh_context" => refresh_context(call),
-        "config_flow.ended" => ended(call),
+        "action_flow.start" => Ok(
+            json!({ "id": "intro", "title": format!("Action {}", call.text("actionId")), "mode": "InfoMessage" }),
+        ),
+        "config_flow.ended" | "action_flow.ended" => ended(call),
         _ => submit(call),
     }
 }
@@ -126,6 +132,10 @@ fn submit(call: &Call) -> Answer {
             )?;
             Ok(json!({ "kind": "Retry", "message": "Reported" }))
         }
+        "rights" => {
+            let info = call.host.call("host.info", json!({}))?;
+            Ok(json!({ "kind": "Retry", "message": info["grantedPermissions"].to_string() }))
+        }
         "wait" => {
             while !call.host.wait_until_cancelled(1000) {}
             fail("CANCELLED", "The step was given up.")
@@ -138,6 +148,10 @@ fn submit(call: &Call) -> Answer {
         ),
         "argument" => fail("INVALID_ARGUMENT", "A bad argument"),
         "unsupported" => fail("NOT_SUPPORTED", "Not supported here"),
+        "keep-host" | "use-kept-host" => {
+            let seen = rules::check(call.text("stepId"), call).to_string();
+            Ok(json!({ "kind": "Retry", "message": seen }))
+        }
         other => fail("INVALID_OPERATION", format!("There is no step {other}.")),
     }
 }

@@ -3,13 +3,17 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
 
 namespace NativePluginTwin;
 
-public sealed partial class TwinPlugin
+public sealed partial class TwinPlugin : IInstanceActionFlowProvider
 {
+    public IReadOnlyCollection<IInstanceActionFlow> InstanceActionFlows =>
+        OfMenu<IInstanceActionFlow>(new TwinActionFlow("pair", null), new TwinActionFlow("scan", "camera"));
+
     private void RegisterRefreshContext()
     {
         switch (config.GetValueOrDefault("oauth"))
@@ -57,6 +61,27 @@ public sealed class TwinRepairFlow(string id) : IRepairFlow
             new { context.RepairFlowId, context.FlowId, context.UserId, context.PluginInstanceId, context.IssueId, stepId, answers, context.PriorStepAnswers },
             context.HostServices,
             cancellationToken);
+}
+
+public sealed class TwinActionFlow(string id, string? capability) : IInstanceActionFlow
+{
+    public string ActionId => id;
+
+    public string Label => $"Action {id}";
+
+    public string? RequiredClientCapability => capability;
+
+    public ConfigFlowStep StartStep => ConfigFlowStep.InfoMessage("intro", $"Action {id}");
+
+    public Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken cancellationToken) =>
+        TwinSteps.SubmitAsync(
+            stepId,
+            answers,
+            new { context.ActionId, context.FlowId, context.UserId, stepId, answers, context.PriorStepAnswers },
+            context.HostServices,
+            cancellationToken);
+
+    public ValueTask OnFlowEndedAsync(string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken) => TwinSteps.EndedAsync(flowId, reason);
 }
 
 internal static class TwinSteps
@@ -132,6 +157,8 @@ internal static class TwinSteps
             case "report":
                 await host.DeviceEvents.DeviceAvailabilityChangedAsync("lamp-1", false, cancellationToken);
                 return new ConfigFlowResult.Retry("Reported");
+            case "rights":
+                return new ConfigFlowResult.Retry(JsonSerializer.Serialize(host.GrantedPermissions));
             case "wait":
                 await Task.Delay(Timeout.Infinite, cancellationToken);
                 throw new InvalidOperationException();

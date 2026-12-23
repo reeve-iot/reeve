@@ -225,6 +225,122 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
         lines.Skip(second).Count(IsReport).Should().Be(2);
     }
 
+    [Fact]
+    public async Task The_actions_of_an_instance_start_and_answer_like_any_other()
+    {
+        var lines = await SameAsync(async plugin =>
+        {
+            await plugin.StartAsync();
+            await plugin.OpenScopeAsync();
+            foreach (var action in (string[])["pair", "scan", "unknown"])
+            {
+                await ActionStartAsync(plugin, action);
+            }
+
+            foreach (var step in (string[])["echo", "report", "log", "argument", "unsupported", "boom"])
+            {
+                await ActionSubmitAsync(plugin, "pair", step);
+            }
+
+            await ActionSubmitAsync(plugin, "unknown", "echo");
+        });
+
+        lines.Should().Contain(line => line.StartsWith("answer plugin.start") && line.Contains("\"requiredClientCapability\":\"camera\""));
+        lines.Should().Contain(line => line.StartsWith("answer plugin.action.submit") && line.Contains("\"actionId\":\"pair\""));
+        lines.Count(line => line.Contains(PluginCallCodes.FlowUnknown)).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(FlowEndReason.Aborted)]
+    [InlineData(FlowEndReason.TimedOut)]
+    [InlineData(FlowEndReason.Expired)]
+    [InlineData(FlowEndReason.Failed)]
+    public async Task The_end_of_an_action_is_told(FlowEndReason reason) =>
+        (await SameAsync(async plugin =>
+        {
+            await plugin.StartAsync();
+            await ActionEndedAsync(plugin, "pair", "flow-1", reason);
+            await ActionEndedAsync(plugin, "pair", "fail", reason);
+            await ActionEndedAsync(plugin, "unknown", "fail", reason);
+        })).Where(line => line.StartsWith("failure")).Should().ContainSingle().Which.Should().Contain($"Ended fail: {reason}");
+
+    [Fact]
+    public async Task A_plugin_may_leave_out_the_end_of_an_action()
+    {
+        await using var plugin = await StartNativeAsync(leftOut: "action_flow.ended");
+        await plugin.StartAsync();
+
+        await ActionEndedAsync(plugin, "pair", "fail", FlowEndReason.Aborted);
+
+        plugin.Lines[^1].Should().Be("answer plugin.action.ended {}");
+    }
+
+    [Fact]
+    public async Task A_plugin_without_actions_says_so_like_any_other()
+    {
+        await using var plugin = await StartNativeAsync(leftOut: "action_flow.");
+        await plugin.StartAsync();
+        await plugin.OpenScopeAsync();
+
+        await ActionStartAsync(plugin, "pair");
+        await ActionSubmitAsync(plugin, "pair", "retry");
+        await ActionEndedAsync(plugin, "pair", "fail", FlowEndReason.Aborted);
+
+        var id = Side.InstanceId.ToString("N");
+        plugin.Lines.Should().Contain(line => line.StartsWith("answer plugin.start") && line.Contains("\"actions\":null"));
+        plugin.Lines.Where(line => line.StartsWith("failure")).Should().Equal(
+            $"failure plugin.action.start capability_missing: The instance {id} does not have the capability this call needs. []",
+            $"failure plugin.action.submit capability_missing: The instance {id} has no action flows. []");
+        plugin.Lines[^1].Should().Be("answer plugin.action.ended {}");
+    }
+
+    [Fact]
+    public async Task A_step_has_the_rights_of_its_flow_and_not_those_of_the_instance() =>
+        (await SameAsync(async plugin =>
+        {
+            plugin.Permissions = ["devices.read"];
+            await plugin.StartAsync();
+            plugin.Permissions = ["scenes.read"];
+            await plugin.OpenScopeAsync();
+            await ActionSubmitAsync(plugin, "pair", "rights");
+            await RepairSubmitAsync(plugin, "reconnect", "rights");
+            await ConfigSubmitAsync(plugin, "rights", []);
+        })).Count(line => line.StartsWith("answer") && line.Contains("scenes.read")).Should().Be(3);
+
+    [Fact]
+    public async Task The_host_of_a_step_ends_with_its_reply()
+    {
+        await using var plugin = await StartNativeAsync();
+        await plugin.StartAsync();
+        await plugin.OpenScopeAsync();
+
+        await ActionSubmitAsync(plugin, "pair", "keep-host");
+        await ActionSubmitAsync(plugin, "pair", "use-kept-host");
+
+        plugin.Lines[^1].Should().Contain("cancelled").And.NotContain("\\\"cancelled\\\":0").And.Contain("INVALID_STATE");
+    }
+
+    [Fact]
+    public async Task An_action_goes_to_the_process_that_runs_the_instance()
+    {
+        var lines = await SameAsync(async (flows, instances) =>
+        {
+            flows.InstancesOn = instances;
+            await instances.StartAsync();
+            await flows.OpenScopeAsync();
+            await ActionSubmitAsync(flows, "pair", "report");
+            await ActionSubmitAsync(flows, "pair", "echo");
+            await ActionSubmitAsync(flows, "pair", "boom");
+            await instances.StopAsync();
+            await instances.DisposeInstanceAsync();
+            await ActionSubmitAsync(flows, "pair", "report");
+        });
+
+        var second = lines.ToList().IndexOf("the second process");
+        lines.Take(second).Should().NotContain(line => IsReport(line)).And.Contain(line => line.Contains(PluginCallCodes.InstanceUnknown));
+        lines.Skip(second).Count(IsReport).Should().Be(2);
+    }
+
     [Theory]
     [InlineData(null, "\"context\":null")]
     [InlineData("client", "\"clientId\":\"client\"")]
@@ -271,6 +387,19 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
             new RepairSubmitRequest(flow, step, Answers, new RepairFlowContextWire("flow-1", User, Side.InstanceId, Issue, Prior())),
             PoolPluginJson.Default.RepairSubmitRequest,
             PoolPluginJson.Default.FlowResultWire);
+
+    private static Task ActionStartAsync(Side plugin, string action) =>
+        plugin.CallAsync(FlowTargets.ActionStart, new ActionStartRequest(Side.InstanceId, action), PoolPluginJson.Default.ActionStartRequest, PoolPluginJson.Default.FlowStepAnswer);
+
+    private static Task ActionSubmitAsync(Side plugin, string action, string step) =>
+        plugin.CallAsync(
+            FlowTargets.ActionSubmit,
+            new ActionSubmitRequest(Side.InstanceId, action, step, Answers, new ActionContextWire("flow-1", User, Prior())),
+            PoolPluginJson.Default.ActionSubmitRequest,
+            PoolPluginJson.Default.FlowResultWire);
+
+    private static Task ActionEndedAsync(Side plugin, string action, string flow, FlowEndReason reason) =>
+        plugin.CallAsync(FlowTargets.ActionEnded, new ActionEndedRequest(Side.InstanceId, action, flow, reason), PoolPluginJson.Default.ActionEndedRequest, PoolProtocolJson.Default.PoolEmpty);
 
     private static Task RefreshContextAsync(Side plugin) =>
         plugin.CallAsync(OAuthTargets.RefreshContextRead, new InstanceRef(Side.InstanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.OAuthRefreshContextAnswer);

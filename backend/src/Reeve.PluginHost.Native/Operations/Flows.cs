@@ -2,12 +2,14 @@ using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginNative;
 using FlowResultKind = Reeve.PluginNative.FlowResultKind;
+using InstanceContracts = Reeve.PluginHost.Protocol.Plugins.InstanceContracts;
 
 namespace Reeve.PluginHost.Native;
 
@@ -20,6 +22,9 @@ internal sealed class FlowOperations : OperationGroup
         operations.Answered(NativeOperations.ConfigFlowEnded);
         operations.Answered(NativeOperations.RepairFlowStart);
         operations.Answered(NativeOperations.RepairFlowSubmit);
+        operations.Answered(NativeOperations.ActionFlowStart, InstanceContracts.Actions);
+        operations.Answered(NativeOperations.ActionFlowSubmit);
+        operations.Answered(NativeOperations.ActionFlowEnded);
         operations.Answered(NativeOperations.OAuthRefreshContext);
     }
 }
@@ -97,14 +102,42 @@ internal sealed partial class NativeFactory : IConfigFlowFactory, IRepairFlowFac
     }
 }
 
-internal sealed partial class NativePlugin
+internal sealed partial class NativePlugin : IInstanceActionFlowProvider
 {
+    public IReadOnlyCollection<IInstanceActionFlow> InstanceActionFlows => [.. (Menu().Actions ?? []).Select(action => new ActionFlow(this, action))];
+
     private async Task RegisterRefreshContextAsync(CancellationToken cancellationToken)
     {
         if (type.Answers(NativeOperations.OAuthRefreshContext)
             && (await AskAsync(NativeOperations.OAuthRefreshContext, Empty.Value, cancellationToken).ConfigureAwait(false)).Context is { } context)
         {
             OAuthRefreshContextRegistry.Register(InstanceId, context);
+        }
+    }
+
+    private sealed class ActionFlow(NativePlugin plugin, MenuAction action) : IInstanceActionFlow
+    {
+        public string ActionId => action.ActionId;
+
+        public string Label => action.Label;
+
+        public string? RequiredClientCapability => action.RequiredClientCapability;
+
+        public ConfigFlowStep StartStep =>
+            plugin.AskAsync(NativeOperations.ActionFlowStart, new ActionFlowStartRequest(ActionId), CancellationToken.None).GetAwaiter().GetResult();
+
+        public async Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken cancellationToken)
+        {
+            var request = new ActionFlowSubmitRequest(ActionId, context.FlowId, context.UserId, stepId, FlowValues.Answers(answers), FlowValues.Prior(context.PriorStepAnswers));
+            return FlowValues.Result(await plugin.AskAsync(NativeOperations.ActionFlowSubmit, request, cancellationToken, services: context.HostServices).ConfigureAwait(false));
+        }
+
+        public async ValueTask OnFlowEndedAsync(string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken)
+        {
+            if (plugin.type.Answers(NativeOperations.ActionFlowEnded))
+            {
+                await plugin.AskAsync(NativeOperations.ActionFlowEnded, new ActionFlowEndedRequest(ActionId, flowId, reason), cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 }

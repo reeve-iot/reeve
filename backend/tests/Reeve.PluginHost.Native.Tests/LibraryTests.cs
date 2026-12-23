@@ -129,6 +129,16 @@ public sealed class LibraryTests(NativeBuild build) : BehaviourTests(build)
         await refused.Should().ThrowAsync<Exception>().WithMessage("*repair flows*repair_flow.start*");
     }
 
+    [Theory]
+    [InlineData("action_flow.submit")]
+    [InlineData("menu.get")]
+    public async Task Actions_without_the_menu_or_their_steps_are_refused(string leftOut)
+    {
+        var refused = () => StartNativeAsync(leftOut: leftOut);
+
+        await refused.Should().ThrowAsync<Exception>().WithMessage($"*actions*{leftOut}*");
+    }
+
     [Fact]
     public async Task Repair_flows_that_are_answered_but_not_named_are_refused()
     {
