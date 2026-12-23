@@ -115,6 +115,25 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Only_a_silo_that_started_alone_waits_for_the_adapters()
+    {
+        plugins.AreAdaptersConnected = false;
+        await ClockSeed.CronAsync(db, "0 12 * * *");
+        await cluster.AddSiloAsync();
+        await TickedAsync();
+        await cluster.AddSiloAsync();
+        await cluster.AddSiloAsync();
+        var alone = await HolderAsync();
+        time.Advance(TimeSpan.FromMinutes(1));
+        await TickedAsync();
+        fired.Should().BeEmpty("an adapter is not connected yet");
+
+        await cluster.StopAsync(alone);
+
+        await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "the clock that moved waits for the adapters");
+    }
+
+    [Fact]
     public async Task A_plugin_that_never_runs_holds_the_schedules_up_for_two_minutes_at_most()
     {
         plugins.AreReady = false;
@@ -231,7 +250,10 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     {
         public bool AreReady { get; set; } = true;
 
-        public Task<bool> AreReadyAsync(CancellationToken cancellationToken) => Task.FromResult(AreReady);
+        public bool AreAdaptersConnected { get; set; } = true;
+
+        public Task<bool> AreReadyAsync(bool withAdapters, CancellationToken cancellationToken) =>
+            Task.FromResult(AreReady && (!withAdapters || AreAdaptersConnected));
     }
 
     private sealed class ChangeableAutomations : IConfigView<AutomationState>

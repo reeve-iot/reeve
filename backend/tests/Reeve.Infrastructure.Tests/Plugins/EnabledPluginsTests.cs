@@ -23,7 +23,7 @@ public sealed class EnabledPluginsTests
     public async Task They_are_ready_once_every_enabled_instance_of_the_household_runs_with_its_adapter()
     {
         var plugins = new EnabledPlugins(config, instances, new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance));
-        (await plugins.AreReadyAsync(default)).Should().BeFalse("the configuration is not loaded");
+        (await plugins.AreReadyAsync(withAdapters: true, default)).Should().BeFalse("the configuration is not loaded");
 
         config.Publish(PluginInstanceState.Build(
             [
@@ -33,13 +33,15 @@ public sealed class EnabledPluginsTests
             ],
             null));
         AdapterReads(AdapterSessionReading.Absent);
-        (await plugins.AreReadyAsync(default)).Should().BeFalse("the lamps do not run yet");
+        (await plugins.AreReadyAsync(withAdapters: true, default)).Should().BeFalse("the lamps do not run yet");
 
         instances.IsInstanceRunning(Lamps).Returns(true);
-        (await plugins.AreReadyAsync(default)).Should().BeFalse("the adapter of the lamps is not connected");
+        (await plugins.AreReadyAsync(withAdapters: true, default)).Should().BeFalse("the adapter of the lamps is not connected");
+
+        (await plugins.AreReadyAsync(withAdapters: false, default)).Should().BeTrue();
 
         AdapterReads(AdapterSessionReading.Present);
-        (await plugins.AreReadyAsync(default)).Should().BeTrue();
+        (await plugins.AreReadyAsync(withAdapters: true, default)).Should().BeTrue();
     }
 
     private void AdapterReads(AdapterSessionReading reading) =>

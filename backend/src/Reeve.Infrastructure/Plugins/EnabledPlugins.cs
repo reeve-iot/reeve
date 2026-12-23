@@ -6,13 +6,13 @@ namespace Reeve.Infrastructure.Plugins;
 
 internal interface IEnabledPlugins
 {
-    Task<bool> AreReadyAsync(CancellationToken cancellationToken);
+    Task<bool> AreReadyAsync(bool withAdapters, CancellationToken cancellationToken);
 }
 
 internal sealed class EnabledPlugins(
     IConfigView<PluginConfig> config, IPluginInstanceManager instances, SessionLossReader adapters) : IEnabledPlugins
 {
-    public async Task<bool> AreReadyAsync(CancellationToken cancellationToken)
+    public async Task<bool> AreReadyAsync(bool withAdapters, CancellationToken cancellationToken)
     {
         if (config.TryGet() is not { } current)
         {
@@ -24,6 +24,6 @@ internal sealed class EnabledPlugins(
             .Select(row => row.Key)
             .ToArray();
         return enabled.All(instances.IsInstanceRunning)
-            && (await adapters.ReadLostAsync(enabled, cancellationToken).ConfigureAwait(false)).Count == 0;
+            && (!withAdapters || (await adapters.ReadLostAsync(enabled, cancellationToken).ConfigureAwait(false)).Count == 0);
     }
 }

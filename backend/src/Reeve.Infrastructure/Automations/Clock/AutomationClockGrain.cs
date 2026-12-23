@@ -29,6 +29,7 @@ internal sealed class AutomationClockGrain(
     private IBackendReplicas replicas = null!;
     private DateTimeOffset startsWithoutPluginsAt;
     private bool waitsForPlugins = true;
+    private bool waitsForAdapters;
     private CancellationToken hostStopping;
     private IReadOnlyList<ClockTrigger> triggers = [];
     private DateTimeOffset nextTick = DateTimeOffset.MinValue;
@@ -43,6 +44,7 @@ internal sealed class AutomationClockGrain(
         automations = scope.ServiceProvider.GetRequiredService<IConfigView<AutomationState>>();
         replicas = scope.ServiceProvider.GetRequiredService<IBackendReplicas>();
         startsWithoutPluginsAt = time.GetUtcNow() + LongestWaitForPlugins;
+        waitsForAdapters = replicas.Active.Count == 1 && time.GetUtcNow() - replicas.Self.StartedAt < LongestWaitForPlugins;
         hostStopping = scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
         automations.Changed += OnAutomationsChanged;
         replicas.Changed += OnReplicasChanged;
@@ -74,7 +76,8 @@ internal sealed class AutomationClockGrain(
         }
 
         // After a start of the only backend the plugins and their adapters come up last. A run started before them could
-        // not command a device.
+        // not command a device. A clock that moved here from a lost replica does not wait for the adapters: one of them may
+        // need minutes to notice the loss, and the other automations must not wait for it.
         waitsForPlugins = waitsForPlugins && time.GetUtcNow() < startsWithoutPluginsAt && !await ArePluginsReadyAsync(cancellationToken);
         if (waitsForPlugins)
         {
@@ -91,7 +94,7 @@ internal sealed class AutomationClockGrain(
     private async Task<bool> ArePluginsReadyAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.Open();
-        return await scope.ServiceProvider.GetRequiredService<IEnabledPlugins>().AreReadyAsync(cancellationToken);
+        return await scope.ServiceProvider.GetRequiredService<IEnabledPlugins>().AreReadyAsync(waitsForAdapters, cancellationToken);
     }
 
     private Task EnqueueClockDependentsAsync(CancellationToken cancellationToken)

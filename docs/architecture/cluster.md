@@ -607,6 +607,9 @@ without asking the grain. *Not known yet* is the answer when the grain gives non
 replica was lost. No reader takes it for a lost session: the health gate pauses its clock and a plugin's devices stay as
 they are.
 
+After a crash of the replica on which the grain was active, commands to the adapter's devices can fail until Orleans has
+declared that replica dead: usually for 10 to 20 seconds, also when the adapter itself is connected to another replica.
+
 The grain says only where a session is. Its details, such as its last activity, are read from the replica that holds it,
 and the list of all sessions is asked of every active replica.
 

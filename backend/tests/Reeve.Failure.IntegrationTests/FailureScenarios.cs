@@ -26,7 +26,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             {
                 lastCrash = DateTimeOffset.UtcNow;
                 await stack.Compose.KillAsync(backend);
-                await report.WaitFor($"{backend} killed, the open page shows a switch change", TimeSpan.FromSeconds(15), stack.SwitchReactsAsync);
+                await report.WaitFor($"{backend} killed, the open page shows a switch change", TimeSpan.FromSeconds(30), stack.SwitchReactsAsync);
                 await stack.Compose.StartAsync(backend);
                 await stack.BackendReadyAsync(report, backend);
             }
