@@ -83,6 +83,8 @@ Changed:
 
 Fixed:
 
+- **Device states no longer stand still after a node drops out of the network.** When the answer to a plugin's report was
+  lost, the reports of that plugin instance could wait for up to 30 minutes.
 - **The first state change after a restart starts its automation**, and a state-change trigger on one channel of a device
   sees every reported change.
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository

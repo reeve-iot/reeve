@@ -13,6 +13,8 @@ public readonly record struct EnvelopeCall(Task<CallResult> Result, Task Settled
 
 public static class EnvelopeSend
 {
+    public static readonly TimeSpan LateAnswer = TimeSpan.FromSeconds(5);
+
     public static Task<CallResult> RunAsync(Func<CancellationToken, Task<CallResult>> send, TimeSpan? deadline, TimeProvider clock, CancellationToken cancellationToken, CancellationToken lost = default) =>
         Start(send, deadline, clock, cancellationToken, lost).Result;
 
@@ -34,6 +36,8 @@ public static class EnvelopeSend
                 released.TrySetResult();
             })
             : default;
+        var late = deadline is { } limit ? new CancellationTokenSource(limit + LateAnswer, clock) : null;
+        late?.Token.Register(() => released.TrySetResult());
         var bound = linked.Token;
         var sent = SendAsync(send, bound);
         var finished = sent.ContinueWith(
@@ -42,6 +46,7 @@ public static class EnvelopeSend
                 unbounded.Dispose();
                 linked.Dispose();
                 expiry.Dispose();
+                late?.Dispose();
             },
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,

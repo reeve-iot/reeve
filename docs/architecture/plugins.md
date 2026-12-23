@@ -3491,8 +3491,9 @@ to the silo that sent it.
 The ordered calls of an instance share one lane, and those of a scope or a viewer the lane of their binding. Calls that share a
 `PoolCallOptions.Lane` are sent one after the other: a call starts when the send before it on the lane has finished, so
 the observer sees them in the order they were made. A repeat at the next replica belongs to its call, so the lane waits for it too. A send that overruns its deadline keeps
-its lane until the observer has finished the call, although its caller has the answer: the silo and the pool clients
-set `WaitForCancellationAcknowledgement`, so Orleans completes a cancelled call only when the other side has answered it, which a home that left never does, so a loss of the home frees the lane without waiting for the answer. A call that waits in its lane past its
+its lane until the observer has finished the call, but for at most five seconds more (`EnvelopeSend.LateAnswer`), although its caller has the answer: the silo and the pool clients
+set `WaitForCancellationAcknowledgement`, so Orleans completes a cancelled call only when the other side has answered it. The observer ends a call at its deadline, so a replica
+that is reachable answers within those seconds; an answer that was lost on its way, for example with the silo the replica was connected to, never comes. A home that left never answers either, and its loss frees the lane at once. A call that waits in its lane past its
 deadline fails with `deadline_exceeded` without being sent, and a caller that gives up while waiting does not hold back
 the calls behind it. `IPoolHostObserver.HostCall` is `[AlwaysInterleave]`: Orleans runs the calls of an observer one at a time otherwise, and a long host call would hold up every other host call of the pool. `PoolHostObserver` is the backend's `IPoolHostObserver`, one per pool and replica
 (`PoolHostObservers`); it registers every `IPoolHostEndpoints` against a registry under a `PoolReplicaId` that is a hash
