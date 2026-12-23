@@ -96,6 +96,25 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
         witness.Stopped.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Two_stops_of_the_host_at_the_same_time_drain_the_silo_once_and_both_wait_for_it()
+    {
+        var drain = new HeldDrain();
+        using var host = ProductionHost(services => services.AddSingleton(new BackendSiloExtension(
+            silo => silo.Services.AddSingleton<ISiloDrain>(drain))));
+        await host.StartAsync();
+
+        var first = host.StopAsync();
+        var second = host.StopAsync();
+        await drain.Reached;
+        var endedEarly = first.IsCompleted || second.IsCompleted;
+        drain.Release();
+        await Task.WhenAll(first, second);
+
+        endedEarly.Should().BeFalse();
+        drain.Calls.Should().Be(1);
+    }
+
     private IHost ProductionHost(Action<IServiceCollection>? configure = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
@@ -164,12 +183,17 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
         private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        private int calls;
+
         public Task Reached => reached.Task;
+
+        public int Calls => calls;
 
         public void Release() => released.TrySetResult();
 
         public Task DrainAsync(CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref calls);
             reached.TrySetResult();
             return released.Task;
         }

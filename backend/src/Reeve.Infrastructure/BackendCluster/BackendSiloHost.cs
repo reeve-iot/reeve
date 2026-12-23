@@ -12,6 +12,7 @@ internal sealed class BackendSiloHost(
     private readonly Lock stopGate = new();
     private BackendSilo? silo;
     private Task following = Task.CompletedTask;
+    private Task? drain;
     private Task? stop;
 
     public async Task StartingAsync(CancellationToken cancellationToken)
@@ -25,8 +26,15 @@ internal sealed class BackendSiloHost(
 
     public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task StoppingAsync(CancellationToken cancellationToken) =>
-        silo is null ? Task.CompletedTask : BackendSilo.DrainAsync(silo.Services, lifetime, cancellationToken);
+    public Task StoppingAsync(CancellationToken cancellationToken)
+    {
+        lock (stopGate)
+        {
+            return drain ??= silo is { Services: var services }
+                ? Task.Run(() => BackendSilo.DrainAsync(services, lifetime, cancellationToken), CancellationToken.None)
+                : Task.CompletedTask;
+        }
+    }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
