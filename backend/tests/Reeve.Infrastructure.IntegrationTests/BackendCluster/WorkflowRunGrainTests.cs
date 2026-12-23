@@ -494,7 +494,7 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task The_live_view_is_told_of_the_blocks_of_every_called_workflow_in_the_group_of_the_one_that_holds_them()
+    public async Task The_live_view_is_told_of_the_root_blocks_and_the_call_and_of_no_block_of_a_called_workflow()
     {
         world = await WorkflowRunWorld.StartAsync(
             1, [("a", Probe), ("call", "SubWorkflow"), ("b", Probe)],
@@ -510,21 +510,14 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         await world.Grain(world.Cluster.Silos[0], id).Run();
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
 
-        await world.Live.ToldAsync(12, WorkflowRunWorld.Generous);
-        world.Live.Told.Should().OnlyContain(told => told.ExecutionId == id);
-        world.Live.Told.Select(told => (told.WorkflowId, told.Said)).Should().Equal(
-            (world.WorkflowId, "started a"), (world.WorkflowId, "completed a"),
-            (world.WorkflowId, "started call"),
-            (world.CalleeId, "started inner"), (world.CalleeId, "completed inner"),
-            (world.CalleeId, "started deeper"),
-            (world.InnerCalleeId, "started inner"), (world.InnerCalleeId, "completed inner"),
-            (world.CalleeId, "completed deeper"),
-            (world.WorkflowId, "completed call"),
-            (world.WorkflowId, "started b"), (world.WorkflowId, "completed b"));
+        await world.Live.ToldAsync(6, WorkflowRunWorld.Generous);
+        world.Live.Told.Should().OnlyContain(told => told.WorkflowId == world.WorkflowId && told.ExecutionId == id);
+        world.Live.Told.Select(told => told.Said).Should().Equal(
+            "started a", "completed a", "started call", "completed call", "started b", "completed b");
     }
 
     [Fact]
-    public async Task A_cancel_while_a_block_of_a_called_workflow_runs_fails_it_in_that_workflows_group()
+    public async Task A_cancel_while_a_block_of_a_called_workflow_runs_closes_the_call_block_alone()
     {
         world = await WorkflowRunWorld.StartAsync(
             1, [("call", "SubWorkflow")], new WorkflowRunWorldSettings { StoredPrograms = true, Callee = [("inner", Probe)] });
@@ -537,12 +530,9 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         await world.Grain(world.Cluster.Silos[0], id).Cancel();
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
 
-        await world.Live.ToldAsync(4, WorkflowRunWorld.Generous);
-        world.Live.Told.Select(told => (told.WorkflowId, told.Said)).Should().BeEquivalentTo(
-            [
-                (world.WorkflowId, "started call"), (world.CalleeId, "started inner"),
-                (world.CalleeId, "failed inner"), (world.WorkflowId, "failed call"),
-            ]);
+        await world.Live.ToldAsync(2, WorkflowRunWorld.Generous);
+        world.Live.Told.Select(told => (told.WorkflowId, told.Said)).Should().Equal(
+            (world.WorkflowId, "started call"), (world.WorkflowId, "failed call"));
     }
 
     [Fact]

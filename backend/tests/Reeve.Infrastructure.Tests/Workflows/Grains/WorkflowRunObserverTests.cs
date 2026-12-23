@@ -79,7 +79,7 @@ public sealed class WorkflowRunObserverTests
     private WorkflowRunObserver Observer() => new(100, new WorkflowRunExecutionCount(metrics), metrics, notifier, logger);
 
     [Fact]
-    public async Task The_blocks_of_a_called_workflow_and_of_one_it_calls_go_to_the_group_of_the_workflow_that_holds_them()
+    public async Task The_blocks_of_a_called_workflow_and_of_one_it_calls_are_not_published_and_the_call_block_is()
     {
         var (child, grandchild) = (Guid.NewGuid(), Guid.NewGuid());
         var inChild = Path("call", "inner");
@@ -101,16 +101,12 @@ public sealed class WorkflowRunObserverTests
         await observer.CommittedAsync(committed, CancellationToken.None);
         await observer.Published;
 
-        var (root, run) = (committed.Row.WorkflowId, committed.Row.ExecutionId);
-        notifier.Told.Should().Equal(
-            $"started {root}/{run} call ",
-            $"started {child}/{run} inner ", $"completed {child}/{run} inner ",
-            $"started {grandchild}/{run} inner ", $"failed {grandchild}/{run} inner no luck",
-            $"completed {root}/{run} call ");
+        var run = $"{committed.Row.WorkflowId}/{committed.Row.ExecutionId}";
+        notifier.Told.Should().Equal($"started {run} call ", $"completed {run} call ");
     }
 
     [Fact]
-    public async Task A_run_cancelled_over_open_blocks_of_called_workflows_fails_each_in_its_own_group()
+    public async Task A_run_cancelled_over_an_open_block_of_a_called_workflow_fails_the_open_root_blocks_and_nothing_else()
     {
         var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
         var observer = Observer();
@@ -132,11 +128,8 @@ public sealed class WorkflowRunObserverTests
         await observer.CommittedAsync(ended, CancellationToken.None);
         await observer.Published;
 
-        var (root, run) = (running.Row.WorkflowId, running.Row.ExecutionId);
-        notifier.Told.Skip(3).Should().BeEquivalentTo(
-            $"failed {root}/{run} call Workflow execution was cancelled.",
-            $"failed {first}/{run} a Workflow execution was cancelled.",
-            $"failed {second}/{run} a Workflow execution was cancelled.");
+        var run = $"{running.Row.WorkflowId}/{running.Row.ExecutionId}";
+        notifier.Told.Should().Equal($"started {run} call ", $"failed {run} call Workflow execution was cancelled.");
     }
 
     [Fact]

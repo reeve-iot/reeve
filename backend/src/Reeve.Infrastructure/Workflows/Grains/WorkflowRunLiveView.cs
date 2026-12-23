@@ -11,7 +11,7 @@ namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed partial class WorkflowRunLiveView(IWorkflowExecutionNotifier notifier, ILogger logger)
 {
-    private readonly Dictionary<(Guid WorkflowId, MachineNodePath Node), DateTimeOffset> open = [];
+    private readonly Dictionary<MachineNodePath, DateTimeOffset> open = [];
     private Task tail = Task.CompletedTask;
 
     public Task Published => tail;
@@ -47,29 +47,27 @@ internal sealed partial class WorkflowRunLiveView(IWorkflowExecutionNotifier not
 
     private Task PublishAsync(MachineRunRow row, MachineEvent happened) => happened switch
     {
-        NodeStarted started => StartedAsync(row, started),
-        NodeFinished finished => FinishedAsync(row, finished),
+        NodeStarted { CallStackJson: null } started => StartedAsync(row, started),
+        NodeFinished { CallStackJson: null } finished => FinishedAsync(row, finished),
         _ => Task.CompletedTask,
     };
 
     private Task StartedAsync(MachineRunRow row, NodeStarted started)
     {
-        var workflowId = ViewerOf(row, started.CallStackJson);
-        open[(workflowId, started.Node)] = started.At;
-        return notifier.NotifyNodeStartedAsync(workflowId, row.ExecutionId, started.Node.NodeId, Values(null), CancellationToken.None);
+        open[started.Node] = started.At;
+        return notifier.NotifyNodeStartedAsync(row.WorkflowId, row.ExecutionId, started.Node.NodeId, Values(null), CancellationToken.None);
     }
 
     private Task FinishedAsync(MachineRunRow row, NodeFinished finished)
     {
-        var workflowId = ViewerOf(row, finished.CallStackJson);
-        open.Remove((workflowId, finished.Node));
+        open.Remove(finished.Node);
         return finished.Status switch
         {
             WorkflowExecutionStepStatus.Succeeded or WorkflowExecutionStepStatus.Skipped => notifier.NotifyNodeCompletedAsync(
-                workflowId, row.ExecutionId, finished.Node.NodeId, Values(finished.Inputs), Values(finished.Outputs),
+                row.WorkflowId, row.ExecutionId, finished.Node.NodeId, Values(finished.Inputs), Values(finished.Outputs),
                 finished.DurationMs, CancellationToken.None),
             WorkflowExecutionStepStatus.Failed => notifier.NotifyNodeFailedAsync(
-                workflowId, row.ExecutionId, finished.Node.NodeId, Values(finished.Inputs),
+                row.WorkflowId, row.ExecutionId, finished.Node.NodeId, Values(finished.Inputs),
                 finished.Error?.Message ?? string.Empty, finished.DurationMs, CancellationToken.None),
             _ => throw new InvalidOperationException($"Node '{finished.Node}' ended as {finished.Status}, which the live view does not know."),
         };
@@ -79,12 +77,12 @@ internal sealed partial class WorkflowRunLiveView(IWorkflowExecutionNotifier not
     {
         var interrupted = open.ToList();
         open.Clear();
-        foreach (var ((workflowId, node), startedAt) in interrupted)
+        foreach (var (node, startedAt) in interrupted)
         {
             var endedAt = ended?.At ?? row.FinishedAt!.Value;
             var message = ended?.Message ?? EndingOf(row);
             await TellAsync(row, () => notifier.NotifyNodeFailedAsync(
-                workflowId, row.ExecutionId, node.NodeId, Values(null), message,
+                row.WorkflowId, row.ExecutionId, node.NodeId, Values(null), message,
                 (long)(endedAt - startedAt).TotalMilliseconds, CancellationToken.None)).ConfigureAwait(false);
         }
     }
@@ -97,15 +95,6 @@ internal sealed partial class WorkflowRunLiveView(IWorkflowExecutionNotifier not
         MachineRunOutcome.TimedOut => "Workflow execution timed out.",
         _ => throw new InvalidOperationException($"Run {row.ExecutionId} finished with the outcome {row.Outcome}, which the live view does not know."),
     };
-
-    private static Guid ViewerOf(MachineRunRow row, string? callStackJson)
-    {
-        if (callStackJson is null)
-            return row.WorkflowId;
-
-        using var calls = JsonDocument.Parse(callStackJson);
-        return calls.RootElement[calls.RootElement.GetArrayLength() - 1].GetProperty("workflowId").GetGuid();
-    }
 
     private static Dictionary<string, object?> Values(IReadOnlyDictionary<string, JsonElement>? values) =>
         values?.ToDictionary(pair => pair.Key, pair => (object?)pair.Value, StringComparer.Ordinal) ?? [];
