@@ -56,6 +56,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<WorkflowDeletionConvergence>();
         services.AddTriggerCatalogue();
         services.AddTriggerMarks();
+        services.AddSingleton<Plugins.IEnabledPlugins, Plugins.EnabledPlugins>();
         services.AddAutomationClock();
         services.AddWebhooks();
         services.AddLocations();

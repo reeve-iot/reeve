@@ -27,6 +27,7 @@ using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Tests.Shared;
 
@@ -41,6 +42,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     private readonly ConcurrentQueue<(string Silo, AutomationFire Fire)> fired = new();
     private readonly ConcurrentQueue<Guid> evaluated = new();
     private readonly ChangeableAutomations automations = new();
+    private readonly SwitchedPlugins plugins = new();
     private readonly FakeConfigView<HelperState> helpers = new();
     private readonly FakeConfigView<DeviceState> devices = new();
 
@@ -93,6 +95,36 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         await cluster.StopAsync(holder);
         await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "no silo started the automation");
         fired.Should().ContainSingle().Which.Silo.Should().NotBe(holder.Name);
+    }
+
+    [Fact]
+    public async Task A_schedule_waits_for_the_plugins_after_a_start()
+    {
+        plugins.AllRun = false;
+        var trigger = await ClockSeed.CronAsync(db, "0 12 * * *");
+        await StartSilosAsync();
+        await TickedAsync();
+        time.Advance(TimeSpan.FromMinutes(1));
+        await TickedAsync();
+        fired.Should().BeEmpty("a plugin does not run yet");
+
+        plugins.AllRun = true;
+
+        await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "the schedule was not caught up");
+        fired.Should().ContainSingle().Which.Fire.TriggerId.Should().Be(trigger.Id);
+    }
+
+    [Fact]
+    public async Task A_plugin_that_never_runs_holds_the_schedules_up_for_two_minutes_at_most()
+    {
+        plugins.AllRun = false;
+        await ClockSeed.CronAsync(db, "0 12 * * *");
+        await StartSilosAsync();
+        await TickedAsync();
+
+        time.Advance(AutomationClockGrain.LongestWaitForPlugins);
+
+        await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "the schedule was not caught up");
     }
 
     [Fact]
@@ -153,6 +185,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
             Substitute.For<ITriggerArmAlertFacts>(), Substitute.For<IAlertRegistry>(), openAlerts, Substitute.For<ISystemClock>(),
             NullLogger<TriggerArmAlerts>.Instance));
         services.AddSingleton(Substitute.For<IAlertRegistry>());
+        services.AddSingleton<IEnabledPlugins>(plugins);
         services.AddAutomationClock();
     }
 
@@ -192,6 +225,11 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
             fired.Enqueue((silo, fire));
             return Task.FromResult(AutomationFireResult.Started);
         }
+    }
+
+    private sealed class SwitchedPlugins : IEnabledPlugins
+    {
+        public bool AllRun { get; set; } = true;
     }
 
     private sealed class ChangeableAutomations : IConfigView<AutomationState>

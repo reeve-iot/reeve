@@ -216,6 +216,8 @@ seconds ahead. It also evaluates helpers that depend on the time ([evaluation](#
   within 30 seconds is reported the same way. The 10 minutes are a constant: a field per trigger would serve few people.
 - **Failover.** After a crash of its replica the grain activates on another one within seconds to about a minute, after a
   power cut within about 70 seconds. The marks make it run what was due in between.
+- **Plugins first.** A clock that has just activated starts nothing until every enabled plugin instance runs, for at most
+  2 minutes, because a run that starts earlier could not command a device.
 - **PostgreSQL away.** The mark, the gate and the run all need it, so nothing starts. The clock keeps its last list and
   tries again at each tick, under the same 10-minute rule.
 

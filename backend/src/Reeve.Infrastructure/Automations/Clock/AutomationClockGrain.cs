@@ -7,6 +7,7 @@ using Reeve.Application.Generations;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Singletons;
+using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Automations.Clock;
 
@@ -19,11 +20,16 @@ internal sealed class AutomationClockGrain(
 
     public static readonly TimeSpan Step = TimeSpan.FromSeconds(1);
 
+    public static readonly TimeSpan LongestWaitForPlugins = TimeSpan.FromMinutes(2);
+
     private readonly TimeProvider time = applicationClock.Time;
     private AutomationClock clock = null!;
     private HelperClock helpers = null!;
     private IConfigView<AutomationState> automations = null!;
     private IBackendReplicas replicas = null!;
+    private IEnabledPlugins plugins = null!;
+    private DateTimeOffset startsWithoutPluginsAt;
+    private bool waitsForPlugins = true;
     private CancellationToken hostStopping;
     private IReadOnlyList<ClockTrigger> triggers = [];
     private DateTimeOffset nextTick = DateTimeOffset.MinValue;
@@ -37,6 +43,8 @@ internal sealed class AutomationClockGrain(
         helpers = scope.ServiceProvider.GetRequiredService<HelperClock>();
         automations = scope.ServiceProvider.GetRequiredService<IConfigView<AutomationState>>();
         replicas = scope.ServiceProvider.GetRequiredService<IBackendReplicas>();
+        plugins = scope.ServiceProvider.GetRequiredService<IEnabledPlugins>();
+        startsWithoutPluginsAt = time.GetUtcNow() + LongestWaitForPlugins;
         hostStopping = scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
         automations.Changed += OnAutomationsChanged;
         replicas.Changed += OnReplicasChanged;
@@ -63,6 +71,13 @@ internal sealed class AutomationClockGrain(
     {
         // A stopping replica refuses to start runs, so an occurrence whose mark it advanced would be lost.
         if (hostStopping.IsCancellationRequested || (!automationsChanged && time.GetUtcNow() < nextTick))
+        {
+            return;
+        }
+
+        // After a start of the only backend the plugins come up last. A run started before them could not command a device.
+        waitsForPlugins = waitsForPlugins && !plugins.AllRun && time.GetUtcNow() < startsWithoutPluginsAt;
+        if (waitsForPlugins)
         {
             return;
         }
