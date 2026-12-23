@@ -116,6 +116,8 @@ Fixed:
   by itself after reconnecting. When it cannot, the switch turns off and the page says so.
 - **The card of a plugin pool, Matter bridge or media plane shows the version of the running Reeve build** when the
   build ships the same manifest as the one deployed, instead of the version it was deployed or last updated with.
+- **"Previous container" no longer reports a restart that never happened.** Without a previous container the page says
+  that the lines are the log of the current one, and a long current log no longer hides the previous one.
 
 Upgrading:
 
@@ -420,7 +422,7 @@ Upgrading:
   `reset_carbon_filter`. The web application shows its fan controls, readings and filters with a reset for each filter,
   and the mobile companion shows its power and air quality on the tile. A scene does not capture the verbs. The Matter
   bridge exposes it as a Matter Air Purifier with filter monitoring and a sensor endpoint for its readings.
-- **Workloads library 1.14.0: providers degrade instead of refusing.** Docker mounts a disk scratch directory without a
+- **Workloads library 1.14.1: providers degrade instead of refusing.** Docker mounts a disk scratch directory without a
   size bound and runs a `scan-per-node` workload as one run-once container per scan; Kubernetes applies a pod without an
   `unsupportedPodPatch` the installation does not allow or that would grant more than the spec, and fills small CPU and
   memory defaults a namespace `ResourceQuota` requires. Each is reported as a degradation, not a refusal. The workload
@@ -430,7 +432,7 @@ Upgrading:
   provider also reads `limitranges` in the workload namespace: the Helm chart's workloads Role grants `get` and `list`
   on it, and an installation that manages the Role itself adds it
   ([enabling the workload provider](docs/operations/deployment.md#enabling-the-workload-provider),
-  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1140)).
+  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1141)).
 - **A camera the plane pulls from the backend keeps one path across replicas.** Each replica registered the path at
   its own pod address, so a viewer whose requests reached two replicas made them delete and re-add it in turn, closing
   the live source each time, and a Matter camera's image never settled. A replica now leaves the path on the running

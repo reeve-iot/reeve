@@ -21,6 +21,9 @@ namespace Reeve.Infrastructure.IntegrationTests.Safety;
 [Collection("InfrastructureIntegration")]
 public sealed class BabyMonitorFailoverTests : IAsyncLifetime, IBabyMonitorMessageSender, IBabyMonitorProfileSource
 {
+    private const string StoreTablesInTheOrderSilosLockThem =
+        "orleansmembershipversiontable, orleansmembershiptable, orleansstorage, orleansreminderstable";
+
     private static readonly TimeSpan Generous = TimeSpan.FromMinutes(1);
 
     private readonly Channel<BabyMonitorMessage> sent = Channel.CreateUnbounded<BabyMonitorMessage>();
@@ -100,7 +103,7 @@ public sealed class BabyMonitorFailoverTests : IAsyncLifetime, IBabyMonitorMessa
             await connection.OpenAsync();
             await using var stalled = await connection.BeginTransactionAsync();
             await using (var command = new NpgsqlCommand(
-                "LOCK TABLE orleansstorage, orleansmembershiptable, orleansmembershipversiontable, orleansreminderstable IN ACCESS EXCLUSIVE MODE", connection, stalled))
+                $"LOCK TABLE {StoreTablesInTheOrderSilosLockThem} IN ACCESS EXCLUSIVE MODE", connection, stalled))
             {
                 await command.ExecuteNonQueryAsync();
             }

@@ -760,8 +760,9 @@ each cancel.
 
 **A replica that stops or is lost.** A stopping replica starts no further block: its runs move to another replica, or on
 the only one wait for the next start. A run whose replica is lost is brought back, and an interrupted block runs again
-only if it is idempotent. A run that a restart interrupted waits for the plugins, at most 2 minutes, before its next
-block; a new run does not wait ([the run grain](../architecture/cluster.md#the-workflow-run-grain)).
+only if it is idempotent. A run that a restart interrupted waits for the plugins, and after a restart of every backend
+also for the adapters, at most 2 minutes, before its next block; a new run does not wait
+([the run grain](../architecture/cluster.md#the-workflow-run-grain)).
 
 ## Wait blocks
 

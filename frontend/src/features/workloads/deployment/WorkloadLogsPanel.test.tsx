@@ -87,6 +87,40 @@ describe('WorkloadLogsPanel — restart-boundary markers', () => {
   })
 })
 
+describe('WorkloadLogsPanel — the previous log of a container', () => {
+  const NOTE = 'There is no log of a previous container. This is the log of the current one.'
+  const line = (text: string, isRestartMarker = false) => ({ text, atUtc: null, isRestartMarker, isGapMarker: false })
+
+  function serve(previousLines: ReturnType<typeof line>[]) {
+    vi.spyOn(apiClient.workloads, 'logs').mockImplementation((_id, options) =>
+      Promise.resolve(logs({ lines: options?.previous ? previousLines : [line('current line')] })))
+  }
+
+  it('says that the lines are the current log when the container has no previous one, only while asked for it', async () => {
+    serve([line('only run')])
+    wrap(<WorkloadLogsPanel id={ID} provider="kubernetes" />)
+    await screen.findByText('current line')
+    expect(screen.queryByText(NOTE)).toBeNull()
+
+    await userEvent.click(screen.getByLabelText('Previous container'))
+    expect(await screen.findByText(NOTE)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByLabelText('Previous container'))
+    expect(screen.queryByText(NOTE)).toBeNull()
+  })
+
+  it('says nothing when the previous log ends at a restart', async () => {
+    serve([line('former run'), line('', true)])
+    wrap(<WorkloadLogsPanel id={ID} provider="kubernetes" />)
+    await screen.findByText('current line')
+
+    await userEvent.click(screen.getByLabelText('Previous container'))
+
+    expect(await screen.findByText('former run')).toBeInTheDocument()
+    expect(screen.queryByText(NOTE)).toBeNull()
+  })
+})
+
 describe('WorkloadLogsPanel — live SignalR tail', () => {
   type StreamObserver = {
     next: (line: { text: string; atUtc: string | null; isRestartMarker: boolean; isGapMarker: boolean }) => void

@@ -180,6 +180,12 @@ export function WorkloadLogsPanel({
         </Typography>
       ) : null}
 
+      {previous && data?.providerAvailable && data.lines.length > 0 && !data.lines.some((line) => line.isRestartMarker) ? (
+        <Typography variant="body2" color="textSecondary" role="status" sx={{ mb: 1 }}>
+          There is no log of a previous container. This is the log of the current one.
+        </Typography>
+      ) : null}
+
       {logsQuery.isLoading ? (
         <CircularProgress size={16} />
       ) : data && !data.providerAvailable ? (
