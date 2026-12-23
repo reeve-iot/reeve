@@ -22,6 +22,7 @@ fn call(call: &Call) -> Answer {
         "block.secret" => secret(call)?,
         "block.wait" => wait(call),
         "block.meet" => meet(call),
+        "script.call" => super::script::execute(call)?,
         other => return fail("NOT_SUPPORTED", other),
     };
     Ok(json!({ "outputs": outputs }))
