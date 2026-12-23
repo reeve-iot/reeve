@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using Reeve.Api.ClusterHost;
 using Reeve.Api.Configuration;
+using Reeve.Api.Hubs;
 using Reeve.Api.Pools;
 using Reeve.Api.Routing;
 using Reeve.Api.Workloads;
@@ -39,6 +40,7 @@ internal static class Pipeline
         app.UseHttpsRedirection();
         app.UseResponseCompression();
 
+        app.UseHubRefusalWhileStopping();
         app.UseWebSockets(new Microsoft.AspNetCore.Builder.WebSocketOptions
         {
             KeepAliveInterval = TimeSpan.FromSeconds(25)
