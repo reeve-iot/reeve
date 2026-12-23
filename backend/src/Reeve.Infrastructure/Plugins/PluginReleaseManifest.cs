@@ -114,6 +114,10 @@ internal static partial class PluginReleaseManifest
             .ToList();
     }
 
+    internal static string? PlatformRefusal(string? manifestJson, Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime) =>
+        (Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, hostRuntime).Entry
+            as Reeve.Application.Versioning.PluginEntry.Refused)?.PlatformMessage;
+
     internal static List<string>? BuildEntries(ManifestDocument manifest) =>
         manifest.Builds?.Select(build => $"{build.Target}/{manifest.EntryAssetName}").ToList();
 

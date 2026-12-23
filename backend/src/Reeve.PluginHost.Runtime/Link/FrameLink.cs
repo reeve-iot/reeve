@@ -21,6 +21,8 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
     private long lastId;
     private long pendingBytes;
 
+    public bool HasEnded => ended.IsCancellationRequested;
+
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         await using var stopping = cancellationToken.Register(Dispose).ConfigureAwait(false);

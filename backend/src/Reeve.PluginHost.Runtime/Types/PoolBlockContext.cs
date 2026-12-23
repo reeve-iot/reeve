@@ -27,6 +27,8 @@ internal static class PoolBlockContext
 
 internal sealed class PoolBlockHostServices(PoolHostServices inner, IScriptHostServices script) : IWorkflowHostServices
 {
+    public PoolHostServices Inner => inner;
+
     public IReadOnlyCollection<string> GrantedPermissions => inner.GrantedPermissions;
 
     public T? TryGet<T>()
