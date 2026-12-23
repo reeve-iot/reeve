@@ -113,6 +113,75 @@ public sealed class PluginMeasurementsTests : IDisposable
         refused.Message.Should().Contain("Other").And.Contain(MetricsWireLimits.MeterNamePrefix);
     }
 
+    [Theory]
+    [MemberData(nameof(TooLong))]
+    public void What_the_backend_would_not_take_is_refused_and_nothing_is_recorded(string what, Func<MetricsReport, MetricsReport> change)
+    {
+        var report = Report(Declared("requests", MetricInstrumentKind.Counter), 1, Tag("fine", "1"));
+
+        var refused = Assert.Throws<PoolCallException>(() => measurements.Record(change(report)));
+
+        refused.Code.Should().Be(HostFaultCodes.ArgumentInvalid, what);
+        published.Should().BeEmpty();
+        heard.Should().BeEmpty();
+    }
+
+    public static TheoryData<string, Func<MetricsReport, MetricsReport>> TooLong()
+    {
+        var tags = Enumerable.Range(0, MetricsWireLimits.MaxTagsPerSet + 1).Select(number => Tag("t" + number, "1")).ToArray();
+        MetricTag[] key = [Tag(Text(MetricsWireLimits.MaxTagKeyLength), "1")];
+        MetricTag[] value = [Tag("tag", $"\"{Text(MetricsWireLimits.MaxTagValueLength)}\"")];
+        return new()
+        {
+            { "meter name", report => Meter(report, meter => meter with { Name = MetricsWireLimits.MeterNamePrefix + Text(MetricsWireLimits.MaxNameLength) }) },
+            { "meter version", report => Meter(report, meter => meter with { Version = Text(MetricsWireLimits.MaxNameLength) }) },
+            { "meter tags", report => Meter(report, meter => meter with { Tags = tags }) },
+            { "name", report => Instrument(report, instrument => instrument with { Name = Text(MetricsWireLimits.MaxNameLength) }) },
+            { "unit", report => Instrument(report, instrument => instrument with { Unit = Text(MetricsWireLimits.MaxUnitLength) }) },
+            { "description", report => Instrument(report, instrument => instrument with { Description = Text(MetricsWireLimits.MaxDescriptionLength) }) },
+            { "instrument tag", report => Instrument(report, instrument => instrument with { Tags = value }) },
+            { "boundaries", report => Instrument(report, instrument => instrument with { Kind = MetricInstrumentKind.Histogram, BucketBoundaries = [.. Enumerable.Range(0, MetricsWireLimits.MaxBucketBoundaries + 1).Select(number => (double)number)] }) },
+            { "tag key", report => report with { Points = [report.Points[0], report.Points[0] with { Tags = key }] } },
+            { "tag value", report => report with { Points = [report.Points[0], report.Points[0] with { Tags = value }] } },
+            { "reserved tag", report => report with { Points = [report.Points[0], report.Points[0] with { Tags = [Tag(MetricsWireLimits.ReservedTagKey, "1")] }] } },
+            { "tags", report => report with { Points = [report.Points[0], report.Points[0] with { Tags = tags }] } },
+        };
+    }
+
+    [Fact]
+    public void Samples_of_one_observation_are_limited()
+    {
+        var report = Observed(Declared("open", MetricInstrumentKind.ObservableGauge), [.. Enumerable.Repeat(1d, MetricsWireLimits.MaxSeriesPerInstrument + 1)]);
+
+        Assert.Throws<PoolCallException>(() => measurements.Record(report)).Code.Should().Be(HostFaultCodes.ArgumentInvalid);
+    }
+
+    [Fact]
+    public void A_report_that_does_not_fit_its_declarations_is_refused_and_nothing_is_recorded()
+    {
+        var counter = Declared("requests", MetricInstrumentKind.Counter);
+        var gauge = Declared("open", MetricInstrumentKind.ObservableGauge) with { InstrumentId = 5 };
+        var report = Report(counter, 1) with { Instruments = [counter, gauge] };
+        var point = report.Points[0];
+        MetricsReport[] odd =
+        [
+            report with { Points = [point, point with { InstrumentId = 77 }] },
+            report with { Points = [point, point with { InstrumentId = 5 }] },
+            report with { Observations = [new MetricObservation(77, [])] },
+            report with { Observations = [new MetricObservation(4, [])] },
+            report with { Instruments = [counter with { MeterId = 77 }] },
+            report with { Instruments = [counter, counter] },
+            report with { Meters = [report.Meters[0], report.Meters[0]] },
+        ];
+
+        foreach (var refused in odd)
+        {
+            Assert.Throws<PoolCallException>(() => measurements.Record(refused)).Code.Should().Be(HostFaultCodes.ArgumentInvalid);
+        }
+
+        heard.Should().BeEmpty();
+    }
+
     [Fact]
     public void Bucket_boundaries_that_do_not_ascend_are_refused()
     {
@@ -147,6 +216,12 @@ public sealed class PluginMeasurementsTests : IDisposable
 
         completed.Should().Equal(published);
     }
+
+    private static string Text(int limit) => new('x', limit + 1);
+
+    private static MetricsReport Meter(MetricsReport report, Func<MetricMeter, MetricMeter> change) => report with { Meters = [change(report.Meters[0])] };
+
+    private static MetricsReport Instrument(MetricsReport report, Func<MetricInstrument, MetricInstrument> change) => report with { Instruments = [change(report.Instruments[0])] };
 
     private static MetricTag Tag(string key, string json) => new(key, JsonDocument.Parse(json).RootElement);
 
