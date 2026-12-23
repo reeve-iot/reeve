@@ -21,26 +21,49 @@ internal sealed class AlertOperations : OperationGroup
 
 internal sealed class NativeAlertSubscriber : ISystemAlertSubscriber, IAsyncDisposable
 {
+    private readonly Guid id = Guid.NewGuid();
     private readonly NativeType type;
     private readonly string name;
     private readonly IPluginHostServices services;
+    private readonly NativeHost host;
 
     private NativeAlertSubscriber(NativeType type, string name, IPluginHostServices services)
     {
         this.type = type;
         this.name = name;
         this.services = services;
+        host = NativeHost.ForSubscription(type, services);
     }
 
     public static NativeAlertSubscriber Start(NativeType type, string name, IPluginHostServices services)
     {
-        type.AskAsync(NativeOperations.AlertSubscribe, new AlertSubscribeRequest(name), services, CancellationToken.None).GetAwaiter().GetResult();
-        return new NativeAlertSubscriber(type, name, services);
+        var subscriber = new NativeAlertSubscriber(type, name, services);
+        try
+        {
+            subscriber.host.AskAsync(NativeOperations.AlertSubscribe, new AlertSubscribeRequest(subscriber.id, name), null, null, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch
+        {
+            subscriber.host.End();
+            throw;
+        }
+
+        return subscriber;
     }
 
     public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct) =>
-        type.AskAsync(NativeOperations.AlertDeliver, new AlertDeliverRequest(name, alert), services, ct);
+        type.AskAsync(NativeOperations.AlertDeliver, new AlertDeliverRequest(id, name, alert), services, ct);
 
-    public ValueTask DisposeAsync() =>
-        new(type.AskAsync(NativeOperations.AlertUnsubscribe, new AlertUnsubscribeRequest(name), services, CancellationToken.None));
+    public async ValueTask DisposeAsync()
+    {
+        host.GiveUp();
+        try
+        {
+            await type.AskAsync(NativeOperations.AlertUnsubscribe, new AlertUnsubscribeRequest(id, name), services, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            host.End();
+        }
+    }
 }

@@ -5,6 +5,7 @@ using Reeve.PluginHost.Native.Tests.Suite;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginNative;
 using Xunit;
 
 namespace Reeve.PluginHost.Native.Tests;
@@ -15,6 +16,7 @@ public sealed class AlertTests(NativeBuild build) : BehaviourTests(build)
     private const string Failing = "NativePluginTwin.TwinFailingAlertSubscriber";
     private const string Panicking = "NativePluginTwin.TwinPanickingAlertSubscriber";
 
+    private static readonly Guid Successor = Guid.Parse("66666666-6666-6666-6666-666666666666");
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     [Fact]
@@ -88,6 +90,73 @@ public sealed class AlertTests(NativeBuild build) : BehaviourTests(build)
             await delivery.WaitAsync(HangGuard);
             await givenUp.Task.WaitAsync(HangGuard);
         });
+
+    [Fact]
+    public async Task A_subscriber_asks_the_host_after_its_delivery_is_answered()
+    {
+        var lines = await SameAsync(async plugin =>
+        {
+            var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            plugin.Host.Answer(BaselineTargets.Audit, async (_, token) =>
+            {
+                await delivered.Task.WaitAsync(token);
+                return new { };
+            });
+            await plugin.OpenScopeAsync();
+            await ActivateAsync(plugin, Subscriber);
+            await DeliverAsync(plugin, Alert("later", "first second"));
+            delivered.SetResult();
+            await plugin.WaitForAsync("later is over");
+        });
+
+        lines.SkipWhile(line => !line.StartsWith($"answer {AlertTargets.Deliver}", StringComparison.Ordinal)).Should().Contain(line => line.Contains("second"));
+    }
+
+    [Fact]
+    public async Task A_subscriber_learns_that_it_is_ended_and_can_still_ask_the_host() =>
+        LogsOf(await SameAsync(async plugin =>
+        {
+            await plugin.OpenScopeAsync();
+            await ActivateAsync(plugin, Subscriber);
+            await DeliverAsync(plugin, Alert("watch"));
+            await plugin.CloseScopeAsync();
+        }))[1..].Should().Equal("log Information stopped watching", "log Information unsubscribed");
+
+    [Fact]
+    public async Task A_scope_that_is_closed_after_its_successor_opened_ends_only_its_own_subscription()
+    {
+        var lines = await SameAsync(async plugin =>
+        {
+            await plugin.OpenScopeAsync();
+            await ActivateAsync(plugin, Subscriber);
+            await DeliverAsync(plugin, Alert("farewell", "no goodbye", "operation"));
+            await plugin.OpenScopeAsync(binding: Successor);
+            await ActivateAsync(plugin, Subscriber, Successor);
+            await plugin.CloseScopeAsync();
+            await DeliverAsync(plugin, Alert("ask", "still there"), binding: Successor);
+            await plugin.CloseScopeAsync(Successor);
+        });
+
+        FailuresOf(lines).Should().BeEmpty();
+        LogsOf(lines).Where(line => !line.Contains("Disposing")).Should().HaveCount(5).And.Contain(line => line.Contains("still there"));
+    }
+
+    [Theory]
+    [InlineData(Subscriber)]
+    [InlineData(Failing)]
+    public async Task The_host_of_a_subscription_that_ended_or_did_not_start_is_ended(string subscriber)
+    {
+        await using var plugin = await StartNativeAsync();
+        await plugin.OpenScopeAsync();
+        await ActivateAsync(plugin, subscriber);
+        await plugin.CloseScopeAsync();
+        await plugin.OpenScopeAsync(binding: Successor);
+        await ActivateAsync(plugin, Subscriber, Successor);
+
+        await DeliverAsync(plugin, Alert("ended"), binding: Successor);
+
+        FailuresOf(plugin.Lines)[^1].Should().StartWith($"failure {AlertTargets.Deliver}").And.Contain(NativeErrorCodes.InvalidState);
+    }
 
     [Fact]
     public async Task An_unknown_subscriber_is_refused_by_name() =>
@@ -317,22 +386,24 @@ public sealed class AlertTests(NativeBuild build) : BehaviourTests(build)
     private static RepairsIssueRaisedEvent Alert(string code, string message = "message", string severity = "Warning") =>
         new(Guid.Empty, Guid.Empty, code, severity, message, null, null, DateTimeOffset.UnixEpoch);
 
-    private static Task ActivateAsync(Side plugin, string subscriber) =>
+    private static Task ActivateAsync(Side plugin, string subscriber, Guid? binding = null) =>
         plugin.CallAsync(
             AlertTargets.Activate,
             new AlertActivateRequest(subscriber),
             PoolPluginJson.Default.AlertActivateRequest,
             PoolProtocolJson.Default.PoolEmpty,
-            subject: Side.ScopeId);
+            subject: Side.ScopeId,
+            binding: binding);
 
-    private static Task DeliverAsync(Side plugin, RepairsIssueRaisedEvent alert, CancellationToken cancellationToken = default) =>
+    private static Task DeliverAsync(Side plugin, RepairsIssueRaisedEvent alert, CancellationToken cancellationToken = default, Guid? binding = null) =>
         plugin.CallAsync(
             AlertTargets.Deliver,
             new AlertDeliveryRequest(alert),
             PoolPluginJson.Default.AlertDeliveryRequest,
             PoolProtocolJson.Default.PoolEmpty,
             cancellationToken,
-            Side.ScopeId);
+            Side.ScopeId,
+            binding);
 
     private async Task<NativeSide> ActivatedAsync()
     {

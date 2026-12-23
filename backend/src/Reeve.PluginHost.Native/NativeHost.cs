@@ -21,7 +21,8 @@ internal sealed partial class NativeHost
     private readonly CancellationTokenRegistration givingUp;
     private readonly bool ownsState;
     private readonly bool forCall;
-    private readonly ConcurrentDictionary<(string Code, string Message), Exception> failedCalls = new();
+    private bool outlivesReply;
+    private ConcurrentDictionary<(string Code, string Message), Exception>? failedCalls;
     private NativeOperation? answered;
 
     private NativeHost(NativeType type, NativeScopes scope, IPluginHostServices services, NativePlugin? plugin, WorkflowBlockContext? run, HostState? state, CancellationToken? call)
@@ -34,6 +35,7 @@ internal sealed partial class NativeHost
         ownsState = state is null;
         State = state ?? new HostState();
         forCall = call is not null;
+        failedCalls = forCall ? new() : null;
         Handle = Open.Add(this);
         givingUp = (call ?? CancellationToken.None).UnsafeRegister(static host => ((NativeHost)host!).GiveUp(), this);
     }
@@ -69,6 +71,9 @@ internal sealed partial class NativeHost
     public static NativeHost ForType(NativeType type, IPluginHostServices services, CancellationToken cancellationToken) =>
         new(type, NativeScopes.Type, services, null, null, null, cancellationToken);
 
+    public static NativeHost ForSubscription(NativeType type, IPluginHostServices services) =>
+        new(type, NativeScopes.Type, services, null, null, null, null) { outlivesReply = true, failedCalls = new() };
+
     public static NativeHost ForRun(NativeType type, WorkflowBlockContext run, CancellationToken cancellationToken) =>
         new(type, NativeScopes.Run, ((PoolBlockHostServices)run.HostServices!).Inner, null, run, null, cancellationToken);
 
@@ -89,10 +94,10 @@ internal sealed partial class NativeHost
         {
             return await RunAsync(operation, request).ConfigureAwait(false);
         }
-        catch (Exception exception) when (forCall && exception is not (LibraryException or NativeFailure))
+        catch (Exception exception) when (failedCalls is { } failures && exception is not (LibraryException or NativeFailure))
         {
             var error = NativeFailures.Of(exception);
-            failedCalls[(error.Code, error.Message)] = exception;
+            failures[(error.Code, error.Message)] = exception;
             throw;
         }
     }
@@ -107,7 +112,11 @@ internal sealed partial class NativeHost
 
     public void End()
     {
-        Open.Take(Handle);
+        if (Open.Take(Handle) is null)
+        {
+            return;
+        }
+
         givingUp.Unregister();
         ended.Cancel();
         if (ownsState)
@@ -133,7 +142,7 @@ internal sealed partial class NativeHost
 
         answered = operation;
         var json = NativeJson.Write(request);
-        var reply = new NativeReply(End);
+        var reply = new NativeReply(outlivesReply ? null : End);
         try
         {
             Start(() => type.Table.Call(Plugin?.Instance ?? 0, this, operation.Name, json, reply));
@@ -184,9 +193,10 @@ internal sealed partial class NativeHost
     {
         if (answer.Error is { } error)
         {
-            throw failedCalls.GetValueOrDefault((error.Code, error.Message)) ?? failed?.Invoke(error) ?? NativeFailures.ToException(error);
+            throw failedCalls?.GetValueOrDefault((error.Code, error.Message)) ?? failed?.Invoke(error) ?? NativeFailures.ToException(error);
         }
 
+        failedCalls = null;
         try
         {
             return NativeJson.Read<TResponse>(answer.Json);

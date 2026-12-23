@@ -40,10 +40,10 @@ internal abstract class Side : IAsyncDisposable
 
     public abstract ValueTask DisposeAsync();
 
-    public static Dictionary<string, string> Meta(Guid subject) => new()
+    public static Dictionary<string, string> Meta(Guid subject, Guid? binding = null) => new()
     {
         [PoolRequestMeta.Subject] = subject.ToString("N"),
-        [PoolRequestMeta.Binding] = BindingId.ToString("N"),
+        [PoolRequestMeta.Binding] = (binding ?? BindingId).ToString("N"),
         [PoolRequestMeta.Type] = PluginTypeId,
     };
 
@@ -69,19 +69,19 @@ internal abstract class Side : IAsyncDisposable
     public Task DisposeInstanceAsync() =>
         CallAsync(LifecycleTargets.Dispose, new InstanceRef(InstanceId), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty);
 
-    public Task OpenScopeAsync(Guid? subject = null) =>
-        CallAsync(ScopeTargets.Open, new OpenScopeRequest(BindingId, subject ?? ScopeId, Grant()), PoolPluginJson.Default.OpenScopeRequest, PoolProtocolJson.Default.PoolEmpty);
+    public Task OpenScopeAsync(Guid? subject = null, Guid? binding = null) =>
+        CallAsync(ScopeTargets.Open, new OpenScopeRequest(binding ?? BindingId, subject ?? ScopeId, Grant()), PoolPluginJson.Default.OpenScopeRequest, PoolProtocolJson.Default.PoolEmpty);
 
-    public Task CloseScopeAsync() =>
-        CallAsync(ScopeTargets.Close, new ScopeRef(BindingId), PoolPluginJson.Default.ScopeRef, PoolProtocolJson.Default.PoolEmpty);
+    public Task CloseScopeAsync(Guid? binding = null) =>
+        CallAsync(ScopeTargets.Close, new ScopeRef(binding ?? BindingId), PoolPluginJson.Default.ScopeRef, PoolProtocolJson.Default.PoolEmpty);
 
     public async Task<TResponse?> CallAsync<TRequest, TResponse>(
-        string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, JsonTypeInfo<TResponse> responseInfo, CancellationToken cancellationToken = default, Guid? subject = null)
+        string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, JsonTypeInfo<TResponse> responseInfo, CancellationToken cancellationToken = default, Guid? subject = null, Guid? binding = null)
     {
         Host.Transcript.Add($"call {target}");
         try
         {
-            switch (await SendAsync(target, JsonSerializer.SerializeToUtf8Bytes(request, requestInfo), Meta(subject ?? InstanceId), cancellationToken))
+            switch (await SendAsync(target, JsonSerializer.SerializeToUtf8Bytes(request, requestInfo), Meta(subject ?? InstanceId, binding), cancellationToken))
             {
                 case EnvelopeOutcome.Ok ok:
                     Host.Transcript.Add($"answer {target} {SuiteServices.Text(JsonElement.Parse(ok.Payload.Span))}");

@@ -11,6 +11,8 @@ public sealed class TwinAlertSubscriber : ISystemAlertSubscriber, IAsyncDisposab
     private static readonly JsonSerializerOptions Readable = new(JsonSerializerOptions.Web) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly IPluginHostServices host;
+    private readonly CancellationTokenSource stopping = new();
+    private Task watching = Task.CompletedTask;
     private RepairsIssueRaisedEvent? farewell;
 
     public TwinAlertSubscriber(IPluginHostServices host)
@@ -48,6 +50,12 @@ public sealed class TwinAlertSubscriber : ISystemAlertSubscriber, IAsyncDisposab
                 }
 
                 break;
+            case "later":
+                _ = LaterAsync(alert.Message);
+                break;
+            case "watch":
+                watching = WatchAsync();
+                break;
             case "wait":
                 host.Logger.LogInformation("waiting: {Name}", alert.Message);
                 await Task.Delay(Timeout.Infinite, ct);
@@ -60,10 +68,33 @@ public sealed class TwinAlertSubscriber : ISystemAlertSubscriber, IAsyncDisposab
         }
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
+        await stopping.CancelAsync();
+        await watching;
+        stopping.Dispose();
         host.Logger.LogInformation("unsubscribed");
-        return farewell is null ? ValueTask.CompletedTask : throw TwinAlertFailures.Of(farewell.Severity, farewell.Message);
+        if (farewell is not null)
+        {
+            throw TwinAlertFailures.Of(farewell.Severity, farewell.Message);
+        }
+    }
+
+    private async Task LaterAsync(string actions)
+    {
+        foreach (var action in actions.Split(' '))
+        {
+            await host.AuditSink.WriteAsync(action, "alert");
+        }
+
+        host.Logger.LogInformation("later is over");
+    }
+
+    private async Task WatchAsync()
+    {
+        await Task.Delay(Timeout.Infinite, stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await host.AuditSink.WriteAsync("last", "alert");
+        host.Logger.LogInformation("stopped watching");
     }
 }
 
