@@ -61,12 +61,12 @@ public static class PoolRequestRefusals
         new(PoolDefaultChangedCode, "Another change of the default pool committed first. Reload the pools and try again.");
 
     public static PluginPoolRefusedException PoolHasTypes(string poolId, IReadOnlyList<string> sortedTypeIds) =>
-        new(PoolHasTypesCode, $"The pool '{poolId}' still holds the installed plugin types {NamedTypes(sortedTypeIds)}. Move them to another pool in Settings > Plugins > Pools, or uninstall them, before deleting it.");
+        new(PoolHasTypesCode, $"The pool '{poolId}' still holds the installed plugin types {NamedTypes(sortedTypeIds)}. Move them to another pool in Extensions > Plugins > Pools, or uninstall them, before deleting it.");
 
     public static PluginPoolRefusedException PoolAssignedWhileDeleting(string poolId, IReadOnlyList<string> sortedTypeIds)
     {
         var assigned = sortedTypeIds.Count == 0 ? "a plugin type" : $"the plugin types {NamedTypes(sortedTypeIds)}";
-        return new(PoolHasTypesCode, $"The pool '{poolId}' was assigned {assigned} while it was being deleted. Delete it again, or move the types to another pool in Settings > Plugins > Pools first.");
+        return new(PoolHasTypesCode, $"The pool '{poolId}' was assigned {assigned} while it was being deleted. Delete it again, or move the types to another pool in Extensions > Plugins > Pools first.");
     }
 
     public static PluginPoolRefusedException PoolClusterBusy(string poolId) =>

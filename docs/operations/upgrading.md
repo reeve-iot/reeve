@@ -208,7 +208,7 @@ An install that ran pools of its own:
    Kubernetes provider.
 3. Upgrade. Remove `docker-compose.plugin-pool.yml` from `-f` and `COMPOSE_FILE`, the chart's `pools` value and its token
    Secrets, `Managed:Pools` and the files of `deploy/secrets/` that held pool tokens, and stop the old pool containers.
-4. In Settings > Plugins > Pools deploy one pool for each old one, and make the new pool the default where the old one
+4. In Extensions > Plugins > Pools deploy one pool for each old one, and make the new pool the default where the old one
    was.
 5. Move each old pool's types to its new pool, then delete the old rows. Each type starts in its new pool without a
    restart.
@@ -712,13 +712,26 @@ Pin the next release only once every backend pod runs the previous one and is re
 
 ### Compose
 
-Compose has no controller, so replace the backends yourself, one at a time. Pass the same `-f` files the stack runs with (`docker-compose.yml`, plus `docker-compose.multi.yml` and your overlays).
+A stack with one backend moves to the release you check out. Run this in `deploy/`:
+
+```bash
+git fetch --depth 1 origin tag v1.6.0
+git checkout v1.6.0
+docker compose pull
+docker compose up -d --wait
+```
+
+A `REEVE_VERSION` set in `.env` wins over the checkout, so remove or change it. A stack without the
+Docker socket stays without it; `./scripts/setup.sh` adds it ([the Docker
+socket](deployment.md#the-docker-socket)).
+
+With several backends, Compose has no controller, so replace them yourself, one at a time. Pass the same `-f` files the stack runs with (`docker-compose.yml`, plus `docker-compose.multi.yml` and your overlays).
 
 The pools are not services of the stack: Reeve updates them after the roll ([the pools during a
 roll](#the-pools-during-a-roll)).
 
 ```bash
-docker compose -f … build            # builds the new release from your checkout
+docker compose -f … pull             # the images of the release you checked out
 for svc in backend3 backend2 backend; do
   docker compose -f … up -d --no-deps "$svc"
   read -r -p "wait until $svc is active on the Cluster tab, then press Enter " _

@@ -540,6 +540,7 @@ jobs:
           helm template "$chart" "${assetlinks[@]}" "${external[@]}" > /dev/null
           helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.existingSecret=my-secret > /dev/null
           helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" --set ingress.enabled=true > /dev/null
+          helm template "$chart" --values deploy/helm/quickstart/values.yaml > /dev/null
           bash deploy/helm/reeve/render-modes.sh
 
   compose-config:

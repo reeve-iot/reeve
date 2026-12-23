@@ -1392,7 +1392,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolHasTypesCode);
         refused.Message.Should().Be(
-            "The pool 'edge' still holds the installed plugin types type-a, type-b, type-c, type-d, type-e, type-f, type-g, type-h, type-i, type-j and 2 more. Move them to another pool in Settings > Plugins > Pools, or uninstall them, before deleting it.");
+            "The pool 'edge' still holds the installed plugin types type-a, type-b, type-c, type-d, type-e, type-f, type-g, type-h, type-i, type-j and 2 more. Move them to another pool in Extensions > Plugins > Pools, or uninstall them, before deleting it.");
         (await db.PluginPools.CountAsync(pool => pool.Id == "edge")).Should().Be(1);
         await applications.DidNotReceiveWithAnyArgs().RemovePluginPoolAsync(default, default, null!, default);
         (await db.AuditEntries.CountAsync()).Should().Be(0);

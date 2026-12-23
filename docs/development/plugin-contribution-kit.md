@@ -99,7 +99,7 @@ Plugins__PluginsDirectory=<absolute-path>/MyWeatherInput/bin/Debug/net11.0 \
 A native plugin runs in a plugin pool, a process of its own that Reeve deploys through a workload provider and that
 fetches the plugin's files from the backend. The backend run from source needs an address the pool's container reaches
 and a pool image built from the same checkout; [getting started](getting-started.md#running-the-backend-from-source)
-gives the settings. Deploy a pool in Settings > Plugins > Pools, make it the default, and assign your plugin's type to
+gives the settings. Deploy a pool in Extensions > Plugins > Pools, make it the default, and assign your plugin's type to
 it on the same tab. The pool keeps running while the backend restarts and is connected again once it is back.
 
 The backend listens on `http://localhost:5299`, also when it runs with the settings for a pool, which add the bridge

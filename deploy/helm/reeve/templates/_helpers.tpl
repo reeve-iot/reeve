@@ -1409,10 +1409,10 @@ backend's own, and a backend.extraEnv entry that sets what the chart sets for th
 */}}
 {{- define "reeve.pools.validate" -}}
 {{- if hasKey .Values "pools" -}}
-{{- fail "pools values are not accepted: the chart no longer runs plugin pools. Remove the pools block from your values and deploy each pool in Settings > Plugins > Pools, where Reeve runs it as an application through the Kubernetes workload provider; docs/operations/upgrading.md says what to expect." -}}
+{{- fail "pools values are not accepted: the chart no longer runs plugin pools. Remove the pools block from your values and deploy each pool in Extensions > Plugins > Pools, where Reeve runs it as an application through the Kubernetes workload provider; docs/operations/upgrading.md says what to expect." -}}
 {{- end -}}
 {{- if hasKey .Values "defaultPool" -}}
-{{- fail "defaultPool is not a setting of this chart: deploy each pool in Settings > Plugins > Pools, which also chooses the default." -}}
+{{- fail "defaultPool is not a setting of this chart: deploy each pool in Extensions > Plugins > Pools, which also chooses the default." -}}
 {{- end -}}
 {{- $_ := include "reeve.pools.validateEgressPort" . -}}
 {{- range $i, $entry := .Values.backend.extraEnv -}}

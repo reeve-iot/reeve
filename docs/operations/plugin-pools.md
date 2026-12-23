@@ -56,9 +56,9 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
 
 ## Deploy a pool in the panel
 
-A fresh install has no pool, and no plugin can be installed or updated from a repository until one exists. Configure a
-workload provider first ([workloads](../architecture/workloads.md)), then open Plugins and the Pools tab
-(`/app/admin/plugin-pools`). The tab needs the permission `integrations.manage`. Deploying a pool needs the capability
+A fresh install has no pool, and no plugin can be installed or updated from a repository until one exists. After a [quick
+start](deployment.md) Reeve finds its workload provider by itself, Docker or Kubernetes, and nothing has to be set for it.
+Switch the menu to **Advanced** and open **Extensions > Plugins > Pools** (`/app/admin/plugin-pools`). The tab needs the permission `integrations.manage`. Deploying a pool needs the capability
 `PluginInstall` and the permission `workloads.approve` as well; making a pool the default and assigning a type need the
 capability `PluginInstall`; a new token, clearing the default and deleting a pool need only `integrations.manage`
 ([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)). The tab lists every pool with
@@ -155,7 +155,7 @@ An unknown pool is refused with `pool_unknown` (404).
 A native type has a pool only when a row says so: the install writes it, and so does an assignment in the panel. A type
 that has no row, which is every development build that was never assigned and any type installed before
 placement existed, is **not in a pool** and does not run. Its instances show the health `Faulted` with the text "The
-plugin type '<type>' is not assigned to a pool, so it does not run. Assign it to a pool in Settings > Plugins > Pools
+plugin type '<type>' is not assigned to a pool, so it does not run. Assign it to a pool in Extensions > Plugins > Pools
 (plugin_type_unplaced)", and the start of the backend logs one Warning that names every such type. Nothing starts a
 retry that you would have to wait for: assign the type in the Pools tab ("Not assigned to a pool"), and every
 replica starts its instances as soon as it applies the assignment, without a restart.
@@ -173,9 +173,8 @@ reachable from where the pool's container runs.
 A Compose stack runs pools through the Docker workload provider, which needs the overlay
 `docker-compose.docker-workloads.yml` ([the Docker socket](deployment.md#the-docker-socket)). The overlay mounts the
 Docker socket, joins the backend to the network `reeve-workloads` under the alias `reeve-backend`, and advertises the
-backend's egress proxy there as `reeve-backend` ([network egress](#network-egress-of-a-pool)). Set the provider's network
-to `reeve-workloads` and its gateway URL to `ws://reeve-backend:8080` in the orchestrator settings, then deploy the pool
-in the panel. The pool's container is on `reeve-workloads` and not on the stack's default network, so it reaches the
+backend's egress proxy there as `reeve-backend` ([network egress](#network-egress-of-a-pool)). The provider needs no
+settings: a blank network is `reeve-workloads`, and a blank gateway URL is `ws://reeve-backend:8080`. The pool's container is on `reeve-workloads` and not on the stack's default network, so it reaches the
 backend and its egress proxy and not the database.
 
 Only the backend that mounts the Docker socket drives the Docker provider ([running multiple
@@ -186,8 +185,8 @@ dials the balancer, `http://balancer:8080`, and each backend advertises its own 
 
 ### On Kubernetes
 
-The Helm chart runs no pool of its own and refuses a `pools` value ([the chart's plugin
-pools](helm-values.md#plugin-pools)). Reeve deploys each pool through the Kubernetes workload provider into the
+The provider needs `workloads.kubernetes.enabled: true` in the chart's values and no settings in the panel. The Helm chart
+runs no pool of its own and refuses a `pools` value ([the chart's plugin pools](helm-values.md#plugin-pools)). Reeve deploys each pool through the Kubernetes workload provider into the
 workloads namespace. The pool dials the provider's gateway URL, which is the backend Service inside the cluster, and
 reaches the egress proxy of any backend pod at that pod's own address; a network policy of your own has to let pool pods
 reach the backend Service and the backend pods' proxy port ([network policy](deployment.md#network-policy)).
@@ -383,7 +382,7 @@ shows the token. A user with `workloads.approve` can read it from the pool's wor
 (`POST /api/workloads/{id}/artifacts/reveal`), which is how a pool run by the Manual provider gets it; anyone who read
 it that way is cleared by a new token. The copy is readable only with the backend's Data Protection key ring: back the
 key ring up with the database ([backup and restore](backup-and-restore.md)). When the keys cannot read a pool's copy,
-the workload's credential is refused with a text that says to give the pool a new token in Settings > Plugins > Pools.
+the workload's credential is refused with a text that says to give the pool a new token in Extensions > Plugins > Pools.
 
 Choosing New token in the panel rotates it. The backend stores the new hash and copy, and the old token stops working at once: the pool's next call to the cluster store is refused with 401 and the pool exits with code 5, and every backend replica refuses the certificate of a silo that still runs on the old token. Reeve then
 restarts the pool's workload, so the provider creates it again with the new token, and the pool starts with it. A

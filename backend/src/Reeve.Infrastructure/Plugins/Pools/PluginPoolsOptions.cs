@@ -29,12 +29,12 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
 {
     internal const string LeftoverDefaultSettingsText =
         "Plugins:Pools:Default:Token and Plugins:Pools:Default:RequiredProcesses are not read: every plugin pool, the default one included, "
-        + "is created in Settings > Plugins > Pools, and which pool is the default is chosen there. "
+        + "is created in Extensions > Plugins > Pools, and which pool is the default is chosen there. "
         + "Remove these settings (and Plugins__Pools__Default__Token_FILE) and start again. "
-        + "Then deploy a pool in Settings > Plugins > Pools, make it the default, and assign the native plugin types the start lists.";
+        + "Then deploy a pool in Extensions > Plugins > Pools, make it the default, and assign the native plugin types the start lists.";
 
     internal const string LeftoverManagedPoolsText =
-        "Managed:Pools is not read: Reeve deploys every plugin pool itself, from Settings > Plugins > Pools, and keeps its token. "
+        "Managed:Pools is not read: Reeve deploys every plugin pool itself, from Extensions > Plugins > Pools, and keeps its token. "
         + "Remove the Managed:Pools section (and every Managed__Pools__ variable) and start again, then deploy the pools you need in the panel.";
 
     internal const string LeftoverHeartbeatText =

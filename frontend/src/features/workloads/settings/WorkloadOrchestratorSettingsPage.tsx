@@ -819,7 +819,7 @@ function DockerFields({
             value={d.networkName}
             onChange={(e) => set('networkName', e.target.value)}
             slotProps={helpInput(
-              'Docker network the workload containers join so they can reach the backend and each other. Blank uses the default bridge network.',
+              'Docker network the workload containers join so they can reach the backend and each other. Blank uses the network reeve-workloads.',
               'Network name',
             )}
           />
@@ -842,12 +842,12 @@ function DockerFields({
             label="Gateway URL"
             size="small"
             fullWidth
-            placeholder="ws://host:port or wss://host"
+            placeholder="ws://reeve-backend:8080"
             value={draft.docker.gatewayUrl}
             onChange={(e) => updateDraft((c) => ({ ...c, docker: { ...c.docker, gatewayUrl: e.target.value } }))}
-            helperText="Required — the base ws(s):// URL a docker sidecar dials back on. Without it the sidecar never reaches Healthy."
+            helperText="Leave blank for the Compose stack. Set it when the containers reach the backend at another address."
             slotProps={helpInput(
-              'The base WebSocket URL a docker-hosted sidecar connects back to (scheme + host[:port], no path; the /ws/workloads/{id} path is appended for you). For a hostNetwork sidecar this may be a host-loopback address (e.g. ws://127.0.0.1:8080); otherwise use an address reachable from inside the Docker workload network. Required for the sidecar to reach the backend session gateway.',
+              'The base WebSocket URL a docker-hosted sidecar connects back to (scheme + host[:port], no path; the /ws/workloads/{id} path is appended for you). For a hostNetwork sidecar this may be a host-loopback address (e.g. ws://127.0.0.1:8080); otherwise use an address reachable from inside the Docker workload network. Blank uses the external gateway URL of the Manual provider, or else ws://reeve-backend:8080, the name of the Compose backend on the workload network.',
               'Gateway URL',
             )}
           />

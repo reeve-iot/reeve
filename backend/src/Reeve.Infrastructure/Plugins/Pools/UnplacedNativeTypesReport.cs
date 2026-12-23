@@ -34,6 +34,6 @@ public static partial class UnplacedNativeTypesReport
             .ToList();
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The native plugin types {PluginTypeIds} are not assigned to a pool and do not run. Assign each to a pool in Settings > Plugins > Pools; an assigned type starts without a restart.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The native plugin types {PluginTypeIds} are not assigned to a pool and do not run. Assign each to a pool in Extensions > Plugins > Pools; an assigned type starts without a restart.")]
     private static partial void LogUnplaced(ILogger logger, string pluginTypeIds);
 }

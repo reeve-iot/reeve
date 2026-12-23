@@ -8,6 +8,10 @@ image:
 
 replicaCount: 3
 
+workloads:
+  kubernetes:
+    enabled: true
+
 resources:
   backend:
     limits:

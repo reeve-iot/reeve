@@ -66,7 +66,7 @@ public sealed partial class PluginPoolFollower(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "The plugin pools lag this build's manifest ({FromVersion} to {ToVersion}), and the update widens their consent or is held, so it waits for a review in Settings > Plugins > Pools.")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The plugin pools lag this build's manifest ({FromVersion} to {ToVersion}), and the update widens their consent or is held, so it waits for a review in Extensions > Plugins > Pools.")]
     private static partial void LogNeedsReview(ILogger logger, string fromVersion, string toVersion);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Started bringing {Count} plugin pools from version {FromVersion} to {ToVersion} on its own, in cohort {CohortId}.")]

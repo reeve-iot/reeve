@@ -622,7 +622,7 @@ resources:
 
 ## Plugin pools
 
-The chart runs no plugin pool. Reeve deploys each pool as an application of the type `plugin-pool` from Settings >
+The chart runs no plugin pool. Reeve deploys each pool as an application of the type `plugin-pool` from Extensions >
 Plugins > Pools, through the workload provider, which on Kubernetes needs `workloads.kubernetes.enabled` ([workload
 settings](#workload-settings)). Reeve generates the pool's token and hands it to the pool's pod, so no token is in your
 values. The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` at the running Reeve version; the setting
@@ -635,7 +635,7 @@ Each pod of a pool runs one silo of the pool's cluster and listens on three port
 The chart refuses to render when:
 
 - `pools` is set, even as an empty list: the chart runs no pool, so remove the block and deploy each pool in
-  Settings > Plugins > Pools ([upgrading](upgrading.md#plugin-pools-are-reeve-applications));
+  Extensions > Plugins > Pools ([upgrading](upgrading.md#plugin-pools-are-reeve-applications));
 - `defaultPool` is set: the Pools tab chooses the default pool;
 - `backend.poolEgressProxy.port` is not a port or is 8080, the backend's own HTTP port; on a multi-replica render too;
 - `backend.silo.port` is not a port, is 8080, or equals `backend.poolEgressProxy.port`;

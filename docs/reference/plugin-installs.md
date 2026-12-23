@@ -315,10 +315,10 @@ shows the same code and text. A refused install changes nothing: the version bef
 | `operation_ended` | 409 | The operation was closed while it ran, for example after a restart of the backend | Read the installed version, then install again if it did not change |
 | `install_timed_out` | 503 | "The install did not finish within 10 minutes and was stopped. Nothing was changed. Try again." | Check the plugin's repository and object storage, then install again |
 | `plugin_directory_not_writable` | 409 | The replica that served the request cannot write to its temporary directory, which the detail names together with the system's error. Nothing was installed | Free space on the disk that holds the directory, or make it writable for the user the backend runs as, then install again |
-| `install_pool_not_answering` | 503 | "The plugin pool does not answer. Nothing was changed. Try again." Only an update ends this way | Check the pool in Settings > Plugins > Pools, then install again |
-| `no_plugin_pool` | 409 | No plugin pool exists | Deploy a pool in Settings > Plugins > Pools and make it the default, then install again |
+| `install_pool_not_answering` | 503 | "The plugin pool does not answer. Nothing was changed. Try again." Only an update ends this way | Check the pool in Extensions > Plugins > Pools, then install again |
+| `no_plugin_pool` | 409 | No plugin pool exists | Deploy a pool in Extensions > Plugins > Pools and make it the default, then install again |
 | `install_pool_required` | 409 | The type has no placement, no pool is the default, and the request names none | Name a pool, or make one the default |
-| `install_pool_differs` | 409 | The request names a pool other than the one the type runs in | Leave the pool out: an update keeps it. Move the type in Settings > Plugins > Pools |
+| `install_pool_differs` | 409 | The request names a pool other than the one the type runs in | Leave the pool out: an update keeps it. Move the type in Extensions > Plugins > Pools |
 | `install_pool_unknown` | 422 | The pool the request names does not exist, or was deleted while the install ran | Name an existing pool |
 | `requires_confirmation` | 409 | The release differs from the installed one in a way that needs a person's decision; the answer lists the [anomalies](plugin-distribution.md#update) | Review them, then install again with the acknowledgement |
 | `instance_not_named` | 400 | The type has instances and the request names none | Name the instance to update |

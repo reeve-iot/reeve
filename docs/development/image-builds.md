@@ -24,8 +24,8 @@ docker build -f services/media-plane/Dockerfile -t reeve-media-plane:local .
 ```
 
 The frontend image takes the licence file and the operating-system package notices from the repository root, which
-is why it needs the `repo` named context. `deploy/docker-compose.yml` builds the same images when you start the stack
-from source.
+is why it needs the `repo` named context. `deploy/docker-compose.build.yml` builds the same images for
+[the stack](getting-started.md#running-the-stack).
 
 ## Releases
 

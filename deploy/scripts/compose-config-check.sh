@@ -102,24 +102,33 @@ if "/run/secrets/vault-ca.pem" not in mounts:
     sys.exit("the multi-replica overlay dropped the secret-provider CA mount from backend: %r" % mounts)
 '
 
-printf 'Checking the multi-replica overlay runs the image the base backend builds, under any project name\n'
-docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml -f docker-compose.multi.yml \
-  config --format json \
-  | python3 -c '
-import json, sys
-config = json.load(sys.stdin)
-services = config["services"]
-built = config["name"] + "-backend"
-replicas = {name: services[name].get("image") for name in ("backend2", "backend3")}
-if "build" not in services["backend"] or any(image != built for image in replicas.values()):
-    sys.exit("the replicas do not run the image the base backend builds (%r): %r" % (built, replicas))
+printf 'Checking the stacks run the published images of this release, and the build overlay builds what they run\n'
+IMAGE_CHECK='
+import json, re, sys
+version, build = sys.argv[1], sys.argv[2] == "build"
+services = json.load(sys.stdin)["services"]
+for name in ("backend", "backend2", "backend3", "frontend"):
+    if name not in services:
+        continue
+    want = "ghcr.io/reeve-iot/reeve-%s:%s" % (re.sub("[0-9]", "", name), version)
+    if services[name].get("image") != want:
+        sys.exit("%s runs %r instead of %r" % (name, services[name].get("image"), want))
+    if name in ("backend", "frontend") and ("build" in services[name]) != build:
+        sys.exit("%s %s" % (name, "is not built" if build else "is built from source"))
 '
+RELEASE=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' ../backend/Directory.Build.props)
+docker compose --env-file .env.example -f docker-compose.yml config --format json \
+  | python3 -c "$IMAGE_CHECK" "$RELEASE" pull
+docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.multi.yml config --format json \
+  | python3 -c "$IMAGE_CHECK" "$RELEASE" pull
+REEVE_VERSION=local docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.build.yml \
+  -f docker-compose.multi.yml config --format json \
+  | python3 -c "$IMAGE_CHECK" local build
 
 POOL_COMMON='
 import json, sys
 config = json.load(sys.stdin)
 services = config["services"]
-built = config["name"] + "-backend"
 pool_tokens = {"default_pool_token", "plugin_pool_token"}
 stale_pools = {"default-pool", "plugin-pool"}
 
@@ -181,9 +190,6 @@ if stale_pools & set(services):
     sys.exit("the multi-replica stack runs a pool: %r" % sorted(services))
 for name in ("backend", "backend2", "backend3"):
     backend_serves_its_pool(name, name)
-for name in ("backend2", "backend3"):
-    if services[name].get("image") != built or services[name].get("pull_policy") != "never":
-        sys.exit("%s does not run the built image without pulling: %r" % (name, services[name].get("image")))
 '
 docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml -f docker-compose.multi.yml \
   config --format json \
@@ -227,6 +233,8 @@ if image["Ref"] != "ghcr.io/reeve-iot/reeve-plugin-pool" or image["Digest"] != "
 
 check 'Default' \
   -f docker-compose.yml
+check 'Built from source' \
+  -f docker-compose.yml -f docker-compose.build.yml
 check 'Docker workloads' \
   --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.docker-workloads.yml
 check 'Single provider with Docker workloads' \
