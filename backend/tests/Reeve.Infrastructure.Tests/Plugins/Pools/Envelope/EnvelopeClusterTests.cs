@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -528,20 +527,43 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_host_call_to_a_backend_whose_client_was_cut_off_ends_before_its_deadline()
+    public async Task A_host_call_to_a_backend_whose_lost_connection_the_silo_has_noticed_ends_without_waiting_for_its_deadline()
     {
         var replica = await BackendAsync("replica-a");
         var registry = replica.Client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId);
         (await registry.Live().WaitAsync(Guard)).Replicas.Should().ContainSingle(live => live.ReplicaId == "replica-a");
-        await cluster.KillClientAsync(replica.Client);
+        await cluster.KillClientAsync(replica.Client).WaitAsync(Guard);
 
-        var call = () => cluster.Host.CallAsync("host.probe", new InstanceRef(Guid.NewGuid()), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(PoolDeadlines.Call, Route: new PoolRoute.Replica("replica-a")), CancellationToken.None).WaitAsync(Guard);
-        var started = Stopwatch.StartNew();
+        var call = () => ProbeReplica("replica-a").WaitAsync(Guard);
 
-        // The loss of the replica can be noticed while the call is on its way. Its effect is then unknown.
-        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().BeOneOf(PoolCallCodes.SessionEnded, PoolCallCodes.DeadlineExceeded);
-        started.Elapsed.Should().BeLessThan(PoolDeadlines.Call);
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
     }
+
+    [Fact]
+    public async Task A_host_call_that_a_backend_received_before_it_was_cut_off_ends_at_its_deadline()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unanswered = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observer = new ScriptedObserver((_, _) =>
+        {
+            entered.TrySetResult();
+            return unanswered.Task;
+        });
+        var client = await cluster.ClientAsync();
+        var reference = client.CreateObjectReference<IPoolHostObserver>(observer);
+        await client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId).Register(new BackendRegistration("replica-a", null, reference)).WaitAsync(Guard);
+        var call = ProbeReplica("replica-a");
+        await entered.Task.WaitAsync(Guard);
+        await cluster.KillClientAsync(client).WaitAsync(Guard);
+
+        hostClock.Advance(PoolDeadlines.Call);
+
+        (await ((Func<Task>)(() => call.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        GC.KeepAlive(observer);
+    }
+
+    private Task ProbeReplica(string replicaId) =>
+        cluster.Host.CallAsync("host.probe", new InstanceRef(Guid.NewGuid()), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(PoolDeadlines.Call, Route: new PoolRoute.Replica(replicaId)), CancellationToken.None);
 
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding, Guid instance, string target = "test.instance.probe") =>
         replica.Caller().CallAsync(target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolPingJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
