@@ -4,9 +4,6 @@ internal static class OperationsToCome
 {
     public static string[] Names { get; } =
     [
-        "block.execute",
-        "block.secret",
-
         "alert.subscribe",
         "alert.deliver",
         "alert.unsubscribe",
@@ -112,7 +109,6 @@ internal static class OperationsToCome
         "notification.test",
         "oauth.refresh_context",
         "connection.lost",
-        "host.info",
         "scenes.list",
         "scenes.activate",
         "push.list",

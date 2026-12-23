@@ -538,6 +538,26 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
+    public async Task An_instance_that_ended_by_itself_is_observed_with_its_fault_and_started_by_the_next_set()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        control.Answer(id, () => Running(1));
+        await core.EnsureAsync(Set((id, 1)));
+        await Settled(core, id);
+        var fault = new Fault(InstanceFaults.ProcessEnded, "It crashed.", NoData);
+
+        await core.EndedAsync(id, 7, fault);
+
+        var observed = core.Observed().Instances.Single();
+        observed.State.Should().BeOfType<InstanceState.Failed>().Which.Fault.Should().Be(fault);
+        observed.Failures.Should().Be(new StartFailures(1, clock.GetUtcNow()));
+        control.Log.Should().HaveCount(1);
+        await core.EnsureAsync(Set((id, 1)));
+        await control.Calls(2);
+    }
+
+    [Fact]
     public async Task A_resumed_supervisor_starts_its_wanted_instances_and_keeps_a_stored_back_off()
     {
         var wanted = Guid.NewGuid();

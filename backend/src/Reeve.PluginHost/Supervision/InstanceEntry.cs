@@ -8,7 +8,9 @@ internal enum Want
     Unwanted,
 }
 
-internal sealed record InstanceEntry(Want Want, InstanceBuild Build, InstancePhase Phase);
+internal sealed record InstanceEntry(Want Want, InstanceBuild Build, InstancePhase Phase, InstanceEvent.Ended? EarlyEnd = null);
+
+internal sealed record Recovery(int Failures, DateTimeOffset Since);
 
 internal abstract record InstancePhase
 {
@@ -20,7 +22,7 @@ internal abstract record InstancePhase
 
     public sealed record Starting(int Attempts, InstanceBuild On, bool Moved = false) : InstancePhase;
 
-    public sealed record Running(InstanceState.Running Observed) : InstancePhase;
+    public sealed record Running(InstanceState.Running Observed, Recovery? Recovery = null) : InstancePhase;
 
     public sealed record Confirming(Running Previous, bool ReloadAfter = false, bool Moved = false) : InstancePhase;
 
