@@ -181,7 +181,7 @@ public sealed class PoolLinkTests
         await pair.Pool.SendAsync("plugin.call", ScriptedReceiver.Json("{}"), default, null, CancellationToken.None);
 
         seen.InstanceId.Should().Be(Subject);
-        seen.Frame.Channel.Should().Be(PoolFeedChannel.Typed);
+        seen.Frame!.Channel.Should().Be(PoolFeedChannel.Typed);
         seen.Frame.Payload.ToArray().Should().Equal(1, 2, 3);
         seen.Frame.Sender.Should().Be(sender);
         seen.Frame.Sequence.Should().Be(long.MaxValue);
