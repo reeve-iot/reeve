@@ -153,12 +153,13 @@ internal sealed partial class InstanceLifecycle(
     private async Task ReportEndAsync(long incarnation, Task<Fault> end)
     {
         var fault = await end.ConfigureAwait(true);
-        LogEnded(logger, instanceId, fault.Message);
-        if (Volatile.Read(ref live)?.Incarnation == incarnation)
+        if (Volatile.Read(ref live)?.Incarnation != incarnation)
         {
-            Volatile.Write(ref live, null);
+            return;
         }
 
+        LogEnded(logger, instanceId, fault.Message);
+        Volatile.Write(ref live, null);
         await QuietlyAsync(ended?.Invoke(incarnation, fault) ?? Task.CompletedTask).ConfigureAwait(true);
     }
 
