@@ -135,7 +135,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
             HostFaultCodes.InvalidOperation or ScriptHostCodes.NoRunContext => new InvalidOperationException(exception.Message),
             HostFaultCodes.NotSupported => new NotSupportedException(exception.Message),
             HostFaultCodes.CryptographyFailed => new System.Security.Cryptography.CryptographicException(exception.Message),
-            HostFaultCodes.LimitReached => new HostLimitReachedException(exception.Message),
+            HostFaultCodes.LimitReached => new HostLimitReachedException(exception.Message, data.GetValueOrDefault(HostFaultData.Resource), data.GetValueOrDefault(HostFaultData.Limit)),
             PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
             PoolCallCodes.RequestTooLarge => new ArgumentException($"The value passed to {target} does not fit into one call of {PoolPayloadLimits.MaxEnvelopeBytes} bytes."),
             _ => new HostCallFailedException(target, exception.Code, exception.Message, data),
