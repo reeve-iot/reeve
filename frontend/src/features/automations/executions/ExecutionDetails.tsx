@@ -16,7 +16,7 @@ import { StatusPill } from '../../ui/StatusPill'
 import { formatWorkflowExecutionStatus, getWorkflowExecutionStatusTone } from '../../ui/statusTone'
 import { ExecutionCanvasViewer } from './ExecutionCanvasViewer'
 import type { WorkflowExecutionDetailResponse } from '../../../contracts/automationContracts'
-import { describeExecutionFailureReason } from './executionFailureReason'
+import { describeExecutionError, describeExecutionFailureReason } from './executionFailureReason'
 import { Timestamp } from '../../../lib/Timestamp'
 import { ExecutionStepsView } from './ExecutionStepsView'
 import { ExecutionLogsView } from './ExecutionLogsView'
@@ -173,7 +173,7 @@ function ExecutionSummary({ execution }: { execution: WorkflowExecutionDetailRes
       )}
       {execution.errorMessage && (
         <Alert severity="error" sx={{ mt: 2 }}>
-          {execution.errorMessage}
+          {describeExecutionError(execution.errorMessage)}
         </Alert>
       )}
       {execution.outputsJson && (
