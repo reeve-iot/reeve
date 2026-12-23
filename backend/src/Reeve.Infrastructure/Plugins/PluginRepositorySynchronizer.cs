@@ -175,7 +175,7 @@ internal sealed partial class PluginRepositorySynchronizer(
         if (await FetchProviderManifestAsync(repo, provider, token, release, walk, cancellationToken) is not var (manifestJson, manifest))
             return false;
 
-        var entryAssetName = manifest.DllAssetName;
+        var entryAssetName = manifest.EntryAssetName;
         if (string.IsNullOrEmpty(entryAssetName))
         {
             logger.LogWarning(

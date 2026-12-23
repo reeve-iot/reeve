@@ -10,6 +10,7 @@ public static class PluginAnomalyCodes
     public const string PluginTypeIdChanged = "plugin_type_id_changed";
     public const string SignedByChanged = "signed_by_changed";
     public const string DllNameChanged = "dll_name_changed";
+    public const string ExecutableNameChanged = "executable_name_changed";
     public const string CapabilityBroadened = "capability_broadened";
     public const string HostsChanged = "hosts_changed";
     public const string DeviceTypesNeedChoice = "device_types_need_choice";
@@ -35,7 +36,7 @@ public sealed record PluginUpdateAnomaly(string Code, string Severity, string? P
 
 public sealed record PluginSnapshot(
     string PluginTypeId,
-    string DllAssetName,
+    string EntryAssetName,
     string? SignedBy,
     SignatureStatus SignatureStatus,
     string? VerifyingPublicKeyMlDsa65,
@@ -43,6 +44,8 @@ public sealed record PluginSnapshot(
     string Version,
     string Sha256)
 {
+    public bool IsExecutable { get; init; }
+
     public bool SignedUnderRetiredAlgorithm { get; init; }
 }
 
@@ -96,9 +99,9 @@ public static class PluginUpdateAnomalyDetector
             result.Add(new(PluginAnomalyCodes.SignedByChanged, PluginAnomalySeverity.Warning,
                 previous.SignedBy, candidate.SignedBy));
 
-        if (!string.Equals(previous.DllAssetName, candidate.DllAssetName, StringComparison.Ordinal))
-            result.Add(new(PluginAnomalyCodes.DllNameChanged, PluginAnomalySeverity.Warning,
-                previous.DllAssetName, candidate.DllAssetName));
+        if (!string.Equals(previous.EntryAssetName, candidate.EntryAssetName, StringComparison.Ordinal))
+            result.Add(new(candidate.IsExecutable ? PluginAnomalyCodes.ExecutableNameChanged : PluginAnomalyCodes.DllNameChanged,
+                PluginAnomalySeverity.Warning, previous.EntryAssetName, candidate.EntryAssetName));
 
         if (!candidateVerified && !previousSigned
             && string.Equals(previous.Version, candidate.Version, StringComparison.Ordinal))

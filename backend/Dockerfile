@@ -30,6 +30,7 @@ COPY ["backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj", "backend/s
 COPY ["backend/src/Reeve.PluginHost.Grains/Reeve.PluginHost.Grains.csproj", "backend/src/Reeve.PluginHost.Grains/"]
 COPY ["backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj", "backend/src/Reeve.PluginHost/"]
 COPY ["backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj", "backend/src/Reeve.PluginHost.Protocol/"]
+COPY ["backend/src/Reeve.PluginHost.Runtime/Reeve.PluginHost.Runtime.csproj", "backend/src/Reeve.PluginHost.Runtime/"]
 COPY ["services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj", "services/adapter-protocol/Reeve.MatterBridge.Protocol/"]
 ARG TARGETARCH
 RUN case "${TARGETARCH:-$(uname -m)}" in \
