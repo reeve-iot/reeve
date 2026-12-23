@@ -44,7 +44,7 @@ internal sealed class NativeAlertSubscriber : ISystemAlertSubscriber, IAsyncDisp
             type.WithinAsync(
                 NativeOperations.AlertSubscribe,
                 PoolDeadlines.Call,
-                token => subscriber.host.AskAsync(NativeOperations.AlertSubscribe, new AlertSubscribeRequest(subscriber.id, name), null, null, token)).GetAwaiter().GetResult();
+                token => subscriber.host.AskAsync(NativeOperations.AlertSubscribe, new AlertSubscribeRequest(subscriber.id, name), null, _ => subscriber.EndLate(), token)).GetAwaiter().GetResult();
         }
         catch
         {
@@ -54,6 +54,8 @@ internal sealed class NativeAlertSubscriber : ISystemAlertSubscriber, IAsyncDisp
 
         return subscriber;
     }
+
+    private void EndLate() => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct) =>
         type.AskAsync(NativeOperations.AlertDeliver, new AlertDeliverRequest(id, name, alert), services, ct);

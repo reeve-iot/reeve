@@ -11,6 +11,10 @@ internal sealed partial class NativePlugin : IReevePlugin
     private readonly NativeType type;
     private static readonly TimeSpan LateStopPatience = PoolDeadlines.ShutdownTeardown;
 
+    private readonly AskedOnce health = new();
+    private readonly AskedOnce menu = new();
+    private readonly AskedOnce states = new();
+    private readonly AskedOnce typedStates = new();
     private readonly CallbackGate callbacks = new();
     private readonly ConcurrentDictionary<NativeHost, bool> open = new();
     private Task<NativeAnswer>? start;
@@ -102,7 +106,7 @@ internal sealed partial class NativePlugin : IReevePlugin
     {
         if (type.Answers(NativeOperations.HealthGet))
         {
-            return Stamped(Ask(NativeOperations.HealthGet, Empty.Value, PoolDeadlines.Health));
+            return Stamped(AskShared(health, NativeOperations.HealthGet, PoolDeadlines.Health));
         }
 
         return Volatile.Read(ref reported)
@@ -145,6 +149,15 @@ internal sealed partial class NativePlugin : IReevePlugin
         where TRequest : class
         where TResponse : class =>
         type.WithinAsync(operation, patience, token => AskAsync(operation, request, token));
+
+    private TResponse AskShared<TResponse>(AskedOnce asked, NativeOperation<Empty, TResponse> operation, TimeSpan patience)
+        where TResponse : class =>
+        type.WithinAsync(operation, patience, token => asked.Share(() => AskToTheEndAsync(operation, Empty.Value, token), token)).GetAwaiter().GetResult();
+
+    private Task<TResponse> AskToTheEndAsync<TRequest, TResponse>(NativeOperation<TRequest, TResponse> operation, TRequest request, CancellationToken givingUp)
+        where TRequest : class
+        where TResponse : class =>
+        NativeHost.ForCall(type, this, null, givingUp).AskAsync(operation, request, null, null, CancellationToken.None);
 
     private static PluginHealthReport Stamped(HealthReport health) =>
         new(health.Status, health.Message, health.CheckedAtUtc ?? DateTimeOffset.UtcNow);

@@ -108,5 +108,5 @@ internal sealed partial class NativePlugin :
         };
     }
 
-    private MenuGetResponse Menu() => Ask(NativeOperations.MenuGet, Empty.Value, PoolDeadlines.Call);
+    private MenuGetResponse Menu() => AskShared(menu, NativeOperations.MenuGet, PoolDeadlines.Call);
 }

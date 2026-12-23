@@ -145,7 +145,7 @@ internal sealed class DeviceOperations : OperationGroup
 internal sealed partial class NativePlugin
 {
     public Task TakeStateAsync(DeviceStateSnapshot state, CancellationToken cancellationToken) =>
-        AskAsync(NativeOperations.FeedEvent, new FeedEventRequest { State = state }, cancellationToken);
+        states.InTurnAsync(() => AskToTheEndAsync(NativeOperations.FeedEvent, new FeedEventRequest { State = state }, cancellationToken), cancellationToken);
 
     public void RequireFeed()
     {
@@ -156,5 +156,5 @@ internal sealed partial class NativePlugin
     }
 
     public Task TakeTypedStateAsync(TypedDeviceSnapshot state, CancellationToken cancellationToken) =>
-        AskAsync(NativeOperations.FeedEvent, new FeedEventRequest { Typed = state }, cancellationToken);
+        typedStates.InTurnAsync(() => AskToTheEndAsync(NativeOperations.FeedEvent, new FeedEventRequest { Typed = state }, cancellationToken), cancellationToken);
 }
