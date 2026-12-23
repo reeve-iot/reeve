@@ -53,8 +53,8 @@ Added:
 
 Changed:
 
-- **A new run driver executes every workflow run.** Triggers, webhooks, schedules, scripts, the execute endpoint and the
-  debugger start it on the backend silo, and waits survive a restart. A wait may sit inside a loop, branch or try/catch.
+- **A new run driver executes every workflow run**, whether a trigger, a webhook, a schedule, a script, the execute
+  endpoint or the debugger starts it. Waits survive a restart. A wait may sit inside a loop, branch or try/catch.
 - **A start is refused as a whole** when a workflow it calls is switched off, has unresolved import references, has its
   own execution timeout or retry policy, or its owner may not script. A workflow without blocks is refused too (`400` on
   the execute endpoint).
@@ -69,8 +69,8 @@ Changed:
   whose replica stops goes on without its debugger, past its breakpoints, and commands devices. Any replica answers a
   command, and a second execute of a session is refused with `409`.
 - **A failed run is logged**, with its node and error; a cancelled or timed-out one too, at Information.
-- **The alert `ClusterWorkflowWakesLost` is gone**, and the workflow node error and suspension metrics have no
-  measurements.
+- **The alert `ClusterWorkflowWakesLost` is gone**, and the metrics `reeve_workflow_suspensions_total` and
+  `reeve_workflow_suspension_duration_seconds` have no measurements.
 - **Automations no longer depend on one replica that holds the triggers.** Reports, phone locations and webhook calls are
   evaluated on the replica that receives them, and one clock runs the schedules and moves to another replica when its own
   stops ([when a replica dies](docs/operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
@@ -431,6 +431,18 @@ Upgrading:
   replica that registered it, known from a new `media-plane` cluster status section that advertises each replica's
   ingest address, and takes it over only when that replica drains, stops or restarts at another address
   ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
+
+## [1.6.0-alpha.7] - 2026-12-23
+
+An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
+1.6.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-alpha.7/CHANGELOG.md#unreleased)
+  lists. Its Upgrading part has steps to take before the upgrade, and every replica has to be stopped for it.
+- New since 1.6.0-alpha.6: a new run driver executes every workflow run. A workflow run that is in progress at the
+  upgrade does not go on ([upgrading](docs/operations/upgrading.md#runs-in-progress-at-the-upgrade)).
+- New since 1.6.0-alpha.6: automations no longer depend on one replica that holds the triggers, and a plugin instance
+  keeps running when a backend replica stops or dies.
 
 ## [1.6.0-alpha.6] - 2026-12-22
 

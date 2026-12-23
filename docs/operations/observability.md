@@ -334,7 +334,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_workflow_execution_duration_seconds` | histogram | `status`, `trigger_type`. The duration runs from the run's grant to its end, parks included, with no `trigger_type` |
 | `reeve_active_workflows` | up-down counter | Absent until a workflow first runs. A run counts only while a replica executes it, not while it is parked. A process that dies takes its share of the count along |
 | `reeve_workflow_run_image_size_bytes` | histogram | No labels. Size of the image each commit of a run stores. Buckets from 1 KiB to 16 MiB |
-| `reeve_workflow_node_errors_total` | counter | `block_type`, `policy`, `caught`, `exception_type`. Has no measurements, so `UncaughtWorkflowErrors` does not fire; the log names a failed run ([logs](#logs)) |
+| `reeve_workflow_node_errors_total` | counter | `block_type`, `policy`, `caught`, `exception_type`. `caught` says that the node's error policy or an enclosing try/catch handled the error |
 | `reeve_workflow_supersession_total` | counter | `workflow_id`, `mode`, `outcome` |
 | `reeve_workflow_debug_sessions_total` | counter | `outcome` (`completed \| failed \| cancelled \| killed \| abandoned`) |
 | `reeve_workflow_debug_pause_duration_seconds` | histogram | — |
