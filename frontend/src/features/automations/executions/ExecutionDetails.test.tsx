@@ -193,7 +193,7 @@ describe('ExecutionDetails — steps of attempts and called workflows', () => {
     expect(within(secondRun).getByText('Second')).toBeInTheDocument()
     expect(screen.queryByText('After', { selector: '[role="group"] *' })).not.toBeInTheDocument()
     expect(screen.getAllByText('Call')).toHaveLength(2)
-    expect(screen.queryByText(/inside this call|has not finished/)).not.toBeInTheDocument()
+    expect(screen.queryByText('No end of this call is recorded.')).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /Attempt/ })).not.toBeInTheDocument()
   })
 
@@ -208,24 +208,12 @@ describe('ExecutionDetails — steps of attempts and called workflows', () => {
     expect(screen.getAllByText('After')).toHaveLength(1)
   })
 
-  it.each([
-    ['Running', 'The call block has not finished.'],
-    ['Cancelled', 'The run ended inside this call.'],
-  ] as const)('says of a call with no step of its own in a %s run: %s', async (status, sentence) => {
-    await open({ status, steps: [step(0, 'Orphan', { callStackJson: callStack(['outer/call@body', 'wf-2']) })] }, /Steps/)
+  it('says that no end of a call is recorded when the call block has no step', async () => {
+    await open({ steps: [step(0, 'Orphan', { callStackJson: callStack(['outer/call@body', 'wf-2']) })] }, /Steps/)
 
     const group = await screen.findByRole('group', { name: 'Called workflow: Night lights (call block call)' })
 
-    expect(within(group).getByText(sentence)).toBeInTheDocument()
-  })
-
-  it('says an earlier attempt ended inside its call while the run goes on', async () => {
-    await open({
-      status: 'Running',
-      steps: [step(0, 'Orphan', { callStackJson: inner }), step(1, 'Again', { attemptNumber: 2 })],
-    }, /Steps/)
-
-    expect(screen.getByText('The attempt ended inside this call.')).toBeInTheDocument()
+    expect(within(group).getByText('No end of this call is recorded.')).toBeInTheDocument()
   })
 
   it.each([

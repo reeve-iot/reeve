@@ -7,24 +7,21 @@ import { ExecutionStepItem } from './ExecutionStepItem'
 import { buildAttemptSteps, keepErrors, type CalledSteps, type StepTreeNode } from './stepTree'
 import { calledWorkflowLabel, useCalledWorkflowName } from './useCalledWorkflowName'
 import { callBlockId, callFramesOf } from './callStack'
-import { attemptOf } from './attempts'
 
 interface ExecutionStepsViewProps {
   steps: WorkflowExecutionStepResponse[]
   filter: 'all' | 'errors'
   severalAttempts: boolean
-  running: boolean
 }
 
 type WorkflowName = (workflowId: string) => string | null
 
 interface Nesting {
   level: number
-  unfinishedText: string
   workflowName: WorkflowName
 }
 
-export function ExecutionStepsView({ steps, filter, severalAttempts, running }: ExecutionStepsViewProps) {
+export function ExecutionStepsView({ steps, filter, severalAttempts }: ExecutionStepsViewProps) {
   const attempts = useMemo(() => {
     const all = buildAttemptSteps(steps)
     if (filter === 'all') return all
@@ -46,12 +43,10 @@ export function ExecutionStepsView({ steps, filter, severalAttempts, running }: 
     return (
       <StepList
         nodes={attempts.flatMap(({ nodes }) => nodes)}
-        nesting={{ level: 3, unfinishedText: unfinishedText(running, 'run'), workflowName }}
+        nesting={{ level: 3, workflowName }}
       />
     )
   }
-
-  const latestAttempt = Math.max(...steps.map(attemptOf))
 
   return (
     <Stack spacing={3}>
@@ -62,20 +57,12 @@ export function ExecutionStepsView({ steps, filter, severalAttempts, running }: 
           </Typography>
           <StepList
             nodes={nodes}
-            nesting={{
-              level: 4,
-              unfinishedText: unfinishedText(running && attempt === latestAttempt, attempt === latestAttempt ? 'run' : 'attempt'),
-              workflowName,
-            }}
+            nesting={{ level: 4, workflowName }}
           />
         </Box>
       ))}
     </Stack>
   )
-}
-
-function unfinishedText(goingOn: boolean, what: 'run' | 'attempt'): string {
-  return goingOn ? 'The call block has not finished.' : `The ${what} ended inside this call.`
 }
 
 function EmptySteps({ text }: { text: string }) {
@@ -119,7 +106,7 @@ function CalledStepsItem({ call, nesting }: { call: CalledSteps; nesting: Nestin
         </Typography>
         {!call.step && (
           <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 0.5 }}>
-            {nesting.unfinishedText}
+            No end of this call is recorded.
           </Typography>
         )}
         <StepList nodes={call.children} nesting={{ ...nesting, level: nesting.level + 1 }} />
