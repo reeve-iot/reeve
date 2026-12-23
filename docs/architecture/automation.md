@@ -207,7 +207,8 @@ seconds ahead. It also evaluates helpers that depend on the time ([evaluation](#
 - **The mark.** `automations.trigger_marks` stores per schedule the time up to which its occurrences are handled. Before
   a start the clock advances the mark with one statement that writes only when the stored time is earlier. If no row
   changed, another activation handled the occurrence and nothing starts. The mark is written first, so a crash between
-  mark and start loses that occurrence and never runs it twice.
+  mark and start loses that occurrence and never runs it twice. A replica that is shutting down no longer advances marks,
+  so an occurrence that falls due meanwhile is caught up by the next one.
 - **The start point.** The clock looks at occurrences later than the mark (the trigger's creation while it has none) and
   later than the last edit of the automation. Enabling or editing an automation therefore never runs a past occurrence.
 - **Catching up.** The newest occurrence that is at most 10 minutes old runs once. When every open one is older, the mark

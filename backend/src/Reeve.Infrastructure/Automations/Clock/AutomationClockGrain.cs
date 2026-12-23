@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Runtime;
@@ -23,6 +24,7 @@ internal sealed class AutomationClockGrain(
     private HelperClock helpers = null!;
     private IConfigView<AutomationState> automations = null!;
     private IBackendReplicas replicas = null!;
+    private CancellationToken hostStopping;
     private IReadOnlyList<ClockTrigger> triggers = [];
     private DateTimeOffset nextTick = DateTimeOffset.MinValue;
     private volatile bool automationsChanged;
@@ -35,6 +37,7 @@ internal sealed class AutomationClockGrain(
         helpers = scope.ServiceProvider.GetRequiredService<HelperClock>();
         automations = scope.ServiceProvider.GetRequiredService<IConfigView<AutomationState>>();
         replicas = scope.ServiceProvider.GetRequiredService<IBackendReplicas>();
+        hostStopping = scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
         automations.Changed += OnAutomationsChanged;
         replicas.Changed += OnReplicasChanged;
     }
@@ -58,7 +61,8 @@ internal sealed class AutomationClockGrain(
 
     private async Task RunSchedulesAsync(CancellationToken cancellationToken)
     {
-        if (!automationsChanged && time.GetUtcNow() < nextTick)
+        // A stopping replica refuses to start runs, so an occurrence whose mark it advanced would be lost.
+        if (hostStopping.IsCancellationRequested || (!automationsChanged && time.GetUtcNow() < nextTick))
         {
             return;
         }

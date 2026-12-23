@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -75,6 +76,23 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         silo.Should().NotBe(holder.Name);
         fire.TriggerId.Should().Be(trigger.Id);
         fire.OccurredAtUtc.Should().Be(ClockSeed.Noon.AddMinutes(5));
+    }
+
+    [Fact]
+    public async Task A_schedule_that_falls_due_while_its_replica_stops_is_left_to_the_next_one()
+    {
+        await ClockSeed.CronAsync(db, "5 12 * * *");
+        await StartSilosAsync();
+        var holder = await HolderAsync();
+        holder.Main.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+
+        time.Advance(TimeSpan.FromMinutes(6));
+        await TickedAsync();
+        fired.Should().BeEmpty("a stopping replica starts no runs");
+
+        await cluster.StopAsync(holder);
+        await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "no silo started the automation");
+        fired.Should().ContainSingle().Which.Silo.Should().NotBe(holder.Name);
     }
 
     [Fact]
