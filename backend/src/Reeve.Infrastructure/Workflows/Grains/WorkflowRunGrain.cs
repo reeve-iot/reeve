@@ -316,9 +316,10 @@ internal sealed partial class WorkflowRunGrain(
 
         MachineRunStep result;
         ticking = true;
+        var hostStop = stop.StepStarted();
         try
         {
-            result = await Task.Run(() => open.StepAsync(stop.Token), CancellationToken.None);
+            result = await Task.Run(() => open.StepAsync(hostStop), CancellationToken.None);
         }
         catch (Exception exception)
         {
@@ -335,6 +336,7 @@ internal sealed partial class WorkflowRunGrain(
         }
         finally
         {
+            stop.StepEnded();
             ticking = false;
         }
 
@@ -390,7 +392,15 @@ internal sealed partial class WorkflowRunGrain(
                 }
 
                 var stopping = CloseAsync(Closure.Resend);
-                DeactivateOnIdle();
+                if (stop.Stopping || stopped.CancelPending)
+                {
+                    DeactivateOnIdle();
+                }
+                else
+                {
+                    Move();
+                }
+
                 HandOver(stopped.Undelivered, stopped.CancelPending, afterLost: false);
                 await stopping;
                 break;

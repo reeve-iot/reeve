@@ -204,8 +204,9 @@ database needs longer. Set the timeout with `backend.extraEnv`.
 | `gracePeriodSeconds` | `60` | The pod's `terminationGracePeriodSeconds` (15 to 3600). The kubelet kills what is left when it runs out |
 | `preStopSleepSeconds` | `5` | A native `preStop` sleep before anything else (0 to 60; 0 renders no `preStop`) |
 
-The timeout is one budget, not one per service. The host stops its hosted services one after another under it, so what
-the earlier ones spend is gone. The services that spend it include the fire queues draining,
+The timeout is one budget, not one per service. The host first waits up to 20 s for the workflow blocks that run on the
+replica, then stops its hosted services one after another under the same budget, so what is spent earlier is gone. The
+services that spend it include the fire queues draining,
 plugin shutdown stopping every running instance in turn, and the blocked-egress writer draining its buffer. Several reach third-party code, so size the window
 against the plugins and triggers you actually run.
 

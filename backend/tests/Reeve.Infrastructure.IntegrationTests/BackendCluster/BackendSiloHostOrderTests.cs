@@ -74,6 +74,46 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
         (await cluster.ActiveSiloNamesAsync()).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task The_work_of_the_silo_is_drained_before_a_hosted_service_stops()
+    {
+        var drain = new HeldDrain();
+        using var host = ProductionHost(services => services.AddSingleton(new BackendSiloExtension(
+            silo => silo.Services.AddSingleton<ISiloDrain>(drain))));
+        var witness = host.Services.GetRequiredService<Witness>();
+        await host.StartAsync();
+
+        var stop = host.StopAsync();
+        await drain.Reached;
+        var serviceStopped = witness.Stopped;
+        drain.Release();
+        await stop;
+
+        serviceStopped.Should().BeFalse();
+        witness.Stopped.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Two_stops_of_the_host_at_the_same_time_drain_the_silo_once_and_both_wait_for_it()
+    {
+        var drain = new HeldDrain();
+        using var host = ProductionHost(services => services.AddSingleton(new BackendSiloExtension(
+            silo => silo.Services.AddSingleton<ISiloDrain>(drain))));
+        var siloHost = host.Services.GetServices<IHostedService>().OfType<BackendSiloHost>().Single();
+        await host.StartAsync();
+
+        var first = siloHost.StoppingAsync(CancellationToken.None);
+        var second = siloHost.StoppingAsync(CancellationToken.None);
+        await drain.Reached;
+        var endedEarly = first.IsCompleted || second.IsCompleted;
+        drain.Release();
+        await Task.WhenAll(first, second);
+        await host.StopAsync();
+
+        endedEarly.Should().BeFalse();
+        drain.Calls.Should().Be(1);
+    }
+
     private IHost ProductionHost(Action<IServiceCollection>? configure = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
@@ -106,7 +146,13 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
 
         public async Task StartAsync(CancellationToken cancellationToken) => HostsAtStart = await CountAsync();
 
-        public async Task StopAsync(CancellationToken cancellationToken) => HostsAtStop = await CountAsync();
+        public bool Stopped { get; private set; }
+
+        public async Task StopAsync(CancellationToken cancellationToken)
+        {
+            Stopped = true;
+            HostsAtStop = await CountAsync();
+        }
 
         private async Task<int> CountAsync() =>
             (await backend.Grains.GetGrain<IManagementGrain>(0).GetHosts(onlyActive: true)).Count;
@@ -126,6 +172,27 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
 
         private Task HoldAsync(CancellationToken cancellationToken)
         {
+            reached.TrySetResult();
+            return released.Task;
+        }
+    }
+
+    private sealed class HeldDrain : ISiloDrain
+    {
+        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private int calls;
+
+        public Task Reached => reached.Task;
+
+        public int Calls => calls;
+
+        public void Release() => released.TrySetResult();
+
+        public Task DrainAsync(CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref calls);
             reached.TrySetResult();
             return released.Task;
         }

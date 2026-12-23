@@ -64,6 +64,11 @@ internal sealed partial class BackendSilo : IAsyncDisposable
         return new BackendSilo(host, plan, logger);
     }
 
+    public Task DrainAsync(CancellationToken cancellationToken) => DrainAsync(host.Services, cancellationToken);
+
+    internal static Task DrainAsync(IServiceProvider silo, CancellationToken cancellationToken) =>
+        Task.WhenAll(silo.GetServices<ISiloDrain>().Select(drain => drain.DrainAsync(cancellationToken)));
+
     internal static IHost Build(BackendSiloPlan plan)
     {
         var loggers = new OrleansLoggerFactory(plan.Loggers, LogLevel.Warning);
