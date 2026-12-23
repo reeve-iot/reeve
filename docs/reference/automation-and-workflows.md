@@ -758,9 +758,9 @@ cancel reaches it, and a called workflow that fails fails the `SubWorkflow` node
 shows runs in progress with a Cancel button above a workflow's history and refreshes the list every 15 seconds and after
 each cancel.
 
-**A replica that stops or is lost.** A stopping replica starts no further block: its runs move to another replica, or on
-the only one wait for the next start. A run whose replica is lost is brought back, and an interrupted block runs again
-only if it is idempotent. A run that a restart interrupted waits for the plugins, at most 2 minutes, before its next
+**A replica that stops or is lost.** A stopping replica starts no further block and gives the ones that run up to 20
+seconds to finish: its runs move to another replica, or on the only one wait for the next start. A run whose replica is
+lost is brought back, and an interrupted block runs again only if it is idempotent. A run that a restart interrupted waits for the plugins, at most 2 minutes, before its next
 block; a new run does not wait ([the run grain](../architecture/cluster.md#the-workflow-run-grain)).
 
 ## Wait blocks

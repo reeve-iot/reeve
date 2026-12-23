@@ -128,10 +128,10 @@ the cluster declares a running silo dead, Orleans' own fatal-error handler ends 
 runtime starts the replica again; nothing restarts a silo inside a living process.
 
 In the `StoppingAsync` step, before any hosted service stops, `BackendSiloHost` says that the host is stopping and waits for
-the blocks that run on the replica ([stop](#the-workflow-run-grain)). The pool clients, the plugin host and the egress proxy a block
-uses are still there. The silo stops in the `StoppedAsync` step, after every other hosted service has stopped, so a service can still call grains
-while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and ends with the one
-`Hosting:ShutdownTimeoutSeconds` budget (45 s), of which it is a part. A host that fails to start after
+the blocks that run on the replica ([stop](#the-workflow-run-grain)). The pool clients, the plugin host and the egress
+proxy a block uses are still there. The silo stops in the `StoppedAsync` step, after every other hosted service has
+stopped, so a service can still call grains while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and
+ends with the one `Hosting:ShutdownTimeoutSeconds` budget (45 s), of which it is a part. A host that fails to start after
 its silo joined takes the silo out of the cluster when it is disposed.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
@@ -1009,10 +1009,10 @@ for every replica at once, and a request then gets a clear error instead of no b
 ### The stop budget
 
 `Hosting:ShutdownTimeoutSeconds` is the one budget of a stop, 45 s by default. Hosted services stop in reverse registration
-order. The wait for the running blocks comes first, up to 20 s ([stop](#the-workflow-run-grain)). The library's drain follows. It waits out the requests running at its start (up to `ProxyReadTimeout`) and ends by writing
-`draining`, so requests a replica took finish before peers can adopt its work. The backend cluster's silo stops last, after
-every hosted service, and may take 30 s. What still runs when the budget is spent, a very large upload for example, is cut
-off.
+order. The wait for the running blocks comes first, up to 20 s ([stop](#the-workflow-run-grain)). The library's drain
+follows. It waits out the requests running at its start (up to `ProxyReadTimeout`) and ends by writing `draining`, so
+requests a replica took finish before peers can adopt its work. The backend cluster's silo stops last, after every hosted
+service, and may take 30 s. What still runs when the budget is spent, a very large upload for example, is cut off.
 
 The chart and the Compose files set 45 s. Compose kills the process at 55 s, and the chart at 60 s, which includes a 5 s
 preStop sleep. A values file whose grace period leaves no room after the sleep and the timeout does not render. A request that stays open
