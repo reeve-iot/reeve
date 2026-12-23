@@ -173,6 +173,37 @@ describe('PluginRepositoryDetailPage', () => {
     expect(screen.getByText('acme-foo')).toBeInTheDocument()
   })
 
+  it('shows the executable and its platforms, and why a version does not install here', async () => {
+    const executable = (version: string, platforms: string[]): PluginRepositoryRelease => ({
+      ...releaseFixture,
+      id: `id-${version}`,
+      version,
+      manifestJson: JSON.stringify({
+        pluginTypeId: 'acme-foo',
+        version,
+        displayName: 'Acme Foo',
+        executable: 'acme-foo',
+        builds: platforms.map((runtimeIdentifier) => ({ runtimeIdentifier, sha256: 'a'.repeat(64), minSdkVersion: '1.0.0' })),
+      }),
+    })
+    const refusal = 'The plugin is built for linux-arm64; this host runs on linux-x64.'
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([
+      { ...executable('2.0.0', ['linux-arm64']), platformRefusal: refusal },
+      executable('1.9.0', ['linux-x64', 'linux-arm64']),
+    ])
+
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+
+    const refused = await screen.findByTestId('release-action-2.0.0')
+    const fitting = screen.getByTestId('release-action-1.9.0')
+    await waitFor(() => expect(fitting).toBeEnabled())
+    expect(refused).toBeDisabled()
+    expect(refused).toHaveAttribute('title', refusal)
+    expect(refused.closest('tr')).toHaveTextContent(refusal)
+    expect(fitting.closest('tr')).toHaveTextContent('acme-fooPlatforms: linux-x64, linux-arm64')
+  })
+
   it('opens the install dialog and submits the right payload', async () => {
     vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
     vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])

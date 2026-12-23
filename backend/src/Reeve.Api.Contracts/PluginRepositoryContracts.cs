@@ -71,7 +71,8 @@ public sealed record AddPluginRepositoryRequest(
     Guid? CredentialId = null);
 
 /// <summary>A single release row cached for a plugin repository; <see cref="ManifestJson"/> is the raw
-/// <c>reeve-plugin.json</c> document fetched from GitHub.</summary>
+/// <c>reeve-plugin.json</c> document fetched from GitHub. <c>PlatformRefusal</c> says why an executable does not run on
+/// the platform of this host, null when it does and for every .NET plugin.</summary>
 public sealed record PluginRepositoryReleaseDto(
     Guid Id,
     Guid RepositoryId,
@@ -81,7 +82,8 @@ public sealed record PluginRepositoryReleaseDto(
     string AssetDownloadUrl,
     string Sha256,
     bool IsYanked,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    string? PlatformRefusal = null);
 
 public sealed record InstallPluginFromRepositoryRequest(
     [StringLength(256)] [NoControlCharacters] string Version,

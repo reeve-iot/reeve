@@ -207,4 +207,34 @@ public sealed class PluginEntryResolverTests
             builder.Save(stream);
         return path;
     }
+
+    private static HostRuntimeVersion HostOn(string runtimeIdentifier) =>
+        new(HostRuntimeVersion.Current.Major) { RuntimeIdentifier = runtimeIdentifier };
+
+    private static string ExecutableFor(params string[] runtimeIdentifiers) =>
+        "{\"executable\":\"acme-switch\",\"builds\":["
+        + string.Join(',', runtimeIdentifiers.Select(runtimeIdentifier =>
+            $$"""{"runtimeIdentifier":"{{runtimeIdentifier}}","sha256":"{{Hash}}","minSdkVersion":"1.0.0"}"""))
+        + "]}";
+
+    [Theory]
+    [InlineData("linux-x64")]
+    [InlineData("linux-arm64")]
+    public void An_executable_resolves_to_the_build_of_the_platform_the_host_runs_on(string runtimeIdentifier)
+    {
+        var entry = PluginEntryResolver.ResolveManifest(ExecutableFor("linux-x64", "linux-arm64"), HostOn(runtimeIdentifier)).Entry;
+
+        entry.Should().BeOfType<PluginEntry.Resolved>().Which.EntryPath.Should().Be(Path.Combine(runtimeIdentifier, "acme-switch"));
+    }
+
+    [Fact]
+    public void An_executable_without_a_build_for_the_host_is_refused_naming_its_platforms_and_the_one_of_the_host()
+    {
+        var entry = PluginEntryResolver.ResolveManifest(ExecutableFor("linux-arm64"), HostOn("linux-x64")).Entry;
+
+        var refused = entry.Should().BeOfType<PluginEntry.Refused>().Subject;
+        refused.Reason.Should().Be("runtime_identifier_unsupported");
+        refused.UpgradeHostCures.Should().BeFalse("no upgrade changes the processor of the host");
+        refused.Describe().Should().Contain("linux-arm64").And.Contain("linux-x64");
+    }
 }

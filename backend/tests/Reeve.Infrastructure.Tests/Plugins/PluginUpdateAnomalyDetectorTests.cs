@@ -189,4 +189,24 @@ public sealed class PluginUpdateAnomalyDetectorTests
             Snap(status: SignatureStatus.Unsigned, verifyingKey: null));
         anomalies.Select(a => a.Code).Should().Contain(PluginAnomalyCodes.SignatureDropped);
     }
+
+    [Fact]
+    public void A_renamed_executable_is_reported_as_a_changed_executable_name()
+    {
+        var anomalies = PluginUpdateAnomalyDetector.Detect(
+            Snap(dllAssetName: "acme-foo") with { IsExecutable = true },
+            Snap(dllAssetName: "acme-bar") with { IsExecutable = true });
+
+        anomalies.Should().ContainSingle(anomaly => anomaly.Code == PluginAnomalyCodes.ExecutableNameChanged
+            && anomaly.Previous == "acme-foo" && anomaly.Candidate == "acme-bar");
+    }
+
+    [Fact]
+    public void A_plugin_that_becomes_an_executable_reports_the_change_of_its_entry_file_once()
+    {
+        var anomalies = PluginUpdateAnomalyDetector.Detect(
+            Snap(dllAssetName: "AcmeFoo.dll"), Snap(dllAssetName: "acme-foo") with { IsExecutable = true });
+
+        Codes(anomalies).Should().Equal(PluginAnomalyCodes.ExecutableNameChanged);
+    }
 }
