@@ -176,6 +176,25 @@ public sealed class PostgresSessionStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_caller_that_gives_up_early_leaves_the_copy_ready_for_the_next_one()
+    {
+        var replica = replicas.Add();
+        var sessionId = await SignInAsync(replica);
+        await replica.Store.GetSessionAsync(sessionId, Token);
+        replicas.Clock.Advance(PostgresSessionStore.FreshFor);
+        using var silence = replica.SilenceDatabase();
+        using var impatient = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        var abandoned = () => replica.Store.GetSessionAsync(sessionId, impatient.Token);
+        await abandoned.Should().ThrowAsync<OperationCanceledException>();
+        await Task.Delay(PostgresSessionStore.WaitWithCopy + TimeSpan.FromSeconds(2), Token);
+        var askedBefore = replica.ScopesOpened;
+
+        (await replica.Store.GetSessionAsync(sessionId, Token))!.UserId.Should().Be(UserId);
+
+        replica.ScopesOpened.Should().Be(askedBefore);
+    }
+
+    [Fact]
     public async Task A_database_that_is_away_is_asked_again_after_thirty_seconds_and_not_by_every_request()
     {
         var replica = replicas.Add();

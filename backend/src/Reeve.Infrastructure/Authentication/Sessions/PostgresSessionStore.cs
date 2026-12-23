@@ -98,30 +98,9 @@ public sealed partial class PostgresSessionStore : ISessionStore, IDisposable
             return now < copy.Session.ExpiresAt ? copy.Session : null;
         }
 
-        var dropsBeforeRead = Volatile.Read(ref dropCount);
-        StoredSession? session;
-        try
-        {
-            session = copy is null
-                ? await ReadUsableAsync(key, now, hasCopy: false, cancellationToken)
-                : await ReadUsableAsync(key, now, hasCopy: true, CancellationToken.None).WaitAsync(WaitWithCopy, cancellationToken);
-        }
-        catch (Exception exception) when (copy is not null && now < copy.KeptUntil && now < copy.Session.ExpiresAt
-            && (exception is TimeoutException || DatabaseContention.IsDatabaseOutage(exception)))
-        {
-            LogServedFromCopy(logger, exception, SessionIdFingerprint.Of(sessionId));
-            copies.TryUpdate(key, copy with { FreshUntil = Earlier(time.GetUtcNow() + FreshFor, copy.KeptUntil) }, copy);
-            return copy.Session;
-        }
-
-        if (session is null)
-        {
-            copies.TryRemove(key, out _);
-            return null;
-        }
-
-        Keep(key, session, now, dropsBeforeRead);
-        return session;
+        return copy is null
+            ? await ReadAndKeepAsync(sessionId, key, now, copy, cancellationToken)
+            : await ReadAndKeepAsync(sessionId, key, now, copy, CancellationToken.None).WaitAsync(cancellationToken);
     }
 
     public async Task DeleteSessionAsync(string sessionId, Guid userId, CancellationToken cancellationToken = default)
@@ -192,6 +171,34 @@ public sealed partial class PostgresSessionStore : ISessionStore, IDisposable
         new(row.UserId, row.UserName, row.CreatedAt, row.ExpiresAt, row.OidcProviderId, row.LastOidcRoleSyncAt);
 
     private static DateTimeOffset Earlier(DateTimeOffset left, DateTimeOffset right) => left < right ? left : right;
+
+    private async Task<StoredSession?> ReadAndKeepAsync(
+        string sessionId, string key, DateTimeOffset now, SessionCopy? copy, CancellationToken cancellationToken)
+    {
+        var dropsBeforeRead = Volatile.Read(ref dropCount);
+        StoredSession? session;
+        try
+        {
+            var read = ReadUsableAsync(key, now, hasCopy: copy is not null, cancellationToken);
+            session = await (copy is null ? read : read.WaitAsync(WaitWithCopy, cancellationToken));
+        }
+        catch (Exception exception) when (copy is not null && now < copy.KeptUntil && now < copy.Session.ExpiresAt
+            && (exception is TimeoutException || DatabaseContention.IsDatabaseOutage(exception)))
+        {
+            LogServedFromCopy(logger, exception, SessionIdFingerprint.Of(sessionId));
+            copies.TryUpdate(key, copy with { FreshUntil = Earlier(time.GetUtcNow() + FreshFor, copy.KeptUntil) }, copy);
+            return copy.Session;
+        }
+
+        if (session is null)
+        {
+            copies.TryRemove(key, out _);
+            return null;
+        }
+
+        Keep(key, session, now, dropsBeforeRead);
+        return session;
+    }
 
     private async Task<StoredSession?> ReadUsableAsync(string key, DateTimeOffset now, bool hasCopy, CancellationToken cancellationToken)
     {
