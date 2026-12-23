@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Reeve.PluginAbstractions;
@@ -5,7 +6,9 @@ using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Storage;
 using Reeve.PluginNative;
+using ReeveWorkflow.Abstractions;
 
 namespace Reeve.PluginHost.Native;
 
@@ -26,7 +29,9 @@ internal static class NativeFailures
         WorkflowParkedException parked => With(NativeErrorCodes.WorkflowParked, parked, new WorkflowParkedDetails(parked.WorkflowId, parked.ExecutionId)),
         ObjectStorageMigrationInProgressException => Plain(NativeErrorCodes.StorageMigrating, exception),
         ObjectStorageUnavailableException => Plain(NativeErrorCodes.StorageUnavailable, exception),
-        HostLimitReachedException => Plain(NativeErrorCodes.LimitReached, exception),
+        StorageStreamClosedException => Plain(NativeErrorCodes.StorageHandleClosed, exception),
+        HostLimitReachedException limit => LimitReached(limit),
+        IOException { InnerException: HostLimitReachedException limit } => LimitReached(limit),
         CryptographicException => Plain(NativeErrorCodes.CryptographyFailed, exception),
         ObjectDisposedException => Plain(NativeErrorCodes.InvalidState, exception),
         NotSupportedException => Plain(NativeErrorCodes.NotSupported, exception),
@@ -34,6 +39,10 @@ internal static class NativeFailures
         InvalidOperationException => Plain(NativeErrorCodes.InvalidOperation, exception),
         TimeoutException or PoolCallException { Code: PoolCallCodes.DeadlineExceeded } => Plain(NativeErrorCodes.Timeout, exception),
         OperationCanceledException => Plain(NativeErrorCodes.Cancelled, exception),
+        IWorkflowCodedException coded => With(
+            NativeErrorCodes.Failed,
+            exception,
+            new BlockFailureDetails { Kind = BlockFailureKind.Coded, WorkflowCode = coded.Code, ExceptionType = exception.GetType().Name }),
         _ => Plain(NativeErrorCodes.Failed, exception),
     };
 
@@ -70,6 +79,11 @@ internal static class NativeFailures
     }
 
     private static NativeError Plain(string code, Exception exception) => new(code, exception.Message);
+
+    private static NativeError LimitReached(HostLimitReachedException reached) =>
+        reached.Resource is { } resource && int.TryParse(reached.Limit, NumberStyles.None, CultureInfo.InvariantCulture, out var limit)
+            ? With(NativeErrorCodes.LimitReached, reached, new LimitReachedDetails(resource, limit))
+            : Plain(NativeErrorCodes.LimitReached, reached);
 
     private static NativeError With<TDetails>(string code, Exception exception, TDetails details) =>
         NativeFailure.With(code, exception.Message, details).Error;

@@ -13,7 +13,7 @@ internal sealed class SuiteServices : IPoolCaller, IPoolOutputs, IReplicaView, I
 {
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    private readonly ConcurrentDictionary<string, Func<JsonElement, object>> answers = new();
+    private readonly ConcurrentDictionary<string, Func<JsonElement, CancellationToken, Task<object>>> answers = new();
 
     public SuiteServices(Func<Side> side) => Linked = new LinkedServices(this, new Instances(side, this), this, this, Homes, this);
 
@@ -31,14 +31,16 @@ internal sealed class SuiteServices : IPoolCaller, IPoolOutputs, IReplicaView, I
 
     public IReadOnlyList<HostReplica> Live { get; set; } = [new HostReplica("replica-a", "1", null)];
 
-    public void Answer(string target, Func<JsonElement, object> answer) => answers[target] = answer;
+    public void Answer(string target, Func<JsonElement, object> answer) => Answer(target, (request, _) => Task.FromResult(answer(request)));
+
+    public void Answer(string target, Func<JsonElement, CancellationToken, Task<object>> answer) => answers[target] = answer;
 
     public async Task<TResponse> CallAsync<TRequest, TResponse>(string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, JsonTypeInfo<TResponse> responseInfo, PoolCallOptions options, CancellationToken cancellationToken)
     {
         var sent = JsonSerializer.SerializeToElement(request, requestInfo);
         Transcript.Add($"host {target} {Text(sent)}");
         await Task.Yield();
-        var answer = answers.TryGetValue(target, out var scripted) ? scripted(sent) : new { };
+        var answer = answers.TryGetValue(target, out var scripted) ? await scripted(sent, cancellationToken) : new { };
         return JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(answer, JsonSerializerOptions.Web), responseInfo)!;
     }
 
