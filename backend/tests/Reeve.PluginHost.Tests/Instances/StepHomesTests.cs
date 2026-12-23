@@ -191,4 +191,38 @@ public sealed class StepHomesTests
 
         during.Should().BeNull();
     }
+
+    [Fact]
+    public void Homes_nobody_uses_any_more_are_forgotten_once_they_have_left()
+    {
+        var homes = new BindingHomes();
+        var binding = Guid.NewGuid();
+        for (var number = 0; number < 100; number++)
+        {
+            using var loan = homes.Lend(binding, "invented-" + number, null);
+            homes.LostOfBinding(binding);
+        }
+
+        var live = new LiveReplicas(true, [new LiveReplica(Home, Incarnation, null, null!)]);
+        homes.Settle(live);
+        homes.Settle(live);
+
+        homes.TrackedHomes.Should().Be(0);
+    }
+
+    [Fact]
+    public void Whoever_waits_for_the_loss_of_a_home_without_a_binding_is_told()
+    {
+        var homes = new BindingHomes();
+        var live = new LiveReplicas(true, [new LiveReplica(Home, Incarnation, null, null!)]);
+        var lost = homes.LostOf(Home, Incarnation);
+
+        homes.Settle(live);
+        lost.IsCancellationRequested.Should().BeFalse();
+        homes.LostOf(Home, Incarnation).Should().Be(lost);
+        homes.Settle(new LiveReplicas(true, []));
+
+        lost.IsCancellationRequested.Should().BeTrue();
+        homes.LostOf(Home, Incarnation).IsCancellationRequested.Should().BeTrue();
+    }
 }

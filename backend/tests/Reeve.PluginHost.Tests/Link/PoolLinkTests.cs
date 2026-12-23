@@ -228,6 +228,19 @@ public sealed class PoolLinkTests
         homes.Lent.Should().HaveCount(PoolLinkReceiver.MaxLoans);
     }
 
+    [Theory]
+    [InlineData(PoolLinkReceiver.MaxHomeLength + 1, 1)]
+    [InlineData(1, PoolLinkReceiver.MaxHomeLength + 1)]
+    public async Task A_plugin_that_lends_an_endless_name_loses_the_link(int replicaLength, int incarnationLength)
+    {
+        await using var pair = await StartAsync();
+
+        new LinkedBindingHomes(pair.Plugin).Lend(Subject, new string('r', replicaLength), new string('i', incarnationLength));
+
+        await pair.PoolRun.WaitAsync(TimeSpan.FromSeconds(60));
+        homes.Lent.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Measurements_of_the_plugin_are_refused_with_the_reason()
     {

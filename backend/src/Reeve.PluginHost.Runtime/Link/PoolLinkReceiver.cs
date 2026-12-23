@@ -27,6 +27,7 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
     public const int LogLinesPerWindow = 1000;
     public const int MaxCategories = 256;
     public const int MaxLoans = 4096;
+    public const int MaxHomeLength = 512;
 
     private static readonly LogLevel[] Levels = [LogLevel.Trace, LogLevel.Debug, LogLevel.Information, LogLevel.Warning, LogLevel.Error, LogLevel.Critical];
 
@@ -81,6 +82,11 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
                 if (loans.Count == MaxLoans || loans.ContainsKey(loan.LoanId))
                 {
                     throw new InvalidDataException($"The plugin lent more than {MaxLoans} homes, or the same one twice.");
+                }
+
+                if (loan.HomeReplicaId.Length > MaxHomeLength || loan.Incarnation?.Length > MaxHomeLength)
+                {
+                    throw new InvalidDataException($"The plugin lent a home whose name is longer than {MaxHomeLength} characters.");
                 }
 
                 loans[loan.LoanId] = services.Homes.Lend(loan.BindingId, loan.HomeReplicaId, loan.Incarnation);

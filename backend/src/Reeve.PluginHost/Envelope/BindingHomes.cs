@@ -11,6 +11,8 @@ internal sealed class BindingHomes : IBindingHomes
     private readonly Dictionary<Guid, Lent> lent = [];
     private readonly object lentGate = new();
 
+    public int TrackedHomes => losses.Count;
+
     public void Remember(Guid bindingId, string homeReplicaId, string? incarnation = null)
     {
         var key = new HomeKey(homeReplicaId, incarnation);
@@ -73,7 +75,8 @@ internal sealed class BindingHomes : IBindingHomes
     public void Settle(LiveReplicas read)
     {
         var live = read.Replicas.ToDictionary(replica => replica.ReplicaId, replica => replica.Incarnation, StringComparer.Ordinal);
-        foreach (var key in homes.Values.Concat(LentKeys()).Distinct())
+        var used = homes.Values.Concat(LentKeys()).ToHashSet();
+        foreach (var key in used)
         {
             losses.GetOrAdd(key, _ => new CancellationTokenSource());
         }
@@ -85,6 +88,9 @@ internal sealed class BindingHomes : IBindingHomes
             {
                 case (false, false) when read.Complete:
                     source.Cancel();
+                    break;
+                case (false, true) when read.Complete && !used.Contains(key):
+                    losses.TryRemove(new KeyValuePair<HomeKey, CancellationTokenSource>(key, source));
                     break;
                 case (true, true):
                     losses.TryUpdate(key, new CancellationTokenSource(), source);
