@@ -75,7 +75,7 @@ public sealed class WaitForPropertyLeafAnswerTests
 
         var outputs = answer.Should().BeOfType<WorkflowLeafAnswer.DoneAnswer>().Which.Outputs;
         outputs["Outcome"].Should().Be("satisfied");
-        outputs.Should().ContainKey("Value");
+        outputs["Value"].Should().Be(true);
     }
 
     [Fact]

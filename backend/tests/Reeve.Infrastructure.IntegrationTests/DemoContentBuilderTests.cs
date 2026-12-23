@@ -528,7 +528,19 @@ public sealed partial class DemoContentBuilderTests
     }
 
 
-    private static async Task<MachineDriveResult> RunSeededWorkflowByNameAsync(
+    private static async Task RunSeededWorkflowByNameAsync(
+        ReeveDbContext db,
+        RecordingDeviceHarness harness,
+        string workflowName,
+        Dictionary<string, object?> inputs,
+        Reeve.Application.Scenes.ISceneService? sceneService = null,
+        IAutomationNotificationService? notificationService = null)
+    {
+        var run = await DriveSeededWorkflowByNameAsync(db, harness, workflowName, inputs, sceneService, notificationService);
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+    }
+
+    private static async Task<MachineDriveResult> DriveSeededWorkflowByNameAsync(
         ReeveDbContext db,
         RecordingDeviceHarness harness,
         string workflowName,
@@ -877,7 +889,7 @@ public sealed partial class DemoContentBuilderTests
         var valve = harness.AddControllableValve();
         var siren = harness.AddControllableSiren();
 
-        var run = await RunSeededWorkflowByNameAsync(dbContext, harness, "Emergency response (water leak)",
+        var run = await DriveSeededWorkflowByNameAsync(dbContext, harness, "Emergency response (water leak)",
             new Dictionary<string, object?>
             {
                 ["Scene"] = Guid.NewGuid(),

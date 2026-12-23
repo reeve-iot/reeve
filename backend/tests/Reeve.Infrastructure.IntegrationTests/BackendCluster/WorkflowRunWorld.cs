@@ -68,6 +68,8 @@ internal sealed record WorkflowRunWorldSettings
     public bool Traced { get; init; }
 
     public bool Debugging { get; init; }
+
+    public IReadOnlyList<IWorkflowBlockFactory> ExtraBlocks { get; init; } = [];
 }
 
 internal sealed class OffsetClock : TimeProvider
@@ -381,6 +383,14 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         var statistics = await Cluster.Silos[0].Grains.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics();
         var host = statistics.Single(active => active.GrainId == grain).SiloAddress;
         return Cluster.Silos.Single(silo => silo.Address.Equals(host));
+    }
+
+    public async Task<string?> StepInputsAsync(Guid id, string nodeId)
+    {
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionSteps.AsNoTracking()
+            .Where(step => step.ExecutionLogId == id && step.NodeId == nodeId).Select(step => step.InputsJson).SingleAsync();
     }
 
     public async Task<string?> StepOutputsAsync(Guid id, string nodeId)
@@ -735,6 +745,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         new WaitForDurationBlockFactory(),
         new PropertyWaitBlock(PropertyWaitBlock.NumberTypeId, PropertyTargets.NumberTerm, PropertyWaitBlock.Temperature, Board),
         new PropertyWaitBlock(PropertyWaitBlock.TokensTypeId, PropertyTargets.TokenSetTerm, PropertyWaitBlock.Rooms, Board),
+        .. settings.ExtraBlocks,
     ];
 
     private void AddDatabase(IServiceCollection services) =>
