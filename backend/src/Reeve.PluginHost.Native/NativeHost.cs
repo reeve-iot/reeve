@@ -63,8 +63,6 @@ internal sealed partial class NativeHost
     public static NativeHost Of(nint handle) =>
         handle == 0 ? throw LibraryException.Argument("host is NULL.") : Open.Find(handle) ?? throw LibraryException.HostEnded();
 
-    public static NativeHost? Find(nint handle) => Open.Find(handle);
-
     public T Service<T>(string name)
         where T : class =>
         (Run is { } run ? run.HostServices!.TryGet<T>() : Services.TryGet<T>()) ?? throw NativeFailure.ServiceUnavailable(name);
