@@ -46,6 +46,12 @@ internal sealed class NativeProcess
         await Exited.ConfigureAwait(false);
     }
 
+    public Task KillAsync()
+    {
+        process.SafeHandle.Kill();
+        return Exited;
+    }
+
     private async Task<NativeExit> WatchAsync(NativeOutput output)
     {
         using var reading = new CancellationTokenSource();

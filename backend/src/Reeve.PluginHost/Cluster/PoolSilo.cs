@@ -14,11 +14,12 @@ using Orleans.Storage;
 using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Grains.PoolCluster;
+using Reeve.PluginHost.NativePlugins;
 using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Cluster;
 
-internal sealed record PoolSiloPlan(PoolIdentity Identity, PoolBackendClient Backend, PoolSiloEndpointSettings Endpoints, PoolAdvertisementChoice.Advertised Advertisement, string Build, PoolFileDirectory FilesDirectory);
+internal sealed record PoolSiloPlan(PoolIdentity Identity, PoolBackendClient Backend, PoolSiloEndpointSettings Endpoints, PoolAdvertisementChoice.Advertised Advertisement, string Build, PoolFileDirectory FilesDirectory, NativePluginSettings? Native = null);
 
 internal interface IPoolSiloRun : IAsyncDisposable
 {
@@ -45,10 +46,10 @@ internal sealed partial class PoolSilo : IPoolSiloRun
 
     public Task Ended { get; }
 
-    public static async Task<IPoolSiloRun> LaunchAsync(PoolSiloEndpointSettings endpoints, PoolAdvertisementChoice.Advertised advertisement, PoolBackendClient backend, PoolFileDirectory filesDirectory, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
+    public static async Task<IPoolSiloRun> LaunchAsync(PoolSiloEndpointSettings endpoints, PoolAdvertisementChoice.Advertised advertisement, PoolBackendClient backend, PoolFileDirectory filesDirectory, NativePluginSettings native, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
     {
         var identity = await PoolCertificateFetch.FetchAsync(backend, cancellationToken).ConfigureAwait(false);
-        return await StartAsync(new PoolSiloPlan(identity, backend, endpoints, advertisement, PoolBuild.Current, filesDirectory), loggerFactory, cancellationToken).ConfigureAwait(false);
+        return await StartAsync(new PoolSiloPlan(identity, backend, endpoints, advertisement, PoolBuild.Current, filesDirectory, native), loggerFactory, cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task<PoolSilo> StartAsync(PoolSiloPlan plan, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
