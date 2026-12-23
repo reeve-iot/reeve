@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Files;
+using Reeve.PluginHost.NativePlugins;
 
 namespace Reeve.PluginHost;
 
@@ -21,10 +22,11 @@ internal sealed partial class PoolConnectSettings
     private const char FirstVisibleAscii = '!';
     private const char LastVisibleAscii = '~';
 
-    private PoolConnectSettings(string poolId, Uri url, string token, PoolFileDirectory filesDirectory, PoolSiloEndpointSettings silo, PoolHealthSettings health)
+    private PoolConnectSettings(string poolId, Uri url, string token, PoolFileDirectory filesDirectory, PoolSiloEndpointSettings silo, PoolHealthSettings health, NativePluginSettings native)
     {
         Silo = silo;
         Health = health;
+        Native = native;
         PoolId = poolId;
         Url = url;
         Token = token;
@@ -42,6 +44,8 @@ internal sealed partial class PoolConnectSettings
     public PoolSiloEndpointSettings Silo { get; }
 
     public PoolHealthSettings Health { get; }
+
+    public NativePluginSettings Native { get; }
 
     public static bool TryRead(Func<string, string?> lookup, Func<string, string?> readFile, [NotNullWhen(true)] out PoolConnectSettings? settings, [NotNullWhen(false)] out string? error)
     {
@@ -78,12 +82,13 @@ internal sealed partial class PoolConnectSettings
         }
 
         if (!PoolSiloEndpointSettings.TryRead(lookup, out var silo, out error)
-            || !PoolHealthSettings.TryRead(lookup, silo, out var health, out error))
+            || !PoolHealthSettings.TryRead(lookup, silo, out var health, out error)
+            || !NativePluginSettings.TryRead(lookup, out var native, out error))
         {
             return false;
         }
 
-        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase), silo, health);
+        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase), silo, health, native);
         return true;
     }
 

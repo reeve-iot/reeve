@@ -1,0 +1,143 @@
+using System.Text.Json;
+using AwesomeAssertions;
+using Reeve.PluginHost.Native.Tests.Suite;
+using Reeve.PluginNative;
+using Xunit;
+
+namespace Reeve.PluginHost.Native.Tests;
+
+public sealed class LibraryTests(NativeBuild build) : BehaviourTests(build)
+{
+    [Theory]
+    [InlineData("unknown-operation", NativeStatus.Failed, NativeErrorCodes.OperationUnknown)]
+    [InlineData("not-json", NativeStatus.InvalidJson, NativeErrorCodes.InvalidJson)]
+    [InlineData("missing-member", NativeStatus.InvalidJson, NativeErrorCodes.InvalidJson)]
+    [InlineData("not-utf8", NativeStatus.InvalidArgument, NativeErrorCodes.InvalidArgument)]
+    [InlineData("null-operation", NativeStatus.InvalidArgument, NativeErrorCodes.InvalidArgument)]
+    [InlineData("null-host", NativeStatus.InvalidArgument, NativeErrorCodes.InvalidArgument)]
+    public async Task A_wrong_call_returns_its_status_and_leaves_the_reason(string rule, int status, string code)
+    {
+        await using var plugin = await StartedAsync();
+
+        var result = await RuleAsync(plugin, rule);
+
+        result.GetProperty("status").GetInt32().Should().Be(status);
+        result.GetProperty("error").GetString().Should().Be(code);
+    }
+
+    [Fact]
+    public async Task The_host_of_a_call_ends_with_its_reply()
+    {
+        await using var plugin = await StartedAsync();
+        await RuleAsync(plugin, "keep-host");
+
+        var result = await RuleAsync(plugin, "use-kept-host");
+
+        result.GetProperty("call").GetProperty("status").GetInt32().Should().Be(NativeStatus.InvalidState);
+        result.GetProperty("cancelled").GetInt32().Should().Be(NativeStatus.InvalidState);
+    }
+
+    [Fact]
+    public async Task A_second_answer_is_ignored_and_logged_once()
+    {
+        await using var plugin = await StartedAsync();
+
+        (await plugin.HttpAsync("/rules/answer-twice"))!.Status.Should().Be(201);
+        await plugin.HttpAsync("/rules/answer-twice");
+
+        await plugin.EndAsync();
+        plugin.Host.LibraryLog.Lines.Where(line => line.Contains("a second time")).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task An_answer_may_be_left_out()
+    {
+        await using var plugin = await StartedAsync();
+
+        (await RuleAsync(plugin, "ignored-response")).GetInt32().Should().Be(NativeStatus.Ok);
+    }
+
+    [Fact]
+    public async Task A_call_without_waiting_reports_its_end()
+    {
+        await using var plugin = await StartedAsync();
+
+        (await RuleAsync(plugin, "async")).TryGetProperty("answer", out _).Should().BeTrue();
+        (await RuleAsync(plugin, "async-failure")).GetProperty("error").GetString().Should().Be(NativeErrorCodes.InvalidJson);
+    }
+
+    [Fact]
+    public async Task The_version_of_the_sdk_is_the_one_the_library_was_built_with()
+    {
+        await using var plugin = await StartedAsync();
+
+        (await RuleAsync(plugin, "sdk-version")).GetString().Should().MatchRegex(@"^\d+\.\d+\.\d+");
+    }
+
+    [Fact]
+    public async Task The_host_of_an_instance_tells_that_the_instance_is_being_stopped()
+    {
+        await using var plugin = await StartNativeAsync();
+        await plugin.StartAsync(("stop", "log"));
+
+        await plugin.StopAsync();
+
+        plugin.Lines.Should().Contain("log Information Stopping: true");
+    }
+
+    [Fact]
+    public async Task An_instance_the_plugin_refuses_is_not_made()
+    {
+        await using var plugin = await StartNativeAsync();
+
+        await plugin.CreateAsync(("create", "fail"));
+
+        plugin.Lines.Should().Contain(line => line.StartsWith("failure") && line.Contains("The plugin made no instance: it returned -4."));
+    }
+
+    [Fact]
+    public async Task The_program_ends_when_the_host_ends_it()
+    {
+        await using var plugin = await StartedAsync();
+
+        await plugin.EndAsync();
+
+        plugin.ExitCode.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_program_in_the_package_of_another_plugin_is_refused()
+    {
+        var refused = () => StartNativeAsync(TwinSide.Description with { PluginTypeId = "other" });
+
+        await refused.Should().ThrowAsync<Exception>().WithMessage("*'suite'*'other'*");
+    }
+
+    [Fact]
+    public async Task A_config_flow_that_is_declared_but_not_answered_is_refused()
+    {
+        var declared = TwinSide.Description;
+
+        var refused = () => StartNativeAsync(declared with { Factory = declared.Factory! with { SupportsConfigFlow = true }, });
+
+        await refused.Should().ThrowAsync<Exception>().WithMessage("*config flow*config_flow.*");
+    }
+
+    [Fact]
+    public void Every_operation_of_the_contract_is_served()
+    {
+        var served = new OperationRegistry(OperationGroups.All).Names;
+
+        NativeOperations.All.Select(operation => operation.Name).Except(served).Should().BeEquivalentTo(OperationsToCome.Names);
+    }
+
+    private static async Task<JsonElement> RuleAsync(Side plugin, string rule) =>
+        JsonElement.Parse((await plugin.HttpAsync("/rules/" + rule))!.Body!);
+
+    private async Task<NativeSide> StartedAsync()
+    {
+        var plugin = await StartNativeAsync();
+        await plugin.StartAsync();
+        return plugin;
+    }
+}
