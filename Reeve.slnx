@@ -9,6 +9,7 @@
     <Project Path="backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj" />
     <Project Path="backend/src/Reeve.Egress/Reeve.Egress.csproj" />
     <Project Path="backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj" />
+    <Project Path="backend/src/Reeve.PluginHost.Runtime/Reeve.PluginHost.Runtime.csproj" />
     <Project Path="backend/src/Reeve.PluginHost.Grains/Reeve.PluginHost.Grains.csproj" />
     <Project Path="backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj" />
   </Folder>

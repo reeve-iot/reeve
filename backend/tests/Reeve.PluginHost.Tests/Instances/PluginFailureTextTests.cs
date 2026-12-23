@@ -123,7 +123,7 @@ public sealed class PluginFailureTextTests
     [MemberData(nameof(LoadFailures))]
     public void A_registration_that_failed_over_a_bad_dependency_carries_no_server_path(Exception exception, string expected)
     {
-        var call = PoolFactoryScan.RegistrationFailed(typeof(PluginFailureTextTests), new InvalidOperationException("outer", exception));
+        var call = PluginFailures.RegistrationFailed(typeof(PluginFailureTextTests), new InvalidOperationException("outer", exception));
 
         call.Code.Should().Be(PluginCallCodes.FactoryFailed);
         call.Message.Should().EndWith(expected);

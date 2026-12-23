@@ -1,6 +1,3 @@
-using System.Buffers.Binary;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Grains;
@@ -8,11 +5,9 @@ using Reeve.PluginHost.Grains.Envelope;
 
 namespace Reeve.PluginHost.Envelope;
 
-internal interface IHostReplicas
+internal interface IHostReplicas : IReplicaView
 {
-    bool Complete { get; }
-
-    IReadOnlyList<LiveReplica> Live { get; }
+    new IReadOnlyList<LiveReplica> Live { get; }
 
     LiveReplica? For(Guid instanceId, LiveReplica? except = null);
 
@@ -21,6 +16,12 @@ internal interface IHostReplicas
     void Unreachable(LiveReplica replica);
 
     Task ReadAsync(CancellationToken cancellationToken);
+
+    IReadOnlyList<HostReplica> IReplicaView.Live => [.. Live.Select(ViewOf)];
+
+    HostReplica? IReplicaView.For(Guid instanceId) => For(instanceId) is { } replica ? ViewOf(replica) : null;
+
+    private static HostReplica ViewOf(LiveReplica replica) => new(replica.ReplicaId, replica.Incarnation, replica.EgressProxyAddress);
 }
 
 internal sealed partial class HostReplicas(IHostObservers observers, BindingHomes homes, TimeProvider clock, ILogger logger) : IHostReplicas, IDisposable
@@ -63,7 +64,7 @@ internal sealed partial class HostReplicas(IHostObservers observers, BindingHome
     }
 
     public LiveReplica? For(Guid instanceId, LiveReplica? except = null) =>
-        Live.Where(replica => replica != except).MaxBy(replica => Weight(instanceId, replica.ReplicaId));
+        ReplicaChoice.For(instanceId, Live.Where(replica => replica != except), replica => replica.ReplicaId);
 
     public LiveReplica? Find(string replicaId)
     {
@@ -112,9 +113,6 @@ internal sealed partial class HostReplicas(IHostObservers observers, BindingHome
         stopped.Cancel();
         stopped.Dispose();
     }
-
-    private static ulong Weight(Guid instanceId, string replicaId) =>
-        BinaryPrimitives.ReadUInt64BigEndian(SHA256.HashData([.. instanceId.ToByteArray(), .. Encoding.UTF8.GetBytes(replicaId)]));
 
     private async Task ReadOnceAsync(CancellationToken cancellationToken)
     {

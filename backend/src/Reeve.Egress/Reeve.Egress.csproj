@@ -18,7 +18,7 @@
       <_Parameter1>Reeve.Infrastructure</_Parameter1>
     </AssemblyAttribute>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
-      <_Parameter1>Reeve.PluginHost</_Parameter1>
+      <_Parameter1>Reeve.PluginHost.Runtime</_Parameter1>
     </AssemblyAttribute>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
       <_Parameter1>Reeve.Infrastructure.Tests</_Parameter1>
