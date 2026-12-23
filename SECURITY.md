@@ -146,12 +146,9 @@ Postgres-native tooling described in [backup and restore](docs/operations/backup
 - Treat a plugin install as a code-deployment decision: install plugins only from publishers you would trust to run
   any other program on your server.
 - Review the blocked-egress log when an integration appears to do nothing.
-- Keep plugin workloads away from Redis: it holds sign-in challenges and flow state, and whoever can read or write it
-  can interfere with a sign-in. The Compose stack and the Helm chart's built-in Redis require a password by default
-  (Compose reads `secrets/redis-password`; the chart generates one into `<fullname>-redis` unless
-  `redis.builtin.passwordSource` names one, and refuses under `argocd.enabled` until it does). On Kubernetes the chart creates no network
-  policy, so add one of your own that admits only the backend pods (an example is in
-  [deployment](docs/operations/deployment.md#network-policy)), and give an external Redis a password of its own.
+- Keep plugin workloads away from the database: it holds everything, sign-in sessions included, and only the backend
+  needs its password. On Kubernetes the chart creates no network policy, so add one of your own (examples are in
+  [deployment](docs/operations/deployment.md#network-policy)).
 
 ## Code of conduct
 

@@ -60,7 +60,7 @@ The backend applies pending migrations at boot, then runs the reference-data see
 **Plugin type ids.** Every start checks, after the host and workload migrations, that every plugin type id stored for installations, instances, grants, auto-update subscriptions, workload modules and workload instances is lower case with no surrounding whitespace. Otherwise it refuses and names each table and id. An installation, instance or workload instance in another form comes from a plugin whose manifest declared upper case and that an earlier release installed, possibly an older replica still serving during a roll: delete its instances and uninstall the type with that release, then install a release that declares the lower-case id. Do not rewrite those values, because plugin secrets and workloads are keyed by them. A grant, an auto-update subscription or a workload module in another form can also come from an API call that spelled the id differently, or outlive an uninstall: rewrite it to the lower-case id the installed plugin declares, or delete it when no such plugin is installed.
 
 
-**Start-up waits.** The host waits for PostgreSQL up to `Database:StartupWaitSeconds` (0 to 600, and an invalid value is refused naming the key) and for Redis up to `Redis:StartupWaitSeconds`. A transient PostgreSQL error is a refused connection, or a pooler or server code `08xxx`, `53300` (too many connections) or `57P01` to `57P03`. The whole start is bounded by `Hosting:StartupTimeoutSeconds` (300 s, range 30 to 3600), after which the process exits with code 75. Raise it together with the chart's `startupProbe` if a large installation needs longer.
+**Start-up waits.** The host waits for PostgreSQL up to `Database:StartupWaitSeconds` (0 to 600, and an invalid value is refused naming the key). A transient PostgreSQL error is a refused connection, or a pooler or server code `08xxx`, `53300` (too many connections) or `57P01` to `57P03`. The whole start is bounded by `Hosting:StartupTimeoutSeconds` (300 s, range 30 to 3600), after which the process exits with code 75. Raise it together with the chart's `startupProbe` if a large installation needs longer.
 
 **A start that fails** writes one line, `[start] <type>: <message>`, and exits with code 75. The container runtime starts it again, as often as it takes. A refusal of the deployment's own configuration (an invalid `Managed:` section or directory, or a setting that a `Managed:` section replaced) exits with code 78 instead. The line says what to do ([the backend restarts again and again](troubleshooting.md#the-backend-restarts-again-and-again)).
 
@@ -225,15 +225,35 @@ A single replica runs as a cluster, like every replica of a fleet. `Coordination
 `workloads.pluginRoll.fleetSize`) or in a Compose `.env` (`COORDINATION_CLUSTERED`, `WORKLOADS_PLUGINROLL_FLEETSIZE`) is no longer read.
 Remove it when convenient. The backend no longer exits at boot when the workload provider is Docker.
 
-### Replicas share no key for requests over Redis
+### Reeve needs no Redis
 
-Replicas send each other no requests over Redis, so the setting `Cluster:Redis:AskAuthenticationKey` and the others under
-`Cluster:Redis` are no longer read. A value left in your configuration does not stop the start; a leftover `_FILE` or
-`_REF` variable is named in a warning. Remove them once every replica runs the new release:
+PostgreSQL is the only service Reeve needs. The settings under `Redis` and `Cluster:Redis` and
+`OpenTelemetry:EnableRedisInstrumentation` are no longer read. A value left in your configuration does not stop the
+start; a leftover `_FILE` or `_REF` variable is named in a warning. `/health/details` has no `redis` check any more.
 
-- Compose: delete `secrets/cluster-ask-key`, and `CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS` from `.env`.
-- Helm: remove the `cluster.ask` block before the upgrade, because the chart refuses it. Helm deletes the Secret
-  `<fullname>-cluster-ask` it generated; delete a Secret you created for the key yourself.
+**Helm.** Before the upgrade, remove the `redis` and `cluster.ask` blocks from your values. The chart refuses both,
+whatever they hold. The upgrade deletes the built-in Redis and the Secrets the chart generated for it (with Argo CD,
+only when the sync prunes). These stay, and you may delete them once the new release runs:
+
+- the volume claim of the built-in Redis: `kubectl delete pvc data-redis-0 -n <namespace>`
+- a Secret you created yourself for the Redis password or for the `cluster.ask` key
+- a network policy of your own that names the Redis pod
+
+**Compose.** The old Redis container keeps running until you remove it. Pass every `-f` file the stack runs with, or
+Compose removes the services of the files you left out as well:
+
+```bash
+docker compose -f … up -d --remove-orphans
+docker volume rm <project>_redis-data
+```
+
+`<project>` is the Compose project name, `deploy` by default; `docker volume ls` shows the volume. Then delete
+`secrets/redis-password` and `secrets/cluster-ask-key`, and `REDIS_PORT` and `CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS` from
+`.env`. Nothing reads them, so they do no harm until then.
+
+**A Redis of your own** can be switched off if nothing else uses it.
+
+Keep the volume while you may still go back to the old release, which needs its Redis and its settings again.
 
 ### Declared workload settings become ordinary settings
 
@@ -596,15 +616,12 @@ A database outside the recognised schema states of the cluster library is refuse
 | Setting | Requirement |
 |---|---|
 | PostgreSQL | 18 or newer. The cluster library's migration refuses an older server. |
-| Redis | 8.4 or newer. A backend whose Redis reports an older version refuses to start and names it. |
 | `statement_timeout` | 0 for the cluster library's role, the application's role, the database and the session. |
 | `transaction_timeout` | 0 as well. |
-| Redis `maxmemory-policy` | `noeviction` on an external Redis. The bundled Compose and Helm Redis do. A `volatile-*` policy refuses the start, because the host registers Redis claims. |
 | Replica id | A distinct one on every process: `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica included. A host without one exits before it is built, naming both settings. The chart derives one per pod name. The Compose base service defaults to `reeve-backend`, and the multi-replica overlay assigns one per service. |
-| `Redis:ConnectionString` | Required outside Development and E2E. |
 | `ForwardedHeaders` | Unparseable entries fail the boot: a hostname, a bad prefix, a CIDR in `KnownProxies` or a bare address in `KnownNetworks`. |
 
-A non-zero `statement_timeout` is refused with `StatementTimeoutNotZero`, on the cluster library's connections at start and on the application's fenced, claim and slot transactions. Check it with `SHOW statement_timeout;` as that role, and clear it with `ALTER ROLE <role> RESET statement_timeout;` and `ALTER DATABASE <db> RESET statement_timeout;`. Set the Redis policy with `CONFIG SET maxmemory-policy noeviction` and in `redis.conf`.
+A non-zero `statement_timeout` is refused with `StatementTimeoutNotZero`, on the cluster library's connections at start and on the application's fenced, claim and slot transactions. Check it with `SHOW statement_timeout;` as that role, and clear it with `ALTER ROLE <role> RESET statement_timeout;` and `ALTER DATABASE <db> RESET statement_timeout;`.
 
 `Workflow:Engine:ResumeIntervalSeconds`, `ResumeMaxBatch`, `CancellationPollSeconds`, `AuditTransitions`,
 `DurableSleepParkWhenAtLeastSeconds` and `Debug:SnapshotRetentionDays` have no effect. A configured install starts with
@@ -665,7 +682,7 @@ done
 docker compose -f … up -d            # the frontend, the balancer and anything else whose image changed
 ```
 
-`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 45 s. Replace the next replica only once the new one is `active`, which means it has joined and serves.
+`--no-deps` leaves the database and the other services running and replaces only that container. A clean stop takes up to 45 s. Replace the next replica only once the new one is `active`, which means it has joined and serves.
 
 The final `up -d` also replaces the database container when a release moves the pinned TimescaleDB image. The database keeps the extension version it was created with, because the image still carries the libraries of older versions. After a backup, bring it to the image's version with `ALTER EXTENSION timescaledb UPDATE;` as the first command of a fresh session:
 
@@ -735,7 +752,7 @@ and the clients connect to its silo once that image runs ([updating the pools](p
 
 **Compose.** Pass every command the `-f` files the stack runs with.
 1. Build and pull the release's images (`docker compose -f … build`, then `docker compose -f … pull --ignore-buildable`). The multi-replica peers run the image `backend` builds and are never pulled.
-2. Stop only the backends, leaving the database and Redis running: `docker compose -f … stop backend`, adding `backend2 backend3` with the multi-replica overlay. The pools are workloads, not Compose services: they keep running and wait for a backend.
+2. Stop only the backends, leaving the database running: `docker compose -f … stop backend`, adding `backend2 backend3` with the multi-replica overlay. The pools are workloads, not Compose services: they keep running and wait for a backend.
 3. Run `docker compose -f … up -d`, which recreates every service whose image changed. The first reconcile of the new build moves the pools to its image; with the Manual provider apply each pool's artifact again ([with the Manual provider](plugin-pools.md#with-the-manual-provider)).
 
 ### Shutdown windows

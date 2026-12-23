@@ -74,7 +74,7 @@ Changed:
 - **Automations no longer depend on one replica that holds the triggers.** Reports, phone locations and webhook calls are
   evaluated on the replica that receives them, and one clock runs the schedules and moves to another replica when its own
   stops ([when a replica dies](docs/operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
-- **The minimum interval of a camera trigger holds across a restart and a Redis outage.** It is stored in PostgreSQL.
+- **The minimum interval of a camera trigger holds across a restart.** It is stored in PostgreSQL.
 - **A saved setting takes effect at once on the replica that took it, and on the others within moments.** A save no
   longer waits for the other replicas and is no longer refused because one of them is behind.
 - **Declared workload settings are written into the ordinary workload settings.** Changed values apply without a restart,
@@ -97,8 +97,7 @@ Fixed:
 - **A replica that lost its database lease keeps working with plugins and helpers.** It still sends commands and
   notifications to plugins, and an expression helper no longer keeps an old value afterwards. Only automations pause on
   it ([what a fenced replica does](docs/operations/running-multiple-replicas.md#what-a-fenced-replica-does)).
-- **A Redis outage no longer affects sign-in, sessions, dialogs or live updates**, and a database outage no longer
-  disconnects open clients.
+- **A database outage no longer disconnects open clients.**
 - **One failing device no longer stops a scene.** Commands, scenes and location reports finish even if the client
   disconnects, and answer 504 after 30 seconds.
 - **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
@@ -145,7 +144,7 @@ Upgrading:
   - the alerts `cluster.safe_mode`, `cluster.replica_id_conflict`, `cluster.boot_failing` and `cluster.start_refused`;
   - the refusals `host_builds_mixed`, `host_membership_unconfirmed` and `storage_mixed_fleet`.
 - **A failed start exits with code 75** and gives its reason in the last `[start]` line of the log. Code 76 is gone; 78
-  stays for a refused managed configuration. `/health/ready` stays 200 while PostgreSQL or Redis is down, and
+  stays for a refused managed configuration. `/health/ready` stays 200 while PostgreSQL is down, and
   `Hosting:ShutdownTimeoutSeconds` defaults to 45.
 - **A backend has 45 s to stop instead of about 200 s.** Compose then kills it at 55 s, Kubernetes at 60 s.
   A longer request, such as a very large upload, is cut off. Raise `backend.shutdown.timeoutSeconds` and
@@ -156,10 +155,9 @@ Upgrading:
   `cluster.rollingUpdate`. An installation with one plugin volume per replica scales its StatefulSet to 0 first and
   deletes the volume claims afterwards
   ([steps](docs/operations/upgrading.md#the-chart-runs-the-backend-as-one-deployment)).
-- **The cluster Ask key is gone.** Remove `Cluster:Redis:AskAuthenticationKey` and the other settings under
-  `Cluster:Redis`, the Compose file `secrets/cluster-ask-key` with `CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS`, and the Helm block
-  `cluster.ask`, which the chart refuses
-  ([steps](docs/operations/upgrading.md#replicas-share-no-key-for-requests-over-redis)).
+- **Reeve needs no Redis.** PostgreSQL is the only service it needs. Remove the `redis` and `cluster.ask` blocks from your
+  Helm values before the upgrade, because the chart refuses them. Under Compose, start once with `--remove-orphans`
+  ([what to remove and what you may delete](docs/operations/upgrading.md#reeve-needs-no-redis)).
 - **The cache of plugins moves from Redis to PostgreSQL.** Plugins start with an empty cache once. The values are stored
   unencrypted and are part of a database backup. A key longer than about 2,500 bytes is refused.
 - **The cache of plugins is empty after a database crash, a power cut or a failover.** Redis kept it on disk. A plugin

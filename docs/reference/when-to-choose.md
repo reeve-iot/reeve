@@ -45,7 +45,7 @@ If breadth of device support is your most important need, Reeve may not be the r
 ## What Reeve is
 
 A full-stack, self-hosted IoT platform: a **.NET 11** backend on Clean Architecture, a **React 19** SPA, and a **.NET
-MAUI** Android companion app. **TimescaleDB** (PostgreSQL + time-series) and **Redis**; MQTT integrations use a broker
+MAUI** Android companion app. **TimescaleDB** (PostgreSQL + time-series) is the only store; MQTT integrations use a broker
 the operator runs. Integrations are native .NET plugins (trusted code that runs in a pool process). MIT-licensed.
 
 ---

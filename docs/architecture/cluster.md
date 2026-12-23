@@ -2,7 +2,7 @@
 
 Reeve runs active-active. Every backend replica serves requests and answers for every installed type; a plugin
 instance runs in its pool, which every replica reaches. One PostgreSQL database decides ownership,
-liveness and held slots. One Redis carries signals that are safe to lose. Every replica is
+liveness and held slots. It is the only service the backend needs. Every replica is
 also a silo of the Orleans [backend cluster](#the-backend-cluster), where Reeve's own grains run. A single replica is a
 fleet of one and runs the same code paths.
 
@@ -20,7 +20,6 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
                                                which carries the hint bus
    PostgreSQL: configuration, members and leases, owned units, held slots,
                backend cluster membership and reminders (schema cluster)
-   Redis:      workflow signals
 ```
 
 ## The cluster library
@@ -42,22 +41,20 @@ requests between replicas, configuration writes and the Matter bridge's state me
 setting switches any of them off or declares a replica count: the replicas that count are the active silos of the
 backend cluster.
 
-### PostgreSQL decides, Redis hints
+### PostgreSQL decides
 
 Every ownership and liveness decision goes through PostgreSQL. A partition then collapses to one question: can this
 replica reach the database? Releasing ownership decentrally is safe. Claiming it decentrally is not, because divergent
 membership views produce two owners or none.
 
-Redis is mandatory on every deployment ([constraint](constraints.md#redis-is-mandatory-on-every-deployment)) but holds
-nothing whose loss breaks correctness. Each Redis use states what happens when Redis does not answer. See
-[the arbitration rule](constraints.md#postgres-arbitrates-ownership).
+See [the arbitration rule](constraints.md#postgres-arbitrates-ownership).
 
 ### State across requests has no in-memory twin
 
 The second-factor, passkey, step-up and OIDC hand-off stores live in PostgreSQL at every replica count. There is no
 in-memory implementation in production and no backend switch. Nothing pins a follow-up request to the replica that served
 the first one, so a per-replica store would break the flow. While the database is down these flows fail closed. A new
-store for cross-request state is written against PostgreSQL or Redis, or is a grain
+store for cross-request state is written against PostgreSQL, or is a grain
 ([no correctness-critical state in one replica's memory](constraints.md#no-correctness-critical-state-in-one-replicas-memory)).
 
 ## The backend cluster
@@ -685,9 +682,6 @@ release with a migration ([frozen names](constraints.md#a-frozen-name-is-renamed
 replicas of two builds silently drop each other's hints. A message is the payload as JSON, and its changes
 [stay additive](constraints.md#a-message-between-replicas-stays-additive).
 
-The workflow library's engine subscribes its restart and debugger channels on Redis, not on this bus. No run publishes on
-them.
-
 ### One grain per adapter knows which replica holds its session
 
 An adapter's session terminates on exactly one replica, and only that replica holds its socket. Which one it is, is the
@@ -949,7 +943,7 @@ and there is no reduced mode of operation.
 5. It applies the pending migrations and the seeds, in the order of
    [the schema constraint](constraints.md#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock).
 6. It creates or updates the tables of the cluster store and releases the lock.
-7. The host starts: it waits for Redis, joins the cluster library, loads the configuration, and then the silo becomes active
+7. The host starts: it joins the cluster library, loads the configuration, and then the silo becomes active
    ([start and stop](#start-and-stop)).
 8. The other hosted services start one at a time, the web server among them, so HTTP opens only on a replica whose silo is
    active.
@@ -995,7 +989,7 @@ the store as it is.
 ### Liveness and readiness
 
 `/health/live` answers while the process answers. `/health/ready` answers 200 once the host has started, which includes an
-active silo, and until it begins to stop. A fence does not change it. PostgreSQL, Redis,
+active silo, and until it begins to stop. A fence does not change it. PostgreSQL,
 discovery and the read replica are shown as degraded in `/health/details` and never take a replica out of rotation: they fail
 for every replica at once, and a request then gets a clear error instead of no backend
 ([constraint](constraints.md#readiness-says-that-the-replica-has-started)).

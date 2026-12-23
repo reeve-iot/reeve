@@ -34,8 +34,7 @@ channel is off.
   missing. A scrape that answers 200 without a content type is turned into a failure, so a broken exporter shows as a
   failed scrape rather than an empty one.
 - **Tracing is off until `OpenTelemetry:TracesEndpoint` is set.** Until then the host does not subscribe to the ASP.NET
-  Core, HttpClient, EF Core, Npgsql, Redis or workflow activity sources. `OpenTelemetry:EnableRedisInstrumentation`
-  (default `false`) adds Redis client spans when tracing is on.
+  Core, HttpClient, EF Core, Npgsql or workflow activity sources.
 
 Runtime and ASP.NET Core metric instrumentation are always registered. A static scrape configuration:
 
@@ -54,7 +53,7 @@ scrape_configs:
 | Endpoint | Contract | Purpose |
 |---|---|---|
 | `GET /health/live` | `200` `text/plain` `Healthy` | Liveness: healthy whenever the process runs |
-| `GET /health/ready` | `200` when every `ready`-tagged check passes, else `503` | Readiness: this replica has started and is not stopping. A fence or a PostgreSQL or Redis outage does not change it |
+| `GET /health/ready` | `200` when every `ready`-tagged check passes, else `503` | Readiness: this replica has started and is not stopping. A fence or a PostgreSQL outage does not change it |
 | `GET /health/details` | `200` `application/json`. Anonymous: `{ status, checks[{ name, status }] }`. With `home.manage`: also `duration`, `unresolvedSecretReferenceCount`, `unresolvedSecretReferencesAsOf` and each check's `description` and `duration` | Report for monitors and dashboards, including checks that do not affect readiness. A caller without `home.manage` gets the anonymous form, never a 401 or 403. It answers 503 when a check is unhealthy. The secret count is per replica; `null` means that replica's scan failed or has not completed |
 
 Unmatched routes, a bare `/health` included, return an RFC 7807 `application/problem+json` document carrying a trace
@@ -66,11 +65,9 @@ id, not a health response.
 | `host` | `ready` | The host has started and is not stopping | A replica takes requests from the end of its start to the begin of its stop |
 | `self` | `live` | None | Liveness only |
 | `postgresql-replica` | `degraded` | Open a connection to `ReplicaDatabase` and check `pg_is_in_recovery()`; healthy when none is configured | Replica-safe reads fall back to the primary |
-| `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the features that use it degrade meanwhile |
 | `secret-provider-<id>` | `degraded` | Authenticated provider health request | A provider outage affects references, not the whole instance |
 
-Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked separately: the host does not start until
-Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
+Only `ready`-tagged checks affect `/health/ready`.
 
 No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
 replica whose pool is
@@ -373,11 +370,10 @@ data, use `tools/sql-plan-compare`.
 | `reeve_cluster_owned_takeover_duration_seconds` | histogram | `kind`: from the write that gave a unit to its new owner to the new owner starting it |
 | `reeve_cluster_owned_release_overdue` | up-down counter | `kind`: release requests past `ReleaseGrace`, reported by the placer's replica only |
 | `reeve_cluster_owned_running` | observable gauge | `kind`: tenures this replica runs; `sum by (kind)` across replicas is the number of owners (a handover can sum to 0 or 2 for one scrape) |
-| `reeve_cluster_slot_acquires_total` | counter | `store` (`postgresql`, `redis`); `result` (`acquired`, `full`, `not_serving`, `unknown`) |
+| `reeve_cluster_slot_acquires_total` | counter | `store` (`postgresql`); `result` (`acquired`, `full`, `not_serving`, `unknown`) |
 | `reeve_cluster_slot_renewals_total` | counter | `store`; `result` (`renewed`, `ended`, `not_serving`, `unknown`) |
 | `reeve_cluster_slot_held` | observable gauge | `store`: slots this process holds |
 | `reeve_cluster_retention_deleted_total` | counter | `record` (`claim`, `once`, `flight`, `budget`, `budget_id`, `counter`, `slot`) |
-| `reeve_cluster_redis_policy_uses_total` | counter | `primitive` (`claim`, `single_flight`, `budget`, `slot`); `policy` (`grant`, `refuse`): times a Redis primitive applied its unavailable-Redis policy |
 
 **Series without a use here.** The cluster library also exports series about a change log, generations and skips. Reeve does
 not use those parts of the library, so the series stand still.
@@ -385,7 +381,7 @@ not use those parts of the library, so the series stand still.
 ## Traces
 
 Two activity sources are registered by the application itself, beside the auto-instrumented ASP.NET Core, HttpClient,
-EF Core, Npgsql and (optionally) Redis spans.
+EF Core and Npgsql spans.
 
 **`Reeve.Infrastructure.Automations.WorkflowEngine`**:
 
@@ -397,7 +393,7 @@ workflow.execute                          one span per execution
   │     workflow.node.block_type_id, workflow.block.display_name,
   │     workflow.depth, workflow.outputs.count
   │     [on error] status=Error, workflow.node.error_policy, workflow.node.error_caught
-  └── (EF Core, HTTP, Redis, Npgsql spans from auto-instrumentation)
+  └── (EF Core, HTTP, Npgsql spans from auto-instrumentation)
 ```
 
 The parent span is set to error status and tagged with `workflow.result` on non-success paths.
@@ -461,7 +457,7 @@ that contains a match causes the span to be dropped before export.
 
 | Entry class | Registration source | Lifetime and bounds |
 |---|---|---|
-| Configured secrets | Start-up configuration values whose keys identify passwords, secrets, tokens or signing keys, including the passwords parsed from database and Redis connection strings | Process lifetime; never evicted |
+| Configured secrets | Start-up configuration values whose keys identify passwords, secrets, tokens or signing keys, including the passwords parsed from database connection strings | Process lifetime; never evicted |
 | Source-keyed current values | Integration, trigger, plugin OAuth, repository credential, config-flow and sensitive runtime-settings stores; resolved secret references keyed by their full reference string | Kept while current for their source key; on rotation the previous value stays for `Observability:KnownSecrets:RotationRetention` (24 hours). A reference is registered after successful resolution and refresh; a failed resolution registers nothing |
 | Observed values | Plugin Data Protection protect and unprotect, unkeyed trigger and config-flow observations | LRU pool bounded by `Observability:KnownSecrets:MaximumValues` (20 000) and an estimated `MaximumMemoryBytes` (32 MiB); each value is capped at the smaller of `MaximumObservedValueBytes` (16 KiB) and one sixty-fourth of the pool budget. Oversized values are skipped and counted in `reeve_known_secret_oversized_registrations_total` |
 

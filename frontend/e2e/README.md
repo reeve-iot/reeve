@@ -1,6 +1,6 @@
 # E2E Tests
 
-These Playwright tests target the real Reeve backend plus the local Virtual Devices app and containerized infrastructure. The E2E compose stack includes TimescaleDB, Mosquitto, Redis, Mailhog, Jaeger, the virtual-devices app, and the backend.
+These Playwright tests target the real Reeve backend plus the local Virtual Devices app and containerized infrastructure. The E2E compose stack includes TimescaleDB, Mosquitto, Mailhog, Jaeger, the virtual-devices app, and the backend.
 
 ## Prerequisites
 
@@ -149,7 +149,6 @@ docker compose -f docker-compose.e2e.yml logs -f timescaledb
 If running services manually, ensure:
 - **TimescaleDB**: `127.0.0.1:5434` (user: reeve, pass: reeve, db: reeve_e2e)
 - **Mosquitto**: `127.0.0.1:1885` (user: reeve, pass: reeve)
-- **Redis**: `127.0.0.1:6381`
 - **Jaeger**: query UI/API at `127.0.0.1:16686`, OTLP HTTP at `127.0.0.1:4318`
 
 ## Debugging Failed Tests

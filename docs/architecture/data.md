@@ -10,12 +10,10 @@ page are built on top of it. The rules every change must follow are in
 PostgreSQL with the TimescaleDB extension is the system of record: devices, accounts, roles, workflows,
 scenes, dashboards, integration metadata, runtime settings, the audit trail and all time-series history
 ([rule](constraints.md#one-database-holds-everything)).
-Redis carries signals only, and broker retained messages
-are advisory. Blob-shaped state goes to the namespaced [object storage](#object-storage), whose default
+Broker retained messages are advisory. Blob-shaped state goes to the namespaced [object storage](#object-storage), whose default
 backend is the same database.
 
-- **A database backup is a complete backup while object storage stays on the database; losing Redis costs a
-  restart and no data.** Anything that must survive a Redis flush lives in a table. With a filesystem or S3
+- **A database backup is a complete backup while object storage stays on the database.** With a filesystem or S3
   object-storage provider active, its directory or bucket belongs to the backup too.
 - **The cache of plugins is the one table that may lose its rows.** `integration.plugin_cache_entries` is unlogged, so it
   is empty after a database crash or a failover to the standby. It is not on the standby either and is read from the
@@ -23,9 +21,6 @@ backend is the same database.
   shows that more of them are left.
 - PostgreSQL 18 is the minimum. The schema relies on features of that release, such as the builtin
   `pg_c_utf8` collation behind case-insensitive room names and `old.*` in an upsert's `RETURNING`.
-- Redis 8.4 is the minimum, and the backend refuses to start against an older server.
-  Redis runs no server-side code ([rule](constraints.md#redis-runs-no-server-side-code)). The Redis startup
-  validator performs the version check.
 - Npgsql auto-prepare is off. The backend sets no `Max Auto Prepare`, so Npgsql keeps its default of
   0. With auto-prepare on, a statement whose first execution fails or is cancelled between parse and row
   description stays marked as prepared, the connection returns to the pool looking healthy, and the next use
@@ -850,7 +845,7 @@ per-workflow or bundle export, and automation patterns by blueprints. See
 
 ## Verifying a change to the data layer
 
-- The API integration tier boots the real application over containerised PostgreSQL with the extension, Redis and the
+- The API integration tier boots the real application over containerised PostgreSQL with the extension and the
   broker, and the infrastructure tier force-drops and recreates a throwaway database per test and applies the real
   migration into it ([rule](constraints.md#testing-conventions)).
 - The in-memory provider cannot see provider-level breakage. It evaluates LINQ in C# and ignores transactions,
@@ -868,7 +863,6 @@ per-workflow or bundle export, and automation patterns by blueprints. See
 | The aggregate disagrees with the raw table | The refresh policy excludes the most recent hour. Compare over the identical window with that hour excluded from both. |
 | A metric never appears in the hourly aggregate | The aggregate holds rows with a numeric value only; text and boolean metrics are excluded by design. |
 | Telemetry timestamps sit up to two minutes before or after the ingestion log line | The row is recorded under the device's own timestamp when it lies within `TelemetryIngest:SourceTimeWindow` of receipt; a clock further off is recorded at receive time. |
-| A reading is stored twice during a Redis outage | Cross-replica de-duplication fails open; each replica stores its copy, and the duplicate is counted. |
 | Disk grows without bound on a telemetry table | The retention job of that hypertable is missing or fails in the database. The application settings do not enforce retention; the database job does. |
 | Audit cleanup spikes CPU rather than dropping chunks | Audit retention is a bulk delete on a regular table, so it bloats. |
 | Replicas collide on start-up with duplicate-key errors | Several are applying schema and seed at once without the boot lock; the lock serialises them and the loser re-runs the idempotent initializer. |
