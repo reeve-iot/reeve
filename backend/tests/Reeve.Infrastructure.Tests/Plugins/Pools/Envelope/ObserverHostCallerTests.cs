@@ -230,6 +230,37 @@ public sealed class ObserverHostCallerTests
     }
 
     [Fact]
+    public async Task A_lane_is_free_shortly_after_the_deadline_of_a_call_whose_answer_is_lost_although_its_replica_stays_live()
+    {
+        var clock = new FakeTimeProvider();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lost = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observer = new ScriptedObserver((call, _) =>
+        {
+            if (JsonDocument.Parse(call.Payload).RootElement.GetProperty("processId").GetInt32() != 1)
+            {
+                return Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer));
+            }
+
+            entered.TrySetResult();
+            return lost.Task;
+        });
+        var caller = CallerOf(new FixedObservers(observer), new BindingHomes(), clock);
+        var options = new PoolCallOptions(Deadline: TimeSpan.FromSeconds(30), Lane: "lane");
+        var first = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, options, CancellationToken.None);
+        await entered.Task.WaitAsync(Guard);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        (await ((Func<Task>)(() => first.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+
+        var behind = caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, options, CancellationToken.None);
+        observer.Calls.Should().ContainSingle();
+        clock.Advance(TimeSpan.FromSeconds(29));
+
+        await behind.WaitAsync(Guard);
+        lost.SetResult(new CallResult.Ok(EmptyAnswer));
+    }
+
+    [Fact]
     public async Task A_caller_that_gives_up_while_waiting_in_its_lane_does_not_block_the_calls_behind_it()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
