@@ -3,7 +3,7 @@ using Reeve.PluginHost.Grains;
 
 namespace Reeve.PluginHost.Envelope;
 
-internal sealed class BindingHomes
+internal sealed class BindingHomes : IBindingHomes
 {
     private readonly ConcurrentDictionary<Guid, HomeKey> homes = new();
     private readonly ConcurrentDictionary<HomeKey, CancellationTokenSource> losses = new();
@@ -58,6 +58,9 @@ internal sealed class BindingHomes
 
     public (string ReplicaId, string? Incarnation)? HomeKeyOf(Guid bindingId) =>
         KeyOf(bindingId) is { } key ? (key.ReplicaId, key.Incarnation) : null;
+
+    public Task<BindingHome?> HomeAsync(Guid bindingId, CancellationToken cancellationToken) =>
+        Task.FromResult(KeyOf(bindingId) is { } key ? new BindingHome(key.ReplicaId, key.Incarnation) : null);
 
     public string? HomeOf(Guid bindingId) => KeyOf(bindingId)?.ReplicaId;
 
