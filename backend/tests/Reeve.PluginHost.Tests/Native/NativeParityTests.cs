@@ -1,6 +1,7 @@
 using System.Reflection;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
+using Reeve.PluginNative;
 using ReeveWorkflow.Abstractions;
 using Xunit;
 
@@ -27,6 +28,13 @@ public sealed class NativeParityTests
 
         NativeContractMap.Operations.Keys.Concat(NativeContractMap.Excused.Keys).Should().BeSubsetOf(members.Select(member => member.Id));
         NativeContractMap.ExcusedInterfaces.Keys.Should().BeSubsetOf(members.Select(member => member.Interface));
+    }
+
+    [Fact]
+    public void Every_operation_of_the_contract_answers_for_a_member()
+    {
+        NativeContractMap.Operations.Values.SelectMany(names => names).Concat(NativeContractMap.OperationsWithoutAMember).Distinct()
+            .Should().BeEquivalentTo(NativeOperations.All.Select(operation => operation.Name));
     }
 
     private static IEnumerable<(string Interface, string Id)> Members() =>

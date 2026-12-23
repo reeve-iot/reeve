@@ -117,11 +117,11 @@ internal static class NativeContractMap
         ["IObjectStorage.ExistsAsync(String)"] = ["storage.exists"],
         ["IObjectStorage.GetMetadataAsync(String)"] = ["storage.metadata"],
         ["IObjectStorage.DeleteAsync(String)"] = ["storage.delete"],
-        ["IObjectStorage.GetBytesAsync(String)"] = ["storage.read_open", "storage.read_next", "storage.close"],
-        ["IObjectStorage.OpenReadAsync(String)"] = ["storage.read_open", "storage.read_next", "storage.close"],
-        ["IObjectStorage.PutBytesAsync(String, ReadOnlyMemory<Byte>, PutOptions)"] = ["storage.write_open", "storage.write_chunk", "storage.write_commit"],
-        ["IObjectStorage.PutStreamAsync(String, Stream, Nullable<Int64>, PutOptions)"] = ["storage.write_open", "storage.write_chunk", "storage.write_commit"],
-        ["IObjectStorage.ListKeysAsync(String)"] = ["storage.list"],
+        ["IObjectStorage.GetBytesAsync(String)"] = ["storage.read.open", "storage.read.next", "storage.close"],
+        ["IObjectStorage.OpenReadAsync(String)"] = ["storage.read.open", "storage.read.next", "storage.close"],
+        ["IObjectStorage.PutBytesAsync(String, ReadOnlyMemory<Byte>, PutOptions)"] = ["storage.put", "storage.write.open", "storage.write.chunk", "storage.write.commit", "storage.close"],
+        ["IObjectStorage.PutStreamAsync(String, Stream, Nullable<Int64>, PutOptions)"] = ["storage.write.open", "storage.write.chunk", "storage.write.commit", "storage.close"],
+        ["IObjectStorage.ListKeysAsync(String)"] = ["storage.list.open", "storage.list.next", "storage.close"],
         ["IPluginDataProtector.Protect(Byte[])"] = ["data.protect"],
         ["IPluginDataProtector.Unprotect(Byte[])"] = ["data.unprotect"],
 
@@ -160,7 +160,7 @@ internal static class NativeContractMap
         ["IScriptHostServices.SetRawPropertiesAsync(Guid, IReadOnlyDictionary<String, JsonElement>)"] = ["script.devices.raw_properties"],
         ["IScriptHostServices.GetDeviceAsync(Guid)"] = ["script.devices.get"],
         ["IScriptHostServices.ListDevicesAsync()"] = ["script.devices.list"],
-        ["IScriptHostServices.GetDevicesAsync(IReadOnlyCollection<Guid>)"] = ["script.devices.get_many"],
+        ["IScriptHostServices.GetDevicesAsync(IReadOnlyCollection<Guid>)"] = ["script.devices.many"],
         ["IScriptHostServices.GetDeviceHistoryAsync(Guid, DeviceHistoryFilter)"] = ["script.devices.history"],
         ["IScriptHostServices.ActivateSceneAsync(Guid)"] = ["script.scenes.activate"],
         ["IScriptHostServices.GetScenesAsync()"] = ["script.scenes.list"],
@@ -175,6 +175,11 @@ internal static class NativeContractMap
         ["IScriptHostServices.SendNotificationAsync(String, String, String, Nullable<Guid>)"] = ["script.notify"],
         ["IScriptHostServices.ListRoomsAsync()"] = ["script.rooms"],
         ["IScriptHostServices.GetHomeInfoAsync()"] = ["script.home"],
+    };
+
+    public static IReadOnlySet<string> OperationsWithoutAMember { get; } = new HashSet<string>
+    {
+        "metrics.report",
     };
 
     public static IReadOnlyDictionary<string, string> Excused { get; } = new Dictionary<string, string>
