@@ -552,8 +552,6 @@ waits for it as long as it is held ([advisory locks](#advisory-locks)).
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
 
-A single node behaves the same: it takes a PostgreSQL slot for each `Parallel` or `Queued` run.
-
 ### A plugin's sign-in is refreshed on demand by one grain
 
 `IPluginOAuthGrain`, one activation per plugin instance, refreshes the instance's OAuth tokens. Nothing scans for tokens that
