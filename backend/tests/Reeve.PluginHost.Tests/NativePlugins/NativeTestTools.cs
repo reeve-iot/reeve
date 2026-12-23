@@ -1,0 +1,6 @@
+namespace Reeve.PluginHost.Tests.NativePlugins;
+
+internal static class NativeTestTools
+{
+    public static string Launcher { get; } = Path.Combine(AppContext.BaseDirectory, "native", "reeve-launch");
+}
