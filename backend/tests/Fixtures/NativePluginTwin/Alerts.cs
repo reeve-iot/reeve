@@ -41,6 +41,13 @@ public sealed class TwinAlertSubscriber : ISystemAlertSubscriber, IAsyncDisposab
             case "ask":
                 host.Logger.LogInformation("{Message} with {Permissions}", alert.Message, string.Join(", ", host.GrantedPermissions));
                 break;
+            case "audit":
+                foreach (var action in alert.Message.Split(' '))
+                {
+                    await host.AuditSink.WriteAsync(action, "alert", cancellationToken: ct);
+                }
+
+                break;
             case "wait":
                 host.Logger.LogInformation("waiting: {Name}", alert.Message);
                 await Task.Delay(Timeout.Infinite, ct);
