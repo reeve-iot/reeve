@@ -444,7 +444,8 @@ property blocks with `device.not-found`. The code leads the node's error message
 none of whose sources is online fails the read blocks (including both raw device-property blocks) with
 `device.offline`, even though its last readings are stored: a run does not act on stale state. A triggered run that
 fails on an offline device, or on an `ActivateScene` whose every action was skipped as offline or timed out, is logged
-as a warning naming the node, without a stack trace.
+as a warning naming the node, without a stack trace. When the failing property block sits inside a container, such as a
+loop or a branch, the run is logged as an error with the block's message.
 
 **The predicate wait.** `WaitForProperty` parks with kind `Predicate`. `TimeoutSeconds` defaults to 300 and must be
 above zero. Each report on the device's **active source**, after the batch committed, wakes the runs parked on that
