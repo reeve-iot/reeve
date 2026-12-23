@@ -171,6 +171,21 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         }
     }
 
+    public async Task EndedAsync(Guid instanceId, long incarnation, Fault fault)
+    {
+        await mutation.WaitAsync().ConfigureAwait(true);
+        try
+        {
+            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries));
+            draft.Apply(instanceId, new InstanceEvent.Ended(incarnation, fault), clock.GetUtcNow());
+            await CommitAsync(draft, strict: false).ConfigureAwait(true);
+        }
+        finally
+        {
+            mutation.Release();
+        }
+    }
+
     private async Task<bool> AskAsync(Migration migration)
     {
         try
