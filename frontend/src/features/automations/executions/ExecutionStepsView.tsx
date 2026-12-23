@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react'
+import { useId, useMemo, type ElementType } from 'react'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import Stack from '@mui/material/Stack'
@@ -6,17 +6,25 @@ import type { WorkflowExecutionStepResponse } from '../../../contracts/automatio
 import { ExecutionStepItem } from './ExecutionStepItem'
 import { buildAttemptSteps, keepErrors, type CalledSteps, type StepTreeNode } from './stepTree'
 import { calledWorkflowLabel, useCalledWorkflowName } from './useCalledWorkflowName'
-import { callFramesOf } from './callStack'
+import { callBlockId, callFramesOf } from './callStack'
+import { attemptOf } from './attempts'
 
 interface ExecutionStepsViewProps {
   steps: WorkflowExecutionStepResponse[]
   filter: 'all' | 'errors'
   severalAttempts: boolean
+  running: boolean
 }
 
 type WorkflowName = (workflowId: string) => string | null
 
-export function ExecutionStepsView({ steps, filter, severalAttempts }: ExecutionStepsViewProps) {
+interface Nesting {
+  level: number
+  unfinishedText: string
+  workflowName: WorkflowName
+}
+
+export function ExecutionStepsView({ steps, filter, severalAttempts, running }: ExecutionStepsViewProps) {
   const attempts = useMemo(() => {
     const all = buildAttemptSteps(steps)
     if (filter === 'all') return all
@@ -35,8 +43,15 @@ export function ExecutionStepsView({ steps, filter, severalAttempts }: Execution
   }
 
   if (!severalAttempts) {
-    return <StepList nodes={attempts.flatMap(({ nodes }) => nodes)} workflowName={workflowName} />
+    return (
+      <StepList
+        nodes={attempts.flatMap(({ nodes }) => nodes)}
+        nesting={{ level: 3, unfinishedText: unfinishedText(running, 'run'), workflowName }}
+      />
+    )
   }
+
+  const latestAttempt = Math.max(...steps.map(attemptOf))
 
   return (
     <Stack spacing={3}>
@@ -45,11 +60,22 @@ export function ExecutionStepsView({ steps, filter, severalAttempts }: Execution
           <Typography variant="subtitle2" component="h3" sx={{ fontWeight: 700, mb: 1 }}>
             Attempt {attempt}
           </Typography>
-          <StepList nodes={nodes} workflowName={workflowName} />
+          <StepList
+            nodes={nodes}
+            nesting={{
+              level: 4,
+              unfinishedText: unfinishedText(running && attempt === latestAttempt, attempt === latestAttempt ? 'run' : 'attempt'),
+              workflowName,
+            }}
+          />
         </Box>
       ))}
     </Stack>
   )
+}
+
+function unfinishedText(goingOn: boolean, what: 'run' | 'attempt'): string {
+  return goingOn ? 'The call block has not finished.' : `The ${what} ended inside this call.`
 }
 
 function EmptySteps({ text }: { text: string }) {
@@ -62,22 +88,23 @@ function EmptySteps({ text }: { text: string }) {
   )
 }
 
-function StepList({ nodes, workflowName }: { nodes: StepTreeNode[]; workflowName: WorkflowName }) {
+function StepList({ nodes, nesting }: { nodes: StepTreeNode[]; nesting: Nesting }) {
   return (
     <Stack spacing={1}>
       {nodes.map((node) =>
         node.kind === 'step' ? (
           <ExecutionStepItem key={node.step.id} step={node.step} />
         ) : (
-          <CalledStepsItem key={node.key} call={node} workflowName={workflowName} />
+          <CalledStepsItem key={node.key} call={node} nesting={nesting} />
         ),
       )}
     </Stack>
   )
 }
 
-function CalledStepsItem({ call, workflowName }: { call: CalledSteps; workflowName: WorkflowName }) {
+function CalledStepsItem({ call, nesting }: { call: CalledSteps; nesting: Nesting }) {
   const headingId = useId()
+  const blockId = callBlockId(call.frame.node)
 
   return (
     <Box>
@@ -87,15 +114,15 @@ function CalledStepsItem({ call, workflowName }: { call: CalledSteps; workflowNa
         aria-labelledby={headingId}
         sx={{ ml: 2, mt: call.step ? 1 : 0, pl: 2, borderLeft: '2px solid', borderColor: 'divider' }}
       >
-        <Typography id={headingId} variant="caption" component="h4" sx={{ fontWeight: 700, mb: 0.5 }}>
-          {calledWorkflowLabel(workflowName(call.frame.workflowId))}
+        <Typography id={headingId} variant="caption" component={`h${Math.min(nesting.level, 6)}` as ElementType} sx={{ fontWeight: 700, mb: 0.5 }}>
+          {calledWorkflowLabel(nesting.workflowName(call.frame.workflowId))} (call block {blockId})
         </Typography>
         {!call.step && (
           <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 0.5 }}>
-            No step is recorded for the call block: {call.frame.node}
+            {nesting.unfinishedText}
           </Typography>
         )}
-        <StepList nodes={call.children} workflowName={workflowName} />
+        <StepList nodes={call.children} nesting={{ ...nesting, level: nesting.level + 1 }} />
       </Box>
     </Box>
   )

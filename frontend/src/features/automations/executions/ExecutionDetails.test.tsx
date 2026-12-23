@@ -183,8 +183,8 @@ describe('ExecutionDetails — steps of attempts and called workflows', () => {
       ],
     }, /Steps/)
 
-    const [firstRun, secondRun] = await screen.findAllByRole('group', { name: 'Called workflow: Night lights' })
-    const nested = within(firstRun).getByRole('group', { name: 'Called workflow' })
+    const [firstRun, secondRun] = await screen.findAllByRole('group', { name: 'Called workflow: Night lights (call block call)' })
+    const nested = within(firstRun).getByRole('group', { name: 'Called workflow (call block deeper)' })
 
     expect(within(firstRun).getByText('First')).toBeInTheDocument()
     expect(within(firstRun).getByText('Deeper')).toBeInTheDocument()
@@ -193,20 +193,67 @@ describe('ExecutionDetails — steps of attempts and called workflows', () => {
     expect(within(secondRun).getByText('Second')).toBeInTheDocument()
     expect(screen.queryByText('After', { selector: '[role="group"] *' })).not.toBeInTheDocument()
     expect(screen.getAllByText('Call')).toHaveLength(2)
-    expect(screen.queryByText(/No step is recorded/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/inside this call|has not finished/)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /Attempt/ })).not.toBeInTheDocument()
   })
 
   it('keeps each step once when the call block recorded none', async () => {
     await open({ steps: [step(0, 'Orphan', { callStackJson: inner }), step(1, 'After')] }, /Steps/)
 
-    const group = await screen.findByRole('group', { name: 'Called workflow: Night lights' })
+    const group = await screen.findByRole('group', { name: 'Called workflow: Night lights (call block call)' })
 
     expect(within(group).getByText('Orphan')).toBeInTheDocument()
-    expect(within(group).getByText('No step is recorded for the call block: call')).toBeInTheDocument()
     expect(within(group).queryByText('After')).not.toBeInTheDocument()
     expect(screen.getAllByText('Orphan')).toHaveLength(1)
     expect(screen.getAllByText('After')).toHaveLength(1)
+  })
+
+  it.each([
+    ['Running', 'The call block has not finished.'],
+    ['Cancelled', 'The run ended inside this call.'],
+  ] as const)('says of a call with no step of its own in a %s run: %s', async (status, sentence) => {
+    await open({ status, steps: [step(0, 'Orphan', { callStackJson: callStack(['outer/call@body', 'wf-2']) })] }, /Steps/)
+
+    const group = await screen.findByRole('group', { name: 'Called workflow: Night lights (call block call)' })
+
+    expect(within(group).getByText(sentence)).toBeInTheDocument()
+  })
+
+  it('says an earlier attempt ended inside its call while the run goes on', async () => {
+    await open({
+      status: 'Running',
+      steps: [step(0, 'Orphan', { callStackJson: inner }), step(1, 'Again', { attemptNumber: 2 })],
+    }, /Steps/)
+
+    expect(screen.getByText('The attempt ended inside this call.')).toBeInTheDocument()
+  })
+
+  it.each([
+    [1, [3, 4, 5, 6, 6]],
+    [2, [4, 5, 6, 6, 6]],
+  ])('gives the calls of a run with %s attempts heading levels %j', async (attempts, levels) => {
+    const calls = ['a', 'b', 'c', 'd', 'e'].map((node) => [node, 'wf-2'] as [string, string])
+    await open({
+      steps: [
+        step(0, 'Deep', { callStackJson: callStack(...calls) }),
+        ...(attempts > 1 ? [step(1, 'Again', { attemptNumber: 2 })] : []),
+      ],
+    }, /Steps/)
+
+    expect(screen.getAllByRole('heading', { name: /Called workflow/ }).map((heading) => Number(heading.tagName.slice(1))))
+      .toEqual(levels)
+  })
+
+  it('opens the details of a step from the keyboard', async () => {
+    const user = await open({ steps: [step(0, 'Only', { inputsJson: '{"a":1}' })] }, /Steps/)
+    const toggle = screen.getByRole('button', { name: 'Show details' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    toggle.focus()
+    await user.keyboard('{Enter}')
+
+    expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('{"a":1}')).toBeInTheDocument()
   })
 
   it('groups the steps of several attempts, the newest last', async () => {
@@ -261,7 +308,11 @@ describe('ExecutionDetails — logs of attempts and called workflows', () => {
     expect(headers[0]).not.toHaveTextContent('Called workflow')
     expect(headers[2]).toHaveTextContent('Attempt 2')
 
-    await user.click(screen.getByText('Show details'))
+    const toggle = screen.getByRole('button', { name: 'Show details' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    toggle.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
 
     expect(screen.getByText(/Called workflow: Night lights \(call block: call\)/, { selector: 'pre div' })).toBeInTheDocument()
     expect(screen.queryByText(/object Object/)).not.toBeInTheDocument()
@@ -289,13 +340,13 @@ describe('ExecutionDetails — waiting for a place', () => {
   it('says since when a run that waited has been running', async () => {
     await open({ startedAtUtc: '2026-01-01T10:00:00Z', grantedAtUtc: '2026-01-01T10:05:00Z' })
 
-    expect(screen.getByText(/Waited in the queue for its place\. Running since/)).toBeInTheDocument()
+    expect(screen.getByText(/Waited for its place until/)).toBeInTheDocument()
   })
 
   it.each([null, '2026-01-01T10:00:00.900Z'])('says nothing when the place was granted at %s', async (grantedAtUtc) => {
     await open({ startedAtUtc: '2026-01-01T10:00:00Z', grantedAtUtc })
 
-    expect(screen.queryByText(/Waited in the queue/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Waited for its place/)).not.toBeInTheDocument()
   })
 })
 

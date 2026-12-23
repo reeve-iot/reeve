@@ -11,7 +11,7 @@ export function QueueWaitNote({ startedAtUtc, grantedAtUtc }: QueueWaitNoteProps
 
   return (
     <Typography variant="body2" color="textSecondary">
-      Waited in the queue for its place. Running since <Timestamp value={grantedAtUtc} fallback="N/A" />
+      Waited for its place until <Timestamp value={grantedAtUtc} fallback="N/A" />
     </Typography>
   )
 }

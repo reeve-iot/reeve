@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import Box from '@mui/material/Box'
+import Link from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
 import Stack from '@mui/material/Stack'
 import Accordion from '@mui/material/Accordion'
@@ -152,14 +153,18 @@ function LogEntryItem({ entry, workflowName }: { entry: WorkflowExecutionLogEntr
           </Typography>
           
           {(entry.dataJson || callLines) && (
-            <Typography 
-              variant="caption" 
-              color="primary" 
+            <Link
+              component="button"
+              type="button"
+              variant="caption"
+              underline="none"
+              color="primary"
+              aria-expanded={expanded}
               sx={{ cursor: 'pointer', mt: 0.5, display: 'inline-block' }}
               onClick={() => setExpanded(!expanded)}
             >
               {expanded ? 'Show less' : 'Show details'}
-            </Typography>
+            </Link>
           )}
 
           {expanded && (

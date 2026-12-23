@@ -114,7 +114,7 @@ function ExecutionDetailView({ query: executionQuery }: ExecutionDetailViewProps
               <ToggleButton value="errors" color="error">Errors only</ToggleButton>
             </ToggleButtonGroup>
           </Box>
-          <ExecutionStepsView steps={execution.steps ?? []} filter={stepsFilter} severalAttempts={hasSeveralAttempts(execution)} />
+          <ExecutionStepsView steps={execution.steps ?? []} filter={stepsFilter} severalAttempts={hasSeveralAttempts(execution)} running={execution.status === 'Running'} />
         </>
       )}
 
@@ -150,7 +150,7 @@ function ExecutionSummary({ execution }: { execution: WorkflowExecutionDetailRes
   return (
     <Box sx={{ mb: 3 }}>
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center', mb: 1 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700 }}>
+        <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
           Execution details
         </Typography>
         <StatusPill tone={getWorkflowExecutionStatusTone(execution.status)}>

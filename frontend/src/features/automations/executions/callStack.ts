@@ -32,6 +32,12 @@ export function parseCallStack(text: string | null | undefined): CallStack | nul
     : { kind: 'frames', frames: parsed.data as CallFrame[] }
 }
 
+export function callBlockId(node: string): string {
+  const segment = node.slice(node.lastIndexOf('/') + 1)
+  const branch = segment.lastIndexOf('@')
+  return branch > 0 ? segment.slice(0, branch) : segment
+}
+
 export function callFramesOf(text: string | null | undefined): CallFrame[] {
   const stack = parseCallStack(text)
   return stack?.kind === 'frames' ? stack.frames : []

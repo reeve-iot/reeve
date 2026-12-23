@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import Box from '@mui/material/Box'
+import Link from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
 import Alert from '@mui/material/Alert'
 import Stack from '@mui/material/Stack'
@@ -97,14 +98,18 @@ export function ExecutionStepItem({ step }: { step: WorkflowExecutionStepRespons
       )}
 
       {hasDetails && (
-        <Typography
+        <Link
+          component="button"
+          type="button"
           variant="caption"
+          underline="none"
           color="primary"
+          aria-expanded={expanded}
           sx={{ cursor: 'pointer', mt: 0.5, display: 'inline-block', ml: 4 }}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? 'Hide details' : 'Show details'}
-        </Typography>
+        </Link>
       )}
 
       {expanded && (
