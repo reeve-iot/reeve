@@ -14,7 +14,6 @@
     <PackageReference Include="ReeveWorkflow.Machine" />
     <PackageReference Include="ReeveWorkflow.Debug" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" />
-    <PackageReference Include="ReeveWorkflow.Redis" />
     <ProjectReference Include="..\Reeve.Domain\Reeve.Domain.csproj" />
     <PackageReference Include="Reeve.Contracts" />
     <ProjectReference Include="..\Reeve.Api.Contracts\Reeve.Api.Contracts.csproj" />
@@ -67,7 +66,6 @@
     <PackageReference Include="Fido2.Models" />
     <PackageReference Include="Fido2.AspNet" />
     <PackageReference Include="NSec.Cryptography" />
-    <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="OpenTelemetry" />
 
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />

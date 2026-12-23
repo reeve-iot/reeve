@@ -143,12 +143,6 @@ public static partial class ServiceCollectionExtensions
             workflows.Seams.RunLockProvider.Use(
                 sp => new Automations.Seams.ClusterWorkflowRunLockProvider(
                     sp.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>()));
-            workflows.Seams.ClusterSignal.Use(sp => new Automations.Seams.MeteredWorkflowClusterSignal(
-                new ReeveWorkflow.Redis.RedisWorkflowClusterSignal(
-                    sp.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>(),
-                    sp.GetRequiredService<ReeveWorkflow.Core.Hosting.WorkflowClusterIdentity>(),
-                    sp.GetRequiredService<ILogger<ReeveWorkflow.Redis.RedisWorkflowClusterSignal>>()),
-                sp.GetRequiredService<Reeve.Application.Telemetry.DomainMetrics>()));
 
             foreach (var record in Automations.ReevePortTypes.All)
                 workflows.Seams.PortTypes.Add(record);

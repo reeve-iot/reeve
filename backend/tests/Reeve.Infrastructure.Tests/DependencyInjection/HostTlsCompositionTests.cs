@@ -3,7 +3,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
@@ -12,7 +11,6 @@ using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Security;
 using Reeve.PluginAbstractions;
-using StackExchange.Redis;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.DependencyInjection;
@@ -28,7 +26,6 @@ public sealed class HostTlsCompositionTests
             ["REPLICA_ID"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
         };
         if (listed is not null)
         {
@@ -42,8 +39,6 @@ public sealed class HostTlsCompositionTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddEmptyDatabaseConfigViews();
         services.AddPermissivePluginGenerationGuard();
-        services.RemoveAll<IConnectionMultiplexer>();
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         var provider = services.BuildServiceProvider();
         provider.GetRequiredService<Reeve.Infrastructure.Security.EgressAllowlistProvider>().Install(

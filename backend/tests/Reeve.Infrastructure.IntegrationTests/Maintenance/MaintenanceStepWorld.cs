@@ -56,7 +56,6 @@ public sealed class MaintenanceStepWorld : IAsyncLifetime
             ["REPLICA_ID"] = "maintenance-test",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = LaneRedis.CompositionConnectionString,
         };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         var services = new ServiceCollection();

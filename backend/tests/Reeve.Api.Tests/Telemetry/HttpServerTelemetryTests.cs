@@ -113,7 +113,7 @@ public sealed class HttpServerTelemetryTests
         await ServeAsync(
             services =>
             {
-                services.AddReeveTracing("http://127.0.0.1:9", enableRedisInstrumentation: false, new KnownSecretRegistry());
+                services.AddReeveTracing("http://127.0.0.1:9", new KnownSecretRegistry());
                 services.AddOpenTelemetry().WithTracing(tracing => tracing.AddProcessor(new SimpleActivityExportProcessor(exporter)));
             },
             requests);

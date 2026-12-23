@@ -20,7 +20,6 @@ public sealed class E2ESurfaceHostClockTests
             ["REPLICA_ID"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
         }).Build();
         var environment = new E2EEnvironment();
         var services = new ServiceCollection();

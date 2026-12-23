@@ -15,7 +15,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 

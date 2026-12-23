@@ -372,22 +372,11 @@ public sealed class SystemStatusDecisionsTests
     }
 
     [Theory]
-    [InlineData(true, 0, "Ok")]
-    [InlineData(true, 1, "Attention")]
-    [InlineData(true, 2, "Attention")]
-    [InlineData(false, 0, "Unavailable")]
-    public void Report_box_state_uses_store_read_and_report_faults(bool readable, int unhealthy, string expected) =>
-        SystemStatusDecisions.ReportBoxState(readable, 0, unhealthy).Should().Be(expected);
-
-    [Fact]
-    public void Missing_replica_reports_leave_boxes_readable_but_an_unreadable_store_is_unavailable()
-    {
-        var expectedReplicas = new[] { "node-a", "node-b" };
-        var reportedReplicas = new[] { "node-a" };
-        expectedReplicas.Except(reportedReplicas).Should().ContainSingle();
-        SystemStatusDecisions.ReportBoxState(redisReadable: true, missingReports: 1, unhealthyItems: 0).Should().Be("Ok");
-        SystemStatusDecisions.ReportBoxState(redisReadable: false, missingReports: 0, unhealthyItems: 0).Should().Be("Unavailable");
-    }
+    [InlineData(0, "Ok")]
+    [InlineData(1, "Attention")]
+    [InlineData(2, "Attention")]
+    public void Report_box_state_follows_the_reported_faults(int unhealthy, string expected) =>
+        SystemStatusDecisions.ReportBoxState(unhealthy).Should().Be(expected);
 
     [Theory]
     [InlineData(false, false, "Ok")]

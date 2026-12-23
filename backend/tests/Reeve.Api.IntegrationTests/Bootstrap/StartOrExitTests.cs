@@ -91,12 +91,15 @@ public sealed class StartOrExitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_variable_of_a_removed_cluster_secret_does_not_stop_the_start()
+    public async Task Variables_of_settings_no_longer_read_do_not_stop_the_start()
     {
         var environment = ServingEnvironment("start-removed-secret", out var port);
         environment["Cluster__Redis__AskAuthenticationKey_FILE"] = "/run/secrets/removed";
         environment["Cluster__Redis__AskAuthenticationPreviousKey"] = "short";
         environment["Cluster__Redis__AcceptUnauthenticatedAsks"] = "true";
+        environment["Redis__ConnectionString"] = "127.0.0.1:1";
+        environment["Redis__Password_FILE"] = "/run/secrets/removed";
+        environment["Redis__StartupWaitSeconds"] = "not-a-number";
 
         using var serving = ChildHost.Start(environment, []);
 

@@ -1,14 +1,10 @@
-using System.Net;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.ClusterHost.Automations;
 using Reeve.Api.IntegrationTests.ClusterHost.Helpers;
-using Reeve.Cluster;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
-using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -94,57 +90,6 @@ public sealed class DeviceAutomationAcceptanceTests(ClusterAcceptanceFactory fac
             finally
             {
                 await factory.StopReplicaAsync(d);
-            }
-
-            factory.AssertStillServing();
-        });
-    }
-
-    [Fact]
-    [Trait("History", "RedisOutage")]
-    public async Task With_Redis_cut_events_still_run_once_and_minimum_intervals_slots_and_rate_limits_keep_working()
-    {
-        await RunAsync(async () =>
-        {
-            var (a, b, c) = await ThreeHostsAsync();
-            var hosts = new[] { a, b, c };
-            var button = await DeviceAsync("outage-button");
-            var pressed = await AutomationAsync("outage-button", DeviceAutomationProbe.OnClick(button));
-            var camera = await DeviceAsync("outage-camera");
-            var watched = await AutomationAsync(
-                "outage-camera", DeviceAutomationProbe.OnMotion(camera, MinimumInterval), DeviceAutomationProbe.OnClick(camera));
-            var webhook = $"api/automations/triggers/webhook/{Guid.NewGuid():N}";
-            using (var before = await client.PostAsync(webhook, null))
-            {
-                before.StatusCode.Should().Be(HttpStatusCode.NotFound, "with Redis up the limiter admits and the unknown id is not found");
-            }
-
-            await factory.CutRedisAsync();
-
-            await Task.WhenAll(hosts.Select((host, i) => DeviceAutomationProbe.ClickAsync(host, button, $"during-outage-{i}")));
-            (await DeviceAutomationProbe.SettledRunsAsync(hosts, pressed[0], hosts.Length, "every replica runs the event it sees without Redis"))
-                .Should().Be(hosts.Length);
-
-            await AssertOnlyTheFirstDetectionRunsAsync(hosts, camera, watched);
-
-            var workflow = Guid.NewGuid();
-            var gates = hosts.Select(host => host.GetRequiredService<IWorkflowRunSlotGate>()).ToArray();
-            var (onA, onB) = (Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"));
-            try
-            {
-                (await gates[0].TryAcquireAsync(workflow, onA, 2, default)).Should().BeTrue();
-                (await gates[1].TryAcquireAsync(workflow, onB, 2, default)).Should().BeTrue();
-                (await gates[2].TryAcquireAsync(workflow, Guid.NewGuid().ToString("N"), 2, default)).Should().BeFalse("slots live on PostgreSQL, which the cut leaves");
-            }
-            finally
-            {
-                await gates[0].ReleaseAsync(workflow, onA);
-                await gates[1].ReleaseAsync(workflow, onB);
-            }
-
-            using (var during = await client.PostAsync(webhook, null))
-            {
-                during.StatusCode.Should().Be(HttpStatusCode.NotFound, "the limiter counts in memory, so it still admits and the unknown id is not found");
             }
 
             factory.AssertStillServing();

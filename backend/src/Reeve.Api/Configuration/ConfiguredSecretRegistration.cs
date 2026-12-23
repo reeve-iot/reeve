@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Primitives;
 using Npgsql;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Observability;
 
 namespace Reeve.Api.Configuration;
@@ -21,8 +20,8 @@ internal static class ConfiguredSecretRegistration
             var name = setting.Key.Split(':').LastOrDefault() ?? setting.Key;
             if (setting.Value is not null && IsSecretName(name))
                 registry.RegisterPermanent(setting.Value);
-            if (setting.Value is not null && IsConnectionStringSetting(name, setting.Key))
-                RegisterConnectionPassword(registry, setting.Key, setting.Value);
+            if (setting.Value is not null && IsConnectionStringSetting(setting.Key))
+                RegisterConnectionPassword(registry, setting.Value);
         }
     }
 
@@ -33,18 +32,14 @@ internal static class ConfiguredSecretRegistration
         || name.Contains("signingkey", StringComparison.OrdinalIgnoreCase)
         || name.Equals("kek", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsConnectionStringSetting(string name, string key) =>
-        name.Equals("ConnectionString", StringComparison.OrdinalIgnoreCase)
-        || key.StartsWith("ConnectionStrings:", StringComparison.OrdinalIgnoreCase) && key.Count(c => c == ':') == 1;
+    private static bool IsConnectionStringSetting(string key) =>
+        key.StartsWith("ConnectionStrings:", StringComparison.OrdinalIgnoreCase) && key.Count(c => c == ':') == 1;
 
-    private static void RegisterConnectionPassword(KnownSecretRegistry registry, string key, string value)
+    private static void RegisterConnectionPassword(KnownSecretRegistry registry, string value)
     {
         try
         {
-            if (key.StartsWith("ConnectionStrings:", StringComparison.OrdinalIgnoreCase))
-                registry.RegisterPermanent(new NpgsqlConnectionStringBuilder(value).Password);
-            else if (key.Equals("Redis:ConnectionString", StringComparison.OrdinalIgnoreCase))
-                registry.RegisterPermanent(ReeveRedisConfiguration.Parse(value).Password);
+            registry.RegisterPermanent(new NpgsqlConnectionStringBuilder(value).Password);
         }
         catch (ArgumentException) { }
     }

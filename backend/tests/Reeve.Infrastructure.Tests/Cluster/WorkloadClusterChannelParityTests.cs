@@ -31,7 +31,7 @@ public sealed class WorkloadClusterChannelParityTests
 
         foreach (var (name, wire) in library)
             wire.Should().Be(reeve[Prefix + name],
-                $"'{name}' must ride the same Redis key on both sides of the seam");
+                $"'{name}' must name the same channel on both sides of the seam");
     }
 
     [Fact]
