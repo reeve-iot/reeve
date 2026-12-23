@@ -26,7 +26,7 @@ THE STACK IS DESTROYED WHEN THE SCRIPT EXITS: unless --keep is passed, it runs
 
 Usage:
   ./deploy/scripts/smoke-quickstart.sh           # uses deploy/.env (creates from demo.env.example if missing)
-  ./deploy/scripts/smoke-quickstart.sh --no-build
+  ./deploy/scripts/smoke-quickstart.sh --build   # images built from this checkout instead of the published ones
   ./deploy/scripts/smoke-quickstart.sh --keep    # leave the stack and its volumes in place after the test
 
 Verifies:
@@ -37,12 +37,12 @@ Verifies:
 USAGE
 }
 
-BUILD_FLAG="--build"
+BUILD=0
 KEEP=0
 
 for arg in "$@"; do
   case "${arg}" in
-    --no-build) BUILD_FLAG="" ;;
+    --build)    BUILD=1 ;;
     --keep)     KEEP=1 ;;
     -h|--help)
       usage
@@ -59,8 +59,16 @@ fi
 
 "${SCRIPT_DIR}/bootstrap-secrets.sh"
 
+COMPOSE_ARGS=(-p "${PROJECT}" -f "${COMPOSE_FILE}")
+UP_ARGS=(-d)
+if [[ "${BUILD}" -eq 1 ]]; then
+  export REEVE_VERSION=smoke
+  COMPOSE_ARGS+=(-f "${DEPLOY_DIR}/docker-compose.build.yml")
+  UP_ARGS+=(--build)
+fi
+
 compose() {
-  docker compose -p "${PROJECT}" -f "${COMPOSE_FILE}" "$@"
+  docker compose "${COMPOSE_ARGS[@]}" "$@"
 }
 
 cleanup() {
@@ -74,8 +82,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "[smoke] starting compose project ${PROJECT}"
-# shellcheck disable=SC2086
-compose up -d ${BUILD_FLAG}
+compose up "${UP_ARGS[@]}"
 
 wait_for_healthy() {
   local service="$1"

@@ -130,7 +130,8 @@ No Compose file has a profile.
 | Configuration | `-f` files, in order |
 |---|---|
 | Default | `docker-compose.yml` |
-| Docker workloads | `docker-compose.yml`, `docker-compose.docker-workloads.yml` |
+| Docker workloads, the choice of `setup.sh` | `docker-compose.yml`, `docker-compose.docker-workloads.yml` |
+| Images built from the checkout | `docker-compose.yml`, `docker-compose.build.yml` |
 | Single provider with Docker workloads | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.docker-workloads.yml` |
 | Multi-replica | `docker-compose.yml`, `docker-compose.multi.yml` |
 | Single provider | `docker-compose.yml`, `docker-compose.secret-providers.yml` |

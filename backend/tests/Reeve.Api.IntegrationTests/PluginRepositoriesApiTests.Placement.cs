@@ -193,7 +193,7 @@ public sealed partial class PluginRepositoriesApiTests
         (await WaitUntilAsync(async () => (await InstanceAsync(client, created.Id)).HealthStatus == "Faulted")).Should().BeTrue();
         var faulted = await InstanceAsync(client, created.Id);
         faulted.HealthMessage.Should().Be(
-            $"The plugin type '{FactoryDeclaredPluginTypeId}' is not assigned to a pool, so it does not run. Assign it to a pool in Settings > Plugins > Pools (plugin_type_unplaced).");
+            $"The plugin type '{FactoryDeclaredPluginTypeId}' is not assigned to a pool, so it does not run. Assign it to a pool in Extensions > Plugins > Pools (plugin_type_unplaced).");
         var pluginManager = factory.Services.GetRequiredService<IPluginInstanceManager>();
         pluginManager.GetPlugin(created.Id).Should().BeNull("the type is unplaced");
 

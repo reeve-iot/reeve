@@ -40,23 +40,22 @@ and nothing in the build assumes they are checked out next to this repository.
 
 ## Running the stack
 
-From `deploy/`, copy `.env.example` to `.env`, generate the secret files under `deploy/secrets/` (signing keys, the
-database password and the initial admin password), and start the stack:
+The stack runs published images. `docker-compose.build.yml` builds the backend and the frontend from the checkout instead,
+under the tag that `REEVE_VERSION` names:
 
 ```bash
 cd deploy && cp .env.example .env
-./scripts/bootstrap-secrets.sh
-docker compose up -d     # TimescaleDB, backend, frontend
+echo "REEVE_VERSION=local" >> .env
+echo "COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml:docker-compose.docker-workloads.yml" >> .env
+./scripts/setup.sh              # the secret files and the Docker socket's group
+docker compose up -d --build    # TimescaleDB, backend, frontend
 ```
 
 The stack runs no plugin pool, so no plugin runs yet. A pool is a Reeve application that the workload provider
 runs ([plugin pools](../operations/plugin-pools.md)), and it should run the backend's own build, so a development stack
 deploys a pool built from the same checkout:
 
-1. Add `docker-compose.docker-workloads.yml` as [the Docker socket](../operations/deployment.md#the-docker-socket)
-   describes. In the orchestrator settings select the Docker provider with the network `reeve-workloads` and the gateway
-   URL `ws://reeve-backend:8080`; the overlay advertises the egress proxy as `reeve-backend` there.
-2. Build the pool image from the checkout the backend was built from and push it to a registry your Docker daemon
+1. Build the pool image from the checkout the backend was built from and push it to a registry your Docker daemon
    pulls from, such as a `registry:2` container on the host. Run this from the repository root, which is the build
    context:
 
@@ -66,11 +65,11 @@ deploys a pool built from the same checkout:
    docker push localhost:5050/reeve-plugin-pool:dev
    ```
 
-3. Point the backend at it with `Workloads__ProductImages__Components__plugin-pool__Ref=localhost:5050/reeve-plugin-pool`
+2. Point the backend at it with `Workloads__ProductImages__Components__plugin-pool__Ref=localhost:5050/reeve-plugin-pool`
    and `Workloads__ProductImages__Components__plugin-pool__Digest=<the digest the push printed>` in a Compose override
    of the backend's environment, or with `Workloads__ProductImages__Components__plugin-pool__Tag=dev`
    ([workloads configuration](../operations/workloads-configuration.md)).
-4. In Settings > Plugins > Pools deploy a pool, make it the default and assign the plugin types the backend's start
+3. In Extensions > Plugins > Pools deploy a pool, make it the default and assign the plugin types the backend's start
    lists.
 
 Rebuild and push the pool image whenever you rebuild the backend: a pool of another build is served, calls between the
@@ -109,7 +108,6 @@ deploys has to reach the backend:
 
 The simplest road to plugins remains the Compose stack above with the backend in its container.
 
-That stack runs plugin workloads on the Manual provider until you add the Docker workloads overlay.
 [Deployment](../operations/deployment.md) and [configuration](../operations/configuration.md) describe every setting.
 
 Reeve runs no MQTT broker, so an MQTT plugin needs one you start yourself; it connects with its own client to the

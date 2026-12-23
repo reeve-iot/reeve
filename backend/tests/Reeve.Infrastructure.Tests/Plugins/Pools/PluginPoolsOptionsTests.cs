@@ -43,7 +43,7 @@ public sealed class PluginPoolsOptionsTests
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("Plugins:Pools:Default:Token and Plugins:Pools:Default:RequiredProcesses are not read")
-            .And.Contain("Settings > Plugins > Pools").And.Contain("Plugins__Pools__Default__Token_FILE");
+            .And.Contain("Extensions > Plugins > Pools").And.Contain("Plugins__Pools__Default__Token_FILE");
     }
 
     [Theory]

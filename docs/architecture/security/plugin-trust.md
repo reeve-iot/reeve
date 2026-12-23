@@ -61,7 +61,7 @@ provider runs it differ in what a plugin of the pool reaches of the backend:
 | Container, files | Its own container in a Deployment that the workload provider creates from the `plugin-pool` manifest, with a Secret volume that holds the pool token only, an `emptyDir` on the node's disk for the plugin files and a memory `emptyDir` for `/tmp`; none of the backend's volumes | Its own container: the token secret, an anonymous volume for the plugin files, which has no size bound, and a `tmpfs` for `/tmp` |
 | Processes and environment | Its own `/proc`, in a pod of its own. Its environment is the one the manifest declares and the provider adds, and none of `backend.extraEnv` | Its own `/proc` and environment |
 | Memory | Its own container's resources (the manifest's requests of 100m CPU and 256Mi memory and limits of 2000m CPU and 1024Mi memory) | Its own container's limits, the manifest's: 2000m CPU and 1024Mi memory |
-| Network | The network namespace of its own pod (never the node's), not the backend's loopback: what the cluster's network lets a pod reach, the database included unless a network policy of your own stops it | The stack's default network: the backend and every other service of it, the database included by network, whose password only the backend mounts |
+| Network | The network namespace of its own pod (never the node's), not the backend's loopback: what the cluster's network lets a pod reach, the database included unless a network policy of your own stops it | The network `reeve-workloads`: the backend and the other workloads, and not the database |
 | IPC namespace, user id | Its own pod's namespace, and the user id 1654 of the image, which the manifest sets as `security.runAsUser` | Its own IPC namespace; user 1654 by default, the manifest's `security.runAsUser` |
 | ServiceAccount token | None: the pod mounts no token | Not applicable |
 
@@ -257,21 +257,19 @@ release of every privileged plugin.
 
 ## The Docker socket
 
-The Docker workload provider drives the host's Docker daemon through `/var/run/docker.sock`. The Compose
-stack leaves the socket out: it is mounted, together with the socket's group, only by the opt-in
-`docker-compose.docker-workloads.yml` overlay ([deployment](../../operations/deployment.md#the-docker-socket)).
-Without it the Automatic provider setting resolves to Manual. The Helm chart never mounts a socket; its Kubernetes
+The Docker workload provider drives the host's Docker daemon through its socket. The overlay
+`docker-compose.docker-workloads.yml`, which `setup.sh` turns on, mounts it together with the socket's group
+([deployment](../../operations/deployment.md#the-docker-socket)). Without the overlay the Automatic provider setting resolves to Manual. The Helm chart never mounts a socket; its Kubernetes
 provider works through a namespaced Role. The overlay refuses an unset `DOCKER_GID`.
 
 **What the socket grants.** The socket is the daemon's full API with no authorisation of its own. Whoever can
 open it can create a container that is privileged, runs in the host's PID and network namespaces, and
-bind-mounts the host's root filesystem. That is root on the host, not a narrower Docker permission.
+bind-mounts the host's root filesystem. With Docker in its default mode that is root on the host, not a narrower Docker
+permission; with rootless Docker it is what the user who runs the daemon may do.
 
-**Who holds it.** Everything that runs in the backend process: the host itself. A pool, the
-default pool of the chart's Deployment and of the Compose service included, runs in a container of its own and holds the
-socket only where the operator mounted it, and so does every plugin of it (see [how a plugin runs](#how-a-plugin-runs)).
-A plugin needs no permission to reach the socket; it opens the same file the provider does. A
-remote-code-execution bug in the backend, or in any library it loads, is root on the host too.
+**Who holds it.** Only the backend process. Plugins and workflow scripts run in a pool, a container of its own that does not get the
+socket (see [how a plugin runs](#how-a-plugin-runs)). A
+remote-code-execution bug in the backend, or in any library it loads, holds it too.
 
 **A read-only mount restricts nothing.** `:ro` on the socket's bind mount stops the container from replacing
 or removing the socket file. Connecting to a Unix socket is not a write to the filesystem, so every API call,
@@ -291,7 +289,7 @@ so it would admit them for any caller.
 | The Manual provider | No socket at all. Reeve renders the workload artifacts and you run them with your own tooling |
 | The Kubernetes provider | The backend holds a namespaced Role, not a node's daemon. The namespace's Pod Security Admission level decides how privileged a workload may be, and workloads can run in user namespaces (`hostUsers: false`) |
 | A dedicated virtual machine | Run the whole stack on a VM that holds nothing else, so root on that host is root on a disposable machine. A remote daemon is not supported, so the daemon runs on the same VM |
-| Rootless Docker, or rootless Podman | The daemon runs as an unprivileged user, so its socket grants that user, not root. Bind that socket to `/var/run/docker.sock` in the backend in place of the host's, and make sure the backend's user can open it. Device passthrough, host networking and privileged workloads are limited or unavailable; Podman is supported best-effort through its Docker-compatible socket |
+| Rootless Docker, or rootless Podman | The daemon runs as an unprivileged user, so its socket grants that user, not root. `setup.sh` recognises rootless Docker and mounts its socket. Device passthrough, host networking and privileged workloads are limited or unavailable; Podman is supported best-effort through its Docker-compatible socket |
 | `userns-remap` | Root inside a container maps to an unprivileged host range, which contains a workload that breaks out. It does not contain a socket holder: the API lets a caller ask for `UsernsMode: host` and a privileged container |
 
 ## Operator checklist
@@ -308,8 +306,8 @@ so it would admit them for any caller.
    [network egress](network-egress.md).
 7. **Review parked updates** rather than approving them unread; a park means the release asked for
    something the current grant does not give.
-8. **Leave the Docker socket out** unless you run workloads on Docker. With it, every plugin is
-   root on the host; see [the Docker socket](#the-docker-socket).
+8. **Consider rootless Docker** for a Compose install, so that the backend's Docker socket does not grant root on
+   the machine; see [the Docker socket](#the-docker-socket).
 
 ## Why a park or a refusal happened
 

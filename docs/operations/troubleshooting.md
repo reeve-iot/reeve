@@ -331,10 +331,10 @@ Two starts are refused before the first migration step, and the log says what to
   (and `Plugins__Pools__Default__Token_FILE`): remove them, start, then deploy a pool in the panel, make it the default
   and assign the plugin types the start lists ([upgrading](upgrading.md#plugin-pools-are-reeve-applications)).
 - `Managed:Pools is not read` names a leftover `Managed:Pools` section: remove it and every `Managed__Pools__`
-  variable, start, then deploy the pools in Settings > Plugins > Pools.
+  variable, start, then deploy the pools in Extensions > Plugins > Pools.
 
 One Warning is logged and nothing is refused: `The native plugin types a, b are not assigned to a pool and do not run`.
-Assign each type in Settings > Plugins > Pools; the instances then start without a restart.
+Assign each type in Extensions > Plugins > Pools; the instances then start without a restart.
 
 ### A pool or assignment refusal
 
@@ -352,7 +352,7 @@ dialog that sent the request, which stays open.
 | `pool_name_invalid` | 400 | The name is blank, over 100 characters or holds a control or invisible formatting character | Choose another name |
 | `pool_exists` | 409 | A pool has this id | Choose another id, or use the pool that exists |
 | `pool_unknown` | 404 | No pool has this id, or it was deleted meanwhile | Reload the tab |
-| `pool_has_types` | 409 | The pool still holds installed plugin types, which the text names (ten, and the count of the rest), or a type was assigned to it while it was being deleted; the default pool is no exception | Move the types to another pool in Settings > Plugins > Pools, or uninstall them, then delete the pool |
+| `pool_has_types` | 409 | The pool still holds installed plugin types, which the text names (ten, and the count of the rest), or a type was assigned to it while it was being deleted; the default pool is no exception | Move the types to another pool in Extensions > Plugins > Pools, or uninstall them, then delete the pool |
 | `pool_cluster_busy` | 409 | The silos of the pool kept changing their membership rows while the delete marked them dead; the pool's token is revoked and nothing else was removed | Delete the pool again, or give it a new token |
 | `pool_delete_timed_out` | 409 | The delete did not finish within 53 s (the workload's teardown or the cluster database was slow); what it removed stays removed, and the pool's token is revoked | Delete the pool again, or give it a new token |
 | `pool_default_changed` | 409 | Another change of the default pool committed first | Reload the pools and make the pool the default again |
@@ -441,7 +441,7 @@ type and no code ([automation reference](../reference/automation-and-workflows.m
 | Symptom | Cause | What to do |
 |---|---|---|
 | A workload sits waiting for an adapter session forever | One of: no connection attempt at all, a transport failure, a bad token, an instance-identifier mismatch, or connected but no handshake | Read the last connection outcome in the diagnostics panel; it names which. No attempt at all means a wrong gateway URL, blocked egress, or a container that is not running |
-| The effective workload provider reads Manual, or Docker workloads stop converging and report the daemon unreachable | The Compose files in use do not include the Docker workloads overlay, so the backend has no Docker socket. Automatic then resolves to Manual, and a workload already deployed on Docker stays bound to a daemon the backend can no longer reach | To keep workloads on Docker, set `DOCKER_GID` and add `docker-compose.docker-workloads.yml` (`COMPOSE_FILE` in `.env` keeps it in every later command); see [the Docker socket](deployment.md#the-docker-socket). To leave Docker, add the overlay long enough to switch each Docker workload to Manual or reinstall it on Kubernetes and to set the provider to Automatic or Manual, then drop it |
+| The effective workload provider reads Manual, or Docker workloads stop converging and report the daemon unreachable | The Compose files in use do not include the Docker workloads overlay, so the backend has no Docker socket. Automatic then resolves to Manual, and a workload already deployed on Docker stays bound to a daemon the backend can no longer reach | To keep workloads on Docker, run `./scripts/setup.sh`, which adds the overlay to `.env` (a `COMPOSE_FILE` that is set already has to name it), and start the stack again; see [the Docker socket](deployment.md#the-docker-socket). To leave Docker, add the overlay long enough to switch each Docker workload to Manual or reinstall it on Kubernetes and to set the provider to Automatic or Manual, then drop it |
 | A Docker workload passed install preflight but never opens a session | The Docker preflight checks the gateway URL without dialling it: set, parseable, `ws` or `wss`, and not a loopback or wildcard host unless the sidecar uses the host network. A well-formed URL the shared workload network cannot route to passes | Read the last connection outcome as in the row above. From a container on the same network, connect to the gateway's host and port; if that fails, point the Docker gateway URL under Integrations → Workloads at an address that network can reach |
 | A workload's sidecar is never created and it sits awaiting consent | The plugin's grant does not carry the deployment permission | Re-grant it, or the publisher must declare it. A manifest declaring no permissions parks its workload forever |
 | Adapter pods run but never reach healthy in a default-deny cluster | Sidecar pods carry labels no existing policy anticipates, so their one egress to the backend is denied | Add a policy selecting the installation or instance label, allowing the backend port plus name resolution. Host-network adapters egress from the node and are not covered by pod-selector rules |

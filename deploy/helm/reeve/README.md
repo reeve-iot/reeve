@@ -22,6 +22,12 @@ this page covers installation and the settings that need explaining.
 - An ingress controller, if you want to reach Reeve from outside the cluster. The chart's ingress annotations assume
   ingress-nginx.
 
+## Quick start
+
+The shortest way to a working Reeve, with a single-instance database and no Ingress, is the [quick start on
+Kubernetes](../../../docs/operations/deployment.md#quick-start-on-kubernetes). It uses the files in
+[deploy/helm/quickstart](../quickstart). The steps below build a production install.
+
 ## Installation
 
 ### 1. Create the database
@@ -107,6 +113,10 @@ kubectl -n reeve create secret generic reeve-app-secrets \
 ### 3. Create a values file
 
 ```yaml
+workloads:
+  kubernetes:
+    enabled: true
+
 secrets:
   jwtSigningKey:
     existingSecret: { name: reeve-app-secrets, key: jwt-signing-key }
@@ -144,7 +154,8 @@ ingress:
 Without `/hubs`, the real-time connections go through the frontend and are cut at the ordinary 120-second Ingress
 timeout. The frontend does not proxy `/ws/workloads`, so without that path workloads
 cannot connect.
-`values.example.yaml` next to the chart is a larger starting point.
+`workloads.kubernetes.enabled` lets Reeve run the plugin pools and the containers of plugins; without it no plugin can be
+installed. `values.example.yaml` next to the chart is a larger starting point.
 
 The values file sets no image tags. The chart runs the images of its own `appVersion`, so installing a newer chart
 version upgrades the images with it (see [Images](../../../docs/operations/helm-values.md#images)).
@@ -153,7 +164,7 @@ version upgrades the images with it (see [Images](../../../docs/operations/helm-
 
 ```bash
 helm install reeve oci://ghcr.io/reeve-iot/charts/reeve \
-  --version 1.1.0 \
+  --version 1.6.0 \
   --namespace reeve \
   -f values.yaml
 ```
@@ -169,7 +180,8 @@ kubectl logs -n reeve -l app.kubernetes.io/component=backend --tail=100
 ```
 
 Sign in as `admin` with the password stored under `bootstrap-admin-password` in `reeve-app-secrets`. Reeve asks you to
-change it at the first sign-in.
+change it at the first sign-in. Then switch the menu to **Advanced**, open **Extensions > Plugins > Pools**, deploy a pool
+and make it the default; plugins are installed from the **Marketplace** tab.
 
 ## Configuration
 
@@ -190,7 +202,7 @@ values most installs set:
 
 ## Plugin pools
 
-The chart runs no plugin pool. Reeve deploys each pool from Settings > Plugins > Pools as an application, through the
+The chart runs no plugin pool. Reeve deploys each pool from Extensions > Plugins > Pools as an application, through the
 Kubernetes workload provider (`workloads.kubernetes.enabled`), and gives it its token. The chart refuses `pools` and
 `defaultPool`, and a `Plugins__Pools__Default__*` or `Plugins__Pools__EgressProxy__*` entry in `backend.extraEnv`. Every
 backend pod offers `backend.poolEgressProxy.port` (default 1080, never 8080) on every address as the proxy the pools
@@ -245,7 +257,7 @@ More in [Troubleshooting](../../../docs/operations/troubleshooting.md).
 High availability, three replicas (each on its own node where possible, with a disruption budget):
 
 ```bash
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.1.0 \
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.0 \
   --namespace reeve \
   -f values.yaml \
   --set replicaCount=3
@@ -254,7 +266,7 @@ helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.1.0 \
 An external PostgreSQL:
 
 ```bash
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.1.0 \
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.0 \
   --namespace reeve \
   -f values.yaml \
   --set postgresql.external.useCnpgSecret=false \

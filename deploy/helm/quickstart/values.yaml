@@ -1,0 +1,18 @@
+workloads:
+  kubernetes:
+    enabled: true
+
+postgresql:
+  external:
+    host: reeve-db
+    existingSecret: reeve-secrets
+    existingSecretPasswordKey: database-password
+    useCnpgSecret: false
+
+secrets:
+  jwtSigningKey:
+    existingSecret: reeve-secrets
+  oidcStateSigningKey:
+    existingSecret: reeve-secrets
+  bootstrapAdminPassword:
+    existingSecret: reeve-secrets

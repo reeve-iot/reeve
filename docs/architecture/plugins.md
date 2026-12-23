@@ -3207,7 +3207,7 @@ table holds a handful of rows. The token travels in the `Authorization: Bearer` 
 (`plugin_pools.protected_token`, purpose `Reeve.PluginPools.Token.v1`, `PoolTokenProtector`), from which the workload
 credential port hands the token to the pool's workload as its provisioned credential `pool-token`, the variable
 `REEVE_POOL_TOKEN`. No answer holds a token. A copy the key ring cannot read any longer refuses the credential with a
-text that says to give the pool a new token in Settings > Plugins > Pools. A row without an application, from an
+text that says to give the pool a new token in Extensions > Plugins > Pools. A row without an application, from an
 installation older than pools as applications, has no copy and cannot connect. No token and no hash of one is written
 to a log, an exception, an audit entry, a trace or a metric tag, and the class that carries a generated token does not
 print it.
@@ -4009,7 +4009,7 @@ checked accessors](constraints.md#a-running-plugin-is-dispatched-to-through-the-
 A pool is deployed only through its request, as a Reeve application. The backend refuses to start while a
 `Managed:Pools` section or a `Managed__Pools__` variable is present (`PluginPoolsOptions.LeftoverManagedPoolsText`), and
 while `Plugins:Pools:Default:Token` or `Plugins:Pools:Default:RequiredProcesses` is set, in any of its forms, with a
-text that says to remove them and deploy the pools in Settings > Plugins > Pools.
+text that says to remove them and deploy the pools in Extensions > Plugins > Pools.
 
 ### Plugin files in a pool
 

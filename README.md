@@ -102,64 +102,61 @@ parallel instance. More in [when to choose Reeve](docs/reference/when-to-choose.
 
 ### Docker Compose
 
-Requirements: Linux with Docker and the Compose plugin, and `openssl` for the secrets script. The host needs no .NET
-SDK or Node.js.
+On a Linux machine with Docker and the Compose plugin:
 
 ```bash
-git clone https://github.com/reeve-iot/reeve.git
+git clone --depth 1 --branch v1.6.0 https://github.com/reeve-iot/reeve.git
 cd reeve/deploy
-cp .env.example .env
-./scripts/bootstrap-secrets.sh
-docker compose up -d
+./scripts/setup.sh
+docker compose up -d --wait
 ```
 
-The script creates the missing files under `deploy/secrets/`, in a directory only its owner can enter, and never
-replaces an existing file. The directory is ignored by git. The stack brings up TimescaleDB, the backend and the
-production frontend build on <http://localhost:5173>, which proxies the API to the backend. It starts no plugin pool: to
-run plugins, add `deploy/docker-compose.docker-workloads.yml` and deploy a pool in Settings > Plugins > Pools
-([plugin pools](docs/operations/plugin-pools.md)). The default services bind their ports to
-loopback, and the backend itself listens on `BACKEND_PORT` (8080). The Swagger UI is served only by a backend running in the Development environment, not by this
-stack.
+1. Open <http://localhost:5173> and sign in as `admin` with the password from
+   `deploy/secrets/bootstrap-admin-password`, then set your own. A short wizard asks for the time zone, the language
+   and the currency.
+2. Switch the menu from **Basic** to **Advanced**, open **Extensions > Plugins > Pools** and choose **Deploy pool**. Give
+   it an id and a name (`main` and `Main`, for example) and keep the settings it offers. The pool shows **Connected**
+   within a minute.
+3. Choose **Make default** on the pool.
+4. Install plugins from the **Marketplace** tab on the same page. It fills within a few minutes of the first start.
 
-Open <http://localhost:5173> and sign in as `admin` with the password the script wrote to
-`deploy/secrets/bootstrap-admin-password`. Reeve asks you to change it at the first sign-in.
+Reeve runs plugins as containers on the machine's own Docker, and `setup.sh` gives it the Docker socket for that. It works
+with rootless Docker too, and then nothing on the machine has root. See [the Docker
+socket](docs/operations/deployment.md#the-docker-socket), and [reaching Reeve from other
+devices](docs/operations/deployment.md#reaching-it-from-other-devices).
 
-The default stack does not give the backend the host's Docker socket, so plugin sidecars run on the manual provider:
-Reeve renders them and you run them. To let Reeve run them on this machine's Docker, add
-`docker-compose.docker-workloads.yml` and set `DOCKER_GID`. That hands the backend, and every plugin in it,
-root on the host. See [the Docker socket](docs/operations/deployment.md#the-docker-socket).
-
-### Demo
-
-To start with a seeded household (rooms, virtual devices, scenes and a library of workflows), use the demo settings
-and the Docker workloads overlay, because the demo's virtual devices run as a Docker workload:
-
-```bash
-cd deploy
-cp demo.env.example .env
-echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env
-./scripts/bootstrap-secrets.sh
-docker compose -f docker-compose.yml -f docker-compose.docker-workloads.yml up -d
-```
-
-The overlay hands the backend the host's Docker socket, which is root on the host, so run the demo on a machine you can
-spare. The demo has no shared or published password: sign in as described above. The virtual-devices plugin image and the plugin index it comes from are published separately from this repository.
+To look around in a furnished home first, choose **Seed demo content** in **System > Home settings** once the pool is the
+default: it adds rooms, simulated devices, scenes and workflows.
 
 ### Kubernetes
 
-The Helm chart is published as an OCI artifact. It needs a PostgreSQL 18 database with TimescaleDB (the chart deploys
-none):
+On a cluster with a default StorageClass:
 
 ```bash
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve \
-  --version 1.4.2 \
-  --namespace reeve --create-namespace \
-  -f values.yaml
+BASE=https://raw.githubusercontent.com/reeve-iot/reeve/v1.6.0/deploy/helm/quickstart
+
+kubectl create namespace reeve
+kubectl -n reeve create secret generic reeve-secrets \
+  --from-literal=database-password="$(openssl rand -hex 32)" \
+  --from-literal=jwt-signing-key="$(openssl rand -hex 64)" \
+  --from-literal=oidc-state-signing-key="$(openssl rand -hex 48)" \
+  --from-literal=bootstrap-admin-password="$(openssl rand -hex 16)"
+kubectl -n reeve apply -f $BASE/database.yaml
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.0 \
+  --namespace reeve -f $BASE/values.yaml
 ```
 
-The [chart README](deploy/helm/reeve/README.md) walks through creating the database, the secrets and a values file.
-For GitOps, see the [Argo CD `Application` template](docs/operations/deployment.md#argo-cd); for production
-topologies, see the [operator guide](docs/operations/README.md).
+Then wait for the backend, read the administrator's password and open the application on <http://localhost:5173>:
+
+```bash
+kubectl -n reeve rollout status deployment/reeve-backend
+kubectl -n reeve get secret reeve-secrets -o jsonpath='{.data.bootstrap-admin-password}' | base64 -d; echo
+kubectl -n reeve port-forward service/reeve-frontend 5173:80
+```
+
+Deploy a pool, make it the default and install plugins, as above. For an Ingress, a database with a standby and more
+replicas, see the [chart README](deploy/helm/reeve/README.md) and the [operator guide](docs/operations/README.md). For
+GitOps, see the [Argo CD `Application` template](docs/operations/deployment.md#argo-cd).
 
 ### Images
 
@@ -171,7 +168,7 @@ topologies, see the [operator guide](docs/operations/README.md).
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | The optional Matter bridge |
 | `ghcr.io/reeve-iot/reeve-media-plane` | The optional camera media plane: MediaMTX and the go2rtc remux |
 
-Tags are `1.4.2`, `1.4`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.5.0-rc.1`. Images are published for linux/amd64 and linux/arm64. The Android
+Tags are `1.6.0`, `1.6`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.6.0-rc.1`. Images are published for linux/amd64 and linux/arm64. The Android
 companion is an APK attached to each [GitHub release](https://github.com/reeve-iot/reeve/releases).
 
 ### Backup
@@ -198,7 +195,7 @@ built on (`minSdkVersion`), and the backend refuses one built on an SDK it does 
 
 A plugin declares what it needs (permissions, device types, outbound hosts) and the operator grants it. Before
 publishing, read [plugin trust](docs/architecture/security/plugin-trust.md): a plugin is trusted code that
-runs in a pool as the pool's operating-system user, and operators are entitled to know what they are consenting to.
+runs in its pool without a sandbox, and operators are entitled to know what they are consenting to.
 
 ## How it is built
 

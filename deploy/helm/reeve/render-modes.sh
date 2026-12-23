@@ -1405,7 +1405,7 @@ refuses "(pool-2) an empty pools list left in the values is refused" "$POOLS_REF
   "${SETS[@]}" --set-json 'pools=[]'
 refuses "(pool-2) a pools map left in the values is refused" "$POOLS_REFUSAL" \
   "${SETS[@]}" --set-json 'pools={}'
-refuses "(pool-2) the refusal names the Pools tab" "Settings > Plugins > Pools" \
+refuses "(pool-2) the refusal names the Pools tab" "Extensions > Plugins > Pools" \
   "${SETS[@]}" --set-json 'pools=[]'
 refuses "(pool-2) defaultPool is refused and names where the pool goes" "defaultPool is not a setting of this chart" \
   "${SETS[@]}" --set defaultPool.mode=sidecar

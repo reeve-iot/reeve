@@ -584,7 +584,7 @@ describe('PluginPoolsPage default pool', () => {
 
   it('showsTheRefusalOfDeletingAPoolThatHoldsTypesAsReturned', async () => {
     statefulPools([defaultPool, connectedPool])
-    const text = "The pool 'default' still holds the installed plugin types matter. Move them to another pool in Settings > Plugins > Pools, or uninstall them, before deleting it."
+    const text = "The pool 'default' still holds the installed plugin types matter. Move them to another pool in Extensions > Plugins > Pools, or uninstall them, before deleting it."
     server.use(http.delete('/api/plugins/pools/default', () => refusal(409, 'pool_has_types', text)))
 
     await renderApp({ path: PATH })
@@ -650,7 +650,7 @@ describe('PluginPoolsPage default pool', () => {
     await renderApp({ path: PATH })
 
     expect(await screen.findByTestId('pools-none-notice'))
-      .toHaveTextContent('Plugins cannot be installed or updated while no plugin pool exists. Deploy a pool in Settings > Plugins > Pools and make it the default.')
+      .toHaveTextContent('Plugins cannot be installed or updated while no plugin pool exists. Deploy a pool in Extensions > Plugins > Pools and make it the default.')
     expect(screen.queryByTestId('pools-no-default-notice')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^deploy pool$/i })).toBeEnabled()
   })

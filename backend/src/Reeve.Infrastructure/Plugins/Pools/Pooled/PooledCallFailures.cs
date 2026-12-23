@@ -9,7 +9,7 @@ internal static class PooledCallFailures
     public const string TypeUnplacedCode = "plugin_type_unplaced";
 
     public static string TypeUnplacedText(string pluginTypeId) =>
-        $"The plugin type '{pluginTypeId}' is not assigned to a pool, so it does not run. Assign it to a pool in Settings > Plugins > Pools ({TypeUnplacedCode}).";
+        $"The plugin type '{pluginTypeId}' is not assigned to a pool, so it does not run. Assign it to a pool in Extensions > Plugins > Pools ({TypeUnplacedCode}).";
 
     public static PooledPluginCallException TypeUnplaced(string pluginTypeId) =>
         new(TypeUnplacedCode, TypeUnplacedText(pluginTypeId)) { AwayPoolId = null };
