@@ -1,8 +1,10 @@
 use super::Group;
 use crate::Call;
-use crate::host::{Answer, fail};
+use crate::host::{Answer, Host, fail};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::Mutex;
+use std::thread::{self, JoinHandle};
 
 pub const GROUP: Group = Group {
     operations: &["alert.subscribe", "alert.deliver", "alert.unsubscribe"],
@@ -10,7 +12,18 @@ pub const GROUP: Group = Group {
     call,
 };
 
-static FAREWELL: Mutex<Option<Value>> = Mutex::new(None);
+struct Subscription {
+    host: Host,
+    farewell: Option<Value>,
+    watching: Option<JoinHandle<()>>,
+}
+
+static OPEN: Mutex<Option<HashMap<String, Subscription>>> = Mutex::new(None);
+static ENDED: Mutex<Option<Host>> = Mutex::new(None);
+
+fn open<T>(work: impl FnOnce(&mut HashMap<String, Subscription>) -> T) -> T {
+    work(OPEN.lock().unwrap().get_or_insert_default())
+}
 
 fn call(call: &Call) -> Answer {
     match call.operation {
@@ -24,32 +37,68 @@ fn subscribe(call: &Call) -> Answer {
     match call.text("subscriber") {
         "NativePluginTwin.TwinFailingAlertSubscriber" => {
             call.host.log(2, "failing");
+            *ENDED.lock().unwrap() = Some(call.host);
             broken("operation", "the subscriber does not start")
         }
         "NativePluginTwin.TwinPanickingAlertSubscriber" => panic!("the subscriber broke"),
-        _ => ask(call, "subscribed"),
+        _ => {
+            let subscription = Subscription {
+                host: call.host,
+                farewell: None,
+                watching: None,
+            };
+            open(|all| all.insert(call.text("subscriptionId").into(), subscription));
+            ask(call, "subscribed")
+        }
     }
 }
 
 fn deliver(call: &Call) -> Answer {
     let alert = &call.request["alert"];
     let message = text(alert, "message");
+    let id = call.text("subscriptionId");
+    let Some(host) = open(|all| all.get(id).map(|one| one.host)) else {
+        return fail("NOT_FOUND", format!("There is no subscription {id}."));
+    };
     match text(alert, "code") {
         "record" => record(call, alert),
         "ask" => ask(call, message),
         "audit" => audit(call, message),
         "wait" => wait(call, message),
+        "later" => {
+            later(host, message.split(' ').rev().map(str::to_owned).collect());
+            Ok(Value::Null)
+        }
+        "watch" => {
+            let watching = thread::spawn(move || watch(host));
+            open(|all| all.get_mut(id).unwrap().watching = Some(watching));
+            Ok(Value::Null)
+        }
+        "ended" => ENDED
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap()
+            .call("host.info", json!({})),
         "fail" => broken(text(alert, "severity"), message),
         _ => {
-            *FAREWELL.lock().unwrap() = Some(alert.clone());
+            open(|all| all.get_mut(id).unwrap().farewell = Some(alert.clone()));
             Ok(Value::Null)
         }
     }
 }
 
 fn unsubscribe(call: &Call) -> Answer {
+    let id = call.text("subscriptionId");
+    let Some(subscription) = open(|all| all.remove(id)) else {
+        return fail("NOT_FOUND", format!("There is no subscription {id}."));
+    };
+    if let Some(watching) = subscription.watching {
+        watching.join().unwrap();
+    }
+    *ENDED.lock().unwrap() = Some(subscription.host);
     call.host.log(2, "unsubscribed");
-    match FAREWELL.lock().unwrap().take() {
+    match subscription.farewell {
         Some(alert) => broken(text(&alert, "severity"), text(&alert, "message")),
         None => Ok(Value::Null),
     }
@@ -91,6 +140,29 @@ fn audit(call: &Call, actions: &str) -> Answer {
         )?;
     }
     Ok(Value::Null)
+}
+
+fn later(host: Host, mut actions: Vec<String>) {
+    match actions.pop() {
+        Some(action) => host.call_async(
+            "audit.write",
+            json!({ "action": action, "entityType": "alert" }),
+            move |answer| {
+                if answer.is_ok() {
+                    later(host, actions);
+                }
+            },
+        ),
+        None => host.log(2, "later is over"),
+    }
+}
+
+fn watch(host: Host) {
+    host.wait_until_cancelled(i32::MAX);
+    let last = json!({ "action": "last", "entityType": "alert" });
+    if host.call("audit.write", last).is_ok() {
+        host.log(2, "stopped watching");
+    }
 }
 
 fn wait(call: &Call, name: &str) -> Answer {
