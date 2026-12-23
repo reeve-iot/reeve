@@ -41,6 +41,7 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
     private readonly ILogger logger;
     private readonly string pluginTypeId;
     private readonly HashSet<string> categories;
+    private volatile bool disposed;
 
     public PoolLinkReceiver(LinkedServices services, string pluginTypeId, TimeProvider clock, string? build = null)
     {
@@ -90,6 +91,11 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
                 }
 
                 loans[loan.LoanId] = services.Homes.Lend(loan.BindingId, loan.HomeReplicaId, loan.Incarnation);
+                if (disposed)
+                {
+                    ReturnAll();
+                }
+
                 break;
             case LinkTargets.Return:
                 if (loans.TryRemove(Read(payload, LinkJson.Default.LinkReturn).LoanId, out var returned))
@@ -105,6 +111,14 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
 
     public void Dispose()
     {
+        disposed = true;
+        ReturnAll();
+        measurements.Dispose();
+        hello.TrySetException(new PoolCallException(PoolCallCodes.SessionEnded, "The plugin process ended before it was ready."));
+    }
+
+    private void ReturnAll()
+    {
         foreach (var loanId in loans.Keys)
         {
             if (loans.TryRemove(loanId, out var loan))
@@ -112,9 +126,6 @@ internal sealed partial class PoolLinkReceiver : ILinkReceiver, IDisposable
                 loan.Dispose();
             }
         }
-
-        measurements.Dispose();
-        hello.TrySetException(new PoolCallException(PoolCallCodes.SessionEnded, "The plugin process ended before it was ready."));
     }
 
     private static T Read<T>(ReadOnlyMemory<byte> payload, JsonTypeInfo<T> info)

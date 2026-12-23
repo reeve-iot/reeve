@@ -290,6 +290,19 @@ public sealed class PoolLinkTests
     }
 
     [Fact]
+    public void A_loan_that_arrives_after_the_end_of_the_process_is_returned_at_once()
+    {
+        var receiver = Receiver();
+        receiver.Dispose();
+
+        receiver.Post(
+            new PoolRequestContext(LinkTargets.Lend, new Dictionary<string, string>()),
+            JsonSerializer.SerializeToUtf8Bytes(new LinkLoan(Guid.NewGuid(), Subject, "replica-a", null), LinkJson.Default.LinkLoan));
+
+        homes.Lent.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_feed_frame_arrives_as_it_was_sent()
     {
         (Guid InstanceId, FeedFrame Frame) seen = default;
