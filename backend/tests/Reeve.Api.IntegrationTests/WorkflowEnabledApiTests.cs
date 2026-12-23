@@ -33,7 +33,7 @@ public sealed partial class WorkflowEnabledApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var created = await client.PostAsJsonAsync("/api/workflows",
-            new CreateWorkflowRequest("Switchable", "x", SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest("Switchable", "x", SeededWorkflow.OneBlock, null, null));
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         return (await created.Content.ReadCreatedWorkflowAsync())!.Id;
     }
@@ -117,7 +117,7 @@ public sealed partial class WorkflowEnabledApiTests : IDisposable
     {
         var workflowId = await CreateWorkflowAsync();
         var created = await client.PostAsJsonAsync("/api/workflows",
-            new CreateWorkflowRequest("Left on", "x", SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest("Left on", "x", SeededWorkflow.OneBlock, null, null));
         var other = (await created.Content.ReadCreatedWorkflowAsync())!.Id;
 
         var off = await client.PutAsJsonAsync($"/api/workflows/{workflowId}/enabled", new SetEnabledRequest(false));

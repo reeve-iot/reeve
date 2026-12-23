@@ -5,7 +5,8 @@ using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
-internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScopeFactory scopes, WorkflowRunScripting scripting, WorkflowRunExecutionCount execution)
+internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScopeFactory scopes, WorkflowRunScripting scripting, WorkflowRunExecutionCount execution,
+    InterruptedRunHold hold)
     : IMachineLeafHost, IAsyncDisposable
 {
     private AsyncServiceScope? segment;
@@ -13,10 +14,11 @@ internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScop
 
     internal IServiceProvider Services => (segment ??= scopes.CreateAsyncScope()).ServiceProvider;
 
-    public Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken)
+    public async Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken)
     {
+        await hold.WaitAsync(image.Clock.StartedAt, cancellationToken).ConfigureAwait(false);
         execution.Executing();
-        return runner.RunAsync(program, image, invoke, Services, cancellationToken);
+        return await runner.RunAsync(program, image, invoke, Services, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken) =>

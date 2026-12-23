@@ -44,8 +44,8 @@ The Workflow Input node is present even with zero declared parameters. To carry 
 use passthrough, not a second root.
 
 **A workflow can be switched off.** Reeve stores the flag in `automation.workflow_enabled_states`. One check decides
-every start: trigger and schedule fires, webhooks, a script's `Host.TriggerWorkflowAsync`, debug runs, the
-sub-workflow block (before its child starts) and `POST /api/workflows/{id}/execute`. The execute endpoint checks
+every start: trigger and schedule fires, webhooks, a script's `Host.TriggerWorkflowAsync`, debug runs and
+`POST /api/workflows/{id}/execute`, and it refuses the whole start of a workflow that calls a switched-off one. The execute endpoint checks
 ownership first, so a refusal does not reveal another user's workflow. A refused start is a 400 on the execute
 endpoint, `NotRunnable` for a script and a logged verdict for a trigger. A workflow with no state row runs. If the
 state cannot be read, the start goes through with a warning. The workflow list and detail endpoints show the stored
@@ -144,13 +144,14 @@ workflow an execution timeout or a retry policy of more than one attempt is refu
 | Any other edit of a workflow that is in this state already | It saves and publishes, and the save shows the finding. |
 
 Remove the setting from the called workflow and set the timeout and the retry on the call node of each calling
-workflow. A start is not refused for it: a workflow that is in this state already runs, and its own timeout and retry
-apply to the call until you move them. A blueprint update is not judged either.
+workflow. A workflow that is in this state already does not start: the start is refused with the same code, and the alert
+[`workflow.called_run_policy`](../operations/upgrading.md#workflows-that-call-a-workflow-with-its-own-run-policy) names
+it. A workflow that calls such a workflow does not start either. A blueprint update is not judged.
 
 ## A run is pinned to the version tree it started with
 
 At root start the engine records the root's version and builds a **manifest** pinning every statically referenced
-sub-workflow to its then-published version. Suspend and resume, restart and crash recovery reload the pinned versions,
+sub-workflow to its then-published version. Every wake, move and recovery of the run reloads the pinned versions,
 never the live current version.
 
 There is no fallback. An unresolvable pin fails the run with an explicit reason. Edits reach only new runs, and a
@@ -179,8 +180,12 @@ A run already under way is never re-judged. A refusal is reported by door:
 
 A script-started run that parks on a wait before reaching an ending (`WaitForTrigger`, `WaitForProperty`,
 `WaitTemplate`, or a `SubWorkflow` whose child parks) is not refused. `Host.TriggerWorkflowAsync` throws
-`WorkflowParkedException` with the `WorkflowId` and the parked run's `ExecutionId`, and the run resumes on its own. A
-`WaitForDuration` never parks such a run: it sleeps in place and the script waits.
+`WorkflowParkedException` with the `WorkflowId` and the parked run's `ExecutionId`, and the run goes on by itself. A
+`WaitForDuration` is not such a wait: the script waits through it, for at most 24 hours.
+
+A replica that stops ends the waits of its script and execute callers with `child_outcome_lost` while the run goes on
+([a caller that waits](../architecture/cluster.md#a-caller-that-waits-for-the-outcome)). A script that is cancelled does
+not cancel the run it started.
 
 ## Triggers
 
@@ -352,9 +357,8 @@ Every fire takes these steps in this order:
 
 | Rule | Detail |
 |---|---|
-| A configuration edit does not cancel a run | A run that a trigger has started goes on when the trigger is edited or disabled. Deleting the workflow cancels it. |
-| 32 trigger-started runs at once per replica | A start above that waits until one of them ends. A sleeping run keeps its place until it wakes, but a sleep of `DurableSleepParkWhenAtLeastSeconds` or longer parks and frees it (see [A long sleep parks its run](#a-long-sleep-parks-its-run)). |
-| Fires in memory end with their replica | A stopping replica starts no more trigger runs, and a crash loses the fires still waiting in its queues. The state of parked and resumable runs is in PostgreSQL. |
+| A configuration edit does not cancel a run | A run that a trigger has started goes on when the trigger is edited or disabled. A workflow with an unfinished run cannot be deleted. |
+| Fires in memory end with their replica | A crash loses the fires still waiting in its queues. The state of runs is in PostgreSQL. |
 
 ## Combining triggers
 
@@ -404,69 +408,9 @@ against a compatible SDK. For a plugin that runs in a pool the pool reads the de
 the pool reads it fails the description of the whole assembly, so none of the plugin's blocks is described and every
 pooled type of that assembly fails to start with `factory_failed` naming the block factory class.
 
-The backend registers the blocks of a pooled plugin from that description when it starts, after the pool is up. Until
-every such plugin's blocks are registered, or the 30 s budget of that pass has ended, a new run is skipped and a parked
-run that is due waits: nothing starts, resumes or recovers, so a run is never abandoned for a block that is not
-registered yet. A run that a trigger would have started in that window is skipped, not queued, and a parked run resumes
-after the window ends. Nothing is held when the descriptions of all pooled plugins are stored, which is every start of
-an unchanged build, or when no plugin is pooled.
-
-The engine merges node configuration into any input a wire did not fill. So an input port is authorable only when the
-factory also declares a config field of the same name, and that field must be `Required: false`. Ports with no
-literal form (pickers) have no such field.
-
-**Where they come from.** The generic blocks (`IfElse`, the loops, `TryCatch`, `Rethrow`, `Expression`, `Filter`,
-`Math`, `ParseJson`, `WaitForDuration`, the six conversions, `HttpRequest` and `SubWorkflow`) ship in the
-`ReeveWorkflow.Blocks` package and know nothing about devices. Reeve replaces two of them with its own rule:
-`HttpRequest` uses the request-forgery-guarded client (and validates its URL), and `SubWorkflow` checks that the target
-belongs to the running workflow's owner.
-
-| Block | Ports and sub-canvases |
-|---|---|
-| `IfElse` | in `Condition*: Boolean`; sub-canvases `Then`, `Else` |
-| `Expression` | in `Expression*: $T` → out `Result: $T`. Puts an expression result on a wireable port, for example into `IfElse.Condition`. The config defaults to `expr: ` so the panel opens in expression mode. |
-| `WhileLoop` | out `Iterations: Int`; sub-canvas `Body` (provides `Continue: Boolean`); config `MaxIterations` |
-| `ForLoop` | in `From`/`To`/`Step: Number`; out `Results`, `Iterations`; sub-canvas `Body` (exposes `Index`, `Current`); config `MaxIterations` |
-| `IterateOver` | in `Collection*`; out `Results`; sub-canvas `Body` (exposes `Index`, `Item`); config `MaxItems` |
-| `TryCatch` | out `CaughtError: Boolean`, `ErrorMessage: String`; sub-canvases `Try`, `Catch` (exposes `Error`, `Message`, `ExceptionType`, `FailedBlockTypeId`), `Finally` |
-| `Rethrow` | config `Message`; re-throws inside a `Catch` canvas |
-| `StringToInt`, `IntToString`, `StringToBool`, `BoolToString`, `NumberToString`, `StringToNumber` | in `Value*` → out `Result` |
-| `GetProperty` | in `Target*: Property<$T>` → out `Value: $T`. Reads the active source's canonical state. See [Property blocks](#property-blocks). |
-| `GetRawDeviceProperty` | in `Device*` → out `Value: String`; config `PropertyKey` (unmapped vendor property). A device the workflow owner may not view fails with `device.not-found`, as a missing one does. |
-| `GetDevices` | in `Room: Room`, `DeviceType: String` → out `Devices: Collection<Device>`, the matching devices the workflow owner may view. Each item is `{ Id, FriendlyName, DeviceType, RoomId }`. Every `Device` port accepts one such item or a device id. |
-| `GetRooms` | out `Rooms: Collection<Room>`, each `{ Id, Name }` |
-| `GetCameraMediaUrl` | in `Device*: Device`, `EventId: String` → out `SnapshotUrl`, `ClipUrl: String`. Links to the snapshot and clip the camera kept for one detection. A link comes back **empty** when the camera keeps no such recording, the workload is down or the plugin declared a bad template, so empty is not proof there was nothing to see. The links open only in a signed-in client (a browser session or the app), not from a bearer-only client. They stop working when the plugin's retention expires. See [camera-media.md](../architecture/camera-media.md). |
-| `SetProperty` | in `Target*: Property<$T>`, `Value*: $T` → out `Status`, `CommandLogId`. Sends the canonical command of the key's kind. A value off the CLR type of `T` fails the node, naming the port. |
-| `WaitForProperty` | in `Target*: Property<$T>`, `Predicate*: Expression<Boolean>`, `TimeoutSeconds` → out `Outcome`, `Value: $T?`. See [Property blocks](#property-blocks) and [wait blocks](#wait-blocks). |
-| `SetRawDeviceProperty` | in `DeviceId*`, `Value` → out `Status`, `CommandLogId`; config `PropertyKey`. Sends `{ PropertyKey: Value }` with the run owner's device access. A hidden device fails with `device.not-found`. A device the owner may view but not control (or only outside a time window) is refused with the access error. The key must be a writable unmapped property the device's active source declares, or one of its controllable capabilities. The write is audited. |
-| `SetHelperValue` / `IncrementHelper` | in `HelperId*` plus `Value*` or `Delta` → out `HelperId`, `ValueJson` |
-| `Math` | in `A*`, `B*: Number`, `Op` → out `Result`, `Error`. `Filter`: in `Collection*`, `Property`, `Value` → out `Filtered`. `ParseJson`: in `Json*`, `Path*` → out `Value`, `Success`. |
-| `HttpRequest` | in `Url*`, `Method`, `Headers: Map<String,String>` (secret-capable values), `Body`, `TimeoutSeconds`, `ThrowOnFailure` → out `StatusCode`, `Body`, `Success` |
-| `SendNotification` | in `Title*`, `Message*`, `Level` (blank means `info`). See below. |
-| `SendCameraNotification` | in `Title*`, `Message*`, `Level`, `Device*: Device`, `EventId: String`, `Media: String`. See below. |
-| `ActivateScene` | in `Scene*`. Runs the scene as the workflow owner. An owner who may not access the scene fails the node. Each action uses the owner's device access, or none when the scene bypasses executor permissions. If the scene had actions and none reached a device (all skipped: offline, timed out, refused, removed, unparseable), the node fails with `scene.nothing-delivered` naming the skip reasons. Under the default `FailWorkflow` policy later steps do not run. A partial delivery succeeds with a warning. A disabled or empty scene succeeds. |
-| `SubWorkflow` | in `WorkflowId*` (literal only) plus the referenced workflow's parameters as dynamic ports |
-| `WaitForDuration`, `WaitForTrigger`, `WaitTemplate` | See [wait blocks](#wait-blocks) |
-| `CSharpScript` | Provided by the plugin `csharp-script` (see [C# scripting](#c-scripting)). Author-declared dynamic ports; config `Code`, `InputPorts`, `OutputPorts` |
-
-**`SendNotification`** stores the message for the workflow's owner and hands it to every known notification channel (a
-notification-sink output plugin). The block succeeds once the message is accepted for delivery. It fails only when the
-message cannot be stored, which takes the database, and an error branch behind the block runs only then. A channel that
-fails or is not running shows in the server log and is tried again for 24 hours, by whichever replica gets to it first
-(see [the sender](alerts.md#sender)). The title is cut to 200 characters and the message to 4000.
-
-A connected client gets the message at once: a toast in the browser, an operating-system notification in the Android app.
-A client that was offline asks the server for what it missed when it connects again (`GET /api/notifications?after={id}`,
-at most the newest 50 of its own user, kept for seven days). The browser shows a single message as a toast with its
-time, and several as a list. A phone whose owner declined the notification permission shows nothing. Only a notification
-channel reaches someone with no client open.
-
-**`SendCameraNotification`** is the same notification plus the detection as fields (`deviceId`, `eventId`, `kind`). The
-web app renders them. The Android app shows the text only. `Media` is `snapshot` (default, and what a blank field
-means) or `clip`, and anything else fails the node. The node also fails on a blank `Title`, `Message` or `Device`, on a
-missing or malformed event id, and when the device is not a camera with an active source. The fields are attached
-whenever the camera's plugin can serve that media kind, which is not proof the file still exists. See
-[camera-media.md](../architecture/camera-media.md).
+The backend registers the blocks of a pooled plugin from that description. Until they are registered, a start of a
+version that holds one is refused, because it does not compile, and a run already under way waits for the block
+([a block that is not registered](../architecture/cluster.md#the-workflow-run-grain)).
 
 ### Property blocks
 
@@ -500,7 +444,8 @@ property blocks with `device.not-found`. The code leads the node's error message
 none of whose sources is online fails the read blocks (including both raw device-property blocks) with
 `device.offline`, even though its last readings are stored: a run does not act on stale state. A triggered run that
 fails on an offline device, or on an `ActivateScene` whose every action was skipped as offline or timed out, is logged
-as a warning naming the node, without a stack trace.
+as a warning naming the node, without a stack trace. When the failing property block sits inside a container, such as a
+loop or a branch, the run is logged as an error with the block's message.
 
 **The predicate wait.** `WaitForProperty` parks with kind `Predicate`. `TimeoutSeconds` defaults to 300 and must be
 above zero. Each report on the device's **active source**, after the batch committed, wakes the runs parked on that
@@ -750,15 +695,9 @@ cheatsheet comes from `GET /api/workflow-scripting-metadata`, which describes th
 
 ## Concurrency
 
-One coordinator per workflow decides what happens when a trigger fires while a run is in progress. **The budget is per
-workflow, not per trigger**: several triggers on one workflow share it. On top of it, one replica executes at most 32
-trigger-started runs at once across all workflows (see [How a fire becomes a run](#how-a-fire-becomes-a-run)).
-
-The budget holds across replicas. `Single` and `Restart` use a cluster-wide run lock, `Parallel` and `Queued` a
-cluster-wide slot count. A host that does not provide both does not start. A replica that is starting up or fenced does
-not hold the run
-lock, so a `Single` or `Restart` run is skipped there as if a peer ran it, and a run ends at its first heartbeat
-(every 10 s) after its lock is lost.
+A workflow's run mode decides what happens when a trigger fires while a run is in progress. **The budget is per
+workflow, not per trigger**: several triggers on one workflow share it, and it holds across replicas. A running run and a
+run in a `WaitForDuration` hold a place. A run parked on a trigger, a property or a condition does not.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -780,8 +719,8 @@ replica.
 
 **Changing the budget.** A reconfiguration applies to runs already queued. A lowered queue capacity keeps its waiters
 and refuses the next one. A `Restart` trigger waiting for the permit stands aside when a newer one queues behind it,
-and is answered `Skipped` with the reason `restart_mode_superseded_by_a_newer_trigger`. A resumed wait takes a place in
-the budget like a fresh run, and one with no room is put back as `Suspended` and taken again later. A decision that
+and is answered `Skipped` with the reason `restart_mode_superseded_by_a_newer_trigger`. A woken `Single` or `Restart`
+run takes a place like a fresh run and, with none free, stays parked and is tried again. A decision that
 does not start a run immediately (skipped, restarted, queued, dropped) writes no audit row. Metrics and logs record it.
 
 `POST /api/workflows/{id}/execute` surfaces the outcome as a status code:
@@ -794,15 +733,17 @@ does not start a run immediately (skipped, restarted, queued, dropped) writes no
 | The version, or a sub-workflow it calls, holds the C# script block and the deployment turned scripting off | `403` | Problem details with `code: "scripting-switched-off"` |
 | The version, or a sub-workflow it calls, holds the C# script block and the plugin `csharp-script` is not installed | `403` | Problem details with `code: "script-plugin-missing"`, naming the plugin |
 | The version, or a sub-workflow it calls, holds a block of a native plugin whose uninstall this replica is retiring | `403` | Problem details with `code: "plugin-uninstalled"`, naming the plugin |
-| The run was cancelled while the request was open, by the cancel endpoint or because its workflow was torn down | `499` | Empty |
+| The run was cancelled while the request was open | `499` | Empty |
 | The workflow's own timeout stopped the run | `200` | An empty map, like a run whose node failed |
 | A newer restart-mode trigger claimed the single permit (host shutdown and client disconnect are not mapped to `499`) | `499` | Empty |
+| The workflow has no blocks, or a container refuses its entry | `400` | Problem details with `code: "machine_run_ends_at_start"` |
+| The run parked on a trigger or a condition | `200` | An empty map; the run goes on |
+| The wait for the outcome was lost, or the start was stored and not yet decided | `504` | Problem details with `code: "child_outcome_lost"` or `"workflow_start_undecided"`, the workflow's and the run's id |
+| The run was refused or removed before it started | `409` | Problem details with `code: "workflow_run_gone"` |
 
 **Deleting a workflow** removes finished execution state and suspensions first, then the workflow, in one
-transaction. A workflow with a non-terminal execution refuses deletion, and so does a blueprint-installed workflow
-while its installation record exists. Every replica then cancels the runs it held for the workflow, and a run waiting
-for a retry ends `Cancelled` with no further attempt. Each replica writes one `automation.run.cancelled_by_delete`
-audit entry per run it cancelled. The DELETE response does not wait for the other replicas.
+transaction. A workflow with an unfinished run refuses deletion, and so does a blueprint-installed workflow
+while its installation record exists.
 
 **Cancelling a run.** The workflow's owner lists its non-terminal runs (Pending, Running, Sleeping, Waiting,
 Suspended) with `GET /api/workflows/{id}/active-runs` (the 100 newest, and `moreRunning` when there are more) and
@@ -810,24 +751,22 @@ cancels one with `POST /api/workflows/{id}/active-runs/{executionId}/cancel`. Th
 ownership. Another user's workflow, or a run of another workflow, is a `404`. An operator with `audit.view` and
 `home.manage` cancels any run through `POST /api/workflows/executions/{id}/cancel`.
 
-A cancel moves the run to Cancelled (`409` when it already ended or moved meanwhile), ends every wait the run is
-parked on and closes its journal entry, so the workflow can then be deleted. A live run started through a sub-workflow
-block is cancelled down the whole chain. A wake that lands after the cancel writes nothing, so the remaining blocks
-never execute. A block that is running is stopped within one heartbeat of the cancel. A sub-workflow child that timed
-out or was cancelled fails the `SubWorkflow` node in its parent, and the node's error policy applies. The web app shows runs in progress with a Cancel button above a workflow's history and refreshes the
-list every 15 seconds and after each cancel.
+A run that waits for a place ends at once. A running or parked run is told to cancel, and the call succeeds when the
+cancel was forwarded, not when the run has ended (`409` when it had already ended). The block that is running is
+cancelled, a wait ends, and the remaining blocks never execute. A called workflow runs inside its caller's run, so the
+cancel reaches it, and a called workflow that fails fails the `SubWorkflow` node, whose error policy applies. The web app
+shows runs in progress with a Cancel button above a workflow's history and refreshes the list every 15 seconds and after
+each cancel.
 
-**Crash recovery.** Every replica runs the library's recovery sweep, and a row two replicas see is taken by exactly
-one. The interval, batch size, abandonment cutoff and give-up bound come from the `Workflow:Engine` settings. Signals
-between replicas (a `Restart` superseding their runs, a debugger command) travel over Redis publish/subscribe. A missed signal
-is not a correctness failure, because the durable state is in Postgres. The cost is a takeover or a step, never a run
-that should not have started.
+**A replica that stops or is lost.** A stopping replica starts no further block: its runs move to another replica, or on
+the only one wait for the next start. A run whose replica is lost is brought back, and an interrupted block runs again
+only if it is idempotent. A run that a restart interrupted waits for the plugins, at most 2 minutes, before its next
+block; a new run does not wait ([the run grain](../architecture/cluster.md#the-workflow-run-grain)).
 
 ## Wait blocks
 
-These blocks pause a run until a condition arrives or a timeout elapses. Suspended state is persisted and survives a
-restart. A resume comes from a trigger fire (published as a wake) or from the library's waker, and a single
-compare-and-swap decides which replica wakes the run.
+These blocks pause a run until a condition arrives or a timeout elapses. The run parks in the database and survives a
+restart. A trigger fire or a device report wakes it, and it is woken once.
 
 | Block | Config | Outputs |
 |---|---|---|
@@ -836,41 +775,39 @@ compare-and-swap decides which replica wakes the run.
 | `WaitForProperty` | `Predicate*`, `TimeoutSeconds` (default 300); `Target` is a port | `Outcome` = `satisfied`/`timed_out`, `Value` |
 | `WaitForDuration` | `DurationMs*` | `Completed`, `DurationMs` |
 
-A wait's timeout counts on the system clock, the one the waker compares with the database's time, not on the host's
-workflow clock.
+A wait's timeout counts on the workflow clock. A timeout or a sleep never ends early, and a long one may end later.
 
 **A wait needs a bound.** A `WaitForTrigger` or `WaitTemplate` node whose `TimeoutSeconds` is empty, or is a written
 number of zero or less, does not compile (`wait-bound-required`): the draft is kept with the finding, and a publish and a
-start are refused. A run already parked on a version that holds such a node ends at its next wake with
-`pinned_version_uncompilable`, whichever wait it is in. There is no upper limit. A bound that comes from a wire or an
+start are refused. There is no upper limit. A bound that comes from a wire or an
 expression is checked when the node runs. An empty `TimeoutSeconds` on a `WaitForProperty` means 300 seconds, so that node
 compiles; zero or less fails it when it runs.
 
-**A wait must sit on the root canvas.** A wait inside a loop, a try/catch or any other container is refused by name.
-Move it out of the container.
+A wait may sit inside a loop, a branch or a try/catch.
 
 Prefer `WaitForTrigger` when a purpose-built trigger exists. It is event-driven and costs nothing idle. Only a
-trigger fire resumes one, and the waker's pass can only time it out. A fire reads the parked rows at that moment, so a
-row parked a moment ago, or by a peer replica, is still woken. A `TriggerIds` entry that parses as a GUID is stored in
+trigger fire or its timeout ends one. A fire reads the parked runs at that moment, so a run parked a moment ago, or by a
+peer replica, is still woken. A `TriggerIds` entry that parses as a GUID is stored in
 lower-case hyphenated form, so a hand-typed upper-case or braced id still works. Every id must be a trigger on one of
 the workflow owner's own automations. Any other id, another user's trigger included, fails the node.
 
 **`TriggerData` after a resume is JSON text, not a Json value.** A downstream block wired to `TriggerData` receives the
 envelope's JSON as a `String`. Hand it to a `String` input, or read a field with `ParseJson`. (`${trigger.<field>}`
-is a `Json` value.) A fire whose payload the host clipped also adds one **Warning** entry to the woken run's history,
-naming the keys and the rule, never a value.
+is a `Json` value.) A fire whose payload the host clipped also adds one **Warning** entry to the history of a run it
+started or woke, naming the keys and the rule, never a value. A queued run has no history yet, so only the backend log
+names them.
 
-`WaitTemplate` is evaluated by the waker on its own pass, at `Workflow:WaitPollIntervalSeconds` (default 5), whatever
-the expression reads. That includes an expression over helpers only and a constant one: nothing publishes a helper
-change as a wake. `PollIntervalSecondsOverride` is not read. Every parked template is looked at on the one cadence,
+`WaitTemplate` is evaluated again at `Workflow:WaitPollIntervalSeconds` (default 5), whatever
+the expression reads. That includes an expression over helpers only and a constant one: a helper change does not wake a
+wait. `PollIntervalSecondsOverride` is not read. Every parked template is looked at on the one cadence,
 which can only make a wait resolve sooner than the override asked for.
 
 To control polling cadence system-wide, wrap the raw reference in a helper that carries the condition, give the
 helper a sensible cadence, and write the wait against the helper. A generic "watch any expression" trigger is not
 offered because it would bypass this.
 
-If a trigger fire misses a parked row, that run waits to its timeout and takes the timeout branch, and no counter
-shows it. An oversize suspend payload fails with a structured error.
+A delivery that a stopping replica did not hand over is logged with a warning and counted there; that run waits to its
+timeout and takes the timeout branch.
 
 ### Modelling a process that takes hours or days
 
@@ -907,76 +844,16 @@ matches. That suits a helper that names a phase, but a trigger cannot compare a 
 A wait inside a run fits a pause of seconds or minutes: a light that goes off two minutes after the last motion, or a
 door that should close before the alarm is armed.
 
-### A long sleep parks its run
+### A sleeping run
 
-`Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` defaults to 30 seconds. A `WaitForDuration` shorter than that
-waits in the process, holding the run's concurrency slot. A sleep at least that long parks: the run becomes a `Sleep`
-suspension row whose timeout is its wake time, and the library's waker re-enters the run when it is due. A parked
-sleep still counts for `Single` and `Restart`: a `Single` fire is skipped while one is parked, and a `Restart` fire
-cancels it. That holds only on a replica with the threshold set.
-
-A sleep parks only when everything below holds. Otherwise it stays in the process, silently and correctly:
-
-| Condition | Why |
-|---|---|
-| The automation is `Single` or `Restart` | A resumed sleep asks for a place without waiting, which under a steady `Queued` or `Parallel` queue it would never get. |
-| The sleep is on the root canvas of a root run with a state row | A resume re-enters a container from its start, and a child's parent waits for its outputs in memory. |
-| No debugger, no recorded run log, no execution timeout, no multi-attempt retry | All of these live in the process. |
-| No node has failed under a `Skip` error policy yet | A resume would run it again. |
-| The payload is JSON and under the suspension cap | The engine parks against the cap the store enforces. |
-
-**What differs from a sleep in the process.** Outputs of the nodes before the sleep are stored as JSON and read back,
-so a node after the wake sees JSON shapes: a `DateTimeOffset` or `Guid` as a string, an `int` as a `long`, a record as
-a dictionary. The wake time is fixed from the parking replica's clock and compared against the database's, so clock
-skew moves the wake by that much, and the wake is up to one waker pass (5 s) late. While parked the execution state
-reads `Suspended`, not `Sleeping`, and the suspension metrics show `kind="sleep"`.
+A `WaitForDuration` of any length parks the run until its wake time. It ends no earlier than its duration and possibly
+later. The sleeping run holds its place in the run mode: a `Single` fire is skipped while it sleeps, with the reason
+`single_mode_parked_sleep`, and a `Restart` fire cancels it. `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` has no
+effect.
 
 **Suspension metrics.** `reeve_workflow_active_suspensions` is read from the database at each collection and reports
 every kind, 0 included. It is the same cluster-wide number on every replica, so take one replica's value or the max,
-never the sum. It counts rows, not runs, and goes stale instead of reporting zero when the database cannot be read.
-`reeve_workflow_suspensions_total` and `reeve_workflow_suspension_duration_seconds` count a suspension when the segment
-it resumed ends, labelled with that segment's status (`succeeded`, `failed`, `cancelled`). The counter misses some
-cancellations (a sleep that recovery ends after its replica died). The gauge does not.
-
-**A stopping replica has room to save.** Resumed runs on a stopping replica save `Cancelled`, or hand over, inside the
-host's shutdown timeout, so a pod stopped mid-run leaves its journal `Cancelled` or handed over, never `Running` for
-recovery to replay. `Hosting:ShutdownTimeoutSeconds` defaults to 45 s, and the Helm chart's
-`backend.shutdown.gracePeriodSeconds` to 60 s. Raise both together if a deployment's runs are slower than that.
-
-**Turning it off.** An empty `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` disables new parking (in Helm,
-`automations.durableSleep.parkWhenAtLeastSeconds=null`). Drain first:
-
-1. Set the threshold to `86400` on every replica. Only a sleep of a day or longer still parks.
-2. Wait until no parked sleep is left. This query reads 0:
-   `SELECT count(*) FROM automation.workflow_suspensions s JOIN automation.workflow_execution_logs l ON l.id =
-   s.execution_log_id WHERE s.kind = 2 AND s.status IN ('Suspended','Resumed','TimedOut') AND l.completed_at_utc IS NULL`
-   The waker wakes them at their due time meanwhile. A workflow with sleeps of 24 h or longer that keeps firing can
-   hold the count above 0 until those sleeps end or are cancelled.
-3. Set the threshold empty (or chart value `null`) on every replica.
-
-A `Single` automation that keeps skipping with `single_mode_parked_sleep` while its execution shows `Running` and no
-sleep row is due is a run whose park was lost. Recovery picks it up once its replica has been silent for five minutes.
-If it outlasts that, cancel the execution, which cancels its sleep rows, and the workflow fires again.
-
-**Checkpoints and recovery.** Before every root block the engine stores a checkpoint. Reeve does not re-enter a run
-from it: the resume runner replays from the start. A resumed segment that is handed over or reclaimed therefore starts
-the whole run again, and reaches the sleep, and waits it out, a second time. Config backups, workflow exports and
-bundle exports preserve the workflow's checkpoint policy alongside its timeout and retry policy.
-
-When recovery finds an abandoned run it first cancels any sleep the dead attempt left parked and ends that attempt's
-journal `Failed` ("abandoned by a dead replica"). It replays the run only if every block in its pinned definition is
-idempotent, including every block inside a container (a container that declares itself idempotent does not answer for
-its body). The claimed row ends one of these ways:
-
-- `Failed` / `block_not_idempotent_during_recovery`: some block is not idempotent.
-- `Completed` / `replayed_by_recovery`: the replay has a row of its own.
-- `Failed` / `resume_failed`: the replay failed.
-- `Failed` / `not_admitted`: admission refused the replay, and the run is older than
-  `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` (60 to 86400), counted from its start. A younger refused run stays
-  claimed and is retried about every five minutes. A run already older than the bound when its replica died gets one
-  attempt.
-
-Suspensions and execution state are runtime state, protected only by database backup.
+never the sum, and it goes stale instead of reporting zero when the database cannot be read.
 
 ## Webhook triggers
 
@@ -1026,19 +903,19 @@ once its start is decided and does not re-check the secret.
 
 ## Debugger
 
-A step-through debugger pauses a run before each node carrying a breakpoint, captures a snapshot of inputs and
-variables in scope, and waits for a command. The commands are **step, step-into, step-over, resume and kill**. Variable
+A step-through debugger pauses a run before each node carrying a breakpoint, captures a snapshot of the variables in
+scope, and waits for a command. The commands are **step, step-into, step-over, resume and kill**. Variable
 mutation is rejected because an injected value can land in the wrong type slot.
 
-Session metadata and snapshots are persisted, but the **pause/resume state lives in the memory of one replica**. A hub
-command completes after local application or handoff to the transport, which does not confirm delivery. A lost command
-leaves the run paused until another command arrives or the orphan timeout kills it. The timeout is 300 seconds from the
-start of each pause (`Debug:OrphanedSessionTimeoutSeconds`), and a lost command does not extend it. A run nobody steps
-is killed rather than continued, because an unattended half-stepped workflow can leave devices and external services
-mid-state.
+> **Warning:** a debugged run whose replica stops or is lost, a deploy included, goes on **without its debugger**, past
+> its breakpoints, and really commands devices. So does a retried attempt after the first.
 
-The audit records Resume and Kill requests (which may not have landed) and a Step only when the run steps. Kill has no effect on a run that is Running but not paused, and deleting its debug session in that state does not stop the
-workflow. A session ends `Completed` when the run it watched succeeded, `Failed` when that run failed or timed out (a
+Sessions and their newest 50 snapshots live in memory for 24 hours after the last use and are lost with their replica.
+Any replica answers a command. A pause nobody answers within 300 seconds (`Debug:OrphanedSessionTimeoutSeconds`) cancels
+the run, because an unattended half-stepped workflow can leave devices and external services mid-state. A second
+`execute` of a session answers 409.
+
+A Step, Resume or Kill is written to the audit log. A session ends `Completed` when the run it watched succeeded, `Failed` when that run failed or timed out (a
 block threw, the network egress policy refused a request), and `Cancelled` otherwise. The panel shows `Failed` in the
 error colour.
 
@@ -1047,7 +924,7 @@ error colour.
 | POST | `/api/workflows/{workflowId}/debug-sessions`: create idle, optional `breakpointNodeIds` |
 | POST | `/api/workflows/debug-sessions/{sessionId}/execute`: optional body `{ inputParametersJson }`, a JSON object keyed by parameter name (anything else is 400) |
 | GET | `/api/workflows/debug-sessions/{sessionId}` and `…/snapshots` |
-| DELETE | `/api/workflows/debug-sessions/{sessionId}`: request kill, then delete the session |
+| DELETE | `/api/workflows/debug-sessions/{sessionId}`: cancel the run, then delete the session |
 
 `execute` starts the run and answers once admission has decided: 202, or a refusal that ends the session `Cancelled`.
 The refusals are the start refusals described under [A run is pinned](#a-run-is-pinned-to-the-version-tree-it-started-with),
@@ -1162,7 +1039,7 @@ dashboards and automations that have a missing reference, replacing the user's e
   expose its own minimum interval (the camera triggers do), which is not a budget over runs.
 - Debugger rewind, conditional breakpoints, editing variables at a breakpoint, multi-user debugging, and breakpoints
   persisted across sessions.
-- Cross-replica handoff of a suspension, pluggable execution-state backends, sub-second delays, cron-style waits and a
+- Pluggable execution-state backends, sub-second delays, cron-style waits and a
   "wait until workflow X finishes" block.
 - An in-app backup button (see [backup and restore](../operations/backup-and-restore.md)) and a built-in workflow
   marketplace (use file exchange and [checksummed blueprint repositories](blueprints.md)).

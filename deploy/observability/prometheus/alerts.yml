@@ -194,15 +194,6 @@ groups:
           summary: "Replica {{ $labels.instance }} receives far fewer bus messages than the others publish"
           description: "Replica {{ $labels.instance }} receives under half the bus messages the other replicas publish, at a volume above 0.05 per second. Rates of a replica that started within the hour are not comparable, so a deploy silences this alert for an hour."
 
-      - alert: ClusterWorkflowWakesLost
-        expr: sum by (outcome) (increase(reeve_workflow_suspension_wakes_total{outcome=~"lost|dropped|failed"}[15m])) > 0
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Workflow wake-ups ended {{ $labels.outcome }}"
-          description: "Suspended workflows were not woken (outcome {{ $labels.outcome }}) in the last 15 minutes. A deploy hands wake-ups to the next owner and loses none."
-
       - alert: ClusterTriggerRunsDropped
         expr: sum by (reason) (increase(reeve_trigger_runs_dropped_total{reason!="shutting_down"}[15m])) > 0
         for: 5m
@@ -210,4 +201,4 @@ groups:
           severity: warning
         annotations:
           summary: "Trigger runs dropped ({{ $labels.reason }})"
-          description: "A trigger fired and its run never started (reason {{ $labels.reason }}). With queue_full a replica had 1,000 fires waiting in one of its queues: look for a slow database, or for many long-running automations, because a replica runs at most 32 of them at once. The shutting_down reason is excluded because every deploy produces it."
+          description: "A trigger fired and its run never started (reason {{ $labels.reason }}). With queue_full a replica had 1,000 fires waiting in one of its queues: look for a slow database. The shutting_down reason is excluded because every deploy produces it."

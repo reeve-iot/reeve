@@ -202,28 +202,12 @@ internal sealed class ScriptHostServices : IScriptHostServices
         }
     }
 
-    private static readonly WorkflowStartRefusalLog Starts = new();
-
     private async Task<WorkflowStartAnswer> StartAsync(
         Guid workflowId, IReadOnlyDictionary<string, object?>? inputs, IReadOnlyList<Guid> startChain, CancellationToken cancellationToken)
     {
         using var scope = _scopeFactory.CreateScope();
-        if (scope.ServiceProvider.GetService<IScriptWorkflowStarter>() is { } starter)
-        {
-            return await starter.StartAsync(
-                new ScriptWorkflowStart(workflowId, inputs, ExecutionId, startChain), Logger, cancellationToken);
-        }
-
-        var start = new WorkflowStart(workflowId)
-        {
-            Inputs = inputs,
-            ParentExecutionId = ExecutionId,
-        };
-        var answer = await Starts.StartAsync(
-            scope.ServiceProvider.GetRequiredService<IWorkflowEngine>(), Logger, start, cancellationToken);
-        return answer is WorkflowStartAnswer.Returned && start.Outcome.Parked
-            ? new WorkflowStartAnswer.Parked(start.Outcome.ExecutionLogId)
-            : answer;
+        return await scope.ServiceProvider.GetRequiredService<IScriptWorkflowStarter>().StartAsync(
+            new ScriptWorkflowStart(workflowId, inputs, ExecutionId, startChain), Logger, cancellationToken);
     }
 
     private static WorkflowStartRefusedException RefusalTheScriptCanName(WorkflowStartRefusal refusal) =>

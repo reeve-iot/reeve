@@ -7,9 +7,9 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Automations.Marks;
-using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
@@ -19,7 +19,7 @@ namespace Reeve.Infrastructure.Automations.Fires;
 internal sealed partial class AutomationFires(
     ITriggerMarks marks,
     AutomationTriggerMatchGate matchGate,
-    ReeveWorkflowWakeSource wakeSource,
+    IWorkflowRunWaker waker,
     IAutomationRunStarts runStarts,
     DroppedPayloadKeyNotes notes,
     DomainMetrics metrics,
@@ -89,16 +89,10 @@ internal sealed partial class AutomationFires(
             return AutomationFireResult.NotStarted;
         }
 
-        var decision = await runStarts.StartAsync(
+        return await runStarts.StartAsync(
             new AutomationRunStart(
                 run.WorkflowId, fire.AutomationId, fire.TriggerId, fire.OccurredAtUtc, payload, run.InputParametersJson, run.IsDebugMode, dropped),
             cancellationToken);
-        return decision.Kind switch
-        {
-            WorkflowAdmissionDecisionKind.Admitted => AutomationFireResult.Started,
-            WorkflowAdmissionDecisionKind.Queued => AutomationFireResult.Queued,
-            _ => AutomationFireResult.NotStarted,
-        };
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -203,8 +197,8 @@ internal sealed partial class AutomationFires(
     {
         try
         {
-            var woken = await wakeSource.WakeAndNameRunsWaitingForAsync(
-                fire.TriggerId.ToString(),
+            var woken = await waker.FireAsync(
+                fire.TriggerId,
                 () => WakeData(fire, payload),
                 token => matchGate.AllowsWakeAsync(
                     fire.TriggerId, new ArmedTriggerIdentity(fire.TriggerTypeId, fire.ConfigurationJson), token),
@@ -212,7 +206,7 @@ internal sealed partial class AutomationFires(
 
             if (dropped is not null)
             {
-                foreach (var run in woken.Distinct())
+                foreach (var run in woken)
                 {
                     await notes.NoteInWokenRunAsync(run, fire.TriggerId, dropped, cancellationToken);
                 }
@@ -220,7 +214,7 @@ internal sealed partial class AutomationFires(
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ReeveWorkflowWakeSource.SayTheWakeFailed(logger, ex, fire.TriggerId);
+            LogWakeFailed(logger, ex, fire.TriggerId);
         }
     }
 
@@ -234,6 +228,9 @@ internal sealed partial class AutomationFires(
     }
 
     private sealed record QueuedFire(AutomationFire Fire, ActivityContext Origin);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Waking the runs parked on trigger {TriggerId} failed; a run it did not reach did not get this fire.")]
+    private static partial void LogWakeFailed(ILogger logger, Exception exception, Guid triggerId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: its workflow's owner may not view device {DeviceId}, so trigger {TriggerId} on it does not fire. Logged once until the owner can view the device again.")]
     private static partial void LogHiddenDeviceBlocksFire(ILogger logger, Guid automationId, Guid deviceId, Guid triggerId);

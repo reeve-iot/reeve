@@ -306,11 +306,10 @@ refuses a `Manual` or `Trigger` start whose version, or a workflow it calls, hol
 `plugin-uninstalled`, the message naming the plugin; `403` on the library's execute endpoint, `409` on a debug-session
 start); a sub-workflow start is admitted, because its root run was admitted earlier.
 The replica then waits up to 30 s, or `Cluster:ActionTimeBudget` when that is shorter (the request is a writing
-handler), for the live runs that use the blocks: state rows in any status that is not terminal
-(`Pending`, `Running`, `Sleeping`, `Waiting`, `Suspended`) whose own version, or any version their pins name, holds a
-block id; a run whose pins cannot be read counts as using them (`ILiveRunsUsingBlocks`). A parked run is among them:
-the workflow library begins a state row for every run when a state store is configured, as Reeve's is, and parks it
-`Suspended`, so parked suspensions are not counted on their own. The count is read from the database, so every
+handler), for the live runs that use the blocks: unfinished runs, waiting for a place, running or parked, whose own version, or any
+version their pins name, holds a block id; a run whose pins cannot be read counts as using them
+(`ILiveRunsUsingBlocks`). A state row of the workflow library's engine that is not terminal counts the same way. The
+count is read from the database, so every
 replica judges the same runs. At zero it removes the plugin's block ids, owner-checked and under
 the replica's gate for plugin types. Otherwise the
 blocks stay until the replica restarts, the refusal stays with them, and the runs still going are reported. The wait runs
@@ -2362,7 +2361,7 @@ opening replica, so the scope's binding has that replica as its home. The home a
 binding: the secret reveal of a block and the script host calls reach the replica that runs the workflow, wherever the
 pool's silo is. `plugin.block.execute` is an envelope call on the same grain, so a run on any replica executes its blocks
 in the pool without a second hop through another backend. Which replica runs a workflow is therefore not decided by
-the pools its blocks are in: a run starts where its trigger or its operator started it.
+the pools its blocks are in: a run runs on the silo that holds its [run grain](cluster.md#the-workflow-run-grain).
 
 The grain is the only copy of the scope's state. A scope that was never opened, came back empty after its silo restarted,
 or was closed answers every call with `NotRunning`, which the proxy raises as the failure of a lost pool, and the node

@@ -1,4 +1,5 @@
 #pragma warning disable RWMACHINE001
+using Microsoft.Extensions.Hosting;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -19,10 +20,11 @@ internal sealed class WorkflowBlockPools(IPoolAssignments assignments, GrainPool
         assignments.PoolOf(pluginTypeId) is { } poolId && callers.For(poolId).IsConnected;
 }
 
-internal sealed class WorkflowRunEligibility(ReplicaEligibility replica, IWorkflowBlocks blocks, IWorkflowBlockPools pools)
+internal sealed class WorkflowRunEligibility(
+    ReplicaEligibility replica, IWorkflowBlocks blocks, IWorkflowBlockPools pools, IHostApplicationLifetime lifetime)
     : IMachineRunEligibility
 {
-    public bool HostEligible => replica.IsEligible;
+    public bool HostEligible => replica.IsEligible && !lifetime.ApplicationStopping.IsCancellationRequested;
 
     public ValueTask<MachineEligibility> CheckAsync(string blockTypeId, CancellationToken cancellationToken) =>
         ValueTask.FromResult(Answer(blockTypeId));

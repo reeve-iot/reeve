@@ -24,9 +24,9 @@ public sealed class TriggerDataEnvelopeTests
 
         await rig.Fires.FireAsync(fire, CancellationToken.None);
 
-        var wake = rig.Wakes.Should().ContainSingle().Subject;
-        wake.Data.Should().ContainSingle();
-        return wake.Data!["triggerData"].Should().BeOfType<JsonObject>().Subject.ToJsonString();
+        var wake = rig.Waker.Wakes.Should().ContainSingle().Subject;
+        wake.Payload.Should().ContainSingle();
+        return wake.Payload!["triggerData"].Should().BeOfType<JsonObject>().Subject.ToJsonString();
     }
 
     [Fact]

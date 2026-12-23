@@ -10,11 +10,9 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
-using Reeve.Infrastructure.Workflows.Debugging;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Debug;
 using Xunit;
-using IWorkflowDebugSessions = Reeve.Application.Workflows.IWorkflowDebugSessions;
 
 namespace Reeve.Api.IntegrationTests.Automations;
 
@@ -33,9 +31,7 @@ public sealed class MachineWorkflowDebuggerTests : IDisposable
     {
         this.factory = factory;
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
-        replica = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(
-            services => services.AddSingleton<IWorkflowDebugSessions>(
-                provider => provider.GetRequiredService<MachineDebugSessions>())));
+        replica = factory.WithWebHostBuilder(_ => { });
         client = replica.CreateClient();
     }
 

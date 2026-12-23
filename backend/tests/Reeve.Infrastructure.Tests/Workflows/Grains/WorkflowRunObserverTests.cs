@@ -2,6 +2,8 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.Application.Automations;
+using Reeve.Contracts.Devices;
+using Reeve.Infrastructure.Automations.Blocks;
 using ReeveWorkflow.Machine;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -222,6 +224,125 @@ public sealed class WorkflowRunObserverTests
         notifier.Told.Skip(2).Should().BeEquivalentTo(
             $"failed {run} loop Workflow execution failed.", $"failed {run} body Workflow execution failed.");
     }
+
+    [Theory]
+    [InlineData("FailWorkflow", null, false)]
+    [InlineData("FailWorkflow", "TryCatch", true)]
+    [InlineData("ContinueWithDefault", "errorPolicy", true)]
+    [InlineData("EmitError", "errorPolicy", true)]
+    [InlineData("Skip", "errorPolicy", true)]
+    public async Task A_node_that_recorded_an_error_is_counted_with_its_block_policy_catch_and_exception(string policy, string? caughtBy, bool caught)
+    {
+        var observer = Observer();
+        var note = JsonSerializer.Serialize(new
+        {
+            type = "DeviceTargetException", message = "gone", blockTypeId = "probe", nodeId = "a", caughtBy, policy, timestampUtc = At,
+        });
+        var committed = Committed(1) with
+        {
+            Events = [Finished(Path("a"), WorkflowExecutionStepStatus.Failed) with { Error = new MachineNodeError(null, null, note) }],
+        };
+
+        await observer.CommittedAsync(committed, CancellationToken.None);
+
+        metrics.Received(1).NodeFailed("probe", policy, caught, "DeviceTargetException");
+    }
+
+    [Fact]
+    public async Task A_node_that_ended_without_an_error_counts_nothing()
+    {
+        var observer = Observer();
+        var committed = Committed(1) with { Events = [Finished(Path("a"), WorkflowExecutionStepStatus.Succeeded)] };
+
+        await observer.CommittedAsync(committed, CancellationToken.None);
+
+        metrics.DidNotReceiveWithAnyArgs().NodeFailed(default!, default!, default, default!);
+    }
+
+    [Theory]
+    [InlineData(MachineRunOutcome.Cancelled, LogLevel.Information)]
+    [InlineData(MachineRunOutcome.TimedOut, LogLevel.Information)]
+    [InlineData(MachineRunOutcome.Failed, LogLevel.Error)]
+    public async Task The_end_of_a_run_that_did_not_complete_is_logged_naming_the_workflow_and_the_run(
+        MachineRunOutcome outcome, LogLevel level)
+    {
+        var committed = Committed(1, MachineRunState.Finished, outcome);
+
+        await Observer().CommittedAsync(committed, CancellationToken.None);
+
+        var entry = logger.Entries.Should().ContainSingle().Subject;
+        entry.Level.Should().Be(level);
+        entry.Message.Should().Contain(committed.Row.ExecutionId.ToString()).And.Contain(committed.Row.WorkflowId.ToString());
+    }
+
+    [Fact]
+    public async Task A_completed_run_is_not_logged()
+    {
+        await Observer().CommittedAsync(Committed(1, MachineRunState.Finished, MachineRunOutcome.Completed), CancellationToken.None);
+
+        logger.Entries.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("device.not_found", "DeviceTargetException", LogLevel.Warning)]
+    [InlineData("device.offline", "DeviceTargetException", LogLevel.Warning)]
+    [InlineData("block.failed", "InvalidOperationException", LogLevel.Error)]
+    public async Task A_failed_run_names_its_node_and_reason_and_warns_only_for_a_known_target_failure(
+        string code, string exceptionType, LogLevel level)
+    {
+        var automation = Guid.NewGuid();
+        var committed = Committed(1, MachineRunState.Finished, MachineRunOutcome.Failed);
+        var failure = new MachineFailure(
+            code == "device.not_found" ? WorkflowDeviceTargetCodes.DeviceNotFound : code == "device.offline" ? WorkflowDeviceTargetCodes.DeviceOffline : code,
+            null, "the lamp fell off", "read-power", "GetProperty", exceptionType);
+        committed = committed with
+        {
+            Row = committed.Row with { AutomationId = automation },
+            Events = [new RunFinished(At, 1, WorkflowExecutionStatus.Failed, "the lamp fell off", failure, null, false, null)],
+        };
+
+        await Observer().CommittedAsync(committed, CancellationToken.None);
+
+        var entry = logger.Entries.Should().ContainSingle().Subject;
+        entry.Level.Should().Be(level);
+        entry.Message.Should().Contain("read-power").And.Contain("the lamp fell off").And.Contain(automation.ToString());
+    }
+
+    [Theory]
+    [InlineData("DeviceOfflineCommandException", LogLevel.Warning, false)]
+    [InlineData("DeviceNotFoundException", LogLevel.Warning, false)]
+    [InlineData("InvalidOperationException", LogLevel.Error, false)]
+    [InlineData("DeviceOfflineCommandException", LogLevel.Warning, true)]
+    public async Task A_failure_inside_a_container_is_told_by_the_error_of_the_innermost_failed_node(
+        string exceptionType, LogLevel level, bool inCalledWorkflow)
+    {
+        var inner = inCalledWorkflow ? Path("loop", "leaf") : Path("leaf");
+        var committed = Committed(1, MachineRunState.Finished, MachineRunOutcome.Failed);
+        var failure = new MachineFailure(
+            "block.failed", null, "the lamp fell off", "loop", "loop-block", "WorkflowNodeExecutionException");
+        committed = committed with
+        {
+            Events =
+            [
+                Errored(inner, exceptionType),
+                Errored(Path("loop"), "WorkflowNodeExecutionException"),
+                new RunFinished(At, 1, WorkflowExecutionStatus.Failed, "the lamp fell off", failure, null, false, null),
+            ],
+        };
+
+        await Observer().CommittedAsync(committed, CancellationToken.None);
+
+        var entry = logger.Entries.Should().ContainSingle().Subject;
+        entry.Level.Should().Be(level);
+        entry.Message.Should().Contain("node loop").And.NotContain("node leaf");
+    }
+
+    private static NodeFinished Errored(MachineNodePath node, string exceptionType) =>
+        Finished(node, WorkflowExecutionStepStatus.Failed) with
+        {
+            Error = new MachineNodeError(
+                "the lamp fell off", null, JsonSerializer.Serialize(new { type = exceptionType, policy = "FailWorkflow" })),
+        };
 
     private static readonly DateTimeOffset At = DateTimeOffset.UnixEpoch;
 

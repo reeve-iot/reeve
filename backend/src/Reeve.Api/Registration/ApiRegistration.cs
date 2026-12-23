@@ -28,6 +28,7 @@ internal static class ApiRegistration
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUserAccessor, HttpContextCurrentUserAccessor>();
         services.AddReplicaRequestHandler<Reeve.Api.Diagnostics.ReplicaLogsHandler, Reeve.Application.ReplicaStatus.ReadReplicaLogs, Reeve.Contracts.SystemReplicaLogsResponse>();
+        Reeve.Api.Workflows.FrontDoorExecuteStarter.Register(services);
         services.AddReeveRateLimits(configuration);
         services.AddEndpointsApiExplorer();
         services.AddReeveSwagger();

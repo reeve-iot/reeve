@@ -25,6 +25,7 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.IntegrationTests.Workflows.Debugging;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workflows.Debugging;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Starts;
@@ -639,6 +640,9 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(Clock);
         Register(services, name);
+        var replicas = Substitute.For<IBackendReplicas>();
+        replicas.Self.Returns(new ReplicaInfo(name, BackendTestCluster.Build, string.Empty, DateTimeOffset.MinValue));
+        services.TryAddSingleton(replicas);
         return services.BuildServiceProvider();
     }
 
@@ -647,6 +651,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.RemoveAll<TimeProvider>();
         services.AddSingleton<TimeProvider>(Clock);
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        services.TryAddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddSingleton<ILogger<WorkflowRunCalls>>(new Logger<WorkflowRunCalls>(Logs));
         services.Configure<WorkflowRunGrainOptions>(options => options.RetryInterval = settings.RetryInterval);
         AddDatabase(services);
@@ -680,6 +685,9 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddScoped<SegmentMarker>();
         services.AddSingleton<IHelperResolver>(NullHelperResolver.Instance);
         services.AddSingleton<IWorkflowExecutionNotifier>(Live);
+        var plugins = Substitute.For<IEnabledPlugins>();
+        plugins.AreReadyAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
+        services.AddScoped(_ => plugins);
         services.AddOptions<WorkflowOptions>();
         services.AddWorkflowGrains();
         services.AddSingleton(Meter.For(name));

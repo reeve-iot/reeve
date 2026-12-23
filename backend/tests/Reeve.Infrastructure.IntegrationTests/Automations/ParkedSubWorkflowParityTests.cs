@@ -113,7 +113,7 @@ public sealed class ParkedSubWorkflowParityTests
             runState: states, suspensionService: suspensions, coordinators: engine.Coordinators);
         var wakeOptions = new WorkflowSuspensionWakeOptions
         {
-            Kinds = [.. ServiceCollectionExtensions.WakerKinds],
+            Kinds = [.. OneXRunWaker.Kinds],
             ExpressionNamespaces = [ReeveExpressionNamespaces.Trigger],
             NamespaceScopeFactory = scopeFactory,
         };

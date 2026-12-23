@@ -14,9 +14,7 @@ internal static class AutomationFiresRegistration
         services.AddSingleton<IWorkflowOwnerDeviceView, WorkflowOwnerDeviceView>();
         services.AddSingleton<AutomationTriggerMatchGate>();
         services.AddSingleton<DroppedPayloadKeyNotes>();
-        services.AddSingleton<EngineAutomationRunStarts>();
-        services.AddSingleton<IAutomationRunStarts>(sp => sp.GetRequiredService<EngineAutomationRunStarts>());
-        services.AddHostedService(sp => sp.GetRequiredService<EngineAutomationRunStarts>());
+        services.AddSingleton<IAutomationRunStarts, FrontDoorAutomationRunStarts>();
         services.AddSingleton<AutomationFires>();
         services.AddSingleton<IAutomationFires>(sp => sp.GetRequiredService<AutomationFires>());
         services.AddHostedService(sp => sp.GetRequiredService<AutomationFires>());

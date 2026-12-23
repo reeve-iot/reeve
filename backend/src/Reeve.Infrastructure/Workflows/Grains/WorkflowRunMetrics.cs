@@ -9,6 +9,8 @@ internal interface IWorkflowRunMetrics
     void RunStoppedExecuting();
 
     void RunFinished(string status, double durationSeconds);
+
+    void NodeFailed(string blockType, string policy, bool caught, string exceptionType);
 }
 
 internal sealed class WorkflowRunMetrics(DomainMetrics metrics) : IWorkflowRunMetrics
@@ -18,4 +20,7 @@ internal sealed class WorkflowRunMetrics(DomainMetrics metrics) : IWorkflowRunMe
     public void RunStoppedExecuting() => metrics.RecordWorkflowExecutionStopped();
 
     public void RunFinished(string status, double durationSeconds) => metrics.RecordWorkflowExecutionEnded(status, durationSeconds);
+
+    public void NodeFailed(string blockType, string policy, bool caught, string exceptionType) =>
+        metrics.RecordWorkflowNodeError(blockType, policy, caught, exceptionType);
 }

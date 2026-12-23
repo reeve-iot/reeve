@@ -98,20 +98,6 @@ public sealed class WakeSourceDeliveryTests
     }
 
     [Fact]
-    public void A_fire_whose_wake_failed_says_which_runs_missed_it_rather_than_what_becomes_of_them()
-    {
-        var warnings = new List<string>();
-        var triggerId = Guid.NewGuid();
-
-        ReeveWorkflowWakeSource.SayTheWakeFailed(new WarningLogger(warnings), new InvalidOperationException("scan"), triggerId);
-
-        var warning = warnings.Should().ContainSingle().Subject;
-        warning.Should().Contain(triggerId.ToString());
-        warning.Should().Contain("a run it did not reach did not get this fire");
-        warning.Should().NotContain("time out").And.NotContain("No wake went out");
-    }
-
-    [Fact]
     public async Task A_fire_reads_only_the_waits_keyed_on_its_trigger_page_by_page_until_the_cursor_returns_to_the_start()
     {
         var triggerId = Guid.NewGuid();
