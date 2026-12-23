@@ -27,7 +27,9 @@ internal static class RunFailureTargets
             return RunFailureTarget.Offline;
         }
 
-        return code == SceneNotDeliveredException.NothingDelivered ? OfScene(message) : RunFailureTarget.Other;
+        return code == SceneNotDeliveredException.NothingDelivered || exceptionType == nameof(SceneNotDeliveredException)
+            ? OfScene(message)
+            : RunFailureTarget.Other;
     }
 
     private static RunFailureTarget OfScene(string message)

@@ -68,16 +68,10 @@ internal sealed partial class WorkflowRunObserver(
         {
             if (finished.Error is not { } error)
                 continue;
-            var note = JsonSerializer.Deserialize<NodeErrorNote>(error.ErrorJson)
-                ?? throw new InvalidOperationException($"Run {committed.Row.ExecutionId} recorded an empty error note for a node.");
+            var note = NodeErrorNote.Read(committed.Row.ExecutionId, error.ErrorJson);
             metrics.NodeFailed(finished.BlockTypeId, note.Policy, note.CaughtBy is not null, note.ExceptionType);
         }
     }
-
-    private sealed record NodeErrorNote(
-        [property: JsonPropertyName("type")] string ExceptionType,
-        [property: JsonPropertyName("policy")] string Policy,
-        [property: JsonPropertyName("caughtBy")] string? CaughtBy);
 
     private static string StatusOf(MachineRunRow row) => row.Outcome switch
     {

@@ -1,7 +1,9 @@
 #pragma warning disable RWMACHINE001
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Automations;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
 
@@ -25,7 +27,7 @@ internal static partial class WorkflowRunEndLog
                 LogTimedOut(logger, row.ExecutionId, row.WorkflowId, automation);
                 break;
             case MachineRunOutcome.Failed when failure is not null:
-                Failed(logger, row, automation, failure);
+                Failed(logger, row, automation, OriginOf(committed, failure));
                 break;
             case MachineRunOutcome.Failed:
                 LogFailedByName(logger, row.ExecutionId, row.WorkflowId, automation);
@@ -33,6 +35,28 @@ internal static partial class WorkflowRunEndLog
             default:
                 throw new InvalidOperationException($"Run {row.ExecutionId} finished with the outcome {row.Outcome}, which the log does not know.");
         }
+    }
+
+    private static MachineFailure OriginOf(MachineRunCommitted committed, MachineFailure failure)
+    {
+        if (failure.ExceptionType != nameof(WorkflowNodeExecutionException))
+            return failure;
+
+        var origin = (from finished in committed.Events.OfType<NodeFinished>()
+                where finished.Status == WorkflowExecutionStepStatus.Failed && finished.Error is not null
+                let note = NodeErrorNote.Read(committed.Row.ExecutionId, finished.Error.ErrorJson)
+                where note.ExceptionType != nameof(WorkflowNodeExecutionException)
+                select failure with
+                {
+                    NodeId = finished.Node.NodeId,
+                    BlockTypeId = finished.BlockTypeId,
+                    ExceptionType = note.ExceptionType,
+                })
+            .LastOrDefault();
+        return origin is not null
+            && RunFailureTargets.Of(origin.Code, origin.ExceptionType, origin.Message) != RunFailureTarget.Other
+                ? origin
+                : failure;
     }
 
     private static void Failed(ILogger logger, MachineRunRow row, string automation, MachineFailure failure)

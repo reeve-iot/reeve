@@ -308,6 +308,40 @@ public sealed class WorkflowRunObserverTests
         entry.Message.Should().Contain("read-power").And.Contain("the lamp fell off").And.Contain(automation.ToString());
     }
 
+    [Theory]
+    [InlineData("DeviceOfflineCommandException", LogLevel.Warning, "leaf")]
+    [InlineData("DeviceNotFoundException", LogLevel.Warning, "leaf")]
+    [InlineData("InvalidOperationException", LogLevel.Error, "loop")]
+    public async Task A_failure_inside_a_container_is_told_by_the_error_of_the_innermost_failed_node(
+        string exceptionType, LogLevel level, string node)
+    {
+        var committed = Committed(1, MachineRunState.Finished, MachineRunOutcome.Failed);
+        var failure = new MachineFailure(
+            "block.failed", null, "the lamp fell off", "loop", "loop-block", "WorkflowNodeExecutionException");
+        committed = committed with
+        {
+            Events =
+            [
+                Errored("leaf", exceptionType),
+                Errored("loop", "WorkflowNodeExecutionException"),
+                new RunFinished(At, 1, WorkflowExecutionStatus.Failed, "the lamp fell off", failure, null, false, null),
+            ],
+        };
+
+        await Observer().CommittedAsync(committed, CancellationToken.None);
+
+        var entry = logger.Entries.Should().ContainSingle().Subject;
+        entry.Level.Should().Be(level);
+        entry.Message.Should().Contain($"node {node}");
+    }
+
+    private static NodeFinished Errored(string node, string exceptionType) =>
+        Finished(Path(node), WorkflowExecutionStepStatus.Failed) with
+        {
+            Error = new MachineNodeError(
+                "the lamp fell off", null, JsonSerializer.Serialize(new { type = exceptionType, policy = "FailWorkflow" })),
+        };
+
     private static readonly DateTimeOffset At = DateTimeOffset.UnixEpoch;
 
     private static MachineNodePath Path(params string[] ids) =>
