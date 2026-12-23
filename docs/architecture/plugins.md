@@ -3611,6 +3611,13 @@ one tries again. The result of a lifecycle step is adopted first and stored afte
 stored state: wanted instances are started (an instance that still runs answers `Running` at once), a stored back-off or
 refusal waits for its time, and an instance that was dismissed is stopped again.
 
+A pool that returns after its types were moved to another pool still has their instances stored as wanted and tries to
+start them before a backend sends it a new set. These starts are refused before any plugin code runs: a pool process
+empties its files directory when it starts, and the backend serves the files of a build, and then the spec of an
+instance, only to the pool the type is assigned to. The next set makes the supervisor forget the instances. A replica
+that has not loaded the new assignment yet could still serve such a start; the next set then stops that copy.
+`PooledInstanceMoveAcrossPoolsTests` proves the refusal with two real pools.
+
 A start that was in flight is stored as `Starting` with the attempts that failed before it. Its outcome is not known to
 the new activation, so it counts as one more failed attempt, whose back-off runs from the resume: the first one is
 started again at once, which a running instance only confirms, and a later one is stopped first and waits. A plugin that
