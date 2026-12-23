@@ -51,6 +51,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
 
     internal const string ComponentImageRefusal = "image.component is not accepted; pin the image with image.ref and image.digest.";
 
+    private readonly Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime;
     private readonly PluginUpdateSnapshots snapshots;
     private readonly PluginWorkloadUpdateStager stager;
     private readonly PluginReleaseInstaller installer;
@@ -112,6 +113,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
         TimeProvider? timeProvider = null,
         IInstalledSignatureRevalidator? signatureRevalidation = null)
     {
+        this.hostRuntime = hostRuntime;
         var options = pluginsOptions.Value;
         var time = timeProvider ?? TimeProvider.System;
         var downloader = new PluginArtifactDownloader(
@@ -165,7 +167,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
         => repositories.SyncRepositorySystemAsync(repositoryId, cancellationToken);
 
     public Task<IReadOnlyCollection<PluginRepositoryReleaseDto>> ListReleasesAsync(Guid actorUserId, Guid repositoryId, CancellationToken cancellationToken = default)
-        => repositories.ListReleasesAsync(actorUserId, repositoryId, cancellationToken);
+        => repositories.ListReleasesAsync(actorUserId, repositoryId, hostRuntime, cancellationToken);
 
     public Task<PluginRepositoryDto> SetSigningKeyAsync(Guid actorUserId, Guid repositoryId, SetPluginRepositorySigningKeyRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
         => repositories.SetSigningKeyAsync(actorUserId, repositoryId, request, caller, cancellationToken);

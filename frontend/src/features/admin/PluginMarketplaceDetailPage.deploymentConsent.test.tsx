@@ -413,6 +413,18 @@ describe('PluginMarketplaceDetailPage — a version held by the host', () => {
     expect(screen.getByTestId('pending-approval-reject-btn')).toBeEnabled()
   })
 
+  it('names the platform as the reason when the release has no build for this host', async () => {
+    const alert = await renderHeld({
+      ...parkedSubscription,
+      pendingApprovalAnomalies: [{ code: 'runtime_identifier_unsupported', severity: 'critical', previous: null, candidate: null }],
+      pendingApprovalIsRefusalHold: true,
+      pendingApprovalHoldCuredByUpgrade: false,
+    })
+
+    expect(within(alert).getByText('Not built for the platform of this host')).toBeInTheDocument()
+    expect(screen.getByTestId('pending-approval-approve-btn')).toBeDisabled()
+  })
+
   it('still offers approve for an anomaly that is not a host refusal', async () => {
     const alert = await renderHeld(parkedSubscription)
 

@@ -7,8 +7,10 @@ internal static class PluginFailureText
         var cause = exception.GetBaseException();
         return cause is FileNotFoundException or FileLoadException or BadImageFormatException
             ? DescribeLoadFailure(cause)
-            : $"{exception.GetType().Name}: {exception.Message}";
+            : $"{NameOf(exception)}: {exception.Message}";
     }
+
+    public static string NameOf(Exception exception) => exception is INamedFailure named ? named.Name : exception.GetType().Name;
 
     public static string MessageOf(Exception exception)
     {
