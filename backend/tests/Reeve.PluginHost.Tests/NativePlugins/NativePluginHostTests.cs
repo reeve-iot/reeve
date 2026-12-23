@@ -155,6 +155,41 @@ public sealed class NativePluginHostTests : IAsyncLifetime
         rig.HostCalls.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(FlowTargets.InstanceActionSubmit)]
+    [InlineData(FlowTargets.InstanceRepairSubmit)]
+    public async Task A_step_acts_for_its_binding_as_long_as_it_runs(string target)
+    {
+        var (instanceId, binding) = (Guid.NewGuid(), Guid.NewGuid());
+        await instances.CreateAsync(Creation(instanceId, rig.Offer([.. Answers, .. HomeOf(binding), (target, AskHome), (Command, AskHome)])), Token);
+
+        (await CallAsync(Handlers(instances.Find, target), Context(instanceId, target: target), NativeSteps.Submit(target, instanceId, binding).GetRawText())).Should().Be("""{"home":null}""");
+
+        await RefusedAsync(CallAsync(Handlers(instances.Find), Context(instanceId), "{}"));
+    }
+
+    [Fact]
+    public async Task A_camera_session_acts_for_its_viewer_until_it_is_closed()
+    {
+        var (instanceId, binding, session) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await instances.CreateAsync(Creation(instanceId, rig.Offer([.. Answers, .. HomeOf(binding), (CameraTargets.Open, NativeRig.Json(new WebRtcOpenAnswer(true, CameraEndReasonWire.Unknown, null), PoolPluginJson.Default.WebRtcOpenAnswer)), (Command, AskHome)])), Token);
+
+        await CallAsync(Handlers(instances.Find, CameraTargets.Open), Context(instanceId, target: CameraTargets.Open), NativeRig.Json(new WebRtcOpenRequest(instanceId, "door", session, binding, null), PoolPluginJson.Default.WebRtcOpenRequest));
+        (await CallAsync(Handlers(instances.Find), Context(instanceId), "{}")).Should().Be("""{"home":null}""");
+
+        await CallAsync(Handlers(instances.Find, CameraTargets.Close), Context(instanceId, target: CameraTargets.Close), NativeRig.Json(new WebRtcSessionRef(instanceId, session), PoolPluginJson.Default.WebRtcSessionRef));
+        await RefusedAsync(CallAsync(Handlers(instances.Find), Context(instanceId), "{}"));
+    }
+
+    [Fact]
+    public async Task A_scope_acts_for_its_binding()
+    {
+        var binding = Guid.NewGuid();
+        await scopes.OpenAsync(Opening(binding, rig.Offer([.. HomeOf(binding), (Command, AskHome)])), describe: false, Token);
+
+        (await CallAsync(Handlers(scopes.Find), Context(null, binding), "{}")).Should().Be("""{"home":null}""");
+    }
+
     [Fact]
     public async Task Only_the_process_the_pool_started_gets_the_connection()
     {
@@ -415,6 +450,11 @@ public sealed class NativePluginHostTests : IAsyncLifetime
         rig.NextHostCall().Target.Should().Be("host.devices.list");
         Text(stepped).Should().Be("""{"n":1}""");
     }
+
+    private const string AskHome = "host " + LinkTargets.Home;
+
+    private static (string, string)[] HomeOf(Guid binding) =>
+        [("asked", NativeRig.Json(new LinkHomeRequest(binding), LinkJson.Default.LinkHomeRequest))];
 
     private NativePlugin PluginOf(Guid instanceId) => instances.Find(Context(instanceId))!.Plugin;
 

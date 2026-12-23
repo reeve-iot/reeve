@@ -59,7 +59,7 @@ static void send_frame(int kind, long id, const char *target, const char *payloa
     if (target == NULL)
         lengths[0] = (uint32_t)snprintf(header, sizeof header, "{\"kind\":%d,\"id\":%ld}", kind, id);
     else
-        lengths[0] = (uint32_t)snprintf(header, sizeof header, "{\"kind\":%d,\"id\":%ld,\"target\":\"%s\"}", kind, id, target);
+        lengths[0] = (uint32_t)snprintf(header, sizeof header, "{\"kind\":%d,\"id\":%ld,\"target\":\"%s\",\"options\":{\"owner\":\"type:sonoff\"}}", kind, id, target);
     lengths[1] = length;
     write_all(lengths, sizeof lengths);
     write_all(header, lengths[0]);
@@ -194,7 +194,8 @@ static void serve(struct frame frame)
     if (does == NULL)
         send_frame(OK, frame.id, NULL, frame.payload, frame.length);
     else if (strncmp(does, "host ", 5) == 0) {
-        struct frame answer = ask(does + 5, frame.payload, frame.length);
+        char *other = script("asked");
+        struct frame answer = other == NULL ? ask(does + 5, frame.payload, frame.length) : ask(does + 5, other, (uint32_t)strlen(other));
         send_frame(answer.kind, frame.id, NULL, answer.payload, answer.length);
     } else if (strcmp(does, "home") == 0) {
         char home[4200];

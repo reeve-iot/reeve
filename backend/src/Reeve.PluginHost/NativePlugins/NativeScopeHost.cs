@@ -36,7 +36,7 @@ internal sealed class NativeScopeHost(NativePluginHost plugins, IScopeHost pool)
 
         try
         {
-            use.ActFor(request.SubjectId);
+            use.ActFor(request.SubjectId, request.BindingId);
             await use.ManageAsync(ScopeTargets.Open, request, Json.OpenScopeRequest, PoolProtocolJson.Default.PoolEmpty, cancellationToken, PoolDeadlines.Call).ConfigureAwait(false);
             return describe ? JsonSerializer.SerializeToUtf8Bytes(use.Describe(), Json.PluginTypeDescriptor) : ReadOnlyMemory<byte>.Empty;
         }
