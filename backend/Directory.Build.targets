@@ -53,6 +53,21 @@
     <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost.Native'">
+    <ReeveAllowedProjectReference Include="Reeve.PluginHost.Runtime" />
+    <ReeveAllowedPackageReference Include="Reeve.PluginNative" />
+    <ReeveAllowedCompileReference Include="Reeve.PluginHost.Runtime" />
+    <ReeveAllowedCompileReference Include="Reeve.PluginHost.Protocol" />
+    <ReeveAllowedCompileReference Include="Reeve.Egress" />
+    <ReeveAllowedCompileReference Include="Reeve.PluginNative" />
+    <ReeveAllowedCompileReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.PluginPackaging" />
+    <ReeveAllowedCompileReference Include="Reeve.Contracts" />
+    <ReeveAllowedCompileReference Include="Reeve.Adapters.Protocol" />
+    <ReeveAllowedCompileReference Include="Reeve.Workloads.Abstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost'">
     <ReeveAllowedProjectReference Include="Reeve.PluginHost.Runtime" />
     <ReeveAllowedProjectReference Include="Reeve.PluginHost.Protocol" />

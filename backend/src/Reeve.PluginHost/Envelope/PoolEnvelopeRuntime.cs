@@ -6,8 +6,10 @@ using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Lifecycle;
+using Reeve.PluginHost.Link;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Metrics;
+using Reeve.PluginHost.NativePlugins;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -60,7 +62,8 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         IPoolObservations observations,
         string process,
         IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null,
-        IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
+        IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null,
+        NativePluginSettings? native = null)
     {
         var homes = new BindingHomes();
         var replicas = new HostReplicas(observers, homes, clock, loggerFactory.CreateLogger<HostReplicas>());
@@ -70,17 +73,20 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         var builds = new AssemblyBuilds(files, loggerFactory);
         var instances = new PoolInstanceHost(caller, replicas, builds, new PoolOutputLocators(observations, instanceCalls), clock, loggerFactory) { Homes = homes };
         var types = new PoolTypeHost(caller, replicas, builds, instances, clock, loggerFactory) { InstanceCalls = instanceCalls, Homes = homes };
+        var plugins = new NativePluginHost(native ?? NativePluginSettings.Default, files, new LinkedServices(caller, instanceCalls, observations, replicas, homes, loggerFactory), clock);
+        var instanceRuntime = new NativeInstanceRuntime(plugins, new PoolInstanceRuntime(instances));
+        var scopeHost = new NativeScopeHost(plugins, types);
         var meters = new PluginMeterForwarder(caller, replicas, clock, loggerFactory.CreateLogger<PluginMeterForwarder>());
         meters.Start();
         var instanceHandlers = new PoolHandlerRegistry();
         var scopeHandlers = new PoolHandlerRegistry();
         var lifecycleHandlers = new PoolHandlerRegistry();
-        PoolHandlerComposition.RegisterInstanceSide(new RoutedHandlers(instanceHandlers, lifecycleHandlers, EnvelopeTargets.InstanceLifecycle), instances, endpointSets ?? PoolEndpointSets.All);
-        PoolHandlerComposition.RegisterTypeSide(new RoutedHandlers(scopeHandlers, lifecycleHandlers, EnvelopeTargets.ScopeManagement), instances, types, typeEndpointSets ?? PoolEndpointSets.Types);
+        PoolHandlerComposition.RegisterInstanceSide(new RoutedHandlers(new NativeHandlers(instanceHandlers, instanceRuntime.Find), lifecycleHandlers, EnvelopeTargets.InstanceLifecycle), instances, endpointSets ?? PoolEndpointSets.All);
+        PoolHandlerComposition.RegisterTypeSide(new RoutedHandlers(new NativeHandlers(scopeHandlers, scopeHost.Find), lifecycleHandlers, EnvelopeTargets.ScopeManagement), instances, types, typeEndpointSets ?? PoolEndpointSets.Types);
         instanceHandlers.Seal();
         scopeHandlers.Seal();
         lifecycleHandlers.Seal();
-        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller), PoolBuild.Current), types, [meters, types, instances, files, caller, replicas]);
+        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(instanceRuntime, new HostInstanceSpecs(caller), PoolBuild.Current), scopeHost, [meters, plugins, types, instances, files, caller, replicas]);
     }
 
     public async Task<CallResult> CallInstanceAsync(Guid instanceId, PoolCall call, CancellationToken cancellationToken) =>

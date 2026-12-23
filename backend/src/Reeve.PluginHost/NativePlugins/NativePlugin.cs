@@ -1,0 +1,118 @@
+using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Files;
+using Reeve.PluginHost.Link;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging;
+
+namespace Reeve.PluginHost.NativePlugins;
+
+internal sealed record NativeSurroundings(NativePluginSettings Settings, NativeStarter Starter, LinkedServices Services, TimeProvider Clock);
+
+internal sealed record NativeSession(NativePluginFile File, FrameLink Link);
+
+internal sealed class NativePlugin
+{
+    public static readonly TimeSpan StartPatience = TimeSpan.FromSeconds(15);
+
+    public static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(5);
+
+    public static readonly TimeSpan ShutdownPatience = PoolDeadlines.ShutdownTeardown / 2;
+
+    private static readonly TimeSpan ExitPatience = TimeSpan.FromSeconds(1);
+
+    private readonly NativeSurroundings surroundings;
+    private readonly FetchedBuild build;
+    private readonly TaskCompletionSource<NativeSession> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly CancellationTokenSource stopping = new();
+    private readonly TaskCompletionSource hurrying = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public NativePlugin(NativeSurroundings surroundings, FetchedBuild build)
+    {
+        this.surroundings = surroundings;
+        this.build = build;
+        Ended = InstanceLoops.Unflowed(() => Task.Run(RunAsync));
+    }
+
+    public Task<NativeSession> Ready => ready.Task;
+
+    public Task<NativeExit> Ended { get; }
+
+    public bool IsGone => Ended.IsCompleted || ready.Task.IsFaulted || (ready.Task.IsCompletedSuccessfully && ready.Task.Result.Link.HasEnded);
+
+    public Task StopAsync()
+    {
+        stopping.Cancel();
+        return Ended;
+    }
+
+    public Task ShutDownAsync()
+    {
+        hurrying.TrySetResult();
+        return StopAsync();
+    }
+
+    private async Task<NativeExit> RunAsync()
+    {
+        try
+        {
+            return await LiveAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            var failure = FailureOf(exception);
+            ready.TrySetException(failure);
+            return new NativeExit(failure.Message);
+        }
+    }
+
+    private PoolCallException FailureOf(Exception exception) => exception switch
+    {
+        PoolCallException known => known,
+        OperationCanceledException when stopping.IsCancellationRequested => new PoolCallException(PoolCallCodes.SessionEnded, "The plugin's process was stopped before it was ready."),
+        OperationCanceledException => new PoolCallException(PoolCallCodes.DeadlineExceeded, $"The plugin's process was not ready within {StartPatience.TotalSeconds:0} s."),
+        PluginManifestException => new PoolCallException(PluginCallCodes.AssemblyNotLoadable, exception.Message, innerException: exception),
+        _ => new PoolCallException(PoolCallCodes.HandlerFailed, $"The plugin's process could not be started: {exception.Message}", innerException: exception),
+    };
+
+    private async Task<NativeExit> LiveAsync()
+    {
+        build.Check();
+        var file = NativePluginFile.ReadFrom(build.Location);
+        var clock = surroundings.Clock;
+        var logger = surroundings.Services.Loggers.CreateLogger<NativePlugin>();
+        using var patience = new CancellationTokenSource(StartPatience, clock);
+        using var starting = CancellationTokenSource.CreateLinkedTokenSource(patience.Token, stopping.Token);
+        await using var launch = await NativeLaunch.StartAsync(surroundings.Settings, surroundings.Starter, file.PluginTypeId, build.Location, file.Executable, clock, logger, starting.Token).ConfigureAwait(false);
+        using var receiver = new PoolLinkReceiver(surroundings.Services, clock);
+        using var link = new FrameLink(launch.Stream, receiver, clock, logger);
+        var over = Task.WhenAny(link.RunAsync(CancellationToken.None), launch.Process.Exited);
+        await Task.WhenAny(receiver.Hello, over).WaitAsync(starting.Token).ConfigureAwait(false);
+        if (!receiver.Hello.IsCompleted)
+        {
+            await launch.Process.StopAsync(ExitPatience).ConfigureAwait(false);
+            throw new PoolCallException(PluginCallCodes.AssemblyNotLoadable, (await launch.Process.Exited.ConfigureAwait(false)).Text);
+        }
+
+        await receiver.Hello.ConfigureAwait(false);
+        ready.SetResult(new NativeSession(file, link));
+        await Task.WhenAny(over, Task.Delay(Timeout.Infinite, stopping.Token)).ConfigureAwait(false);
+        await EndAsync(link, launch.Process).ConfigureAwait(false);
+        return await launch.Process.Exited.ConfigureAwait(false);
+    }
+
+    private async Task EndAsync(FrameLink link, NativeProcess process)
+    {
+        if (!stopping.IsCancellationRequested)
+        {
+            await process.StopAsync(ExitPatience).ConfigureAwait(false);
+            return;
+        }
+
+        link.Post(LinkTargets.Stop, "{}"u8.ToArray());
+        await Task.WhenAny(process.StopAsync(StopPatience), hurrying.Task).ConfigureAwait(false);
+        await process.StopAsync(ShutdownPatience).ConfigureAwait(false);
+    }
+}

@@ -58,7 +58,7 @@ internal static class BlockFailures
         var data = new Dictionary<string, string>
         {
             [BlockFaults.KindKey] = kind,
-            [BlockFaults.ExceptionTypeKey] = exception.GetType().Name,
+            [BlockFaults.ExceptionTypeKey] = PluginFailureText.NameOf(exception),
         };
         if (workflowCode is not null)
         {
