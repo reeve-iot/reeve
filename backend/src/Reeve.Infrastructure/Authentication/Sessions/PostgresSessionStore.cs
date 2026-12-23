@@ -102,10 +102,12 @@ public sealed partial class PostgresSessionStore : ISessionStore, IDisposable
         StoredSession? session;
         try
         {
-            session = await ReadUsableAsync(key, now, hasCopy: copy is not null, cancellationToken);
+            session = copy is null
+                ? await ReadUsableAsync(key, now, hasCopy: false, cancellationToken)
+                : await ReadUsableAsync(key, now, hasCopy: true, CancellationToken.None).WaitAsync(WaitWithCopy, cancellationToken);
         }
         catch (Exception exception) when (copy is not null && now < copy.KeptUntil && now < copy.Session.ExpiresAt
-            && DatabaseContention.IsDatabaseOutage(exception))
+            && (exception is TimeoutException || DatabaseContention.IsDatabaseOutage(exception)))
         {
             LogServedFromCopy(logger, exception, SessionIdFingerprint.Of(sessionId));
             copies.TryUpdate(key, copy with { FreshUntil = Earlier(time.GetUtcNow() + FreshFor, copy.KeptUntil) }, copy);

@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,7 +73,7 @@ internal sealed class SessionReplica : IAsyncDisposable
                 options =>
                 {
                     ScopesOpened++;
-                    options.UseNpgsql(DatabaseIsAway ? UnreachableDatabase : connectionString).UseTimescaleDb();
+                    options.UseNpgsql(SilentDatabase ?? (DatabaseIsAway ? UnreachableDatabase : connectionString)).UseTimescaleDb();
                 },
                 ServiceLifetime.Scoped,
                 ServiceLifetime.Scoped)
@@ -92,7 +94,18 @@ internal sealed class SessionReplica : IAsyncDisposable
 
     public bool DatabaseIsAway { get; set; }
 
+    public string? SilentDatabase { get; private set; }
+
     public int ScopesOpened { get; private set; }
+
+    /// <summary>From now on the database takes a connection and never says a word.</summary>
+    public IDisposable SilenceDatabase()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        SilentDatabase = $"Host=127.0.0.1;Port={((IPEndPoint)listener.LocalEndpoint).Port};Timeout=30;Pooling=false";
+        return listener;
+    }
 
     public ValueTask DisposeAsync()
     {

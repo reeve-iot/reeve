@@ -76,8 +76,8 @@ PostgreSQL. Signing out deletes the row and drops the copy, so the replica that 
 very next request. The others drop their copy when the revocation hint arrives; a lost hint costs at most 30
 seconds.
 
-**A database outage does not sign anyone out.** When PostgreSQL does not answer, a copy up to 15 minutes old
-is served, and that session asks the database again after 30 seconds. Without such a copy the request is
+**A database outage does not sign anyone out.** When PostgreSQL does not answer within 5 seconds, a copy up to
+15 minutes old is served, and that session asks the database again after 30 seconds. Without such a copy the request is
 answered 503 with the error code `database_unavailable` and `Retry-After: 5`, never 401, because a 401 makes
 the clients end the session.
 
