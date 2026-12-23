@@ -33,7 +33,7 @@ internal sealed class DeviceOperations : OperationGroup
         RegisterMetadata(operations);
         RegisterControl(operations);
         operations.Answered(NativeOperations.FeedEvent);
-        operations.Handle(NativeOperations.DevicesFeedSubscribe, (host, request, _) => SubscribeAsync(host.Plugin!, Read(host), request.Feed));
+        operations.Handle(NativeOperations.DevicesFeedSubscribe, (host, request, _) => SubscribeAsync(host.Plugin!, Read(host.Holder), request.Feed));
         operations.Handle(NativeOperations.DevicesFeedUnsubscribe, (host, request, _) => UnsubscribeAsync(host.Plugin!, Read(host), request.Feed));
     }
 

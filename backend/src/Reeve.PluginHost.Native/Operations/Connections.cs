@@ -21,10 +21,10 @@ internal sealed class ConnectionOperations : OperationGroup
         operations.Handle(NativeOperations.ConnectionResync, (host, request, token) => Ownership(host).TriggerResyncOnHolderAsync(request.ResourceId, token));
     }
 
-    private static HeldConnections Held(NativeHost host) => host.State.Of<HeldConnections>();
+    private static HeldConnections Held(NativeHost host) => host.Holder.State.Of<HeldConnections>();
 
     private static IPluginConnectionOwnership Ownership(NativeHost host) =>
-        host.Service<IPluginConnectionOwnership>(NativeServices.ConnectionOwnership);
+        host.Holder.Service<IPluginConnectionOwnership>(NativeServices.ConnectionOwnership);
 
     private static Task CommandAsync(IPluginConnectionOwnership ownership, ConnectionCommandRequest request, CancellationToken cancellationToken) => request switch
     {

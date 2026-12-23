@@ -62,6 +62,8 @@ internal sealed partial class NativeHost
     public IPoolCaller Pool => type.Pool;
 
     public bool IsOfRepairFlow => answered == NativeOperations.RepairFlowStart || answered == NativeOperations.RepairFlowSubmit;
+    public NativeHost Holder => IsOfRepairFlow && Plugin is { } plugin ? plugin.Host : this;
+
 
     public bool IsGivenUp => givenUp.IsCancellationRequested;
 
