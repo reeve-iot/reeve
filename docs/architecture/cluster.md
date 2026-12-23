@@ -551,7 +551,6 @@ waits for it as long as it is held ([advisory locks](#advisory-locks)).
 | Schedule occurrences, minimum intervals of camera triggers | Conditional write in PostgreSQL (`automations.trigger_marks`) | Refuses: nothing starts, and no run could start without PostgreSQL |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
-
 ### A plugin's sign-in is refreshed on demand by one grain
 
 `IPluginOAuthGrain`, one activation per plugin instance, refreshes the instance's OAuth tokens. Nothing scans for tokens that
