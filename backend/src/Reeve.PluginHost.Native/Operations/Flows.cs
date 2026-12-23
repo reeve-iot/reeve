@@ -99,8 +99,6 @@ internal sealed partial class NativeFactory : IConfigFlowFactory, IRepairFlowFac
 
 internal sealed partial class NativePlugin
 {
-    public required Guid InstanceId { get; init; }
-
     private async Task RegisterRefreshContextAsync(CancellationToken cancellationToken)
     {
         if (type.Answers(NativeOperations.OAuthRefreshContext)

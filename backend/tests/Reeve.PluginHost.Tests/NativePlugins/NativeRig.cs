@@ -36,7 +36,7 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
     private readonly PoolPluginFiles files;
     private readonly NativePluginSettings settings;
 
-    public NativeRig(long memoryLimitBytes = 0)
+    public NativeRig(long memoryLimitBytes = 0, string? launcherDirectory = null)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Native plugins run on Linux only.");
         var handlers = new PoolHandlerRegistry();
@@ -44,7 +44,7 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
         handlers.Seal();
         backend = new EnvelopeDispatcher(handlers, TimeProvider.System, Logs.CreateLogger("backend"));
         files = new PoolPluginFiles(Prepared(), this, TimeProvider.System, Logs.CreateLogger("files"));
-        settings = new NativePluginSettings(Path.GetDirectoryName(NativeTestTools.Launcher)!, memoryLimitBytes);
+        settings = new NativePluginSettings(launcherDirectory ?? Path.GetDirectoryName(NativeTestTools.Launcher)!, memoryLimitBytes);
         Native = new NativePluginHost(settings, files, new LinkedServices(this, null!, null!, new NoReplicas(), new BindingHomes(), Logs), Time);
     }
 
@@ -101,15 +101,19 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
     public PoolEnvelopeRuntime Pool() =>
         PoolEnvelopeRuntime.ForPool(this, Prepared(), TimeProvider.System, Logs, null!, null!, "silo-test", native: settings);
 
-    public async ValueTask DisposeAsync()
+    public async Task PassTimeUntilAsync(Task ended)
     {
-        var ending = Native.DisposeAsync().AsTask();
-        while (await Task.WhenAny(ending, Task.Delay(20)) != ending)
+        while (await Task.WhenAny(ended, Task.Delay(20)) != ended)
         {
             Time.Advance(TimeSpan.FromSeconds(1));
         }
 
-        await ending;
+        await ended;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await PassTimeUntilAsync(Native.DisposeAsync().AsTask());
         await files.DisposeAsync();
         directory.Dispose();
     }

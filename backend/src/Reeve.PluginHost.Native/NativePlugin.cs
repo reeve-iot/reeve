@@ -10,9 +10,10 @@ internal sealed partial class NativePlugin : IReevePlugin
     private PluginHealthReport? reported;
     private volatile bool started;
 
-    public NativePlugin(NativeType type, IReadOnlyDictionary<string, string> config, IPluginHostServices services)
+    public NativePlugin(NativeType type, Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices services)
     {
         this.type = type;
+        InstanceId = instanceId;
         Host = NativeHost.ForInstance(type, services, this);
         var json = NativeJson.Write(config);
         var (status, instance, error) = PluginThread.Run(() =>
@@ -29,6 +30,8 @@ internal sealed partial class NativePlugin : IReevePlugin
 
         Instance = instance;
     }
+
+    public Guid InstanceId { get; }
 
     public nint Instance { get; }
 

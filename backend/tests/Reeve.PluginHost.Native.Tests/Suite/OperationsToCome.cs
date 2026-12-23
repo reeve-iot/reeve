@@ -106,7 +106,6 @@ internal static class OperationsToCome
         "notification.send",
         "notification.test",
         "connection.lost",
-        "host.info",
         "scenes.list",
         "scenes.activate",
         "push.list",
