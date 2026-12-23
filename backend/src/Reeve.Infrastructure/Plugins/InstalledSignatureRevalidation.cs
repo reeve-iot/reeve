@@ -81,7 +81,7 @@ internal sealed partial class InstalledSignatureRevalidation(
         var manifest = PluginReleaseManifest.ParseManifest(installation.ArtifactManifestJson!);
         var build = await builds.OpenAsync(reference, cancellationToken).ConfigureAwait(false);
         return PluginBuildVerifier.Revalidate(
-            installation.ArtifactManifestJson!, build.Directory, manifest.DllAssetName!, manifest.SignedBy, candidates);
+            installation.ArtifactManifestJson!, build.Directory, manifest.EntryAssetName!, manifest.SignedBy, candidates);
     }
 
     private async Task<bool> RecordAsync(

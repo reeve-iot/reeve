@@ -64,4 +64,13 @@
     <Compile Include="..\Shared\ThreadAllocations.cs" Link="Shared\ThreadAllocations.cs" />
   </ItemGroup>
 
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <NativeLaunchDirectory>$(MSBuildThisFileDirectory)..\..\native\launch\</NativeLaunchDirectory>
+  </PropertyGroup>
+
+  <Target Name="BuildNativeTestTools" BeforeTargets="AssignTargetPaths" Condition="'$(NativeLaunchDirectory)' != ''" Inputs="$(NativeLaunchDirectory)launch.c;$(NativeLaunchDirectory)build.sh" Outputs="$(OutDir)native/reeve-launch">
+    <MakeDir Directories="$(OutDir)native" />
+    <Exec Command="sh &quot;$(NativeLaunchDirectory)build.sh&quot; &quot;$(OutDir)native/reeve-launch&quot;" />
+  </Target>
+
 </Project>

@@ -8,6 +8,7 @@ namespace Reeve.Application.Versioning;
 public enum PluginEntryRefusal
 {
     TargetFrameworkUnsupported,
+    RuntimeIdentifierUnsupported,
     InvalidManifest,
     SdkIncompatible,
     SignatureRetired,
@@ -22,6 +23,8 @@ public interface IHostRuntimeVersion
     bool WarnOnFloor { get; }
 
     SemVer SdkVersion { get; }
+
+    string? RuntimeIdentifier { get; }
 }
 
 public static class LoadedSdkVersion
@@ -43,6 +46,8 @@ public sealed record HostRuntimeVersion(int Major, SemVer? HostVersion = null, b
     public static HostRuntimeVersion Current { get; } = new(Environment.Version.Major);
 
     public SemVer SdkVersion { get; init; } = LoadedSdkVersion.Current;
+
+    public string? RuntimeIdentifier { get; init; } = PluginRuntimeIdentifiers.Current;
 }
 
 public sealed record PluginReleaseFacts(string? Sha256, string? Signature, CompatibilityRange Compatibility)
@@ -73,9 +78,12 @@ public abstract record PluginEntry
         SemVer? RequiredSdkVersion = null,
         SdkCompatibilityVerdict? Verdict = null) : PluginEntry
     {
+        public string? PlatformMessage { get; init; }
+
         public string Reason => Code switch
         {
             PluginEntryRefusal.TargetFrameworkUnsupported => "target_framework_unsupported",
+            PluginEntryRefusal.RuntimeIdentifierUnsupported => "runtime_identifier_unsupported",
             PluginEntryRefusal.SdkIncompatible => Verdict?.ReasonCode ?? SdkCompatibility.FloorMissingCode,
             PluginEntryRefusal.SignatureRetired => PluginManifestEra.SignatureRetiredCode,
             _ => "invalid_manifest",
@@ -84,6 +92,7 @@ public abstract record PluginEntry
         public string Describe() => Code switch
         {
             PluginEntryRefusal.TargetFrameworkUnsupported => $"target_framework_unsupported: requires .NET {RequiredRuntimeMajor}",
+            PluginEntryRefusal.RuntimeIdentifierUnsupported => $"{Reason}: {PlatformMessage}",
             PluginEntryRefusal.SdkIncompatible => $"{Reason}: {Verdict?.Message}",
             PluginEntryRefusal.SignatureRetired => $"{Reason}: {PluginManifestEra.SignatureRetiredMessage}",
             _ => "invalid_manifest",
@@ -118,27 +127,27 @@ public static class PluginEntryResolver
         var facts = Facts(manifestJson!, root);
         if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
             return new PluginEntryResolution(facts, new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired));
-        var dllName = String(root, "dllAssetName");
+        var entryName = String(root, "dllAssetName") ?? String(root, "executable");
         var reading = PluginBuildsReader.Read(manifestJson);
-        if (string.IsNullOrWhiteSpace(dllName) || reading.InvalidDetail is not null || reading.Builds.Count == 0)
+        if (string.IsNullOrWhiteSpace(entryName) || reading.InvalidDetail is not null || reading.Builds.Count == 0)
             return new PluginEntryResolution(facts, new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest));
 
         return reading.IsList
-            ? ResolveListed(facts, reading, host, versionDirectory, dllName)
-            : ResolveFlat(facts, reading, host, versionDirectory, dllName);
+            ? ResolveListed(facts, reading, host, versionDirectory, entryName)
+            : ResolveFlat(facts, reading, host, versionDirectory, entryName);
     }
 
     private static string Under(string? versionDirectory, params string[] segments) =>
         versionDirectory is null ? Path.Combine(segments) : Path.Combine([versionDirectory, .. segments]);
 
     private static PluginEntryResolution ResolveFlat(PluginReleaseFacts facts, PluginBuildsReading reading, IHostRuntimeVersion host,
-        string? versionDirectory, string dllName)
+        string? versionDirectory, string entryName)
     {
         var flatFloor = reading.Builds[0].SdkFloor;
         var verdict = SdkCompatibility.Judge(host.SdkVersion, flatFloor);
         if (!verdict.IsCompatible && !(host.WarnOnFloor && verdict.IsWarnable))
             return new PluginEntryResolution(facts, SdkRefusal(flatFloor, verdict));
-        return new PluginEntryResolution(facts, new PluginEntry.Resolved(Under(versionDirectory, dllName))
+        return new PluginEntryResolution(facts, new PluginEntry.Resolved(Under(versionDirectory, entryName))
         {
             Build = reading.Builds[0],
             UnmetFloor = verdict.IsCompatible ? null : flatFloor,
@@ -146,10 +155,10 @@ public static class PluginEntryResolver
     }
 
     private static PluginEntryResolution ResolveListed(PluginReleaseFacts facts, PluginBuildsReading reading, IHostRuntimeVersion host,
-        string? versionDirectory, string dllName) =>
-        new(facts, PluginBuildSelector.Select(reading.Builds, host.Major, host.SdkVersion, host.WarnOnFloor) switch
+        string? versionDirectory, string entryName) =>
+        new(facts, PluginBuildSelector.Select(reading.Builds, host.Major, host.RuntimeIdentifier, host.SdkVersion, host.WarnOnFloor) switch
         {
-            PluginBuildSelection.Selected selected => new PluginEntry.Resolved(Under(versionDirectory, selected.Build.TargetFramework!, dllName))
+            PluginBuildSelection.Selected selected => new PluginEntry.Resolved(Under(versionDirectory, selected.Build.Target!, entryName))
             {
                 Build = selected.Build,
                 UnmetFloor = selected.UnmetFloor,
@@ -158,12 +167,18 @@ public static class PluginEntryResolver
                 refused.Reason switch
                 {
                     PluginBuildRefusal.TargetFrameworkUnsupported => PluginEntryRefusal.TargetFrameworkUnsupported,
+                    PluginBuildRefusal.RuntimeIdentifierUnsupported => PluginEntryRefusal.RuntimeIdentifierUnsupported,
                     PluginBuildRefusal.SdkIncompatible => PluginEntryRefusal.SdkIncompatible,
                     _ => PluginEntryRefusal.InvalidManifest,
                 },
                 refused.RequiredRuntimeMajor,
                 refused.RequiredSdkVersion,
-                refused.Verdict),
+                refused.Verdict)
+            {
+                PlatformMessage = refused.Reason == PluginBuildRefusal.RuntimeIdentifierUnsupported
+                    ? $"The plugin is built for {string.Join(" and ", reading.Builds.Select(build => build.RuntimeIdentifier))}; this host runs on {host.RuntimeIdentifier ?? "none of them"}."
+                    : null,
+            },
             _ => new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest),
         });
 

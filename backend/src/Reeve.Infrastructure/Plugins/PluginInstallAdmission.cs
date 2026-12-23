@@ -220,7 +220,7 @@ internal sealed class PluginInstallAdmission(
     private async Task RefuseEntryAssetAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
         var entryAssetName = attempt.EntryAssetName;
-        if (!string.IsNullOrEmpty(entryAssetName) && PluginReleaseManifest.DllAssetNameRegex.IsMatch(entryAssetName))
+        if (attempt.Manifest.IsExecutable || PluginReleaseManifest.DllAssetNameRegex.IsMatch(entryAssetName))
             return;
 
         var reason = "invalid_asset_name";

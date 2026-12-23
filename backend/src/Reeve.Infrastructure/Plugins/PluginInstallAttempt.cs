@@ -32,7 +32,7 @@ internal sealed class PluginInstallAttempt(
 
     public Guid OperationId { get; set; }
 
-    public string EntryAssetName => manifest.DllAssetName ?? string.Empty;
+    public string EntryAssetName => manifest.EntryAssetName ?? string.Empty;
 
     public bool IsList => manifest.Builds is not null;
 
