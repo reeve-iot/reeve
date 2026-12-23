@@ -65,12 +65,12 @@ internal abstract class Side : IAsyncDisposable
         CallAsync(ScopeTargets.Close, new ScopeRef(BindingId), PoolPluginJson.Default.ScopeRef, PoolProtocolJson.Default.PoolEmpty);
 
     public async Task<TResponse?> CallAsync<TRequest, TResponse>(
-        string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, JsonTypeInfo<TResponse> responseInfo, CancellationToken cancellationToken = default)
+        string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, JsonTypeInfo<TResponse> responseInfo, CancellationToken cancellationToken = default, Guid? subject = null)
     {
         Host.Transcript.Add($"call {target}");
         try
         {
-            switch (await SendAsync(target, JsonSerializer.SerializeToUtf8Bytes(request, requestInfo), Meta(), cancellationToken))
+            switch (await SendAsync(target, JsonSerializer.SerializeToUtf8Bytes(request, requestInfo), Meta(subject ?? InstanceId), cancellationToken))
             {
                 case EnvelopeOutcome.Ok ok:
                     Host.Transcript.Add($"answer {target} {SuiteServices.Text(JsonElement.Parse(ok.Payload.Span))}");
@@ -108,9 +108,9 @@ internal abstract class Side : IAsyncDisposable
     protected ScopeGrant Grant() =>
         new(PluginTypeId, EntryPath, "sha", "replica-a", Permissions, true, [], 0, Facades, Egress, 10_000, null);
 
-    private static Dictionary<string, string> Meta() => new()
+    private static Dictionary<string, string> Meta(Guid subject) => new()
     {
-        [PoolRequestMeta.Subject] = InstanceId.ToString("N"),
+        [PoolRequestMeta.Subject] = subject.ToString("N"),
         [PoolRequestMeta.Binding] = BindingId.ToString("N"),
         [PoolRequestMeta.Type] = PluginTypeId,
     };

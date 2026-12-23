@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
@@ -19,6 +20,7 @@ internal sealed partial class NativeHost
     private readonly CancellationTokenRegistration givingUp;
     private readonly bool ownsState;
     private readonly bool forCall;
+    private readonly ConcurrentDictionary<(string Code, string Message), Exception> failedCalls = new();
 
     private NativeHost(NativeType type, NativeScopes scope, IPluginHostServices services, NativePlugin? plugin, WorkflowBlockContext? run, HostState? state, CancellationToken? call)
     {
@@ -67,17 +69,18 @@ internal sealed partial class NativeHost
         where T : class =>
         (Run is { } run ? run.HostServices!.TryGet<T>() : Services.TryGet<T>()) ?? throw NativeFailure.ServiceUnavailable(name);
 
-    public Task<string> CallAsync(string operation, string? request)
+    public async Task<string> CallAsync(string operation, string? request)
     {
-        var cancellationToken = forCall ? givenUp.Token : CancellationToken.None;
-        if (context is null)
+        try
         {
-            return type.Operations.RunAsync(this, operation, request, cancellationToken);
+            return await RunAsync(operation, request).ConfigureAwait(false);
         }
-
-        Task<string>? call = null;
-        ExecutionContext.Run(context, _ => call = type.Operations.RunAsync(this, operation, request, cancellationToken), null);
-        return call!;
+        catch (Exception exception) when (forCall && exception is not (LibraryException or NativeFailure))
+        {
+            var error = NativeFailures.Of(exception);
+            failedCalls[(error.Code, error.Message)] = exception;
+            throw;
+        }
     }
 
     public bool WaitUntilGivenUp(int milliseconds)
@@ -137,7 +140,20 @@ internal sealed partial class NativeHost
         }
     }
 
-    private static async Task TakeLateAsync<TRequest, TResponse>(NativeOperation<TRequest, TResponse> operation, Task<NativeAnswer> answer, Action<TResponse> late)
+    private Task<string> RunAsync(string operation, string? request)
+    {
+        var cancellationToken = forCall ? givenUp.Token : CancellationToken.None;
+        if (context is null)
+        {
+            return type.Operations.RunAsync(this, operation, request, cancellationToken);
+        }
+
+        Task<string>? call = null;
+        ExecutionContext.Run(context, _ => call = type.Operations.RunAsync(this, operation, request, cancellationToken), null);
+        return call!;
+    }
+
+    private async Task TakeLateAsync<TRequest, TResponse>(NativeOperation<TRequest, TResponse> operation, Task<NativeAnswer> answer, Action<TResponse> late)
         where TRequest : class
         where TResponse : class
     {
@@ -147,13 +163,13 @@ internal sealed partial class NativeHost
         }
     }
 
-    private static TResponse Read<TRequest, TResponse>(NativeOperation<TRequest, TResponse> operation, NativeAnswer answer, Func<NativeError, Exception>? failed)
+    private TResponse Read<TRequest, TResponse>(NativeOperation<TRequest, TResponse> operation, NativeAnswer answer, Func<NativeError, Exception>? failed)
         where TRequest : class
         where TResponse : class
     {
         if (answer.Error is { } error)
         {
-            throw failed?.Invoke(error) ?? NativeFailures.ToException(error);
+            throw failedCalls.GetValueOrDefault((error.Code, error.Message)) ?? failed?.Invoke(error) ?? NativeFailures.ToException(error);
         }
 
         try
