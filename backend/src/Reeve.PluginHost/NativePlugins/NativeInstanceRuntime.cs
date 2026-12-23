@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Feeds;
 using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Lifecycle;
 using Reeve.PluginHost.Link;
 using Reeve.PluginHost.Protocol;
@@ -42,7 +43,7 @@ internal sealed class NativeInstanceRuntime(NativePluginHost plugins, IInstanceR
         }
 
         var instance = new Instance(use);
-        if (!instances.TryAdd(spec.InstanceId, instance))
+        if (!instances.TryAdd(spec.InstanceId, instance) && !TryReplaceEnded(spec.InstanceId, instance))
         {
             use.Dispose();
             throw new PoolCallException(PluginCallCodes.InstanceExists, $"The instance {spec.InstanceId:N} already exists in this pool.");
@@ -86,6 +87,9 @@ internal sealed class NativeInstanceRuntime(NativePluginHost plugins, IInstanceR
         }
     }
 
+    public Task<Fault>? EndOf(Guid instanceId) =>
+        instances.TryGetValue(instanceId, out var instance) ? EndAsync(instance.Use.Plugin) : pool.EndOf(instanceId);
+
     public Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken) =>
         Find(instanceId) is { } instance
             ? instance.Use.ManageAsync(LifecycleTargets.Health, new InstanceRef(instanceId), Json.InstanceRef, Json.PluginHealthReport, cancellationToken)
@@ -101,6 +105,24 @@ internal sealed class NativeInstanceRuntime(NativePluginHost plugins, IInstanceR
         {
             pool.Feed(instanceId, delivery);
         }
+    }
+
+    private static async Task<Fault> EndAsync(NativePlugin plugin)
+    {
+        await Task.Delay(Timeout.Infinite, plugin.Crash).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        var exit = await plugin.Ended.ConfigureAwait(false);
+        return new Fault(InstanceFaults.ProcessEnded, exit.Text, new Dictionary<string, string>());
+    }
+
+    private bool TryReplaceEnded(Guid instanceId, Instance instance)
+    {
+        if (!instances.TryGetValue(instanceId, out var ended) || !ended.Use.Plugin.IsGone || !instances.TryUpdate(instanceId, instance, ended))
+        {
+            return false;
+        }
+
+        ended.Use.Dispose();
+        return true;
     }
 
     private Instance? Find(Guid instanceId) =>
