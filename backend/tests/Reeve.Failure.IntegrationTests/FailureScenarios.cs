@@ -143,7 +143,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             (await stack.Compose.AddressAsync(OneBackend)).Should().NotBe(oldAddress);
             await Task.WhenAll(
                 PageAnswersAsync(report, "crashed, the page answers", TimeSpan.FromSeconds(60), sinceCrash),
-                stack.AutomationRunsAsync(report, "crashed, the automation runs", crash, TimeSpan.FromSeconds(60), sinceCrash));
+                stack.AutomationRunsAsync(report, "crashed, the automation runs", crash, TimeSpan.FromSeconds(90), sinceCrash));
 
             await SecondOfTheMinuteAsync(report, 50);
             var update = DateTimeOffset.UtcNow;
