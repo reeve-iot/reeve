@@ -576,7 +576,8 @@ run keeps its workflow from being deleted, and counts for the plugin uninstall a
 
 A workflow that calls one, through a `SubWorkflow` block, that has its own execution timeout or a retry policy of more
 than one attempt does not start: the start is refused with `subworkflow-callee-run-policy`. The alert
-`workflow.called_run_policy` gives the number of such workflows and names the first five. Fix each in one of two ways:
+`workflow.called_run_policy` gives the number of such workflows and names the first five. A workflow that calls a named one does not start either, and the alert does not name it. Fix each
+named workflow in one of two ways:
 
 - Remove the execution timeout and the retry policy from the called workflow.
 - Or set them on the call node instead (`timeoutSeconds`, `retryCount`, `retryEnabled`) and remove them from the called

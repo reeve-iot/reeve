@@ -146,7 +146,7 @@ workflow an execution timeout or a retry policy of more than one attempt is refu
 Remove the setting from the called workflow and set the timeout and the retry on the call node of each calling
 workflow. A workflow that is in this state already does not start: the start is refused with the same code, and the alert
 [`workflow.called_run_policy`](../operations/upgrading.md#workflows-that-call-a-workflow-with-its-own-run-policy) names
-it. A blueprint update is not judged.
+it. A workflow that calls such a workflow does not start either. A blueprint update is not judged.
 
 ## A run is pinned to the version tree it started with
 
