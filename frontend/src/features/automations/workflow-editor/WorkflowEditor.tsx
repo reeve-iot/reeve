@@ -81,7 +81,7 @@ import { DebugToolbarButton } from './components/DebugToolbarButton'
 import { DebugPanel } from './components/DebugPanel'
 import { DebugStartDialog } from './components/DebugStartDialog'
 import { declaresNoInputs, readDebugStartRefusal, type DebugStartRefusal } from './debugStartRefusal'
-import { useWorkflowDebugSession } from './hooks/useWorkflowDebugSession'
+import { useWorkflowDebugSession, type DebugSessionStatus } from './hooks/useWorkflowDebugSession'
 import { PortTypeVocabularyGate } from './library/PortTypeVocabularyGate'
 import { fieldValueText } from './library/fieldValueText'
 
@@ -1126,8 +1126,10 @@ function toggled(ids: string[], id: string): string[] {
   return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]
 }
 
-function isDebugRunLive({ session, isPaused }: ReturnType<typeof useWorkflowDebugSession>): boolean {
-  return session !== null && (isPaused || session.status === 'Running' || session.status === 'Paused')
+const ENDED_DEBUG_STATUSES: readonly DebugSessionStatus[] = ['Completed', 'Cancelled', 'Failed']
+
+function hasOpenDebugSession({ session }: ReturnType<typeof useWorkflowDebugSession>): boolean {
+  return session !== null && !ENDED_DEBUG_STATUSES.includes(session.status)
 }
 
 async function stopDebugSession(
@@ -1526,7 +1528,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
   const toggleBreakpoint = async (nodeId: string) => {
     const next = toggled(breakpoints, nodeId)
     setBreakpoints(next)
-    if (!isDebugRunLive(debugSession)) return
+    if (!hasOpenDebugSession(debugSession)) return
     try {
       await debugSession.setBreakpoints(existingBlocks(next))
     } catch {

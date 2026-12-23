@@ -2008,8 +2008,18 @@ describe('breakpoints', () => {
     await waitFor(() => expect(debugSessionCalls.createSession).toHaveBeenCalledWith(['second']))
   })
 
-  it('sends the full new list while the run is paused', async () => {
-    debugSessionCalls.session = { status: 'Paused' }
+  it('sends nothing to a run that has ended', async () => {
+    debugSessionCalls.session = { status: 'Completed' }
+    renderEditor()
+
+    await rightClick('first')
+
+    expect(shownOnCanvas()).toBe('["first"]')
+    expect(debugSessionCalls.setBreakpoints).not.toHaveBeenCalled()
+  })
+
+  it.each(['Bound', 'Running', 'Paused'])('sends the full new list while the run is %s', async (status) => {
+    debugSessionCalls.session = { status }
     renderEditor()
 
     await rightClick('first')
