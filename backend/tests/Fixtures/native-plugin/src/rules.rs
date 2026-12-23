@@ -41,6 +41,7 @@ pub fn check(rule: &str, call: &Call) -> Value {
                 ptr::null_mut(),
             )
         }),
+        "abort" => std::process::abort(),
         "async" => both(call.host, "device.removed", json!({ "sourceId": "x" })),
         "async-failure" => both(call.host, "device.removed", json!({})),
         other => json!(format!("no rule {other}")),

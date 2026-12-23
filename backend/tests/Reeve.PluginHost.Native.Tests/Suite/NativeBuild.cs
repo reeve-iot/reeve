@@ -43,6 +43,7 @@ public sealed class NativeBuild : IAsyncLifetime
             await RunAsync("dotnet", project, "publish", "-c", "Release", "-r", RuntimeInformation.RuntimeIdentifier, "-o", LibraryDirectory, "-nodeReuse:false");
         }
 
+        await RunAsync("sh", Path.Combine(Backend, "native", "launch"), "build.sh", Path.Combine(LibraryDirectory, "reeve-launch"));
         await RunAsync("cargo", Path.Combine(Backend, "tests", "Fixtures", PluginName), "build", "--release", "--locked", "--target-dir", Path.Combine(Output, "plugin"));
         File.Copy(LibraryPath, Path.Combine(LibraryDirectory, "libreeve.so.1"), overwrite: true);
     }
