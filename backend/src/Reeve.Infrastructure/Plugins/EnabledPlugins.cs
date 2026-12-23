@@ -12,5 +12,6 @@ internal sealed class EnabledPlugins(IConfigView<PluginConfig> config, IPluginIn
 {
     public bool AllRun =>
         config.TryGet() is { } current
-        && current.Instances.Rows.All(row => !row.Value.IsEnabled || instances.IsInstanceRunning(row.Key));
+        && current.Instances.Rows.All(row =>
+            !row.Value.IsEnabled || PlatformOwnedPluginInstance.IsPlatformOwned(row.Value.PluginTypeId) || instances.IsInstanceRunning(row.Key));
 }
