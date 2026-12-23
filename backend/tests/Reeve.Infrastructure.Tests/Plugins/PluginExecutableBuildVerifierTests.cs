@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using AwesomeAssertions;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
@@ -98,6 +99,34 @@ public sealed class PluginExecutableBuildVerifierTests : IDisposable
     public void A_build_without_the_file_the_pool_starts_it_by_is_refused_naming_it()
     {
         var refusal = Refusal(new NativePackage().Built().Without($"{NativePackage.Arm64}/{NativePluginFile.FileName}"));
+
+        refusal.Reason.Should().Be("invalid_build");
+        refusal.Message.Should().Contain(NativePluginFile.FileName).And.Contain(NativePackage.Arm64);
+    }
+
+    [Theory]
+    [InlineData("other-type", "1.0.0", NativePackage.Executable, "other-type", NativePackage.TypeId)]
+    [InlineData(NativePackage.TypeId, "1.0.1", NativePackage.Executable, "1.0.1", "1.0.0")]
+    [InlineData(NativePackage.TypeId, "1.0.0", "unchecked", "unchecked", NativePackage.Executable)]
+    public void A_build_whose_file_for_the_pool_differs_from_the_manifest_is_refused_with_both_values(
+        string pluginTypeId, string version, string executable, string inFile, string inManifest)
+    {
+        var refusal = Refusal(new NativePackage().Built()
+            .With($"{NativePackage.Arm64}/unchecked", "#!/bin/sh"u8.ToArray())
+            .With($"{NativePackage.Arm64}/{NativePluginFile.FileName}", NativePackage.PluginFile(pluginTypeId, version, executable)));
+
+        refusal.Reason.Should().Be("invalid_build");
+        refusal.Message.Should().Contain(NativePackage.Arm64).And.Contain(NativePluginFile.FileName)
+            .And.Contain($"'{inFile}'").And.Contain($"'{inManifest}'");
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("""{"schemaVersion":1,"pluginTypeId":"acme-switch","version":"1.0.0","executable":"acme-switch"}""")]
+    public void A_build_whose_file_for_the_pool_cannot_be_read_is_refused_naming_it(string content)
+    {
+        var refusal = Refusal(new NativePackage().Built()
+            .With($"{NativePackage.Arm64}/{NativePluginFile.FileName}", Encoding.UTF8.GetBytes(content)));
 
         refusal.Reason.Should().Be("invalid_build");
         refusal.Message.Should().Contain(NativePluginFile.FileName).And.Contain(NativePackage.Arm64);

@@ -76,6 +76,9 @@ internal sealed class NativePackage
         return output.ToArray();
     }
 
+    public static byte[] PluginFile(string pluginTypeId, string version, string executable) =>
+        Encoding.UTF8.GetBytes(new NativePluginFile(pluginTypeId, version, executable, Declaration).ToJson());
+
     public NativePackage With(string path, byte[] content)
     {
         files[path] = content;
@@ -93,9 +96,7 @@ internal sealed class NativePackage
         foreach (var runtimeIdentifier in RuntimeIdentifiers)
         {
             With($"{runtimeIdentifier}/{Name}", Elf(runtimeIdentifier, marker));
-            With(
-                $"{runtimeIdentifier}/{NativePluginFile.FileName}",
-                Encoding.UTF8.GetBytes(new NativePluginFile(TypeId, Version, Name, Declaration).ToJson()));
+            With($"{runtimeIdentifier}/{NativePluginFile.FileName}", PluginFile(TypeId, Version, Name));
         }
 
         return this;
