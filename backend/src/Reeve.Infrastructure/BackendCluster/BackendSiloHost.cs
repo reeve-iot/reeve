@@ -5,8 +5,7 @@ namespace Reeve.Infrastructure.BackendCluster;
 internal sealed class BackendSiloHost(
     BackendSiloLauncher launcher,
     BackendClusterGate gate,
-    BackendReplicas replicas,
-    IHostApplicationLifetime lifetime) : IHostedLifecycleService, IAsyncDisposable
+    BackendReplicas replicas) : IHostedLifecycleService, IAsyncDisposable
 {
     private readonly CancellationTokenSource stopping = new();
     private readonly Lock stopGate = new();
@@ -30,9 +29,7 @@ internal sealed class BackendSiloHost(
     {
         lock (stopGate)
         {
-            return drain ??= silo is { Services: var services }
-                ? Task.Run(() => BackendSilo.DrainAsync(services, lifetime, cancellationToken), CancellationToken.None)
-                : Task.CompletedTask;
+            return drain ??= silo?.DrainAsync(cancellationToken) ?? Task.CompletedTask;
         }
     }
 

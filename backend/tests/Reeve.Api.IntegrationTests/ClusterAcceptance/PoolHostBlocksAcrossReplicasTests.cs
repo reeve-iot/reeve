@@ -138,22 +138,21 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
             var run = RunPlacedOn(rig.B, new ManualWorkflowRun(workflowId, new Dictionary<string, object?>(), RecordLogEntries: true));
             await rig.Probe.WaitForLineAsync("entered");
             (await SiloRunningAsync(workflowId)).Should().Be(SiloOf(rig.B), "the test stops the replica that runs the block");
-            var stoppingBegan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await using var registration = rig.B.Services.GetRequiredService<IHostApplicationLifetime>()
-                .ApplicationStopping.Register(() => stoppingBegan.TrySetResult());
 
-            var stop = rig.StopAsync(rig.B);
-            await PoolHostArrangement.Within(stoppingBegan.Task, PoolHostBounds.Rest, "the hosting replica begins to stop");
+            rig.B.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
             await File.WriteAllTextAsync(gate, string.Empty);
-            await PoolHostArrangement.Within(stop, PoolHostBounds.Rest, "the replica stops");
-            await PoolHostArrangement.Within(run, PoolHostBounds.PoolStart, "the run ends");
+            await PoolHostArrangement.Within(rig.StopAsync(rig.B), PoolHostBounds.Rest, "the replica stops");
 
             await using var scope = factory.Services.CreateAsyncScope();
             var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var log = await database.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().SingleAsync(item => item.WorkflowId == workflowId);
+            var logs = database.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().Where(item => item.WorkflowId == workflowId);
+            await Waits.UntilAsync(() => logs.AnyAsync(item => item.CompletedAtUtc != null), "the run ends", PoolHostBounds.PoolStart);
+            var log = await logs.SingleAsync();
             log.Status.Should().Be(
                 WorkflowExecutionStatus.Succeeded, await WorkflowExecutionDiagnostics.DescribeAsync(database, log.Id));
             rig.Probe.Lines().Should().Equal("entered");
+            (await Record.ExceptionAsync(() => run)).Should().Match(
+                lost => lost == null || lost is WorkflowOutcomeLostException, "a caller can lose the answer with the replica, never the run");
         });
     }
 

@@ -127,12 +127,12 @@ A silo lives exactly as long as its process. When it cannot start, the start of 
 the cluster declares a running silo dead, Orleans' own fatal-error handler ends the process. In both cases the container
 runtime starts the replica again; nothing restarts a silo inside a living process.
 
-In the `StoppingAsync` step, before any hosted service stops, `BackendSiloHost` says that the host is stopping and waits for
-the blocks that run on the replica ([stop](#the-workflow-run-grain)). The pool clients, the plugin host and the egress
-proxy a block uses are still there. The silo stops in the `StoppedAsync` step, after every other hosted service has
-stopped, so a service can still call grains while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and
-ends with the one `Hosting:ShutdownTimeoutSeconds` budget (45 s), of which it is a part. A host that fails to start after
-its silo joined takes the silo out of the cluster when it is disposed.
+In the `StoppingAsync` step, before any hosted service stops, `BackendSiloHost` waits for the blocks that run on the
+replica ([stop](#the-workflow-run-grain)). The pool clients, the plugin host and the egress proxy a block uses are still
+there, and a host that was told to stop already starts no further block. The silo stops in the `StoppedAsync` step,
+after every other hosted service has stopped, so a service can still call grains while it stops. The stop is bounded at
+30 s (`BackendSilo.StopBudget`), and ends with the one `Hosting:ShutdownTimeoutSeconds` budget (45 s), of which it is a
+part. A host that fails to start after its silo joined takes the silo out of the cluster when it is disposed.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
 times, but two of Orleans' safeguards are off, in the backend's silos and in [those of a pool](plugins.md) alike

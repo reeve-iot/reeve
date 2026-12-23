@@ -318,10 +318,16 @@ internal sealed class ClusterSilo : IHostedLifecycleService
 
     Task IHostedLifecycleService.StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    Task IHostedLifecycleService.StoppingAsync(CancellationToken cancellationToken) =>
-        setup.DrainsBeforeStop && silo is not null
-            ? BackendSilo.DrainAsync(silo.Services, Main.GetRequiredService<IHostApplicationLifetime>(), cancellationToken)
-            : Task.CompletedTask;
+    Task IHostedLifecycleService.StoppingAsync(CancellationToken cancellationToken)
+    {
+        if (!setup.DrainsBeforeStop || silo is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        Main.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        return BackendSilo.DrainAsync(silo.Services, cancellationToken);
+    }
 
     Task IHostedService.StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

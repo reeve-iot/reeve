@@ -75,23 +75,20 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_work_of_the_silo_is_drained_while_the_host_says_it_stops_and_before_a_hosted_service_stops()
+    public async Task The_work_of_the_silo_is_drained_before_a_hosted_service_stops()
     {
         var drain = new HeldDrain();
         using var host = ProductionHost(services => services.AddSingleton(new BackendSiloExtension(
             silo => silo.Services.AddSingleton<ISiloDrain>(drain))));
         var witness = host.Services.GetRequiredService<Witness>();
-        var stopping = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
         await host.StartAsync();
 
         var stop = host.StopAsync();
         await drain.Reached;
-        var saidStopping = stopping.IsCancellationRequested;
         var serviceStopped = witness.Stopped;
         drain.Release();
         await stop;
 
-        saidStopping.Should().BeTrue();
         serviceStopped.Should().BeFalse();
         witness.Stopped.Should().BeTrue();
     }
