@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -141,7 +142,7 @@ public enum ScriptStartAnswerKind
     Parks,
 }
 
-internal sealed class RecordingStarter : IWorkflowEngine
+internal sealed class RecordingStarter : IScriptWorkflowStarter
 {
     private readonly ConcurrentQueue<ScriptStartRecord> starts = new();
 
@@ -151,28 +152,18 @@ internal sealed class RecordingStarter : IWorkflowEngine
 
     public IReadOnlyDictionary<string, object?> Outputs { get; set; } = new Dictionary<string, object?>();
 
-    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-        Guid workflowId, WorkflowFire? fire, IReadOnlyDictionary<string, object?>? inputParameters, Guid? parentExecutionId = null,
-        int? iterationIndex = null, string? callStackJson = null, CancellationToken cancellationToken = default)
+    public Task<WorkflowStartAnswer> StartAsync(ScriptWorkflowStart start, ILogger logger, CancellationToken cancellationToken)
     {
-        starts.Enqueue(new ScriptStartRecord(workflowId, parentExecutionId, [.. ScriptHostServices.CurrentTriggerChain]));
-        switch (Answer)
+        starts.Enqueue(new ScriptStartRecord(start.WorkflowId, start.ParentExecutionId, [.. start.StartChain.Reverse()]));
+        WorkflowStartAnswer answer = Answer switch
         {
-            case ScriptStartAnswerKind.Refuses:
-                WorkflowSubRunOutcomeScope.Current!.ReportRefused("the starter refused the run");
-                break;
-            case ScriptStartAnswerKind.Parks:
-                WorkflowSubRunOutcomeScope.Current!.Report(parked: true, Guid.Parse("12121212-1212-1212-1212-121212121212"));
-                break;
-        }
-
-        return Task.FromResult(Outputs);
+            ScriptStartAnswerKind.Refuses => new WorkflowStartAnswer.Refused(
+                WorkflowStartRefusal.NotAdmitted(start.WorkflowId, "the starter refused the run")),
+            ScriptStartAnswerKind.Parks => new WorkflowStartAnswer.Parked(Guid.Parse("12121212-1212-1212-1212-121212121212")),
+            _ => new WorkflowStartAnswer.Returned(Outputs),
+        };
+        return Task.FromResult(answer);
     }
-
-    public Task ResumeAsync(Guid executionId, Guid workflowId, CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-    public Task<bool> IsBlockIdempotentAsync(Guid workflowId, string blockPath, Guid? versionId = null, CancellationToken cancellationToken = default) =>
-        Task.FromResult(false);
 }
 
 internal sealed record ReeveMachineCallee(Guid WorkflowId, Guid VersionId, ReeveWorkflow.Core.Model.WorkflowDefinition Graph);
@@ -332,7 +323,7 @@ internal static class ReeveMachineWorlds
         services.AddSingleton(effects.CameraOrigins);
         services.AddSingleton<IOptions<ApplicationOptions>>(Options.Create(new ApplicationOptions { BaseUrl = effects.BaseUrl }));
         services.AddHttpClient("workflow-http-request").ConfigurePrimaryHttpMessageHandler(_ => new StubHandler(effects));
-        services.AddSingleton<IWorkflowEngine>(effects.Starter);
+        services.AddSingleton<IScriptWorkflowStarter>(effects.Starter);
         services.AddSingleton<IScriptHostServicesFactory>(provider => new ScriptHostServicesFactory(
             provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IHttpClientFactory>()));
         options.Configure?.Invoke(services, effects);

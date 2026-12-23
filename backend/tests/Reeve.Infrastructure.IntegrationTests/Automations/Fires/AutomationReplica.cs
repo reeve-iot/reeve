@@ -2,19 +2,15 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
-using Reeve.Application.Automations;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Matching;
 using Reeve.Infrastructure.Automations.Reconciling;
-using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
-using ReeveWorkflow.Core.Execution;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations.Fires;
 
@@ -23,21 +19,14 @@ internal sealed class AutomationReplica : IAsyncDisposable
     private readonly TestHostApplicationLifetime lifetime = new();
     private readonly LoadedAutomations automations = new();
     private readonly ServiceProvider services;
-    private readonly WorkflowEngine engine;
-    private readonly EngineAutomationRunStarts runs;
     private readonly AutomationFires fires;
     private readonly TriggerFeedSubscriber subscriber;
 
-    private AutomationReplica(string connectionString)
+    private AutomationReplica(MachineFireRig machine)
     {
-        services = FiresForTests.Services(connectionString);
+        services = FiresForTests.Services(machine.World.Cluster.ConnectionString);
         var scopes = services.GetRequiredService<IServiceScopeFactory>();
-        engine = TestWorkflowEngine.Create(
-            scopes, new WorkflowBlockRegistry([], [], true), NullLoggerFactory.Instance, TestDomainMetrics.Create(),
-            Substitute.For<IWorkflowExecutionNotifier>(), Options.Create(new WorkflowOptions()),
-            isMultiReplica: true, fireDedup: new EveryFireIsNew());
-        runs = FiresForTests.RunStartsOn(engine, scopes, lifetime);
-        fires = FiresForTests.Over(scopes, runs, lifetime: lifetime);
+        fires = FiresForTests.Over(scopes, machine.RunStarts(FiresForTests.Notes(scopes)), lifetime: lifetime);
         subscriber = new TriggerFeedSubscriber(
             States, Events, new AutomationTriggerIndexes(automations, NullLogger<AutomationTriggerIndex>.Instance), fires,
             new TestClock(DateTimeOffset.UtcNow), Options.Create(new AutomationFreshnessOptions()),
@@ -50,9 +39,9 @@ internal sealed class AutomationReplica : IAsyncDisposable
 
     public IAutomationFires Fires => fires;
 
-    public static async Task<AutomationReplica> StartAsync(ReeveDbContext seeded)
+    public static async Task<AutomationReplica> StartAsync(MachineFireRig machine)
     {
-        var replica = new AutomationReplica(seeded.Database.GetConnectionString()!);
+        var replica = new AutomationReplica(machine);
         await replica.LoadAutomationsAsync();
         await replica.fires.StartAsync(CancellationToken.None);
         await replica.subscriber.StartAsync(CancellationToken.None);
@@ -71,7 +60,6 @@ internal sealed class AutomationReplica : IAsyncDisposable
     {
         await subscriber.StopAsync(CancellationToken.None);
         await fires.StopAsync(CancellationToken.None);
-        await runs.StopAsync(CancellationToken.None);
     }
 
     public async ValueTask DisposeAsync()
@@ -79,7 +67,6 @@ internal sealed class AutomationReplica : IAsyncDisposable
         await lifetime.SignalStoppingAsync();
         await StopAsync();
         fires.Dispose();
-        engine.Dispose();
         await services.DisposeAsync();
     }
 

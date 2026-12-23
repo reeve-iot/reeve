@@ -53,6 +53,24 @@ Added:
 
 Changed:
 
+- **A new run driver executes every workflow run**, whether a trigger, a webhook, a schedule, a script, the execute
+  endpoint or the debugger starts it. Waits survive a restart. A wait may sit inside a loop, branch or try/catch.
+- **A start is refused as a whole** when a workflow it calls is switched off, has unresolved import references, has its
+  own execution timeout or retry policy, or its owner may not script. A workflow without blocks is refused too (`400` on
+  the execute endpoint).
+- **Time in the queue counts toward a workflow's execution timeout.**
+- **A stopping replica starts no further block.** Its runs move to another replica or wait for the next start. A run that
+  a restart interrupted waits up to 2 minutes for the plugins before its next block.
+- **A script or execute call that waits when its replica stops ends with `child_outcome_lost`** while the run goes on. A
+  cancelled script no longer cancels the run it started, and a superseded run is reported as cancelled.
+- **The history shows a block's inputs when the block finishes, and the live view does not show the blocks of a called
+  workflow.** `reeve_active_workflows` no longer counts parked runs.
+- **Debug sessions live in memory** for 24 hours, with the newest 50 snapshots, and are lost with their replica. A run
+  whose replica stops goes on without its debugger, past its breakpoints, and commands devices. Any replica answers a
+  command, and a second execute of a session is refused with `409`.
+- **A failed run is logged**, with its node and error; a cancelled or timed-out one too, at Information.
+- **The alert `ClusterWorkflowWakesLost` is gone**, and the metrics `reeve_workflow_suspensions_total` and
+  `reeve_workflow_suspension_duration_seconds` have no measurements.
 - **Automations no longer depend on one replica that holds the triggers.** Reports, phone locations and webhook calls are
   evaluated on the replica that receives them, and one clock runs the schedules and moves to another replica when its own
   stops ([when a replica dies](docs/operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
@@ -112,8 +130,7 @@ Upgrading:
   caller has to call again. A caller that gives up early and calls again can start two runs.
 - **Schedules start fresh with this upgrade.** An occurrence that was due while the replicas were stopped for it does not
   run.
-- **The settings `Automations:TriggerRuns:*` and `Workflow:Engine:FireDedupWindowSeconds` are gone.** A replica starts at
-  most 32 runs from triggers at once. The metrics `reeve_trigger_runs_unordered_total` and
+- **The settings `Automations:TriggerRuns:*` and `Workflow:Engine:FireDedupWindowSeconds` are gone.** The metrics `reeve_trigger_runs_unordered_total` and
   `reeve_window_claim_errors_total` are gone too, and so is the reason `notification_queue_full` of
   `reeve_trigger_runs_dropped_total`.
 - **Safe mode, the start-up watchdog and the build window are gone**, with:
@@ -153,12 +170,15 @@ Upgrading:
   `reeve_telemetry_dedup_store_failures_total` and the alert `ClusterTelemetryDedupStoreFailing` are gone.
 - **An execution timeout or a retry policy on a workflow that another workflow calls is refused.** Set the
   timeout and the retry on the call node instead. A save that sets them on a called workflow, or a publish that adds a
-  call to a workflow that has them, is refused with `subworkflow-callee-run-policy`. Workflows already in this state
-  save, publish and run as before, and their save shows the finding
-  ([called workflows](docs/reference/automation-and-workflows.md#a-called-workflow-has-no-run-policy-of-its-own)).
+  call to a workflow that has them, is refused with `subworkflow-callee-run-policy`. A workflow already in this state no
+  longer starts; the alert `workflow.called_run_policy` names it
+  ([steps](docs/operations/upgrading.md#workflows-that-call-a-workflow-with-its-own-run-policy)).
+- **Runs in progress do not go on.** A run that the previous release left unfinished is not resumed; cancel it in the
+  workflow's active runs ([runs in progress](docs/operations/upgrading.md#runs-in-progress-at-the-upgrade)).
+- **Settings without effect:** `Debug:SnapshotRetentionDays` and `Workflow:Engine:ResumeIntervalSeconds`,
+  `ResumeMaxBatch`, `CancellationPollSeconds`, `AuditTransitions` and `DurableSleepParkWhenAtLeastSeconds`.
 - **A `WaitForTrigger` or `WaitTemplate` with a timeout of zero or less no longer compiles.** Such a workflow, which used
-  to fail when the node ran, is refused at publish and at start with `wait-bound-required`. A run already parked on a
-  version that holds such a node ends at its next wake with `pinned_version_uncompilable`, whichever wait it is in. Write a
+  to fail when the node ran, is refused at publish and at start with `wait-bound-required`. Write a
   timeout above zero on the node, then publish and start the workflow again
   ([wait blocks](docs/reference/automation-and-workflows.md#wait-blocks)).
 - **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
@@ -411,6 +431,18 @@ Upgrading:
   replica that registered it, known from a new `media-plane` cluster status section that advertises each replica's
   ingest address, and takes it over only when that replica drains, stops or restarts at another address
   ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
+
+## [1.6.0-alpha.7] - 2026-12-23
+
+An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
+1.6.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-alpha.7/CHANGELOG.md#unreleased)
+  lists. Its Upgrading part has steps to take before the upgrade, and every replica has to be stopped for it.
+- New since 1.6.0-alpha.6: a new run driver executes every workflow run. A workflow run that is in progress at the
+  upgrade does not go on ([upgrading](docs/operations/upgrading.md#runs-in-progress-at-the-upgrade)).
+- New since 1.6.0-alpha.6: automations no longer depend on one replica that holds the triggers, and a plugin instance
+  keeps running when a backend replica stops or dies.
 
 ## [1.6.0-alpha.6] - 2026-12-22
 

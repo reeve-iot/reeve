@@ -128,7 +128,6 @@ draining pod, waits out the drain with `for:`, or is silenced for an hour by a r
 | `ClusterTakeoverAtSteadyState` | Owned work changed owner and no replica started or stopped within the hour | Warning |
 | `ClusterLeaseRenewalSlow`, `ClusterLeaseRenewalUnanswered` | Renewal p99 above 1 s over 30 minutes, held for 10; any `unknown` or `not_mine` outcome | Warning |
 | `ClusterBusReceiveShortfall` | A replica receives under half of what the others publish, for 15 minutes, outside the hour after a restart | Warning |
-| `ClusterWorkflowWakesLost` | Suspension wakes ending `lost`, `dropped` or `failed` | Warning |
 | `ClusterTriggerRunsDropped` | `reeve_trigger_runs_dropped_total`, `shutting_down` excepted (every deploy produces it) | Warning |
 
 A replica that is gone stops reporting rather than reporting a bad phase, so pair `ClusterReplicaNotServing` with an `up`
@@ -331,20 +330,17 @@ data, use `tools/sql-plan-compare`.
 
 | Metric | Type | Labels and notes |
 |---|---|---|
-| `reeve_workflow_executions_total` | counter | `status`, `trigger_type`. A machine run is counted at most once, when it ends, without `trigger_type`; a crash right after the finishing commit loses the count |
-| `reeve_workflow_execution_duration_seconds` | histogram | `status`, `trigger_type`. A machine run's duration runs from its grant to its end, parks included, and has no `trigger_type` |
-| `reeve_active_workflows` | up-down counter | Absent until a workflow first runs. A machine run counts only while a replica executes it, not while it is parked; a run of the 1.x engine stays counted while parked. A process that dies takes its share of the count along |
-| `reeve_workflow_run_image_size_bytes` | histogram | No labels. Size of the image each commit of a machine run stores. No start creates a machine run, so it has no measurements. Buckets from 1 KiB to 16 MiB |
-| `reeve_workflow_node_errors_total` | counter | `block_type`, `policy`, `caught`, `exception_type` |
+| `reeve_workflow_executions_total` | counter | `status`, `trigger_type`. A run is counted at most once, when it ends, with no `trigger_type`; a crash right after the finishing commit loses the count |
+| `reeve_workflow_execution_duration_seconds` | histogram | `status`, `trigger_type`. The duration runs from the run's grant to its end, parks included, with no `trigger_type` |
+| `reeve_active_workflows` | up-down counter | Absent until a workflow first runs. A run counts only while a replica executes it, not while it is parked. A process that dies takes its share of the count along |
+| `reeve_workflow_run_image_size_bytes` | histogram | No labels. Size of the image each commit of a run stores. Buckets from 1 KiB to 16 MiB |
+| `reeve_workflow_node_errors_total` | counter | `block_type`, `policy`, `caught`, `exception_type`. `caught` says that the node's error policy or an enclosing try/catch handled the error |
 | `reeve_workflow_supersession_total` | counter | `workflow_id`, `mode`, `outcome` |
 | `reeve_workflow_debug_sessions_total` | counter | `outcome` (`completed \| failed \| cancelled \| killed \| abandoned`) |
 | `reeve_workflow_debug_pause_duration_seconds` | histogram | — |
-| `reeve_workflow_suspensions_total` | counter | `kind` (`trigger \| template \| sleep \| sub_workflow \| property`, the last a wait on a device property), `outcome` (`succeeded \| failed \| cancelled \| timed_out`: the status the resumed segment ended with, counted when that segment ends). It undercounts: a cancelled wait is recorded only when the caller found the run's state row still parked, or the engine won that row's terminal transition, and endings closed through the whole-log tear-down are recorded for no kind. Treat it as a floor on resolutions; the active gauge has no such gap |
-| `reeve_workflow_suspension_duration_seconds` | histogram | `kind` |
-| `reeve_workflow_active_suspensions` | observable gauge | `kind` (`trigger \| template \| sleep \| sub_workflow \| property`: `sub_workflow` is a run parked on a run it started, `property` a wait on a device property). Suspension rows still `Suspended`, read from the store once per collection and per reader: a row a waker has taken but not re-entered is already out, and a row left by a dead replica stays in until a waker retakes it or its deadline passes. Every replica reports the same cluster-wide number |
-| `reeve_workflow_recovery_claimed_rows` | histogram | Run rows each recovery pass claimed, one measurement per pass on every replica, zero included. A row can be claimed by more than one pass. `_count` stops rising while a pass is busy as well as when the sweep has stopped or its claim fails. `le="0"` is passes that found nothing; buckets end at 1 000, the most `Workflow:Engine:ResumeMaxBatch` allows |
-| `reeve_workflow_recovery_endings_total` | counter | `reason` (`dispatched_by_another_run \| block_not_idempotent_during_recovery \| block_not_idempotent_at_reentry \| replayed_by_recovery \| resume_failed \| not_admitted \| resume_value_invalid`): claimed runs recovery ended without re-entering them, spelled as the `reason` of the run's `workflow.execution.ended_by_recovery` audit entry. `replayed_by_recovery` is not a lost run (it started again from the beginning); `resume_value_invalid` is a run whose checkpoint does not read back, abandoned rather than replayed |
-| `reeve_workflow_suspension_wakes_total` | counter | `outcome` (`taken \| not_ready \| not_mine \| lost \| held \| dropped \| failed`). `held` is not terminal: a held wake is counted again when a pass takes, refuses or drops it, so the terminal outcomes add up to the wakes published. A trigger's wake `held` or `dropped` is a run that waited a poll interval or more past its fire |
+| `reeve_workflow_suspensions_total` | counter | `kind`, `outcome`. Has no measurements |
+| `reeve_workflow_suspension_duration_seconds` | histogram | `kind`. Has no measurements |
+| `reeve_workflow_active_suspensions` | observable gauge | `kind` (`trigger \| template \| sleep \| sub_workflow \| property`). Parked runs, read from the store once per collection and per reader: `trigger` includes a wait on a device property, `template` is a wait that is rechecked, and a run waiting to retry is not counted. `sub_workflow` and `property` count only rows of the workflow library's engine. Every replica reports the same cluster-wide number |
 | `reeve_trigger_runs_dropped_total` | counter | `reason` (`queue_full \| shutting_down`) |
 | `reeve_device_commands_total` | counter | `plugin`, `result` |
 | `reeve_device_ingest_queue_dropped_total` | counter | `sink_kind`, `reason`: device ingest items dropped |
@@ -449,6 +445,13 @@ Permission denials are logged with the exact missing code; the client sees a gen
   Debug.
 - A `/health/ready` 503 whose only cause is that the replica starts or stops logs at Information. Any other unready answer
   logs at Error.
+
+### The end of a workflow run
+
+A run that completes logs nothing. A cancelled or timed-out run logs a line at Information. A failed run logs a
+Warning when its target was removed or is offline, and otherwise an Error with the node, block type, code and message.
+Each line names the workflow, the run and, when there is one, the automation. A run ended by name has no failure detail
+in the log: open the run history. A failed attempt that is retried is not the end of the run.
 
 ### Secret masking
 

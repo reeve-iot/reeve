@@ -456,8 +456,8 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
         world.Permissions.Shared = true;
     }
 
-    private MachineDebugSessions Sessions(ClusterSilo? silo = null) =>
-        world.FrontDoorServices(silo ?? world.Cluster.Silos[0]).GetRequiredService<MachineDebugSessions>();
+    private IWorkflowDebugSessions Sessions(ClusterSilo? silo = null) =>
+        world.FrontDoorServices(silo ?? world.Cluster.Silos[0]).GetRequiredService<IWorkflowDebugSessions>();
 
     private Task<WorkflowDebugSessionView> CreateAsync(IWorkflowDebugSessions sessions, params string[] breakpoints) =>
         sessions.CreateAsync(world.WorkflowId, WorkflowRunWorld.Owner, breakpoints, CancellationToken.None);

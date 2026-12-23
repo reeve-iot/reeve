@@ -83,7 +83,7 @@ public sealed class LoopParkedWaitRowsTests
         var takes = new ReeveWorkflow.EntityFrameworkCore.EfWorkflowSuspensionResumeStore(scopeFactory, Reeve.Infrastructure.Automations.ReeveExpressionNamespaces.All);
         var wakeOptions = new WorkflowSuspensionWakeOptions
         {
-            Kinds = [.. ServiceCollectionExtensions.WakerKinds],
+            Kinds = [.. OneXRunWaker.Kinds],
             ExpressionNamespaces = [ReeveExpressionNamespaces.Trigger],
             NamespaceScopeFactory = scopeFactory,
         };

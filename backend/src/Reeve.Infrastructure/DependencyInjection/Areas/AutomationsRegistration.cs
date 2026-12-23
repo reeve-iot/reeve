@@ -36,7 +36,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Automations.IWorkflowScriptingStartGate, Automations.WorkflowScriptingStartGate>();
         services.AddSingleton<Automations.IRetiringBlocksStartGate, Automations.RetiringBlocksStartGate>();
         services.AddSingleton<IScriptHostServicesFactory, ScriptHostServicesFactory>();
-        services.AddSingleton<Reeve.Infrastructure.Automations.IWorkflowDebugStarts, Reeve.Infrastructure.Automations.WorkflowDebugStarts>();
         services.AddWorkflowBlockRegistry();
         services.AddScoped<WorkflowService>();
         services.AddScoped<IWorkflowService>(sp => sp.GetRequiredService<WorkflowService>());

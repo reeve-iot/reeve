@@ -1,6 +1,7 @@
 #pragma warning disable RWMACHINE001
 
 using AwesomeAssertions;
+using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Workflows;
@@ -15,6 +16,7 @@ namespace Reeve.Infrastructure.Tests.Workflows.Starts;
 public sealed class ManualWorkflowRunsTests
 {
     private readonly IWorkflowCalls calls = Substitute.For<IWorkflowCalls>();
+    private readonly IHostApplicationLifetime host = Substitute.For<IHostApplicationLifetime>();
     private readonly Guid workflowId = Guid.NewGuid();
     private readonly Guid runId = Guid.NewGuid();
 
@@ -29,6 +31,20 @@ public sealed class ManualWorkflowRunsTests
 
         outputs.Should().ContainKey("x");
         made!.CancelsRun.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_wait_of_a_call_ends_with_the_stop_of_the_host()
+    {
+        using var stopping = new CancellationTokenSource();
+        host.ApplicationStopping.Returns(stopping.Token);
+        WorkflowCall? made = null;
+        calls.CallAsync(Arg.Do<WorkflowCall>(call => made = call), Arg.Any<CancellationToken>())
+            .Returns(new WorkflowCallResult.Parked(runId));
+
+        await RunAsync();
+
+        made!.HostStopping.Should().Be(stopping.Token);
     }
 
     [Fact]
@@ -73,6 +89,6 @@ public sealed class ManualWorkflowRunsTests
     }
 
     private Task<IReadOnlyDictionary<string, object?>> RunAsync() =>
-        new ManualWorkflowRuns(calls).RunAsync(
+        new ManualWorkflowRuns(calls, host).RunAsync(
             new ManualWorkflowRun(workflowId, new Dictionary<string, object?>(), true), CancellationToken.None);
 }

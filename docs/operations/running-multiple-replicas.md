@@ -133,9 +133,7 @@ Owned work and held mutexes run through the cluster library at every replica cou
 
 Unit kinds start after the replica serves. The placer puts every kind on the only replica one placement pass (2 s) after it serves, not at boot. A fence stops them at its first step, and they start again at the first placement pass after readmission, so a PostgreSQL outage long enough to fence the replica stops them for its length.
 
-No mutex is granted before the replica serves or while it is fenced, and its holder loses it at drain start. A `Single` workflow run triggered during start-up, a fence or a drain is skipped (see [the workflow run lock](#the-workflow-run-lock)).
-
-Every Parallel or Queued run pays a slot. The workflow library is told it has peers at every replica count, so a single node takes a PostgreSQL slot for each of them, renewed every 10 s while it runs. A Parallel or Queued run that would start during a fence or a drain is refused its slot.
+No mutex is granted before the replica serves or while it is fenced, and its holder loses it at drain start. A workflow sweep is skipped there (see [the lock of the workflow sweeps](#the-lock-of-the-workflow-sweeps)).
 
 The workloads engine, the plugins, the helpers and the device-model jobs do not depend on the fence. The engine runs where its [home singleton grain](#the-workloads-engine) is active, and a plugin takes its connection lease from its pool, for as long as its instance runs there ([a pooled plugin's connection lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)).
 
@@ -145,7 +143,7 @@ Reeve's Home Assistant discovery plugin uses `homeassistant/status`, a topic Ree
 
 PostgreSQL arbitrates ownership, liveness and held slots, so a partition collapses to one question for each replica: can it reach the database? Rate limits count in the memory of each replica.
 
-The locks of workflow runs are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
+The locks of the workflow sweeps are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
 
 One session advisory lock remains, the one of the database initializer (`BootLock`), which runs before the replica serves. It needs a database session that belongs to its client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
 
@@ -218,14 +216,14 @@ The leadership follows a home singleton grain of the backend cluster. The replic
 
 A replica that has begun shutting down hands its unit kinds over at the start of its drain, while they still run, and the library places them on a peer within its failover bound.
 
-### The workflow run lock
+### The lock of the workflow sweeps
 
-The workflow run lock is a cluster mutex. A `Single` or `Restart` run holds one for its length, and the four workflow sweeps (execution history, version retention, debug-session retention and the compilation sweep) take it for one pass.
+The four workflow sweeps (execution history, version retention, debug-session retention and the compilation sweep) take
+a cluster mutex for one pass. A sweep already running when its lock is lost finishes its pass, and a crashed replica's
+lock frees after the mutex's 30 s time to live.
 
-- A replica gets the lock only while it serves, at every replica count. A run that a trigger starts on a replica in its start-up, a fence or its drain is refused the lock or the run slot its mode needs, so it does not start. No other replica runs it instead.
-- A draining replica's lock reads invalid at the start of its drain. Its run ends at its next heartbeat (at most 10 s later plus its cancel time) and releases the key. A peer starts a run only after that release, so there is no overlap.
-- A fenced replica's run ends at its next heartbeat too. Its steps, device commands included, can therefore overlap a peer's run by up to 10 s after the fence's first step plus the step's cancel time.
-- A sweep already running when its lock is lost finishes its pass. A crashed replica's run lock frees after the mutex's 30 s time to live.
+A workflow run takes no lock: it is one [run grain](../architecture/cluster.md#the-workflow-run-grain) and its commits
+are conditioned on its stored row.
 
 ### Failover and overlap bounds
 
@@ -244,7 +242,7 @@ A readmitted replica takes new tenures. The units it held start again only if th
 
 - a unit with an effect outside the cluster: one call already past its ownership check
 - the workloads engine: it follows the backend cluster and not this fence, so it runs on until its grain leaves the replica
-- a `Single` workflow run: up to 10 s of steps after step 0, plus the step's cancel time
+- a workflow run: the block it is running finishes, and it starts no other
 - the workflow library's sweeps: the rest of one pass
 - a flow: nothing, because a step that finishes after its turn or its flow ended is not written
 
@@ -257,7 +255,7 @@ The cluster library keeps owned work in its own schema, `reeve_cluster`. Read it
 | Table | Content |
 |---|---|
 | `reeve_cluster.owned` | One row per unit kind, keyed by the kind's name. `owner_replica` and `owner_epoch` name the holder and are null while the kind is free. `token` is the fencing token, drawn anew for every tenure. |
-| `reeve_cluster.slot` | One row per held slot. A mutex is a slot with a limit of one. `key` is the slot's key (`WorkflowRunBudget_…`, `workflow-run-slot:…`). `holder_replica` and `holder_epoch` name the holder, and `expires_at` is its time to live, which each renewal pushes out. A slot counts only while `expires_at` is ahead and the holder's member row, in that epoch, is active or draining. A crashed holder's row stays until the next acquire of that key deletes it. |
+| `reeve_cluster.slot` | One row per held slot. A mutex is a slot with a limit of one. `key` is the slot's key (the lock of a workflow sweep is one). `holder_replica` and `holder_epoch` name the holder, and `expires_at` is its time to live, which each renewal pushes out. A slot counts only while `expires_at` is ahead and the holder's member row, in that epoch, is active or draining. A crashed holder's row stays until the next acquire of that key deletes it. |
 | `reeve_cluster.member` | One row per replica: epoch, state (`joining`, `active`, `draining`, `fenced`) and lease |
 | `reeve_cluster.member_status` | Each replica's status sections, written once per renew interval |
 
@@ -318,11 +316,11 @@ With a synchronous PostgreSQL standby a commit waits for the standby before the 
 | Config, options, action and repair flows | A step runs on the replica it reaches. The flow ends when the replica that holds it stops ([config and repair flows](#config-and-repair-flows-across-replicas)). |
 | Automations | Every event is evaluated once, on the replica that receives it: device and helper changes, location reports and webhook calls. Schedule and sun triggers are started by one clock for the installation, which moves to another replica when its own stops ([what happens when a replica dies](#automations-when-a-replica-dies)). |
 | Egress allowlist | Every replica reloads the allowlist after a committed edit. |
-| Deleting a workflow | Every replica cancels the runs it holds when it has loaded the delete, and each cancelled run is audited once, by the replica that held it. A peer that has not loaded the delete keeps its run until the run's next attempt, which the database refuses, so the run ends as a failure without its audit entry. |
+| Deleting a workflow | Refused while the workflow has an unfinished run. |
 | Expression-derived helpers | The dependency graph comes from the helpers and devices the replica holds in memory. The cycle check on save reads PostgreSQL under a graph-wide advisory lock, so two edits on different replicas cannot save a cycle together. Evaluating one helper is serial cluster-wide (a per-helper advisory lock is held through the read, compare and write), so replicas that both see a device change do not both emit it, and a later evaluation never writes an older value over a newer one. The debounce is per process. |
 | Peer plugin calls | Resolve through the instances that run on the replica and those that run in a pool, each instance once. A call to the second kind goes to the instance in its pool. |
 | Restart of a replica | `POST /api/system/replicas/{id}/restart` with `{"confirm": true}` stops exactly the replica it names and answers 202 once that replica has taken it. A fenced replica is reached too. Every restart names its replica: read the ids from `GET /api/system/status`. An id no active replica has is a 404 `REPLICA_NOT_RUNNING`. A replica that does not answer within 5 s is a 503 `REPLICA_NO_ANSWER`, and may be stopping all the same, so read the status before you try again. The container runtime starts the replica again. |
-| The workflow debugger | The paused run lives in the memory of the replica that executes it. A step, resume or kill arriving on another replica is published over Redis and applied by the replica holding the run, and its pause events reach every replica's hub over the cluster bus. A command lost to a Redis disconnect does nothing: the run stays paused until the command is sent again or the orphan timeout kills it. A replica that dies mid-run takes the run with it. |
+| The workflow debugger | A session lives in the memory of one replica, and any replica answers its commands. A run that loses its replica goes on without its debugger. |
 | Sign-in and second-factor limits | Every second-factor challenge, its attempt counter and every one-time token is counted or consumed in one atomic step in PostgreSQL, so requests spread across replicas get no more tries than one replica allows. The named rate limits, the failed-login gate, the global concurrency cap and the workload handshake limiter count per replica, so N replicas allow up to N times as many tries. |
 | Object-storage backend switch | One replica copies, and every active replica has to take part ([object-storage backend switch](#object-storage-backend-switch)). |
 | Plugin object storage | Shared across replicas but last-write-wins with no version precondition. Pair it with a lease when mutual exclusion matters. A filesystem backend makes it per replica. |
@@ -364,20 +362,20 @@ No trigger belongs to a replica, so nothing has to be moved or registered again.
 | Webhooks | A call whose connection breaks got no 202 and has to be repeated by its caller. Any replica answers it. A stored call without a run can remain in the history. |
 
 Lost are the fires that waited in the memory of the dead replica, and an occurrence whose mark was stored but whose run had
-not started. A run that had started follows the recovery rules of the workflow engine
+not started. A run that had started is brought back
 ([recovery](../architecture/automation.md#recovery)). While PostgreSQL is away no automation starts on any replica.
 
 ## Redis in a cluster
 
 Redis is mandatory on every deployment. Start-up aborts if it does not answer PING within `Redis:StartupWaitSeconds` or reports a version below 8.4. Reeve keeps these in Redis:
 
-- the workflow engine's restart and debugger signals
+- the restart and debugger channels of the workflow library's engine, on which no run publishes
 
 Failure behaviour differs by feature:
 
 | Feature | While Redis does not answer |
 |---|---|
-| Workflow restart and debugger signals | Do not reach another replica |
+| Workflow restart and debugger channels | No workflow run is affected |
 
 Redis Cluster is supported: Reeve avoids multi-key commands. The `redis` health check is degraded-tagged: `Degraded` on a failed ping, `Unhealthy` after three in a row, and it never pulls a replica out of rotation.
 

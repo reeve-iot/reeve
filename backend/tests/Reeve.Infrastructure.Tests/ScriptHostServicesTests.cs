@@ -33,7 +33,7 @@ public sealed class ScriptHostServicesTests
     private readonly IDeviceService _deviceService = Substitute.For<IDeviceService>();
     private readonly IAppSceneService _sceneService = Substitute.For<IAppSceneService>();
     private readonly IWorkflowService _workflowService = Substitute.For<IWorkflowService>();
-    private readonly IWorkflowEngine _workflowEngine = Substitute.For<IWorkflowEngine>();
+    private readonly IScriptWorkflowStarter _starter = Substitute.For<IScriptWorkflowStarter>();
     private readonly IHelperService _helperService = Substitute.For<IHelperService>();
     private readonly IAutomationNotificationService _notificationService = Substitute.For<IAutomationNotificationService>();
     private readonly IHouseholdService _householdService = Substitute.For<IHouseholdService>();
@@ -47,7 +47,7 @@ public sealed class ScriptHostServicesTests
         services.AddScoped(_ => _deviceService);
         services.AddScoped(_ => _sceneService);
         services.AddScoped(_ => _workflowService);
-        services.AddScoped(_ => _workflowEngine);
+        services.AddSingleton(_starter);
         services.AddSingleton(TestWorkflowEnabledGate.AllEnabled);
         services.AddScoped(_ => _helperService);
         services.AddScoped(_ => _notificationService);
@@ -276,32 +276,21 @@ public sealed class ScriptHostServicesTests
     }
 
     [Fact]
-    public async Task TriggerWorkflowAsync_WhenOwned_CallsEngineOnce_WithDebugOff_AndForwardsInputs()
+    public async Task TriggerWorkflowAsync_WhenOwned_StartsOnce_AndForwardsInputsAndTheParent()
     {
         var workflowId = Guid.NewGuid();
         var inputs = new Dictionary<string, object?> { ["x"] = 42 };
-        var engineOutput = new Dictionary<string, object?> { ["result"] = "ok" };
-
-        _workflowService.GetWorkflowAsync(_ownerUserId, workflowId, Arg.Any<CancellationToken>())
-            .Returns(MakeWorkflowResponse(workflowId));
-        _workflowEngine
-            .ExecuteAsync(
-                Arg.Is(workflowId),
-                Arg.Is<ReeveWorkflow.Abstractions.WorkflowFire?>(f => f == null),
-                Arg.Is<IReadOnlyDictionary<string, object?>?>(i => ReferenceEquals(i, inputs)),
-                Arg.Is<Guid?>(p => p == _executionId),
-                Arg.Any<int?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(engineOutput);
+        var outputs = new Dictionary<string, object?> { ["result"] = "ok" };
+        Owns(workflowId);
+        Answers(new Infrastructure.Automations.WorkflowStartAnswer.Returned(outputs));
 
         var result = await _sut.TriggerWorkflowAsync(workflowId, inputs);
 
-        result.Should().BeSameAs(engineOutput);
-        await _workflowEngine.Received(1).ExecuteAsync(
-            Arg.Is(workflowId),
-            Arg.Is<ReeveWorkflow.Abstractions.WorkflowFire?>(f => f == null),
-            Arg.Is<IReadOnlyDictionary<string, object?>?>(i => ReferenceEquals(i, inputs)),
-            Arg.Is<Guid?>(p => p == _executionId),
-            Arg.Any<int?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        result.Should().BeSameAs(outputs);
+        await _starter.Received(1).StartAsync(
+            Arg.Is<ScriptWorkflowStart>(start => start.WorkflowId == workflowId && ReferenceEquals(start.Inputs, inputs)
+                && start.ParentExecutionId == _executionId),
+            Arg.Any<ILogger>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -321,12 +310,8 @@ public sealed class ScriptHostServicesTests
                 calledId, versionId)
             : new ReeveWorkflow.Core.Compilation.WorkflowCompilationUnansweredException(
                 calledId, versionId, new TimeoutException("the verdict store did not answer"));
-        _workflowEngine
-            .ExecuteAsync(Arg.Is(workflowId), Arg.Any<ReeveWorkflow.Abstractions.WorkflowFire?>(),
-                Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<Guid?>(), Arg.Any<int?>(),
-                Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns<Task<IReadOnlyDictionary<string, object?>>>(_ =>
-                Task.FromException<IReadOnlyDictionary<string, object?>>(refusal));
+        Answers(new Infrastructure.Automations.WorkflowStartAnswer.Refused(
+            Infrastructure.Automations.WorkflowStartRefusal.Of(workflowId, refusal)!));
 
         var act = async () => await _sut.TriggerWorkflowAsync(workflowId);
 
@@ -356,15 +341,8 @@ public sealed class ScriptHostServicesTests
         var workflowId = Guid.NewGuid();
         _workflowService.GetWorkflowAsync(_ownerUserId, workflowId, Arg.Any<CancellationToken>())
             .Returns(MakeWorkflowResponse(workflowId));
-        _workflowEngine
-            .ExecuteAsync(Arg.Is(workflowId), Arg.Any<ReeveWorkflow.Abstractions.WorkflowFire?>(),
-                Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<Guid?>(), Arg.Any<int?>(),
-                Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                WorkflowSubRunOutcomeScope.Take()?.ReportRefused("skipped (single_mode_busy)");
-                return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
-            });
+        Answers(new Infrastructure.Automations.WorkflowStartAnswer.Refused(
+            Infrastructure.Automations.WorkflowStartRefusal.NotAdmitted(workflowId, "skipped (single_mode_busy)")));
 
         var act = async () => await _sut.TriggerWorkflowAsync(workflowId);
 
@@ -384,15 +362,9 @@ public sealed class ScriptHostServicesTests
         var partial = new Dictionary<string, object?> { ["result"] = "so far" };
         _workflowService.GetWorkflowAsync(_ownerUserId, workflowId, Arg.Any<CancellationToken>())
             .Returns(MakeWorkflowResponse(workflowId));
-        _workflowEngine
-            .ExecuteAsync(Arg.Is(workflowId), Arg.Any<ReeveWorkflow.Abstractions.WorkflowFire?>(),
-                Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<Guid?>(), Arg.Any<int?>(),
-                Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                WorkflowSubRunOutcomeScope.Take()?.Report(parked: parks, runId);
-                return (IReadOnlyDictionary<string, object?>)partial;
-            });
+        Answers(parks
+            ? new Infrastructure.Automations.WorkflowStartAnswer.Parked(runId)
+            : new Infrastructure.Automations.WorkflowStartAnswer.Returned(partial));
 
         var act = async () => await _sut.TriggerWorkflowAsync(workflowId);
 
@@ -410,70 +382,38 @@ public sealed class ScriptHostServicesTests
     }
 
     [Fact]
-    public async Task TriggerWorkflowAsync_WithAStarter_GivesItTheChainOldestFirst_AndNeverAsksTheEngine()
+    public async Task TriggerWorkflowAsync_GivesTheStarterTheChainOldestFirst()
     {
         var outer = Guid.NewGuid();
         var inner = Guid.NewGuid();
-        var starter = Substitute.For<IScriptWorkflowStarter>();
         var starts = new List<ScriptWorkflowStart>();
-        ScriptHostServices? sut = null;
-        starter.StartAsync(Arg.Any<ScriptWorkflowStart>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
+        _starter.StartAsync(Arg.Any<ScriptWorkflowStart>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
             .Returns<Task<Infrastructure.Automations.WorkflowStartAnswer>>(async call =>
             {
                 var start = call.Arg<ScriptWorkflowStart>();
                 starts.Add(start);
                 if (start.WorkflowId == outer)
-                    await sut!.TriggerWorkflowAsync(inner);
+                    await _sut.TriggerWorkflowAsync(inner);
                 return new Infrastructure.Automations.WorkflowStartAnswer.Returned(new Dictionary<string, object?>());
             });
         Owns(outer);
         Owns(inner);
-        await using var provider = WithStarter(starter);
-        sut = new ScriptHostServices(
-            _ownerUserId, _executionId, _logger, provider.GetRequiredService<IServiceScopeFactory>(),
-            provider.GetRequiredService<IHttpClientFactory>(), cancellationToken: CancellationToken.None);
 
-        await sut.TriggerWorkflowAsync(outer);
+        await _sut.TriggerWorkflowAsync(outer);
 
         starts.Should().HaveCount(2);
         starts[0].StartChain.Should().Equal(outer);
         starts[1].StartChain.Should().Equal(outer, inner);
         starts[0].ParentExecutionId.Should().Be(_executionId);
-        _workflowEngine.ReceivedCalls().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task TriggerWorkflowAsync_WithAStarterWhoseRunParks_ThrowsParkedNamingTheRun()
-    {
-        var workflowId = Guid.NewGuid();
-        var runId = Guid.NewGuid();
-        var starter = Substitute.For<IScriptWorkflowStarter>();
-        starter.StartAsync(Arg.Any<ScriptWorkflowStart>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
-            .Returns(new Infrastructure.Automations.WorkflowStartAnswer.Parked(runId));
-        Owns(workflowId);
-        await using var provider = WithStarter(starter);
-        var sut = new ScriptHostServices(
-            _ownerUserId, _executionId, _logger, provider.GetRequiredService<IServiceScopeFactory>(),
-            provider.GetRequiredService<IHttpClientFactory>(), cancellationToken: CancellationToken.None);
-
-        var act = async () => await sut.TriggerWorkflowAsync(workflowId);
-
-        (await act.Should().ThrowExactlyAsync<WorkflowParkedException>()).Which.ExecutionId.Should().Be(runId);
     }
 
     private void Owns(Guid workflowId) =>
         _workflowService.GetWorkflowAsync(_ownerUserId, workflowId, Arg.Any<CancellationToken>())
             .Returns(MakeWorkflowResponse(workflowId));
 
-    private ServiceProvider WithStarter(IScriptWorkflowStarter starter)
-    {
-        var services = new ServiceCollection();
-        services.AddScoped(_ => _workflowService);
-        services.AddScoped(_ => _workflowEngine);
-        services.AddSingleton(starter);
-        services.AddHttpClient(string.Empty);
-        return services.BuildServiceProvider();
-    }
+    private void Answers(Infrastructure.Automations.WorkflowStartAnswer answer) =>
+        _starter.StartAsync(Arg.Any<ScriptWorkflowStart>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
+            .Returns(answer);
 
     [Fact]
     public async Task TriggerWorkflowAsync_WhenNotOwned_Throws_AndNeverExecutes()
@@ -485,8 +425,7 @@ public sealed class ScriptHostServicesTests
         var act = async () => await _sut.TriggerWorkflowAsync(workflowId);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
-        await _workflowEngine.DidNotReceiveWithAnyArgs().ExecuteAsync(
-            default, default, default, default, default, default, default);
+        await _starter.DidNotReceiveWithAnyArgs().StartAsync(default!, default!, default);
     }
 
     [Fact]
@@ -500,13 +439,12 @@ public sealed class ScriptHostServicesTests
         _workflowService.GetWorkflowAsync(Arg.Is(_ownerUserId), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(MakeWorkflowResponse(ids[0]));
 
-        _workflowEngine
-            .ExecuteAsync(Arg.Any<Guid>(), Arg.Any<ReeveWorkflow.Abstractions.WorkflowFire?>(), Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<Guid?>(), Arg.Any<int?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
+        _starter.StartAsync(Arg.Any<ScriptWorkflowStart>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
+            .Returns<Task<Infrastructure.Automations.WorkflowStartAnswer>>(async _ =>
             {
                 if (nextIdQueue.TryDequeue(out var nextId))
                     exceptions.Add(await Record.ExceptionAsync(() => _sut.TriggerWorkflowAsync(nextId)));
-                return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
+                return new Infrastructure.Automations.WorkflowStartAnswer.Returned(new Dictionary<string, object?>());
             });
 
         await _sut.TriggerWorkflowAsync(ids[0]);
@@ -528,12 +466,11 @@ public sealed class ScriptHostServicesTests
         _workflowService.GetWorkflowAsync(_ownerUserId, workflowId, Arg.Any<CancellationToken>())
             .Returns(MakeWorkflowResponse(workflowId));
 
-        _workflowEngine
-            .ExecuteAsync(workflowId, Arg.Any<ReeveWorkflow.Abstractions.WorkflowFire?>(), Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<Guid?>(), Arg.Any<int?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
+        _starter.StartAsync(Arg.Any<ScriptWorkflowStart>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
+            .Returns<Task<Infrastructure.Automations.WorkflowStartAnswer>>(async _ =>
             {
                 reentryException = await Record.ExceptionAsync(() => _sut.TriggerWorkflowAsync(workflowId));
-                return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
+                return new Infrastructure.Automations.WorkflowStartAnswer.Returned(new Dictionary<string, object?>());
             });
 
         await _sut.TriggerWorkflowAsync(workflowId);

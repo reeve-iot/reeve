@@ -1,23 +1,13 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Application.Automations;
-using ReeveWorkflow.Core.Expressions;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Helpers;
-using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
-using Reeve.PluginAbstractions;
-using ReeveWorkflow.Core.Model;
 
-using ReeveWorkflow.Abstractions;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Model;
 namespace Reeve.Api.IntegrationTests.Automations;
 
 [Collection("IntegrationTests")]
@@ -96,112 +86,52 @@ public sealed class WaitTemplateEndToEndTests : IDisposable
         return wf!.Id;
     }
 
-    private async Task<WorkflowSuspension?> GetSuspensionFromDbAsync()
-    {
-        using var scope = _factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await db.WorkflowStore().WorkflowSuspensions
-            .AsNoTracking()
-            .OrderByDescending(s => s.SuspendedAtUtc)
-            .FirstOrDefaultAsync();
-    }
-
-    private async Task<WorkflowExecutionLog?> GetExecutionLogAsync(Guid executionLogId)
-    {
-        using var scope = _factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await db.WorkflowStore().WorkflowExecutionLogs
-            .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == executionLogId);
-    }
-
-    private async Task<string> DescribeExecutionAsync(Guid executionLogId)
-    {
-        using var scope = _factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await WorkflowExecutionDiagnostics.DescribeAsync(db, executionLogId);
-    }
-
-    private async Task WaitForSuspensionAsync(int maxWaitMs = 3000)
-    {
-        var deadline = DateTimeOffset.UtcNow.AddMilliseconds(maxWaitMs);
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            var s = await GetSuspensionFromDbAsync();
-            if (s != null) return;
-            await Task.Delay(100);
-        }
-    }
-
-    private async Task WaitForExecutionToCompleteAsync(Guid executionLogId, int maxWaitMs = 5000)
-    {
-        var deadline = DateTimeOffset.UtcNow.AddMilliseconds(maxWaitMs);
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            var log = await GetExecutionLogAsync(executionLogId);
-            if (log?.Status is WorkflowExecutionStatus.Succeeded or WorkflowExecutionStatus.Failed)
-                return;
-            await Task.Delay(100);
-        }
-    }
-
-    private async Task<WorkflowSuspension> CreateAndSuspendWaitTemplateAsync(
+    private async Task<(Guid WorkflowId, Guid ExecutionId)> CreateAndParkWaitTemplateAsync(
         string expression,
         int timeoutSeconds = 30,
         int? pollOverride = null)
     {
-        var wfId = await CreateWaitTemplateWorkflowAsync(expression, timeoutSeconds, pollOverride);
+        var workflowId = await CreateWaitTemplateWorkflowAsync(expression, timeoutSeconds, pollOverride);
 
-        var executeResponse = await _client.PostAsJsonAsync($"api/workflows/{wfId}/execute", new { });
+        var executeResponse = await _client.PostAsJsonAsync($"api/workflows/{workflowId}/execute", new { });
         executeResponse.StatusCode.Should().Be(HttpStatusCode.OK,
-            "suspended workflows return 200 OK with empty output");
+            "a parked run answers 200 OK with empty output");
 
-        await WaitForSuspensionAsync(maxWaitMs: 5000);
-        var row = await GetSuspensionFromDbAsync();
-        row.Should().NotBeNull("engine must persist a WorkflowSuspension row when WaitTemplate suspends");
-        row!.Kind.Should().Be(WorkflowSuspensionKind.WaitTemplate);
-        row.Status.Should().Be(WorkflowSuspensionStatus.Suspended);
-        return row;
+        var parked = await MachineRunProbe.ParkedAsync(_factory.Services, workflowId);
+        parked.ParkedKind.Should().Be("Recheck");
+        return (workflowId, parked.ExecutionId);
+    }
+
+    private async Task ExpectSucceededAsync(Guid workflowId, Guid executionId, string waitOutcome)
+    {
+        (await MachineRunProbe.FinishedAsync(_factory.Services, workflowId)).Outcome.Should().Be("Completed");
+        var history = await MachineRunProbe.HistoryAsync(_factory.Services, executionId);
+        history.Status.Should().Be(WorkflowExecutionStatus.Succeeded);
+        history.OutputsJson.Should().Contain(waitOutcome);
     }
 
     [Fact]
     public async Task Real_engine_path_suspends_via_WaitTemplate_then_polls_and_resumes()
     {
-        var suspension = await CreateAndSuspendWaitTemplateAsync(
-            expression: "expr:1 == 1",
-            timeoutSeconds: 60,
+        var (workflowId, executionId) = await CreateAndParkWaitTemplateAsync(
+            expression: "expr:${now.minute} >= 1",
+            timeoutSeconds: 300,
             pollOverride: 5);
 
-        await WaitForExecutionToCompleteAsync(suspension.ExecutionLogId, maxWaitMs: 15_000);
+        _factory.Clock.UtcNow += TimeSpan.FromSeconds(90);
 
-        var log = await GetExecutionLogAsync(suspension.ExecutionLogId);
-        log.Should().NotBeNull();
-        log!.Status.Should().Be(WorkflowExecutionStatus.Succeeded,
-            "real engine path: WaitTemplate must suspend AND poll-timer resume must complete the run" + " | " + await DescribeExecutionAsync(log.Id));
-
-        using var scope = _factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var finalRow = await db.WorkflowStore().WorkflowSuspensions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == suspension.Id);
-        finalRow!.Status.Should().Be(WorkflowSuspensionStatus.Resumed);
-        finalRow.OutcomeJson.Should().Contain("satisfied");
-        finalRow.OutcomeJson.Should().Contain("\"_resumeReason\":\"poll\"",
-            "outcome must record the poll resume path so audit events route correctly");
+        await ExpectSucceededAsync(workflowId, executionId, "satisfied");
     }
+
     [Fact]
     public async Task WaitTemplate_resumes_with_timed_out_when_no_satisfying_event()
     {
-        var suspension = await CreateAndSuspendWaitTemplateAsync(
+        var (workflowId, executionId) = await CreateAndParkWaitTemplateAsync(
             expression: "expr:1 == 2",
             timeoutSeconds: 2);
 
-        await WaitForExecutionToCompleteAsync(suspension.ExecutionLogId, maxWaitMs: 30_000);
+        _factory.Clock.UtcNow += TimeSpan.FromSeconds(6);
 
-        using var scope = _factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var row = await db.WorkflowStore().WorkflowSuspensions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == suspension.Id);
-        row!.Status.Should().Be(WorkflowSuspensionStatus.TimedOut);
-        row.OutcomeJson.Should().Contain("timed_out");
+        await ExpectSucceededAsync(workflowId, executionId, "timed_out");
     }
 }

@@ -90,8 +90,8 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
         var task1 = client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { });
         var task2 = client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { });
 
-        var response1 = await task1;
-        var response2 = await task2;
+        var responses = await factory.Clock.RunUntilAsync(Task.WhenAll(task1, task2));
+        var (response1, response2) = (responses[0], responses[1]);
 
         response1.StatusCode.Should().Be(HttpStatusCode.OK);
         response2.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -106,7 +106,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
         var task2 = client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { });
         var task3 = client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { });
 
-        var responses = await Task.WhenAll(task1, task2, task3);
+        var responses = await factory.Clock.RunUntilAsync(Task.WhenAll(task1, task2, task3));
 
         responses.Should().NotContain(r => r.StatusCode == HttpStatusCode.InternalServerError,
             because: "Restart-mode supersession maps to 499, not 500");
@@ -131,7 +131,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
             triggers.Add(client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { }));
         }
 
-        var responses = await Task.WhenAll(triggers);
+        var responses = await factory.Clock.RunUntilAsync(Task.WhenAll(triggers));
 
         responses.Should().NotBeEmpty().And.AllSatisfy(r => r.StatusCode.Should().Be(HttpStatusCode.OK));
     }
@@ -147,7 +147,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
             triggers.Add(client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { }));
         }
 
-        var responses = await Task.WhenAll(triggers);
+        var responses = await factory.Clock.RunUntilAsync(Task.WhenAll(triggers));
 
         responses.Should().NotBeEmpty().And.AllSatisfy(r => r.StatusCode.Should().Be(HttpStatusCode.OK));
     }
@@ -158,8 +158,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
         var workflowId = await CreateTestWorkflowAsync("Parallel", 1, 0, "Error");
 
         var run1Task = client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { });
-
-        await Task.Delay(50);
+        await Automations.MachineRunProbe.ParkedAsync(factory.Services, workflowId);
 
         var response2 = await client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { });
         response2.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -172,7 +171,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
         body.Message.Should().NotBeNullOrWhiteSpace();
         body.Message.Should().Contain("Parallel", because: "the controller surfaces the rejected mode in the message");
 
-        var response1 = await run1Task;
+        var response1 = await factory.Clock.RunUntilAsync(run1Task);
         response1.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 

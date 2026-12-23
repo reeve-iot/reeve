@@ -26,6 +26,8 @@ public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintena
             services.GetRequiredService<SunTriggerLocationAlert>().ReconcileAsync(stop)),
         ("C# Script plugin alert", (services, stop) =>
             services.GetRequiredService<ScriptPluginAlert>().ReconcileAsync(stop)),
+        ("called-workflow run policy alert", (services, stop) =>
+            services.GetRequiredService<CalledRunPolicyAlert>().ReconcileAsync(stop)),
     ];
 
     public async Task<StepOutcome> RunAsync(CancellationToken stop)

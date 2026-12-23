@@ -113,6 +113,7 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Devices.MissingReferences.DeviceKeptForMetersAlerts>();
         services.AddScoped<Reeve.Infrastructure.Automations.Triggers.SunTriggerLocationAlert>();
         services.AddScoped<Reeve.Infrastructure.Automations.ScriptPluginAlert>();
+        services.AddScoped<Reeve.Infrastructure.Automations.CalledRunPolicyAlert>();
         services.AddScoped<Reeve.Infrastructure.Automations.ITriggerArmAlertFacts, Reeve.Infrastructure.Automations.EfTriggerArmAlertFacts>();
         services.AddScoped<Reeve.Infrastructure.Automations.TriggerArmAlerts>();
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceAutomations>();

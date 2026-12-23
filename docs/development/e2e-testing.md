@@ -391,8 +391,7 @@ reconnect, so that spec waits only for the simulator's reconnect.
 
 Workflow expressions read it too: `${now}` and its fields in a run and in the expression preview are the test clock,
 so a spec that depends on the hour sets the clock rather than reading the real time, and one tagged `@replicas` builds
-its condition around the real time instead. A parked wait's condition is the exception: the waker evaluates it on the
-database's clock.
+its condition around the real time instead.
 
 ## Determinism
 

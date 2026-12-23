@@ -6,7 +6,6 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.IntegrationTests.Automations.Fires;
-using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions;
 using ReeveWorkflow.Core.Model;
 
@@ -21,16 +20,10 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime
     private static readonly string MotionTrigger =
         $$"""{"deviceId":"{{Watched}}","canonicalCapabilityKey":"{{Motion}}","toValue":"true"}""";
 
-    private readonly Guid owner = Guid.NewGuid();
     private readonly List<AutomationReplica> replicas = [];
-    private ReeveDbContext db = null!;
-    private Workflow workflow = null!;
+    private MachineFireRig machine = null!;
 
-    public async ValueTask InitializeAsync()
-    {
-        db = await TestDbContextFactory.CreateAsync();
-        workflow = await FireSeed.WorkflowAsync(db, owner);
-    }
+    public async ValueTask InitializeAsync() => machine = await MachineFireRig.StartAsync();
 
     public async ValueTask DisposeAsync()
     {
@@ -39,7 +32,7 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime
             await replica.DisposeAsync();
         }
 
-        await db.DisposeAsync();
+        await machine.DisposeAsync();
     }
 
     [Theory]
@@ -100,20 +93,20 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime
     public async Task An_automation_pointed_at_another_workflow_runs_that_one_on_a_replica_that_has_not_reloaded_it()
     {
         var trigger = await StartThreeAsync(BuiltInTriggerTypes.StateChange, MotionTrigger);
-        var other = await FireSeed.WorkflowAsync(db, owner);
-        await db.Automations.Where(automation => automation.Id == trigger.AutomationId)
-            .ExecuteUpdateAsync(update => update.SetProperty(automation => automation.WorkflowId, other.Id));
+        var other = machine.World.CalleeId;
+        await machine.Database.Automations.Where(automation => automation.Id == trigger.AutomationId)
+            .ExecuteUpdateAsync(update => update.SetProperty(automation => automation.WorkflowId, other));
 
         await ReportMotionAsync(replicas[1], previous: "false", current: "true");
 
-        (await RunsAsync()).Should().ContainSingle().Which.WorkflowId.Should().Be(other.Id);
+        (await RunsAsync()).Should().ContainSingle().Which.WorkflowId.Should().Be(other);
     }
 
     [Fact]
     public async Task An_automation_disabled_on_a_replica_that_has_not_reloaded_it_starts_no_run()
     {
         var trigger = await StartThreeAsync(BuiltInTriggerTypes.StateChange, MotionTrigger);
-        await db.Automations.Where(automation => automation.Id == trigger.AutomationId)
+        await machine.Database.Automations.Where(automation => automation.Id == trigger.AutomationId)
             .ExecuteUpdateAsync(update => update.SetProperty(automation => automation.IsEnabled, false));
 
         await ReportMotionAsync(replicas[1], previous: "false", current: "true");
@@ -123,10 +116,10 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime
 
     private async Task<AutomationTrigger> StartThreeAsync(string triggerTypeId, string configurationJson)
     {
-        var trigger = await FireSeed.TriggerAsync(db, workflow, triggerTypeId, configurationJson);
+        var trigger = await machine.TriggerAsync(machine.World.WorkflowId, triggerTypeId, configurationJson);
         for (var replica = 0; replica < 3; replica++)
         {
-            replicas.Add(await AutomationReplica.StartAsync(db));
+            replicas.Add(await AutomationReplica.StartAsync(machine));
         }
 
         return trigger;
@@ -141,13 +134,13 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime
             new DeviceStateWrite(Guid.NewGuid(), 2, key => key == Motion ? (true, previous) : (false, null)),
             CancellationToken.None);
 
-    private async Task<List<WorkflowExecutionLog>> RunsAsync()
+    private async Task<IReadOnlyList<WorkflowExecutionLog>> RunsAsync()
     {
         foreach (var replica in replicas)
         {
             await replica.StopAsync();
         }
 
-        return await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().ToListAsync();
+        return await machine.FinishedRunsAsync(machine.World.WorkflowId, machine.World.CalleeId);
     }
 }

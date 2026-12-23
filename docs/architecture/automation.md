@@ -21,9 +21,8 @@ catalogue, trigger fields, endpoints and traps are in
 | Expression | A closed infix language opted into on block inputs and used by expression helpers. |
 
 A trigger is evaluated on the replica that learns about the event. Its fire is checked against the automation in
-PostgreSQL, admitted by the workflow's coordinator against its run mode and the cluster-wide gates, and, when it waits,
-parked in PostgreSQL and resumed by exactly one
-replica.
+PostgreSQL and admitted by the workflow's grain against its run mode. The run is stored in PostgreSQL and driven by its
+[run grain](cluster.md#the-workflow-run-grain), one at a time across the replicas.
 
 ## The engine and its host
 
@@ -124,8 +123,7 @@ validation is refused with the diagnostics a publish would answer. Drafts of a h
 the commit, callee first, and a refused publish leaves a draft.
 
 A workflow's folder is the `folderId` key of its host metadata (the only key accepted), a GUID in `D` form. A workflow
-with a live execution refuses deletion with 409. After the deletion each replica cancels the runs it held for the
-deleted workflow and writes one `automation.run.cancelled_by_delete` audit entry per run.
+with an unfinished run refuses deletion with 409.
 
 ## Automations and save-time validation
 
@@ -266,7 +264,7 @@ released, so a run the gate or the concurrency mode drops still spends it.
 
 A watched plate list holds registration numbers only, with no names and no mapping to a person. A plate that fires a workflow is written raw into the trigger envelope, execution variables, debug snapshots, audit
 metadata, device-event history and the realtime push, bounded by retention (ninety days for event history and terminal
-execution state, a year for audit by default, seven days for debug snapshots). A plate is a claim by whatever published
+execution state, a year for audit by default, 24 hours after a debug session's last use for its snapshots). A plate is a claim by whatever published
 to the camera's broker, so a wrong firing on a gate automation can open the gate. See [camera media](camera-media.md) and
 [a camera event's source](constraints.md#a-camera-events-source-does-not-matter).
 
@@ -333,97 +331,54 @@ queue is read in order, so the starts of one automation keep the order of their 
 the newest fire and counts it, and queued fires are lost with their replica. A webhook call and the clock await the steps
 instead, because the caller needs the answer.
 
-A replica executes at most 32 trigger-started runs at once. A start above that waits for a free place, so more than 32 runs
-that sleep without parking hold back the others.
+### A run is driven by its grain
 
-### A run starts where it is asked
+A start goes through [the front door](cluster.md#the-front-door) on the replica that is asked, and the run is then driven
+by its [run grain](cluster.md#the-workflow-run-grain), whichever silo holds it.
 
-A run starts on the replica that is asked to start it, wherever its blocks' pools are, and calls the scope grains of those
-pools from there ([the run start](cluster.md#a-workflow-run-starts-where-it-is-asked)).
+### Run modes are budgeted per workflow
 
-### Run modes are budgeted per workflow, with two cluster gates
-
-One coordinator per workflow applies its mode (`Single`, `Restart`, `Queued`, `Parallel`), and the budget is per
-workflow, not per trigger. Coordinators are per replica, so two cross-replica gates hold the budget: a run lock for
-`Single` and `Restart`, and a held-slot gate for `Parallel` and `Queued`. A host that leaves one
-unfilled does not start, and the error names the missing seams. Above one replica the newest `Restart` trigger is
-decided by a generation read from the database, not by a clock.
-
-The run lock is a cluster mutex. A held key and a replica that is not serving both answer `null`, never a throw,
-because a throw reads as "degrade open" and would run unlocked. The lock reads invalid from a fence's first step and
-from drain start, so a run ends at its next heartbeat, at most 10 s later. A readmitted replica does not resume a run it
-lost ([held tenures](constraints.md#the-tenure-contract)). The run-slot gate holds one self-renewing PostgreSQL slot per
-run, and an acquire the database cannot answer admits the run on its in-process permit
-([Postgres arbitrates held slots](constraints.md#postgres-arbitrates-ownership)).
-
-Restart supersession, debugger commands and breakpoint sets travel on the workflow library's Redis publish/subscribe with
-Reeve's channel names and message bodies. Changing one of these shapes is a wire change that would silence mid-rollout peers.
+A workflow's mode (`Single`, `Restart`, `Queued`, `Parallel`) is applied per workflow, not per trigger. The budget is
+kept in the run store in PostgreSQL and decided under a lock on the workflow's budget row, by the
+[workflow grain](cluster.md#the-workflow-grain) when it admits or promotes a run. A running run and a run parked on a
+`WaitForDuration` hold a place; a run parked on a trigger or a condition does not.
 
 ## Waits, suspension and recovery
 
-### Wait blocks suspend to the database, and exactly one wake resumes a run
+### Wait blocks park the run in the database
 
-`WaitForTrigger`, `WaitTemplate`, `WaitForProperty` and a long `WaitForDuration` store their state as a suspension row
-and survive a restart. Trigger fires and the typed canonical feed (active source only) publish wakes for the rows parked
-on them. A `WaitTemplate` is evaluated on the waker's pass every `Workflow:WaitPollIntervalSeconds`. One
-compare-and-swap decides which wake resumes the run. A wait answers at once if its predicate already holds, and a wait
-inside a container is refused, because nothing could resume it.
+`WaitForTrigger`, `WaitTemplate`, `WaitForProperty` and every `WaitForDuration` park the run in its stored row, so it
+survives a restart. A trigger wait is woken by a fire and a property wait by a device report, through
+[the waker](cluster.md#waking-a-parked-run). A `WaitTemplate` is evaluated again every
+`Workflow:WaitPollIntervalSeconds`, and a timeout is a reminder or a timer of the run grain. Every delivery carries the
+run's wait sequence, so a repeated or late one does nothing. A wait answers at once if its predicate already holds, and a
+wait may sit inside a container.
 
-A wait's timeout is a named wall-clock concern under [One clock](constraints.md#one-clock): `WaitForTrigger`,
-`WaitTemplate` and `WaitForProperty` read the `TimeProvider` they were built with, which the host builds as the system
-clock, because the waker compares `TimeoutAtUtc` with the database's time and a timeout stamped on the workflow clock
-would be due at once wherever that clock is pinned.
+A wait's timeout and a sleep's end are measured on the workflow clock
+([One clock](constraints.md#one-clock)).
 
-The three wait blocks also implement ReeveWorkflow's experimental leaf wait contract (`RWMACHINE001`), which only tests
-use. `WaitForTrigger` answers a trigger wait on every trigger id it parks on, `WaitTemplate` a recheck wait on its
-`Expression` input at the host's recheck interval, and `WaitForProperty` either its outputs, when the predicate already
-holds, or a trigger wait on the device key and the `device/property` key with the predicate as its check and the
-property target as host data. Each wait times out after exactly `TimeoutSeconds`, counted from the same instant as the
-row the workflow executor parks.
+### A run changes only under its revision
 
-A `WaitForDuration` of at least `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` (30 s by default; empty disables)
-parks as a `Sleep` suspension instead of holding the run, its slot and its outputs in memory. It parks only on the root
-canvas of a root run in `Single` or `Restart` mode with no debugger, recorded run log, execution timeout or
-multi-attempt retry. Otherwise it sleeps in process. Outputs before the sleep come back as JSON shapes after the wake.
-
-### Execution state changes only by compare-and-swap
-
-Execution state is transient state in PostgreSQL, protected only by database backup. Every transition is one conditional
-`UPDATE` on the expected status. A lost race is an answer, and the caller re-reads. Optional fences narrow a swap:
-
-| Fence | Prevents |
-|---|---|
-| Expected owner replica | A recovered owner flipping back a row a peer legitimately reclaimed |
-| Expected block path | A late resume of a wait the run has walked past re-entering it |
-| Expected wait key | An old row put back after the run parked again re-running the segment between |
-| Expected version | A retry landing on a row other than the one it read |
-
-Ending a row works only while this replica owns it. Only failed runs get audit rows, and audit metadata never carries
-variables.
+The run row is the single truth, and each commit is conditioned on the revision the driver read. A commit that loses is
+read again. Audit metadata never carries variables.
 
 ### Recovery
 
-The library's sweep finds the runs a dead replica left behind. A recovered run is replayed from the start only when
-every block in its pinned definition, including every block inside a container, is idempotent. Otherwise it ends
-`Failed`. A replay that admission refuses is retried only for `RefusedReplayGiveUpAfterSeconds` after the run started,
-then ends `Failed` with `not_admitted`. Recovery does not run while a pooled plugin's blocks are not
-yet registered at boot. Retention deletes a terminal row after ninety days, so the journal reconciler first closes the
-open journal entries that row names.
+A running run holds a reminder that brings it back when its silo is lost, and a silo that starts calls every running and
+parked run ([the run grain](cluster.md#the-workflow-run-grain)). A leaf that was running runs again only if its block is
+idempotent. A run that cannot be linked again from the versions it pins ends `Failed`.
 
-Structured workflow values pass through the library's bounded redaction, which masks sensitive keys at every depth. The
-engine checkpoint is never logged. Container deadlines are unset by default, because a guessed deadline can cut a branch
-between opening and closing a valve.
+Structured workflow values pass through the library's bounded redaction, which masks sensitive keys at every depth.
+Container deadlines are unset by default, because a guessed deadline can cut a branch between opening and closing a
+valve.
 
 ### The workflow debugger
 
-The debugger's pause-and-resume rendezvous lives in one replica's memory, the one narrow exception to
-[no in-memory correctness state](constraints.md#no-correctness-critical-state-in-one-replicas-memory). The commands are
-step, step into, step over, resume and kill. Mutating variables is refused, because an injected value can land in the
-wrong type slot. A command sent to a replica that does not hold the session is not confirmed, and a lost command leaves
-the run paused until the orphan timeout (300 s by default) kills it.
-
-This describes the workflow library's engine, which runs every debugged workflow. A machine run holds its pause in its
-[run grain](cluster.md#the-debugger-of-a-machine-run), which every replica reaches; no start site uses it yet.
+A debugged run holds its pause in its [run grain](cluster.md#the-debugger-of-a-machine-run), and a session grain holds
+the session and its snapshots in memory. Every replica answers a command. The commands are step, step into, step over,
+resume and kill. Mutating variables is refused, because an injected value can land in the wrong type slot. A pause nobody
+answers within the orphan timeout (300 s by default) cancels the run. A run that loses its silo goes on without its
+debugger.
 
 ## Blocks the host provides
 
@@ -445,10 +400,11 @@ While the block is not registered, a start of a version that holds it, including
 `workflow.script_plugin_missing` with the number of workflows whose current version holds the block while scripting is
 on and no `csharp-script` installation exists, and clears it once one does or no such workflow is left.
 
-A resume is not admitted again. A run parked ahead of a `CSharpScript` node that wakes while the block is not
-registered, because the plugin is not installed, its pool is starting or has crashed, or its registration was refused,
-finds its pinned version failing to compile with `block-type-unknown`; the resumer abandons the run with the reason
-`pinned_version_uncompilable`. A run that wakes after the block is registered again resumes.
+A wake is not admitted again. A run parked ahead of a `CSharpScript` node that wakes while the block is not registered,
+because the plugin is not installed, its pool is starting or has crashed, or its registration was refused, waits for the
+block and ends `machine_block_not_registered` once it has been missing for
+`Workflow:Engine:RefusedReplayGiveUpAfterSeconds`
+([a block that is not registered](cluster.md#the-workflow-run-grain)).
 
 `Managed:Capabilities:CSharpScripting`, read once at start, can switch the block off. It is then missing from the
 registry, the palette and the compile, and no plugin, `csharp-script` included, can register the id `CSharpScript`.
@@ -467,7 +423,7 @@ A workflow chain that triggers itself (A triggers B triggers A) is refused, and 
 ### Other block rules
 
 - Notification sinks receive text only, never device ids or media links (a link would need a credential in the URL).
-- Each factory states its idempotence, because recovery replays only idempotent graphs and the default is `false`.
+- Each factory states its idempotence, because recovery runs an interrupted block again only when it is idempotent, and the default is `false`.
   Set-property commands an absolute value, never a flip. A raw vendor-property write is non-idempotent.
 - A Room or DeviceType filter that is present but unresolvable throws instead
   of broadening the set. Raw vendor-property blocks are a labelled escape hatch: pass-through, no coercion, audited.

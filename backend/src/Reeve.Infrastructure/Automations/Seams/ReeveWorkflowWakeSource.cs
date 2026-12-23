@@ -186,10 +186,6 @@ public sealed partial class ReeveWorkflowWakeSource(
         return property;
     }
 
-    internal static void SayTheWakeFailed(ILogger logger, Exception exception, Guid triggerId) =>
-        logger.LogWarning(exception,
-            "Waking the runs parked on trigger {TriggerId} failed; a run it did not reach did not get this fire.", triggerId);
-
     private void Publish(WorkflowSuspensionWake wake, CancellationToken cancellationToken)
     {
         var suspensionId = wake.SuspensionId!.Value;
