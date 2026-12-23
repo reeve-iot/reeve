@@ -4,10 +4,6 @@ internal static class OperationsToCome
 {
     public static string[] Names { get; } =
     [
-        "alert.subscribe",
-        "alert.deliver",
-        "alert.unsubscribe",
-
         "script.devices.control",
         "script.devices.raw_properties",
         "script.devices.get",
@@ -51,22 +47,6 @@ internal static class OperationsToCome
         "drain.restore",
         "peers.list",
         "peers.invoke",
-
-        "feed.event",
-        "devices.list",
-        "devices.get",
-        "devices.list_for_user",
-        "devices.get_for_user",
-        "devices.command",
-        "devices.command_for_user",
-        "devices.raw_properties",
-        "devices.contribute_event",
-        "devices.metadata.get",
-        "devices.metadata.set",
-        "devices.metadata.delete",
-        "devices.metadata.all",
-        "devices.feed.subscribe",
-        "devices.feed.unsubscribe",
 
         "settings.config.get",
         "settings.config.save",
