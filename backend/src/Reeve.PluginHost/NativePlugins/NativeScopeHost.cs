@@ -46,6 +46,9 @@ internal sealed class NativeScopeHost(NativePluginHost plugins, IScopeHost pool)
         }
     }
 
+    public CancellationToken EndedOf(Guid bindingId) =>
+        scopes.TryGetValue(bindingId, out var use) ? use.Plugin.Crash : pool.EndedOf(bindingId);
+
     public async Task CloseAsync(Guid bindingId, CancellationToken cancellationToken)
     {
         if (!scopes.TryRemove(bindingId, out var use))

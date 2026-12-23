@@ -21,6 +21,7 @@ public sealed class InstanceMachineTests
     private static readonly Fault Secrets = new(InstanceFaults.SecretsUnreadable, "The key ring cannot read them.", NoData);
     private static readonly Fault Unconfirmed = new(InstanceFaults.LifecycleUnconfirmed, "It was not confirmed.", NoData);
     private static readonly Fault Overrun = new(InstanceFaults.LifecycleTimeout, "It overran.", NoData);
+    private static readonly Fault Crash = new(InstanceFaults.ProcessEnded, "It crashed.", NoData);
     private static readonly Fault Refusal = new(InstanceFaults.NotStartable, "It is not startable.", NoData);
 
     private sealed record Case(string Name, InstanceEntry? Before, InstanceEvent Event, InstanceEntry? After, params InstanceEffect[] Effects)
@@ -112,6 +113,13 @@ public sealed class InstanceMachineTests
         new("an unknown instance is stopped at the sweep and then backs off", Entry(Want.Wanted, V1, Unknown(Overrun, BackingOff(1, T0 + Unit, V1, Overrun))), new InstanceEvent.Sweep(), Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0 + Unit, V1, Overrun))), new InstanceEffect.Stop()),
         new("the stop of an unknown instance leads to its back-off", Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0 + Unit, V1, Overrun))), new InstanceEvent.StopSettled(null), Entry(Want.Wanted, V1, BackingOff(1, T0 + Unit, V1, Overrun))),
         new("a dismissed unknown instance is stopped and then forgotten", Entry(Want.Unwanted, V1, Unknown(Overrun, BackingOff(1, T0 + Unit, V1, Overrun))), new InstanceEvent.Sweep(), Entry(Want.Unwanted, V1, Stopping()), new InstanceEffect.Stop()),
+        new("an instance that ended by itself is failed with its fault and backs off", Entry(Want.Wanted, V1, Running(V1, 7)), new InstanceEvent.Ended(7, Crash), Entry(Want.Wanted, V1, BackingOff(1, T0, V1, Crash))),
+        new("the end of an earlier copy changes nothing", Entry(Want.Wanted, V1, Running(V1, 7)), new InstanceEvent.Ended(6, Crash), Entry(Want.Wanted, V1, Running(V1, 7))),
+        new("the end of an unknown instance changes nothing", null, new InstanceEvent.Ended(7, Crash), null),
+        new("an instance that ends during its confirmation backs off", Entry(Want.Wanted, V1, Confirming(V1, 7)), new InstanceEvent.Ended(7, Crash), Entry(Want.Wanted, V1, BackingOff(1, T0, V1, Crash))),
+        new("a dismissed instance that ends during its confirmation is stopped", Entry(Want.Unwanted, V1, Confirming(V1, 7)), new InstanceEvent.Ended(7, Crash), Entry(Want.Unwanted, V1, Stopping()), new InstanceEffect.Stop()),
+        new("an instance that ended before its newer build was loaded starts with that build", Entry(Want.Wanted, V2, Running(V1, 7)), new InstanceEvent.Ended(7, Crash), Entry(Want.Wanted, V2, Starting(0, V2)), Start(V2)),
+        new("an instance that ends during its stop only finishes the stop", Entry(Want.Unwanted, V1, Stopping()), new InstanceEvent.Ended(7, Crash), Entry(Want.Unwanted, V1, Stopping())),
         new("an operator reload during a reload joins it", Entry(Want.Wanted, V1, Reloading()), new InstanceEvent.OperatorReload(), Entry(Want.Wanted, V1, Reloading())),
     ];
 
@@ -136,6 +144,54 @@ public sealed class InstanceMachineTests
 
         restarted.Entry!.Phase.Should().BeOfType<InstancePhase.Starting>().Which.Attempts.Should().Be(0);
         failed.Entry!.Phase.Should().BeOfType<InstancePhase.BackingOff>().Which.Should().BeEquivalentTo(new { Attempts = 1, RetryAt = T0 });
+    }
+
+    [Fact]
+    public void An_instance_that_ends_soon_after_every_start_is_tried_less_and_less_often()
+    {
+        var entry = Entry(Want.Wanted, V1, Starting());
+        var now = T0;
+        List<TimeSpan> waits = [];
+        for (var incarnation = 1; incarnation <= 4; incarnation++)
+        {
+            entry = InstanceMachine.Transition(entry, new InstanceEvent.StartSettled(RunningState(V1, "", incarnation)), now).Entry!;
+            now += TimeSpan.FromSeconds(5);
+            entry = InstanceMachine.Transition(entry, new InstanceEvent.Ended(incarnation, Crash), now).Entry!;
+            var retryAt = entry.Phase.Should().BeOfType<InstancePhase.BackingOff>().Which.RetryAt;
+            waits.Add(retryAt - now);
+            now = retryAt;
+            entry = InstanceMachine.Transition(entry, new InstanceEvent.Sweep(), now).Entry!;
+        }
+
+        waits.Should().Equal(TimeSpan.Zero, Unit, 3 * Unit, 7 * Unit);
+    }
+
+    [Theory]
+    [InlineData(-1, 4)]
+    [InlineData(0, 1)]
+    public void An_end_counts_with_the_earlier_failures_until_the_instance_has_run_for_five_minutes(int secondsFromFiveMinutes, int attempts)
+    {
+        var running = InstanceMachine.Transition(Entry(Want.Wanted, V1, Starting(3)), new InstanceEvent.StartSettled(RunningState(V1, "", 7)), T0).Entry;
+        var confirming = InstanceMachine.Transition(running, new InstanceEvent.Sweep(), T0 + Unit).Entry;
+        var confirmed = InstanceMachine.Transition(confirming, new InstanceEvent.StartSettled(RunningState(V1, "", 7)), T0 + Unit).Entry;
+
+        var ended = InstanceMachine.Transition(confirmed, new InstanceEvent.Ended(7, Crash), T0 + TimeSpan.FromSeconds(300 + secondsFromFiveMinutes)).Entry;
+
+        ended!.Phase.Should().BeOfType<InstancePhase.BackingOff>().Which.Attempts.Should().Be(attempts);
+    }
+
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(6, false)]
+    public void An_end_that_is_reported_before_the_start_has_settled_counts_once_it_settles(long incarnation, bool counts)
+    {
+        var early = InstanceMachine.Transition(Entry(Want.Wanted, V1, Starting(2)), new InstanceEvent.Ended(incarnation, Crash), T0);
+
+        var settled = InstanceMachine.Transition(early.Entry, new InstanceEvent.StartSettled(RunningState(V1, "", 7)), T0);
+
+        early.Entry!.Phase.Should().Be(Starting(2));
+        (settled.Entry!.Phase is InstancePhase.BackingOff { Attempts: 3 }).Should().Be(counts);
+        (settled.Entry.Phase is InstancePhase.Running).Should().Be(!counts);
     }
 
     [Fact]
