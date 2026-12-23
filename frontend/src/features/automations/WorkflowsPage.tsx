@@ -227,7 +227,7 @@ export function WorkflowsPage() {
   }
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, definition, inputs, outputs, name, description, folderId, concurrency, executionTimeoutSeconds, retryPolicyJson, checkpointPolicyJson, changeMessage, autoPublish }: WorkflowSaveBody & { id: string }) =>
+    mutationFn: ({ id, definition, inputs, outputs, name, description, folderId, concurrency, executionTimeoutSeconds, retryPolicyJson, changeMessage, autoPublish }: WorkflowSaveBody & { id: string }) =>
       apiClient.workflows.update(id, {
         name,
         description,
@@ -237,7 +237,6 @@ export function WorkflowsPage() {
         hostMetadata: folderMetadataOf(folderId),
         executionTimeoutSeconds,
         retryPolicyJson,
-        checkpointPolicyJson,
         changeMessage,
         autoPublish,
         mode: concurrency.mode,

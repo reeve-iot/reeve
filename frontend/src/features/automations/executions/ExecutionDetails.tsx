@@ -23,6 +23,11 @@ import { ExecutionLogsView } from './ExecutionLogsView'
 import { QueueWaitNote } from './QueueWaitNote'
 import { hasSeveralAttempts } from './attempts'
 
+const RUN_REFRESH_MS = 3_000
+
+const refreshUntilEnded = (query: { state: { data?: WorkflowExecutionDetailResponse } }) =>
+  query.state.data?.status === 'Running' ? RUN_REFRESH_MS : false
+
 interface ExecutionDetailsProps {
   automationId: string
   executionId: string
@@ -34,6 +39,7 @@ export function ExecutionDetails({ automationId, executionId }: ExecutionDetails
   const executionQuery = useQuery({
     queryKey: queryKeys.automationExecution(automationId, executionId),
     queryFn: () => apiClient.automations.getExecution(automationId, executionId),
+    refetchInterval: refreshUntilEnded,
   })
 
   return <ExecutionDetailView query={executionQuery} />
@@ -48,6 +54,7 @@ export function ExecutionDetailsByWorkflow({ workflowId, executionId }: Executio
   const executionQuery = useQuery({
     queryKey: queryKeys.workflowExecution(workflowId, executionId),
     queryFn: () => apiClient.workflows.getExecution(workflowId, executionId),
+    refetchInterval: refreshUntilEnded,
   })
 
   return <ExecutionDetailView query={executionQuery} />

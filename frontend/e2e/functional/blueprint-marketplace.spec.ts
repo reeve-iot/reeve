@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { RUN_ID } from '../support/env'
-import { json, newApiContext } from '../support/api'
+import { HARMLESS_BLOCK, json, newApiContext, normalizeWorkflowDefinition } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
 import { skipWithoutAdminPassword } from '../support/prerequisites'
@@ -24,7 +24,7 @@ function buildMinimalWorkflowExport(name: string): Record<string, unknown> {
     exportedAtUtc: '2026-05-25T00:00:00Z',
     name,
     description: `Marketplace e2e test: ${name}`,
-    definitionJson: JSON.stringify({ nodes: [], edges: [] }),
+    definitionJson: JSON.stringify(normalizeWorkflowDefinition({ nodes: [HARMLESS_BLOCK], edges: [] })),
   }
 }
 

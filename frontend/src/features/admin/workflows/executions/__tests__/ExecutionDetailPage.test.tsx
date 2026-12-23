@@ -1,7 +1,7 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { setupUser } from '../../../../../test/userEvent'
 import { http, HttpResponse } from 'msw'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { renderApp, warmUpRoute } from '../../../../../test/render'
 import { server } from '../../../../../test/server'
 import type { WorkflowExecutionStateDetailResponse } from '../../../../../contracts/automationContracts'
@@ -23,7 +23,6 @@ const runningDetailFixture: WorkflowExecutionStateDetailResponse = {
   waitUntilUtc: null,
   waitForEventKey: null,
   failureReason: null,
-  ownedByReplicaId: 'replica-01',
   version: 2,
 }
 
@@ -40,7 +39,6 @@ const completedDetailFixture: WorkflowExecutionStateDetailResponse = {
   waitUntilUtc: null,
   waitForEventKey: null,
   failureReason: null,
-  ownedByReplicaId: null,
   version: 4,
 }
 
@@ -82,14 +80,25 @@ describe('ExecutionDetailPage', () => {
     expect(chips.length).toBeGreaterThanOrEqual(1)
   })
 
-  it('shows replica ID when present', async () => {
+  it('shows the end of a suspended run without being opened again', async () => {
+    let status: WorkflowExecutionStateDetailResponse['status'] = 'Suspended'
     server.use(
       http.get(`/api/workflows/executions/${TEST_EXECUTION_ID}`, () =>
-        HttpResponse.json(runningDetailFixture),
+        HttpResponse.json({ ...runningDetailFixture, status }),
       ),
     )
-    await renderApp({ path: DETAIL_PATH })
-    expect(await screen.findByText(/replica-01/i)).toBeInTheDocument()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await renderApp({ path: DETAIL_PATH })
+      expect((await screen.findAllByText('Suspended')).length).toBeGreaterThanOrEqual(1)
+
+      status = 'Completed'
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+
+      expect(await screen.findByText(/terminal state/i)).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows row version', async () => {

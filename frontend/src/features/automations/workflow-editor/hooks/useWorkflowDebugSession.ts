@@ -77,9 +77,8 @@ export interface UseWorkflowDebugSessionResult {
   isPaused: boolean
   currentPauseNodeId: string | null
   latestSnapshot: DebugSnapshotResponse | null
-  breakpoints: string[]
 
-  createSession: () => Promise<DebugSessionResponse>
+  createSession: (breakpointNodeIds: string[]) => Promise<DebugSessionResponse>
   startExecution: (sessionId: string, inputParametersJson?: string | null) => Promise<void>
   step: () => Promise<void>
   stepInto: () => Promise<void>
@@ -127,14 +126,6 @@ export function useWorkflowDebugSession({
     },
     enabled: enabled && sessionId !== null,
   })
-
-  const breakpoints: string[] = (() => {
-    try {
-      return JSON.parse(session?.breakpointsJson ?? '[]') as string[]
-    } catch {
-      return []
-    }
-  })()
 
   useEffect(() => {
     if (!enabled || !sessionId) return
@@ -241,8 +232,10 @@ export function useWorkflowDebugSession({
   }, [sessionId, enabled, queryClient])
 
   const createSessionMutation = useMutation({
-    mutationFn: async (): Promise<DebugSessionResponse> => {
-      return await api.workflowDebug.createSession(workflowId) as DebugSessionResponse
+    mutationFn: async (breakpointNodeIds: string[]): Promise<DebugSessionResponse> => {
+      return await api.workflowDebug.createSession(
+        workflowId, breakpointNodeIds.length > 0 ? breakpointNodeIds : undefined,
+      ) as DebugSessionResponse
     },
     onSuccess: (data) => {
       queryClient.setQueryData(debugKeys.session(data.id), data)
@@ -319,8 +312,8 @@ export function useWorkflowDebugSession({
     },
   })
 
-  const createSession = useCallback(async (): Promise<DebugSessionResponse> => {
-    return createSessionMutation.mutateAsync()
+  const createSession = useCallback(async (breakpointNodeIds: string[]): Promise<DebugSessionResponse> => {
+    return createSessionMutation.mutateAsync(breakpointNodeIds)
   }, [createSessionMutation])
 
   const startExecution = useCallback(async (sid: string, inputParametersJson?: string | null): Promise<void> => {
@@ -344,7 +337,13 @@ export function useWorkflowDebugSession({
   const kill = useCallback(() => reportRefusal(killMutation.mutateAsync()), [reportRefusal, killMutation])
 
   const setBreakpoints = useCallback(async (nodeIds: string[]) => {
-    await setBreakpointsMutation.mutateAsync(nodeIds)
+    try {
+      await setBreakpointsMutation.mutateAsync(nodeIds)
+      setCommandError(null)
+    } catch (error) {
+      setCommandError(`The breakpoints were not changed: ${error instanceof Error ? error.message : String(error)}`)
+      throw error
+    }
   }, [setBreakpointsMutation])
 
   const deleteSession = useCallback(async () => {
@@ -361,7 +360,6 @@ export function useWorkflowDebugSession({
     isPaused,
     currentPauseNodeId,
     latestSnapshot,
-    breakpoints,
     createSession,
     startExecution,
     step,

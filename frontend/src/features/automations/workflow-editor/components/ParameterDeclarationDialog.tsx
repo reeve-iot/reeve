@@ -36,8 +36,6 @@ interface ParameterDeclarationDialogProps {
   setExecutionTimeoutSeconds?: (next: number | null) => void
   retryPolicyJson?: string | null
   setRetryPolicyJson?: (next: string | null) => void
-  checkpointPolicyJson?: string | null
-  setCheckpointPolicyJson?: (next: string | null) => void
 }
 
 function FolderPicker({ folderId, setFolderId }: Pick<ParameterDeclarationDialogProps, 'folderId' | 'setFolderId'>) {
@@ -66,7 +64,6 @@ export const ParameterDeclarationDialog = ({
   isOpen, onClose, inputParameters, setInputParameters, outputParameters, setOutputParameters,
   name, setName, description, setDescription, folderId, setFolderId, concurrency, setConcurrency,
   executionTimeoutSeconds, setExecutionTimeoutSeconds, retryPolicyJson, setRetryPolicyJson,
-  checkpointPolicyJson, setCheckpointPolicyJson,
 }: ParameterDeclarationDialogProps) => (
   <EditorStoreBridge>
     <LibraryParameterDeclarationDialog
@@ -78,7 +75,6 @@ export const ParameterDeclarationDialog = ({
       concurrency={concurrency} onConcurrencyChange={setConcurrency}
       {...(setExecutionTimeoutSeconds && { executionTimeoutSeconds, onExecutionTimeoutSecondsChange: setExecutionTimeoutSeconds })}
       {...(setRetryPolicyJson && { retryPolicyJson, onRetryPolicyJsonChange: setRetryPolicyJson })}
-      {...(setCheckpointPolicyJson && { checkpointPolicyJson, onCheckpointPolicyJsonChange: setCheckpointPolicyJson })}
       parameterTypes={REEVE_PARAMETER_TYPES}
       generalSlot={<FolderPicker folderId={folderId} setFolderId={setFolderId} />}
     />
