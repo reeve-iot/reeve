@@ -85,8 +85,8 @@ public sealed class WaitTemplateBlockFactory(TimeProvider time) : IWorkflowBlock
             Description: "Maximum seconds to wait. Resumes with outcome='timed_out' after this delay."),
         new BlockConfigFieldDefinition("PollIntervalSecondsOverride", "Poll Interval Override (seconds)",
             ConfigFieldType.Int, Required: false,
-            Description: "Accepted and stored, and read by nothing: the engine's waker has one cadence for " +
-                         "every parked row. Minimum 5.")
+            Description: "Accepted and stored, but without effect: every waiting run is rechecked at " +
+                         "WaitPollIntervalSeconds. Minimum 5.")
     ];
 
     public bool IsIdempotent => false;
