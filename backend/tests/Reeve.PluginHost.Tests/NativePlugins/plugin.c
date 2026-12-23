@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -130,6 +131,12 @@ static void let_a_stranger_go_first(void)
         fail("the pool kept the stranger");
 }
 
+static void lock_home(void)
+{
+    if (chdir(getenv("HOME")) != 0 || mkdir("locked", 0700) != 0 || mkdir("locked/inner", 0) != 0 || chmod("locked", 0500) != 0)
+        fail("the home cannot be locked");
+}
+
 static void take_memory(void)
 {
     for (;;) {
@@ -209,6 +216,8 @@ int main(int argc, char **argv)
 
     if (start != NULL && strcmp(start, "stranger") == 0)
         let_a_stranger_go_first();
+    if (start != NULL && strcmp(start, "lock") == 0)
+        lock_home();
     if (!connected())
         fail("the pool cannot be reached");
     if (start != NULL && strcmp(start, "silent") == 0)

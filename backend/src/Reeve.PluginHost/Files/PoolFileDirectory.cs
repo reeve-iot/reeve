@@ -22,7 +22,7 @@ internal sealed class PoolFileDirectory
 
     public string Path { get; }
 
-    public string PluginHomes { get; }
+    public string PluginHomes { get; private set; }
 
     private string Folder { get; }
 
@@ -32,7 +32,7 @@ internal sealed class PoolFileDirectory
         return new PoolFileDirectory(folder, System.IO.Path.Combine(folder, poolId));
     }
 
-    public void Prepare()
+    public string? Prepare()
     {
         try
         {
@@ -43,7 +43,7 @@ internal sealed class PoolFileDirectory
 
             Directory.CreateDirectory(Folder);
             Empty(Path);
-            Empty(PluginHomes);
+            return EmptyHomes();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -63,14 +63,56 @@ internal sealed class PoolFileDirectory
         }
     }
 
+    public static void Delete(string path)
+    {
+        Unlock(path);
+        Directory.Delete(path, recursive: true);
+    }
+
     private static void Empty(string path)
     {
         if (Directory.Exists(path))
         {
-            Directory.Delete(path, recursive: true);
+            Delete(path);
         }
 
         CreateForOwner(path);
+    }
+
+    private static void Unlock(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var locked = new Stack<string>([path]);
+        while (locked.TryPop(out var directory))
+        {
+            if (!IsLink(directory))
+            {
+                File.SetUnixFileMode(directory, OwnerOnly);
+                foreach (var inner in Directory.EnumerateDirectories(directory))
+                {
+                    locked.Push(inner);
+                }
+            }
+        }
+    }
+
+    private string? EmptyHomes()
+    {
+        var homes = PluginHomes;
+        try
+        {
+            Empty(homes);
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            PluginHomes = Directory.CreateTempSubdirectory(HomesPrefix).FullName;
+            return $"What the native plugins of an earlier run left in '{homes}' cannot be deleted ({exception.GetType().Name}) and still takes up space there. The plugins of this run use '{PluginHomes}'. Delete '{homes}', or start the pool in a new container.";
+        }
     }
 
     private static bool IsLink(string path) => new DirectoryInfo(path).LinkTarget is not null;

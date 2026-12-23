@@ -177,6 +177,21 @@ public sealed class NativePluginHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_directory_of_a_plugin_is_deleted_at_its_end_even_when_the_plugin_has_locked_it()
+    {
+        var instanceId = Guid.NewGuid();
+        await instances.CreateAsync(Creation(instanceId, rig.Offer([.. Answers, (Command, "home"), ("start", "lock")])), Token);
+        var home = JsonSerializer.Deserialize<string>(await CallAsync(Handlers(instances.Find), Context(instanceId), "{}"))!;
+        var plugin = PluginOf(instanceId);
+        Directory.Exists(Path.Combine(home, "locked")).Should().BeTrue();
+
+        await instances.DisposeAsync(instanceId, Token);
+        await rig.PassTimeUntilAsync(plugin.Ended);
+
+        Directory.Exists(home).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_state_from_the_feed_is_passed_on()
     {
         var instanceId = Guid.NewGuid();

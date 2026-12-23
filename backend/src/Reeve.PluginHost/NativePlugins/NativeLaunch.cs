@@ -59,7 +59,7 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
 
         try
         {
-            Directory.Delete(privateDirectory, recursive: true);
+            PoolFileDirectory.Delete(privateDirectory);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
