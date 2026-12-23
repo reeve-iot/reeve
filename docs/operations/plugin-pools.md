@@ -292,6 +292,8 @@ know:
   pool starts them again with growing delays ([starts that fail](#starts-that-fail)).
 - **The log.** What the plugin logs and prints is in the pool's log. Printed lines start with the plugin type id, and more than
   20 in 10 seconds are left out and counted.
+- **What it leaves behind.** The private directory of a process is deleted when it ends, and what an earlier run left when
+  the pool starts. When that fails, the pool runs all the same and logs a Warning with the directory to delete.
 - **The network.** Nothing limits the hosts and ports of its own sockets, the same as for a .NET plugin ([network egress
   of a pool](#network-egress-of-a-pool)).
 

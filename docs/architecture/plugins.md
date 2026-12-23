@@ -1768,8 +1768,14 @@ the pool's environment with its token, and the pool logs one Warning that says s
 
 **What it may ask the host.** The pool passes on a `host.*` call only when it names an instance or a scope that runs in
 the process the call came from; it refuses any other with `handler_failed`. One exception is a notification to another
-instance of its own type. This is stricter than for .NET plugins, which share the pool's process
-([below](#the-pool-process-is-the-unit-of-isolation)).
+instance of its own type. A call also counts for the instance it names or for the plugin's own type, never for another
+owner, and gets the home replica only of a binding the process works for at that time. At most four calls of a process
+use the lane for urgent calls at once; further ones take the normal lane. This is stricter than for .NET plugins, which
+share the pool's process ([below](#the-pool-process-is-the-unit-of-isolation)).
+
+**What the pool asks it.** While the plugin owes the answer for its health or its menu, the pool does not ask for the same
+again, and a state of a device waits until the one before it is answered. An instance is stopped once, after its start
+has ended, and not at all when the start failed.
 
 **When it ends by itself.** A crash, a kill or an exit ends that process only: the pool, the .NET plugins and the other
 native plugins go on. Calls that wait for it fail, its scopes close, and each of its instances fails with
