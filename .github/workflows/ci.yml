@@ -373,26 +373,12 @@ jobs:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: postgres
       CI_POSTGRES_HOST: 127.0.0.1
-      CI_REDIS_HOST: 127.0.0.1
       CI_PLAIN_POSTGRES_HOST: 127.0.0.2
-      REEVE_TEST_REDIS: 127.0.0.1:6379
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
-      - name: Start Redis
-        run: |
-          set -euo pipefail
-          docker run -d --name redis-ci -p 127.0.0.1:6379:6379 redis:8.12.2-alpine \
-            redis-server --bind 0.0.0.0 --protected-mode no
-          for _ in $(seq 1 60); do
-            docker exec redis-ci redis-cli ping >/dev/null 2>&1 && exit 0
-            sleep 1
-          done
-          echo "redis did not come up" >&2
-          docker logs redis-ci >&2
-          exit 1
       - name: Start TimescaleDB
         run: |
           set -euo pipefail
@@ -547,14 +533,13 @@ jobs:
             --set secrets.oidcStateSigningKey.value=ci-oidc-state-signing-key-32chars
           )
           assetlinks=(--set assetlinks.releaseFingerprint=00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF)
-          redis=(--set redis.builtin.enabled=true)
           external=(--set secrets.jwtSigningKey.externalSecret.storeRef.name=default --set secrets.jwtSigningKey.externalSecret.remoteRef.key=reeve/jwt --set secrets.bootstrapAdminPassword.externalSecret.storeRef.name=default --set secrets.bootstrapAdminPassword.externalSecret.remoteRef.key=reeve/bootstrap --set secrets.oidcStateSigningKey.externalSecret.storeRef.name=default --set secrets.oidcStateSigningKey.externalSecret.remoteRef.key=reeve/state)
 
-          helm lint "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}"
-          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" > /dev/null
-          helm template "$chart" "${assetlinks[@]}" "${redis[@]}" "${external[@]}" > /dev/null
-          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.existingSecret=my-secret > /dev/null
-          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set ingress.enabled=true > /dev/null
+          helm lint "$chart" "${secrets[@]}" "${assetlinks[@]}"
+          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" > /dev/null
+          helm template "$chart" "${assetlinks[@]}" "${external[@]}" > /dev/null
+          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.existingSecret=my-secret > /dev/null
+          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" --set ingress.enabled=true > /dev/null
           bash deploy/helm/reeve/render-modes.sh
 
   compose-config:
