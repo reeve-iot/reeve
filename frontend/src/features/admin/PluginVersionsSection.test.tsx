@@ -161,6 +161,28 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     expect(within(screen.getByTestId('version-row-2.8.0')).getByTestId('version-action-2.8.0')).toHaveTextContent('Roll back')
   })
 
+  it('shows the platforms of an executable and why a version does not install here, and no platforms for a DLL', async () => {
+    const refusal = 'The plugin is built for linux-arm64; this host runs on linux-x64.'
+    mockApis()
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([
+      release({
+        version: '2.10.0',
+        manifestJson: JSON.stringify({ pluginTypeId: 'acme-foo', executable: 'acme-foo', builds: [{ runtimeIdentifier: 'linux-arm64' }] }),
+        platformRefusal: refusal,
+      }),
+      release({ version: '2.8.0' }),
+    ])
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    const refused = await screen.findByTestId('version-row-2.10.0')
+    const dll = screen.getByTestId('version-row-2.8.0')
+    await waitFor(() => expect(within(dll).getByTestId('version-action-2.8.0')).toBeEnabled())
+    expect(refused).toHaveTextContent('Platforms: linux-arm64')
+    expect(refused).toHaveTextContent(refusal)
+    expect(within(refused).getByTestId('version-action-2.10.0')).toBeDisabled()
+    expect(dll).not.toHaveTextContent('Platforms')
+  })
+
   const typeEntry = (poolId: string | null) => ({
     pluginTypeId: 'acme-foo',
     displayName: 'Acme Foo',
