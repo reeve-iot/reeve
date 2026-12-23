@@ -679,6 +679,7 @@ public sealed class WorkloadApplicationServiceTests
         RunsVersion(Version);
         var current = await Service(db).GetAsync(application.Id, CancellationToken.None);
 
+        behind.Version.Should().Be(RunningVersion);
         behind.AvailableVersion.Should().Be(Version);
         current.AvailableVersion.Should().BeNull();
     }
@@ -838,8 +839,11 @@ public sealed class WorkloadApplicationServiceTests
         var application = await SeedRunningAsync(db, RunningVersion, manifest: catalog.Find(TypeId)!.DeploymentJson);
 
         var read = await Service(db).GetAsync(application.Id, CancellationToken.None);
+        var listed = (await Service(db).ListAsync(CancellationToken.None)).Single();
         var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
 
+        read.Version.Should().Be(Version);
+        listed.Version.Should().Be(Version);
         read.AvailableVersion.Should().BeNull();
         (await update.Should().ThrowAsync<ApplicationRefusedException>())
             .Which.Code.Should().Be(ApplicationRefusedException.Invalid);

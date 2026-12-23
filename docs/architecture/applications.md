@@ -44,8 +44,10 @@ and start and stop it, and refuse to deploy, update or remove it with `409 inval
 
 An application's types and deployed applications carry their deployment manifest (`deploymentJson`): a type at the
 running build's version, a deployed application at the version its workload group runs. A client renders the
-parameter form from it. A deployed application also carries `availableVersion`, the type's version in this build
-when its workload group runs another, and `updateIntentId`, the workload update it is running.
+parameter form from it. The `version` of a deployed application is that of the manifest its workload group runs; when
+that manifest is the one this build ships, it is this build's version, whichever build recorded it. A deployed
+application also carries `availableVersion`, the type's version in this build when its workload group runs another
+version with a different manifest, and `updateIntentId`, the workload update it is running.
 
 An application's parameters are edited on its workloads with `PUT api/workloads/{id}/parameters`, under the same
 rules as a plugin workload's ([workloads](workloads.md#parameters)). The edit is judged against the consent recorded

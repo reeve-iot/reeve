@@ -132,9 +132,12 @@ actions.
 
 Under **Deployment** the page shows whether the pool's application runs, the state of its workload, the version, the
 buttons that stop, start and configure it, and the reason and the message of the workload's state when there is one. Under
-**Logs** it shows the log of that workload where the workload provider offers it, and otherwise says why not. With more
-than one replica a **Replica** select chooses whose log is shown, by host name. The first listed one is chosen at first,
-and the choice stays when the page reads the replicas again. A replica that is gone or no longer listed is marked
+**Logs** it shows the log of that workload where the workload provider offers it, and otherwise says why not. **Follow
+live** shows new lines as they come and resumes by itself after a lost connection; when it cannot, it turns off and says
+so. **Previous container** puts the log of the previous container above the current one; without a previous container the
+page says that the lines are the log of the current one. With more than one replica a **Replica** select chooses whose
+log is shown, by host name. The first listed one is chosen at first, and the choice stays when the page reads the
+replicas again. A replica that is gone or no longer listed is marked
 `(gone)`. When the replicas cannot be read, the log comes from one of them only, and the page says so.
 
 The page reads `GET api/plugins/pools/{id}/details` and reads it again every 10 seconds. The answer is the pool as the

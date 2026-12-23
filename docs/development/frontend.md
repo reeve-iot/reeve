@@ -86,6 +86,7 @@ This covers device pages, the Basic drawer and the dashboard chart widget.
 - The bar sits below the sidebar, the Basic drawer and every dialog in the stacking order.
 - A page reserves the bar's height plus the device's bottom inset through the `--reeve-bottom-nav-height` CSS variable (0 without the bar). A page sized to the viewport subtracts it.
 - Page-level toasts sit beneath drawers, dialogs and menus. A toast that belongs to a dialog stays above it.
+- A page-level toast that must be seen before it hides itself passes `autoHideDuration={null}` while `useCoveredByOverlay` says an overlay covers it, so its time starts again when the overlay closes. Never ignore the `timeout` close instead: MUI does not report it again by itself, so the toast can stay indefinitely.
 - On a phone, list filters show one search field and a Filters button (badged with the filter count) that opens a bottom sheet. From 600 px the search and filters share one card.
 
 ### When a control may be offered
@@ -658,7 +659,7 @@ The update flow has a consent mode and an observe-only progress-watch mode.
 
 - The aggregate health shows the worst non-suspended state and "any suspended" as separate chips. Suspended sorts below every ranked state. Instances sort worst-first, with `workloadId` as tie-breaker.
 - For a manual-mode workload the only connection signal is what the gateway observed. The copy-paste probe carries a `<REEVE_WORKLOAD_TOKEN>` placeholder, never the real token.
-- The log section shows the REST tail. The live tail uses SignalR only after the viewer turns on Follow live, only for the current container of a provider-backed workload. It keeps a bounded buffer, falls back silently to the REST snapshot and renders a restart marker as a divider.
+- The log section shows the REST tail. The live tail uses SignalR only after the viewer turns on Follow live, only for the current container of a provider-backed workload. It keeps a bounded buffer and renders a restart marker as a divider. After a reconnect it opens the stream again and replaces the shown lines with the resent tail. When the live view ends for good, it turns Follow live off, says so and keeps the lines.
 - Volume `unknown` renders as indeterminate, never "stable". A missing claim stays missing for observe-only, suspended or externally managed workloads. The volumes panel is hidden when the provider has no live status (docker, manual).
 
 ## Tests

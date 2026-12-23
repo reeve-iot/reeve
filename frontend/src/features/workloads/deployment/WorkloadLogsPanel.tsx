@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import Alert from '@mui/material/Alert'
@@ -16,30 +16,45 @@ import type { WorkloadLogLine } from '../../../contracts/generated/workloads'
 import { LOG_FLUSH_DELAY_MS, appendBounded, queueBounded } from './logBuffer'
 
 const LOG_TAIL_LINES = 200
-function useWorkloadLogStream(id: string, replica: string | undefined, enabled: boolean): { lines: WorkloadLogLine[]; streaming: boolean } {
+function useWorkloadLogStream(id: string, replica: string | undefined, previous: boolean, available: boolean) {
+  const [follow, setFollow] = useState(false)
+  const [stopped, setStopped] = useState(false)
   const [lines, setLines] = useState<WorkloadLogLine[]>([])
-  const [streaming, setStreaming] = useState(false)
-  const pending = useRef<WorkloadLogLine[]>([])
-  const [shownReplica, setShownReplica] = useState(replica)
+  const view = JSON.stringify([id, replica ?? null, previous])
+  const [shownView, setShownView] = useState(view)
 
-  if (shownReplica !== replica) {
-    setShownReplica(replica)
+  if (shownView !== view) {
+    setShownView(view)
     setLines([])
-    setStreaming(false)
+    setStopped(false)
   }
+
+  const enabled = follow && available && !previous
 
   useEffect(() => {
     if (!enabled) return undefined
 
     let disposed = false
+    let replaceShown = true
+    let pending: WorkloadLogLine[] = []
     let flushTimer: ReturnType<typeof setTimeout> | null = null
 
     const flush = () => {
+      if (flushTimer !== null) clearTimeout(flushTimer)
       flushTimer = null
+      if (disposed || pending.length === 0) return
+      const batch = pending
+      const replace = replaceShown
+      pending = []
+      replaceShown = false
+      setLines((prev) => appendBounded(replace ? [] : prev, batch))
+    }
+
+    const end = () => {
       if (disposed) return
-      const batch = pending.current
-      pending.current = []
-      setLines((prev) => appendBounded(prev, batch))
+      flush()
+      setFollow(false)
+      setStopped(true)
     }
 
     const connection: HubConnection = hubConnectionBuilder('/hubs/workload-logs')
@@ -47,47 +62,50 @@ function useWorkloadLogStream(id: string, replica: string | undefined, enabled: 
       .configureLogging(LogLevel.Warning)
       .build()
 
-    const start = async () => {
-      try {
-        await connection.start()
-        if (disposed) return
-        pending.current = []
-        setLines([])
-        setStreaming(true)
-        const source = replica
-          ? connection.stream<WorkloadLogLine>('StreamReplicaLogs', id, replica, LOG_TAIL_LINES)
-          : connection.stream<WorkloadLogLine>('StreamLogs', id, LOG_TAIL_LINES)
-        source.subscribe({
-          next: (line: WorkloadLogLine) => {
-            if (disposed) return
-            queueBounded(pending.current, line)
-            flushTimer ??= setTimeout(flush, LOG_FLUSH_DELAY_MS)
-          },
-          error: () => {
-            if (!disposed) setStreaming(false)
-          },
-          complete: () => {
-            if (!disposed) setStreaming(false)
-          },
-        })
-      } catch {
-        if (!disposed) setStreaming(false)
-      }
+    const open = () => {
+      if (disposed) return
+      if (flushTimer !== null) clearTimeout(flushTimer)
+      flushTimer = null
+      pending = []
+      replaceShown = true
+      const source = replica
+        ? connection.stream<WorkloadLogLine>('StreamReplicaLogs', id, replica, LOG_TAIL_LINES)
+        : connection.stream<WorkloadLogLine>('StreamLogs', id, LOG_TAIL_LINES)
+      source.subscribe({
+        next: (line: WorkloadLogLine) => {
+          if (disposed) return
+          queueBounded(pending, line)
+          flushTimer ??= setTimeout(flush, LOG_FLUSH_DELAY_MS)
+        },
+        error: () => {
+          queueMicrotask(() => {
+            if (connection.state === HubConnectionState.Connected) end()
+          })
+        },
+        complete: end,
+      })
     }
 
-    void start()
+    connection.onreconnected(open)
+    connection.onclose(end)
+    void connection.start().then(open).catch(end)
 
     return () => {
       disposed = true
       if (flushTimer !== null) clearTimeout(flushTimer)
-      pending.current = []
       if (connection.state !== HubConnectionState.Disconnected) {
         void connection.stop()
       }
     }
   }, [id, replica, enabled])
 
-  return { lines: enabled ? lines : [], streaming: enabled ? streaming : false }
+  const toggleFollow = (next: boolean) => {
+    setFollow(next)
+    setStopped(false)
+    if (!next) setLines([])
+  }
+
+  return { follow, stopped, lines: !previous && (follow || stopped) ? lines : [], toggleFollow }
 }
 
 export function WorkloadLogsPanel({
@@ -106,7 +124,6 @@ export function WorkloadLogsPanel({
   hideSessionDiagnosticsHint?: boolean
 }) {
   const [previous, setPrevious] = useState(false)
-  const [follow, setFollow] = useState(false)
   const tailLines = LOG_TAIL_LINES
 
   const logsQuery = useQuery({
@@ -116,9 +133,8 @@ export function WorkloadLogsPanel({
 
   const data = logsQuery.data
 
-  const stream = useWorkloadLogStream(id, replica, follow && Boolean(data?.providerAvailable) && !previous)
-  const displayLines: WorkloadLogLine[] =
-    stream.streaming && stream.lines.length > 0 ? stream.lines : (data?.lines ?? [])
+  const stream = useWorkloadLogStream(id, replica, previous, Boolean(data?.providerAvailable))
+  const displayLines: WorkloadLogLine[] = stream.lines.length > 0 ? stream.lines : (data?.lines ?? [])
 
   return (
     <Box data-testid={`workload-logs-panel-${id}`}>
@@ -148,15 +164,27 @@ export function WorkloadLogsPanel({
           control={
             <Switch
               size="small"
-              checked={follow}
+              checked={stream.follow}
               disabled={previous || !data?.providerAvailable}
-              onChange={(event) => setFollow(event.target.checked)}
+              onChange={(event) => stream.toggleFollow(event.target.checked)}
               slotProps={{ input: { 'aria-label': 'Follow live' } }}
             />
           }
           label="Follow live"
         />
       </Stack>
+
+      {stream.stopped ? (
+        <Typography variant="body2" color="textSecondary" role="status" sx={{ mb: 1 }}>
+          The live log stopped. Turn on Follow live to start it again.
+        </Typography>
+      ) : null}
+
+      {previous && data?.providerAvailable && data.lines.length > 0 && !data.lines.some((line) => line.isRestartMarker) ? (
+        <Typography variant="body2" color="textSecondary" role="status" sx={{ mb: 1 }}>
+          There is no log of a previous container. This is the log of the current one.
+        </Typography>
+      ) : null}
 
       {logsQuery.isLoading ? (
         <CircularProgress size={16} />

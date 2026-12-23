@@ -14,3 +14,12 @@ export function describeExecutionFailureReason(reason: ExecutionFailureReason): 
       return 'Cancelled by the upgrade: the run had not finished when Reeve was upgraded, and it is not resumed.'
   }
 }
+
+const INTERRUPTED_STEP_CODE = 'block_not_idempotent_during_recovery'
+
+export function describeExecutionError(errorMessage: string): string {
+  return errorMessage.startsWith(INTERRUPTED_STEP_CODE)
+    ? 'Reeve was interrupted while a step ran. The step may or may not have taken effect, and it is not repeated on its own. '
+      + 'Check the device, then start the workflow again.'
+    : errorMessage
+}
