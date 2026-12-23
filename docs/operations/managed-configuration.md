@@ -82,7 +82,7 @@ and the change applies at the next restart.
 
 **Plugin pools are not a managed feature.** A pool is a Reeve application deployed in the Pools tab ([plugin
 pools](plugin-pools.md)), and the backend refuses to start while a `Managed:Pools` section is present, with a message
-that says to remove it and deploy the pools in Settings > Plugins > Pools.
+that says to remove it and deploy the pools in Extensions > Plugins > Pools.
 
 A section that needs the database to be judged, such as the object storage list, is checked once the database is readable.
 Both alerts appear as a Warning or Error in the Cluster box of the system status. See [alerts](../reference/alerts.md).

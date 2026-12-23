@@ -9,6 +9,9 @@ checked against.
 
 Added:
 
+- **A shorter installation.** `deploy/scripts/setup.sh` prepares a Compose install, rootless Docker included, and
+  `deploy/helm/quickstart/` holds a database and a values file for Kubernetes
+  ([deployment](docs/operations/deployment.md)).
 - **One replica can be restarted by itself.** `POST /api/system/replicas/{id}/restart` with `{"confirm": true}`.
 - **Administrators can keep password sign-in while single sign-on is in use.**
   `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start. Under Compose set
@@ -126,6 +129,8 @@ Fixed:
 
 Upgrading:
 
+- **The Compose stack runs the published images.** `docker compose build` no longer builds a release: check the release out
+  and run `docker compose pull` ([Compose](docs/operations/upgrading.md#compose)).
 - **If you declare `Managed:WorkloadProviders` or `Managed:WorkloadOrchestrator`, act before this upgrade**
   ([steps](docs/operations/upgrading.md#declared-workload-settings-become-ordinary-settings)).
 - **Allow for up to 4 more database connections per replica**, which load the configuration. Lists on configuration

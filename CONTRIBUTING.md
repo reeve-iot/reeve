@@ -7,8 +7,10 @@ repository root:
 
 ```bash
 cd deploy && cp .env.example .env
-./scripts/bootstrap-secrets.sh       # signing keys, database and initial admin passwords under deploy/secrets/
-docker compose up -d                 # TimescaleDB, backend, frontend
+echo "REEVE_VERSION=local" >> .env
+echo "COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml:docker-compose.docker-workloads.yml" >> .env
+./scripts/setup.sh                   # the secret files under deploy/secrets/ and the Docker socket's group
+docker compose up -d --build         # TimescaleDB, backend and frontend, built from the checkout
 ```
 
 The stack starts no plugin pool; native plugins need one that Reeve deploys through a workload provider

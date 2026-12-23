@@ -14,7 +14,7 @@ What a Reeve installation needs from the machines, the network and the clients. 
 | Matter bridge sidecar | optional | Exposes Reeve devices to Apple, Google, Alexa and Home Assistant; see [Matter bridge](matter-bridge.md) |
 | Camera media plane (MediaMTX and go2rtc) | optional | One shared media server for cameras and viewers, deployed by Reeve as an application on Docker or Kubernetes; see [the camera media plane](media-plane.md) |
 | Workload sidecars | per plugin | Plugin-declared containers run under the Kubernetes, Docker or manual provider |
-| Plugin pool | optional | A container of the backend's own image that runs plugin types apart from the backend, on the network of the site; see [plugin pools](plugin-pools.md) |
+| Plugin pool | for plugins | A container that runs plugin types apart from the backend; Reeve deploys it; see [plugin pools](plugin-pools.md) |
 
 Reeve bundles no identity provider, no TLS terminator, no metrics or tracing stack and no backup tool.
 Bring your own; see [Observability](observability.md) and [Backup and restore](backup-and-restore.md).
@@ -24,9 +24,8 @@ Bring your own; see [Observability](observability.md) and [Backup and restore](b
 - **Images.** The published images (`ghcr.io/reeve-iot/reeve-backend`, `reeve-frontend`, `reeve-matter-bridge` and `reeve-media-plane`) are multi-architecture images for linux/amd64 and linux/arm64. The backend image is built on Microsoft's
   `aspnet:11.0` image, whose userland is Ubuntu 26.04 LTS (glibc 2.43, OpenSSL 3.5); an image you derive from it
   installs Ubuntu 26.04 packages. The machine's own distribution does not matter to the containers.
-- **Docker Compose.** Docker Engine with the Compose plugin (profiles and `--profile '*'` are used). The
-  Docker workload provider needs the daemon socket and the host's docker group id, which only the opt-in
-  `docker-compose.docker-workloads.yml` overlay provides; see [The Docker socket](deployment.md#the-docker-socket). Podman works best-effort through its
+- **Docker Compose.** Linux with Docker Engine and the Compose plugin, and `openssl` for the setup script. Reeve
+  runs pools and plugin containers through the daemon's socket, which `setup.sh` sets up; rootless Docker works too. See [The Docker socket](deployment.md#the-docker-socket). Podman works best-effort through its
   Docker-compatible socket.
 - **Kubernetes.** Kubernetes 1.30 or newer (the chart's `kubeVersion`) and Helm 3.8 or newer. The backend pod's `preStop` hook is the
   native sleep action, which needs 1.30. Optional pieces the chart can use: an ingress

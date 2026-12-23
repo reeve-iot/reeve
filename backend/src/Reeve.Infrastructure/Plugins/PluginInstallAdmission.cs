@@ -149,7 +149,7 @@ internal sealed class PluginInstallAdmission(
         {
             await RefusePlacementAsync(
                 attempt, PluginInstallFailedException.NoPluginPoolReason,
-                "Plugins cannot be installed or updated while no plugin pool exists. Deploy a pool in Settings > Plugins > Pools and make it the default.",
+                "Plugins cannot be installed or updated while no plugin pool exists. Deploy a pool in Extensions > Plugins > Pools and make it the default.",
                 cancellationToken);
         }
 
@@ -165,7 +165,7 @@ internal sealed class PluginInstallAdmission(
             {
                 await RefusePlacementAsync(
                     attempt, PluginInstallFailedException.InstallPoolDiffersReason,
-                    $"The plugin type '{typeId}' runs in the pool '{current}'. An update keeps its pool; move the type in Settings > Plugins > Pools.",
+                    $"The plugin type '{typeId}' runs in the pool '{current}'. An update keeps its pool; move the type in Extensions > Plugins > Pools.",
                     cancellationToken);
             }
 
@@ -184,7 +184,7 @@ internal sealed class PluginInstallAdmission(
         {
             await RefusePlacementAsync(
                 attempt, PluginInstallFailedException.InstallPoolRequiredReason,
-                $"No plugin pool is the default, so installing the native plugin type '{typeId}' needs the pool it runs in. Choose a pool, or make a pool the default in Settings > Plugins > Pools.",
+                $"No plugin pool is the default, so installing the native plugin type '{typeId}' needs the pool it runs in. Choose a pool, or make a pool the default in Extensions > Plugins > Pools.",
                 cancellationToken);
         }
 

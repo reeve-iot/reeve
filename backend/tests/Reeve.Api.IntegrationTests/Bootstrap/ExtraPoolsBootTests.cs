@@ -78,7 +78,7 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
 
         var failure = start.Should().Throw<Exception>().Which.ToString();
         failure.Should().Contain("Plugins:Pools:Default:Token and Plugins:Pools:Default:RequiredProcesses are not read")
-            .And.Contain("Settings > Plugins > Pools").And.NotContain(token);
+            .And.Contain("Extensions > Plugins > Pools").And.NotContain(token);
     }
 
     [Fact]
