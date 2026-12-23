@@ -57,6 +57,8 @@ internal sealed class LeafHold(bool honorsCancellation)
 
     public Task<string> Entered => entered.Task;
 
+    public bool IsReleased => released.Task.IsCompleted;
+
     public void Release() => released.TrySetResult();
 
     public Task WaitAsync(string silo, CancellationToken cancellationToken)

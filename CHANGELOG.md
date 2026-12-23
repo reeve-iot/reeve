@@ -83,6 +83,9 @@ Changed:
 
 Fixed:
 
+- **A restart or an update no longer cuts off a plugin block that is about to finish.** A replica that stops waits up to
+  20 seconds for its running blocks before it closes what they use, such as its connection to a plugin pool. A block that
+  takes longer is cancelled and runs again on another replica only if it is idempotent; otherwise it fails.
 - **The "Demo content ready" message no longer stays on screen indefinitely.** When a dialog or a drawer was open as its
   time ran out, it could stay and cover the buttons beneath it. Its time now starts again when the overlay closes.
 - **Device states no longer stand still after a node drops out of the network.** When the answer to a plugin's report was

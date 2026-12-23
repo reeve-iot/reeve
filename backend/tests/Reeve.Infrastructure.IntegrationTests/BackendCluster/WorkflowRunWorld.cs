@@ -52,6 +52,10 @@ internal sealed record WorkflowRunWorldSettings
 
     public TimeSpan LeafStopGrace { get; init; } = TimeSpan.FromMilliseconds(500);
 
+    public bool DrainsBeforeStop { get; init; }
+
+    public Func<IHostedService>? HostedWitness { get; init; }
+
     public IWorkflowRunKernels? Kernels { get; init; }
 
     public bool StoredPrograms { get; init; }
@@ -603,6 +607,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     private SiloSetup Setup() => new()
     {
         Loggers = Logs,
+        DrainsBeforeStop = settings.DrainsBeforeStop,
         ServicesOfSilo = RegisterWithoutHostedServices,
         Silo = silo =>
         {
@@ -634,6 +639,10 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         Register(services, name);
         services.RemoveAll<IHostedService>();
         services.Add(hosted);
+        if (settings.HostedWitness is { } witness)
+        {
+            services.AddSingleton(witness());
+        }
     }
 
     private ServiceProvider BuildMain(string name)

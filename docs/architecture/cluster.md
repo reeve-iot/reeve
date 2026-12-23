@@ -124,10 +124,12 @@ A silo lives exactly as long as its process. When it cannot start, the start of 
 the cluster declares a running silo dead, Orleans' own fatal-error handler ends the process. In both cases the container
 runtime starts the replica again; nothing restarts a silo inside a living process.
 
-The silo stops in the `StoppedAsync` step, after every other hosted service has stopped, so a service can still call grains
-while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and ends with the one
-`Hosting:ShutdownTimeoutSeconds` budget (45 s), of which it is a part. A host that fails to start after
-its silo joined takes the silo out of the cluster when it is disposed.
+In the `StoppingAsync` step, before any hosted service stops, `BackendSiloHost` waits for the blocks that run on the
+replica ([stop](#the-workflow-run-grain)). The pool clients, the plugin host and the egress proxy a block uses are still
+there, and a host that was told to stop already starts no further block. The silo stops in the `StoppedAsync` step,
+after every other hosted service has stopped, so a service can still call grains while it stops. The stop is bounded at
+30 s (`BackendSilo.StopBudget`), and ends with the one `Hosting:ShutdownTimeoutSeconds` budget (45 s), of which it is a
+part. A host that fails to start after its silo joined takes the silo out of the cluster when it is disposed.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
 times, but two of Orleans' safeguards are off, in the backend's silos and in [those of a pool](plugins.md) alike
@@ -306,7 +308,7 @@ for the execute endpoint. A grain says only that a run got its place (`Placed`) 
   parked, and goes on without the caller.
 - A silo that begins to stop fails the waiting calls of a run that is not running a step (asleep, held or waiting to try
   again) and of a queued or restart-pending run. A step that is running keeps the grace of a stop, and a run that ends
-  within it answers its outcome. A step that is cut off fails the call as well.
+  within it answers its outcome. A step that is cut off moves its run, and the caller asks again.
 - A reconcile or a cancel of the workflow grain that fails also fails the calls that wait for a place: every one for a
   reconcile, the cancelled run's for a cancel.
 - When a waiting call fails, the row is read once. A finished run answers its outcome. Otherwise the caller gets
@@ -347,14 +349,17 @@ same holds while a block is not registered on the replica, or its pool is not co
 unavailable for `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` ends the run
 `machine_block_not_registered`.
 
-**Stop.** A silo that stops gives a running leaf 20 s and then cancels it. The activation sends what was queued for it,
-deliveries and a cancel, to the next activation (the hand-back), which starts on another silo. A run whose silo is lost
-instead is brought back by `backstop`, and a leaf that was running runs again only if its block is idempotent; what was
-queued on that silo is lost with it. The hand-back needs another active silo and an activation that succeeds there. It
-waits in [the run's lane](#waking-a-parked-run), so one whose activation fails is repeated. On an installation with one
-replica, or when the replica stops before the next activation took it, a cancel or a delivery still queued at the stop is
-lost with a warning, although its caller was told that it was taken: cancel the run again. An activation that loses its
-run to another writer hands back the same way; a delivery that was lost twice this way is dropped with a warning.
+**Stop.** A replica that stops waits up to 20 s for the leaves that run on it, until their results are saved, and stops no
+hosted service before that. It then cancels the ones left, and their runs move to another silo. The silo's own stop gives
+no further time. A sleeping, parked or paused run is not waited for. The activation sends what was queued for it,
+deliveries and a cancel, to the next activation (the hand-back). A run whose silo is lost instead is brought back by
+`backstop`; what was queued on that silo is lost with it. In both cases a leaf that was cut off runs again only if its
+block is idempotent, and otherwise fails `block_not_idempotent_during_recovery`. The hand-back needs another active silo
+and an activation that succeeds there. It waits in [the run's lane](#waking-a-parked-run), so one whose activation fails
+is repeated. On an installation with one replica, or when the replica stops before the next activation took it, a cancel
+or a delivery still queued at the stop is lost with a warning, although its caller was told that it was taken: cancel
+the run again. An activation that loses its run to another writer hands back the same way; a delivery that was lost
+twice this way is dropped with a warning.
 
 **Start.** A silo starts before the plugins. A run that was started before this replica, such as one a restart
 interrupted, waits before its next block until the plugins are ready, at most 2 minutes from the start of the replica. A
@@ -999,10 +1004,10 @@ for every replica at once, and a request then gets a clear error instead of no b
 ### The stop budget
 
 `Hosting:ShutdownTimeoutSeconds` is the one budget of a stop, 45 s by default. Hosted services stop in reverse registration
-order. The library's drain starts first. It waits out the requests running at its start (up to `ProxyReadTimeout`) and ends by writing
-`draining`, so requests a replica took finish before peers can adopt its work. The backend cluster's silo stops last, after
-every hosted service, and may take 30 s. What still runs when the budget is spent, a very large upload for example, is cut
-off.
+order. The wait for the running blocks comes first, up to 20 s ([stop](#the-workflow-run-grain)). The library's drain
+follows. It waits out the requests running at its start (up to `ProxyReadTimeout`) and ends by writing `draining`, so
+requests a replica took finish before peers can adopt its work. The backend cluster's silo stops last, after every hosted
+service, and may take 30 s. What still runs when the budget is spent, a very large upload for example, is cut off.
 
 The chart and the Compose files set 45 s. Compose kills the process at 55 s, and the chart at 60 s, which includes a 5 s
 preStop sleep. A values file whose grace period leaves no room after the sleep and the timeout does not render. A request that stays open
