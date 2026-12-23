@@ -1126,10 +1126,10 @@ function toggled(ids: string[], id: string): string[] {
   return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]
 }
 
-const ENDED_DEBUG_STATUSES: readonly DebugSessionStatus[] = ['Completed', 'Cancelled', 'Failed']
+const ENDED_DEBUG_STATUSES: ReadonlySet<DebugSessionStatus> = new Set(['Completed', 'Cancelled', 'Failed'])
 
 function hasOpenDebugSession({ session }: ReturnType<typeof useWorkflowDebugSession>): boolean {
-  return session !== null && !ENDED_DEBUG_STATUSES.includes(session.status)
+  return session !== null && !ENDED_DEBUG_STATUSES.has(session.status)
 }
 
 async function stopDebugSession(
@@ -1532,7 +1532,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     try {
       await debugSession.setBreakpoints(existingBlocks(next))
     } catch {
-      setBreakpoints(breakpoints)
+      setBreakpoints((current) => toggled(current, nodeId))
       setIsDebugPanelOpen(true)
     }
   }
