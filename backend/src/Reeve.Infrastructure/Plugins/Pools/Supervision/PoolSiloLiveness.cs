@@ -19,7 +19,7 @@ internal sealed class PoolSiloLiveness(Func<IPoolMembership> membership, TimePro
         {
             var table = await membership().ReadAllAsync(poolId, cancellationToken).ConfigureAwait(false);
             var now = clock.GetUtcNow().UtcDateTime;
-            return table.Members.Any(member => IsAlive(member.Item1, now));
+            return table.Members.Any(member => IsAlive(member.Item1, now) || IsLeaving(member.Item1, now));
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -28,7 +28,12 @@ internal sealed class PoolSiloLiveness(Func<IPoolMembership> membership, TimePro
     }
 
     public static bool IsAlive(MembershipEntry entry, DateTime now) =>
-        entry.Status == SiloStatus.Active && now - Latest(entry) <= FreshnessBound;
+        entry.Status == SiloStatus.Active && IsFresh(entry, now);
+
+    private static bool IsLeaving(MembershipEntry entry, DateTime now) =>
+        entry.Status is SiloStatus.ShuttingDown or SiloStatus.Stopping && IsFresh(entry, now);
+
+    private static bool IsFresh(MembershipEntry entry, DateTime now) => now - Latest(entry) <= FreshnessBound;
 
     private static DateTime Latest(MembershipEntry entry) => entry.IAmAliveTime > entry.StartTime ? entry.IAmAliveTime : entry.StartTime;
 }

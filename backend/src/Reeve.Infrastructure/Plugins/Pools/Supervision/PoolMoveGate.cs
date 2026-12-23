@@ -19,7 +19,4 @@ internal static class PoolMoveGate
         { State: InstanceState.Failed failed } when failed.Fault.Code == InstanceFaults.StopFailed || InstanceFaults.IsUnknownOutcome(failed.Fault.Code) => MoveVerdict.Held,
         _ => MoveVerdict.Open,
     };
-
-    public static IReadOnlySet<Guid> Held(string poolId, IEnumerable<Guid> wanted, Func<Guid, (string PoolId, InstanceState State)?> observedIn, IReadOnlySet<string> lostPools) =>
-        wanted.Where(instanceId => VerdictOf(poolId, observedIn(instanceId), lostPools) == MoveVerdict.Held).ToHashSet();
 }

@@ -46,6 +46,16 @@ public sealed class PoolSiloLivenessTests
         (await Liveness().AnySiloAliveAsync(Pool, CancellationToken.None)).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(SiloStatus.ShuttingDown)]
+    [InlineData(SiloStatus.Stopping)]
+    public async Task A_silo_that_is_leaving_is_alive_because_it_may_still_stop_its_instances(SiloStatus leaving)
+    {
+        Table(Silo(leaving, TimeSpan.FromMinutes(1)));
+
+        (await Liveness().AnySiloAliveAsync(Pool, CancellationToken.None)).Should().BeTrue();
+    }
+
     [Fact]
     public async Task A_stale_active_row_and_a_row_that_is_not_active_are_not_alive()
     {

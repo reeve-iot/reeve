@@ -36,6 +36,7 @@ internal static class WorkflowGrainRegistration
         silo.Services.AddOptions<WorkflowRunGrainOptions>();
         silo.Services.AddSingleton<WorkflowRunStop>();
         silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(sp => sp.GetRequiredService<WorkflowRunStop>());
+        silo.Services.AddSingleton<ISiloDrain>(sp => sp.GetRequiredService<WorkflowRunStop>());
         return silo;
     }
 }

@@ -20,4 +20,7 @@ internal static class PoolDesiredRows
             PluginTypeState.Build(installations),
             PluginGrantState.Build(grants, null));
     }
+
+    public static async Task<IReadOnlyList<string>> PoolIdsAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
+        await db.PluginPools.AsNoTracking().Select(pool => pool.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
 }

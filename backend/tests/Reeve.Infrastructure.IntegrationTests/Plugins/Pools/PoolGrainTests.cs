@@ -20,7 +20,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<PoolGrainCluster>
+public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<PoolGrainCluster>, IDisposable
 {
     private static readonly TimeSpan Guard = TimeSpan.FromMinutes(1);
 
@@ -123,24 +123,211 @@ public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<Poo
     }
 
     [Fact]
-    public async Task An_instance_another_pool_still_runs_is_held_back_until_that_pool_is_free_of_it_or_lost_everywhere()
+    public async Task An_instance_another_pool_still_runs_is_held_back_until_that_pool_is_free_of_it_even_while_the_pool_is_marked_lost()
     {
         var instance = await ArrangeAsync(first);
-        var left = $"{pool}-old";
-        Shows(left, instance, new InstanceState.Stopping(), 1);
+        var left = await KnownAsync(connected: true);
+        cluster.Answers[left] = () => Task.FromResult(Observed(instance, new InstanceState.Stopping()));
 
         var held = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
         first.Lost[left] = true;
         var lost = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
         first.Lost.Clear();
-        Shows(left, instance, new InstanceState.Stopped(), 2);
+        cluster.Answers[left] = () => Task.FromResult(Observed(instance, new InstanceState.Stopped()));
         var free = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
 
         held.Held.Should().Equal(instance);
-        lost.Held.Should().BeEmpty();
+        lost.Held.Should().Equal(instance);
         free.Held.Should().BeEmpty();
-        cluster.SentTo(pool).Select(set => set.Desired.Instances.Count).Should().Equal(0, 1, 1);
+        cluster.SentTo(pool).Select(set => set.Desired.Instances.Count).Should().Equal(0, 0, 1);
     }
+
+    [Theory]
+    [InlineData("starting")]
+    [InlineData("running")]
+    [InlineData("stopping")]
+    public async Task An_instance_new_to_the_pool_is_held_back_while_the_pool_it_left_answers_that_it_may_still_run_there(string left)
+    {
+        var instance = await ArrangeAsync(first);
+        var old = await KnownAsync(connected: true);
+        cluster.Answers[old] = () => Task.FromResult(Observed(instance, left switch
+        {
+            "starting" => new InstanceState.Starting(),
+            "running" => new InstanceState.Running([], new InstanceBuild(type, "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1),
+            _ => new InstanceState.Stopping(),
+        }));
+
+        var held = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+        cluster.Answers[old] = () => Task.FromResult(Observed(instance, new InstanceState.Stopped()));
+        var free = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+
+        held.Held.Should().Equal(instance);
+        held.Unready.Should().BeEmpty();
+        free.Held.Should().BeEmpty();
+        cluster.SentTo(pool).Select(set => set.Desired.Instances.Count).Should().Equal(0, 1);
+    }
+
+    [Fact]
+    public async Task An_instance_last_seen_failed_in_the_pool_it_left_is_held_back_while_that_pool_answers_that_it_runs_again()
+    {
+        var instance = await ArrangeAsync(first);
+        var old = await KnownAsync(connected: true);
+        Shows(old, instance, new InstanceState.Failed(new Fault("instance_start_failed", "It failed.", new Dictionary<string, string>())), 1);
+        cluster.Answers[old] = () => Task.FromResult(Observed(instance, new InstanceState.Starting()));
+
+        var applied = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+
+        applied.Held.Should().Equal(instance);
+        cluster.SentTo(pool).Should().ContainSingle().Which.Desired.Instances.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_instance_new_to_the_pool_is_left_as_it_is_while_another_pool_with_a_live_silo_does_not_answer(bool connected)
+    {
+        var instance = await ArrangeAsync(first);
+        var old = await KnownAsync(connected);
+        cluster.Answers[old] = () => throw new TimeoutException("The pool does not answer.");
+        first.Alive[old] = true;
+
+        var silent = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+        first.Alive.Clear();
+        var gone = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+
+        silent.Held.Should().BeEmpty();
+        var unready = silent.Unready.Should().ContainSingle().Subject;
+        unready.InstanceId.Should().Be(instance);
+        unready.Reason.Should().Contain(old);
+        gone.Unready.Should().BeEmpty();
+        var sent = cluster.SentTo(pool);
+        sent[0].Desired.Instances.Should().BeEmpty();
+        sent[0].Desired.Unready.Should().Equal(instance);
+        sent[1].Desired.Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
+        sent[1].Desired.Unready.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_instance_last_seen_stopping_in_the_pool_it_returns_to_is_held_back_while_the_pool_it_leaves_answers_that_it_starts()
+    {
+        var instance = await ArrangeAsync(first);
+        var old = await KnownAsync(connected: true);
+        Shows(pool, instance, new InstanceState.Stopping(), 1);
+        cluster.Answers[old] = () => Task.FromResult(Observed(instance, new InstanceState.Starting()));
+
+        var applied = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+
+        applied.Held.Should().Equal(instance);
+        cluster.SentTo(pool).Should().ContainSingle().Which.Desired.Instances.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_instance_that_left_the_pool_and_returns_is_held_back_while_the_pool_it_leaves_still_runs_it()
+    {
+        var instance = await ArrangeAsync(first);
+        var other = await KnownAsync(connected: true);
+        await ApplyAsync(first);
+        await AssignAsync(other);
+        (await ApplyAsync(first)).Instances.Should().BeEmpty();
+        cluster.Answers[other] = () => Task.FromResult(Observed(instance, new InstanceState.Starting()));
+        await AssignAsync(pool);
+
+        var applied = (PoolApplied.Observed)await first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+
+        applied.Held.Should().Equal(instance);
+        cluster.SentTo(pool).Select(set => set.Desired.Instances.Count).Should().Equal(1, 0, 0);
+    }
+
+    [Fact]
+    public async Task After_a_set_that_did_not_reach_the_pool_the_other_pools_are_asked_again()
+    {
+        var instance = await ArrangeAsync(first);
+        var old = await KnownAsync(connected: true);
+        cluster.Unreachable[pool] = true;
+        var apply = () => first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
+        await apply.Should().ThrowAsync<Exception>();
+        cluster.Unreachable.Clear();
+        cluster.Answers[old] = () => Task.FromResult(Observed(instance, new InstanceState.Starting()));
+
+        var applied = (PoolApplied.Observed)await apply();
+
+        applied.Held.Should().Equal(instance);
+        cluster.SentTo(pool).Should().ContainSingle().Which.Desired.Instances.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_instance_the_pool_already_runs_follows_the_set_of_a_new_grain_while_another_pool_does_not_answer()
+    {
+        var instance = await ArrangeAsync(first);
+        var other = await KnownAsync(connected: false);
+        first.Alive[other] = true;
+        cluster.Answers[pool] = () => Task.FromResult(Observed(instance, new InstanceState.Starting()));
+
+        (await ApplyAsync(first)).Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
+    }
+
+    [Fact]
+    public async Task An_instance_the_pool_runs_follows_the_set_again_once_its_type_is_loaded_while_another_pool_does_not_answer()
+    {
+        var instance = await ArrangeAsync(first);
+        var other = await KnownAsync(connected: false);
+        first.Alive[other] = true;
+        cluster.Answers[pool] = () => Task.FromResult(Observed(instance, new InstanceState.Starting()));
+        first.Loads[type] = new PooledTypeLoad.Behind();
+        (await ApplyAsync(first)).Unready.Should().Equal(instance);
+        first.Loads.Clear();
+
+        (await ApplyAsync(first)).Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
+    }
+
+    [Fact]
+    public async Task A_pool_marked_lost_that_does_not_answer_holds_no_instance_back()
+    {
+        var instance = await ArrangeAsync(first);
+        var old = await KnownAsync(connected: false);
+        first.Alive[old] = true;
+        first.Lost[old] = true;
+
+        (await ApplyAsync(first)).Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
+    }
+
+    [Fact]
+    public async Task An_instance_the_pool_was_already_sent_follows_the_set_while_another_pool_does_not_answer()
+    {
+        var instance = await ArrangeAsync(first);
+        await ApplyAsync(first);
+        var other = await KnownAsync(connected: false);
+        first.Alive[other] = true;
+
+        (await ApplyAsync(first)).Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
+    }
+
+    public void Dispose()
+    {
+        foreach (var replica in new[] { first, second })
+        {
+            replica.Connected.Clear();
+            replica.Alive.Clear();
+            replica.Lost.Clear();
+        }
+    }
+
+    private async Task<string> KnownAsync(bool connected)
+    {
+        var poolId = $"{pool}-old";
+        await using var db = cluster.Open();
+        db.PluginPools.Add(new PluginPool(poolId, poolId, "hash", DateTimeOffset.UtcNow, requiredProcesses: 1));
+        await db.SaveChangesAsync();
+        if (connected)
+        {
+            first.Connected[poolId] = true;
+        }
+
+        return poolId;
+    }
+
+    private static PoolObserved Observed(Guid instance, InstanceState state) =>
+        new("build", [new ObservedInstance(instance, 0, state)], new ObservationStamp(Guid.Empty, 1, 1));
 
     private void Shows(string poolId, Guid instance, InstanceState state, long sequence) =>
         first.Proxies.Apply(poolId, new PoolObserved("build", [new ObservedInstance(instance, 0, state)], new ObservationStamp(Guid.Empty, 1, sequence)));
@@ -174,6 +361,14 @@ public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<Poo
         return instance;
     }
 
+    private async Task AssignAsync(string poolId)
+    {
+        await using var db = cluster.Open();
+        await db.PluginPoolAssignments.Where(assignment => assignment.PluginTypeId == type).ExecuteDeleteAsync();
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(type, poolId, DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync();
+    }
+
     private async Task ChangeAsync(Func<IQueryable<PluginInstance>, Task<int>> change)
     {
         await using var db = cluster.Open();
@@ -194,6 +389,10 @@ public sealed class PoolGrainCluster : IAsyncLifetime
 
     internal PoolReplica Second => replicas[1];
 
+    internal ConcurrentDictionary<string, Func<Task<PoolObserved>>> Answers { get; } = new();
+
+    internal ConcurrentDictionary<string, bool> Unreachable { get; } = new();
+
     internal string Database { get; private set; } = null!;
 
     public async ValueTask InitializeAsync()
@@ -209,16 +408,15 @@ public sealed class PoolGrainCluster : IAsyncLifetime
                 var replica = new PoolReplica(name, Database);
                 replicas.Add(replica);
                 services.AddSingleton(replica.Roster);
-                services.AddSingleton<IPoolSupervisors>(new RecordingSupervisors(this, name));
+                var supervisors = new RecordingSupervisors(this, name);
+                services.AddSingleton<IPoolSupervisors>(supervisors);
                 services.AddSingleton(replica.Builds);
-                services.AddSingleton(replica.LossAlerts);
-                services.AddSingleton(replica.Proxies);
+                services.AddSingleton(new PoolCopySearch(replica.Roster, supervisors, replica.LossAlerts, replica.Liveness, TimeProvider.System));
                 services.AddScoped(_ => Open(replica.Database));
                 services.AddBackendSiloService<IPoolClientRoster>();
                 services.AddBackendSiloService<IPoolSupervisors>();
                 services.AddBackendSiloService<IPooledTypeBuilds>();
-                services.AddBackendSiloService<IPoolLossAlerts>();
-                services.AddBackendSiloService<PooledProxies>();
+                services.AddBackendSiloService<PoolCopySearch>();
             },
         });
         foreach (var (replica, silo) in replicas.Zip(silos.Silos))
@@ -252,15 +450,21 @@ public sealed class PoolGrainCluster : IAsyncLifetime
             }
 
             await Task.Yield();
+            if (cluster.Unreachable.ContainsKey(pool.PoolId))
+            {
+                cluster.running.AddOrUpdate(pool.PoolId, 0, (_, count) => count - 1);
+                throw new TimeoutException("The set does not reach the pool.");
+            }
+
             cluster.sent.Enqueue(new SentSet(replica, pool.PoolId, desired));
             cluster.running.AddOrUpdate(pool.PoolId, 0, (_, count) => count - 1);
-            return new PoolObserved("build", [], new ObservationStamp(Guid.Empty, 1, 0));
+            return await ObserveAsync(pool, cancellationToken);
         }
 
         public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("The grain of a pool only sends the set.");
+            cluster.Answers.TryGetValue(pool.PoolId, out var answer) ? answer() : Task.FromResult(new PoolObserved("build", [], new ObservationStamp(Guid.Empty, 1, 0)));
 
         public Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("The grain of a pool only sends the set.");
@@ -276,6 +480,7 @@ internal sealed class PoolReplica
         Name = name;
         Database = database;
         Roster.Connected().Returns(_ => [.. Connected.Keys.Select(poolId => new ConnectedPool(poolId, Substitute.For<IClusterClient>()))]);
+        Liveness.AnySiloAliveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => Alive.ContainsKey(call.ArgAt<string>(0)));
         Builds.LoadOf(Arg.Any<string>(), Arg.Any<string?>()).Returns(call => Loads.GetValueOrDefault(call.ArgAt<string>(0)) ?? new PooledTypeLoad.Loaded("1.0.0"));
         Builds.BuildAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new PooledTypeBuild("sha", "digest", "Plugin.dll"));
         LossAlerts.OpenAsync(Arg.Any<CancellationToken>()).Returns(_ => Lost.Keys.ToHashSet());
@@ -290,6 +495,8 @@ internal sealed class PoolReplica
 
     public ConcurrentDictionary<string, bool> Connected { get; } = new();
 
+    public ConcurrentDictionary<string, bool> Alive { get; } = new();
+
     public ConcurrentDictionary<string, bool> Lost { get; } = new();
 
     public ConcurrentDictionary<string, PooledTypeLoad> Loads { get; } = new();
@@ -299,6 +506,8 @@ internal sealed class PoolReplica
     public IPooledTypeBuilds Builds { get; } = Substitute.For<IPooledTypeBuilds>();
 
     public IPoolLossAlerts LossAlerts { get; } = Substitute.For<IPoolLossAlerts>();
+
+    public IPoolSiloLiveness Liveness { get; } = Substitute.For<IPoolSiloLiveness>();
 
     public PooledProxies Proxies { get; }
 

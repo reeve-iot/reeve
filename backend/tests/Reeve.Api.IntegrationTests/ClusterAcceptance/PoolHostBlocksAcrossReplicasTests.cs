@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Json;
@@ -8,11 +9,17 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans;
+using Orleans.Runtime;
+using Orleans.Runtime.Placement;
 using Reeve.Api.IntegrationTests.Automations;
 using Reeve.Api.IntegrationTests.ClusterHost;
+using Reeve.Application.Workflows;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -22,6 +29,8 @@ using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Debug;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -112,6 +121,78 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
                 "the pool closed the scope that the stopped replica opened",
                 DepartedHomeClosed);
         });
+    }
+
+    [Fact]
+    public async Task A_pooled_block_in_flight_when_its_replica_stops_finishes_and_the_run_completes_on_another_once()
+    {
+        await RunAsync("pool-block-stop", async rig =>
+        {
+            await ArrangeAsync(rig);
+            var gate = rig.Probe.Path + ".go";
+            var definition = Definition(
+                "pool-fixture.parking",
+                new { },
+                new { Probe = new { type = "literal", literalValue = rig.Probe.Path }, Gate = new { type = "literal", literalValue = gate } });
+            var workflowId = await CreateWorkflowAsync(rig, rig.C, definition);
+            var run = RunPlacedOn(rig.B, new ManualWorkflowRun(workflowId, new Dictionary<string, object?>(), RecordLogEntries: true));
+            await rig.Probe.WaitForLineAsync("entered");
+            (await SiloRunningAsync(workflowId)).Should().Be(SiloOf(rig.B), "the test stops the replica that runs the block");
+
+            rig.B.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+            await File.WriteAllTextAsync(gate, string.Empty);
+            await PoolHostArrangement.Within(rig.StopAsync(rig.B), PoolHostBounds.Rest, "the replica stops");
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            var logs = database.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().Where(item => item.WorkflowId == workflowId);
+            await Waits.UntilAsync(() => logs.AnyAsync(item => item.CompletedAtUtc != null), "the run ends", PoolHostBounds.PoolStart);
+            var log = await logs.SingleAsync();
+            log.Status.Should().Be(
+                WorkflowExecutionStatus.Succeeded, await WorkflowExecutionDiagnostics.DescribeAsync(database, log.Id));
+            rig.Probe.Lines().Should().Equal("entered");
+            (await Record.ExceptionAsync(() => PoolHostArrangement.Within(run, PoolHostBounds.Settled, "the caller is answered"))).Should().Match(
+                lost => lost == null || lost is WorkflowOutcomeLostException, "a caller can lose the answer with the replica, never the run");
+        });
+    }
+
+    private static async Task<Guid> CreateWorkflowAsync(PoolHostArrangement rig, FencedReplica at, string definition)
+    {
+        await rig.WaitConnectedAtFactoryHostAsync();
+        var created = await PoolHostArrangement.Within(
+            at.Client.PostAsJsonAsync("/api/workflows", new CreateWorkflowRequest("Pool block stop", null, SeededWorkflow.WellFormed(definition), null, null)),
+            PoolHostBounds.Rest,
+            "the workflow is created");
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        return (await created.Content.ReadCreatedWorkflowAsync()).Id;
+    }
+
+    private Task RunPlacedOn(FencedReplica replica, ManualWorkflowRun start)
+    {
+        RequestContext.Set(IPlacementDirector.PlacementHintKey, SiloOf(replica)!);
+        try
+        {
+            return factory.Services.GetRequiredService<IManualWorkflowRuns>().RunAsync(start, CancellationToken.None);
+        }
+        finally
+        {
+            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
+        }
+    }
+
+    private async Task<SiloAddress> SiloRunningAsync(Guid workflowId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var run = (await scope.ServiceProvider.GetRequiredService<IMachineRunStore>().ListUnfinishedAsync(workflowId)).Single();
+        var grains = factory.Services.GetRequiredService<IBackendCluster>().Grains;
+        var grain = grains.GetGrain<IWorkflowRunGrain>(run.ExecutionId).GetGrainId();
+        return (await grains.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics()).Single(active => active.GrainId == grain).SiloAddress;
+    }
+
+    private static SiloAddress? SiloOf(FencedReplica replica)
+    {
+        var replicas = replica.Services.GetRequiredService<BackendReplicas>();
+        return replicas.AddressOf(replicas.Self.ReplicaId);
     }
 
     private static async Task ExpectStoredProtectedAsync(PoolHostArrangement rig, WorkflowResponse workflow)

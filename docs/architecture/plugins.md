@@ -1794,10 +1794,11 @@ by its replica id, never to another replica, so the files are the ones
 the verdict is about. A verifying replica that is not registered with the pool within 10 seconds is refused with `pool_not_answering` and the
 text "this backend replica is not registered with the pool '{id}' yet"; when it is registered but the pool still finds no
 registration of it, the fetch fails as `plugin_files_unavailable` with the reason "No backend replica that can take the
-call is reachable", and the request is refused with `pool_not_answering` too. A move does not run the instance in two pools: the new pool is sent
-the instance only after the old pool stops it or is lost ([a type moved to another pool waits for the copy it
-left](#a-type-moved-to-another-pool-waits-for-the-copy-it-left)). The assignment carries no
-version check.
+call is reachable", and the request is refused with `pool_not_answering` too.
+A move does not run the instance in two pools as long as a replica reaches the old pool: the new pool is sent the
+instance only after the old pool stops it, has no silo left, or is lost everywhere ([a type moved to another pool waits
+for the copy it left](#a-type-moved-to-another-pool-waits-for-the-copy-it-left)). The assignment carries no version
+check.
 
 A move to a pool lists the type's build before the describe, so a build that this host cannot
 list, or whose list is larger than 768 KiB, fails the request with `plugin_files_unreadable` and no row is written ([the
@@ -3057,21 +3058,33 @@ whose grain holds no run, mapped as every other capability call is. No backend c
 ### A type moved to another pool waits for the copy it left
 
 When a type is assigned to another pool, the pool it left stops the instance (its desired set no longer lists it) and
-the new pool is sent a set that lists it. The pool grain holds an instance out of the set it sends the new pool while
-the last observation its replica has of any other pool shows the instance's copy as starting, running or stopping, or as
-failed with `instance_stop_failed` or an unknown outcome (`instance_lifecycle_timeout`,
-`instance_lifecycle_unconfirmed`). A copy whose dispose overran keeps the gate closed until its pool reports it gone. An
-instance that stopped, failed to start, or is no longer listed by the old pool opens the gate. A pool that is lost
-everywhere, which its open `plugin.pool_not_connected` alert says once no silo of it is alive, opens it as well, because
-no process of it is left to hold a lease. A reconciler that sees the old pool free of the copy asks for an apply at
-once, whose set lists the instance. A pool grain whose replica restarts in the middle of a move and has not yet observed
-the old pool does not know the copy exists; after the old pool's first observation the next set leaves the instance out,
-and the new pool stops it again. An instance whose old copy never stops stays out of the new pool; the way out is to
-stop or restart the old pool.
+the new pool is sent a set that lists it. What a replica last observed of a pool may be old, or missing after a restart,
+so the pool grain asks. It reads its own pool with `Observe()` when it starts and after a set that did not arrive, and
+keeps from then on which instances the pool has: those it was sent, and those left as they are that it reports as
+starting or running. For every other instance it reads every other pool of the database with `Observe()`, each within 3
+seconds. It holds the instance out of the set it sends the new pool while the answer of another pool shows the
+instance's copy as starting, running or stopping, or as failed with `instance_stop_failed` or an unknown outcome
+(`instance_lifecycle_timeout`, `instance_lifecycle_unconfirmed`). A copy whose dispose overran keeps the gate closed
+until its pool reports it gone. An instance that stopped, failed to start, or is no longer listed by the old pool opens
+the gate. A reconciler that sees the old pool free of the copy asks for an apply at once, whose set lists the instance.
+
+A pool that does not answer opens the gate when its membership table lists no silo that is alive or shutting down, or
+when it is [lost everywhere](#who-drives-the-supervisor). Otherwise it may still run a copy: the grain names the
+instance as not ready, which leaves it as it is, and logs the pools that do not answer; the next apply asks again. This
+holds for a new instance too, so while such a pool does not answer, a first start in another pool waits until the pool
+answers, has no such silo, or is lost everywhere. A pool with a required process count of 0 raises no alert, so it is
+never lost everywhere. An instance the new pool already runs is not held back and keeps following its configuration. An
+instance whose old copy never stops stays out of the new pool; the way out is to stop or restart the old pool.
+
+Lost everywhere means that no replica has reached the pool for the wait of its `plugin.pool_not_connected` alert, not
+that its processes are gone. A pool that still runs but that no replica can reach, for example because its certificate
+is refused, no longer holds a move back after that wait, and its copy runs beside the new one until the pool is reached
+again or stopped. Stop the processes of such a pool before its types are moved.
 
 | Proof | Test |
 |---|---|
-| The gate holds for each state of the old copy that may still live, opens for the others and for a pool lost everywhere, and asks for a pass | `PoolGrainTests`, `PoolInstanceReconcilerTests` |
+| The gate holds for each state of the old copy that may still live, opens for the others and for a pool lost everywhere that does not answer, and asks for a pass | `PoolGrainTests`, `PoolInstanceReconcilerTests` |
+| An instance the new pool neither was sent nor reports as living is held out while another pool answers that it may run there, whatever the replica observed before, and is left as it is while a pool with a live silo does not answer; a silo that is shutting down counts as live | `PoolGrainTests`, `PoolSiloLivenessTests` |
 | A real second pool starts the instance only after the first pool ended its lease, with the lease taken once before and once after | `PooledInstanceMoveAcrossPoolsTests` |
 
 ### A lost pool ends its bindings
@@ -3611,6 +3624,13 @@ one tries again. The result of a lifecycle step is adopted first and stored afte
 stored state: wanted instances are started (an instance that still runs answers `Running` at once), a stored back-off or
 refusal waits for its time, and an instance that was dismissed is stopped again.
 
+A pool that returns after its types were moved to another pool still has their instances stored as wanted and tries to
+start them before a backend sends it a new set. These starts are refused before any plugin code runs: a pool process
+empties its files directory when it starts, and the backend serves the files of a build, and then the spec of an
+instance, only to the pool the type is assigned to. The next set makes the supervisor forget the instances. A replica
+that has not loaded the new assignment yet could still serve such a start; the next set then stops that copy.
+`PooledInstanceMoveAcrossPoolsTests` proves the refusal with two real pools.
+
 A start that was in flight is stored as `Starting` with the attempts that failed before it. Its outcome is not known to
 the new activation, so it counts as one more failed attempt, whose back-off runs from the resume: the first one is
 started again at once, which a running instance only confirms, and a later one is stopped first and waits. A plugin that
@@ -3701,6 +3721,7 @@ happens to it depends on what the grain's replica has loaded of the type:
 | Not loaded yet, or loaded in another version or from another artifact than the installed one, as during an upgrade | Is not ready: it is named beside the listed instances, and the supervisor leaves it as it is, with its old build. The grain logs "The plugin instance ... is left as it is in the pool ...", with the reason, at Information, once per change of the set. The other instances of the pool follow their changes meanwhile |
 | Loaded, and its files cannot be opened, as while the object storage does not answer | Is not ready: one that runs keeps running, and one that does not stands faulted with the cause until an apply opens the files |
 | Refused: it holds a registration refusal with a refusal code (`NativePluginRefusals`) for the installed version, or registers the type without running it in a pool | Leaves the set, so it stops, and stands faulted with the text of the refusal |
+| Any the pool neither was sent nor reports as living, while another pool with a live silo does not answer | Is not ready, because that pool [may hold a copy](#a-type-moved-to-another-pool-waits-for-the-copy-it-left) |
 | Any | Is held back while [the pool it left may hold a copy](#a-type-moved-to-another-pool-waits-for-the-copy-it-left) |
 
 A start verification that rejects a build leaves the type registered, so its instances stay in the set and are refused
@@ -3714,7 +3735,7 @@ is unknown is not known to have stopped, and the operation answers as unconfirme
 only after a confirmed stop, and one that cannot be confirmed leaves the instance marked Deleting for a retry. A reload
 is `Operate(Reload)`. An operation has its own deadline of 53 s. One that does not answer in time answers 504 `plugin_operation_unconfirmed` while
 the supervisor carries on, and a pool that this replica has no client for answers 503 `plugin_pool_unreachable` because
-nothing was sent; a stop is accepted then when no silo of the pool is alive. A `Refused` start or reload answers 409
+nothing was sent; a stop is accepted then when no silo of the pool is alive or shutting down. A `Refused` start or reload answers 409
 with the supervisor's code and text (`instance_not_running`, `instance_not_enabled`, or the failure of the start).
 
 The boot pass starts no instance. A create or an enable of an instance whose type is assigned to a pool that this
@@ -3844,7 +3865,7 @@ report member `PoolClientFaults` of each replica ([the backend's pool clients](#
 client on that replica has been faulted for two minutes, while the pool's required process count is 1. The kinds of fault are classified by `PoolClientFaultReach` into whether the client stays connected: a `BuildMismatch` does, every other kind does not, and a kind this build does not know counts as not connected. Only a fault that leaves the client not connected counts for `lostEverywhere`, for the health cause `Pool` and for everything that follows from them; a build mismatch is carried by the alert's text alone, from its first sighting (more than 10 minutes old, so it never waits for the two minutes). It needs no
 waiting instance and works on a single-replica install as on a multi-replica one. The alert names the replicas that report the
 fault, and its metadata `lostEverywhere` is true when every replica that serves reports a
-fault for the pool, which is the case that opens the gate of [a type moved to another pool](#a-type-moved-to-another-pool-waits-for-the-copy-it-left).
+fault for the pool, which opens, once the pool does not answer, the gate of [a type moved to another pool](#a-type-moved-to-another-pool-waits-for-the-copy-it-left).
 The text is the sentences of the faults, one per replica, and ends with "Last seen starting there: ..." and the names of the
 instances that the last observation of the pool showed starting, when there are any (`PoolAlertFactsReader`). A pool whose count is 0 raises nothing, a build mismatch of it included (only the log names it). The alert clears at the
 reconciler's first pass in which no replica reports a fault for the pool, under the rule that clears `plugin.load_fault`

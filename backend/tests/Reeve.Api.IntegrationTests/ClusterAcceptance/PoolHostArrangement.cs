@@ -248,6 +248,12 @@ internal sealed class PoolHostArrangement
         return previous.Exits.Snapshot();
     }
 
+    public async Task ReturnSiloAsync(HostedPool pool)
+    {
+        silos[pool.Id] = await StartSiloAsync(pool);
+        await WaitConnectedOnAllReplicasAsync(pool);
+    }
+
     public async Task<HttpResponseMessage> DeletePoolAsync(HostedPool pool, FencedReplica? at = null)
     {
         var response = await Within((at ?? B).Client.DeleteAsync($"/api/plugins/pools/{pool.Id}"), PoolHostBounds.Rest, "the pool is deleted");
