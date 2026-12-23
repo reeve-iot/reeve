@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <ReeveSdkVersion>1.13.0</ReeveSdkVersion>
+    <ReeveSdkVersion>1.14.0</ReeveSdkVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Appium.WebDriver" Version="9.1.0" />
@@ -32,6 +32,7 @@
     <PackageVersion Include="Reeve.PluginAuthoring" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.PluginAuthoring.TestKit" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.PluginDeployment" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.PluginNative" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.PluginObservation" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.PluginPackaging" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.EntityFrameworkCore.AdvisoryLocks" Version="1.1.1" />

@@ -232,4 +232,22 @@ public sealed class InstalledPluginManifestTests : IDisposable
         manifest.Permissions.Codes.Should().Equal("http.outbound");
         manifest.Permissions.Hosts.Should().Equal("example.org");
     }
+
+    [Fact]
+    public void The_manifest_of_an_executable_names_it_and_resolves_to_the_build_of_the_host()
+    {
+        var host = Reeve.Application.Versioning.HostRuntimeVersion.Current;
+        var package = new NativePackage { RuntimeIdentifiers = [host.RuntimeIdentifier!] }.Built();
+        package.WriteTo(_dir);
+        WriteManifest(_dir, package.Manifest());
+
+        var manifest = InstalledPluginManifest.TryRead(_dir);
+
+        manifest.Should().NotBeNull();
+        manifest!.Executable.Should().Be(NativePackage.Executable);
+        manifest.DllAssetName.Should().BeNullOrEmpty();
+        manifest.Declared.Should().NotBeNull();
+        manifest.ResolveEntry(host).Entry.Should().BeOfType<Reeve.Application.Versioning.PluginEntry.Resolved>()
+            .Which.EntryPath.Should().Be(Path.Combine(_dir, host.RuntimeIdentifier!, NativePackage.Executable));
+    }
 }
