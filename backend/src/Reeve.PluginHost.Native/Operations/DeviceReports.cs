@@ -7,15 +7,20 @@ internal sealed class DeviceReportOperations : OperationGroup
 {
     public override void Register(OperationRegistry operations)
     {
-        operations.Handle(NativeOperations.DeviceDiscovered, (host, request, token) => Sink(host).DeviceDiscoveredAsync(request.Device, token));
-        operations.Handle(NativeOperations.DeviceRemoved, (host, request, token) => Sink(host).DeviceRemovedAsync(request.SourceId, token));
-        operations.Handle(NativeOperations.DeviceState, (host, request, token) => ReportStateAsync(Sink(host), request, token));
-        operations.Handle(NativeOperations.DeviceCapabilities, (host, request, token) => Sink(host).DeviceCapabilitiesChangedAsync(request.SourceId, request.Descriptor, token));
-        operations.Handle(NativeOperations.DeviceAvailability, (host, request, token) => Sink(host).DeviceAvailabilityChangedAsync(request.SourceId, request.Online, token));
-        operations.Handle(NativeOperations.DeviceEvent, (host, request, token) => Sink(host).DeviceEventOccurredAsync(request.SourceId, request.Event, request.RawPayload, request.ObservedAtUtc, token));
+        Report(operations, NativeOperations.DeviceDiscovered, (sink, request, token) => sink.DeviceDiscoveredAsync(request.Device, token));
+        Report(operations, NativeOperations.DeviceRemoved, (sink, request, token) => sink.DeviceRemovedAsync(request.SourceId, token));
+        Report(operations, NativeOperations.DeviceState, ReportStateAsync);
+        Report(operations, NativeOperations.DeviceCapabilities, (sink, request, token) => sink.DeviceCapabilitiesChangedAsync(request.SourceId, request.Descriptor, token));
+        Report(operations, NativeOperations.DeviceAvailability, (sink, request, token) => sink.DeviceAvailabilityChangedAsync(request.SourceId, request.Online, token));
+        Report(operations, NativeOperations.DeviceEvent, (sink, request, token) => sink.DeviceEventOccurredAsync(request.SourceId, request.Event, request.RawPayload, request.ObservedAtUtc, token));
     }
 
-    private static IDeviceEventSink Sink(NativeHost host) => host.Services.DeviceEvents;
+    private static void Report<TRequest>(OperationRegistry operations, NativeOperation<TRequest, Empty> operation, Func<IDeviceEventSink, TRequest, CancellationToken, Task> report)
+        where TRequest : class =>
+        operations.Handle(operation, (host, request, token) =>
+            host.Scope == NativeScopes.Type && !host.IsOfRepairFlow
+                ? throw new NativeFailure(NativeErrorCodes.WrongScope, $"The operation {operation.Name} needs an instance. Without one only a repair flow can use it.")
+                : report(host.Services.DeviceEvents, request, token));
 
     private static Task ReportStateAsync(IDeviceEventSink sink, DeviceStateRequest request, CancellationToken cancellationToken)
     {

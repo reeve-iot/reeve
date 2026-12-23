@@ -4,6 +4,7 @@ using Reeve.PluginHost.Native.Tests.Suite;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.PluginHost.Native.Tests;
@@ -12,6 +13,9 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
 {
     private static readonly Guid User = Guid.Parse("44444444-4444-4444-4444-444444444444");
     private static readonly Guid Issue = Guid.Parse("55555555-5555-5555-5555-555555555555");
+
+    private static readonly string[] DeviceReports =
+        ["device.discovered", "device.state", "device.capabilities", "device.availability", "device.event", "device.removed"];
 
     private static readonly OAuthWire Tokens = new("access", "refresh", new DateTimeOffset(2001, 2, 3, 4, 5, 6, TimeSpan.Zero), "read write");
 
@@ -158,12 +162,7 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
                 await RepairStartAsync(plugin, flow);
             }
 
-            if (running)
-            {
-                await RepairSubmitAsync(plugin, "reconnect", "report");
-            }
-
-            foreach (var step in (string[])["echo", "log", "argument", "unsupported", "boom"])
+            foreach (var step in (string[])["report", .. DeviceReports, "echo", "log", "argument", "unsupported", "boom"])
             {
                 await RepairSubmitAsync(plugin, "reconnect", step);
             }
@@ -172,6 +171,8 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
         });
 
         lines.Should().Contain(line => line.Contains(PluginCallCodes.FlowUnknown));
+        lines.Count(line => line.StartsWith("answer plugin.repair.submit") && line.Contains("Reported")).Should().Be(1 + DeviceReports.Length);
+        lines.Count(line => line.StartsWith($"host {BaselineTargets.DeviceEvent}")).Should().BeGreaterThanOrEqualTo(1 + DeviceReports.Length);
         lines.Should().Contain(line => line.StartsWith("failure plugin.repair.start") && line.Contains(running ? "handler_failed" : "The repair cannot start."));
         lines.Should().Contain(line => line.StartsWith("answer plugin.repair.submit") && line.Contains(Issue.ToString()));
     }
@@ -193,14 +194,20 @@ public sealed class FlowTests(NativeBuild build) : BehaviourTests(build)
     }
 
     [Fact]
-    public async Task A_repair_step_without_its_instance_cannot_report_for_a_device()
+    public async Task Of_the_plugin_type_only_a_repair_flow_can_report_for_a_device()
     {
         await using var plugin = await StartNativeAsync();
         await plugin.OpenScopeAsync(Side.InstanceId);
 
-        await RepairSubmitAsync(plugin, "reconnect", "report");
+        foreach (var report in DeviceReports)
+        {
+            await ConfigSubmitAsync(plugin, report, []);
 
-        plugin.Lines[^1].Should().Contain("WRONG_SCOPE").And.Contain("the plugin type");
+            plugin.Lines[^1].Should().StartWith("failure plugin.config.submit").And.Contain("WRONG_SCOPE")
+                .And.Contain($"The operation {report} needs an instance. Without one only a repair flow can use it.");
+        }
+
+        plugin.Lines.Should().NotContain(line => line.StartsWith("host "));
     }
 
     [Fact]

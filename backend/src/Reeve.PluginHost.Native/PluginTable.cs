@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Reeve.PluginNative;
 
 namespace Reeve.PluginHost.Native;
@@ -7,13 +6,12 @@ internal sealed unsafe class PluginTable
 {
     private readonly ReevePlugin plugin;
 
-    private PluginTable(ReevePlugin plugin, string pluginTypeId, IReadOnlyList<string> operations, NativePluginFacts facts, IReadOnlyList<string> repairFlowIds)
+    private PluginTable(ReevePlugin plugin, string pluginTypeId, IReadOnlyList<string> operations, NativePluginFacts facts)
     {
         this.plugin = plugin;
         PluginTypeId = pluginTypeId;
         Operations = operations;
         Facts = facts;
-        RepairFlowIds = repairFlowIds;
     }
 
     public string PluginTypeId { get; }
@@ -21,8 +19,6 @@ internal sealed unsafe class PluginTable
     public IReadOnlyList<string> Operations { get; }
 
     public NativePluginFacts Facts { get; }
-
-    public IReadOnlyList<string> RepairFlowIds { get; }
 
     public static PluginTable Read(ReevePlugin* plugin)
     {
@@ -42,10 +38,8 @@ internal sealed unsafe class PluginTable
             throw LibraryException.Argument("A function of the reeve_plugin is NULL.");
         }
 
-        var json = Utf8.ReadOptional(table.FactsJson, "facts_json") ?? "{}";
-        var facts = LibraryException.Reading("facts_json", () => NativeJson.Read<NativePluginFacts>(json));
-        var repairFlowIds = LibraryException.Reading("facts_json", () => ReadRepairFlowIds(json));
-        return new PluginTable(table, Utf8.Read(table.PluginTypeId, "plugin_type_id"), Utf8.ReadList(table.Operations, "operations"), facts, repairFlowIds);
+        var facts = table.FactsJson == null ? new NativePluginFacts() : LibraryException.Reading("facts_json", () => NativeJson.Read<NativePluginFacts>(Utf8.Read(table.FactsJson, "facts_json")));
+        return new PluginTable(table, Utf8.Read(table.PluginTypeId, "plugin_type_id"), Utf8.ReadList(table.Operations, "operations"), facts);
     }
 
     public (int Status, nint Instance) Create(NativeHost host, string config)
@@ -68,7 +62,4 @@ internal sealed unsafe class PluginTable
         using var json = new Utf8(request);
         plugin.Call(plugin.User, (void*)instance, host.Handle, name.Pointer, json.Pointer, reply.Handle);
     }
-
-    private static IReadOnlyList<string> ReadRepairFlowIds(string facts) =>
-        JsonElement.Parse(facts).TryGetProperty("repairFlowIds", out var ids) ? NativeJson.Read<IReadOnlyList<string>>(ids.GetRawText()) : [];
 }
