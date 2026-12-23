@@ -116,7 +116,8 @@ internal sealed partial class PoolSilo : IPoolSiloRun
             loggerFactory,
             new GrainInstanceCalls(services.GetRequiredService<IGrainFactory>(), TimeProvider.System),
             observations: new GrainPoolObservations(services.GetRequiredService<IGrainFactory>(), plan.Identity.PoolId, TimeProvider.System),
-            process: services.GetRequiredService<ILocalSiloDetails>().SiloAddress.ToParsableString()));
+            process: services.GetRequiredService<ILocalSiloDetails>().SiloAddress.ToParsableString(),
+            native: plan.Native));
         silo.Services.Replace(ServiceDescriptor.Singleton<IFatalErrorHandler>(new PoolSiloFatalErrorHandler(ended, loggerFactory.CreateLogger<PoolSiloFatalErrorHandler>())));
         silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(new EndSignal(ended));
     }

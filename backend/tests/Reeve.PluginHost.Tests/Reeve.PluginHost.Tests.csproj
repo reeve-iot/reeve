@@ -68,9 +68,10 @@
     <NativeLaunchDirectory>$(MSBuildThisFileDirectory)..\..\native\launch\</NativeLaunchDirectory>
   </PropertyGroup>
 
-  <Target Name="BuildNativeTestTools" BeforeTargets="AssignTargetPaths" Condition="'$(NativeLaunchDirectory)' != ''" Inputs="$(NativeLaunchDirectory)launch.c;$(NativeLaunchDirectory)build.sh" Outputs="$(OutDir)native/reeve-launch">
+  <Target Name="BuildNativeTestTools" BeforeTargets="AssignTargetPaths" Condition="'$(NativeLaunchDirectory)' != ''" Inputs="$(NativeLaunchDirectory)launch.c;$(NativeLaunchDirectory)build.sh;NativePlugins/plugin.c" Outputs="$(OutDir)native/reeve-launch;$(OutDir)native/plugin">
     <MakeDir Directories="$(OutDir)native" />
     <Exec Command="sh &quot;$(NativeLaunchDirectory)build.sh&quot; &quot;$(OutDir)native/reeve-launch&quot;" />
+    <Exec Command="cc -std=gnu11 -O2 -Wall -Wextra -Werror -o &quot;$(OutDir)native/plugin&quot; NativePlugins/plugin.c" />
   </Target>
 
 </Project>

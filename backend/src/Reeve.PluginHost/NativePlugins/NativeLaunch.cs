@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Link;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -7,10 +8,6 @@ namespace Reeve.PluginHost.NativePlugins;
 
 internal sealed partial class NativeLaunch(NativeProcess process, Stream stream, string privateDirectory, ILogger logger) : IAsyncDisposable
 {
-    public const string SocketVariable = "REEVE_SOCKET";
-
-    public static readonly TimeSpan StartPatience = TimeSpan.FromSeconds(15);
-
     private const string SocketName = "pool";
 
     public NativeProcess Process => process;
@@ -30,9 +27,8 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
             var program = Path.Combine(buildDirectory, executable);
             MakeExecutable(program);
             var command = new NativeCommand(settings.Launcher, privateDirectory, buildDirectory, settings.Directory, settings.MemoryLimitBytes, EnvironmentOf(path), program, []);
-            using var over = new CancellationTokenSource(StartPatience, clock);
             process = NativeProcess.Start(starter, command, pluginTypeId, clock, logger);
-            var stream = new NetworkStream(await AcceptAsync(listener, process, over.Token, cancellationToken).ConfigureAwait(false), ownsSocket: true);
+            var stream = new NetworkStream(await AcceptAsync(listener, process, cancellationToken).ConfigureAwait(false), ownsSocket: true);
             File.Delete(path);
             return new NativeLaunch(process, stream, privateDirectory, logger);
         }
@@ -66,24 +62,17 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
         }
     }
 
-    private static async Task<Socket> AcceptAsync(Socket listener, NativeProcess process, CancellationToken over, CancellationToken cancellationToken)
+    private static async Task<Socket> AcceptAsync(Socket listener, NativeProcess process, CancellationToken cancellationToken)
     {
-        using var either = CancellationTokenSource.CreateLinkedTokenSource(over, cancellationToken);
-        var accept = listener.AcceptAsync(either.Token).AsTask();
+        using var accepting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var accept = listener.AcceptAsync(accepting.Token).AsTask();
         if (await Task.WhenAny(accept, process.Exited).ConfigureAwait(false) == process.Exited)
         {
-            await either.CancelAsync().ConfigureAwait(false);
+            await accepting.CancelAsync().ConfigureAwait(false);
             throw new PoolCallException(PluginCallCodes.AssemblyNotLoadable, (await process.Exited.ConfigureAwait(false)).Text);
         }
 
-        try
-        {
-            return await accept.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (over.IsCancellationRequested)
-        {
-            throw new PoolCallException(PoolCallCodes.DeadlineExceeded, $"The plugin's process did not connect to the pool within {StartPatience.TotalSeconds:0} s.");
-        }
+        return await accept.ConfigureAwait(false);
     }
 
     private static void MakeExecutable(string program)
@@ -96,7 +85,7 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
 
     private static Dictionary<string, string> EnvironmentOf(string socket)
     {
-        var environment = new Dictionary<string, string> { [SocketVariable] = socket };
+        var environment = new Dictionary<string, string> { [LinkTargets.SocketVariable] = socket };
         foreach (var name in new[] { "TZ", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT" })
         {
             if (Environment.GetEnvironmentVariable(name) is { } value)
