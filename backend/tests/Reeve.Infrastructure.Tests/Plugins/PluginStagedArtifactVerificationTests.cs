@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Security.Cryptography;
@@ -111,5 +112,18 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
         refused.Should().Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_build");
         PluginReleaseManifest.RefuseBuildsOutsideOci(list, PluginRepositoryProvider.Oci);
         PluginReleaseManifest.RefuseBuildsOutsideOci(Parse(Flat(new string('a', 64))), provider);
+    }
+
+    [Theory]
+    [InlineData(PluginRepositoryProvider.GitHub)]
+    [InlineData(PluginRepositoryProvider.GitLab)]
+    public void A_release_channel_that_downloads_one_file_refuses_an_executable_and_names_the_channel_that_carries_it(PluginRepositoryProvider provider)
+    {
+        var manifest = Parse(new NativePackage().Built().Manifest());
+
+        var refused = () => PluginReleaseManifest.RefuseBuildsOutsideOci(manifest, provider);
+
+        refused.Should().Throw<PluginInstallFailedException>().Which.Message.Should().Contain("executable").And.Contain("OCI registry");
+        PluginReleaseManifest.RefuseBuildsOutsideOci(manifest, PluginRepositoryProvider.Oci);
     }
 }

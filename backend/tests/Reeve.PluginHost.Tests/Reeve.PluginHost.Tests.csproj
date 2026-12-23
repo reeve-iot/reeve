@@ -25,6 +25,7 @@
     <PackageReference Include="Reeve.PluginAbstractions" />
     <PackageReference Include="Reeve.PluginAuthoring" />
     <PackageReference Include="Reeve.PluginDeployment" />
+    <PackageReference Include="Reeve.PluginNative" />
     <PackageReference Include="Reeve.PluginObservation" />
     <PackageReference Include="Reeve.PluginPackaging" />
   </ItemGroup>

@@ -19,7 +19,8 @@ public sealed partial record InstalledPluginManifest(
     IReadOnlyList<string>? DeploymentErrors = null,
     string? RawManifestJson = null,
     Reeve.PluginPackaging.Declarations.PluginDeclaration? Declared = null,
-    string? DeclaredProblem = null)
+    string? DeclaredProblem = null,
+    string? Executable = null)
 {
     public const string FileName = "reeve-plugin.json";
 
@@ -69,7 +70,8 @@ public sealed partial record InstalledPluginManifest(
             var manifestPublicKey = ReadString(root, "publicKey");
 
             var dllAssetName = ReadString(root, "dllAssetName");
-            if (string.IsNullOrWhiteSpace(dllAssetName) || !DllAssetNameRegex.IsMatch(dllAssetName))
+            var executable = ReadString(root, "executable");
+            if (string.IsNullOrWhiteSpace(executable) && (string.IsNullOrWhiteSpace(dllAssetName) || !DllAssetNameRegex.IsMatch(dllAssetName)))
                 return null;
 
             var (deployment, deploymentErrors) = ReadDeployment(root);
@@ -80,7 +82,7 @@ public sealed partial record InstalledPluginManifest(
                 pluginTypeId, dllAssetName, directory,
                 manifestSignature, manifestSignedBy, manifestPublicKey,
                 ParsePermissions(root), version, deployment, deploymentErrors, rawManifestJson,
-                declaration.Declaration, declaration.Problem);
+                declaration.Declaration, declaration.Problem, executable);
         }
         catch (Exception)
         {

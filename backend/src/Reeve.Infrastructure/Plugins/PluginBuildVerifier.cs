@@ -16,7 +16,7 @@ internal static class PluginBuildVerifier
     private const string InvalidBuildCode = "invalid_build";
 
     public static VerifiedBuilds Verify(
-        string manifestJson, string layerDirectory, string dllAssetName, string? signedBy,
+        string manifestJson, string layerDirectory, string entryAssetName, string? signedBy,
         IReadOnlyList<SigningKeyCandidate> candidates)
     {
         var reading = PluginBuildsReader.Read(manifestJson);
@@ -33,12 +33,12 @@ internal static class PluginBuildVerifier
         {
             try
             {
-                verified.Add(VerifyBuild(manifestJson, declared, reading.IsList, layerRoot, dllAssetName, signedBy, candidates));
+                verified.Add(VerifyBuild(manifestJson, declared, reading.IsList, layerRoot, entryAssetName, signedBy, candidates));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 throw new PluginInstallFailedException(InvalidBuildCode,
-                    $"Build {declared.TargetFramework ?? "flat"}: the layer could not be read ({ex.Message}).", ex);
+                    $"Build {declared.Target ?? "flat"}: the layer could not be read ({ex.Message}).", ex);
             }
         }
 
@@ -46,13 +46,13 @@ internal static class PluginBuildVerifier
         foreach (var build in verified.Skip(1))
             if (build.Signature.Status != common.Status
                 || !string.Equals(build.Signature.VerifyingPublicKeyMlDsa65, common.VerifyingPublicKeyMlDsa65, StringComparison.Ordinal))
-                throw Invalid($"Build {build.Declaration.TargetFramework} is {Describe(build.Signature)} but build "
-                    + $"{verified[0].Declaration.TargetFramework} is {Describe(common)}; every build must verify alike.");
+                throw Invalid($"Build {build.Declaration.Target} is {Describe(build.Signature)} but build "
+                    + $"{verified[0].Declaration.Target} is {Describe(common)}; every build must verify alike.");
         return new VerifiedBuilds(verified, common, reading.IsList);
     }
 
     public static SignatureVerificationResult Revalidate(
-        string manifestJson, string layerDirectory, string dllAssetName, string? signedBy,
+        string manifestJson, string layerDirectory, string entryAssetName, string? signedBy,
         IReadOnlyList<SigningKeyCandidate> candidates)
     {
         var reading = PluginBuildsReader.Read(manifestJson);
@@ -65,12 +65,12 @@ internal static class PluginBuildVerifier
         var results = new List<(PluginBuildDeclaration Build, SignatureVerificationResult Result)>();
         foreach (var declared in reading.Builds)
         {
-            var directory = declared.TargetFramework is null ? layerRoot : Path.GetFullPath(Path.Combine(layerRoot, declared.TargetFramework));
-            var entry = Path.Combine(directory, dllAssetName);
+            var directory = declared.Target is null ? layerRoot : Path.GetFullPath(Path.Combine(layerRoot, declared.Target));
+            var entry = Path.Combine(directory, entryAssetName);
             if (!directory.StartsWith(layerRoot, StringComparison.Ordinal) || !File.Exists(entry))
-                throw Invalid($"Build {declared.TargetFramework ?? "flat"}: '{dllAssetName}' is missing from its directory.");
+                throw Invalid($"Build {declared.Target ?? "flat"}: '{entryAssetName}' is missing from its directory.");
             results.Add((declared, PluginSignatureVerifier.VerifyBuild(
-                entry, manifestJson, declared.TargetFramework, declared.Signature, signedBy, candidates)));
+                entry, manifestJson, declared.Target, declared.Signature, signedBy, candidates)));
         }
 
         var common = results[0].Result;
@@ -83,42 +83,71 @@ internal static class PluginBuildVerifier
     }
 
     private static VerifiedBuild VerifyBuild(
-        string manifestJson, PluginBuildDeclaration declared, bool isList, string layerRoot, string dllAssetName, string? signedBy,
+        string manifestJson, PluginBuildDeclaration declared, bool isList, string layerRoot, string entryAssetName, string? signedBy,
         IReadOnlyList<SigningKeyCandidate> candidates)
     {
-        var label = declared.TargetFramework ?? "flat";
-        var directory = declared.TargetFramework is null
+        var label = declared.Target ?? "flat";
+        var directory = declared.Target is null
             ? layerRoot
-            : Path.GetFullPath(Path.Combine(layerRoot, declared.TargetFramework));
+            : Path.GetFullPath(Path.Combine(layerRoot, declared.Target));
         if (!directory.StartsWith(layerRoot, StringComparison.Ordinal))
             throw Invalid($"Build {label} names a directory outside the layer.");
         if (!Directory.Exists(directory))
-            throw Invalid($"Build {label}: the layer has no '{declared.TargetFramework}/' directory.");
+            throw Invalid($"Build {label}: the layer has no '{declared.Target}/' directory.");
 
-        var entry = Path.Combine(directory, dllAssetName);
+        var entry = Path.Combine(directory, entryAssetName);
         if (!File.Exists(entry))
-            throw Invalid($"Build {label}: '{dllAssetName}' is missing from its directory.");
+            throw Invalid($"Build {label}: '{entryAssetName}' is missing from its directory.");
 
-        if (!PluginAssemblyValidator.IsManagedAssembly(entry, out var assemblyReason))
-            throw isList
-                ? Invalid($"Build {label}: '{dllAssetName}' is not a valid .NET assembly ({assemblyReason}).")
-                : new PluginInstallFailedException("invalid_assembly",
-                    $"Asset '{dllAssetName}' is not a valid .NET assembly ({assemblyReason}).");
-
-        if (declared.TargetFramework is not null)
-            EnsureTargetFrameworkMatches(entry, declared.TargetFramework, label);
+        if (declared.RuntimeIdentifier is { } runtimeIdentifier)
+            EnsureExecutable(directory, entry, runtimeIdentifier);
+        else
+            EnsureAssembly(entry, declared.TargetFramework, isList);
 
         var actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(entry))).ToLowerInvariant();
         if (!string.Equals(actual, declared.Sha256, StringComparison.Ordinal))
-            throw Invalid($"Build {label}: sha256 of '{dllAssetName}' is {actual}, the manifest declares {declared.Sha256}.");
+            throw Invalid($"Build {label}: sha256 of '{entryAssetName}' is {actual}, the manifest declares {declared.Sha256}.");
 
         var signature = PluginSignatureVerifier.VerifyBuild(
-            entry, manifestJson, declared.TargetFramework, declared.Signature, signedBy, candidates);
-        if (signature.Status == SignatureStatus.Verified
+            entry, manifestJson, declared.Target, declared.Signature, signedBy, candidates);
+        if (declared.RuntimeIdentifier is null && signature.Status == SignatureStatus.Verified
             && PluginFloorBound.Judge(declared.SdkFloor, entry) is { IsCompatible: false } belowBuild)
             throw new PluginInstallFailedException(belowBuild.ReasonCode!, $"Build {label}: {belowBuild.Message}");
 
         return new VerifiedBuild(declared, directory, entry, signature);
+    }
+
+    private static void EnsureExecutable(string directory, string entry, string runtimeIdentifier)
+    {
+        if (!NativePluginFile.IsIn(directory))
+            throw Invalid($"Build {runtimeIdentifier}: '{NativePluginFile.FileName}' is missing from its directory. Pack the plugin again with reeve-plugindev.");
+
+        string? refusal;
+        try
+        {
+            refusal = NativeBuildCheck.Refusal(PluginBuildDigest.Files(directory), Path.GetFileName(entry), runtimeIdentifier);
+        }
+        catch (PluginBuildDigestException unlisted)
+        {
+            refusal = unlisted.Message;
+        }
+
+        if (refusal is not null)
+            throw Invalid(refusal);
+    }
+
+    private static void EnsureAssembly(string entry, string? targetFramework, bool isList)
+    {
+        var entryAssetName = Path.GetFileName(entry);
+        var label = targetFramework ?? "flat";
+        if (!PluginAssemblyValidator.IsManagedAssembly(entry, out var assemblyReason))
+            throw isList
+                ? Invalid($"Build {label}: '{entryAssetName}' is not a valid .NET assembly ({assemblyReason}).")
+                : new PluginInstallFailedException("invalid_assembly",
+                    $"Asset '{entryAssetName}' is not a valid .NET assembly ({assemblyReason}).");
+
+        if (targetFramework is not null)
+            EnsureTargetFrameworkMatches(entry, targetFramework, label);
     }
 
     private static void EnsureTargetFrameworkMatches(string entry, string targetFramework, string label)
