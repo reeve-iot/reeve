@@ -46,8 +46,11 @@ pub fn operations() -> Vec<&'static str> {
 }
 
 fn is_left_out(name: &str) -> bool {
-    std::env::var("SUITE_LEFT_OUT")
-        .is_ok_and(|names| names.split(',').any(|left| name.starts_with(left)))
+    let program = std::env::current_exe().expect("the program");
+    std::fs::read_to_string(program.with_file_name("left-out"))
+        .expect("the left-out file")
+        .split(',')
+        .any(|left| !left.is_empty() && name.starts_with(left))
 }
 
 pub fn facts() -> Map<String, Value> {

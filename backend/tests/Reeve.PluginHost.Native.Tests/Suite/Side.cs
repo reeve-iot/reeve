@@ -32,11 +32,20 @@ internal abstract class Side : IAsyncDisposable
 
     protected abstract string EntryPath { get; }
 
+    protected virtual string? FilesDigest => null;
+
     public abstract Task<EnvelopeOutcome> SendAsync(string target, ReadOnlyMemory<byte> payload, IReadOnlyDictionary<string, string>? meta, CancellationToken cancellationToken);
 
     public abstract void Feed(FeedFrame frame);
 
     public abstract ValueTask DisposeAsync();
+
+    public static Dictionary<string, string> Meta(Guid subject) => new()
+    {
+        [PoolRequestMeta.Subject] = subject.ToString("N"),
+        [PoolRequestMeta.Binding] = BindingId.ToString("N"),
+        [PoolRequestMeta.Type] = PluginTypeId,
+    };
 
     public async Task StartAsync(params (string Name, string Value)[] config)
     {
@@ -111,12 +120,5 @@ internal abstract class Side : IAsyncDisposable
     }
 
     protected ScopeGrant Grant() =>
-        new(PluginTypeId, EntryPath, "sha", "replica-a", Permissions, true, [], 0, Facades, Egress, 10_000, null);
-
-    private static Dictionary<string, string> Meta(Guid subject) => new()
-    {
-        [PoolRequestMeta.Subject] = subject.ToString("N"),
-        [PoolRequestMeta.Binding] = BindingId.ToString("N"),
-        [PoolRequestMeta.Type] = PluginTypeId,
-    };
+        new(PluginTypeId, EntryPath, "sha", "replica-a", Permissions, true, [], 0, Facades, Egress, 10_000, FilesDigest);
 }

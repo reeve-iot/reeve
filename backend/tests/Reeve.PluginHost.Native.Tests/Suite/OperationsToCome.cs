@@ -4,10 +4,6 @@ internal static class OperationsToCome
 {
     public static string[] Names { get; } =
     [
-        "alert.subscribe",
-        "alert.deliver",
-        "alert.unsubscribe",
-
         "script.devices.control",
         "script.devices.raw_properties",
         "script.devices.get",
@@ -30,7 +26,6 @@ internal static class OperationsToCome
         "script.clock",
         "script.http_check",
 
-
         "camera.plane_ingest",
         "camera.can_negotiate",
         "camera.session_open",
@@ -43,32 +38,6 @@ internal static class OperationsToCome
         "drain.restore",
         "peers.list",
         "peers.invoke",
-
-        "settings.config.get",
-        "settings.config.save",
-        "settings.config.delete",
-        "settings.value.get",
-        "settings.value.save",
-        "cache.get",
-        "cache.get_delete",
-        "cache.set",
-        "cache.try_set",
-        "cache.remove",
-        "storage.exists",
-        "storage.metadata",
-        "storage.delete",
-        "storage.limits",
-        "storage.put",
-        "storage.read.open",
-        "storage.read.next",
-        "storage.write.open",
-        "storage.write.chunk",
-        "storage.write.commit",
-        "storage.list.open",
-        "storage.list.next",
-        "storage.close",
-        "data.protect",
-        "data.unprotect",
 
         "connection.lost",
         "scenes.list",

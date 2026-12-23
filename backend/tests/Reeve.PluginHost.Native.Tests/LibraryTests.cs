@@ -100,9 +100,7 @@ public sealed class LibraryTests(NativeBuild build) : BehaviourTests(build)
     {
         await using var plugin = await StartedAsync();
 
-        await plugin.EndAsync();
-
-        plugin.ExitCode.Should().Be(0);
+        (await plugin.EndAsync()).Should().Be("The plugin's process ended with exit code 0.");
     }
 
     [Fact]

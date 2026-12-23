@@ -113,7 +113,7 @@ internal sealed class NativeType : IPluginBuilds, IPluginBuild, IPluginCode
         }
 
         Require(file.Declared.Parts.Blocks.Count > 0, "workflow blocks", NativeOperations.BlockExecute);
-        Require(file.Declared.Parts.AlertSubscribers.Count > 0, "alert subscribers", NativeOperations.AlertDeliver);
+        Require(file.Declared.Parts.AlertSubscribers.Count > 0, "alert subscribers", NativeOperations.AlertSubscribe, NativeOperations.AlertDeliver, NativeOperations.AlertUnsubscribe);
         Require(file.Declared.Factory is { SupportsConfigFlow: true }, "a config flow", NativeOperations.ConfigFlowStart, NativeOperations.ConfigFlowSubmit);
         Require(Answers(NativeOperations.ActionFlowStart), "actions", NativeOperations.ActionFlowSubmit, NativeOperations.MenuGet);
         Require(Table.RepairFlowIds.Count > 0, "repair flows", NativeOperations.RepairFlowStart, NativeOperations.RepairFlowSubmit);
