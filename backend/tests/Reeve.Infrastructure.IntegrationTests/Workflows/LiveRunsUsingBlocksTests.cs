@@ -154,7 +154,7 @@ public sealed class LiveRunsUsingBlocksTests
                 Status = WorkflowExecutionStateStatus.Waiting, StartedAtUtc = Now.AddMinutes(-1),
             },
         ]);
-        var active = new WorkflowActiveRuns(stateStore, MachineRuns(db), ScopesOver(db));
+        var active = new WorkflowActiveRuns(new WorkflowExecutionRuns(stateStore, MachineRuns(db), ScopesOver(db)));
 
         var both = await active.ListNewestAsync(workflow.WorkflowId, 100, CancellationToken.None);
         var newest = await active.ListNewestAsync(workflow.WorkflowId, 1, CancellationToken.None);

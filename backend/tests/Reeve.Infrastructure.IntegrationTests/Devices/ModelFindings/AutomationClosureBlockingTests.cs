@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using AwesomeAssertions;
 using System.Data.Common;
@@ -106,7 +107,7 @@ public sealed class AutomationClosureBlockingTests
     private static AutomationService ServiceOver(ReeveDbContext db)
     {
         var registry = new TriggerPluginRegistry([], []);
-        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
+        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }
 
     [Fact]

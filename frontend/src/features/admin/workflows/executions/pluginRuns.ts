@@ -20,3 +20,7 @@ export function pluginRunsPath(pluginTypeId: string): string {
   for (const status of LIVE_EXECUTION_STATUSES) query.append('status', status)
   return `/app/admin/workflows/executions?${query}`
 }
+
+export function versionText(version: number): number | string {
+  return version === 0 ? 'Not reported' : version
+}

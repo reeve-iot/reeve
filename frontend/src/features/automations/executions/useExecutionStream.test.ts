@@ -24,7 +24,7 @@ describe('useExecutionStream', () => {
   })
 
   it('connects to hub and subscribes to events when enabled', async () => {
-    const { unmount } = renderHook(() => useExecutionStream('wf-123', true))
+    const { unmount } = renderHook(() => useExecutionStream('wf-123', 'ex-1', true))
 
     await act(async () => {
       await Promise.resolve()
@@ -45,7 +45,7 @@ describe('useExecutionStream', () => {
   })
 
   it('updates highlights based on events', async () => {
-    const { result } = renderHook(() => useExecutionStream('wf-123', true))
+    const { result } = renderHook(() => useExecutionStream('wf-123', 'ex-1', true))
 
     await act(async () => {
       await Promise.resolve()
@@ -87,6 +87,28 @@ describe('useExecutionStream', () => {
     ])
   })
 
+  it('shows only the opened execution and drops its blocks when another is opened', async () => {
+    const { result, rerender } = renderHook(({ id }) => useExecutionStream('wf-123', id, true), {
+      initialProps: { id: 'ex-1' },
+    })
+
+    await act(async () => {
+      for (let i = 0; i < 5; i += 1) await Promise.resolve()
+    })
+    const started = vi.mocked(getLastConn().on).mock.calls.find((call) => call[0] === 'NodeStarted')![1] as (
+      event: unknown,
+    ) => void
+
+    act(() => {
+      started({ executionId: 'ex-1', nodeId: 'mine', inputs: null })
+      started({ executionId: 'ex-2', nodeId: 'theirs', inputs: null })
+    })
+    expect(result.current.highlights.map((highlight) => highlight.nodeId)).toEqual(['mine'])
+
+    rerender({ id: 'ex-2' })
+    expect(result.current.highlights).toEqual([])
+  })
+
   describe('when the cluster refuses the join', () => {
     beforeEach(() => {
       vi.useFakeTimers()
@@ -103,7 +125,7 @@ describe('useExecutionStream', () => {
     }
 
     it('stops the connection and reconnects through the restart loop, joining the workflow again', async () => {
-      const { unmount } = renderHook(() => useExecutionStream('wf-123', true))
+      const { unmount } = renderHook(() => useExecutionStream('wf-123', 'ex-1', true))
       await settle()
       const conn = getLastConn()
       expect(conn.start).toHaveBeenCalledTimes(1)
@@ -125,7 +147,7 @@ describe('useExecutionStream', () => {
     })
 
     it('keeps a connection up when the join fails for any other reason', async () => {
-      const { unmount } = renderHook(() => useExecutionStream('wf-123', true))
+      const { unmount } = renderHook(() => useExecutionStream('wf-123', 'ex-1', true))
       await settle()
       const conn = getLastConn()
 
@@ -139,7 +161,7 @@ describe('useExecutionStream', () => {
     })
 
     it('restarts a connection the automatic policy gave up on, and stops restarting once unmounted', async () => {
-      const { unmount } = renderHook(() => useExecutionStream('wf-123', true))
+      const { unmount } = renderHook(() => useExecutionStream('wf-123', 'ex-1', true))
       await settle()
       const conn = getLastConn()
       const closed = conn.onclose.mock.calls[0]![0] as () => void

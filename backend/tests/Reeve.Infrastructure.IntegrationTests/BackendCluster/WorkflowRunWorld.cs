@@ -59,6 +59,8 @@ internal sealed record WorkflowRunWorldSettings
 
     public IReadOnlyList<(string Id, string BlockTypeId)>? Callee { get; init; }
 
+    public IReadOnlyList<(string Id, string BlockTypeId)>? InnerCallee { get; init; }
+
     public bool Traced { get; init; }
 
     public bool Debugging { get; init; }
@@ -162,6 +164,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     public Guid WorkflowId { get; } = Guid.NewGuid();
 
     public Guid CalleeId { get; } = Guid.NewGuid();
+
+    public Guid InnerCalleeId { get; } = Guid.NewGuid();
 
     public Guid VersionOf(Guid workflowId) => pins[workflowId];
 
@@ -423,6 +427,14 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         }
 
         return ids;
+    }
+
+    public WorkflowExecutionRuns Executions()
+    {
+        var provider = DatabaseProvider();
+        providers.Add(provider);
+        var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+        return new WorkflowExecutionRuns(Substitute.For<IWorkflowExecutionStateStore>(), new EfMachineRunStore(scopes), scopes);
     }
 
     public async Task<RunImage> ImageAsync(Guid id)
@@ -726,7 +738,12 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await SeedWorkflowAsync(WorkflowId, Owner, "run grain", nodes);
         if (settings.Callee is { } callee)
         {
-            await SeedWorkflowAsync(CalleeId, CalleeOwner, "callee", callee);
+            await SeedWorkflowAsync(CalleeId, CalleeOwner, "callee", callee, InnerCalleeId);
+        }
+
+        if (settings.InnerCallee is { } inner)
+        {
+            await SeedWorkflowAsync(InnerCalleeId, CalleeOwner, "inner callee", inner);
         }
 
         if (settings.StoredPrograms)
@@ -745,11 +762,12 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             workflowId: WorkflowId, versionId: pins[WorkflowId]) with { OwnerId = Owner };
     }
 
-    private async Task SeedWorkflowAsync(Guid workflowId, Guid owner, string name, IReadOnlyList<(string Id, string BlockTypeId)> nodes)
+    private async Task SeedWorkflowAsync(
+        Guid workflowId, Guid owner, string name, IReadOnlyList<(string Id, string BlockTypeId)> nodes, Guid? calls = null)
     {
         var versionId = Guid.NewGuid();
         pins[workflowId] = versionId;
-        var json = settings.StoredPrograms ? JsonSerializer.Serialize(GraphOf(nodes)) : "{}";
+        var json = settings.StoredPrograms ? JsonSerializer.Serialize(GraphOf(nodes, calls)) : "{}";
         await using (var provider = DatabaseProvider())
         {
             await using var scope = provider.CreateAsyncScope();
@@ -766,9 +784,9 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await ExecuteAsync($"INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{workflowId}') ON CONFLICT DO NOTHING");
     }
 
-    private WorkflowDefinition GraphOf(IReadOnlyList<(string Id, string BlockTypeId)> nodes)
+    private WorkflowDefinition GraphOf(IReadOnlyList<(string Id, string BlockTypeId)> nodes, Guid? calls = null)
     {
-        var all = nodes.Select(node => new WorkflowNodeDefinition { Id = node.Id, BlockTypeId = node.BlockTypeId, Config = ConfigOf(node.BlockTypeId) }).ToList();
+        var all = nodes.Select(node => new WorkflowNodeDefinition { Id = node.Id, BlockTypeId = node.BlockTypeId, Config = ConfigOf(node.BlockTypeId, calls ?? CalleeId) }).ToList();
         var path = new[] { "start" }.Concat(nodes.Select(node => node.Id)).ToList();
         return new WorkflowDefinition
         {
@@ -797,9 +815,9 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return WorkflowPrograms.CalleeOf(workflow, compiledVersion);
     }
 
-    private Dictionary<string, JsonElement> ConfigOf(string blockTypeId) => blockTypeId switch
+    private Dictionary<string, JsonElement> ConfigOf(string blockTypeId, Guid calls) => blockTypeId switch
     {
-        "SubWorkflow" => new() { ["WorkflowId"] = JsonSerializer.SerializeToElement(CalleeId.ToString()) },
+        "SubWorkflow" => new() { ["WorkflowId"] = JsonSerializer.SerializeToElement(calls.ToString()) },
         CheckedWaitBlock.FlagAndNumber => Predicate("expr:${item} && ${value} == 7"),
         CheckedWaitBlock.TextAndNumber => Predicate("expr:${item} == \"on\" && ${value} == 7"),
         PropertyWaitBlock.NumberTypeId or PropertyWaitBlock.TokensTypeId => Predicate("expr:true"),

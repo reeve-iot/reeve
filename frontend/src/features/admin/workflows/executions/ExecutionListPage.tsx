@@ -36,7 +36,7 @@ import { WORKFLOW_TABS } from '../../../layout/pageTabsConfig'
 import { Timestamp } from '../../../../lib/Timestamp'
 import { formatTimestamp } from '../../../../lib/formatDate'
 import { PageHeader } from '../../../../components/PageHeader'
-import { executionPath, LIVE_EXECUTION_STATUSES, TERMINAL_EXECUTION_STATUSES } from './pluginRuns'
+import { executionPath, LIVE_EXECUTION_STATUSES, TERMINAL_EXECUTION_STATUSES, versionText } from './pluginRuns'
 
 const ALL_STATUSES: readonly WorkflowExecutionStateStatus[] = workflowExecutionStateStatusSchema.options
 
@@ -348,7 +348,7 @@ function ExecutionList() {
                     <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>
                       {row.workflowId.slice(0, 8)}…
                     </TableCell>
-                    <TableCell>{row.workflowVersion}</TableCell>
+                    <TableCell>{versionText(row.workflowVersion)}</TableCell>
                     <TableCell>{row.triggerSource ?? '—'}</TableCell>
                     <TableCell><Timestamp value={row.startedAtUtc} fallback="Not reported" /></TableCell>
                     <TableCell><Timestamp value={row.lastTransitionUtc} fallback="Not reported" /></TableCell>

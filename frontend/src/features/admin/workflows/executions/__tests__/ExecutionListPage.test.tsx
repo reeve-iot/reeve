@@ -350,3 +350,19 @@ describe('ExecutionListPage signed out', () => {
     expect(await screen.findByText(/do not have permission/i)).toBeInTheDocument()
   })
 })
+
+describe('ExecutionListPage — a run whose version is no longer known', () => {
+  it('says the version is not reported', async () => {
+    server.use(
+      http.get('/api/workflows/executions', () =>
+        HttpResponse.json([{ ...executionSummaryFixture[1], workflowVersion: 0 }]),
+      ),
+    )
+    await renderApp({ path: '/app/admin/workflows/executions' })
+
+    const row = (await screen.findByText('Cron')).closest('tr')!
+
+    expect(within(row).getByText('Not reported')).toBeInTheDocument()
+    expect(within(row).queryByText('0')).not.toBeInTheDocument()
+  })
+})

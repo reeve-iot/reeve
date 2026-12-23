@@ -1,4 +1,6 @@
+#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,6 +15,7 @@ using Reeve.PluginAbstractions;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Catalog;
+using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -21,11 +24,11 @@ public sealed class AutomationServiceTests
 {
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
 
-    private (AutomationService service, Reeve.Infrastructure.Persistence.ReeveDbContext db, TriggerPluginRegistry registry) CreateService(string dbName, ITriggerPluginFactory[]? factories = null, IDeviceModelAlerts? alerts = null)
+    private (AutomationService service, Reeve.Infrastructure.Persistence.ReeveDbContext db, TriggerPluginRegistry registry) CreateService(string dbName, ITriggerPluginFactory[]? factories = null, IDeviceModelAlerts? alerts = null, IMachineRunStore? machineRuns = null)
     {
         var db = TestDbContextFactory.Create(dbName);
         var registry = new TriggerPluginRegistry(factories ?? [], []);
-        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts: alerts ?? Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
+        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts: alerts ?? Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: machineRuns ?? MachineRuns());
         return (service, db, registry);
     }
 
@@ -1171,6 +1174,53 @@ public sealed class AutomationServiceTests
 
         result.Id.Should().Be(log.Id);
         result.Entries.Should().ContainSingle(e => e.NodeId == "node1");
+    }
+
+    [Fact]
+    public async Task The_detail_of_a_machine_run_carries_its_grant_its_attempts_and_the_calls_of_a_callee_step()
+    {
+        var granted = _clock.UtcNow.AddSeconds(1);
+        var machineRuns = MachineRuns();
+        var (service, db, _) = CreateService(
+            nameof(The_detail_of_a_machine_run_carries_its_grant_its_attempts_and_the_calls_of_a_callee_step), machineRuns: machineRuns);
+        var userId = Guid.NewGuid();
+        var (workflow, automation) = await SeedAutomationAsync(db, userId);
+        var log = new WorkflowExecutionLog(Guid.NewGuid(), automation.Id, workflow.Id, workflow.CurrentVersionId!.Value,
+            null, WorkflowExecutionStatus.Succeeded, _clock.UtcNow);
+        var calls = $$"""[{"node":"call","workflowId":"{{Guid.NewGuid()}}","versionId":"{{Guid.NewGuid()}}"}]""";
+        db.WorkflowStore().WorkflowExecutionLogs.Add(log);
+        db.WorkflowStore().WorkflowExecutionLogEntries.Add(new WorkflowExecutionLogEntry(Guid.NewGuid(), log.Id, "inner", "block",
+            LogEntryLevel.Info, "msg", null, null, calls, _clock.UtcNow, 2));
+        db.WorkflowStore().WorkflowExecutionSteps.Add(new WorkflowExecutionStep(Guid.NewGuid(), log.Id, "inner", "block",
+            _clock.UtcNow, _clock.UtcNow, 0, WorkflowExecutionStepStatus.Succeeded, 1, null, null, null, null, null, 2)
+        {
+            CallStackJson = calls,
+        });
+        await db.SaveBothAsync();
+        machineRuns.ListAsync(
+                Arg.Is<MachineRunQuery>(query => query.ExecutionIds != null && query.ExecutionIds.SequenceEqual(new[] { log.Id })),
+                Arg.Any<CancellationToken>())
+            .Returns(new MachineRunPage(
+                [
+                    new MachineRunRow(log.Id, workflow.Id, MachineRunState.Finished, null, MachineRunOutcome.Completed, 3, 0, 1,
+                        userId, automation.Id, WorkflowStartKind.Trigger, WorkflowTraceMode.Full, true, _clock.UtcNow, granted, granted),
+                ],
+                false));
+
+        var detail = await service.GetExecutionAsync(userId, automation.Id, log.Id);
+
+        detail.GrantedAtUtc.Should().Be(granted);
+        detail.Entries.Should().ContainSingle().Which.AttemptNumber.Should().Be(2);
+        var step = detail.Steps.Should().ContainSingle().Subject;
+        step.AttemptNumber.Should().Be(2);
+        JsonNode.DeepEquals(JsonNode.Parse(step.CallStackJson!), JsonNode.Parse(calls)).Should().BeTrue();
+    }
+
+    private static IMachineRunStore MachineRuns()
+    {
+        var store = Substitute.For<IMachineRunStore>();
+        store.ListAsync(Arg.Any<MachineRunQuery>(), Arg.Any<CancellationToken>()).Returns(new MachineRunPage([], false));
+        return store;
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -159,7 +160,7 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime
         var service = new AutomationService(
             db, WorkflowContextForTests.SharingStoreWith(db), clock,
             registry, TestTriggerConfigProtector.For(registry),
-            new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
+            new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
         var edge = new EdgeReplica(service, () => db.DisposeAsync().AsTask());
         disposables.Add(edge);
         return edge;

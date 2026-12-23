@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cronos;
@@ -18,6 +19,7 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
+using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.Core.Catalog;
 using ReeveWorkflow.Core.Model;
@@ -43,6 +45,7 @@ public sealed class AutomationService(
     IDeviceModelRevalidator modelRevalidator,
     IDeviceModelAlerts alerts,
     Reeve.Application.Auditing.IAuditWriter auditWriter,
+    IMachineRunStore machineRuns,
     ReeveReadDbContext? readDb = null) : IAutomationService
 {
     private const string WebhookTriggerTypeId = "Webhook";
@@ -467,6 +470,9 @@ public sealed class AutomationService(
             ? (execution.CompletedAtUtc.Value - execution.StartedAtUtc).TotalMilliseconds
             : (double?)null;
 
+        var machineRun = await machineRuns.ListAsync(
+            new MachineRunQuery { ExecutionIds = [executionId], PageSize = 1 }, cancellationToken).ConfigureAwait(false);
+
         return new WorkflowExecutionDetailResponse(
             execution.Id, execution.AutomationId, execution.WorkflowId,
             execution.TriggerId, execution.Status.ToString(),
@@ -474,14 +480,22 @@ public sealed class AutomationService(
             execution.ErrorMessage, durationMs,
             entries.Select(e => new WorkflowExecutionLogEntryResponse(
                 e.Id, e.NodeId, e.BlockTypeId, e.Level.ToString(),
-                e.Message, e.DataJson, e.IterationIndex, e.CallStackJson, e.Timestamp)).ToArray(),
+                e.Message, e.DataJson, e.IterationIndex, e.CallStackJson, e.Timestamp)
+            {
+                AttemptNumber = e.AttemptNumber,
+            }).ToArray(),
             steps.Select(s => new WorkflowExecutionStepResponse(
                 s.Id, s.NodeId, s.NodeType, s.StartedAt, s.EndedAt,
                 s.DurationMs, s.Status.ToString(), s.SortOrder,
-                s.InputsJson, s.OutputsJson, s.ErrorMessage, s.ErrorStackTrace, s.ErrorJson)).ToArray(),
+                s.InputsJson, s.OutputsJson, s.ErrorMessage, s.ErrorStackTrace, s.ErrorJson)
+            {
+                AttemptNumber = s.AttemptNumber,
+                CallStackJson = s.CallStackJson,
+            }).ToArray(),
             execution.OutputsJson)
         {
             FailureReason = execution.FailureReason,
+            GrantedAtUtc = machineRun.Rows.SingleOrDefault()?.GrantedAt,
         };
     }
 

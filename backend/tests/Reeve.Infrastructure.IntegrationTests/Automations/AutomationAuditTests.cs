@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using AwesomeAssertions;
 using NSubstitute;
@@ -34,7 +35,7 @@ public sealed class AutomationAuditTests
         return new AutomationService(
             db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry),
             new TriggerStateConditionRegistry([]), revalidator ?? Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(),
-            auditWriter);
+            auditWriter, NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
     }
 
     private async Task<(Guid UserId, Guid WorkflowId)> SeedOwnerAsync(ReeveDbContext db)
