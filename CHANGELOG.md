@@ -83,8 +83,8 @@ Changed:
 
 Fixed:
 
-- **The "Demo content ready" message no longer stays on screen for good.** When a dialog or a drawer was open as its time
-  ran out, it never went away and covered the buttons beneath it. Its time now starts again when the overlay closes.
+- **The "Demo content ready" message no longer stays on screen indefinitely.** When a dialog or a drawer was open as its
+  time ran out, it could stay and cover the buttons beneath it. Its time now starts again when the overlay closes.
 - **Device states no longer stand still after a node drops out of the network.** When the answer to a plugin's report was
   lost, the reports of that plugin instance could wait for up to 30 minutes.
 - **The first state change after a restart starts its automation**, and a state-change trigger on one channel of a device
