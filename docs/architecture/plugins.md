@@ -306,11 +306,10 @@ refuses a `Manual` or `Trigger` start whose version, or a workflow it calls, hol
 `plugin-uninstalled`, the message naming the plugin; `403` on the library's execute endpoint, `409` on a debug-session
 start); a sub-workflow start is admitted, because its root run was admitted earlier.
 The replica then waits up to 30 s, or `Cluster:ActionTimeBudget` when that is shorter (the request is a writing
-handler), for the live runs that use the blocks: state rows in any status that is not terminal
-(`Pending`, `Running`, `Sleeping`, `Waiting`, `Suspended`) whose own version, or any version their pins name, holds a
-block id; a run whose pins cannot be read counts as using them (`ILiveRunsUsingBlocks`). A parked run is among them:
-the workflow library begins a state row for every run when a state store is configured, as Reeve's is, and parks it
-`Suspended`, so parked suspensions are not counted on their own. The count is read from the database, so every
+handler), for the live runs that use the blocks: unfinished runs, waiting for a place, running or parked, whose own version, or any
+version their pins name, holds a block id; a run whose pins cannot be read counts as using them
+(`ILiveRunsUsingBlocks`). A state row of the workflow library's engine that is not terminal counts the same way. The
+count is read from the database, so every
 replica judges the same runs. At zero it removes the plugin's block ids, owner-checked and under
 the replica's gate for plugin types. Otherwise the
 blocks stay until the replica restarts, the refusal stays with them, and the runs still going are reported. The wait runs
@@ -2362,7 +2361,7 @@ opening replica, so the scope's binding has that replica as its home. The home a
 binding: the secret reveal of a block and the script host calls reach the replica that runs the workflow, wherever the
 pool's silo is. `plugin.block.execute` is an envelope call on the same grain, so a run on any replica executes its blocks
 in the pool without a second hop through another backend. Which replica runs a workflow is therefore not decided by
-the pools its blocks are in: a run starts where its trigger or its operator started it.
+the pools its blocks are in: a run runs on the silo that holds its [run grain](cluster.md#the-workflow-run-grain).
 
 The grain is the only copy of the scope's state. A scope that was never opened, came back empty after its silo restarted,
 or was closed answers every call with `NotRunning`, which the proxy raises as the failure of a lost pool, and the node
@@ -3492,8 +3491,9 @@ to the silo that sent it.
 The ordered calls of an instance share one lane, and those of a scope or a viewer the lane of their binding. Calls that share a
 `PoolCallOptions.Lane` are sent one after the other: a call starts when the send before it on the lane has finished, so
 the observer sees them in the order they were made. A repeat at the next replica belongs to its call, so the lane waits for it too. A send that overruns its deadline keeps
-its lane until the observer has finished the call, although its caller has the answer: the silo and the pool clients
-set `WaitForCancellationAcknowledgement`, so Orleans completes a cancelled call only when the other side has answered it, which a home that left never does, so a loss of the home frees the lane without waiting for the answer. A call that waits in its lane past its
+its lane until the observer has finished the call, but for at most five seconds more (`EnvelopeSend.LateAnswer`), although its caller has the answer: the silo and the pool clients
+set `WaitForCancellationAcknowledgement`, so Orleans completes a cancelled call only when the other side has answered it. The observer ends a call at its deadline, so a replica
+that is reachable answers within those seconds; an answer that was lost on its way, for example with the silo the replica was connected to, never comes. A home that left never answers either, and its loss frees the lane at once. A call that waits in its lane past its
 deadline fails with `deadline_exceeded` without being sent, and a caller that gives up while waiting does not hold back
 the calls behind it. `IPoolHostObserver.HostCall` is `[AlwaysInterleave]`: Orleans runs the calls of an observer one at a time otherwise, and a long host call would hold up every other host call of the pool. `PoolHostObserver` is the backend's `IPoolHostObserver`, one per pool and replica
 (`PoolHostObservers`); it registers every `IPoolHostEndpoints` against a registry under a `PoolReplicaId` that is a hash

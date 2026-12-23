@@ -48,6 +48,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
     private readonly IServiceScopeFactory scopes;
     private readonly IMachineProgramSource programs;
     private readonly WorkflowRunScripting scripting;
+    private readonly InterruptedRunHold hold;
     private readonly IWorkflowRunMetrics metrics;
     private readonly MachineLeafRunner runner;
     private readonly TimeSpan giveUp;
@@ -67,8 +68,10 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         WorkflowRunScripting scripting,
         IWorkflowRunMetrics metrics,
         IWorkflowExecutionNotifier notifier,
-        IOptions<DebugOptions> debugOptions)
+        IOptions<DebugOptions> debugOptions,
+        InterruptedRunHold hold)
     {
+        this.hold = hold;
         this.notifier = notifier;
         this.store = store;
         this.scopes = scopes;
@@ -92,7 +95,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
     {
         var execution = new WorkflowRunExecutionCount(metrics);
         var observer = new WorkflowRunObserver(imageWarningBytes, execution, metrics, notifier, observerLogger);
-        var leaves = new WorkflowRunLeafHost(runner, scopes, scripting, execution);
+        var leaves = new WorkflowRunLeafHost(runner, scopes, scripting, execution, hold);
         var kernel = new MachineRunKernel(
             executionId,
             new MachineRunKernelServices(

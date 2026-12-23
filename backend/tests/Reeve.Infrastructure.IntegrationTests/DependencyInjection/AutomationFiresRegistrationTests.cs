@@ -4,34 +4,29 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
-using NSubstitute;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Matching;
 using Reeve.Infrastructure.DependencyInjection;
 using Xunit;
 using Reeve.Tests.Shared;
-using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 
 public sealed class AutomationFiresRegistrationTests
 {
     [Fact]
-    public async Task The_host_stops_the_feeds_first_then_the_waiting_fires_and_then_the_runs()
+    public async Task The_host_stops_the_feeds_before_the_waiting_fires()
     {
         var services = InfrastructureServices();
-        services.AddSingleton(Substitute.For<IWorkflowEngine>());
         await using var provider = services.BuildServiceProvider();
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).ToList();
         int SlotOf(object expected) =>
             hosted.FindIndex(d => d.ImplementationFactory is { } factory && Resolves(factory, provider, expected));
 
-        var runs = SlotOf(provider.GetRequiredService<IAutomationRunStarts>());
         var fires = SlotOf(provider.GetRequiredService<IAutomationFires>());
         var feeds = hosted.FindIndex(d => d.ImplementationType == typeof(TriggerFeedSubscriber));
 
-        runs.Should().BeGreaterThanOrEqualTo(0, "the instance that starts runs must be the one the host waits for");
-        fires.Should().BeGreaterThan(runs, "the host stops in reverse order, and a waiting fire still needs a place to start");
+        fires.Should().BeGreaterThanOrEqualTo(0, "the instance that takes fires must be the one the host waits for");
         feeds.Should().BeGreaterThan(fires, "a report that is matched during the stop must still find an open queue");
     }
 

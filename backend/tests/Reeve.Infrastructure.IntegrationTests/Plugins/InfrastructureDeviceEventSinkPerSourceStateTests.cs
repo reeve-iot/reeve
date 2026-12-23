@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.IntegrationTests.Automations;
+using Reeve.Infrastructure.Workflows.Waking;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -213,8 +215,8 @@ public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
             return Task.CompletedTask;
         });
         var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
-        var predicateFeed = new ReeveWorkflowPredicateWakeFeed(
-            typedFeed, wakeSource, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance);
+        var predicateFeed = new WorkflowRunPropertyWakeFeed(
+            typedFeed, new OneXRunWaker(wakeSource), Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<WorkflowRunPropertyWakeFeed>.Instance);
         await predicateFeed.StartAsync(CancellationToken.None);
 
         await using var sink = CreateSink(provider, instanceId, clock, typedFeed);

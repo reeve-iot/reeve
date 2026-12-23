@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using Microsoft.Extensions.DependencyInjection;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,9 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.EntityFrameworkCore;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Machine.Kernel;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
@@ -73,6 +77,27 @@ public sealed class SuspensionGaugeTests : IDisposable
         await TakeAsync(wired, resumable.Id);
 
         wired.Probe.ScrapeActive()[DomainMetrics.SuspensionKindLabel.Template].Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Parked_machine_runs_are_counted_under_the_label_of_what_they_wait_for()
+    {
+        var wired = Wire(nameof(Parked_machine_runs_are_counted_under_the_label_of_what_they_wait_for));
+        var run = await SeedRunAsync(wired.SeedDb);
+        await wired.Service.SuspendAsync(ARow(run, WorkflowSuspensionKind.Sleep, "sleeper"));
+        foreach (var kind in new[] { "Sleep", "Trigger", "Recheck", "Recheck" })
+        {
+            await ParkMachineRunAsync(wired.SeedDb, run.WorkflowId, kind);
+        }
+
+        wired.Probe.ScrapeActive().Should().BeEquivalentTo(new Dictionary<string, int>
+        {
+            [DomainMetrics.SuspensionKindLabel.Trigger] = 1,
+            [DomainMetrics.SuspensionKindLabel.Template] = 2,
+            [DomainMetrics.SuspensionKindLabel.Sleep] = 2,
+            [DomainMetrics.SuspensionKindLabel.SubWorkflow] = 0,
+            [DomainMetrics.SuspensionKindLabel.Property] = 0,
+        });
     }
 
     [Fact]
@@ -182,6 +207,22 @@ public sealed class SuspensionGaugeTests : IDisposable
             Microsoft.Extensions.Logging.Abstractions.NullLogger<SuspensionGaugeInitializer>.Instance)
             .StartAsync(CancellationToken.None).GetAwaiter().GetResult();
         return (service, probe, seedDb);
+    }
+
+    private static async Task ParkMachineRunAsync(ReeveDbContext db, Guid workflowId, string parkedKind)
+    {
+        var services = new ServiceCollection();
+        services.AddWorkflowContextOver(db.Database.GetConnectionString()!);
+        await using var provider = services.BuildServiceProvider();
+        var store = db.WorkflowStore();
+        var version = await store.WorkflowVersions.Where(row => row.WorkflowId == workflowId).Select(row => row.Id).SingleAsync();
+        var owner = await store.Workflows.Where(row => row.Id == workflowId).Select(row => row.CreatedByUserId).SingleAsync();
+        var executionId = Guid.NewGuid();
+        await new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()).AdmitAsync(new MachineRunAdmission(
+            executionId, workflowId, "{}"u8.ToArray(), "{}", owner, null, WorkflowStartKind.Manual,
+            WorkflowTraceMode.Full, true, DateTimeOffset.UtcNow, [new MachineRunPin(workflowId, version)]));
+        await store.Database.ExecuteSqlAsync(
+            $"UPDATE automation.machine_runs SET state = 'Parked', parked_kind = {parkedKind} WHERE execution_id = {executionId}");
     }
 
     private static async Task<SeededRun> SeedRunAsync(ReeveDbContext db)

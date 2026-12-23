@@ -57,5 +57,7 @@ public sealed class WorkflowRunExecutionCountTests
         public void RunStoppedExecuting() => Gauge--;
 
         public void RunFinished(string status, double durationSeconds) => throw new NotSupportedException();
+
+        public void NodeFailed(string blockType, string policy, bool caught, string exceptionType) => throw new NotSupportedException();
     }
 }

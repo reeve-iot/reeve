@@ -828,7 +828,7 @@ alert catalogue.
 | `Workflow:ExecutionHistory:DeleteBatchSize` | `1000` | 50-50000. Rows per delete statement |
 | `Workflow:ExecutionHistory:MaxDeletesPerSweep` | `50000` | 50-5000000. Per-table ceiling for one sweep, so a first run over years of backlog does not monopolise the database; the rest waits for the next pass |
 | `Workflow:ExecutionHistory:MaxSweepSeconds` | `60` | 1-3600. Seconds one sweep spends per table; a sweep that stops with rows still expired comes back after a pause rather than after the interval |
-| `Debug:SnapshotRetentionDays` | `7` | 1-365. How long a workflow debug session and its snapshots survive |
+| `Debug:SnapshotRetentionDays` | `7` | 1-365. No effect: debug sessions live in memory ([workflow debug sessions](#workflow-debug-sessions)) |
 | `Debug:OrphanedSessionTimeoutSeconds` | `300` | A paused debug session nobody drives for this long is abandoned and its run is ended |
 | `EgressLog:RetentionDays` | `90` | See [outbound network control](#outbound-network-control) |
 
@@ -849,10 +849,8 @@ negative day count would put the cutoff at or beyond now and delete versions tha
 
 ### Workflow debug sessions
 
-`Debug:SnapshotRetentionDays` governs how long a debug session's row and its snapshot blobs survive, swept hourly.
-Status is not part of the rule: a session abandoned mid-debug never reaches a terminal one, and a status-filtered
-sweep would keep it, its snapshots and its blobs forever. Reeve validates this one at start-up, so a value outside the
-range stops the host. The workflow library's sweep clamps it as well, for hosts that configure the library directly.
+A debug session and its newest 50 snapshots live in memory for 24 hours after the last use and are lost with their
+replica. `Debug:SnapshotRetentionDays` has no effect; a value outside its range still stops the host at start-up.
 
 ### Automation run history
 
@@ -863,26 +861,25 @@ Deleting the log cascades to the rest, so one retention setting governs all five
 Only *finished* runs are eligible. A run still executing, and a state row still Pending, Running, Sleeping or
 Suspended, is live engine state, not history, so age alone never makes it a candidate; a run suspended on a wait
 block survives however long it waits. The sweep is gated on a cluster mutex, so exactly one replica performs it per
-tick. Debug sessions are swept on their own, tighter clock: their snapshots carry full variable state into object
-storage and cost far more per run than a log row.
+tick.
 
 ## Automations
 
 | Setting | Default | Effect |
 |---|---|---|
 | `Workflow:Engine:ReplicaId` | none, required unless `REPLICA_ID` is set | The replica id, also stamped on execution rows. `REPLICA_ID` wins when both are set. On Kubernetes, set it from the pod name, which must be 100 characters or fewer; a longer one stops the replica starting. Unset, with no `REPLICA_ID`, the host refuses to start |
-| `Workflow:Engine:ResumeIntervalSeconds` | `30` | How often every replica's recovery sweep scans for runs a dead replica left behind. The claim is a compare-and-swap, so a row two sweeps see is taken by one. 1-3600 |
-| `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | Age, counted from the run's start, past which recovery stops retrying a replay that admission refuses (for example because a peer holds a `Single` workflow's place). A younger refused run returns to the next scan, about every five minutes. An older one ends `Failed` with `not_admitted`. A run already older than this when its replica dies gets exactly one admission attempt. It is also how long the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain) waits for an unavailable block before it ends a run. 60-86400 |
-| `Workflow:Engine:RunImageWarningBytes` | `1048576` | A run image larger than this is logged as a Warning, once per activation of the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain), which no start uses. 65536-1073741824 |
-| `Workflow:Engine:ResumeMaxBatch` | `50` | Rows claimed per sweep. 1-1000 |
-| `Workflow:Engine:CancellationPollSeconds` | `5` | How often a sleeping `WaitForDuration` wakes to notice it was cancelled and renew its row. 1-3600 |
-| `Workflow:Engine:AuditTransitions` | `false` | Audits every state transition. Debugging only: high-throughput automations produce enormous volume |
+| `Workflow:Engine:ResumeIntervalSeconds` | `30` | 1-3600. No effect |
+| `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | How long the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain) waits for an unavailable block before it ends a run `machine_block_not_registered`. 60-86400 |
+| `Workflow:Engine:RunImageWarningBytes` | `1048576` | A run image larger than this is logged as a Warning, once per activation of the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain). 65536-1073741824 |
+| `Workflow:Engine:ResumeMaxBatch` | `50` | 1-1000. No effect |
+| `Workflow:Engine:CancellationPollSeconds` | `5` | 1-3600. No effect |
+| `Workflow:Engine:AuditTransitions` | `false` | No effect |
 | `Workflow:Engine:ContainerTimeoutSeconds` | unset | A deadline on every loop, if/else and try/catch that names none of its own. Unset means none: the engine cannot size a container's body, and a guessed deadline cuts a branch between opening a valve and closing it, and repeats the branch whole wherever that container's retry is on. 1-86400 when set |
-| `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` | `30` | A `WaitForDuration` at least this long parks its run as a suspension row instead of holding it in memory. Empty disables it, `0` is rejected. Only a root-canvas sleep on a `Single` or `Restart` automation parks, and only when the run has no recorded debug log, no execution timeout, no multi-attempt retry policy and a payload under the suspension cap. Keep it the same on every replica. To disable it safely, set it to `86400`, wait until no parked sleep is left, then set it empty. 1-86400 when set |
+| `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` | `30` | 1-86400 or empty. No effect: every `WaitForDuration` parks its run |
 | `Workflow:Engine:RetryOnlyIdempotentBlocks` | `true` | A node that says nothing about retry is retried only when its block declares it may be repeated. `false` retries every such node on a timeout, an `HttpRequestException` or a cancellation the run did not cause, notifications, containers and HTTP requests included, and `HttpRequest` raises that exception for any non-success status. A node's own On or Off wins either way. The editor's **Default: the block decides** is worded for `true` |
 | `Workflow:TraceMode` | `Errors` | How much of a run the engine traces: `Errors` or `Full` |
 | `Workflow:MaxPayloadValueBytes` | `1024` | Size bound the engine applies to a payload value it records. Above 0 |
-| `Workflow:WaitPollIntervalSeconds` | `5` | How often the workflow library's waker looks at every parked row: a `WaitTemplate` is evaluated and a passed deadline is noticed on this cadence, one cadence for every parked template; a block's `PollIntervalSecondsOverride` is not read. 5-3600 |
+| `Workflow:WaitPollIntervalSeconds` | `5` | How often a parked `WaitTemplate` is evaluated again; a block's `PollIntervalSecondsOverride` is not read. 5-3600 |
 | `Workflow:JournalReconcileIntervalSeconds` | `900` | 1-86400. How often the owning replica closes journal entries left open over a run that has ended |
 | `Workflow:JournalReconcileGraceMinutes` | `15` | 1-1440. How long the pass waits before it closes an entry, applied to the entry's age and to the end of its run |
 | `Workflow:JournalReconcileMaxBatch` | `200` | 1-5000. Most entries one pass closes; the rest wait for the next pass |
@@ -1527,7 +1524,7 @@ the backend's side. See
 | `analytics.rawRetentionDays` | `90` | `Analytics__RawRetentionDays`: how long raw telemetry is kept. |
 | `analytics.hourlyRetentionDays` | `1825` | `Analytics__HourlyRetentionDays`: how long hourly aggregates are kept. |
 | `analytics.routingThresholdDays` | `7` | `Analytics__RoutingThresholdDays`: a query window up to this width reads raw telemetry; a wider one reads the hourly aggregates. |
-| `automations.durableSleep.parkWhenAtLeastSeconds` | `30` | `Workflow__Engine__DurableSleepParkWhenAtLeastSeconds` (1-86400): a wait at least this long parks its run as a database row instead of holding it in memory. `null` or `""` disables parking (the chart sends an empty value). Set it on every replica in one rollout. To turn parking off safely, first set `86400`, wait until no parked sleep is left, then set `null`; see [automation and workflows](../reference/automation-and-workflows.md). |
+| `automations.durableSleep.parkWhenAtLeastSeconds` | `30` | `Workflow__Engine__DurableSleepParkWhenAtLeastSeconds`: no effect. The chart still refuses a value outside 1-86400; `null` or `""` sends an empty value |
 | `automations.freshness.presenceLabelTtlSeconds` | `2700` | `Automations__Freshness__PresenceLabelTtlSeconds`: how long a phone may be silent before its card reads "stale" and its source health decays to Degraded. The compiled default, 900 s, assumes the client's 5-minute reporting interval holds; Android Doze stretches a stationary handset past it. 45 minutes clears that without hiding a handset that has gone quiet. The other freshness thresholds stay at their compiled defaults, because they depend on device cadences the chart cannot know. |
 
 ### Observability

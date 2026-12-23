@@ -1,8 +1,10 @@
+#pragma warning disable RWMACHINE001
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Telemetry;
+using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
 
@@ -25,6 +27,21 @@ public sealed class SuspensionGaugeInitializer(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
+    private static void Add(Dictionary<string, int> counts, string? label, int count)
+    {
+        if (label is not null)
+            counts[label] = counts.GetValueOrDefault(label) + count;
+    }
+
+    private static string? LabelOfParked(string kind) => kind switch
+    {
+        nameof(MachineRunParkedKind.Sleep) => DomainMetrics.SuspensionKindLabel.Sleep,
+        nameof(MachineRunParkedKind.Trigger) => DomainMetrics.SuspensionKindLabel.Trigger,
+        nameof(MachineRunParkedKind.Recheck) => DomainMetrics.SuspensionKindLabel.Template,
+        _ => null,
+    };
+
+    private sealed record ParkedRuns(string Kind, int Count);
 
     private IReadOnlyDictionary<string, int>? CountByKind()
     {
@@ -41,12 +58,22 @@ public sealed class SuspensionGaugeInitializer(
                 .Select(group => new { Kind = group.Key, Count = group.Count() })
                 .ToList();
 
+            var parked = db.Database.SqlQueryRaw<ParkedRuns>(
+                    """
+                    SELECT parked_kind AS "Kind", COUNT(*)::int AS "Count" FROM automation.machine_runs
+                    WHERE state = 'Parked' GROUP BY parked_kind
+                    """)
+                .ToList();
+
             var counts = new Dictionary<string, int>();
             foreach (var row in rows)
             {
-                if (DomainMetrics.SuspensionKindLabel.Of(row.Kind) is not { } label)
-                    continue;
-                counts[label] = counts.GetValueOrDefault(label) + row.Count;
+                Add(counts, DomainMetrics.SuspensionKindLabel.Of(row.Kind), row.Count);
+            }
+
+            foreach (var row in parked)
+            {
+                Add(counts, LabelOfParked(row.Kind), row.Count);
             }
 
             Interlocked.Exchange(ref unreadable, 0);

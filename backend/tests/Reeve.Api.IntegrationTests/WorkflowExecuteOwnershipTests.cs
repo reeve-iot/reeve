@@ -34,7 +34,7 @@ public sealed class WorkflowExecuteOwnershipTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         var created = await client.PostAsJsonAsync("/api/workflows",
-            new CreateWorkflowRequest("Execute ownership wf", "x", SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest("Execute ownership wf", "x", SeededWorkflow.OneBlock, null, null));
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         return (await created.Content.ReadCreatedWorkflowAsync())!.Id;
     }

@@ -10,6 +10,9 @@ internal static class SeededWorkflow
     public const string StartOnly =
         """{"nodes":[{"id":"__workflow_input__","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""";
 
+    public const string OneBlock =
+        """{"nodes":[{"id":"__workflow_input__","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}},{"id":"work","blockTypeId":"Expression","position":{"x":100,"y":0},"configuration":{"Expression":"expr:1 + 1"}}],"edges":[{"id":"e0","sourceNodeId":"__workflow_input__","targetNodeId":"work","mappings":{}}]}""";
+
     private static readonly ConditionalWeakTable<Workflow, Documents> Seeded = new();
 
     public static Workflow New(Guid id, string name, string? description, string definitionJson,

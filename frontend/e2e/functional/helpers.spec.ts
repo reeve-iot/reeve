@@ -80,10 +80,10 @@ test.describe('Helpers MVP', () => {
             name: `Helper WF ${suffix}`,
             definitionJson: linearWorkflowDefinition([
               {
-                id: 'out',
-                blockTypeId: 'WorkflowOutput',
+                id: 'sum',
+                blockTypeId: 'Math',
                 position: { x: 100, y: 100 },
-                configuration: {},
+                configuration: { A: 1, B: 1, Op: 'Add' },
               },
             ]),
           },

@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Workflows.Waking;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -190,7 +191,7 @@ public sealed class WakerHelperReadTests
             return Task.CompletedTask;
         });
         var feed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
-        await new ReeveWorkflowPredicateWakeFeed(feed, source, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<ReeveWorkflowPredicateWakeFeed>.Instance)
+        await new WorkflowRunPropertyWakeFeed(feed, new OneXRunWaker(source), Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<WorkflowRunPropertyWakeFeed>.Instance)
             .StartAsync(CancellationToken.None);
 
         return new Wired(db, workflow, deviceId, engine, waker, feed, wakes, wakerResolver, runResolver, queries);

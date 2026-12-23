@@ -7,6 +7,8 @@ namespace Reeve.Infrastructure.Workflows.Starts;
 internal sealed record WorkflowCall(WorkflowStartCommand Command)
 {
     public bool CancelsRun { get; init; }
+
+    public CancellationToken HostStopping { get; init; }
 }
 
 internal abstract record WorkflowCallResult

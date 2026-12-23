@@ -52,7 +52,7 @@ internal sealed partial class WorkflowRunGrain(
         scheduler = TaskScheduler.Current;
         stepTimer = CreateTimer(StepAsync);
         wakeTimer = CreateTimer(WakeTimerAsync);
-        var opened = kernels.Open(ExecutionId, new WorkflowRunSchedule(this, kernels.Clock, retryInterval), retryInterval);
+        var opened = kernels.Open(ExecutionId, new WorkflowRunSchedule(this, kernels.Clock, retryInterval, options.Value.ReminderPeriod), retryInterval);
         MachineRunActivation activation;
         try
         {

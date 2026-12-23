@@ -339,6 +339,10 @@ internal sealed class RunMeter
         public void RunStoppedExecuting() => meter.executing.AddOrUpdate(name, -1, (_, count) => count - 1);
 
         public void RunFinished(string status, double durationSeconds) => meter.finished.Enqueue((name, status, durationSeconds));
+
+        public void NodeFailed(string blockType, string policy, bool caught, string exceptionType)
+        {
+        }
     }
 }
 

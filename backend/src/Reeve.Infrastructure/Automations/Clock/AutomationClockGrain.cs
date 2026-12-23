@@ -20,7 +20,7 @@ internal sealed class AutomationClockGrain(
 
     public static readonly TimeSpan Step = TimeSpan.FromSeconds(1);
 
-    public static readonly TimeSpan LongestWaitForPlugins = TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan LongestWaitForPlugins = PluginStartWait.Longest;
 
     private readonly TimeProvider time = applicationClock.Time;
     private AutomationClock clock = null!;
@@ -44,7 +44,7 @@ internal sealed class AutomationClockGrain(
         automations = scope.ServiceProvider.GetRequiredService<IConfigView<AutomationState>>();
         replicas = scope.ServiceProvider.GetRequiredService<IBackendReplicas>();
         startsWithoutPluginsAt = time.GetUtcNow() + LongestWaitForPlugins;
-        waitsForAdapters = replicas.Active.Count == 1 && time.GetUtcNow() - replicas.Self.StartedAt < LongestWaitForPlugins;
+        waitsForAdapters = PluginStartWait.IncludesAdapters(replicas, time.GetUtcNow());
         hostStopping = scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
         automations.Changed += OnAutomationsChanged;
         replicas.Changed += OnReplicasChanged;
@@ -69,15 +69,11 @@ internal sealed class AutomationClockGrain(
 
     private async Task RunSchedulesAsync(CancellationToken cancellationToken)
     {
-        // A stopping replica refuses to start runs, so an occurrence whose mark it advanced would be lost.
         if (hostStopping.IsCancellationRequested || (!automationsChanged && time.GetUtcNow() < nextTick))
         {
             return;
         }
 
-        // After a start of the only backend the plugins and their adapters come up last. A run started before them could
-        // not command a device. A clock that moved here from a lost replica does not wait for the adapters: one of them may
-        // need minutes to notice the loss, and the other automations must not wait for it.
         waitsForPlugins = waitsForPlugins && time.GetUtcNow() < startsWithoutPluginsAt && !await ArePluginsReadyAsync(cancellationToken);
         if (waitsForPlugins)
         {

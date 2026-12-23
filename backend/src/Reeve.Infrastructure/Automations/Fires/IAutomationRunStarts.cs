@@ -1,11 +1,10 @@
 using System.Text;
-using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations.Fires;
 
 public interface IAutomationRunStarts
 {
-    Task<WorkflowAdmissionDecision> StartAsync(AutomationRunStart start, CancellationToken cancellationToken);
+    Task<AutomationFireResult> StartAsync(AutomationRunStart start, CancellationToken cancellationToken);
 }
 
 public sealed record AutomationRunStart(

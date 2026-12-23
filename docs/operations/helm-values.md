@@ -284,9 +284,8 @@ database needs longer. Set the timeout with `backend.extraEnv`.
 | `preStopSleepSeconds` | `5` | A native `preStop` sleep before anything else (0 to 60; 0 renders no `preStop`) |
 
 The timeout is one budget, not one per service. The host stops its hosted services one after another under it, so what
-the earlier ones spend is gone. The services that spend it include the trigger-run dispatcher draining its workers,
-plugin shutdown stopping every running instance in turn, the blocked-egress writer draining its buffer, and the
-workflow library's durable-sleep waker saving the runs it resumed. Several reach third-party code, so size the window
+the earlier ones spend is gone. The services that spend it include the fire queues draining,
+plugin shutdown stopping every running instance in turn, and the blocked-egress writer draining its buffer. Several reach third-party code, so size the window
 against the plugins and triggers you actually run.
 
 A service that honours the shutdown token is cut off when the budget runs out, but stopping and disposing a trigger

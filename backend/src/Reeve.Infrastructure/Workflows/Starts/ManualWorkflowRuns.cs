@@ -1,5 +1,6 @@
 #pragma warning disable RWMACHINE001
 
+using Microsoft.Extensions.Hosting;
 using Reeve.Application.Workflows;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
@@ -7,7 +8,7 @@ using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Starts;
 
-internal sealed class ManualWorkflowRuns(IWorkflowCalls calls) : IManualWorkflowRuns
+internal sealed class ManualWorkflowRuns(IWorkflowCalls calls, IHostApplicationLifetime host) : IManualWorkflowRuns
 {
     public async Task<IReadOnlyDictionary<string, object?>> RunAsync(ManualWorkflowRun run, CancellationToken cancellationToken)
     {
@@ -19,7 +20,7 @@ internal sealed class ManualWorkflowRuns(IWorkflowCalls calls) : IManualWorkflow
         WorkflowCallResult result;
         try
         {
-            result = await calls.CallAsync(new WorkflowCall(command) { CancelsRun = true }, cancellationToken);
+            result = await calls.CallAsync(new WorkflowCall(command) { CancelsRun = true, HostStopping = host.ApplicationStopping }, cancellationToken);
         }
         catch (WorkflowStartRefusedException refused) when (refused.Code == MachineKernelRules.RunEndsAtStart)
         {

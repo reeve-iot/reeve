@@ -207,6 +207,12 @@ internal sealed class PoolHostArrangement
             $"replica {index} connects its client to the silo of {pool.Id}",
             PoolHostBounds.Admission)));
 
+    public Task WaitConnectedAtFactoryHostAsync() =>
+        Waits.UntilAsync(
+            () => pools.All(poolId => factory.Services.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == poolId)),
+            "the factory host connects its client to the silo of the pool",
+            PoolHostBounds.Admission);
+
     public async Task AddSiloAsync(HostedPool pool) => addedSilos.Add(await StartSiloAsync(pool));
 
     public async Task LoseSiloAsync(HostedPool pool)

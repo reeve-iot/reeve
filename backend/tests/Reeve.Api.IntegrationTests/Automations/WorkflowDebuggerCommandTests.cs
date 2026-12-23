@@ -5,6 +5,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
+using Reeve.Application.Workflows;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -144,8 +145,27 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
         return session.Id;
     }
 
-    private IWorkflowDebugSessionService GetDebugService()
-        => factory.Services.GetRequiredService<IWorkflowDebugSessionService>();
+    private DebugCommands GetDebugService()
+        => new(factory.Services.GetRequiredService<IWorkflowDebugSessions>());
+
+    private sealed class DebugCommands(IWorkflowDebugSessions sessions)
+    {
+        public Task StepAsync(Guid sessionId) => SendAsync(sessionId, WorkflowDebugSessionCommand.Step, null);
+
+        public Task StepIntoAsync(Guid sessionId) => SendAsync(sessionId, WorkflowDebugSessionCommand.Step, null);
+
+        public Task StepOverAsync(Guid sessionId) => SendAsync(sessionId, WorkflowDebugSessionCommand.Step, null);
+
+        public Task ResumeAsync(Guid sessionId, Guid actorUserId) =>
+            SendAsync(sessionId, WorkflowDebugSessionCommand.Resume, actorUserId);
+
+        public Task KillAsync(Guid sessionId, Guid actorUserId, string reason) =>
+            SendAsync(sessionId, WorkflowDebugSessionCommand.Kill, actorUserId);
+
+        private async Task SendAsync(Guid sessionId, WorkflowDebugSessionCommand command, Guid? actorUserId) =>
+            (await sessions.CommandAsync(sessionId, command, actorUserId, CancellationToken.None))
+                .Outcome.Should().Be(WorkflowDebugAnswerOutcome.Applied);
+    }
 
     private async Task<WorkflowDebugSessionResponse?> PollUntilAsync(
         Guid sessionId,

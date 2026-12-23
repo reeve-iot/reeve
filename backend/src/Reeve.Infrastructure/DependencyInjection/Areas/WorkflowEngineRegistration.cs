@@ -67,7 +67,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Application.Automations.IWorkflowSuspensionService,
             Reeve.Infrastructure.Automations.WorkflowSuspensionService>();
         services.AddSingleton<Automations.Seams.ReeveWorkflowWakeSource>();
-        services.AddHostedService<Automations.Seams.ReeveWorkflowPredicateWakeFeed>();
+        services.AddHostedService<Reeve.Infrastructure.Workflows.Waking.WorkflowRunPropertyWakeFeed>();
     }
 
     internal static IServiceCollection AddWorkflowBlockRegistry(this IServiceCollection services) =>
@@ -79,15 +79,6 @@ public static partial class ServiceCollectionExtensions
 
     internal static IServiceCollection AddWorkflowBlockFacadeScope(this IServiceCollection services) =>
         services.AddScoped<Automations.Seams.WorkflowBlockFacadeScope>();
-
-    internal static readonly ReeveWorkflow.Core.Model.WorkflowSuspensionKind[] WakerKinds =
-    [
-        ReeveWorkflow.Core.Model.WorkflowSuspensionKind.WaitForTrigger,
-        ReeveWorkflow.Core.Model.WorkflowSuspensionKind.WaitTemplate,
-        ReeveWorkflow.Core.Model.WorkflowSuspensionKind.Sleep,
-        ReeveWorkflow.Core.Model.WorkflowSuspensionKind.SubWorkflow,
-        ReeveWorkflow.Core.Model.WorkflowSuspensionKind.Predicate
-    ];
 
     private static void RegisterWorkflowEngine(IServiceCollection services, IConfiguration configuration, string boundConnectionString)
     {
@@ -170,22 +161,9 @@ public static partial class ServiceCollectionExtensions
             engine.MaxPayloadValueBytes = options.MaxPayloadValueBytes;
             engine.SleepPollInterval = TimeSpan.FromSeconds(options.Engine.CancellationPollSeconds);
             engine.LoggerCategory = Reeve.Application.Abstractions.WorkflowTelemetryNames.LoggerCategory;
-            engine.Recovery.Enabled = true;
+            engine.Recovery.Enabled = false;
             engine.Recovery.AbandonedAfter = Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore.AbandonedAfter;
-            engine.Recovery.SweepInterval = TimeSpan.FromSeconds(options.Engine.ResumeIntervalSeconds);
-            engine.Recovery.BatchSize = options.Engine.ResumeMaxBatch;
-            engine.Recovery.GiveUpOnRefusalAfter =
-                TimeSpan.FromSeconds(options.Engine.RefusedReplayGiveUpAfterSeconds);
-            engine.HandOverRunsOnStop = true;
-            engine.DurableSleep.ParkWhenAtLeast = options.Engine.DurableSleepParkWhenAtLeastSeconds is { } parkSeconds
-                ? TimeSpan.FromSeconds(parkSeconds)
-                : null;
-            engine.Waker = engine.Waker with
-            {
-                Enabled = true,
-                Kinds = [.. WakerKinds],
-                PollInterval = TimeSpan.FromSeconds(options.WaitPollIntervalSeconds)
-            };
+            engine.Waker = engine.Waker with { Enabled = false };
             engine.DefaultContainerTimeoutSeconds = options.Engine.ContainerTimeoutSeconds;
             engine.RetryOnlyIdempotentBlocks = options.Engine.RetryOnlyIdempotentBlocks;
         })

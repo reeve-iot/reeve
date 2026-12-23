@@ -27,6 +27,11 @@ internal sealed partial class WorkflowCalls(
         catch (WorkflowStartUnansweredException unanswered)
             when (cancellationToken.IsCancellationRequested && unanswered.Kind == WorkflowStartUnansweredKind.Undecided)
         {
+            if (call.HostStopping.IsCancellationRequested)
+            {
+                throw new WorkflowOutcomeLostException(call.Command.WorkflowId, unanswered.ExecutionId, unanswered);
+            }
+
             await LeaveAsync(call, unanswered.ExecutionId);
             throw new OperationCanceledException(cancellationToken);
         }
@@ -51,15 +56,20 @@ internal sealed partial class WorkflowCalls(
     private async Task<WorkflowCallResult> FollowAsync(
         WorkflowCall call, Guid executionId, MachineProgram program, bool waitsForPlace, CancellationToken cancellationToken)
     {
+        using var ends = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, call.HostStopping);
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (waitsForPlace && await PlaceAsync(call.Command.WorkflowId, executionId, program, cancellationToken) is { } ended)
+            ends.Token.ThrowIfCancellationRequested();
+            if (waitsForPlace && await PlaceAsync(call.Command.WorkflowId, executionId, program, ends.Token) is { } ended)
             {
                 return ended;
             }
 
-            return await SettleAsync(call.Command.WorkflowId, executionId, program, cancellationToken);
+            return await SettleAsync(call.Command.WorkflowId, executionId, program, ends.Token);
+        }
+        catch (Exception fault) when (call.HostStopping.IsCancellationRequested)
+        {
+            throw new WorkflowOutcomeLostException(call.Command.WorkflowId, executionId, fault);
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {

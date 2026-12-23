@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Workflows.Grains;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -65,7 +66,7 @@ public sealed class WorkflowRunLeafHostTests
         var (runner, program, image) = await ParkedOnAFalseCheckAsync();
         await using var provider = Provider();
         var scopes = new CountingScopes(provider.GetRequiredService<IServiceScopeFactory>());
-        await using var host = new WorkflowRunLeafHost(runner, scopes, Permitting(), Uncounted());
+        await using var host = new WorkflowRunLeafHost(runner, scopes, Permitting(), Uncounted(), Unheld());
 
         var answer = await host.DeliverAsync(program, image, new MachineWakeDelivery("k", null, null), CancellationToken.None);
 
@@ -82,7 +83,7 @@ public sealed class WorkflowRunLeafHostTests
         var (runner, program, image) = await ParkedOnAFalseCheckAsync();
         await using var provider = Provider();
         var scopes = new CountingScopes(provider.GetRequiredService<IServiceScopeFactory>());
-        await using var host = new WorkflowRunLeafHost(runner, scopes, Permitting(), Uncounted());
+        await using var host = new WorkflowRunLeafHost(runner, scopes, Permitting(), Uncounted(), Unheld());
 
         Func<Task> wake = resume
             ? () => host.ResumeAsync(program, image, MachineDue.TimedOut, CancellationToken.None)
@@ -101,7 +102,7 @@ public sealed class WorkflowRunLeafHostTests
         var (runner, program, image) = await ParkedOnAFalseCheckAsync();
         await using var provider = Provider();
         var scopes = new CountingScopes(provider.GetRequiredService<IServiceScopeFactory>());
-        await using var host = new WorkflowRunLeafHost(runner, scopes, Denying(image), Uncounted());
+        await using var host = new WorkflowRunLeafHost(runner, scopes, Denying(image), Uncounted(), Unheld());
         _ = host.Services;
 
         Func<Task> wake = resume
@@ -120,7 +121,7 @@ public sealed class WorkflowRunLeafHostTests
         var (runner, program, image) = await ParkedOnAFalseCheckAsync();
         await using var provider = Provider();
         await using var host = new WorkflowRunLeafHost(
-            runner, provider.GetRequiredService<IServiceScopeFactory>(), Scripted(image, permitted).Scripting, Uncounted());
+            runner, provider.GetRequiredService<IServiceScopeFactory>(), Scripted(image, permitted).Scripting, Uncounted(), Unheld());
 
         Func<Task> end = () => host.BeforeSleepEndsAsync(program, image, CancellationToken.None);
 
@@ -141,7 +142,7 @@ public sealed class WorkflowRunLeafHostTests
         await using var provider = Provider();
         var (scripting, scope) = Scripted(image, permitted: true);
         await using var host = new WorkflowRunLeafHost(
-            runner, provider.GetRequiredService<IServiceScopeFactory>(), scripting, Uncounted());
+            runner, provider.GetRequiredService<IServiceScopeFactory>(), scripting, Uncounted(), Unheld());
         var delivery = new MachineWakeDelivery("k", null, null);
         await host.DeliverAsync(program, image, delivery, CancellationToken.None);
         await host.DeliverAsync(program, image, delivery, CancellationToken.None);
@@ -213,7 +214,16 @@ public sealed class WorkflowRunLeafHostTests
             new WorkflowGraphExecutorOptions { TimeProvider = TimeProvider.System }, TimeSpan.FromSeconds(5)),
         provider.GetRequiredService<IServiceScopeFactory>(),
         Permitting(),
-        Uncounted());
+        Uncounted(),
+        Unheld());
+
+    private static InterruptedRunHold Unheld()
+    {
+        var replicas = Substitute.For<IBackendReplicas>();
+        replicas.Self.Returns(new ReplicaInfo("only", "build", "address", DateTimeOffset.MinValue));
+        return new InterruptedRunHold(
+            replicas, Substitute.For<IServiceScopeFactory>(), TimeProvider.System, TimeProvider.System, NullLogger<InterruptedRunHold>.Instance);
+    }
 
     private static WorkflowRunExecutionCount Uncounted() => new(Substitute.For<IWorkflowRunMetrics>());
 

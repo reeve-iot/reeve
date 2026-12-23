@@ -4,11 +4,11 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
-using Reeve.Infrastructure.Tests.Plugins;
-using Reeve.Tests.Shared;
-using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
+using Reeve.Infrastructure.Tests.Plugins;
+using ReeveWorkflow.Abstractions;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Automations.Fires;
@@ -93,7 +93,7 @@ public sealed class AutomationFiresTests
 
         (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.NotStarted);
 
-        rig.Wakes.Should().ContainSingle().Which.ExecutionLogId.Should().Be(rig.WaitingRun);
+        rig.Waker.Wakes.Should().ContainSingle().Which.RunId.Should().Be(rig.WaitingRun);
         rig.Starts.Asked.Should().BeEmpty();
     }
 
@@ -121,7 +121,7 @@ public sealed class AutomationFiresTests
 
         await rig.Fires.FireAsync(fire, CancellationToken.None);
 
-        var data = rig.Wakes.Should().ContainSingle().Which.Data!["triggerData"].Should().BeOfType<JsonObject>().Subject;
+        var data = rig.Waker.Wakes.Should().ContainSingle().Which.Payload!["triggerData"].Should().BeOfType<JsonObject>().Subject;
         data["zone"]!.GetValue<string>().Should().Be("porch");
         data[TriggerEnvelope.IdKey]!.GetValue<string>().Should().Be(fire.TriggerId.ToString());
         DateTimeOffset.Parse(data[TriggerEnvelope.FiredAtKey]!.GetValue<string>()).Should().Be(AutomationFiresRig.Occurred);
@@ -150,12 +150,14 @@ public sealed class AutomationFiresTests
     [Fact]
     public async Task A_failed_wake_does_not_stop_the_start()
     {
-        await using var rig = new AutomationFiresRig(TestWakeSource.Failing());
+        await using var rig = new AutomationFiresRig();
+        rig.Waker.Failure = new InvalidOperationException("the parked runs could not be read");
         var fire = await rig.AutomationAsync();
 
         (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.Started);
 
-        rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which.Should().Contain(fire.TriggerId.ToString());
+        rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which.Should()
+            .Contain(fire.TriggerId.ToString()).And.Contain("a run it did not reach did not get this fire");
     }
 
     [Fact]
@@ -184,15 +186,15 @@ public sealed class AutomationFiresTests
     }
 
     [Theory]
-    [InlineData(WorkflowAdmissionDecisionKind.Admitted, AutomationFireResult.Started)]
-    [InlineData(WorkflowAdmissionDecisionKind.Queued, AutomationFireResult.Queued)]
-    [InlineData(WorkflowAdmissionDecisionKind.Refused, AutomationFireResult.NotStarted)]
-    public async Task The_result_says_what_the_admission_decided(WorkflowAdmissionDecisionKind decided, AutomationFireResult result)
+    [InlineData(AutomationFireResult.Started)]
+    [InlineData(AutomationFireResult.Queued)]
+    [InlineData(AutomationFireResult.NotStarted)]
+    public async Task The_result_is_the_answer_of_the_start(AutomationFireResult answer)
     {
         await using var rig = new AutomationFiresRig();
-        rig.Starts.Answer = decided;
+        rig.Starts.Answer = answer;
 
-        (await rig.Fires.FireAsync(await rig.AutomationAsync(), CancellationToken.None)).Should().Be(result);
+        (await rig.Fires.FireAsync(await rig.AutomationAsync(), CancellationToken.None)).Should().Be(answer);
     }
 
     [Fact]
