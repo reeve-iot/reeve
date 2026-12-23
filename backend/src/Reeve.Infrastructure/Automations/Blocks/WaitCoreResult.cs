@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations.Blocks;

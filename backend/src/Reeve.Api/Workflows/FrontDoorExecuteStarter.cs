@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using Reeve.Application.Workflows;
 using ReeveWorkflow.AspNetCore;
 

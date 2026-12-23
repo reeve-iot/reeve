@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using Microsoft.Extensions.Hosting;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;

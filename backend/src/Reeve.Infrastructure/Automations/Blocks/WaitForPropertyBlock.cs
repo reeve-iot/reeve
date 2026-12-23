@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Diagnostics;
 using System.Text.Json;
 using Reeve.Application.Automations;

@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Workflows;
