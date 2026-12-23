@@ -7,7 +7,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
-using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration.Managed;

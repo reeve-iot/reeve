@@ -25,7 +25,7 @@ namespace Reeve.Infrastructure.DependencyInjection;
 
 public static partial class ServiceCollectionExtensions
 {
-    private static void RegisterCredentialProtection(IServiceCollection services, IConfiguration configuration)
+    private static void RegisterCredentialProtection(IServiceCollection services)
     {
         services.AddDataProtection()
             .PersistKeysToDbContext<ReeveDbContext>();

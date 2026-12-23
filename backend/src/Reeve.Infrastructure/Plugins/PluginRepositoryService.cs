@@ -59,8 +59,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
     private readonly PluginRepositorySynchronizer synchronizer;
     private readonly PluginRepositoryAdministration repositories;
     private readonly TrustedSigningKeyAdministration trustedKeys;
-    private readonly PluginsOptions options;
-    private readonly ILogger<PluginRepositoryService> logger;
 
     public PluginRepositoryService(
         ReeveDbContext db,
@@ -114,8 +112,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
         TimeProvider? timeProvider = null,
         IInstalledSignatureRevalidator? signatureRevalidation = null)
     {
-        this.logger = logger;
-        options = pluginsOptions.Value;
+        var options = pluginsOptions.Value;
         var time = timeProvider ?? TimeProvider.System;
         var downloader = new PluginArtifactDownloader(
             gitHubProvider, gitLabProvider, ociClient, artifactStore, options);
