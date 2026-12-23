@@ -7,7 +7,8 @@ using Reeve.Workloads.Abstractions;
 namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed partial class InterruptedRunHold(
-    IBackendReplicas replicas, IServiceScopeFactory scopes, TimeProvider time, ILogger<InterruptedRunHold> logger)
+    IBackendReplicas replicas, IServiceScopeFactory scopes, TimeProvider runClock, TimeProvider replicaClock,
+    ILogger<InterruptedRunHold> logger)
 {
     private static readonly TimeSpan AskAgain = TimeSpan.FromSeconds(1);
 
@@ -17,16 +18,17 @@ internal sealed partial class InterruptedRunHold(
     private int failureSaid;
 
     public ValueTask WaitAsync(DateTimeOffset runStartedAt, CancellationToken cancellationToken) =>
-        released || runStartedAt >= replicas.Self.StartedAt
+        released || runClock.GetUtcNow() - runStartedAt <= ReplicaAge
             ? ValueTask.CompletedTask
             : new ValueTask(HoldAsync(cancellationToken));
 
+    private TimeSpan ReplicaAge => replicaClock.GetUtcNow() - replicas.Self.StartedAt;
+
     private async Task HoldAsync(CancellationToken cancellationToken)
     {
-        var until = replicas.Self.StartedAt + PluginStartWait.Longest;
-        while (!released && time.GetUtcNow() < until && !await ArePluginsReadyAsync(cancellationToken))
+        while (!released && ReplicaAge < PluginStartWait.Longest && !await ArePluginsReadyAsync(cancellationToken))
         {
-            await Task.Delay(AskAgain, time, cancellationToken);
+            await Task.Delay(AskAgain, replicaClock, cancellationToken);
         }
 
         released = true;
@@ -38,7 +40,7 @@ internal sealed partial class InterruptedRunHold(
         {
             await using var scope = scopes.CreateAsyncScope();
             return await scope.ServiceProvider.GetRequiredService<IEnabledPlugins>()
-                .AreReadyAsync(PluginStartWait.IncludesAdapters(replicas, time.GetUtcNow()), cancellationToken);
+                .AreReadyAsync(PluginStartWait.IncludesAdapters(replicas, replicaClock.GetUtcNow()), cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

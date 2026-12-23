@@ -222,7 +222,7 @@ public sealed class WorkflowRunLeafHostTests
         var replicas = Substitute.For<IBackendReplicas>();
         replicas.Self.Returns(new ReplicaInfo("only", "build", "address", DateTimeOffset.MinValue));
         return new InterruptedRunHold(
-            replicas, Substitute.For<IServiceScopeFactory>(), TimeProvider.System, NullLogger<InterruptedRunHold>.Instance);
+            replicas, Substitute.For<IServiceScopeFactory>(), TimeProvider.System, TimeProvider.System, NullLogger<InterruptedRunHold>.Instance);
     }
 
     private static WorkflowRunExecutionCount Uncounted() => new(Substitute.For<IWorkflowRunMetrics>());

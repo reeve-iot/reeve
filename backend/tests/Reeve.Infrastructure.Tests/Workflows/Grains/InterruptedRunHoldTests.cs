@@ -16,20 +16,22 @@ public sealed class InterruptedRunHoldTests : IDisposable
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     private readonly FakeTimeProvider time = new(Started);
+    private readonly IBackendReplicas replicas = Substitute.For<IBackendReplicas>();
     private readonly IEnabledPlugins plugins = Substitute.For<IEnabledPlugins>();
     private readonly ServiceProvider services;
     private readonly InterruptedRunHold hold;
 
     public InterruptedRunHoldTests()
     {
-        var replicas = Substitute.For<IBackendReplicas>();
         var self = new ReplicaInfo("only", "build", "address", Started);
         replicas.Self.Returns(self);
         replicas.Active.Returns([self]);
         services = new ServiceCollection().AddScoped(_ => plugins).BuildServiceProvider();
-        hold = new InterruptedRunHold(
-            replicas, services.GetRequiredService<IServiceScopeFactory>(), time, NullLogger<InterruptedRunHold>.Instance);
+        hold = HoldOver(time);
     }
+
+    private InterruptedRunHold HoldOver(TimeProvider runClock) => new(
+        replicas, services.GetRequiredService<IServiceScopeFactory>(), runClock, time, NullLogger<InterruptedRunHold>.Instance);
 
     public void Dispose() => services.Dispose();
 
@@ -37,6 +39,17 @@ public sealed class InterruptedRunHoldTests : IDisposable
     public async Task A_run_started_after_the_replica_does_not_wait()
     {
         var waiting = hold.WaitAsync(Started, CancellationToken.None);
+
+        waiting.IsCompletedSuccessfully.Should().BeTrue();
+        await plugins.DidNotReceiveWithAnyArgs().AreReadyAsync(default, default);
+    }
+
+    [Fact]
+    public async Task A_run_started_after_the_replica_does_not_wait_on_a_run_clock_that_is_behind_the_replica_clock()
+    {
+        var runClock = new FakeTimeProvider(Started.AddDays(-200));
+
+        var waiting = HoldOver(runClock).WaitAsync(runClock.GetUtcNow(), CancellationToken.None);
 
         waiting.IsCompletedSuccessfully.Should().BeTrue();
         await plugins.DidNotReceiveWithAnyArgs().AreReadyAsync(default, default);
