@@ -62,7 +62,7 @@ plugins in pool processes, sidecar workloads it deploys and supervises, and the 
 |---|---|---|
 | Clients | the web SPA, the Android companion, and any Matter controller paired with the bridge | presentation and local UI state; nothing another client could disagree about ([clients](clients.md)) |
 | Backend | one ASP.NET Core application, N interchangeable replicas | identity and access, the device model, automations, persistence, real time, the estate's lifecycle |
-| Estate | plugins in pool processes (every pool is a cluster of processes of its own, the workload of a Reeve application the workload provider runs, that every backend replica connects to; a native plugin has one copy, in its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
+| Estate | plugins in pool processes (every pool is a cluster of processes of its own, the workload of a Reeve application the workload provider runs, that every backend replica connects to; a native plugin has one copy, in its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
 
 The backend is layered, with one-way dependencies
 ([layering and dependencies](constraints.md#layering-and-dependencies)):
@@ -137,8 +137,8 @@ and heavy native runtimes run there; a protocol that is only a network socket st
 ### Persistence
 
 PostgreSQL with TimescaleDB holds everything durable: relational tables and hypertables for telemetry and
-event series, with the schema applied at boot. Redis is mandatory and holds only
-state that is safe to lose or rebuild: caches, short-lived state and coordination claims. Blob-shaped state goes to a namespaced object store backed by the database, a
+event series, with the schema applied at boot. It holds the short-lived state too: sign-in
+sessions, one-time codes and the cache of plugins. Blob-shaped state goes to a namespaced object store backed by the database, a
 filesystem or an S3-compatible endpoint. An optional read replica serves reporting-shaped reads, never
 security-sensitive ones. Detail: [data](data.md).
 
@@ -147,7 +147,7 @@ security-sensitive ones. Detail: [data](data.md).
 Each client holds one hub connection, opened without negotiation, so any replica can take it and no session
 affinity is needed. Replicas are
 interchangeable: nothing correctness-critical lives in one replica's memory, PostgreSQL arbitrates ownership
-and liveness, the cluster library places work that must run once, and Redis carries only lossy hints. Configuration-derived state is
+and liveness, the cluster library places work that must run once, and the hints between replicas may be lost. Configuration-derived state is
 reloaded from the database on every replica after a write has committed. A release with a migration needs every replica
 stopped; builds overlap only while a release without one replaces the replicas. Detail: [cluster](cluster.md).
 
@@ -161,7 +161,7 @@ it. The principles they serve:
 - **The logical device is the identity.** Everything a person or an automation targets addresses a logical
   device; sources are feeds, and merging them is explicit.
 - **One store of record.** PostgreSQL is authoritative for data and for cluster state; nothing that matters
-  lives only in Redis or in one process's memory.
+  lives only in one process's memory.
 - **Contracts grow additively.** Published contracts and persisted enums change by appending, so built
   plugins and stored rows keep working.
 - **The operator is the source of trust.** A plugin is trusted code,

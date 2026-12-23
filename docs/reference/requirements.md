@@ -836,9 +836,9 @@ exists. Any existing Docker network can be named, the platform's own included.
 Several backend replicas can run behind a load balancer with no session affinity. See
 [Multi-replica cluster](../architecture/cluster.md).
 
-- PostgreSQL 18 or newer is required. PostgreSQL decides ownership, liveness and held slots. Redis is mandatory
-  on every deployment and carries claims, sessions and hints. A Redis outage never stops a
-  replica. Lost hints cost one poll, and listeners re-read database state when Redis returns.
+- PostgreSQL 18 or newer is required. PostgreSQL decides ownership, liveness and held slots, and
+  holds the sessions. The replicas send each other hints over the backend cluster, and a lost hint is made up for by
+  reading the database again.
 - Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica
   included. Startup is refused when neither is set.
 - Single-owner units (workflow resume, offline marking of session plugins) each run on one replica. Periodic clean-ups,
@@ -1266,7 +1266,7 @@ To get these figures right, add a meter for the mains reading and put the plug m
 
 ### Storage, analytics and retention
 
-TimescaleDB is the only persistent store, for domain data and time-series history. One database backup is a complete backup, plus the directory or bucket of a filesystem or S3 object storage provider if one is in use. Redis holds only cache, short-lived flow state and queues. Backup itself is left to infrastructure. The repository ships backup, restore and verification scripts, and the operator owns frequency, retention and storage. See [backup and restore](../operations/backup-and-restore.md).
+TimescaleDB is the only persistent store, for domain data and time-series history. One database backup is a complete backup, plus the directory or bucket of a filesystem or S3 object storage provider if one is in use. Backup itself is left to infrastructure. The repository ships backup, restore and verification scripts, and the operator owns frequency, retention and storage. See [backup and restore](../operations/backup-and-restore.md).
 
 One hourly continuous aggregate backs wide analytics windows, and narrow windows read the raw data. The aggregate excludes the newest hour. Statistics that cannot be recomputed from hourly buckets return null over aggregate-sourced ranges.
 
@@ -1293,7 +1293,7 @@ Observability is exported, never bundled: a Prometheus scrape endpoint (optional
 The operator can add CA certificates as a PEM bundle in `Tls__TrustedCaCertificates` (chart
 `tls.trustedCaCertificates`). A block that does not parse, or a bundle over 64 KiB after normalisation, stops startup
 with an error naming the setting. The host trusts the list after the system roots for its own outbound TLS: HTTP
-clients, secret providers, and the access it gives plugins. A host name mismatch is never accepted. Database, Redis,
+clients, secret providers, and the access it gives plugins. A host name mismatch is never accepted. Database,
 Kubernetes, Docker and Loki connections keep their own trust settings. A workload gets the list only if its manifest
 declares the bootstrap key `trustedCaCertificates`. Changing the list takes a host restart. See [TLS
 trust](../operations/configuration.md#tls-trust).

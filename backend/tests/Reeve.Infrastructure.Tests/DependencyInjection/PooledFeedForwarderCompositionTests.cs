@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
@@ -20,7 +19,6 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.DependencyInjection;
@@ -103,7 +101,6 @@ public sealed class PooledFeedForwarderCompositionTests
             ["REPLICA_ID"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();
@@ -111,8 +108,6 @@ public sealed class PooledFeedForwarderCompositionTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterServices(configuration);
-        services.RemoveAll<IConnectionMultiplexer>();
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         configure(services);
         return services.BuildServiceProvider();

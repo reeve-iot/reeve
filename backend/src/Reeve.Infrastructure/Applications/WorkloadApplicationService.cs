@@ -1254,7 +1254,9 @@ public sealed partial class WorkloadApplicationService(
             DisplayName = application.DisplayName,
             Enabled = application.IsEnabled,
             CreatedAtUtc = application.CreatedAtUtc,
-            Version = version,
+            Version = available is not null && string.Equals(deploymentJson, available.DeploymentJson, StringComparison.Ordinal)
+                ? available.Version
+                : version,
             DeploymentJson = deploymentJson,
             AvailableVersion = version is not null
                 && available is not null

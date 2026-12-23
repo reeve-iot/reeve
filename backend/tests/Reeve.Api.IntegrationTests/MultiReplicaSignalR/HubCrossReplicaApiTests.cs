@@ -71,7 +71,7 @@ public sealed class HubCrossReplicaApiTests : IAsyncLifetime
             .SendAsync(DeviceUpdatesHub.DeviceStateChangedMethod, "published on the other replica");
 
         (await received.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(
-            "published on the other replica", "the Redis backplane carries the user's group across replicas");
+            "published on the other replica", "the hub relay carries the user's group across replicas");
     }
 
     [Theory]

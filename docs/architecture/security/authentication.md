@@ -105,7 +105,7 @@ user's personal access tokens; those tokens stay valid and their clients connect
 ### Live SignalR revocation
 
 Every hub connection is indexed locally by a session fingerprint or PAT id and user id. A successful
-revocation publishes a Redis cluster hint after the durable change; each replica applies it locally and
+revocation publishes a cluster hint after the durable change; each replica applies it locally and
 aborts matching sockets and drops its copies of those sessions on receipt. A connection authenticated just before its filter registers it can
 miss that hint; the next backstop pass closes this connect-then-hint race. See
 [the constraint](../constraints.md#sessions-are-server-side-records-behind-an-opaque-cookie). Live camera streams join the
@@ -290,8 +290,8 @@ policy-checked, and a missing password does not make an account "OIDC-only", bec
 attach an identity link and would produce an account with no way in.
 
 These parameters are part of the stored data and must never be changed in place: the backup-code scheme
-(alphabet, length, salt size, Argon2id parameters), the protector purpose of TOTP secrets, the session
-record's serializer options and the Redis key namespaces. Re-tuning the backup-code scheme makes every
+(alphabet, length, salt size, Argon2id parameters), the protector purpose of TOTP secrets and the session
+record's serializer options. Re-tuning the backup-code scheme makes every
 stored code unverifiable, and a fast hash would let codes this short be ground from a database dump.
 
 

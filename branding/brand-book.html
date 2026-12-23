@@ -477,7 +477,7 @@
     </div>
     <div class="type-row">
       <div class="spec">Inter 400<br>16 / 1.6 — base</div>
-      <div class="type-sample-body t-b-base">Reeve is the answer when your device count, user count, or compliance posture has outgrown single-box, single-admin automation. .NET 11 backend, React 19 SPA, TimescaleDB, MQTT, Redis.</div>
+      <div class="type-sample-body t-b-base">Reeve is the answer when your device count, user count, or compliance posture has outgrown single-box, single-admin automation. .NET 11 backend, React 19 SPA, TimescaleDB, MQTT.</div>
     </div>
     <div class="type-row">
       <div class="spec">Inter 400<br>14 / 1.55 — small</div>
@@ -485,11 +485,9 @@
     </div>
 
     <h3 style="margin-top:36px;">Mono — JetBrains Mono</h3>
-    <div class="mono-sample"><span class="c-cmt"># reeve helm values — multi-replica with Redis backplane</span>
-<span class="c-key">replicas</span>: <span class="c-str">3</span>
-<span class="c-key">signalr</span>:
-  <span class="c-key">backplane</span>: <span class="c-str">redis</span>
-  <span class="c-key">leaderElection</span>: <span class="c-str">advisory-lock</span>
+    <div class="mono-sample"><span class="c-cmt"># reeve helm values — three replicas</span>
+<span class="c-key">backend</span>:
+  <span class="c-key">replicas</span>: <span class="c-str">3</span>
 <span class="c-key">telemetry</span>:
   <span class="c-key">exporter</span>: <span class="c-str">otlp</span>   <span class="c-cmt"># OpenTelemetry</span></div>
 
@@ -575,7 +573,7 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
           Do — direct, honest, technical
         </h3>
-        <div class="voice-item"><span class="badge good">✓</span><q>SignalR drops on a single replica. Add the Redis backplane and enable advisory-lock leader election to fix it.</q></div>
+        <div class="voice-item"><span class="badge good">✓</span><q>A single replica is away while it restarts. Run three to keep the panel up.</q></div>
         <div class="voice-item"><span class="badge good">✓</span><q>We go deep on architecture and access control, not wide on integration count. If you need maximum device breadth, Reeve may not fit.</q></div>
         <div class="voice-item"><span class="badge good">✓</span><q>Native .NET plugins declare the permissions they need in the manifest.</q></div>
         <div class="voice-item"><span class="badge good">✓</span><q>TL;DR: enable OIDC federation against Keycloak. Step-by-step below.</q></div>

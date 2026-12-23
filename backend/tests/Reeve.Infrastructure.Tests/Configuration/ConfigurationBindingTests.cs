@@ -7,13 +7,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Reeve.Infrastructure.Authentication.Sessions;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Tests.Shared;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Configuration;
@@ -29,7 +27,6 @@ public sealed class ConfigurationBindingTests
         ["REPLICA_ID"] = "test-replica",
         ["Authentication:Jwt:SigningKey"] = new string('j', 64),
         ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-        ["Redis:ConnectionString"] = "127.0.0.1:1,connectTimeout=100",
     };
 
     private sealed record Case(IReadOnlyDictionary<string, string> Settings, Func<IServiceProvider, object?> Read, object? Expected);
@@ -41,7 +38,6 @@ public sealed class ConfigurationBindingTests
     private static readonly Case[] Cases =
     [
         Setting<SessionOptions>("Sessions:LifetimeDays", "7", o => o.LifetimeDays, 7),
-        Setting<RedisOptions>("Redis:ConnectionString", "127.0.0.1:2,connectTimeout=100", o => o.ConnectionString, "127.0.0.1:2,connectTimeout=100"),
         Setting<PostgresOptions>("Database:CommandTimeoutSeconds", "45", o => o.CommandTimeoutSeconds, 45),
         Setting<JwtOptions>("Authentication:Jwt:Issuer", "issuer-test", o => o.Issuer, "issuer-test"),
         Setting<BootstrapAdminOptions>("BootstrapAdmin:InitialPassword", Password, o => o.InitialPassword, Password),
@@ -161,7 +157,6 @@ public sealed class ConfigurationBindingTests
 
     [Theory]
     [InlineData("Sessions:LifetimeDays", "999", "The field LifetimeDays must be between 1 and 365.")]
-    [InlineData("Redis:StartupWaitSeconds", "601", "The field StartupWaitSeconds must be between 0 and 600.")]
     [InlineData("Authentication:Oidc:StateSigningKey", "too-short", "The field StateSigningKey must be a string or array type with a minimum length of '32'.")]
     [InlineData("BootstrapAdmin:Email", "not-an-address", "The Email field is not a valid e-mail address.")]
     [InlineData("Workflow:MaxPayloadValueBytes", "0", "MaxPayloadValueBytes must be greater than 0")]
@@ -215,7 +210,6 @@ public sealed class ConfigurationBindingTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         return services.BuildServiceProvider();
     }
 

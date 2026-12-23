@@ -266,7 +266,6 @@ public sealed class WorkflowEngineWiringTests
             ["Workflow:Engine:ReplicaId"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = LaneRedis.CompositionConnectionString,
         };
 
         if (configured is not null)

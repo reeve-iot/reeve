@@ -23,7 +23,6 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Testcontainers" />
     <PackageReference Include="NSubstitute" />
-    <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="xunit.v3.mtp-off" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>

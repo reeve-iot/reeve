@@ -33,21 +33,6 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:8.12.2-alpine
-    container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-redis
-    restart: "no"
-    command: redis-server --bind 0.0.0.0 --protected-mode no
-    ports:
-      - "127.0.0.1:${REDIS_PORT-6381}:6379"
-    volumes:
-      - e2e_redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   mailhog:
     image: mailhog/mailhog:v1.0.1
     container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-mailhog
@@ -88,8 +73,6 @@ services:
       - Authentication__WebAuthn__AllowedOrigins__0=http://localhost:5173
       - Authentication__WebAuthn__AllowedOrigins__1=http://127.0.0.1:5173
       - BootstrapAdmin__InitialPassword=admin123!
-      - Redis__ConnectionString=redis:6379,abortConnect=false
-      - RateLimiting__KeyPrefix=${E2E_RATE_LIMIT_KEY_PREFIX:-e2e}
       - Smtp__Host=mailhog
       - Smtp__Port=1025
       - OpenTelemetry__TracesEndpoint=http://jaeger:4318/v1/traces
@@ -117,8 +100,6 @@ services:
       - "host.docker.internal:host-gateway"
     depends_on:
       timescaledb:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       jaeger:
         condition: service_started
@@ -163,4 +144,3 @@ volumes:
   e2e_db_data:
   e2e_mqtt_data:
   e2e_mqtt_logs:
-  e2e_redis_data:

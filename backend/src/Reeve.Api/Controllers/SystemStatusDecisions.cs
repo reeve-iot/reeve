@@ -20,8 +20,8 @@ internal static class SystemStatusDecisions
         ? "Running"
         : $"{fleet.Replicas.Count - fleet.Silent.Count} of {ReplicaCount(fleet.Replicas.Count)} answer";
 
-    public static string ReportBoxState(bool redisReadable, int missingReports, int unhealthyItems) =>
-        !redisReadable ? "Unavailable" : unhealthyItems > 0 ? AttentionValue : "Ok";
+    public static string ReportBoxState(int unhealthyItems) =>
+        unhealthyItems > 0 ? AttentionValue : "Ok";
 
     public static string CertificateState(bool invalid, bool expiresWithin30Days) =>
         invalid ? AttentionValue : expiresWithin30Days ? "Information" : "Ok";

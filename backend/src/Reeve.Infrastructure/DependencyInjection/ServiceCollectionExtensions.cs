@@ -20,7 +20,6 @@ public static partial class ServiceCollectionExtensions
         RegisterSecretProviders(services, configuration);
         RegisterKnownSecrets(services, configuration);
         RegisterCredentialProtection(services);
-        RegisterRedis(services, configuration);
         RegisterSessions(services, configuration);
         services.AddOidcSessionRefresh();
         RegisterOidcSettings(services);

@@ -6,7 +6,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Api.Configuration;
 using Reeve.Application.Secrets;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Persistence;
@@ -27,7 +26,6 @@ public sealed class SecretFileConfigurationTests
     [InlineData("Metrics__BearerToken")]
     [InlineData("Plugins__GitHubToken")]
     [InlineData("Database__Password")]
-    [InlineData("Redis__Password")]
     [InlineData("DataProtection__Kek")]
     public void File_source_wins_over_appsettings_defaults(string envKey)
     {
@@ -129,7 +127,7 @@ public sealed class SecretFileConfigurationTests
             "Authentication__Jwt__SigningKey_REF", "Authentication__Jwt__SigningKey_FILE",
             "Authentication__Oidc__StateSigningKey_REF", "Authentication__Oidc__StateSigningKey_FILE",
             "BootstrapAdmin__InitialPassword_REF", "BootstrapAdmin__InitialPassword_FILE",
-            "Redis__Password_FILE", "Metrics__BearerToken_FILE",
+            "Metrics__BearerToken_FILE",
             "DataProtection__Kek_REF", "DataProtection__Kek_FILE",
             "DataProtection__KekPrevious_REF", "DataProtection__KekPrevious_FILE",
             "SecretProviders__0__Parameters__Auth__AppRole__RoleId__File",
@@ -415,18 +413,15 @@ public sealed class SecretFileConfigurationTests
     }
 
     [Fact]
-    public void Database_and_redis_passwords_work_from_value_or_file_sources()
+    public void A_database_password_goes_into_the_connection_string()
     {
-        using var env = new SecretEnvironment("Database__Password", "Redis__Password", "ConnectionStrings__PrimaryDatabase", "Redis__ConnectionString");
+        using var env = new SecretEnvironment("Database__Password", "ConnectionStrings__PrimaryDatabase");
         Environment.SetEnvironmentVariable("Database__Password", "db-literal");
-        Environment.SetEnvironmentVariable("Redis__Password", "redis-literal");
         Environment.SetEnvironmentVariable("ConnectionStrings__PrimaryDatabase", "Host=localhost;Database=reeve;Username=reeve;Password=");
-        Environment.SetEnvironmentVariable("Redis__ConnectionString", "localhost:6379");
         using var config = new ConfigurationManager();
         config.AddEnvironmentVariables();
         config.AddSecretFiles();
         config["ConnectionStrings:PrimaryDatabase"].Should().Contain("Password=db-literal");
-        config["Redis:ConnectionString"].Should().Contain("password=redis-literal");
     }
 
     [Fact]
@@ -455,20 +450,6 @@ public sealed class SecretFileConfigurationTests
         config.AddSecretFiles();
         config["ConnectionStrings:ClusterStore"].Should().Contain("Password=cluster-literal");
         config["ConnectionStrings:PrimaryDatabase"].Should().Contain("Password=db-literal");
-    }
-
-    [Fact]
-    public void Redis_password_merge_keeps_the_chart_abort_connect_setting()
-    {
-        using var env = new SecretEnvironment("Redis__Password", "Redis__ConnectionString");
-        Environment.SetEnvironmentVariable("Redis__Password", "redis-literal");
-        Environment.SetEnvironmentVariable("Redis__ConnectionString", "redis:6379,abortConnect=false");
-        using var config = new ConfigurationManager();
-        config.AddEnvironmentVariables();
-        config.AddSecretFiles();
-        var merged = ReeveRedisConfiguration.Parse(config["Redis:ConnectionString"]!);
-        merged.Password.Should().Be("redis-literal");
-        merged.AbortOnConnectFail.Should().BeFalse();
     }
 
     private static string FindRoot()
@@ -521,12 +502,11 @@ public sealed class SecretFileConfigurationTests
     [Fact]
     public void A_plain_password_in_a_managed_directory_file_reaches_the_connection_strings()
     {
-        using var env = new SecretEnvironment("ConnectionStrings__PrimaryDatabase", "ConnectionStrings__ReplicaDatabase", "Redis__ConnectionString");
+        using var env = new SecretEnvironment("ConnectionStrings__PrimaryDatabase", "ConnectionStrings__ReplicaDatabase");
         Environment.SetEnvironmentVariable("ConnectionStrings__PrimaryDatabase", "Host=db;Database=reeve;Username=reeve;Password=stale");
         Environment.SetEnvironmentVariable("ConnectionStrings__ReplicaDatabase", "Host=replica;Database=reeve;Username=reeve");
-        Environment.SetEnvironmentVariable("Redis__ConnectionString", "cache:6379");
         using var directory = ManagedDirectoryFixture.With(
-            """{ "Database": { "Password": "from-directory" }, "Redis": { "Password": "redis-directory" } }""");
+            """{ "Database": { "Password": "from-directory" } }""");
         using var config = directory.Configuration();
         config.AddEnvironmentVariables();
 
@@ -534,7 +514,6 @@ public sealed class SecretFileConfigurationTests
 
         new Npgsql.NpgsqlConnectionStringBuilder(config["ConnectionStrings:PrimaryDatabase"]).Password.Should().Be("from-directory");
         new Npgsql.NpgsqlConnectionStringBuilder(config["ConnectionStrings:ReplicaDatabase"]).Password.Should().Be("from-directory");
-        Reeve.Infrastructure.Configuration.ReeveRedisConfiguration.Parse(config["Redis:ConnectionString"]!).Password.Should().Be("redis-directory");
     }
 
     [Fact]

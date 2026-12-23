@@ -161,21 +161,6 @@ public sealed class HealthAndProblemDetailsApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Health_details_includes_redis_check()
-    {
-        var response = await client.GetAsync("/health/details");
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.TryGetProperty("checks", out var checksProp).Should().BeTrue();
-        var checkNames = checksProp.EnumerateArray()
-            .Select(c => c.GetProperty("name").GetString())
-            .ToList();
-
-        checkNames.Should().Contain("redis");
-    }
-
-    [Fact]
     public async Task Health_details_all_ready_checks_are_healthy_in_integration_environment()
     {
         var response = await client.GetAsync("/health/details");

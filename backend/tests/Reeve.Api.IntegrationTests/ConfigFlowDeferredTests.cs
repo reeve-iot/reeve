@@ -14,7 +14,6 @@ using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.TestInfrastructure.MockOAuthProvider;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Api.IntegrationTests;

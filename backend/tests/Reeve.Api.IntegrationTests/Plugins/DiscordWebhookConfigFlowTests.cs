@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Dialogs;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
-using StackExchange.Redis;
 
 namespace Reeve.Api.IntegrationTests.Plugins;
 
@@ -55,7 +54,7 @@ public sealed class DiscordWebhookConfigFlowTests
     }
 
     [Fact]
-    public async Task Discord_config_flow_completes_and_webhookUrl_is_encrypted_in_Redis()
+    public async Task Discord_config_flow_completes_and_webhookUrl_is_encrypted_at_rest()
     {
         await AuthAsAdminAsync("discord-admin-b");
 

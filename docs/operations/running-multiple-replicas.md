@@ -25,8 +25,7 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 | Requirement | Why |
 |---|---|
 | A non-blank `REPLICA_ID` or `Workflow:Engine:ReplicaId`, unique to each replica | Workflow run state, cluster membership and the replica id plugins read (`IPluginHostServices.ReplicaId`) use this one identity. Start-up refuses a host without either setting and names both in its error. Duplicate ids make replicas overwrite the same membership entry and can make both believe they own exclusive work ([replica identity](#replica-identity-and-status)). |
-| Redis reachable | Redis is mandatory on every deployment, a single replica included ([Redis in a cluster](#redis-in-a-cluster)). |
-| `ForwardedHeaders:Enabled=true` (the chart's default), the ingress inside the trusted networks (the private ranges unless `forwardedHeaders.trustedNetworks` is set), and every proxy in front of the ingress counted in `forwardedHeaders.forwardLimit`, trusted and passing the client address on | Otherwise the per-address sign-in and 2FA limits and the failed-login lock see the ingress's address for every client. One client can then spend every user's budget, and one person's wrong passwords block everyone. Every replica must carry the same trust configuration, or the lock counts differently on each. See [configuration](configuration.md#redis-rate-limiting-and-shedding). |
+| `ForwardedHeaders:Enabled=true` (the chart's default), the ingress inside the trusted networks (the private ranges unless `forwardedHeaders.trustedNetworks` is set), and every proxy in front of the ingress counted in `forwardedHeaders.forwardLimit`, trusted and passing the client address on | Otherwise the per-address sign-in and 2FA limits and the failed-login lock see the ingress's address for every client. One client can then spend every user's budget, and one person's wrong passwords block everyone. Every replica must carry the same trust configuration, or the lock counts differently on each. See [configuration](configuration.md#rate-limiting-and-shedding). |
 | Every replica stopped for a release with a migration | A replica that has to migrate does not start while another one runs. Among replicas that start together, one migrates under a lock and the others wait for it ([the full stop](upgrading.md#the-full-stop)). |
 | A session-affine route for the database pool | Start-up takes session-level advisory locks on it, so a transaction-pooling proxy must not reassign the session without clearing advisory locks. Use direct PostgreSQL or session pooling for `Database:Pool`. |
 | `transaction_timeout` and `statement_timeout` at 0 | The cluster library refuses connections where either is non-zero ([database session settings](#database-session-settings)). |
@@ -36,7 +35,7 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 ## Requests between replicas
 
 A request one replica sends another goes over the backend cluster, straight to the replica it names, at every replica count: a replica's report, its logs, its restart ([logs and
-restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)), and the Matter bridge's pairing actions and resync, which go to the replica the bridge is connected to. These requests work while Redis is down.
+restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)), and the Matter bridge's pairing actions and resync, which go to the replica the bridge is connected to.
 
 A replica is **running** while its member row reads `joining` or `active` with a valid lease, or `fenced` (the process lives and will be readmitted). A stopped replica (a `draining` row), a crashed one (an expired lease) and an id with no row are not running.
 
@@ -259,7 +258,7 @@ The cluster library keeps owned work in its own schema, `reeve_cluster`. Read it
 | `reeve_cluster.member` | One row per replica: epoch, state (`joining`, `active`, `draining`, `fenced`) and lease |
 | `reeve_cluster.member_status` | Each replica's status sections, written once per renew interval |
 
-The host registers no Redis slot, so the library's Redis `maxmemory-policy` check does not apply to it. The meter `Reeve.Cluster` reports `reeve_cluster_owned_takeover_duration_seconds`, `reeve_cluster_owned_release_overdue`, `reeve_cluster_slot_acquires_total`, `reeve_cluster_slot_renewals_total` and `reeve_cluster_slot_held` (see [observability](observability.md#instruments)).
+The meter `Reeve.Cluster` reports `reeve_cluster_owned_takeover_duration_seconds`, `reeve_cluster_owned_release_overdue`, `reeve_cluster_slot_acquires_total`, `reeve_cluster_slot_renewals_total` and `reeve_cluster_slot_held` (see [observability](observability.md#instruments)).
 
 ### Database session settings
 
@@ -365,23 +364,7 @@ Lost are the fires that waited in the memory of the dead replica, and an occurre
 not started. A run that had started is brought back
 ([recovery](../architecture/automation.md#recovery)). While PostgreSQL is away no automation starts on any replica.
 
-## Redis in a cluster
-
-Redis is mandatory on every deployment. Start-up aborts if it does not answer PING within `Redis:StartupWaitSeconds` or reports a version below 8.4. Reeve keeps these in Redis:
-
-- the restart and debugger channels of the workflow library's engine, on which no run publishes
-
-Failure behaviour differs by feature:
-
-| Feature | While Redis does not answer |
-|---|---|
-| Workflow restart and debugger channels | No workflow run is affected |
-
-Redis Cluster is supported: Reeve avoids multi-key commands. The `redis` health check is degraded-tagged: `Degraded` on a failed ping, `Unhealthy` after three in a row, and it never pulls a replica out of rotation.
-
-**Protect Redis.** It carries the workflow engine's signals between replicas. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it, read them and send its own. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
-
-### Telemetry de-duplication
+## Telemetry de-duplication
 
 No replica is elected to write telemetry. Each device report reaches one replica, and that replica stores it. A row's key is derived from the reading: the device's own timestamp when it lies within `TelemetryIngest:SourceTimeWindow` (two minutes) of capture, plus source, metric and value. A duplicate insert is skipped, so a timestamped reading that arrives twice is stored once.
 
@@ -442,9 +425,9 @@ Read-only is not replica-safe. Token revocation, one-time-code replay protection
 
 ## Readiness and degradation
 
-`/health/live` answers while the process runs. `/health/ready` says that this replica has started and is not stopping. A fenced replica stays ready. PostgreSQL, Redis and the read replica are degraded-tagged. They appear in `/health/details` for alerting and never pull a pod out of rotation. Every replica shares them, so taking the pods out of the load balancer during an outage would only replace a clear error with no answer at all. PostgreSQL and Redis are required, but that is enforced at start-up, not by the readiness probe. See [observability](observability.md#health-checks).
+`/health/live` answers while the process runs. `/health/ready` says that this replica has started and is not stopping. A fenced replica stays ready. PostgreSQL and the read replica are degraded-tagged. They appear in `/health/details` for alerting and never pull a pod out of rotation. Every replica shares them, so taking the pods out of the load balancer during an outage would only replace a clear error with no answer at all. PostgreSQL is required, but that is enforced at start-up, not by the readiness probe. See [observability](observability.md#health-checks).
 
-`GET /api/admin/cluster/status` (needs `home.manage`) answers every member's row, sections and fence history as JSON, with Redis down and on a fenced replica.
+`GET /api/admin/cluster/status` (needs `home.manage`) answers every member's row, sections and fence history as JSON, on a fenced replica too.
 
 ### What a fenced replica does
 

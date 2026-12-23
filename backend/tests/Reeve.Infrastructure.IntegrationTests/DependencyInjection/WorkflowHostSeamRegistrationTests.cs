@@ -2,7 +2,6 @@
 
 using Reeve.Contracts.Household;
 using Reeve.Contracts.Devices;
-using System.Diagnostics.Metrics;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -12,7 +11,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.BabyMonitor;
-using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
@@ -37,7 +35,6 @@ public sealed class WorkflowHostSeamRegistrationTests
             ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = LaneRedis.CompositionConnectionString,
             ["Workflow:Engine:ReplicaId"] = $"seam-{Guid.NewGuid():N}",
         };
         foreach (var (key, value) in settings)
@@ -170,15 +167,6 @@ public sealed class WorkflowHostSeamRegistrationTests
     }
 
     [Fact]
-    public void Every_cross_replica_nudge_the_engine_sends_travels_on_one_transport()
-    {
-        using var provider = Container();
-
-        provider.GetRequiredService<IWorkflowClusterSignal>().Should().NotBeNull(
-            "Reeve fills this seam with UseRedis(), and an unfilled one degrades every channel silently");
-    }
-
-    [Fact]
     public void Every_signal_the_engine_sends_travels_on_the_channels_Reeve_already_publishes_on()
     {
         using var provider = Container();
@@ -258,7 +246,6 @@ public sealed class WorkflowHostSeamRegistrationTests
             typeof(ReeveWorkflow.Core.Execution.IWorkflowBlocks),
             typeof(IWorkflowDebugNotifier), typeof(IWorkflowDebugBlobStore),
             typeof(IWorkflowRunLockProvider),
-            typeof(IWorkflowClusterSignal),
         };
 
         var reeveAssembly = typeof(ReeveWorkflowMetrics).Assembly;
@@ -450,76 +437,6 @@ public sealed class WorkflowHostSeamRegistrationTests
                 $"{descriptor.ImplementationFactory!.Method.ReturnType.Name} refusing in its factory is a "
                 + "top-level boot failure, and the descriptor list says nothing about it");
         }
-    }
-
-    [Fact]
-    public async Task A_signal_reaches_a_peer_and_never_the_replica_that_published_it()
-    {
-        await using var publisher = Collection().BuildServiceProvider();
-        await using var peer = Collection().BuildServiceProvider();
-        var channel = $"workflow_debug_commands_test_{Guid.NewGuid():N}";
-        var ownEcho = 0;
-        var heard = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        using var mine = publisher.GetRequiredService<IWorkflowClusterSignal>().Subscribe(
-            channel, (_, _, _) => { Interlocked.Increment(ref ownEcho); return Task.CompletedTask; });
-        using var theirs = peer.GetRequiredService<IWorkflowClusterSignal>().Subscribe(
-            channel, (_, payload, _) => { heard.TrySetResult(payload); return Task.CompletedTask; });
-
-        var published = 0;
-        while (!heard.Task.IsCompleted && published < 50)
-        {
-            await publisher.GetRequiredService<IWorkflowClusterSignal>()
-                .PublishAsync(channel, Guid.NewGuid(), "Resume");
-            published++;
-            await Task.WhenAny(heard.Task, Task.Delay(100));
-        }
-
-        (await heard.Task.WaitAsync(TimeSpan.FromSeconds(5))).Should().Be("Resume");
-        ownEcho.Should().Be(0, "every one of those {0} publishes was this replica's own", published);
-    }
-
-    [Fact]
-    public async Task Every_workflow_channel_is_still_counted_on_the_two_bus_counters()
-    {
-        var published = new List<string>();
-        var received = new List<string>();
-        using var listener = new MeterListener
-        {
-            InstrumentPublished = (instrument, l) =>
-            {
-                if (instrument.Meter.Name == DomainMetrics.MeterName
-                    && instrument.Name is "reeve_cluster_bus_published_total" or "reeve_cluster_bus_received_total")
-                    l.EnableMeasurementEvents(instrument);
-            }
-        };
-        listener.SetMeasurementEventCallback<long>((instrument, _, tags, _) =>
-        {
-            var channel = tags.ToArray().FirstOrDefault(t => t.Key == "channel").Value?.ToString() ?? "";
-            (instrument.Name.EndsWith("published_total", StringComparison.Ordinal) ? published : received).Add(channel);
-        });
-        listener.Start();
-
-        await using var publisher = Collection().BuildServiceProvider();
-        await using var peer = Collection().BuildServiceProvider();
-        var channel = $"workflow_restart_cancel_test_{Guid.NewGuid():N}";
-        var landed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        using var theirs = peer.GetRequiredService<IWorkflowClusterSignal>().Subscribe(
-            channel, (_, _, _) => { landed.TrySetResult(); return Task.CompletedTask; });
-
-        var giveUp = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
-        while (!landed.Task.IsCompleted && DateTimeOffset.UtcNow < giveUp)
-        {
-            await publisher.GetRequiredService<IWorkflowClusterSignal>().PublishAsync(channel, Guid.NewGuid())
-                .WaitAsync(TimeSpan.FromSeconds(5));
-            await Task.WhenAny(landed.Task, Task.Delay(100));
-        }
-
-        await landed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        published.Should().Contain(channel);
-        received.Should().Contain(channel, "counted after the transport drops this replica's own echo, "
-            + "which is where the cluster bus counted it too");
     }
 
     private sealed class StubNotifier : Reeve.Application.Automations.IWorkflowExecutionNotifier

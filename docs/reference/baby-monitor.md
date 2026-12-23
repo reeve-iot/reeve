@@ -372,7 +372,7 @@ Managers see who is watching on each profile card in the web app (**Watching now
 | The profile's monitor does not answer | Session routes answer `503 baby-monitor-unavailable`, and phones report that the monitor is not watching after 60 seconds |
 | The replica that holds the monitor stops or is lost | The next sound or heartbeat starts it on another replica with the stored episode. Sessions are lost: the heartbeat answers `404` and the phone starts a new one. For one session lifetime a sound rings without any session |
 | The database is unavailable | A running monitor goes on with its last copy of the profile and the last camera reading, and an alarm is sent although it cannot be stored. A monitor that has to start answers `503` |
-| Redis is unavailable | Messages reach only the phones connected to the replica that sends them. The others learn of the alarm from their next heartbeat |
+| A message between replicas is lost | The phones connected to the other replica learn of the alarm from their next heartbeat |
 | The motion gate does not answer | Motion is unknown. Sound goes on |
 | The sound detector or its plugin stops | `not-listening` after about 80 seconds |
 | The camera is offline or its plugin is disabled | `camera-offline` after 60 seconds |

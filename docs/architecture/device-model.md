@@ -80,7 +80,7 @@ availability; a collapse sends none.
   sources go Offline). The failed start of an instance of a type with no pool assignment on one replica records nothing,
   because a peer may still serve it; an instance that fails to start on every replica keeps its sources' last health. The start of the instance lifts it, unless the outage record queued by the failed start lands after that lift: then the sources read Offline while the instance runs, until the plugin's next report or the instance's next start.
 - **A stop records nothing.** A stop for a reload, an update or a host shutdown leaves health alone. A disable counts only
-  once the instance's event sink is disposed. A read the sweep cannot make (a Redis fault, an unreadable manifest) writes
+  once the instance's event sink is disposed. A read the sweep cannot make (a database fault, an unreadable manifest) writes
   nothing and ends the count.
 
 ## Naming

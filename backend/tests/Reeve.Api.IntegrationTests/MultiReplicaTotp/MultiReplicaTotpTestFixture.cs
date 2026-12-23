@@ -30,26 +30,19 @@ public sealed class MultiReplicaTotpTestFixture : IAsyncLifetime, Reeve.Api.Inte
 
     private readonly string databaseName = $"reeve_totp_{Guid.NewGuid():N}";
     private readonly string postgresContainerName = $"reeve-multi-pg-{Guid.NewGuid():N}";
-    private readonly string redisContainerName = $"reeve-multi-redis-{Guid.NewGuid():N}";
     private readonly int postgresPort = GetFreeTcpPort();
-    private readonly int redisPort = GetFreeTcpPort();
 
     private static string? CiPostgresHost => Environment.GetEnvironmentVariable("CI_POSTGRES_HOST");
-    private static string? CiRedisHost => Environment.GetEnvironmentVariable("CI_REDIS_HOST");
     private static bool UseCiServices => CiPostgresHost is not null;
 
     public static string PostgresHost => CiPostgresHost ?? "127.0.0.1";
     public int PostgresPort => CiPostgresHost is null ? postgresPort : 5432;
-    public static string RedisHost => CiRedisHost ?? "127.0.0.1";
-    public int RedisPort => CiRedisHost is null ? redisPort : 6379;
 
     public string DatabaseName => databaseName;
     public string PostgresConnectionString => string.Format(
         CultureInfo.InvariantCulture,
         "Host={0};Port={1};Database={2};Username={3};Password={4};Include Error Detail=true",
         PostgresHost, PostgresPort, databaseName, PostgresUser, PostgresPassword);
-
-    public string RedisConnectionString => $"{RedisHost}:{RedisPort}";
 
     private string PostgresAdminConnectionString => string.Format(
         CultureInfo.InvariantCulture,
@@ -61,7 +54,6 @@ public sealed class MultiReplicaTotpTestFixture : IAsyncLifetime, Reeve.Api.Inte
         if (!UseCiServices)
         {
             await StartPostgresAsync();
-            await StartRedisAsync();
         }
         else
         {
@@ -99,7 +91,6 @@ public sealed class MultiReplicaTotpTestFixture : IAsyncLifetime, Reeve.Api.Inte
     {
         if (!UseCiServices)
         {
-            await StopContainerAsync(redisContainerName);
             await StopContainerAsync(postgresContainerName);
         }
     }
@@ -132,41 +123,6 @@ public sealed class MultiReplicaTotpTestFixture : IAsyncLifetime, Reeve.Api.Inte
             isReady => isReady,
             TimeSpan.FromSeconds(180),
             "PostgreSQL test container did not become ready.");
-    }
-
-    private async Task StartRedisAsync()
-    {
-        await RunDockerCommandAsync(
-            "run", "-d", "--rm",
-            "--name", redisContainerName,
-            "-p", $"{redisPort}:6379",
-            "redis:8.12.2-alpine",
-            "redis-server",
-            "--bind", "0.0.0.0",
-            "--protected-mode", "no");
-
-        await WaitForTcpPortAsync(redisPort, TimeSpan.FromSeconds(45), "Redis test container did not become ready.");
-    }
-
-    private static async Task WaitForTcpPortAsync(int port, TimeSpan timeout, string failureMessage)
-    {
-        await WaitForAsync(
-            async () =>
-            {
-                try
-                {
-                    using var client = new TcpClient();
-                    await client.ConnectAsync("127.0.0.1", port);
-                    return true;
-                }
-                catch
-                {
-                    return false;
-                }
-            },
-            isReady => isReady,
-            timeout,
-            failureMessage);
     }
 
     private static async Task<T> WaitForAsync<T>(Func<Task<T>> action, Func<T, bool> predicate, TimeSpan timeout, string failureMessage)
@@ -243,7 +199,6 @@ internal sealed class ExceptionCaptureFilter(TotpReplicaApiFactory factory) : Mi
 public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
 {
     private readonly string postgresConnectionString;
-    private readonly string redisConnectionString;
     private readonly ApiSilos silos = new();
 
     public TestClock Clock { get; } = new(new DateTimeOffset(2026, 4, 28, 10, 0, 0, TimeSpan.Zero));
@@ -274,7 +229,6 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
     {
         ArgumentNullException.ThrowIfNull(fixture);
         postgresConnectionString = fixture.PostgresConnectionString;
-        redisConnectionString = fixture.RedisConnectionString;
         this.sharedEncryptor = sharedEncryptor;
         this.oidcBackchannelStub = oidcBackchannelStub;
     }
@@ -287,8 +241,6 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", postgresConnectionString);
-        builder.UseSetting("Redis:ConnectionString", redisConnectionString);
-        builder.UseSetting("OpenTelemetry:EnableRedisInstrumentation", "false");
         builder.UseSetting("DetailedErrors", "true");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-replica-{Guid.NewGuid():N}");
         foreach (var (key, value) in Settings)

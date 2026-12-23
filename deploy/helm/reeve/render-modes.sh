@@ -8,14 +8,9 @@ SETS=(
   --set "secrets.jwtSigningKey.value=render-modes-harness-jwt-key-not-a-real-secret-48c"
   --set "secrets.bootstrapAdminPassword.value=Sup3rStr0ngP@ss-x9"
   --set "secrets.oidcStateSigningKey.value=render-modes-harness-oidc-state-key-48chars-x"
-  --set redis.builtin.enabled=true
-  --set redis.builtin.allowNoPassword=true
   --set "assetlinks.releaseFingerprint=00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
 )
 
-K_REDIS_PASSWORD_ITEM='- name: redis-password$'
-K_REDIS_PASSWORD_FILE_ENV='name: Redis__Password_FILE'
-K_RE_REDIS='^redis$'
 K_AWK_TARGET_NAME='/^  target:/{t=1;next} t&&/^    name:/{print $2;exit}'
 K_RE_GET_LIST='"get".*"list"'
 K_MOBILE_ASSETLINKS="MOBILE/ASSETLINKS"
@@ -197,9 +192,9 @@ ONLY=""
 if [[ "${1:-}" = "--only" ]]; then
   ONLY="${2:-}"
   case "$ONLY" in
-    r|s|t|u|redismem|sd|gw|fh|rm|be|fe|er|cl|pool|silo|mp) ;;
+    r|s|t|u|sd|gw|fh|rm|be|fe|er|cl|pool|silo|mp) ;;
     "") echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2 ;;
-    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, redismem, sd, gw, fh, rm, be, fe, er, cl, pool, silo, mp)" >&2; exit 2 ;;
+    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, sd, gw, fh, rm, be, fe, er, cl, pool, silo, mp)" >&2; exit 2 ;;
   esac
 elif [[ -n "${1:-}" ]]; then
   echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2
@@ -220,69 +215,7 @@ refuses() {
 }
 
 if want rm; then
-  echo "== (rm) Redis mode is required; built-in and external modes render =="
-  refuses "no Redis mode refuses the render" "Redis is required" "${SETS[@]}" \
-    --set redis.builtin.enabled=false --set redis.external.enabled=false
-  refuses "both Redis modes refuse the render" "Redis mode is ambiguous" "${SETS[@]}" \
-    --set redis.external.enabled=true
-  if helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=true >/dev/null 2>"$TMP"/redis-builtin.txt; then
-    ok "built-in Redis mode renders"
-  else
-    bad "built-in Redis mode should render"; cat "$TMP"/redis-builtin.txt
-  fi
-  if helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
-    --set redis.external.enabled=true --set redis.external.host=redis.example.com >/dev/null 2>"$TMP"/redis-external.txt; then
-    ok "external Redis mode renders"
-  else
-    bad "external Redis mode should render"; cat "$TMP"/redis-external.txt
-  fi
-  redis_secret_default="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
-    --set redis.external.enabled=true --set redis.external.host=redis.example.com \
-    --set redis.external.existingSecret=redis-credentials 2>&1)"
-  if grep -A2 "$K_REDIS_PASSWORD_FILE_ENV" <<<"$redis_secret_default" | grep -q '/run/reeve-secrets/redis/password' \
-    && grep -A2 'name: Redis__ConnectionString' <<<"$redis_secret_default" | grep -q 'redis.example.com:6379' \
-    && grep -q 'secretName: redis-credentials' <<<"$redis_secret_default" \
-    && grep -q 'key: password' <<<"$redis_secret_default" \
-    && ! grep -q 'name: REDIS_PASSWORD' <<<"$redis_secret_default"; then
-    ok "external Redis existingSecret is mounted as a file and its password is absent from env"
-  else
-    bad "external Redis existingSecret should feed its default password key to the authenticated connection"
-  fi
-  redis_secret_key="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
-    --set redis.external.enabled=true --set redis.external.host=redis.example.com \
-    --set redis.external.existingSecret=redis-credentials --set redis.external.existingSecretPasswordKey=auth-token 2>&1)"
-  if grep -A12 'name: redis-password' <<<"$redis_secret_key" | grep -q 'key: auth-token'; then
-    ok "external Redis existingSecret honors an explicit password key in its file mount"
-  else
-    bad "external Redis existingSecret should reference the configured password key"
-  fi
-  redis_noauth="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
-    --set redis.external.enabled=true --set redis.external.host=redis.example.com 2>&1)"
-  if grep -A2 'name: Redis__ConnectionString' <<<"$redis_noauth" | grep -q 'value: "redis.example.com:6379,abortConnect=false"' \
-    && ! grep -q 'name: REDIS_PASSWORD' <<<"$redis_noauth"; then
-    ok "external Redis without authentication keeps its unauthenticated connection"
-  else
-    bad "external Redis without authentication should not gain a password reference"
-  fi
-  redis_inline="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
-    --set redis.external.enabled=true --set redis.external.host=redis.example.com --set redis.external.password=secret 2>&1)"
-  if grep -q "$K_REDIS_PASSWORD_FILE_ENV" <<<"$redis_inline" && ! grep -q 'name: REDIS_PASSWORD' <<<"$redis_inline"; then
-    ok "external Redis inline password is mounted as a file, not an environment value"
-  else
-    bad "external Redis inline password reference follows its declaration"
-  fi
-  redis_source_external="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
-    --set redis.external.enabled=true --set redis.external.host=redis.example.com \
-    --set redis.external.passwordSource.externalSecret.storeRef.name=vault \
-    --set redis.external.passwordSource.externalSecret.remoteRef.key=reeve/redis 2>&1)"
-  redis_es_doc="$(doc "$redis_source_external" ExternalSecret 'rel-reeve-redis-password')"
-  redis_es_target="$(awk "$K_AWK_TARGET_NAME" <<<"$redis_es_doc")"
-  if [[ -n "$redis_es_target" ]] && grep -q "secretName: $redis_es_target" <<<"$redis_source_external" \
-    && grep -q "$K_REDIS_PASSWORD_FILE_ENV" <<<"$redis_source_external"; then
-    ok "Redis externalSecret source creates the exact Secret mounted by the backend"
-  else
-    bad "Redis externalSecret must create and mount the same target Secret"
-  fi
+  echo "== (rm) where the start-up secrets and the database password come from =="
   metrics_source_external="$(helm template rel "$CHART" "${SETS[@]}" --set metrics.prometheusEnabled=true \
     --set metrics.bearerTokenSource.externalSecret.storeRef.name=vault \
     --set metrics.bearerTokenSource.externalSecret.remoteRef.key=reeve/metrics 2>&1)"
@@ -294,159 +227,6 @@ if want rm; then
   else
     bad "metrics externalSecret must create and mount the same target Secret"
   fi
-  redis_source_file="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
-    --set redis.external.enabled=true --set redis.external.host=redis.example.com \
-    --set redis.external.passwordSource.file=/run/csi/redis-password 2>&1)"
-  if grep -A2 "$K_REDIS_PASSWORD_FILE_ENV" <<<"$redis_source_file" | grep -q '/run/csi/redis-password' \
-    && ! grep -q 'name: redis-password' <<<"$redis_source_file"; then
-    ok "Redis file source points at the externally mounted file"
-  else
-    bad "Redis file source should pass its path through Redis__Password_FILE"
-  fi
-
-  echo "== (rm) the backend waits for Redis to answer PING, and its connection string tolerates a late Redis =="
-  redis_builtin="$(helm template rel "$CHART" "${SETS[@]}" 2>&1)"
-  wait_builtin="$(initc "$redis_builtin" wait-for-redis)"
-  if [[ "$(grep -c 'name: wait-for-redis$' <<<"$redis_builtin")" -eq 1 ]] \
-    && envis REDIS_HOST "$wait_builtin" redis && envis REDIS_PORT "$wait_builtin" 6379 \
-    && grep -q 'readOnlyRootFilesystem: true' <<<"$wait_builtin" \
-    && ! grep -q 'name: REDIS_AUTH_FILE' <<<"$wait_builtin" \
-    && envis Redis__ConnectionString "$redis_builtin" 'redis:6379,abortConnect=false'; then
-    ok "built-in Redis: one wait-for-redis init container pings the redis Service, and abortConnect=false is set"
-  else
-    bad "built-in Redis should render one unauthenticated wait-for-redis PING and abortConnect=false"
-  fi
-  wait_secret="$(initc "$redis_secret_default" wait-for-redis)"
-  if envis REDIS_HOST "$wait_secret" redis.example.com \
-    && envis REDIS_AUTH_FILE "$wait_secret" /run/reeve-secrets/redis/password \
-    && grep -A1 -- "$K_REDIS_PASSWORD_ITEM" <<<"$wait_secret" | grep -q 'mountPath: /run/reeve-secrets/redis' \
-    && file_env_mounts_ok "$redis_secret_default"; then
-    ok "external Redis with a Secret password: wait-for-redis authenticates from the backend's own mounted Secret"
-  else
-    bad "wait-for-redis should mount the backend's Redis password Secret and authenticate its PING"
-  fi
-  redis_file_mounted="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
-    --set redis.external.enabled=true --set redis.external.host=redis.example.com --set redis.external.port=6380 \
-    --set redis.external.passwordSource.file=/run/csi/redis-password --set redis.waitImage=registry.example/redis:8 \
-    --set-json 'backend.extraVolumes=[{"name":"csi-redis","emptyDir":{}}]' \
-    --set-json 'backend.extraVolumeMounts=[{"name":"csi-redis","mountPath":"/run/csi"}]' 2>&1)"
-  wait_file="$(initc "$redis_file_mounted" wait-for-redis)"
-  if envis REDIS_PORT "$wait_file" 6380 && envis REDIS_AUTH_FILE "$wait_file" /run/csi/redis-password \
-    && grep -q 'mountPath: /run/csi' <<<"$wait_file" && ! grep -q 'name: redis-password' <<<"$wait_file" \
-    && grep -q 'image: "registry.example/redis:8"' <<<"$wait_file" \
-    && envis Redis__ConnectionString "$redis_file_mounted" 'redis.example.com:6380,abortConnect=false'; then
-    ok "external Redis with a file password: wait-for-redis reads the file through backend.extraVolumeMounts"
-  else
-    bad "wait-for-redis should read a file password source through the backend's extra mounts, on redis.waitImage"
-  fi
-  wait_noauth="$(initc "$redis_noauth" wait-for-redis)"
-  if envis REDIS_HOST "$wait_noauth" redis.example.com && ! grep -q 'name: REDIS_AUTH_FILE\|volumeMounts:' <<<"$wait_noauth"; then
-    ok "external Redis without authentication: wait-for-redis pings without a password"
-  else
-    bad "wait-for-redis should not mount or read a password for an unauthenticated Redis"
-  fi
-
-  echo "== (rm) the built-in Redis takes an optional password; without one it renders as before =="
-  rb_sts_off="$(doc "$redis_builtin" StatefulSet "$K_RE_REDIS")"
-  if grep -qF 'command: ["redis-server", "/etc/redis/redis.conf"]' <<<"$rb_sts_off" \
-    && [[ "$(grep -cF '"/bin/sh", "-c", "redis-cli ping | grep PONG"' <<<"$rb_sts_off")" -eq 2 ]] \
-    && ! grep -q 'requirepass\|name: redis-password\|REDISCLI_AUTH' <<<"$rb_sts_off" \
-    && ! grep -q "$K_REDIS_PASSWORD_FILE_ENV" <<<"$redis_builtin" \
-    && empty "$(doc "$redis_builtin" Secret '^rel-reeve-redis$')"; then
-    ok "built-in Redis without a password: no requirepass, unauthenticated probes, no Secret and no backend password file"
-  else
-    bad "built-in Redis without a password must render the unauthenticated server it rendered before"
-  fi
-  rb_pw="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.passwordSource.value=Builtin-R3dis-pw 2>&1)"
-  rb_sts="$(doc "$rb_pw" StatefulSet "$K_RE_REDIS")"
-  rb_cm="$(doc "$rb_pw" ConfigMap 'redis-conf$')"
-  rb_secret="$(doc "$rb_pw" Secret '^rel-reeve-redis$')"
-  if grep -q 'exec redis-server /etc/redis/redis.conf - <<EOF' <<<"$rb_sts" \
-    && grep -qF 'requirepass "$escaped"' <<<"$rb_sts" \
-    && grep -qF 'password="$(cat /run/reeve-secrets/redis/password && printf x)"' <<<"$rb_sts" \
-    && ! grep -q 'requirepass' <<<"$rb_cm" \
-    && ! grep -q 'Builtin-R3dis-pw' <<<"$rb_sts$rb_cm" \
-    && grep -A1 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_sts" | grep -q 'mountPath: /run/reeve-secrets/redis' \
-    && grep -A2 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_sts" | grep -q 'secretName: rel-reeve-redis' \
-    && grep -q '^stringData:$' <<<"$rb_secret" && grep -qF '  password: "Builtin-R3dis-pw"' <<<"$rb_secret"; then
-    ok "built-in Redis password: the server reads requirepass from its mounted Secret on stdin, never from the ConfigMap or argv"
-  else
-    bad "built-in Redis password must reach requirepass from the generated Secret without entering the ConfigMap or command line"
-  fi
-  if [[ "$(grep -cF '"/bin/sh", "-c", "p=\"$(cat /run/redis-auth/password && printf x)\" && REDISCLI_AUTH=\"${p%x}\" redis-cli ping | grep PONG"' <<<"$rb_sts")" -eq 2 ]] \
-    && grep -qF "printf '%s' \"\$password\" > /run/redis-auth/password" <<<"$rb_sts" \
-    && grep -A1 -- '- name: redis-auth$' <<<"$rb_sts" | grep -q 'mountPath: /run/redis-auth' \
-    && grep -A2 -- '- name: redis-auth$' <<<"$rb_sts" | grep -q 'medium: Memory' \
-    && ! grep -q '"/bin/sh", "-c", .*/run/reeve-secrets/redis' <<<"$rb_sts"; then
-    ok "built-in Redis password: the probes authenticate with the copy the server started with, not the live Secret"
-  else
-    bad "built-in Redis password: probes reading the live Secret fail with WRONGPASS once it rotates under a running server"
-  fi
-  if grep -q '\[ -z "\$password" \]' <<<"$rb_sts" && grep -qF 'exit 1' <<<"$rb_sts"; then
-    ok "built-in Redis password: an empty Secret value stops the server instead of starting it without a password"
-  else
-    bad "built-in Redis password: requirepass \"\" would run the server unauthenticated"
-  fi
-  rb_sum() { awk '$1 == "checksum/redis-password:" { print $2 }' <<<"$(doc "$1" StatefulSet "$K_RE_REDIS")"; }
-  rb_sum_a="$(rb_sum "$rb_pw")"
-  rb_sum_b="$(rb_sum "$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.passwordSource.value=Builtin-R3dis-pw-2 2>&1)")"
-  if [[ -n "$rb_sum_a" ]] && [[ -n "$rb_sum_b" ]] && [[ "$rb_sum_a" != "$rb_sum_b" ]] && [[ -z "$(rb_sum "$redis_builtin")" ]]; then
-    ok "built-in Redis password: a changed chart-rendered password rolls the Redis pod with the backend"
-  else
-    bad "built-in Redis password: the Redis pod template must change with the rendered password, and carry nothing without one"
-  fi
-  rb_wait="$(initc "$rb_pw" wait-for-redis)"
-  if envis Redis__Password_FILE "$rb_pw" /run/reeve-secrets/redis/password \
-    && envis Redis__ConnectionString "$rb_pw" 'redis:6379,abortConnect=false' \
-    && envis REDIS_AUTH_FILE "$rb_wait" /run/reeve-secrets/redis/password \
-    && grep -A1 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_wait" | grep -q 'mountPath: /run/reeve-secrets/redis' \
-    && file_env_mounts_ok "$rb_pw"; then
-    ok "built-in Redis password: the backend and wait-for-redis read it from the same file the external password uses"
-  else
-    bad "built-in Redis password must flow to the backend as Redis__Password_FILE and to wait-for-redis as REDIS_AUTH_FILE"
-  fi
-  rb_existing="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.passwordSource.existingSecret.name=redis-creds \
-    --set redis.builtin.passwordSource.existingSecret.key=auth-token 2>&1)"
-  rb_existing_sts="$(doc "$rb_existing" StatefulSet "$K_RE_REDIS")"
-  rb_existing_be="$(doc "$rb_existing" Deployment "$K_RE_REL_BACKEND")"
-  if grep -A4 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_sts" | grep -q 'secretName: redis-creds' \
-    && grep -A6 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_sts" | grep -q 'key: auth-token' \
-    && grep -A4 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_be" | grep -q 'secretName: redis-creds' \
-    && grep -A6 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_be" | grep -q 'key: auth-token' \
-    && empty "$(doc "$rb_existing" Secret '^rel-reeve-redis$')"; then
-    ok "built-in Redis existingSecret: the server and the backend mount the same operator Secret and key"
-  else
-    bad "built-in Redis existingSecret must be mounted by both the Redis pod and the backend, with its key"
-  fi
-  rb_external="$(helm template rel "$CHART" "${SETS[@]}" \
-    --set redis.builtin.passwordSource.externalSecret.storeRef.name=vault \
-    --set redis.builtin.passwordSource.externalSecret.remoteRef.key=reeve/redis 2>&1)"
-  rb_es_target="$(awk "$K_AWK_TARGET_NAME" <<<"$(doc "$rb_external" ExternalSecret 'rel-reeve-redis-password')")"
-  if [[ -n "$rb_es_target" ]] \
-    && grep -A2 -- "$K_REDIS_PASSWORD_ITEM" <<<"$(doc "$rb_external" StatefulSet "$K_RE_REDIS")" | grep -q "secretName: $rb_es_target" \
-    && grep -q "$K_REDIS_PASSWORD_FILE_ENV" <<<"$rb_external"; then
-    ok "built-in Redis externalSecret: the ExternalSecret target is the Secret the Redis pod mounts"
-  else
-    bad "built-in Redis externalSecret must create the Secret the Redis pod and the backend mount"
-  fi
-  rb_leftover="$(helm template rel "$CHART" "${SETS[@]}" --set redis.external.password=leftover-external 2>&1)"
-  if ! grep -q 'name: Redis__Password_FILE\|requirepass\|leftover-external' <<<"$rb_leftover"; then
-    ok "built-in Redis ignores a password left under redis.external"
-  else
-    bad "a password under redis.external must not reach the built-in Redis or its backend"
-  fi
-  echo "== (rm) the built-in Redis is never left open by default: the chart generates and keeps a password =="
-  rb_default="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.allowNoPassword=false 2>&1)"
-  rb_default_secret="$(doc "$rb_default" Secret '^rel-reeve-redis$')"
-  if grep -qE '^  password: "[A-Za-z0-9]{48}"$' <<<"$rb_default_secret" \
-    && grep -qF 'requirepass "$escaped"' <<<"$(doc "$rb_default" StatefulSet "$K_RE_REDIS")" \
-    && envis Redis__Password_FILE "$rb_default" /run/reeve-secrets/redis/password; then
-    ok "built-in Redis default: a generated 48-character password in rel-reeve-redis, required by the server and read by the backend"
-  else
-    bad "built-in Redis default must generate a password, keep it in rel-reeve-redis and require it"
-  fi
-  refuses "built-in Redis under ArgoCD without a passwordSource is refused, naming the out-of-band Secret" \
-    "cannot keep a generated password across syncs" "${SETS[@]}" --set redis.builtin.allowNoPassword=false --set argocd.enabled=true
   refuses "the workloads Role is never bound to the namespace default ServiceAccount workload pods run under" \
     "cannot bind the workloads Role to the namespace's \"default\" ServiceAccount" "${SETS[@]}" \
     --set workloads.kubernetes.enabled=true --set serviceAccount.create=false --set serviceAccount.name=default
@@ -456,20 +236,6 @@ if want rm; then
   else
     bad "the web app must not mount the backend ServiceAccount token, which may read Secrets"
   fi
-
-  refuses "a file source for the built-in Redis password is refused" "file and ref are refused" "${SETS[@]}" \
-    --set redis.builtin.passwordSource.file=/run/csi/redis-password
-  refuses "a provider ref for the built-in Redis password is refused" "file and ref are refused" "${SETS[@]}" \
-    --set redis.builtin.passwordSource.ref=home:redis#password
-  refuses "two built-in Redis password sources name only the sources it takes" "Choose exactly one of value, existingSecret or externalSecret\." "${SETS[@]}" \
-    --set redis.builtin.passwordSource.value=a --set redis.builtin.passwordSource.existingSecret=b
-
-  refuses "a Redis password key without existingSecret is rejected" "existingSecretPasswordKey requires" "${SETS[@]}" \
-    --set redis.external.enabled=true --set redis.builtin.enabled=false --set redis.external.host=redis.example.com \
-    --set redis.external.existingSecretPasswordKey=token
-  refuses "Redis existingSecret and inline password together are rejected" "cannot both be set" "${SETS[@]}" \
-    --set redis.external.enabled=true --set redis.builtin.enabled=false --set redis.external.host=redis.example.com \
-    --set redis.external.existingSecret=redis-creds --set redis.external.password=inline
 
   postgres_external="$(helm template rel "$CHART" "${SETS[@]}" \
     --set postgresql.external.useCnpgSecret=false \
@@ -642,8 +408,8 @@ echo "== (be) one backend Deployment that migrates at its start, its strategy, a
 kinds() { awk '/^kind: /{k=$2;next} k&&/^  name: /{print k"/"$2;k=""}' <<<"$1"; }
 be_default="$(helm template rel "$CHART" "${SETS[@]}" 2>&1)"
 be_deploy="$(doc "$be_default" Deployment "$K_RE_REL_BACKEND")"
-[[ -n "$be_deploy" ]] && [[ "$(kinds "$be_default" | grep -E '^(StatefulSet|Job)/')" = StatefulSet/redis ]] \
-  && ok "(be-1) the backend is a Deployment, and the only StatefulSet is Redis" \
+[[ -n "$be_deploy" ]] && ! kinds "$be_default" | grep -qE '^(StatefulSet|Job)/' \
+  && ok "(be-1) the backend is a Deployment, and the chart renders no StatefulSet and no Job" \
   || bad "(be-1) the backend must be the one Deployment, without a StatefulSet or a Job: $(kinds "$be_default" | tr '\n' ' ')"
 be_argocd="$(helm template rel "$CHART" "${SETS[@]}" --set argocd.enabled=true --set replicaCount=2 2>&1)"
 grep -q '^kind: Deployment$' <<<"$be_argocd" && ! grep -qE 'helm\.sh/hook|argocd\.argoproj\.io/hook' <<<"$be_default$be_argocd" \
@@ -698,6 +464,10 @@ refuses "(be-7) databaseMigration.enabled=true is refused" "databaseMigration wa
 refuses "(be-7) cluster.fullStopUpgrade=false is refused, naming backend.strategy" "cluster.fullStopUpgrade was removed in 1.6.0: .*backend.strategy=RollingUpdate" "${SETS[@]}" --set cluster.fullStopUpgrade=false
 refuses "(be-7) cluster.rollingUpdate.partition is refused" "cluster.rollingUpdate was removed in 1.6.0" "${SETS[@]}" --set cluster.rollingUpdate.partition=0
 refuses "(be-7) a cluster.ask block left in the values is refused" "cluster.ask was removed in 1.6.0: .*Remove the cluster.ask block" "${SETS[@]}" --set cluster.ask.allowNoKey=true
+printf 'redis: {}\n' >"$TMP"/removed-redis.yaml
+refuses "(be-7) an empty redis block left in the values is refused" "redis was removed in 1.6.0: .*Remove the redis block" "${SETS[@]}" -f "$TMP"/removed-redis.yaml
+refuses "(be-7) redis.builtin.enabled=false is refused" "redis was removed in 1.6.0" "${SETS[@]}" --set redis.builtin.enabled=false
+refuses "(be-7) redis.external.host is refused" "redis was removed in 1.6.0" "${SETS[@]}" --set redis.external.host=redis.example.com
 fi
 
 if [[ -z "$ONLY" ]]; then
@@ -876,9 +646,8 @@ if helm template "$CHART" \
     --set "secrets.jwtSigningKey.value=render-modes-harness-jwt-key-not-a-real-secret-48c" \
     --set "secrets.bootstrapAdminPassword.value=Sup3rStr0ngP@ss-x9" \
     --set "secrets.oidcStateSigningKey.value=render-modes-harness-oidc-state-key-48chars-x" \
-    --set redis.builtin.enabled=true \
     >/dev/null 2>"$TMP"/al-default.txt; then
-  ok "(s-0) the shipped default plus one Redis mode renders"
+  ok "(s-0) the shipped default renders"
 else
   bad "(s-0) the SHIPPED default must render — an operator running the official app supplies no fingerprint. Guard said: $(tr -d '\n' < "$TMP"/al-default.txt | cut -c1-240)"
 fi
@@ -1015,25 +784,11 @@ u_component() {
   fi
 }
 u_component "a backend pod" backend "$(tmpl backend-deployment.yaml)"
-u_component "the built-in Redis pod" redis "$(doc "$(tmpl redis-builtin.yaml)" StatefulSet '^redis$')"
-NP_PORTS=(--set redis.builtin.enabled=false --set redis.external.enabled=true --set redis.external.host=redis.example.com
-  --set redis.external.port=6380 --set postgresql.external.port=6432 --set postgresql.external.useCnpgSecret=false)
+NP_PORTS=(--set postgresql.external.port=6432 --set postgresql.external.useCnpgSecret=false)
 WAIT_PG="$(initc "$(tmpl backend-deployment.yaml "${NP_PORTS[@]}")" wait-for-postgres)"
 grep -q 'until nc -z reeve-db-rw 6432;' <<<"$WAIT_PG" \
   && ok "(u-4) wait-for-postgres probes postgresql.external.port" \
   || bad "(u-4) wait-for-postgres must probe postgresql.external.port"
-fi
-
-if want redismem; then
-echo
-echo "== (redismem) the built-in Redis is given redis.builtin.maxmemory as written =="
-printf '%s\n' "$(tmpl redis-builtin.yaml --set redis.builtin.enabled=true --set redis.builtin.maxmemory=1gb)" | grep -q '^ *maxmemory 1gb$' \
-  && ok "(redismem-1) redis.conf carries a size with a unit" \
-  || bad "(redismem-1) redis.conf no longer carries redis.builtin.maxmemory as given"
-printf 'redis:\n  builtin:\n    enabled: true\n    maxmemory: 268435456\n' >"$TMP/redis-maxmemory.yaml"
-grep -q '^ *maxmemory 268435456$' <<<"$(tmpl redis-builtin.yaml -f "$TMP/redis-maxmemory.yaml")" \
-  && ok "(redismem-2) a numeric maxmemory from a values file reaches redis.conf as a whole number" \
-  || bad "(redismem-2) redis.conf should carry 'maxmemory 268435456'"
 fi
 
 if want sd; then

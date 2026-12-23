@@ -114,7 +114,7 @@ docker compose up -d
 ```
 
 The script creates the missing files under `deploy/secrets/`, in a directory only its owner can enter, and never
-replaces an existing file. The directory is ignored by git. The stack brings up TimescaleDB, Redis, the backend and the
+replaces an existing file. The directory is ignored by git. The stack brings up TimescaleDB, the backend and the
 production frontend build on <http://localhost:5173>, which proxies the API to the backend. It starts no plugin pool: to
 run native plugins, add `deploy/docker-compose.docker-workloads.yml` and deploy a pool in Settings > Plugins > Pools
 ([plugin pools](docs/operations/plugin-pools.md)). The default services bind their ports to
@@ -148,7 +148,7 @@ spare. The demo has no shared or published password: sign in as described above.
 ### Kubernetes
 
 The Helm chart is published as an OCI artifact. It needs a PostgreSQL 18 database with TimescaleDB (the chart deploys
-none) and either its built-in Redis or your own:
+none):
 
 ```bash
 helm install reeve oci://ghcr.io/reeve-iot/charts/reeve \
@@ -213,7 +213,6 @@ flowchart LR
     Infra --> Domain
   end
   Infra --> TS[(TimescaleDB)]
-  Infra --> Redis[(Redis)]
   Infra -. loads .-> Plugins[Plugins<br/>own repos, versioned SDK]
   Plugins <-.-> MQ[(Your MQTT broker,<br/>for MQTT integrations)]
   Infra <-. session plane .-> Sidecars[Adapter + bridge sidecars]
@@ -238,7 +237,7 @@ VITE_DEV_PROXY_TARGET=http://127.0.0.1:8080 npm run dev   # Vite dev server agai
 npm run build && npm run lint && npm run typecheck && npm test
 ```
 
-Integration tests run against real containerised TimescaleDB and Redis, and an unfiltered
+Integration tests run against real containerised TimescaleDB, and an unfiltered
 `dotnet test Reeve.slnx` runs them too. End-to-end tests drive a real stack with Playwright. A dev container is
 included. Read [CONTRIBUTING.md](CONTRIBUTING.md) before your first change and
 [docs/development/](docs/development/README.md) for the contributor guides.

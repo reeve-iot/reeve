@@ -6,8 +6,8 @@ namespace Reeve.Api.Tests.Health;
 
 public sealed class HealthDetailsResponseTests
 {
-    private const string Description = "redis cluster node 10.0.0.9:6379 unreachable";
-    private const string ExceptionText = "StackExchange.Redis.RedisConnectionException";
+    private const string Description = "replica 10.0.0.9:5432 unreachable";
+    private const string ExceptionText = "Npgsql.NpgsqlException";
     private const string DataValue = "tenant-secret-data";
 
     private static readonly DateTimeOffset ScannedAt = new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero);
@@ -16,7 +16,7 @@ public sealed class HealthDetailsResponseTests
         new Dictionary<string, HealthReportEntry>
         {
             ["postgresql"] = new(HealthStatus.Healthy, "PostgreSQL connection established.", TimeSpan.FromMilliseconds(3), null, null),
-            ["redis"] = new(
+            ["postgresql-replica"] = new(
                 HealthStatus.Degraded,
                 Description,
                 TimeSpan.FromMilliseconds(9),
@@ -42,7 +42,7 @@ public sealed class HealthDetailsResponseTests
         root.GetProperty("status").GetString().Should().Be("Degraded");
         var checks = root.GetProperty("checks").EnumerateArray()
             .ToDictionary(c => c.GetProperty("name").GetString()!, c => c.GetProperty("status").GetString());
-        checks.Should().BeEquivalentTo(new Dictionary<string, string?> { ["postgresql"] = "Healthy", ["redis"] = "Degraded" });
+        checks.Should().BeEquivalentTo(new Dictionary<string, string?> { ["postgresql"] = "Healthy", ["postgresql-replica"] = "Degraded" });
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class HealthDetailsResponseTests
         var root = document.RootElement;
         root.GetProperty("unresolvedSecretReferenceCount").GetInt32().Should().Be(7);
         root.GetProperty("checks").EnumerateArray()
-            .Single(c => c.GetProperty("name").GetString() == "redis")
+            .Single(c => c.GetProperty("name").GetString() == "postgresql-replica")
             .GetProperty("description").GetString().Should().Be(Description);
     }
 

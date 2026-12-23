@@ -16,9 +16,6 @@ esac
 : "${DOCKER_GID:=$(stat -c '%g' /var/run/docker.sock 2>/dev/null || getent group docker | cut -d: -f3)}"
 export DOCKER_GID
 
-: "${E2E_RATE_LIMIT_KEY_PREFIX:=e2e-$(date +%s)}"
-export E2E_RATE_LIMIT_KEY_PREFIX
-
 COMPOSE_BUILD_ARGS=(--build)
 for arg in "$@"; do
   case "${arg}" in

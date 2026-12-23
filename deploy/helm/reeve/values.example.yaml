@@ -33,13 +33,6 @@ serviceAccount:
   annotations: {}
   name: reeve
 
-redis:
-  builtin:
-    enabled: true
-    persistence:
-      size: 2Gi
-      storageClassName: "fast-ssd"
-
 ingress:
   enabled: true
   className: nginx

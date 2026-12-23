@@ -43,7 +43,7 @@ database password and the initial admin password), and start the stack:
 ```bash
 cd deploy && cp .env.example .env
 ./scripts/bootstrap-secrets.sh
-docker compose up -d     # TimescaleDB, Redis, backend, frontend
+docker compose up -d     # TimescaleDB, backend, frontend
 ```
 
 The stack runs no plugin pool, so no native plugin runs yet. A pool is a Reeve application that the workload provider
@@ -135,7 +135,7 @@ dotnet test Reeve.slnx --filter "FullyQualifiedName!~IntegrationTests" \
   --settings backend/tests/coverage.runsettings --collect:"XPlat Code Coverage"
 ```
 
-An unfiltered `dotnet test Reeve.slnx` also runs the integration projects, which start TimescaleDB and Redis in
+An unfiltered `dotnet test Reeve.slnx` also runs the integration projects, which start TimescaleDB in
 containers. CI runs them on every pull request and every push to `main` or a `release/` branch that touches the backend, so run
 locally only the one or two integration classes your change touches.
 
@@ -165,7 +165,7 @@ End to end: Playwright against a real containerised stack, described in [end-to-
 ### Backend test conventions
 
 - xUnit v3 with AwesomeAssertions and NSubstitute.
-- Integration tests run against real containerised TimescaleDB and Redis through `WebApplicationFactory`. SQLite
+- Integration tests run against real containerised TimescaleDB through `WebApplicationFactory`. SQLite
   is never used in any test, and an in-memory substitute for the database is not an integration test.
 - The EF InMemory provider is allowed only where the database does not matter to the behaviour under test, such as a
   constructor that needs a context the code path never queries. InMemory evaluates LINQ in C# and ignores

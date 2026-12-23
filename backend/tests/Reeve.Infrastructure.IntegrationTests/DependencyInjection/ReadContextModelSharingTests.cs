@@ -54,7 +54,6 @@ public sealed class ReadContextModelSharingTests
             ["ConnectionStrings:ReplicaDatabase"] = replicaConfigured ? connectionString : null,
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = LaneRedis.CompositionConnectionString,
         };
 
         var services = new ServiceCollection();

@@ -69,9 +69,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     private string? truncateStatement;
     private readonly string postgresContainerName = $"reeve-it-postgres-{Guid.NewGuid():N}";
-    private readonly string redisContainerName = $"reeve-it-redis-{Guid.NewGuid():N}";
     private readonly int postgresPort = GetFreeTcpPort();
-    private readonly int redisPort = GetFreeTcpPort();
     private readonly int mediaPlanePort = GetFreeTcpPort();
     private FakeMediaPlane? mediaPlane;
     private readonly SemaphoreSlim resetLock = new(1, 1);
@@ -79,13 +77,10 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly ApiSilos silos = new();
 
     private static string? CiPostgresHost => Environment.GetEnvironmentVariable("CI_POSTGRES_HOST");
-    private static string? CiRedisHost => Environment.GetEnvironmentVariable("CI_REDIS_HOST");
     private static bool UseCiServices => CiPostgresHost is not null;
 
     private static string EffectivePostgresHost => CiPostgresHost ?? "127.0.0.1";
     private int EffectivePostgresPort => CiPostgresHost is null ? postgresPort : 5432;
-    private static string EffectiveRedisHost => CiRedisHost ?? "127.0.0.1";
-    private int EffectiveRedisPort => CiRedisHost is null ? redisPort : 6379;
 
     public FakeMediaPlane MediaPlane => mediaPlane
         ?? throw new InvalidOperationException("The fake media plane has not been started.");
@@ -123,8 +118,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         PostgresUser,
         PostgresPassword);
 
-    public string RedisConnectionString => $"{EffectiveRedisHost}:{EffectiveRedisPort}";
-
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
@@ -134,10 +127,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", PostgresConnectionString);
-        builder.UseSetting("Redis:ConnectionString", RedisConnectionString);
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-{Guid.NewGuid():N}");
         builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
-        builder.UseSetting("OpenTelemetry:EnableRedisInstrumentation", "false");
         builder.UseSetting("OpenTelemetry:TracesEndpoint", string.Empty);
         builder.UseSetting("Metrics:PrometheusEnabled", "true");
         builder.UseSetting("OpenTelemetry:MetricsEndpoint", string.Empty);
@@ -377,7 +368,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         if (!UseCiServices)
         {
             await StartPostgresAsync();
-            await StartRedisAsync();
         }
         else
         {
@@ -425,7 +415,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             if (!UseCiServices)
             {
-                await StopContainerAsync(redisContainerName);
                 await StopContainerAsync(postgresContainerName);
             }
         }
@@ -1406,47 +1395,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             isReady => isReady,
             TimeSpan.FromSeconds(180),
             "PostgreSQL test container did not become ready.");
-    }
-
-    private async Task StartRedisAsync()
-    {
-        await RunDockerCommandAsync(
-            "run",
-            "-d",
-            "--rm",
-            "--name",
-            redisContainerName,
-            "-p",
-            $"{redisPort}:6379",
-            "redis:8.12.2-alpine",
-            "redis-server",
-            "--bind",
-            "0.0.0.0",
-            "--protected-mode",
-            "no");
-
-        await WaitForTcpPortAsync(redisPort, TimeSpan.FromSeconds(45), "Redis test container did not become ready.");
-    }
-
-    private static async Task WaitForTcpPortAsync(int port, TimeSpan timeout, string failureMessage)
-    {
-        await WaitForAsync(
-            async () =>
-            {
-                try
-                {
-                    using var client = new TcpClient();
-                    await client.ConnectAsync("127.0.0.1", port);
-                    return true;
-                }
-                catch
-                {
-                    return false;
-                }
-            },
-            isReady => isReady,
-            timeout,
-            failureMessage);
     }
 
     private static async Task<T> WaitForAsync<T>(Func<Task<T>> action, Func<T, bool> predicate, TimeSpan timeout, string failureMessage)

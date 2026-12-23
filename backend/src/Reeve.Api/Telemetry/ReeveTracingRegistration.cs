@@ -13,7 +13,6 @@ public static class ReeveTracingRegistration
     public static IServiceCollection AddReeveTracing(
         this IServiceCollection services,
         string? endpoint,
-        bool enableRedisInstrumentation,
         IKnownSecretRegistry knownSecrets)
     {
         if (string.IsNullOrWhiteSpace(endpoint))
@@ -32,11 +31,6 @@ public static class ReeveTracingRegistration
                 .AddHttpClientInstrumentation(ReeveHttpClientTracing.Configure)
                 .AddEntityFrameworkCoreInstrumentation()
                 .AddNpgsql();
-
-            if (enableRedisInstrumentation)
-            {
-                tracing.AddRedisInstrumentation();
-            }
 
             tracing.AddOtlpExporter(otlp =>
             {

@@ -17,9 +17,7 @@ using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Cluster.Slots;
 using Reeve.Infrastructure.DependencyInjection;
-using Reeve.Infrastructure.HealthChecks;
 using Reeve.Infrastructure.Workflows.Reconciling;
-using StackExchange.Redis;
 
 namespace Reeve.Api.Tests.ClusterHost;
 
@@ -85,7 +83,6 @@ public sealed class ClusterHostRegistrationTests
             ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "redis.invalid:6379",
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();
@@ -94,7 +91,7 @@ public sealed class ClusterHostRegistrationTests
         using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IOptions<HostOptions>>().Value.ServicesStartConcurrently.Should().BeFalse(
-            "the Redis check comes before the join only while StartingAsync runs one service at a time");
+            "the hosted services are registered in the order they have to start in");
     }
 
     [Fact]
@@ -157,7 +154,6 @@ public sealed class ClusterHostRegistrationTests
             ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "redis.invalid:6379",
         };
         if (trustedKeysManaged) settings["Managed:TrustedKeys:Trusted:0:Key"] = DeclaredKey;
         return new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
@@ -172,7 +168,6 @@ public sealed class ClusterHostRegistrationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddReeveClusterHost(configuration);
         await using var provider = services.BuildServiceProvider();
 
@@ -216,7 +211,6 @@ public sealed class ClusterHostRegistrationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
         services.AddReeveClusterHost(configuration);
         var singletons = services

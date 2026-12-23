@@ -18,9 +18,9 @@ A setting written `Section:Key` here is `Section__Key` as an environment variabl
 underscores, and an indexed list is `Section__Key__0`, `__1` and so on. Names are case-insensitive, so
 `AUTHENTICATION__OIDC__CALLBACKBASEURL` and `Authentication__Oidc__CallbackBaseUrl` are the same setting.
 
-The `Development` and `E2E` environments ship their own `appsettings.{Environment}.json` with local defaults
-(a `localhost:6379` Redis among them). Production (`ASPNETCORE_ENVIRONMENT` unset or `Production`) ships no
-default JWT signing key, OIDC state key or bootstrap password, and no Redis address.
+The `Development` and `E2E` environments ship their own `appsettings.{Environment}.json` with local defaults.
+Production (`ASPNETCORE_ENVIRONMENT` unset or `Production`) ships no
+default JWT signing key, OIDC state key or bootstrap password.
 
 A value is range-checked at the start, before anything touches the database. A bad value ends the start with a
 message naming the key, and the restart policy repeats that until the value is corrected
@@ -31,7 +31,7 @@ message naming the key, and the restart policy repeats that until the value is c
 These settings accept exactly one operator source: the value itself (`X`), a file (`X_FILE`), or a secret
 reference (`X_REF`):
 
-`Database:Password`, `ClusterStore:Password`, `Redis:Password`, `Authentication:Jwt:SigningKey`, `Authentication:Oidc:StateSigningKey`,
+`Database:Password`, `ClusterStore:Password`, `Authentication:Jwt:SigningKey`, `Authentication:Oidc:StateSigningKey`,
 `BootstrapAdmin:InitialPassword`, `Metrics:BearerToken`, `Plugins:GitHubToken`,
 `Plugins:Pools:Default:Token` (refused at start while set, [see below](#the-pool-processes)), `DataProtection:Kek`
 and `DataProtection:KekPrevious`, the `Token` of every index in `Managed:Indexes:Indexes`, the `ClientSecret` of every
@@ -45,7 +45,7 @@ provider in `Managed:Oidc:Providers` and the `SecretKey` of every provider in `M
 | Names exempt from that warning | The whole `SecretProviders__*` tree and any name ending in `__File` or `__Ref` (double underscore). A mistyped `X__File` is therefore not warned about: the secret-source convention uses a single underscore |
 | A file source | Waited for under one shared start-up deadline, `REEVE_SECRET_FILE_TIMEOUT_SECONDS` (default 120, clamped to 1-3600). It must become non-empty after dropping at most one trailing LF or CRLF. Files are checked for changes once a second |
 | A reference source | Resolved before the host listens. Transient provider outages are retried for at most `REEVE_SECRET_REF_TIMEOUT_SECONDS` (default 240, clamped to 1-3600); then the process exits naming the setting, the provider and the failure kind. A bad reference, an access denial or a TLS certificate failure stops at once. Retry logs name the setting and provider, never the value. Keep the start-up probe budget longer than this timeout; the chart refuses values that break that relationship |
-| Picking up a change | A setting read only at start (the database and Redis connection strings, the JWT and metrics setup) keeps its first value until a restart. Monitor-backed settings reload in place: a changed `_FILE` source of `Plugins:GitHubToken` applies live. A changed `_REF` source always needs a restart, because start-up-resolved settings are not part of the periodic reference refresh |
+| Picking up a change | A setting read only at start (the database connection strings, the JWT and metrics setup) keeps its first value until a restart. Monitor-backed settings reload in place: a changed `_FILE` source of `Plugins:GitHubToken` applies live. A changed `_REF` source always needs a restart, because start-up-resolved settings are not part of the periodic reference refresh |
 
 Reference syntax and provider setup are in [external secret providers](#external-secret-providers) below.
 
@@ -197,9 +197,9 @@ whose clock is far off reads a fresh key as expired.
 | `BootstrapAdmin:UserName` | `admin` | User name of the built-in administrator |
 | `BootstrapAdmin:DisplayName` | `Bootstrap Administrator` | Its display name |
 | `BootstrapAdmin:Email` | `admin@localhost` | Its e-mail address |
-| `Hosting:StartupTimeoutSeconds` | `300` | How long the host's start may take before the process exits with code 75 and the restart policy (Compose `unless-stopped`, the Kubernetes startup probe) starts it again. It bounds the Redis start-up wait and the cluster library's join, which retries without limit while nothing listens. Migrations run before the host starts and are not counted. Raise it with the chart's `startupProbe` when a large installation takes longer to start. Overrides the host's own `startupTimeoutSeconds` key. 30-3600 |
+| `Hosting:StartupTimeoutSeconds` | `300` | How long the host's start may take before the process exits with code 75 and the restart policy (Compose `unless-stopped`, the Kubernetes startup probe) starts it again. It bounds the cluster library's join, which retries without limit while nothing listens. Migrations run before the host starts and are not counted. Raise it with the chart's `startupProbe` when a large installation takes longer to start. Overrides the host's own `startupTimeoutSeconds` key. 30-3600 |
 | `Hosting:ShutdownTimeoutSeconds` | `45` | One budget for the whole stop: hosted services stop one after another under it, the backend cluster's silo last with up to 30 s. A request that runs longer than the budget, such as a very large upload, is cut off. A service that honours the cancellation token is cut off at the budget. One that does not can run past this number, and only the orchestrator's kill deadline bounds it. Keep the kill deadline at least 10 s above it. The chart sets `terminationGracePeriodSeconds` to 60, which includes a 5 s preStop sleep, and Compose sets `stop_grace_period: 55s`. 5-600 |
-| `ThreadPool:MinWorkerThreads` | `16` | Worker threads the .NET pool starts without delay (1-1024). The runtime sizes its floor from the CPU limit, one on a one-CPU pod, and every blocking Redis condition check holds a thread until its reply. A higher floor the runtime already chose is kept. Read before the host is built |
+| `ThreadPool:MinWorkerThreads` | `16` | Worker threads the .NET pool starts without delay (1-1024). The runtime sizes its floor from the CPU limit, one on a one-CPU pod, and adds threads only slowly, so a few blocking waits at once would hold up everything else. A higher floor the runtime already chose is kept. Read before the host is built |
 
 The backend checks the signing keys for presence and a minimum length of 32 characters, and the initial
 administrator password for presence only. No example values ship, so choose all of them yourself.
@@ -228,14 +228,12 @@ stop. A fault after the start exits with 75 as well.
 | The migration lock another replica holds | Nothing; a line every 30 s says so |
 | Other replicas to stop, when this build has to migrate the database | 2 minutes, then the start is refused and names them ([upgrading](upgrading.md#the-full-stop)) |
 | The migrations | The startup probe only |
-| Redis answering `PING` | `Redis:StartupWaitSeconds`, plus one PING timeout and retry delay (about 7 s) |
 | The cluster library's join | `Hosting:StartupTimeoutSeconds` only; it retries without limit |
 | The silo of the backend cluster becoming active | `Hosting:StartupTimeoutSeconds` |
 
 A plugin instance starts in its pool, which gives each start 30 s.
 
-The last three waits run inside the host's start, so `Hosting:StartupTimeoutSeconds` has to hold them together;
-start-up refuses a `Redis:StartupWaitSeconds` not at least 10 s below it. It counts from the host's start, but the
+The last two waits run inside the host's start, so `Hosting:StartupTimeoutSeconds` has to hold them together. It counts from the host's start, but the
 chart's `startupProbe` (about 30 minutes) counts from the container's, so the probe also has to hold everything
 before the host starts. Its length is for the migrations: the replica that migrates must not be killed in the middle
 of one. The chart's `wait-for-postgres` init container holds a new pod; the backend's own wait covers a container
@@ -259,7 +257,7 @@ around that check.
 | `Database:StartupWaitSeconds` | `90` | How long start-up keeps retrying a Postgres it cannot reach. 0-600, 0 tries once. Retries run first, 2 s after each failed connect, with a line on standard error per try. Only a transient failure is retried: a refused, reset or timed-out connection, or SQLSTATE class `08`, `57P01`-`57P03` or `53300`. A wrong password, a TLS failure or a missing database ends the wait at once. Expiry exits with code 75. The operator command `--compilation-sweep` does not wait. The chart renders it from `backend.postgresStartupWaitSeconds` |
 | `Database:CommandTimeoutSeconds` | `30` | Command timeout of the EF contexts. The schema migrations at boot run without a command timeout, so a migration that rebuilds an index on a large table is not cancelled. Range 1-600. |
 | `Database:Pool:MaxSize` | `20` | Connection pool size per replica |
-| `Database:Pool:ConnectionTimeoutSeconds` | `15` | How long a caller waits for a pool slot before Npgsql throws. The [concurrency limiter](#redis-rate-limiting-and-shedding) should shed load before this triggers |
+| `Database:Pool:ConnectionTimeoutSeconds` | `15` | How long a caller waits for a pool slot before Npgsql throws. The [concurrency limiter](#rate-limiting-and-shedding) should shed load before this triggers |
 | `Database:ReplicaPool:MaxSize` | `Database:Pool:MaxSize` | Pool of the read-replica context, its own pool against the replica host. Used only when `ConnectionStrings:ReplicaDatabase` is set |
 | `Database:Provider`, `Database:TimeseriesSchema` | `postgresql`, `telemetry` | Fixed; do not change |
 | `Max Auto Prepare` (in the connection string) | `0` | Npgsql's automatic statement preparation, off unless set in `ConnectionStrings__PrimaryDatabase` (with `Auto Prepare Min Usages`, default 5, if wanted; on Helm through `backend.extraEnv`). |
@@ -320,13 +318,10 @@ Sign-in sessions are rows in PostgreSQL. See [authentication](../architecture/se
 | `Sessions:LifetimeDays` | `30` | Server-side session lifetime. Range 1-365. |
 | `Sessions:SlideIntervalMinutes` | `60` | How long after its last extension a session in use has its lifetime extended and its cookie sent again. Must be below both the session lifetime and the 30-day cookie lifetime, or the host refuses to start. An idle session expires between the lifetime minus this interval and the full lifetime |
 
-## Redis, rate limiting and shedding
+## Rate limiting and shedding
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Redis:ConnectionString` | none (`localhost:6379` in Development and E2E) | **Required** on every deployment, single replica included: a host without it refuses to start naming the key. It must answer a PING within `Redis:StartupWaitSeconds`, so an unreachable endpoint aborts start-up rather than degrading. The chart and Compose add `abortConnect=false`; without it the first failed connect aborts start-up at once, before that wait. |
-| `Redis:Password` | unset | Password, combined with the connection string. Any [secret source](#secret-settings-and-their-sources) |
-| `Redis:StartupWaitSeconds` | `90` | How long start-up keeps retrying a Redis that does not answer PING. 0-600, 0 tries once. A try comes about every 7 s, each with a warning. It covers a Redis that restarts or loads its data alongside the backend. Needs `abortConnect=false`. Counted against `Hosting:StartupTimeoutSeconds`, and refused unless at least 10 s below it |
 | `RateLimiting:Auth:PermitLimit`, `RateLimiting:Auth:WindowSeconds` | `10`, `60` | The `auth` policy on the sign-in endpoints and the plugin OAuth callback: requests per address per window |
 | `RateLimiting:BlueprintSync:PermitLimit`, `RateLimiting:BlueprintSync:WindowSeconds` | `1`, `60` | Manual blueprint repository syncs per window |
 | `RateLimiting:Concurrency:MaxConcurrentRequests` | `80` | Global back-pressure limiter: with this many API requests in flight, further ones wait in a queue instead of all competing for the database pool. Size it around four times `Database:Pool:MaxSize`. The metrics endpoint, and the health endpoints when the request carries no credential, are exempt, so probes always answer. Long-lived connections do not count: SignalR hubs, the workload gateway, live camera streams and sockets, event clips and the Matter-bridge media stream |
@@ -335,23 +330,6 @@ Sign-in sessions are rows in PostgreSQL. See [authentication](../architecture/se
 Manual plugin repository sync is limited to ten calls per hour per user, and manual discovery scans to five.
 Sign-in challenges, step-up tokens and OIDC hand-offs live in PostgreSQL at every replica count; there is no per-store
 switch.
-
-Redis **8.4 or newer** is required, built-in or external: the backend uses `EXPIRE ... NX`, `GETDEL`,
-`SET ... NX ... GET` and the native compare-and-set `SET ... IFEQ` and `DELEX ... IFEQ`, and refuses to start
-against an older server. The shipped image is `redis:8.12.0-alpine`. It must be a standalone instance; Redis
-Cluster is not supported, because the second-factor challenge counts an attempt in a transaction spanning
-two keys that a cluster may place on different shards.
-
-An external Redis must run `maxmemory-policy noeviction`; the built-in Redis of Compose and the chart does.
-The cluster library reads the policy at start: a readable policy that is not `noeviction` (a `volatile-*` one,
-for example) refuses the start, because the host's Redis claims are granted by a TTL that eviction would end
-early. A Redis not connected at start, or a listed server the check cannot reach, refuses only for fences and
-slots; claims warn and start. An ACL user without `INFO` can be refused.
-
-For an authenticated external Redis in Helm, set `redis.external.existingSecret` to a Secret in the release
-namespace; its `password` key is used unless `redis.external.existingSecretPasswordKey` names another.
-Supplying the Secret turns on password authentication in the backend connection string. Leave both
-`password` and `existingSecret` empty only when the external Redis accepts unauthenticated connections.
 
 ### Forwarded headers and the counted client address
 
@@ -914,7 +892,6 @@ What each signal means and how to collect it is in [observability](observability
 |---|---|---|
 | `OpenTelemetry:TracesEndpoint` | empty | OTLP endpoint for traces. Empty turns trace export off |
 | `OpenTelemetry:MetricsEndpoint` | empty | OTLP endpoint for metrics. Empty turns OTLP metric export off |
-| `OpenTelemetry:EnableRedisInstrumentation` | `false` | Adds a span per Redis command |
 | `OpenTelemetry:MetricCardinalityLimit` | `64` per stream (identity streams 200) | Most attribute combinations kept per metric stream |
 | `Metrics:PrometheusEnabled` | `false` | Serves `/metrics` for scraping |
 | `Metrics:BearerToken` | empty | Token a scraper must send to `/metrics`. Any [secret source](#secret-settings-and-their-sources) |
@@ -1051,7 +1028,6 @@ default may be left out.
 |---|---|---|---|
 | `POSTGRES_DB`, `POSTGRES_USER` | `reeve`, `reeve` (in `.env.example`) | the database container and `ConnectionStrings__PrimaryDatabase` | Database name and owner. Required: the base file has no default |
 | `POSTGRES_PORT` | `5432` | the database publish | Port Postgres is published on, on loopback only |
-| `REDIS_PORT` | `6379` | the Redis publish | Port Redis is published on, on loopback only |
 | `BACKEND_PORT` | `8080` | the backend publish and the bridge's default URLs | Port the backend is published on, on loopback only; the multi-replica overlay publishes its peers on `BACKEND2_PORT` and `BACKEND3_PORT` (`8081`, `8082`) |
 | `TLS_TRUSTED_CA_CERTIFICATES` | empty | `Tls__TrustedCaCertificates` | One-line PEM with each line break written `\n`; see [TLS trust](#tls-trust) |
 | `AUTHENTICATION__OIDC__CALLBACKBASEURL` | `http://localhost:5173` | the same setting | External application URL for federated login |
@@ -1087,14 +1063,14 @@ default may be left out.
 | `REEVE_DATABASE_PASSWORD_REF`, `REEVE_JWT_SIGNING_KEY_REF`, `REEVE_OIDC_STATE_KEY_REF`, `REEVE_BOOTSTRAP_PASSWORD_REF` | none | the matching `_REF` settings | References used by the secret-provider overlay |
 
 `deploy/.env.test.example` configures the integration-test stack (`docker-compose.test.yml`): database `reeve_test`
-on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.env.example` adds
+on port 5433 and the test broker fixture on 1884. `deploy/demo.env.example` adds
 `BOOTSTRAP__DEMOMODE__ENABLED=true` and carries no public demo passwords.
 
 ### The compose files
 
 | File | Use |
 |---|---|
-| `docker-compose.yml` | The base stack: TimescaleDB, Redis, the backend and the frontend. The Matter bridge and the media plane are not part of it: Reeve deploys them as applications ([Matter bridge](matter-bridge.md#deploying-it), [media plane](media-plane.md#deploying-it)), the bridge through the Docker workloads overlay or, without it, the Manual provider, and the media plane only through the Docker workloads overlay |
+| `docker-compose.yml` | The base stack: TimescaleDB, the backend and the frontend. The Matter bridge and the media plane are not part of it: Reeve deploys them as applications ([Matter bridge](matter-bridge.md#deploying-it), [media plane](media-plane.md#deploying-it)), the bridge through the Docker workloads overlay or, without it, the Manual provider, and the media plane only through the Docker workloads overlay |
 | `docker-compose.docker-workloads.yml` | Opt-in. Gives the backend the Docker socket, the socket's group (`DOCKER_GID`) and the `reeve-workloads` network, so the Docker workload provider can run sidecars and plugin pools, and advertises the egress proxy there as `reeve-backend`. Root on the host; single backend only. See [the Docker socket](deployment.md#the-docker-socket) |
 | `docker-compose.multi.yml` | Three backend replicas behind a balancer. Each has its own egress proxy address; see [running multiple replicas](running-multiple-replicas.md) |
 | `docker-compose.secret-providers.yml` | Declares one Vault or OpenBao provider and moves the start-up secrets to references. AppRole by default; the token method is `Auth__Method=token` with `Auth__Token__File` |
@@ -1118,7 +1094,6 @@ replaces an existing file.
 | `secrets/jwt-signing-key` | `Authentication__Jwt__SigningKey_FILE` |
 | `secrets/bootstrap-admin-password` | `BootstrapAdmin__InitialPassword_FILE` |
 | `secrets/oidc-state-signing-key` | `Authentication__Oidc__StateSigningKey_FILE` |
-| `secrets/redis-password` | Redis's `requirepass` (fed to the server on stdin, never on its command line) and `Redis__Password_FILE` |
 
 Moving these values to a secret store is in [secrets](secrets.md).
 
@@ -1127,11 +1102,10 @@ Moving these values to a secret store is in [secrets](secrets.md).
 | Service | Configuration |
 |---|---|
 | `timescaledb` | `timescale/timescaledb:2.32.1-pg18`. `PGDATA=/var/lib/postgresql/data/pgdata`, because PostgreSQL 18 refuses the volume root as its data directory. `max_connections=100` (raise it together with both pools) and `shared_buffers=128MB`. Memory limit 512 MiB, stop grace 1 minute |
-| `redis` | `redis:8.12.0-alpine`. RDB snapshots (`save 900 1`, `save 300 10`) and an append-only file synced every second; `maxmemory 256mb` with `noeviction`, which the backend requires |
-| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 55s`, which is `Hosting__ShutdownTimeoutSeconds` (45) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
+| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, the variables above, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 55s`, which is `Hosting__ShutdownTimeoutSeconds` (45) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
 | `frontend` | Built from `frontend/`; nginx serves the application and proxies `/api` and `/hubs` to the backend (camera sockets live under `/api`). Health check `/healthz`, memory limit 64 MiB |
 
-Volumes: `postgres-data` and `redis-data`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
+Volume: `postgres-data`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
 Docker workloads overlay declares.
 
 **The Docker socket is root on the host.** The base backend has no socket and no docker group, and Automatic then
@@ -1278,10 +1252,8 @@ read-only and passed to the backend as `<Setting>_FILE`.
 | `externalSecrets.refreshInterval` | `1h` | Refresh interval of the `ExternalSecret` resources that `externalSecret` sources render. |
 | `secretProviders` | `[]` | Secret stores the backend resolves `ref` sources from, rendered as `SecretProviders__<i>__*`. Each entry: `id` (lowercase letters, digits, hyphens; unique), `type: vault` (Vault or OpenBao), `parameters.address`, `parameters.kvMount`, optional `parameters.namespace`, `parameters.allowedPrefixes` (list), `parameters.caBundle` (`configMap` or `secret`, plus `key`), and `parameters.auth.method` = `kubernetes` (`role`, `audience`, optional `mountPath` default `kubernetes`, `expirationSeconds` at least 600), `approle` (`roleId` and `secretId`, each `existingSecret: {name, key}`) or `token` (`token.existingSecret: {name, key}`). Authentication material is mounted as files under `/run/reeve-secret-providers/<i>/`. See [Secrets](secrets.md). |
 
-Auxiliary credentials use a `*Source` object that takes one of `value`, `existingSecret`, `externalSecret` or
-`file`. A provider `ref` is refused for them, because another consumer (Redis, the Prometheus scraper) must read the
-same value and does not resolve provider references: `redis.external.passwordSource`,
-`redis.builtin.passwordSource` (which also refuses `file`) and `metrics.bearerTokenSource`.
+`metrics.bearerTokenSource` takes one of `value`, `existingSecret`, `externalSecret` or `file`. A provider `ref` is
+refused for it, because the Prometheus scraper must read the same value and does not resolve provider references.
 
 Startup secret references are resolved before the backend listens. Transient provider outages are retried for
 `backend.secretReferenceTimeoutSeconds`; past it the process exits and the pod restarts into `CrashLoopBackOff`
@@ -1307,55 +1279,6 @@ No PostgreSQL is bundled; the chart expects an external server, by default a Clo
 
 The backend migrates the database when it starts: the first pod applies the migrations under a database lock and the
 others wait up to 2 minutes for it ([database migration](helm-values.md#database-migration)).
-
-### Redis (`redis`)
-
-A Redis endpoint is required at every replica count (the workflow engine's signals):
-the backend does not boot without one. Enable exactly one of `builtin` and `external`; neither or both fails the
-render. An external Redis must be 8.4 or newer.
-
-| Key | Default | Effect |
-|---|---|---|
-| `redis.builtin.enabled` | `false` | Renders a single-replica Redis StatefulSet (AOF and RDB persistence) behind a `redis` Service. It requires no password unless `redis.builtin.passwordSource` is set. |
-| `redis.builtin.image` | `redis:8.12.0-alpine` | Built-in Redis image. |
-| `redis.builtin.maxmemory` | `256mb` | Redis `maxmemory`. `k`/`m`/`g` are powers of 1000, `kb`/`mb`/`gb` powers of 1024, case-insensitive; a bare number is bytes. The chart hands a size with a unit to Redis as written, and Redis does not start with one it cannot read. |
-| `redis.builtin.resources.requests.{cpu,memory}` | `100m`, `256Mi` | Built-in Redis requests. |
-| `redis.builtin.resources.limits.{cpu,memory}` | `500m`, `512Mi` | Built-in Redis limits. |
-| `redis.builtin.persistence.{size,storageClassName}` | `2Gi`, `""` | Built-in Redis volume. |
-| `redis.builtin.passwordSource` | `null` | Password of the built-in Redis (`value`, `existingSecret` or `externalSecret`; `file` and `ref` refused, because the Redis pod reads the same Secret). Unset, the server accepts unauthenticated connections. Set, the server requires it (`requirepass`, read from the mounted Secret at start), its probes authenticate, and the backend and `wait-for-redis` read it as they read an external password. |
-| `redis.external.enabled` | `false` | Uses an external Redis. |
-| `redis.external.{host,port}` | `""`, `6379` | External Redis address. |
-| `redis.external.passwordSource` | `null` | Password source (`value`, `existingSecret`, `externalSecret` or `file`; `ref` refused). Only the backend reads it, as `Redis__Password_FILE`. |
-| `redis.external.password` | `""` | Alias: an inline password. Do not combine with `existingSecret` or `passwordSource`. |
-| `redis.external.existingSecret` | `""` | Alias: a Secret whose password key enables authentication. Do not combine with `password`. |
-| `redis.external.existingSecretPasswordKey` | `password` | Key in that Secret. Requires `existingSecret`. |
-| `redis.waitImage` | `redis:8.12.0-alpine` | Image of the `wait-for-redis` init container (it needs `redis-cli`). |
-
-The `wait-for-redis` init container repeats `PING` until it gets `PONG`, authenticating with the backend's own
-password file through `REDISCLI_AUTH`; a wrong password keeps the pod in its init phase with `WRONGPASS` in that
-container's log instead of failing boots. It runs only when the pod is created. For container restarts, and for a
-Redis that restarts during an upgrade, the backend itself retries `PING` for `Redis:StartupWaitSeconds` (90 s by
-default), which the chart's `abortConnect=false` on the connection string makes possible. The chart has no Redis
-TLS setting.
-
-The built-in Redis holds device observations and requests between replicas, and plugin workloads run in the release namespace by default. To keep
-them away from it, set `redis.builtin.passwordSource` and add a network policy of your own that admits only the backend
-pods; the chart ships none (see [Network policy](deployment.md#network-policy), which has an example). Host-network pods
-are not governed by a pod selector, and most CNIs admit traffic from a node to its own pods, so a host-network workload on
-the Redis node can still connect; the password is what covers it.
-
-Turning the password on or off over a running release restarts Redis while older backend pods still use the previous
-setting, so expect a short outage until the backend has rolled. The server reads the password once, when it starts,
-and its probes authenticate with that same copy, so a Secret that changes under a running Redis changes nothing
-until Redis restarts. A changed `value` rolls the Redis pod and the backend in the same upgrade. To rotate an
-`existingSecret` or `externalSecret` password:
-
-1. Change the Secret (or the remote value, and wait for the ExternalSecret to refresh it).
-2. `kubectl rollout restart statefulset/redis`. Backend pods running from then on get `WRONGPASS` until they restart.
-3. Restart the backend (`kubectl rollout restart deployment/<fullname>-backend`). New pods hold in `wait-for-redis` until Redis answers with the new password.
-
-Between steps 1 and 2, a restart of only Redis or only a backend pod leaves the two on different passwords; keep the
-window short.
 
 ### MQTT
 
@@ -1406,8 +1329,8 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | Key | Default | Effect |
 |---|---|---|
 | `livenessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `30`, `10`, `5`, `3`, `/health/live` | Liveness probe of the backend. |
-| `readinessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `15`, `5`, `3`, `3`, `/health/ready` | Readiness: the replica has started and is not stopping. A fence, PostgreSQL, Redis and the read replica never take a pod out. Alert on `/health/details`, not on readiness. |
-| `startupProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `10`, `10`, `5`, `180`, `/health/ready` | Holds liveness and readiness off until the first boot finishes (migrations, plugin load and Redis). 10 s plus 180 x 10 s, about 30 minutes, so the pod that migrates the database is not killed in the middle of a long migration. The host's own start keeps its 300 s limit (`Hosting__StartupTimeoutSeconds`, set through `backend.extraEnv`), which counts from the end of the migrations. Must stay enabled while startup secret references are configured. |
+| `readinessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `15`, `5`, `3`, `3`, `/health/ready` | Readiness: the replica has started and is not stopping. A fence, PostgreSQL and the read replica never take a pod out. Alert on `/health/details`, not on readiness. |
+| `startupProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `10`, `10`, `5`, `180`, `/health/ready` | Holds liveness and readiness off until the first boot finishes (migrations and plugin load). 10 s plus 180 x 10 s, about 30 minutes, so the pod that migrates the database is not killed in the middle of a long migration. The host's own start keeps its 300 s limit (`Hosting__StartupTimeoutSeconds`, set through `backend.extraEnv`), which counts from the end of the migrations. Must stay enabled while startup secret references are configured. |
 | `backend.secretReferenceTimeoutSeconds` | `240` | `REEVE_SECRET_REF_TIMEOUT_SECONDS`: how long transient secret-provider failures are retried at start. With the Postgres wait it must leave 60 s inside the startup-probe budget when any `_REF` variable is configured. |
 | `backend.postgresStartupWaitSeconds` | `90` | `Database__StartupWaitSeconds` (0-600) on the backend: how long start-up retries an unreachable Postgres. A start that runs out of it exits with code 75 and is repeated. Plus 20 s it must fit inside the startup probe. |
 | `backend.extraEnv` | `[]` | Extra environment for the backend (standard `EnvVar` shape), rendered last so it wins. It cannot set `SecretProviders__*` (while `secretProviders` is non-empty), `REEVE_SECRET_REF_TIMEOUT_SECONDS` or `Database__StartupWaitSeconds`. Camera live view over WebRTC needs nothing here on a home network. |
@@ -1479,8 +1402,7 @@ ConfigMaps `get` only, ResourceQuotas and LimitRanges read-only, events read-onl
 
 An inline change replaces the backend pods by itself. A ConfigMap change does not: restart the backend (`kubectl
 rollout restart deployment/<fullname>-backend`). Either way the change never reaches a running workload: redeploy each
-workload that should see it (on the Manual provider, render the artefacts again and deploy them). Npgsql, Redis,
-Kubernetes, Docker and the Loki sink do not use this list.
+workload that should see it (on the Manual provider, render the artefacts again and deploy them). Npgsql, Kubernetes, Docker and the Loki sink do not use this list.
 
 ### Sign-in and identity (`bootstrapAdmin`, `authentication`, `assetlinks`)
 
@@ -1562,7 +1484,7 @@ through its Kubernetes workload provider, and the chart refuses any `adapters` v
 
 | Key | Default | Effect |
 |---|---|---|
-| `argocd.enabled` | `false` | Declares that the chart is rendered by `helm template` (Argo CD), where `lookup` returns nothing and every generated secret would be minted anew on each sync. With it on, the render fails while the built-in Redis has no `redis.builtin.passwordSource`. |
+| `argocd.enabled` | `false` | For a chart rendered by Argo CD: adds `argocd.argoproj.io/sync-wave` annotations, so the Secrets are applied before the backend. |
 
 ### Render-time validation
 
@@ -1588,10 +1510,9 @@ when:
 - `backend.shutdown.gracePeriodSeconds` is not longer than the timeout and the preStop sleep together;
 - `cluster.proxyReadTimeoutSeconds` exceeds 120, a cluster timing is outside 1-3600, or an ingress
   `proxy-read-timeout` annotation is below `cluster.proxyReadTimeoutSeconds`;
-- neither or both Redis modes are enabled, or `redis.external` has both `password` and `existingSecret`;
 - `backend.strategy` is neither `Recreate` nor `RollingUpdate`;
 - a value that the chart no longer has is set, whatever it holds: `persistence.plugins`, `databaseMigration`,
-  `cluster.fullStopUpgrade` or `cluster.rollingUpdate`. The error names the value and what to do instead;
+  `cluster.fullStopUpgrade`, `cluster.rollingUpdate`, `cluster.ask` or `redis`. The error names the value and what to do instead;
 - an image digest is not `sha256:<64 hex>`;
 - `errorReporting.<side>.enabled` has no `dsn`;
 - `forwardedHeaders.forwardedForHeader` is not a header name, or is `X-Original-For`;
@@ -1622,8 +1543,7 @@ helm template reeve deploy/helm/reeve \
 ### Example and override files
 
 - `deploy/helm/reeve/values.example.yaml` is a three-replica example: the default CloudNativePG cluster
-  `reeve-db`, the built-in Redis with a 2 GiB volume, an ingress
-  for `reeve.example.com` with `/`, `/api`, `/hubs` and `/ws/workloads` and no `rewrite-target` annotation,
+  `reeve-db`, an ingress for `reeve.example.com` with `/`, `/api`, `/hubs` and `/ws/workloads` and no `rewrite-target` annotation,
   `callbackBaseUrl: "https://reeve.example.com"`, and the JWT key, the bootstrap password and the OIDC state signing
   key taken from the `reeve-secrets` Secret. It sets no image tags.
 - `Chart.yaml`'s `appVersion` equals the host version in `backend/Directory.Build.props`.
