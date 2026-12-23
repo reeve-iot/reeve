@@ -114,6 +114,8 @@ Fixed:
   by itself after reconnecting. When it cannot, the switch turns off and the page says so.
 - **The card of a plugin pool, Matter bridge or media plane shows the version of the running Reeve build** when the
   build ships the same manifest as the one deployed, instead of the version it was deployed or last updated with.
+- **"Previous container" says when there is no previous log.** For a container that has not restarted, the page says
+  that the lines shown are its current log.
 
 Upgrading:
 

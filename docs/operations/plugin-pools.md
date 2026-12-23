@@ -134,7 +134,8 @@ Under **Deployment** the page shows whether the pool's application runs, the sta
 buttons that stop, start and configure it, and the reason and the message of the workload's state when there is one. Under
 **Logs** it shows the log of that workload where the workload provider offers it, and otherwise says why not. **Follow
 live** shows new lines as they come and resumes by itself after a lost connection; when it cannot, it turns off and says
-so. With more
+so. When **Previous
+container** is on and the container has not restarted, the page says that the lines are its current log. With more
 than one replica a **Replica** select chooses whose log is shown, by host name. The first listed one is chosen at first,
 and the choice stays when the page reads the replicas again. A replica that is gone or no longer listed is marked
 `(gone)`. When the replicas cannot be read, the log comes from one of them only, and the page says so.
