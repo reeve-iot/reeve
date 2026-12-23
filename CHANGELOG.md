@@ -112,6 +112,8 @@ Fixed:
   ([known limitations](docs/architecture/security/known-limitations.md#pool-replicas)).
 - **Follow live survives a lost connection.** When the backend replica that served the log stops, the live log resumes
   by itself after reconnecting. When it cannot, the switch turns off and the page says so.
+- **The card of a plugin pool, Matter bridge or media plane shows the version of the running Reeve build** when the
+  build ships the same manifest as the one deployed, instead of the version it was deployed or last updated with.
 
 Upgrading:
 
