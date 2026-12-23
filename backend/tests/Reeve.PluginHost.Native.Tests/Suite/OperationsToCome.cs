@@ -4,28 +4,6 @@ internal static class OperationsToCome
 {
     public static string[] Names { get; } =
     [
-        "script.devices.control",
-        "script.devices.raw_properties",
-        "script.devices.get",
-        "script.devices.list",
-        "script.devices.many",
-        "script.devices.history",
-        "script.scenes.activate",
-        "script.scenes.list",
-        "script.scenes.get",
-        "script.workflows.list",
-        "script.workflows.get",
-        "script.workflows.trigger",
-        "script.helpers.get",
-        "script.helpers.list",
-        "script.helpers.set",
-        "script.helpers.increment",
-        "script.rooms",
-        "script.home",
-        "script.notify",
-        "script.clock",
-        "script.http_check",
-
         "config_flow.start",
         "config_flow.submit",
         "config_flow.ended",

@@ -81,6 +81,12 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
         return client;
     }
 
+    internal async Task AdmitAsync(Uri uri, CancellationToken cancellationToken)
+    {
+        using var admission = new PoolEgressAdmissionHandler(instanceId, calls, admitted);
+        await admission.AdmitAsync(uri, cancellationToken).ConfigureAwait(false);
+    }
+
     public ValueTask DisposeAsync()
     {
         HttpMessageHandler? closing;
