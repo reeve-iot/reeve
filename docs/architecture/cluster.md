@@ -549,7 +549,6 @@ waits for it as long as it is held ([advisory locks](#advisory-locks)).
 | Use | Primitive | When the store does not answer |
 |---|---|---|
 | Schedule occurrences, minimum intervals of camera triggers | Conditional write in PostgreSQL (`automations.trigger_marks`) | Refuses: nothing starts, and no run could start without PostgreSQL |
-| Workflow run slots (`Parallel`, `Queued`) | PostgreSQL held slot | Admits |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
 A slot is held by a run on one replica, so it must end at that replica's fence, which only the database's member rows
