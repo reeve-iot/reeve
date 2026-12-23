@@ -13,6 +13,7 @@ internal static class LinkTargets
     public const string Home = "pool.home";
     public const string Lend = "pool.lend";
     public const string Return = "pool.return";
+    public const string Measurements = "pool.measurements";
 
     public const string Feed = "library.feed";
     public const string Stop = "library.stop";

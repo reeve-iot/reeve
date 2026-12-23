@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginHost.Native.Tests.Suite;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginNative;
 using Xunit;
 
@@ -100,9 +101,19 @@ public sealed class LibraryTests(NativeBuild build) : BehaviourTests(build)
     {
         await using var plugin = await StartedAsync();
 
-        await plugin.EndAsync();
+        (await plugin.EndAsync()).Should().Be("The plugin's process ended with exit code 0.");
+    }
 
-        plugin.ExitCode.Should().Be(0);
+    [Fact]
+    public async Task A_crash_ends_the_call_and_names_the_signal_as_the_end_of_the_instance()
+    {
+        await using var plugin = await StartedAsync();
+        var ended = plugin.EndOfInstanceAsync();
+
+        await plugin.HttpAsync("/rules/abort");
+
+        plugin.Lines.Should().Contain(line => line.StartsWith("failure") && line.Contains(PoolCallCodes.SessionEnded));
+        (await ended.WaitAsync(TimeSpan.FromSeconds(60))).Message.Should().StartWith("The plugin's process was ended by the signal SIGABRT.");
     }
 
     [Fact]

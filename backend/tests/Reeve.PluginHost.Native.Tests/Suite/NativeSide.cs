@@ -1,47 +1,53 @@
-using System.Diagnostics;
-using System.Net.Sockets;
-using System.Text;
-using AwesomeAssertions;
+using System.Text.Json;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Feeds;
+using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Lifecycle;
 using Reeve.PluginHost.Link;
+using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.NativePlugins;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
-using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Native.Tests.Suite;
 
 internal sealed class NativeSide : Side
 {
-    private readonly DirectoryInfo directory = Directory.CreateDirectory(Path.Combine(NativeBuild.RunsDirectory, Guid.NewGuid().ToString("N")));
-    private readonly StringBuilder errors = new();
-    private readonly PoolLinkReceiver receiver;
-    private Process? process;
-    private FrameLink? link;
-    private Task ended = Task.CompletedTask;
+    private static readonly HashSet<string> Managed = [LifecycleTargets.Create, LifecycleTargets.Dispose, ScopeTargets.Open, ScopeTargets.Close];
 
-    private NativeSide() => receiver = new PoolLinkReceiver(Host.Linked, TimeProvider.System);
+    private readonly PoolHosts pool;
+    private readonly NativePluginHost plugins;
+    private readonly NativeInstanceRuntime instances;
+    private readonly NativeScopeHost scopes;
+    private readonly EnvelopeDispatcher dispatcher;
+    private readonly string digest;
+    private NativeUse? running;
 
-    public int ExitCode => process!.ExitCode;
-
-    public string Errors
+    private NativeSide(NativeBuild build, string digest)
     {
-        get
-        {
-            lock (errors)
-            {
-                return errors.ToString();
-            }
-        }
+        this.digest = digest;
+        pool = new PoolHosts(Host, new NoBuilds());
+        plugins = new NativePluginHost(build.Settings, build.Files, Host.Linked, TimeProvider.System);
+        instances = new NativeInstanceRuntime(plugins, new PoolInstanceRuntime(pool.Instances));
+        scopes = new NativeScopeHost(plugins, pool.Types);
+        var handlers = new PoolHandlerRegistry();
+        Manage(handlers);
+        dispatcher = pool.Serve(handlers, Routed(handlers, instances.Find), Routed(handlers, scopes.Find));
     }
 
-    protected override string EntryPath => Path.Combine(directory.FullName, NativeBuild.PluginName);
+    protected override string EntryPath => NativeBuild.PluginName;
+
+    protected override string? FilesDigest => digest;
 
     public static async Task<NativeSide> StartAsync(NativeBuild build, PluginTypeDescriptor? declared = null)
     {
-        var side = new NativeSide();
+        var side = new NativeSide(build, await build.OfferAsync(declared));
         try
         {
-            await side.RunAsync(build, declared ?? TwinSide.Description);
+            side.running = await build.AloneAsync(() => side.plugins.UseAsync(PluginTypeId, side.digest, null, CancellationToken.None));
             return side;
         }
         catch
@@ -51,79 +57,54 @@ internal sealed class NativeSide : Side
         }
     }
 
-    public override async Task<EnvelopeOutcome> SendAsync(string target, ReadOnlyMemory<byte> payload, IReadOnlyDictionary<string, string>? meta, CancellationToken cancellationToken) =>
-        await link!.SendAsync(target, payload, new PoolCallOptions(), meta, cancellationToken);
+    public override Task<EnvelopeOutcome> SendAsync(string target, ReadOnlyMemory<byte> payload, IReadOnlyDictionary<string, string>? meta, CancellationToken cancellationToken) =>
+        dispatcher.RunAsync(new PoolRequestContext(target, meta ?? new Dictionary<string, string>()), payload, null, cancellationToken);
 
-    public override void Feed(FeedFrame frame) => link!.PostFeed(InstanceId, frame);
+    public override void Feed(FeedFrame frame) => running!.Session.Link.PostFeed(InstanceId, frame);
 
-    public async Task EndAsync()
+    public Task<Fault> EndOfInstanceAsync() => instances.EndOf(InstanceId)!;
+
+    public async Task<string> EndAsync()
     {
-        link!.Post(LinkTargets.Stop, ReadOnlyMemory<byte>.Empty);
-        await WaitForExitAsync();
-    }
-
-    public async Task WaitForExitAsync()
-    {
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await process!.WaitForExitAsync(limit.Token);
-        await ended.WaitAsync(limit.Token);
+        await plugins.DisposeAsync();
+        return (await running!.Plugin.Ended).Text;
     }
 
     public override async ValueTask DisposeAsync()
     {
-        if (process is { HasExited: false })
-        {
-            process.Kill();
-            await process.WaitForExitAsync();
-        }
-
-        link?.Dispose();
-        await ended;
-        receiver.Dispose();
-        process?.Dispose();
-        directory.Delete(recursive: true);
+        await plugins.DisposeAsync();
+        await pool.DisposeAsync();
     }
 
-    private async Task RunAsync(NativeBuild build, PluginTypeDescriptor declared)
+    private static RoutedHandlers Routed(PoolHandlerRegistry handlers, Func<PoolRequestContext, NativeUse?> find) =>
+        new(new NativeHandlers(handlers, find), new PoolHandlerRegistry(), Managed);
+
+    private void Manage(PoolHandlerRegistry handlers)
     {
-        File.CreateHardLink(EntryPath, build.PluginPath);
-        new NativePluginFile(declared.PluginTypeId, "7.8.9", NativeBuild.PluginName, PluginDeclarations.Of(declared)).WriteTo(directory.FullName);
-        using var sockets = new TemporaryDirectory();
-        var path = Path.Combine(sockets.Path, "link");
-        using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        listener.Bind(new UnixDomainSocketEndPoint(path));
-        listener.Listen(1);
-        var start = new ProcessStartInfo(EntryPath) { RedirectStandardError = true };
-        start.Environment[LinkTargets.SocketVariable] = path;
-        start.Environment["LD_LIBRARY_PATH"] = build.LibraryDirectory;
-        process = Process.Start(start)!;
-        process.ErrorDataReceived += (_, line) =>
+        var json = PoolPluginJson.Default;
+        var empty = PoolProtocolJson.Default.PoolEmpty;
+        handlers.Handle(LifecycleTargets.Create, json.CreateInstanceRequest, json.CreateInstanceResponse, async (request, _, token) =>
+            new CreateInstanceResponse(await instances.CreateAsync(request, token)));
+        handlers.Handle(LifecycleTargets.Dispose, json.InstanceRef, empty, async (request, _, token) =>
         {
-            lock (errors)
-            {
-                errors.AppendLine(line.Data);
-            }
-        };
-        process.BeginErrorReadLine();
-
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var exited = process.WaitForExitAsync(limit.Token);
-        var accepting = listener.AcceptAsync(limit.Token).AsTask();
-        if (await Task.WhenAny(accepting, exited) == exited)
+            await instances.DisposeAsync(request.InstanceId, token);
+            return new PoolEmpty();
+        });
+        handlers.Handle(ScopeTargets.Open, json.OpenScopeRequest, empty, async (request, _, token) =>
         {
-            await exited;
-            throw new InvalidOperationException($"The plugin ended with {process.ExitCode} before it connected: {Errors}");
-        }
-
-        link = new FrameLink(new NetworkStream(await accepting, ownsSocket: true), receiver, TimeProvider.System, Host.CreateLogger("Reeve"));
-        ended = link.RunAsync(CancellationToken.None);
-        (await receiver.Hello.WaitAsync(limit.Token)).PluginTypeId.Should().Be(PluginTypeId);
+            await scopes.OpenAsync(JsonSerializer.SerializeToUtf8Bytes(request, json.OpenScopeRequest), describe: false, token);
+            return new PoolEmpty();
+        });
+        handlers.Handle(ScopeTargets.Close, json.ScopeRef, empty, async (request, _, token) =>
+        {
+            await scopes.CloseAsync(request.BindingId, token);
+            return new PoolEmpty();
+        });
     }
 
-    private sealed class TemporaryDirectory : IDisposable
+    private sealed class NoBuilds : IPluginBuilds
     {
-        public string Path { get; } = Directory.CreateTempSubdirectory("link-").FullName;
-
-        public void Dispose() => Directory.Delete(Path, recursive: true);
+        public Task<IPluginBuild> EnsureAsync(string pluginTypeId, string? filesDigest, CancellationToken cancellationToken, string? home = null) =>
+            throw new InvalidOperationException("The native side of the suite was asked to load a .NET plugin.");
     }
 }

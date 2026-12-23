@@ -1,13 +1,16 @@
 use super::Group;
 use crate::Call;
-use crate::host::{Answer, fail};
+use crate::host::Answer;
+use serde_json::json;
 
 pub const GROUP: Group = Group {
-    operations: &[],
+    operations: &["connection.lost"],
     facts: "{}",
     call,
 };
 
 fn call(call: &Call) -> Answer {
-    fail("OPERATION_UNKNOWN", call.operation)
+    call.host
+        .log(2, &format!("Lost {}", call.text("resourceId")));
+    Ok(json!({}))
 }

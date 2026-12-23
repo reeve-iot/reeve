@@ -15,7 +15,7 @@ internal sealed class SuiteServices : IPoolCaller, IPoolOutputs, IReplicaView, I
 
     private readonly ConcurrentDictionary<string, Func<JsonElement, CancellationToken, Task<object>>> answers = new();
 
-    public SuiteServices(Func<Side> side) => Linked = new LinkedServices(this, new OwnInstances(side), this, this, Homes, this);
+    public SuiteServices(Func<Side> side) => Linked = new LinkedServices(this, new Instances(side, this), this, this, Homes, this);
 
     public Transcript Transcript { get; } = new();
 
@@ -61,15 +61,17 @@ internal sealed class SuiteServices : IPoolCaller, IPoolOutputs, IReplicaView, I
 
     public static string Text(JsonElement json) => JsonSerializer.Serialize(json, Readable);
 
-    private sealed class OwnInstances(Func<Side> side) : IInstanceCalls
+    private sealed class Instances(Func<Side> side, SuiteServices host) : IInstanceCalls
     {
         public async Task<TResponse> CallAsync<TRequest, TResponse>(Guid instanceId, string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, JsonTypeInfo<TResponse> responseInfo, TimeSpan? deadline, CancellationToken cancellationToken) =>
-            await side().SendAsync(target, JsonSerializer.SerializeToUtf8Bytes(request, requestInfo), null, cancellationToken) switch
-            {
-                EnvelopeOutcome.Ok ok => JsonSerializer.Deserialize(ok.Payload.Span, responseInfo)!,
-                EnvelopeOutcome.Failed failed => throw failed.ToException(),
-                _ => throw new InvalidOperationException(),
-            };
+            host.answers.ContainsKey(target)
+                ? await host.CallAsync(target, request, requestInfo, responseInfo, new PoolCallOptions(deadline), cancellationToken)
+                : await side().SendAsync(target, JsonSerializer.SerializeToUtf8Bytes(request, requestInfo), Side.Meta(instanceId), cancellationToken) switch
+                {
+                    EnvelopeOutcome.Ok ok => JsonSerializer.Deserialize(ok.Payload.Span, responseInfo)!,
+                    EnvelopeOutcome.Failed failed => throw failed.ToException(),
+                    _ => throw new InvalidOperationException(),
+                };
     }
 
     private sealed class Log(string category, SuiteServices host) : ILogger

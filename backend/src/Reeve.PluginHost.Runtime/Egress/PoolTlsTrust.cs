@@ -57,6 +57,20 @@ internal sealed partial class PoolTlsTrust : IHostTlsTrust, IDisposable
         return listed is not null && ListedRootTrust.IsTrusted(listed, certificate, chain, errors);
     }
 
+    internal async Task<string> RootsPemAsync(CancellationToken cancellationToken)
+    {
+        var answer = await calls.CallAsync(
+            EgressTargets.TlsRoots,
+            new InstanceRef(instanceId),
+            PoolPluginJson.Default.InstanceRef,
+            PoolEgressJson.Default.TlsRootsResponse,
+            cancellationToken,
+            RootsDeadline).ConfigureAwait(false);
+        return answer.CertificatesPem.Length <= MaxRootsPemLength
+            ? answer.CertificatesPem
+            : throw new InvalidOperationException($"The operator's trusted CA list is larger than {MaxRootsPemLength} characters and is refused.");
+    }
+
     public void Dispose()
     {
         X509Certificate2Collection? kept;
