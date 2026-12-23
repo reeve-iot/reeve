@@ -5,6 +5,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginNative;
@@ -163,7 +164,8 @@ internal static class FlowValues
     {
         JsonElement element => element,
         string text => JsonSerializer.SerializeToElement(text, NativeJson.Info<string>()),
-        _ => JsonElement.Parse("null"),
+        null => JsonElement.Parse("null"),
+        _ => PluginValues.ToElement(value),
     };
 
     private static InvalidOperationException Missing(FlowSubmitResponse answer, string member) =>
