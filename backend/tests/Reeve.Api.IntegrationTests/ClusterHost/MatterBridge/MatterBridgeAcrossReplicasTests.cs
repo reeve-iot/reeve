@@ -33,7 +33,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
         await PrepareAsync();
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin", isEnabled: false);
         var lamp = await factory.CreateLogicalDeviceAsync("Light", "Lamp", null, plugin, "ext-1");
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         Read(replica, state => state.ExposedDevices.ContainsKey(lamp)).Should().BeFalse();
 
         (await host.PutAsJsonAsync($"api/integrations/matter-bridge/devices/{lamp}", new UpdateMatterBridgeDeviceExposureRequest(true)))
@@ -51,7 +51,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
         var lamp = await factory.CreateLogicalDeviceAsync("Light", "Lamp", null, plugin, "ext-1");
         (await host.PutAsJsonAsync($"api/integrations/matter-bridge/devices/{lamp}", new UpdateMatterBridgeDeviceExposureRequest(true)))
             .EnsureSuccessStatusCode();
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
 
         (await host.PutAsJsonAsync($"api/integrations/matter-bridge/devices/{lamp}/exported-name", new UpdateMatterBridgeDeviceNameRequest("Reading lamp")))
             .EnsureSuccessStatusCode();
@@ -64,7 +64,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
     public async Task Bridge_options_saved_on_the_host_are_in_the_replicas_state()
     {
         await PrepareAsync();
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
 
         (await host.PutAsJsonAsync("api/integrations/matter-bridge",
             new UpdateMatterBridgeConfigRequest(false, "replica-instance", null, null, null, "Replica fabric", false, null)))
@@ -81,7 +81,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
         await PrepareAsync();
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin", isEnabled: false);
         var lamp = await factory.CreateLogicalDeviceAsync("Light", "Lamp", null, plugin, "ext-1");
-        await using var peer = await FencedReplica.StartServingAsync(factory);
+        await using var peer = await ReplicaHost.StartServingAsync(factory);
         await SaveOptionsAsync("peer-instance", "Peer fabric");
         await ConnectBridgeAsync(peer.Services);
         var link = await LinkOfAsync(peer.Services, held => held.Options.InstanceId == "peer-instance");
@@ -97,7 +97,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
     public async Task Bridge_options_changed_on_the_host_replace_the_link_on_another_replica()
     {
         await PrepareAsync();
-        await using var peer = await FencedReplica.StartServingAsync(factory);
+        await using var peer = await ReplicaHost.StartServingAsync(factory);
         await SaveOptionsAsync("first-instance", "First fabric");
         await ConnectBridgeAsync(peer.Services);
         var first = await LinkOfAsync(peer.Services, held => held.Options.InstanceId == "first-instance");
@@ -152,7 +152,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
 
     private static async Task EventuallyAsync(Func<bool> condition)
     {
-        using var bound = new CancellationTokenSource(FencedReplica.Wait);
+        using var bound = new CancellationTokenSource(ReplicaHost.Wait);
         while (!condition())
         {
             await Task.Delay(TimeSpan.FromMilliseconds(25), bound.Token);
@@ -165,6 +165,6 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
         TestAuthHandler.UserId = await factory.CreateUserAsync("admin-matter", SeedIds.AdministratorRoleId, true);
     }
 
-    private static T Read<T>(FencedReplica replica, Func<MatterBridgeState, T> read) =>
+    private static T Read<T>(ReplicaHost replica, Func<MatterBridgeState, T> read) =>
         read(replica.Services.GetRequiredService<IConfigView<MatterBridgeState>>().Current);
 }

@@ -8,7 +8,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.DependencyInjection;
@@ -83,7 +82,6 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
 
     private static async Task SeedModuleAndInstanceAsync(IServiceProvider provider, Guid pluginInstanceId, Guid repositoryId)
     {
-        await provider.GetRequiredService<IClusterMigrationRunner>().MigrateAsync();
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IWorkloadsSchemaMigrator>().MigrateAsync();
         await LoadWorkloadSettingsAsync(provider);

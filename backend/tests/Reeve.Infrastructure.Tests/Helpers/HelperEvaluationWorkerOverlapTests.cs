@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Helpers;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;

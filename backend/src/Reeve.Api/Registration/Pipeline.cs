@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
-using Reeve.Api.ClusterHost;
 using Reeve.Api.Configuration;
 using Reeve.Api.Hubs;
 using Reeve.Api.Pools;
@@ -72,8 +71,6 @@ internal static class Pipeline
         app.MapMatterBridgeMedia();
         app.MapDiagnosticsHubs();
         app.MapReeveHealth();
-        app.MapReeveClusterStatus("/api/admin/cluster/status")
-            .RequireAuthorization(Reeve.Domain.Permissions.PermissionCodes.HomeManage);
         app.MapReeveMetrics(prometheusEnabled);
     }
 

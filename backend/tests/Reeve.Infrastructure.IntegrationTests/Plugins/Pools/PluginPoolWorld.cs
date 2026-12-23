@@ -10,7 +10,6 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Automations;
 using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.DependencyInjection;
@@ -42,7 +41,6 @@ public sealed class PluginPoolWorld : IAsyncLifetime
         }
 
         provider = Compose(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName), changes);
-        await provider.GetRequiredService<IClusterMigrationRunner>().MigrateAsync();
     }
 
     public async ValueTask DisposeAsync()

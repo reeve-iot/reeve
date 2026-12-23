@@ -301,14 +301,14 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
         });
     }
 
-    private static (FencedReplica Starter, FencedReplica Other) StarterOf(PoolHostArrangement rig)
+    private static (ReplicaHost Starter, ReplicaHost Other) StarterOf(PoolHostArrangement rig)
     {
         var starter = rig.Probe.Lines().Single(line => line.StartsWith(StartedBy, StringComparison.Ordinal))[StartedBy.Length..];
         starter.Should().BeOneOf(rig.B.ReplicaId, rig.C.ReplicaId);
         return starter == rig.B.ReplicaId ? (rig.B, rig.C) : (rig.C, rig.B);
     }
 
-    private static async Task FetchUntilAsync(PoolHostArrangement rig, FencedReplica at, Guid instanceId, string outcome)
+    private static async Task FetchUntilAsync(PoolHostArrangement rig, ReplicaHost at, Guid instanceId, string outcome)
     {
         var input = PoolHostArrangement.ManagerOf(at.Services).GetInputPlugin(instanceId)!;
         await Waits.UntilAsync(
@@ -321,7 +321,7 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
             PoolHostBounds.Settled);
     }
 
-    private static Task WaitStoredAsync(FencedReplica at, Guid deviceId, string part) =>
+    private static Task WaitStoredAsync(ReplicaHost at, Guid deviceId, string part) =>
         Waits.UntilAsync(
             async () => (await PoolHostArrangement.RawStateOfAsync(at.Services, deviceId))?.Contains(part, StringComparison.Ordinal) == true,
             $"the state '{part}' the plugin reported through its host call is stored",

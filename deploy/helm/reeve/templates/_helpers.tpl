@@ -99,6 +99,7 @@ present at all, whatever it holds.
   (list "cluster.fullStopUpgrade" "was removed in 1.6.0: an upgrade stops every backend pod before the new ones start. Remove it from your values; backend.strategy=RollingUpdate replaces the pods one by one for a release without a migration.")
   (list "cluster.rollingUpdate" "was removed in 1.6.0: the backend is always a Deployment, which has no partition. Remove it from your values.")
   (list "cluster.ask" "was removed in 1.6.0: the replicas share no key. Remove the cluster.ask block from your values, and delete the Secret it named if you created one.")
+  (list "cluster" "was removed in 1.6.0: the backend has no such timings. Remove the cluster block from your values. The read timeout of the /api Ingress is 120 s; the annotation nginx.ingress.kubernetes.io/proxy-read-timeout in ingress.annotations replaces it.")
   (list "redis" "was removed in 1.6.0: Reeve needs only PostgreSQL. Remove the redis block from your values. After the upgrade you may delete the volume claim of the built-in Redis (data-redis-0) and a password Secret you created for it.")
   (list "automations.durableSleep" "was removed in 1.6.0: the threshold has no effect. Remove the automations.durableSleep block from your values.")
 -}}
@@ -140,31 +141,6 @@ present at all, whatever it holds.
 {{- if le $grace (add $timeout $sleep | int) -}}
 {{- fail (printf "backend.shutdown.gracePeriodSeconds (%d) must be greater than backend.shutdown.timeoutSeconds (%d) plus backend.shutdown.preStopSleepSeconds (%d): the kubelet would kill the pod while the backend still stops. Raise gracePeriodSeconds or lower timeoutSeconds." $grace $timeout $sleep) -}}
 {{- end -}}
-{{- /* The frontend image's nginx reads for 120 s, so a larger declared value would overstate the real hop. */ -}}
-{{- if gt (include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int) 120 -}}
-{{- fail "cluster.proxyReadTimeoutSeconds must not exceed 120: the frontend nginx and the Compose balancer read for 120 s, so a larger value would let the library size its budgets past the real hop. Lower it, or rebuild the frontend image with a longer proxy_read_timeout first." -}}
-{{- end -}}
-{{- end }}
-
-{{/*
-One cluster timing in whole seconds (1-3600), read through wholeNumber so a bad value fails the render.
-*/}}
-{{- define "reeve.cluster.seconds" -}}
-{{- include "reeve.wholeNumber" (dict "key" (printf "cluster.%s" .key) "value" (index .root.Values.cluster .key) "min" 1 "max" 3600 "authority" "the chart accepts") -}}
-{{- end }}
-
-{{/*
-The Cluster__* variables of the backend. A TimeSpan binds as hh:mm:ss; a bare number would be read as days.
-*/}}
-{{- define "reeve.cluster.env" -}}
-{{- $root := . -}}
-{{- range $opt, $key := dict "LeaseTtl" "leaseTtlSeconds" "SafetyMargin" "safetyMarginSeconds" "StopBudget" "stopBudgetSeconds" "RenewTimeout" "renewTimeoutSeconds" "RenewInterval" "renewIntervalSeconds" "ReconcileTimeout" "reconcileTimeoutSeconds" "ProxyReadTimeout" "proxyReadTimeoutSeconds" "ActionTimeBudget" "actionTimeBudgetSeconds" }}
-{{- $n := include "reeve.cluster.seconds" (dict "root" $root "key" $key) | int }}
-- name: Cluster__{{ $opt }}
-  value: {{ printf "%02d:%02d:%02d" (div $n 3600) (mod (div $n 60) 60) (mod $n 60) | quote }}
-{{- end }}
-- name: Cluster__CheckSynchronousReplication
-  value: {{ .Values.cluster.checkSynchronousReplication | quote }}
 {{- end }}
 
 {{/*
@@ -485,7 +461,6 @@ template:
             value: {{ include "reeve.pools.egressPort" . | quote }}
           - name: Plugins__Pools__EgressProxy__AdvertisedHost
             value: "$(REEVE_POD_IP)"
-          {{- include "reeve.cluster.env" . | trim | nindent 10 }}
           {{- /* Start-up fails without a replica id, so the pod name is always exported. */}}
           - name: REPLICA_ID
             valueFrom:

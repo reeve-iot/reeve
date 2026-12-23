@@ -10,7 +10,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Infrastructure.Automations.Seams;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Repairs;

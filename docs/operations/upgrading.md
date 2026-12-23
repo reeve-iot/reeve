@@ -55,7 +55,7 @@ After the upgrade:
 
 The backend applies pending migrations at boot, then runs the reference-data seeders, the bootstrap administrator and repository seeds. In a fleet, one replica takes the boot lock and initialises while the others wait for it. Nothing has to be run by hand.
 
-**Migration order.** Under the boot lock, the migrators run in this order: the cluster library, the workflow library, the host, the workload engine.
+**Migration order.** Under the boot lock, the migrators run in this order: the workflow library, the host, the workload engine.
 
 **Plugin type ids.** Every start checks, after the host and workload migrations, that every plugin type id stored for installations, instances, grants, auto-update subscriptions, workload modules and workload instances is lower case with no surrounding whitespace. Otherwise it refuses and names each table and id. An installation, instance or workload instance in another form comes from a plugin whose manifest declared upper case and that an earlier release installed, possibly an older replica still serving during a roll: delete its instances and uninstall the type with that release, then install a release that declares the lower-case id. Do not rewrite those values, because plugin secrets and workloads are keyed by them. A grant, an auto-update subscription or a workload module in another form can also come from an API call that spelled the id differently, or outlive an uninstall: rewrite it to the lower-case id the installed plugin declares, or delete it when no such plugin is installed.
 
@@ -255,6 +255,17 @@ docker volume rm <project>_redis-data
 **A Redis of your own** can be switched off if nothing else uses it.
 
 Keep the volume while you may still go back to the old release, which needs its Redis and its settings again.
+
+### The replicas have one membership
+
+The replicas find each other through the backend cluster alone, and the settings under `Cluster` and `ClusterMutex` are no
+longer read. Remove them when convenient. The migration drops the schema `reeve_cluster`, and
+`GET /api/admin/cluster/status` is gone: the replicas are on the Cluster tab of System status. The metrics `reeve_cluster_*`
+other than `reeve_cluster_bus_*` are gone too, so import the shipped dashboard and alert rules again.
+
+**Helm.** Remove the `cluster` block from your values before the upgrade. The chart refuses it, whatever it holds. An install
+upgraded with `--reuse-values` carries the old chart's block: upgrade with `--reset-values -f values.yaml`. The `/api` Ingress
+reads for 120 s; set `nginx.ingress.kubernetes.io/proxy-read-timeout` in `ingress.annotations` for another value.
 
 ### Declared workload settings become ordinary settings
 
@@ -651,19 +662,13 @@ The alert clears when none is left. See [called workflows](../reference/automati
 
 A migration that meets data it cannot resolve stops rather than guess, and applies nothing. The changelog names a release whose migration can do that, with the query that finds the offending rows beforehand.
 
-A database outside the recognised schema states of the cluster library is refused at boot with `ClusterConfigurationException` (`UnknownSchemaState`). Restore a backup taken by a Reeve release, or start from an empty database.
-
 ### Settings the upgrade checks
 
 | Setting | Requirement |
 |---|---|
-| PostgreSQL | 18 or newer. The cluster library's migration refuses an older server. |
-| `statement_timeout` | 0 for the cluster library's role, the application's role, the database and the session. |
-| `transaction_timeout` | 0 as well. |
+| PostgreSQL | 18 or newer. |
 | Replica id | A distinct one on every process: `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica included. A host without one exits before it is built, naming both settings. The chart derives one per pod name. The Compose base service defaults to `reeve-backend`, and the multi-replica overlay assigns one per service. |
 | `ForwardedHeaders` | Unparseable entries fail the boot: a hostname, a bad prefix, a CIDR in `KnownProxies` or a bare address in `KnownNetworks`. |
-
-A non-zero `statement_timeout` is refused with `StatementTimeoutNotZero`, on the cluster library's connections at start and on the application's fenced, claim and slot transactions. Check it with `SHOW statement_timeout;` as that role, and clear it with `ALTER ROLE <role> RESET statement_timeout;` and `ALTER DATABASE <db> RESET statement_timeout;`.
 
 `Workflow:Engine:ResumeIntervalSeconds`, `ResumeMaxBatch`, `CancellationPollSeconds`, `AuditTransitions`,
 `DurableSleepParkWhenAtLeastSeconds`, `Workflow:JournalReconcileIntervalSeconds`, `JournalReconcileGraceMinutes`,
@@ -787,7 +792,7 @@ Every release with a migration needs it, and the Helm chart does it by default. 
 
 ### How start-up enforces it
 
-Before it migrates, a replica looks for other replicas that are alive: active members of the backend cluster whose heartbeat is younger than about 30 seconds, and holders of a valid lease in `reeve_cluster.member`. Its own id is left out, because that entry can only be a dead process's.
+Before it migrates, a replica looks for other replicas that are alive: active members of the backend cluster whose heartbeat is younger than about 30 seconds and, on a database that a release before 1.6.0 still uses, holders of a valid lease in `reeve_cluster.member`. Its own id is left out, because that entry can only be a dead process's.
 
 - **Nothing to migrate:** it starts beside the others.
 - **A migration, and nobody else alive:** it migrates and starts.
@@ -827,7 +832,7 @@ Every release tag publishes the chart as an OCI artifact, `oci://ghcr.io/reeve-i
 
 ### Going back to an older version
 
-An older build does not start on a database that a newer one has migrated: it reports that the database is newer than the build and exits. Going back over a migration is therefore a restore:
+An older build does not start on a database that a newer one has migrated: it reports that the database is newer than the build and exits. A build before 1.6.0 does not report it: it starts, never becomes ready and logs missing tables. Going back over a migration is therefore a restore:
 
 1. Stop every replica of the new build.
 2. [Restore the backup taken before the upgrade](backup-and-restore.md#restoring). What was written since is lost.

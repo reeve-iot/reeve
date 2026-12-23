@@ -454,5 +454,5 @@ Structural limits:
 - [matter-vendor-clusters.md](matter-vendor-clusters.md): the vendor clusters the bridge serves.
 - [Matter controller](matter-controller.md): the other direction.
 - [integrations.md](../architecture/integrations.md): sidecars and the session plane.
-- [cluster.md](../architecture/cluster.md): owned units and the cluster bus the bridge relies on.
+- [cluster.md](../architecture/cluster.md): the backend cluster and the cluster bus the bridge relies on.
 - [camera-media.md](../architecture/camera-media.md): the camera media proxy the bridge pulls from.

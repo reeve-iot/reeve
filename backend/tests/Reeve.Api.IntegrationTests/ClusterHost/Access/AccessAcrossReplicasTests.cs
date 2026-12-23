@@ -37,7 +37,7 @@ public sealed class AccessAcrossReplicasTests : IDisposable
     public async Task A_role_permission_removed_on_the_host_is_refused_on_the_replica()
     {
         var world = await PrepareAsync();
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         (await DeviceStatusAsync(replica, world.Member, world.Device)).Should().Be(HttpStatusCode.OK);
 
         (await AsAsync(world.Admin, () => host.PutAsJsonAsync($"api/admin/roles/{world.Role}",
@@ -51,7 +51,7 @@ public sealed class AccessAcrossReplicasTests : IDisposable
     public async Task A_hidden_override_set_on_the_host_hides_the_device_on_the_replica()
     {
         var world = await PrepareAsync();
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         (await DeviceStatusAsync(replica, world.Member, world.Device)).Should().Be(HttpStatusCode.OK);
 
         (await HideAsync(world, world.Member, world.Device)).EnsureSuccessStatusCode();
@@ -65,7 +65,7 @@ public sealed class AccessAcrossReplicasTests : IDisposable
     public async Task A_time_window_set_on_the_host_restricts_the_device_on_the_replica()
     {
         var world = await PrepareAsync();
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         (await DeviceStatusAsync(replica, world.Member, world.Device)).Should().Be(HttpStatusCode.OK);
         var otherDay = (DayOfWeek)(((int)factory.Clock.UtcNow.DayOfWeek + 3) % 7);
 
@@ -80,7 +80,7 @@ public sealed class AccessAcrossReplicasTests : IDisposable
     public async Task A_user_disabled_on_the_host_leaves_the_replicas_audience()
     {
         var world = await PrepareAsync();
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         var viewers = replica.Services.GetRequiredService<IDeviceViewerSnapshotProvider>();
         viewers.TryGetViewers(world.Device)!.UserIds.Should().Contain(world.Member);
 
@@ -128,7 +128,7 @@ public sealed class AccessAcrossReplicasTests : IDisposable
         var homeManage = await PermissionIdAsync(PermissionCodes.HomeManage);
         var role = await SeedRoleAsync("Home managers", homeManage);
         var user = await factory.CreateUserAsync($"recheck-{Guid.NewGuid():N}", role);
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         var registry = replica.Services.GetRequiredService<AdminConnectionRegistry>();
         TestAuthHandler.UserId = user;
         await using var connection = new HubConnectionBuilder()
@@ -199,7 +199,7 @@ public sealed class AccessAcrossReplicasTests : IDisposable
         await db.SaveChangesAsync();
     }
 
-    internal static async Task<HttpStatusCode> DeviceStatusAsync(FencedReplica replica, Guid user, Guid device)
+    internal static async Task<HttpStatusCode> DeviceStatusAsync(ReplicaHost replica, Guid user, Guid device)
     {
         using var response = await AsAsync(user, () => replica.Client.GetAsync($"api/logical-devices/{device}"));
         return response.StatusCode;
@@ -221,7 +221,7 @@ public sealed class AccessAcrossReplicasTests : IDisposable
 
     private async Task<(List<Guid> Member, List<Guid> Other)> PushAfterAsync(World world, Func<Task> change)
     {
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         var notifier = new SignalRDeviceRealtimeNotifier(
             replica.Services.GetRequiredService<IHubContext<DeviceUpdatesHub>>(),
             replica.Services.GetRequiredService<IDeviceViewerSnapshotProvider>(),
@@ -244,7 +244,7 @@ public sealed class AccessAcrossReplicasTests : IDisposable
         return (Snapshot(member), Snapshot(other));
     }
 
-    private static async Task<HubConnection> ConnectAsync(FencedReplica replica, Guid user, List<Guid> received)
+    private static async Task<HubConnection> ConnectAsync(ReplicaHost replica, Guid user, List<Guid> received)
     {
         var previous = TestAuthHandler.UserId;
         TestAuthHandler.UserId = user;
@@ -282,7 +282,7 @@ public sealed class AccessAcrossReplicasTests : IDisposable
 
     private static async Task EventuallyAsync(Func<bool> condition)
     {
-        using var bound = new CancellationTokenSource(FencedReplica.Wait);
+        using var bound = new CancellationTokenSource(ReplicaHost.Wait);
         try
         {
             while (!condition()) await Task.Delay(TimeSpan.FromMilliseconds(25), bound.Token);

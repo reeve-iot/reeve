@@ -131,7 +131,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 
     private readonly WorkflowRunWorldSettings settings;
     private readonly Dictionary<Guid, Guid> pins = [];
-    private readonly ConcurrentDictionary<string, ReplicaEligibility> eligibility = new();
+    private readonly ConcurrentDictionary<string, SiloHostLifetime> lifetimes = new();
     private readonly ConcurrentDictionary<string, WorkflowBlockRegistry> registries = new();
     private readonly List<ServiceProvider> frontDoors = [];
     private readonly ConcurrentBag<ServiceProvider> providers = [];
@@ -232,22 +232,21 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return world;
     }
 
-    public ReplicaEligibility EligibilityOf(string silo) => eligibility[silo];
+    public void AnnounceStop(string silo) => lifetimes[silo].StopApplication();
 
-    public void FenceAll()
+    public void AnnounceStopOfAll()
     {
         foreach (var silo in Cluster.Silos)
         {
-            EligibilityOf(silo.Name).Fence();
+            AnnounceStop(silo.Name);
         }
     }
 
-    public void ReadmitAll()
+    public void TakeBackStopOfAll()
     {
         foreach (var silo in Cluster.Silos)
         {
-            var replica = EligibilityOf(silo.Name);
-            replica.TryReadmit(replica.Fences);
+            lifetimes[silo.Name].TakeBackStop();
         }
     }
 
@@ -694,8 +693,6 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             .AddPostgreSqlSchema()
             .AddWorkflowEngine();
 
-        var replica = eligibility.GetOrAdd(name, _ => new ReplicaEligibility());
-        services.AddSingleton(replica);
         services.AddSingleton(Substitute.For<IWorkflowBlockPools>());
         services.AddSingleton(Segments);
         services.AddScoped<SegmentMarker>();
@@ -708,6 +705,12 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddWorkflowGrains();
         services.AddSingleton(Meter.For(name));
         services.AddWorkflowRunGrain();
+        var lifetime = lifetimes.GetOrAdd(name, _ => new SiloHostLifetime());
+        services.AddSingleton(provider =>
+        {
+            provider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(lifetime.StopApplication);
+            return ActivatorUtilities.CreateInstance<WorkflowRunEligibility>(provider, lifetime);
+        });
         if (settings.Debugging)
         {
             services.AddSingleton<IWorkflowDebugNotifier>(Debugger);

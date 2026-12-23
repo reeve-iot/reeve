@@ -305,8 +305,7 @@ withdraws the type: the serving replica inside the request, a peer in its refres
 refuses a `Manual` or `Trigger` start whose version, or a workflow it calls, holds one of the blocks (code
 `plugin-uninstalled`, the message naming the plugin; `403` on the library's execute endpoint, `409` on a debug-session
 start); a sub-workflow start is admitted, because its root run was admitted earlier.
-The replica then waits up to 30 s, or `Cluster:ActionTimeBudget` when that is shorter (the request is a writing
-handler), for the live runs that use the blocks: unfinished runs, waiting for a place, running or parked, whose own version, or any
+The replica then waits up to 30 s for the live runs that use the blocks: unfinished runs, waiting for a place, running or parked, whose own version, or any
 version their pins name, holds a block id; a run whose pins cannot be read counts as using them
 (`ILiveRunsUsingBlocks`). The
 count is read from the database, so every
@@ -3345,7 +3344,7 @@ or `Unknown` (no pool of that id is live on this replica). No result is a refusa
 wants a client per pool, with the fingerprint of the pool row's current token hash. Before the configuration is loaded it
 does nothing, and an install without pools holds no client. It applies the set again at every wake-up and every
 30 seconds, which retries a client that could not be created. The clients are closed when the host stops, after the
-reconciler and the observer registration have ended. A fence closes none. `PoolClientPlan` turns the
+reconciler and the observer registration have ended. `PoolClientPlan` turns the
 wanted and the held pools into steps: `Remove` for a pool that is gone, and `Create` for a pool with no usable client,
 a client of another fingerprint, or a client whose certificate ends within 30 days and before the authority does. A client whose start ended stays as it is, with its fault, until a rotation or a restart. A certificate that already ends with the authority is not renewed, and the replica logs one Warning per client that the authority ends and how to issue a new one.
 `PoolClients` runs them one at a time, and `Create` over a held client builds the new one first and disposes the old one
@@ -3901,7 +3900,7 @@ function: a count at or above `replicas` is `Full`; a lower one keeps the `since
 one at `now` after `Full` or `Unobserved`, and is `Degraded` once more than 2 minutes have passed; an unreadable
 membership keeps the previous state and keeps it ageing. The states live in the memory of the reconciler, which only the
 replica that runs the replica status alert job holds. The job empties them when its ownership starts (`ResetOwnership`),
-so every new tenure, on a replica that restarted or not, starts every pool `Unobserved` and restarts the 2 minutes.
+so every new start of it, on a replica that restarted or not, starts every pool `Unobserved` and restarts the 2 minutes.
 
 The alert is raised for `Degraded` and, as for the other kinds, cleared by the pass that no longer
 wants it, with its own rule: it clears when the pool's state is `Full` or the pool is not judged any more (deleted, or

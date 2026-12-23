@@ -197,7 +197,7 @@ whose clock is far off reads a fresh key as expired.
 | `BootstrapAdmin:UserName` | `admin` | User name of the built-in administrator |
 | `BootstrapAdmin:DisplayName` | `Bootstrap Administrator` | Its display name |
 | `BootstrapAdmin:Email` | `admin@localhost` | Its e-mail address |
-| `Hosting:StartupTimeoutSeconds` | `300` | How long the host's start may take before the process exits with code 75 and the restart policy (Compose `unless-stopped`, the Kubernetes startup probe) starts it again. It bounds the cluster library's join, which retries without limit while nothing listens. Migrations run before the host starts and are not counted. Raise it with the chart's `startupProbe` when a large installation takes longer to start. Overrides the host's own `startupTimeoutSeconds` key. 30-3600 |
+| `Hosting:StartupTimeoutSeconds` | `300` | How long the host's start may take before the process exits with code 75 and the restart policy (Compose `unless-stopped`, the Kubernetes startup probe) starts it again. Migrations run before the host starts and are not counted. Raise it with the chart's `startupProbe` when a large installation takes longer to start. Overrides the host's own `startupTimeoutSeconds` key. 30-3600 |
 | `Hosting:ShutdownTimeoutSeconds` | `45` | One budget for the whole stop: hosted services stop one after another under it, the backend cluster's silo last with up to 30 s. A request that runs longer than the budget, such as a very large upload, is cut off. A service that honours the cancellation token is cut off at the budget. One that does not can run past this number, and only the orchestrator's kill deadline bounds it. Keep the kill deadline at least 10 s above it. The chart sets `terminationGracePeriodSeconds` to 60, which includes a 5 s preStop sleep, and Compose sets `stop_grace_period: 55s`. 5-600 |
 | `ThreadPool:MinWorkerThreads` | `16` | Worker threads the .NET pool starts without delay (1-1024). The runtime sizes its floor from the CPU limit, one on a one-CPU pod, and adds threads only slowly, so a few blocking waits at once would hold up everything else. A higher floor the runtime already chose is kept. Read before the host is built |
 
@@ -228,7 +228,6 @@ stop. A fault after the start exits with 75 as well.
 | The migration lock another replica holds | Nothing; a line every 30 s says so |
 | Other replicas to stop, when this build has to migrate the database | 2 minutes, then the start is refused and names them ([upgrading](upgrading.md#the-full-stop)) |
 | The migrations | The startup probe only |
-| The cluster library's join | `Hosting:StartupTimeoutSeconds` only; it retries without limit |
 | The silo of the backend cluster becoming active | `Hosting:StartupTimeoutSeconds` |
 
 A plugin instance starts in its pool, which gives each start 30 s.
@@ -264,9 +263,7 @@ value passed through `backend.extraEnv` goes around that check.
 
 **Budget the connections.** Every pool counts against the server's `max_connections` on every replica: the
 primary pool, the optional replica pool, a pool of 4 that only loads the configuration,
-the cluster library's own pools (four
-bounded by `Database:Pool:MaxSize` for membership, member writes and the owned store, a
-renewal pool of 8, a read-index pool of 16, and a few unpooled connections) and the two pools of the
+a few unpooled connections and the two pools of the
 [cluster store](deployment.md#the-cluster-store), one for the silo of the backend cluster and one for the plugin
 pools' clusters. Each of those two is capped at 10 when the store is in the application's database; a
 `ConnectionStrings:ClusterStore` you write is taken as written, with Npgsql's `Maximum Pool Size` of 100 unless it
@@ -279,31 +276,11 @@ the others wait. A build that has to migrate starts only when no other replica r
 the build is refused (see [upgrading](upgrading.md#the-full-stop)). The initialiser also refuses model drift no
 migration describes.
 
-## The cluster library
-
-The `Cluster` section configures the cluster library, which tracks the replicas and places exclusive work at every
-replica count ([how coordination works](running-multiple-replicas.md#how-coordination-works)). How a saved setting reaches the
-other replicas has no settings ([how configuration reaches every replica](running-multiple-replicas.md#how-configuration-reaches-every-replica)).
-The values are fleet-wide: give every replica the same ones, sized for the slowest node. The chart renders
-them from its `cluster` block as `Cluster__*` variables; the host sets the defaults of the first three in code,
-because a host started with another content root has no `appsettings.json`.
-
-| Setting | Default | Effect |
-|---|---|---|
-| `Cluster:ReconcileTimeout` | `00:00:15` | Leave at the default. It bounds a part of the cluster library Reeve does not use, and only enters the start check described at `Cluster:ActionTimeBudget` |
-| `Cluster:ProxyReadTimeout` | `00:02:00` | The shortest read timeout of any proxy in front of a replica. A proxy that reads for less cuts long requests, such as a plugin install, although they complete |
-| `Cluster:ActionTimeBudget` | `00:00:55` | The time a request may take to act. Together with waits the cluster library derives from `Cluster:ReconcileTimeout` it must stay below `ProxyReadTimeout`, or the host refuses to start. A plugin uninstall waits at most this, or 30 s when that is shorter, for the live runs that use the plugin's blocks |
-| `Cluster:LeaseTtl`, `SafetyMargin`, `StopBudget`, `RenewTimeout`, `RenewInterval` | the library's | Leave at the library's defaults |
-| `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes the status sections of the cluster library |
-| `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that a committed write may be lost on a failover. Readiness is never affected; `false` silences the warning |
-| `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. |
-| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, or the host refuses to start |
-
 ### Replica identity
 
 | Setting | Default | Effect |
 |---|---|---|
-| `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host requires one; the same precedence selects it for the backend cluster, the cluster library and the plugins' `ReplicaId`. Every live replica needs a unique id: duplicates overwrite membership and can place a unit on two replicas. Nothing detects them; the Cluster tab shows the id twice. On Kubernetes set it from the pod name. `backend/<build>/<replica id>` may have at most 150 characters |
+| `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host requires one; the same precedence selects it for the backend cluster and the plugins' `ReplicaId`. Every live replica needs a unique id. Nothing detects them; the Cluster tab shows the id twice. On Kubernetes set it from the pod name. `backend/<build>/<replica id>` may have at most 150 characters |
 
 The replica and workload alerts are raised and cleared every 30 seconds by the
 [health pass](../reference/alerts.md#the-health-pass), which runs on one replica. Running a fleet is described in [running multiple replicas](running-multiple-replicas.md).
@@ -659,7 +636,7 @@ native plugin needs a `reeve-plugin.json` with a `declared` section; the backend
 alert subscribers from that section when it starts, whether or not the pool process is up.
 
 **Connection leases of pooled plugins.** A pooled plugin's connection lease is granted by the pool for as long as the
-instance's run lasts and takes no cluster mutex, so no setting governs it ([a pooled plugin's connection
+instance's run lasts, so no setting governs it ([a pooled plugin's connection
 lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)).
 
 ### Plugin configuration flows
@@ -835,7 +812,7 @@ replica.
 
 Only *finished* runs are eligible. A run that is running, waiting for a place or parked is live engine state, not
 history, so age alone never makes it a candidate; a run parked on a wait survives however long it waits. The sweep runs
-under a cluster mutex, so one replica performs it at a time, and stops if that replica loses the mutex.
+under a session lock in PostgreSQL, so one replica performs it at a time.
 
 ## Automations
 
@@ -1200,8 +1177,7 @@ list item.
 | `nodeSelector` | `{}` | Node selector for backend and frontend pods. |
 | `tolerations` | `[]` | Tolerations for backend and frontend pods. The chart adds one for `node.kubernetes.io/not-ready` and one for `node.kubernetes.io/unreachable` (`NoExecute`, 30 s), so the pods of a lost node are replaced after 30 s and not after the 300 s Kubernetes gives. Each is left out when a `NoExecute` toleration of yours names that key or tolerates every key. |
 | `affinity` | `null` | Affinity for backend pods only. `null` spreads them across nodes (preferred hostname anti-affinity); `{}` disables that; any other value replaces it. Frontend placement is `frontend.affinity`. |
-| `clusterDomain` | `cluster.local` | The cluster DNS domain. The frontend's nginx re-resolves the backend Service every 5 seconds by its fully qualified name, `<fullname>-backend.<namespace>.svc.<clusterDomain>`, because its resolver applies no search domains. |
-| `frontend.replicaCount` | `null` | `null` follows `replicaCount`; a number scales the stateless frontend on its own. |
+| `clusterDomain` | `frontend.replicaCount` | `null` | `null` follows `replicaCount`; a number scales the stateless frontend on its own. |
 | `frontend.affinity` | `null` | `null` spreads frontend pods across nodes (preferred hostname anti-affinity); `{}` disables that; any other value replaces it. |
 
 ### Resources
@@ -1284,7 +1260,7 @@ own, the backend pods need egress to its port; see [Network policy](deployment.m
 | `service.frontend.{type,port}` | `ClusterIP`, `80` | Frontend Service. |
 | `ingress.enabled` | `false` | Renders two Ingress objects (below). |
 | `ingress.className` | `"nginx"` | Ingress class. |
-| `ingress.annotations` | `{}` | Annotations on both Ingress objects; a key set here wins. A `proxy-read-timeout` below `cluster.proxyReadTimeoutSeconds` fails the render, and so does a rewrite or redirect annotation (it breaks `/api/*` and makes `/.well-known/assetlinks.json` answer as SPA HTML). No session-affinity annotation is needed: every client opens its hub socket without negotiating, so any pod can answer any request. |
+| `ingress.annotations` | `{}` | Annotations on both Ingress objects; a key set here wins. A rewrite or redirect annotation fails the render (it breaks `/api/*` and makes `/.well-known/assetlinks.json` answer as SPA HTML). No session-affinity annotation is needed: every client opens its hub socket without negotiating, so any pod can answer any request. |
 | `ingress.hosts[].host` | `reeve.local` | Public host name. Also the default WebAuthn relying-party id when it is a public domain. |
 | `ingress.hosts[].paths[].path` | `/`, `/api`, `/hubs`, `/ws/workloads` | Paths starting with `/api`, `/hubs` (SignalR hubs), `/ws/workloads` (the raw-WebSocket workload gateway, `wss://<host>/ws/workloads/<instanceId>`) go to the backend Service; everything else goes to the frontend. Without `/hubs`, the hubs go through the frontend and lose the one-hour timeouts of the second Ingress. |
 | `ingress.hosts[].paths[].pathType` | `Prefix` | Path type of each path. |
@@ -1301,8 +1277,8 @@ own, the backend pods need egress to its port; see [Network policy](deployment.m
 | `ssrfGuard.requestTimeout` | `""` | `SsrfGuard__RequestTimeout`. Empty uses the compiled 15 s. |
 
 The first Ingress carries `/` and `/api` with `proxy-connect-timeout: "2"`, `proxy-next-upstream: error timeout
-http_503`, `proxy-next-upstream-tries: "3"`, `proxy-next-upstream-timeout: "5"` and `proxy-read-timeout` from
-`cluster.proxyReadTimeoutSeconds`: a pod has 2 s to accept a connection, then the next one is tried, and after 5 s
+http_503`, `proxy-next-upstream-tries: "3"`, `proxy-next-upstream-timeout: "5"` and `proxy-read-timeout:
+"120"`: a pod has 2 s to accept a connection, then the next one is tried, and after 5 s
 nothing is sent again (a `POST` or `PATCH` only when the connection failed). The second, `<fullname>-long`, carries `/hubs`
 and `/ws/workloads` with the same retry settings and a 3600 s read and send timeout; the workload gateway pings about
 every 25 s.
@@ -1318,7 +1294,7 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | Key | Default | Effect |
 |---|---|---|
 | `livenessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `30`, `10`, `5`, `3`, `/health/live` | Liveness probe of the backend. |
-| `readinessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `15`, `5`, `3`, `3`, `/health/ready` | Readiness: the replica has started and is not stopping. A fence, PostgreSQL and the read replica never take a pod out. Alert on `/health/details`, not on readiness. |
+| `readinessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `15`, `5`, `3`, `3`, `/health/ready` | Readiness: the replica has started and is not stopping. PostgreSQL and the read replica never take a pod out. Alert on `/health/details`, not on readiness. |
 | `startupProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `10`, `10`, `5`, `180`, `/health/ready` | Holds liveness and readiness off until the first boot finishes (migrations and plugin load). 10 s plus 180 x 10 s, about 30 minutes, so the pod that migrates the database is not killed in the middle of a long migration. The host's own start keeps its 300 s limit (`Hosting__StartupTimeoutSeconds`, set through `backend.extraEnv`), which counts from the end of the migrations. Must stay enabled while startup secret references are configured. |
 | `backend.secretReferenceTimeoutSeconds` | `240` | `REEVE_SECRET_REF_TIMEOUT_SECONDS`: how long transient secret-provider failures are retried at start. With the Postgres wait it must leave 60 s inside the startup-probe budget when any `_REF` variable is configured. |
 | `backend.postgresStartupWaitSeconds` | `90` | `Database__StartupWaitSeconds` (0-600) on the backend: how long start-up retries an unreachable Postgres. A start that runs out of it exits with code 75 and is repeated. Plus 20 s it must fit inside the startup probe. |
@@ -1341,22 +1317,10 @@ stopping exits at once, so a longer grace period costs a rollout nothing. A `Hos
 ### Cluster, scaling and upgrades
 
 The chart sets `REPLICA_ID` from each pod name at every replica count; every live replica needs a unique id,
-so `backend.extraEnv` must not assign one. Cluster timings are seconds in the values and reach the backend as
-`Cluster__*` TimeSpans (`hh:mm:ss`); each is a whole number from 1 to 3600. They are sized for a Raspberry Pi 4
-and serve faster nodes unchanged; read [running multiple replicas](running-multiple-replicas.md) before changing
-one.
+so `backend.extraEnv` must not assign one.
 
 | Key | Default | Effect |
 |---|---|---|
-| `cluster.leaseTtlSeconds` | `30` | `Cluster__LeaseTtl`: lifetime of an ownership lease. |
-| `cluster.safetyMarginSeconds` | `3` | `Cluster__SafetyMargin`. |
-| `cluster.stopBudgetSeconds` | `5` | `Cluster__StopBudget`. |
-| `cluster.renewTimeoutSeconds` | `3` | `Cluster__RenewTimeout`. |
-| `cluster.renewIntervalSeconds` | `3` | `Cluster__RenewInterval`. |
-| `cluster.reconcileTimeoutSeconds` | `15` | `Cluster__ReconcileTimeout`. Leave at the default. |
-| `cluster.proxyReadTimeoutSeconds` | `120` | `Cluster__ProxyReadTimeout`: the shortest read timeout of any proxy in front of a replica. The `/api` Ingress `proxy-read-timeout` follows it. At most 120, the read timeout of the frontend nginx and the Compose balancer. |
-| `cluster.actionTimeBudgetSeconds` | `55` | `Cluster__ActionTimeBudget`. |
-| `cluster.checkSynchronousReplication` | `true` | `Cluster__CheckSynchronousReplication`: with a standby whose settings do not make a commit wait for it, the library warns in its log and in the `replication` status section that an acknowledged write may be lost on failover. Never affects readiness and needs no extra database role. `false` silences it. |
 | `podDisruptionBudget.enabled` | `null` | One budget for the backend and one for the frontend. `null` renders each above one replica of its own; `true` or `false` overrides both. A budget limits evictions such as a node drain, not an update or a deleted pod; with `true`, a single replica blocks the drain of its node. |
 | `podDisruptionBudget.minAvailable` | `1` | Minimum available pods of each during evictions. |
 
@@ -1496,11 +1460,9 @@ when:
 - the startup budgets do not fit (see [Probes, start-up and shutdown](#probes-start-up-and-shutdown)), or
   `startupProbe` is off while startup secret references exist;
 - `backend.shutdown.gracePeriodSeconds` is not longer than the timeout and the preStop sleep together;
-- `cluster.proxyReadTimeoutSeconds` exceeds 120, a cluster timing is outside 1-3600, or an ingress
-  `proxy-read-timeout` annotation is below `cluster.proxyReadTimeoutSeconds`;
 - `backend.strategy` is neither `Recreate` nor `RollingUpdate`;
 - a value that the chart no longer has is set, whatever it holds: `persistence.plugins`, `databaseMigration`,
-  `cluster.fullStopUpgrade`, `cluster.rollingUpdate`, `cluster.ask` or `redis`. The error names the value and what to do instead;
+  `cluster` or `redis`. The error names the value and what to do instead;
 - an image digest is not `sha256:<64 hex>`;
 - `errorReporting.<side>.enabled` has no `dsn`;
 - `forwardedHeaders.forwardedForHeader` is not a header name, or is `X-Original-For`;

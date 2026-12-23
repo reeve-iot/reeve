@@ -5,7 +5,6 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cameras.Motion;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration;
 
 namespace Reeve.Infrastructure.DependencyInjection;

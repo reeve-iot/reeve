@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using NSubstitute;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
 using ReeveWorkflow.History;
@@ -40,10 +39,6 @@ public sealed class WorkflowRetentionRegistrationTests
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        var mutexes = Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>();
-        mutexes.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<Reeve.Infrastructure.Cluster.Mutex.IClusterMutex?>(null));
-        services.AddSingleton(mutexes);
         return services;
     }
 

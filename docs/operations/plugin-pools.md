@@ -291,8 +291,7 @@ token was revoked ends with exit code 5 once, whichever call found out, and logs
 ### What the backend does with a pool's gateways
 
 Every replica of the backend holds one Orleans client per pool, built from the pool rows, never from a count
-you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A fence closes
-none. The client reads the pool's gateways from the pool's membership rows, connects
+you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). The client reads the pool's gateways from the pool's membership rows, connects
 with the backend's certificate and accepts only a silo whose certificate carries the pool row's current token. A
 rotated token rebuilds the client at once, and a pool whose silo is started with the new token is reachable again
 without a restart of the backend. The backend's certificate is valid for a year and a client is rebuilt with a new one

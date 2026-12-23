@@ -37,8 +37,6 @@ public sealed class DeviceAutomationAcceptanceTests(ClusterAcceptanceFactory fac
             await DeviceAutomationProbe.ClickAsync(hosts[0], device, "press-again");
             (await DeviceAutomationProbe.SettledRunsAsync(hosts, triggers[0], hosts.Count + 1, "the next event runs too"))
                 .Should().Be(hosts.Count + 1);
-
-            factory.AssertStillServing();
         });
     }
 
@@ -59,40 +57,6 @@ public sealed class DeviceAutomationAcceptanceTests(ClusterAcceptanceFactory fac
             await DeviceAutomationProbe.StartMotionAsync(b, camera, "after-the-interval");
             (await DeviceAutomationProbe.SettledRunsAsync(factory.Hosts, triggers[0], 2, "the interval has passed, so the next detection fires"))
                 .Should().Be(2);
-
-            factory.AssertStillServing();
-        });
-    }
-
-    [Fact]
-    [Trait("History", "FencedReplica")]
-    public async Task A_fenced_replica_runs_nothing_and_a_serving_peer_runs_the_event_it_sees()
-    {
-        await RunAsync(async () =>
-        {
-            var (a, _, _) = await ThreeHostsAsync();
-            var d = await factory.StartReplicaAsync("device-automation-fenced", settings: new Dictionary<string, string> { ["Cluster:RejoinBackoff"] = "00:30:00" });
-            try
-            {
-                var device = await DeviceAsync("fenced");
-                var triggers = await AutomationAsync("fenced", DeviceAutomationProbe.OnClick(device));
-                await DeviceAutomationProbe.ClickAsync(d.Services, device, "before-the-fence");
-                (await DeviceAutomationProbe.SettledRunsAsync(factory.Hosts, triggers[0], 1, "D runs the event it sees while it serves"))
-                    .Should().Be(1);
-                await d.FenceAsync();
-
-                await DeviceAutomationProbe.ClickAsync(d.Services, device, "seen-by-d-alone");
-                await DeviceAutomationProbe.StopFiringAsync(d.Services);
-                await DeviceAutomationProbe.ClickAsync(a, device, "seen-by-a");
-                (await DeviceAutomationProbe.SettledRunsAsync(factory.Hosts, triggers[0], 2, "a serving peer runs the event it sees"))
-                    .Should().Be(2, "a fenced replica runs nothing");
-            }
-            finally
-            {
-                await factory.StopReplicaAsync(d);
-            }
-
-            factory.AssertStillServing();
         });
     }
 
@@ -143,7 +107,6 @@ public sealed class DeviceAutomationAcceptanceTests(ClusterAcceptanceFactory fac
     {
         await factory.ResetDatabaseAsync();
         await factory.PeersAsync();
-        await factory.AssertAllServingAsync(TimeSpan.FromSeconds(60));
         await factory.SeedHouseholdMemberAsync();
         Exception? failure = null;
         try

@@ -4,7 +4,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Cameras;
 using Reeve.Infrastructure.Cameras.MediaPlane;
-using Reeve.Infrastructure.Tests.Cluster.Units;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Configuration;
 using Reeve.PluginAbstractions.Cameras;

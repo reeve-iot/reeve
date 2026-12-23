@@ -51,7 +51,6 @@ public sealed class WorkflowHostSeamRegistrationTests
         services.AddPermissivePluginGenerationGuard();
         services.AddPoolClusterStore();
         services.AddClusterServices(configuration);
-        services.AddClusterLibraryStandIns();
         services.AddSingleton(Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>());
         services.AddSingleton(Substitute.For<Reeve.Application.BabyMonitor.IBabyMonitorMessageSender>());
         return services;

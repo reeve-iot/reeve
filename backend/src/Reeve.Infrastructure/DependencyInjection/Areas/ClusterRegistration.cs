@@ -20,7 +20,6 @@ public static partial class ServiceCollectionExtensions
     private static void RegisterReplicaRequests(IServiceCollection services)
     {
         services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>();
-        services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaEligibility>();
 
         services.AddFleet();
     }

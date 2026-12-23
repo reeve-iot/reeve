@@ -227,19 +227,6 @@ A pod that finishes stopping exits at once, so a longer grace period costs a rol
 renders after these values and wins: a `Hosting__ShutdownTimeoutSeconds` set there is not checked against the grace
 period.
 
-## Cluster timings
-
-The `cluster` block carries the cluster library's timings as `Cluster__*` variables on every replica (seconds in the
-values, `hh:mm:ss` on the wire). The defaults are sized for a Raspberry Pi 4 and work unchanged on faster nodes.
-
-`cluster.checkSynchronousReplication` (default `true`) warns in the log and in the `replication` status section when a
-standby's settings do not make a commit wait for it, because an acknowledged write could then be lost on a failover.
-The check never changes readiness and needs no extra database role.
-
-`cluster.proxyReadTimeoutSeconds` (default 120) is the single source of the read timeout. It is sent to the cluster
-library and rendered as the `/api` Ingress `proxy-read-timeout`. The render fails above 120, the fixed read timeout of
-the frontend nginx and the Compose balancer, and when `ingress.annotations` sets a `proxy-read-timeout` below it.
-
 ## Updates of the backend
 
 The backend is one Deployment, and `backend.strategy` says how a new chart, image or setting replaces its pods:
@@ -300,7 +287,7 @@ The chart renders two Ingress objects. The first carries `/` and `/api` with the
 | `proxy-next-upstream` | `error timeout http_503` | What sends a request to the next pod. A `POST` or `PATCH` is sent again only when the connection failed |
 | `proxy-next-upstream-tries` | `3` | At most three pods |
 | `proxy-next-upstream-timeout` | `5` | After 5 s a request is not sent again, so a slow request is not repeated |
-| `proxy-read-timeout` | `cluster.proxyReadTimeoutSeconds` | How long an answer may take |
+| `proxy-read-timeout` | `120` | How long an answer may take |
 
 The second object, `<fullname>-long`, carries `/hubs` and `/ws/workloads` with the same retry
 settings and a 3600 s read and send timeout. A key set in `ingress.annotations` wins on both objects.
@@ -681,5 +668,5 @@ With `backend.strategy: Recreate` no pod of the old build is running by then.
 ## Health checks
 
 - The liveness probe (`/health/live`) checks that the pod is alive.
-- The readiness probe (`/health/ready`) covers the start and the stop of the host. The synchronous-replication check
-  only warns. A fence, PostgreSQL and the read replica never take a pod out.
+- The readiness probe (`/health/ready`) covers the start and the stop of the host. PostgreSQL and the
+  read replica never take a pod out.
