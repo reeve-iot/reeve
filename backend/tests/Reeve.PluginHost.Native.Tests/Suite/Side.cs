@@ -105,6 +105,9 @@ internal abstract class Side : IAsyncDisposable
             PoolPluginJson.Default.HttpHandleRequest,
             PoolPluginJson.Default.HttpResponseWire);
 
+    public Task<HttpResponseWire?> HostAsync(string operation, string request = "{}") =>
+        HttpAsync($"/host/{operation}", "POST", request);
+
     public async Task WaitForAsync(string line)
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
