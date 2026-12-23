@@ -56,8 +56,8 @@ internal sealed class NativeProcess
     {
         using var reading = new CancellationTokenSource();
         var read = Task.WhenAll(
-            output.ReadAsync(process.StandardOutput, reading.Token),
-            output.ReadErrorsAsync(process.StandardError, reading.Token));
+            Task.Run(() => output.ReadAsync(process.StandardOutput, reading.Token), CancellationToken.None),
+            Task.Run(() => output.ReadErrorsAsync(process.StandardError, reading.Token), CancellationToken.None));
         var status = await process.SafeHandle.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
         await Task.WhenAny(read, Task.Delay(LastOutputPatience, clock, reading.Token)).ConfigureAwait(false);
         await reading.CancelAsync().ConfigureAwait(false);
