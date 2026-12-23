@@ -461,6 +461,20 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     }
 
     [Fact]
+    public async Task An_executable_that_needs_a_newer_glibc_than_the_pool_has_is_refused_naming_both_versions()
+    {
+        var package = new NativePackage().Built().With($"{OwnPlatform}/{NativePackage.Executable}", NativePackage.Elf(OwnPlatform, glibc: "2.99"));
+        var layer = package.Layer();
+        Seed(layer, package.Manifest(_key));
+
+        var refusal = await InstallRefused();
+
+        refusal.Reason.Should().Be("invalid_build");
+        refusal.Message.Should().Contain("glibc 2.99").And.Contain($"glibc {NativeBuildCheck.HostGlibc}");
+        await NothingIsRecordedAsync(layer);
+    }
+
+    [Fact]
     public async Task A_same_version_reinstall_of_an_executable_with_different_code_asks_for_confirmation()
     {
         var package = new NativePackage().Built();

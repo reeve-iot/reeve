@@ -15,9 +15,11 @@ internal sealed class NativePackage
     public const string X64 = PluginRuntimeIdentifiers.LinuxX64;
     public const string Arm64 = PluginRuntimeIdentifiers.LinuxArm64;
 
-    private static readonly PluginDeclaration Declaration = PluginDeclarations.Of(new PluginTypeDescriptor(
+    private const string DisplayName = "Acme Switch";
+
+    private static PluginDeclaration Declaration(string displayName) => PluginDeclarations.Of(new PluginTypeDescriptor(
         TypeId,
-        new PluginFactoryDescriptor("Acme Switch", "Switches over the network", PluginCategory.InputOutput, [], [], [], [], [], false),
+        new PluginFactoryDescriptor(displayName, "Switches over the network", PluginCategory.InputOutput, [], [], [], [], [], false),
         new PluginPartsDescriptor([], [])));
 
     private readonly SortedDictionary<string, byte[]> files = new(StringComparer.Ordinal);
@@ -28,16 +30,19 @@ internal sealed class NativePackage
 
     public IReadOnlyList<string> RuntimeIdentifiers { get; init; } = [X64, Arm64];
 
-    public static byte[] Elf(string runtimeIdentifier, byte marker = 0)
+    public static byte[] Elf(string runtimeIdentifier, byte marker = 0, string glibc = "2.34")
     {
         const int Header = 64, ProgramHeader = 56;
         var isArm = runtimeIdentifier == Arm64;
         var loader = Encoding.ASCII.GetBytes((isArm ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2") + "\0");
-        var names = Encoding.ASCII.GetBytes("\0" + NativeBuildCheck.HostLibrary + "\0");
+        const string LibraryName = "\0" + NativeBuildCheck.HostLibrary + "\0";
+        var names = Encoding.ASCII.GetBytes(LibraryName + "GLIBC_" + glibc + "\0");
+        uint[] versions = [0x0001_0001, 1, 16, 0, 0, 0, (uint)LibraryName.Length, 0];
         var loaderAt = Header + (3 * ProgramHeader);
         var namesAt = loaderAt + loader.Length;
-        var dynamicAt = namesAt + names.Length;
-        ulong[] dynamic = [1, 1, 5, (ulong)namesAt, 0, 0];
+        var versionsAt = namesAt + names.Length;
+        var dynamicAt = versionsAt + (versions.Length * sizeof(uint));
+        ulong[] dynamic = [1, 1, 5, (ulong)namesAt, 0x6ffffffe, (ulong)versionsAt, 0x6fffffff, 1, 0, 0];
 
         using var output = new MemoryStream();
         using var writer = new BinaryWriter(output);
@@ -68,6 +73,11 @@ internal sealed class NativePackage
 
         writer.Write(loader);
         writer.Write(names);
+        foreach (var value in versions)
+        {
+            writer.Write(value);
+        }
+
         foreach (var value in dynamic)
         {
             writer.Write(value);
@@ -76,8 +86,8 @@ internal sealed class NativePackage
         return output.ToArray();
     }
 
-    public static byte[] PluginFile(string pluginTypeId, string version, string executable) =>
-        Encoding.UTF8.GetBytes(new NativePluginFile(pluginTypeId, version, executable, Declaration).ToJson());
+    public static byte[] PluginFile(string pluginTypeId, string version, string executable, string displayName = DisplayName) =>
+        Encoding.UTF8.GetBytes(new NativePluginFile(pluginTypeId, version, executable, Declaration(displayName)).ToJson());
 
     public NativePackage With(string path, byte[] content)
     {
@@ -135,7 +145,7 @@ internal sealed class NativePackage
         var manifest = new JsonObject
         {
             ["pluginTypeId"] = TypeId,
-            ["displayName"] = "Acme Switch",
+            ["displayName"] = DisplayName,
             ["version"] = Version,
             ["executable"] = Name,
             ["builds"] = new JsonArray([.. RuntimeIdentifiers.Select(runtimeIdentifier => new JsonObject
@@ -144,7 +154,7 @@ internal sealed class NativePackage
                 ["sha256"] = Hash(files[$"{runtimeIdentifier}/{Name}"]),
                 ["minSdkVersion"] = "1.0.0",
             })]),
-            [PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(Declaration),
+            [PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(Declaration(DisplayName)),
         };
         if (key is not null)
         {

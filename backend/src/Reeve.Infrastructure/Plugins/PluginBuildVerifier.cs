@@ -121,7 +121,7 @@ internal static class PluginBuildVerifier
     {
         if (!NativePluginFile.IsIn(directory))
             throw Invalid($"Build {runtimeIdentifier}: '{NativePluginFile.FileName}' is missing from its directory. Pack the plugin again with reeve-plugindev.");
-        EnsurePluginFileMatches(PluginReleaseManifest.ParseManifest(manifestJson), directory, runtimeIdentifier);
+        EnsurePluginFileMatches(PluginManifestReader.Read(manifestJson, static _ => null), directory, runtimeIdentifier);
 
         string? refusal;
         try
@@ -137,7 +137,7 @@ internal static class PluginBuildVerifier
             throw Invalid(refusal);
     }
 
-    private static void EnsurePluginFileMatches(ManifestDocument manifest, string directory, string runtimeIdentifier)
+    private static void EnsurePluginFileMatches(PluginManifestDocument manifest, string directory, string runtimeIdentifier)
     {
         NativePluginFile file;
         try
@@ -149,14 +149,8 @@ internal static class PluginBuildVerifier
             throw Invalid($"Build {runtimeIdentifier}: its '{NativePluginFile.FileName}' is not valid: {unreadable.Message}");
         }
 
-        foreach (var (member, inFile, inManifest) in new[]
-        {
-            ("pluginTypeId", file.PluginTypeId, manifest.PluginTypeId),
-            ("version", file.Version, manifest.Version),
-            ("executable", file.Executable, manifest.Executable),
-        })
-            if (!string.Equals(inFile, inManifest, StringComparison.Ordinal))
-                throw Invalid($"Build {runtimeIdentifier}: '{NativePluginFile.FileName}' has the {member} '{inFile}', the manifest has '{inManifest}'. Pack the plugin again with reeve-plugindev.");
+        if (file.FirstDifference(manifest) is { } difference)
+            throw Invalid($"Build {runtimeIdentifier}: its '{NativePluginFile.FileName}' differs from the manifest at {difference}. Pack the plugin again with reeve-plugindev.");
     }
 
     private static void EnsureAssembly(string directory, string entry, string? targetFramework, bool isList)

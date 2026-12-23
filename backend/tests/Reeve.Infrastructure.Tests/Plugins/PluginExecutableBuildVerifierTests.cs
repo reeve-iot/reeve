@@ -104,20 +104,24 @@ public sealed class PluginExecutableBuildVerifierTests : IDisposable
         refusal.Message.Should().Contain(NativePluginFile.FileName).And.Contain(NativePackage.Arm64);
     }
 
+    public static TheoryData<byte[], string> FilesOfAnotherPlugin => new()
+    {
+        { NativePackage.PluginFile("other-type", "1.0.0", NativePackage.Executable), "pluginTypeId" },
+        { NativePackage.PluginFile(NativePackage.TypeId, "1.0.1", NativePackage.Executable), "version" },
+        { NativePackage.PluginFile(NativePackage.TypeId, "1.0.0", "unchecked"), "executable" },
+        { NativePackage.PluginFile(NativePackage.TypeId, "1.0.0", NativePackage.Executable, "Other name"), "declared" },
+    };
+
     [Theory]
-    [InlineData("other-type", "1.0.0", NativePackage.Executable, "other-type", NativePackage.TypeId)]
-    [InlineData(NativePackage.TypeId, "1.0.1", NativePackage.Executable, "1.0.1", "1.0.0")]
-    [InlineData(NativePackage.TypeId, "1.0.0", "unchecked", "unchecked", NativePackage.Executable)]
-    public void A_build_whose_file_for_the_pool_differs_from_the_manifest_is_refused_with_both_values(
-        string pluginTypeId, string version, string executable, string inFile, string inManifest)
+    [MemberData(nameof(FilesOfAnotherPlugin))]
+    public void A_build_whose_file_for_the_pool_differs_from_the_manifest_is_refused_naming_the_difference(byte[] file, string difference)
     {
         var refusal = Refusal(new NativePackage().Built()
             .With($"{NativePackage.Arm64}/unchecked", "#!/bin/sh"u8.ToArray())
-            .With($"{NativePackage.Arm64}/{NativePluginFile.FileName}", NativePackage.PluginFile(pluginTypeId, version, executable)));
+            .With($"{NativePackage.Arm64}/{NativePluginFile.FileName}", file));
 
         refusal.Reason.Should().Be("invalid_build");
-        refusal.Message.Should().Contain(NativePackage.Arm64).And.Contain(NativePluginFile.FileName)
-            .And.Contain($"'{inFile}'").And.Contain($"'{inManifest}'");
+        refusal.Message.Should().Contain(NativePackage.Arm64).And.Contain(NativePluginFile.FileName).And.Contain($"at {difference}");
     }
 
     [Theory]
