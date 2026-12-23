@@ -477,6 +477,32 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         await TheRecordHoldsAsync(layer, manifest);
     }
 
+    [Fact]
+    public async Task The_releases_say_why_an_executable_does_not_run_on_the_platform_of_the_host()
+    {
+        var package = new NativePackage { RuntimeIdentifiers = [OtherPlatform] }.Built();
+        Seed(package.Layer(), package.Manifest(_key));
+
+        var release = (await CreateService().ListReleasesAsync(_actor, _repoId)).Should().ContainSingle().Subject;
+
+        release.PlatformRefusal.Should().Contain(OtherPlatform).And.Contain(OwnPlatform);
+    }
+
+    [Fact]
+    public async Task The_releases_have_no_platform_refusal_for_an_executable_that_runs_here_and_for_a_dotnet_plugin_that_does_not()
+    {
+        var package = new NativePackage().Built();
+        Seed(package.Layer(), package.Manifest(_key));
+        var executable = (await CreateService().ListReleasesAsync(_actor, _repoId)).Single();
+        var (layer, manifest) = Layer(_key, [new Built($"net{_major + 1}.0", Assembly("Fixture", _major + 1))]);
+        Seed(layer, manifest);
+
+        var dotnet = (await CreateService().ListReleasesAsync(_actor, _repoId)).Single();
+
+        executable.PlatformRefusal.Should().BeNull();
+        dotnet.PlatformRefusal.Should().BeNull();
+    }
+
     private PluginRepositoryService CreateService(PluginPoolCheck? poolCheck = null)
     {
         var pluginsOptions = Options.Create(new PluginsOptions());
