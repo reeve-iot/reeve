@@ -170,6 +170,7 @@ public sealed class WorkloadGatewayResourceApiTests(ReeveApiFactory factory)
 
         response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         (await WorkloadSettingsSql.ReadRowsAsync(factory)).Should().Be(rowsBefore);
+        await factory.AwaitAppliedAsync();
         (await SettingsPausedAsync(client)).Should().BeFalse("the rolled-back save reached no replica");
         (await SettingsPausedAsync(faultyClient)).Should().BeFalse(
             "the faulting host's own cache must not keep serving the rolled-back blob");
@@ -213,6 +214,7 @@ public sealed class WorkloadGatewayResourceApiTests(ReeveApiFactory factory)
 
         paused.StatusCode.Should().Be(HttpStatusCode.OK);
         JsonNode.Parse(await paused.Content.ReadAsStringAsync())!["reconciliationPaused"]!.GetValue<bool>().Should().BeTrue();
+        await factory.AwaitAppliedAsync();
         (await SettingsPausedAsync(client)).Should().BeTrue();
     }
 
@@ -229,43 +231,6 @@ public sealed class WorkloadGatewayResourceApiTests(ReeveApiFactory factory)
     {
         var body = JsonNode.Parse(await client.GetStringAsync(SettingsEndpoint));
         return body?["reconciliationPaused"]?.GetValue<bool>();
-    }
-
-    internal static async Task<bool?> WaitForSettingsPausedAsync(HttpClient client, bool expected, TimeSpan within)
-    {
-        var deadline = DateTimeOffset.UtcNow + within;
-        bool? seen = null;
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            seen = await SettingsPausedAsync(client);
-            if (seen == expected)
-            {
-                return seen;
-            }
-
-            await Task.Delay(100);
-        }
-
-        return seen;
-    }
-
-    internal static async Task<string?> WaitForSettingsUrlAsync(
-        HttpClient client, string provider, string key, string? expected, TimeSpan within)
-    {
-        var deadline = DateTimeOffset.UtcNow + within;
-        string? seen = null;
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            seen = await SettingsUrlAsync(client, provider, key);
-            if (seen == expected)
-            {
-                return seen;
-            }
-
-            await Task.Delay(100);
-        }
-
-        return seen;
     }
 
     internal static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
