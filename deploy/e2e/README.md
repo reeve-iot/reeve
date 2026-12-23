@@ -105,8 +105,8 @@ on exit, never on the command line.
 image, runs `deploy/e2e/up.sh`, and sets `E2E_COMPOSE_NETWORK` and `E2E_WORKLOAD_GATEWAY_URL` so the orchestrator
 places workloads on the stack's network.
 
-Every native plugin type runs in the pool `default`, the service `default-pool` that runs `Reeve.PluginHost` from the
-published e2e image and connects to the backend with a development token written in the compose file (the stack is
+Every native plugin type runs in the pool `default`, the service `default-pool` that runs the plugin pool image
+`up.sh` built and connects to the backend with a development token written in the compose file (the stack is
 throwaway). The backend reads the same token as `E2E__PoolToken`, only the test-only seed endpoint uses it, and the
 pool row it writes survives a reset of the database. The pool restarts on every exit (`restart: unless-stopped`), which a spec that restarts the backend needs,
 and the backend depends on it. The one suite

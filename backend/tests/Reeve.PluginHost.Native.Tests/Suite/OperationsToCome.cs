@@ -4,10 +4,6 @@ internal static class OperationsToCome
 {
     public static string[] Names { get; } =
     [
-        "alert.subscribe",
-        "alert.deliver",
-        "alert.unsubscribe",
-
         "script.devices.control",
         "script.devices.raw_properties",
         "script.devices.get",
