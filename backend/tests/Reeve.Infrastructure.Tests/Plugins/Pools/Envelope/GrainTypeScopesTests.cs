@@ -164,7 +164,7 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         var request = Request();
 
         var open = scopes.OpenAsync(request, giveUp.Token);
-        await scopeHost.OpenedAsync(1).WaitAsync(Guard);
+        await scopeHost.OpenedAsync(open).WaitAsync(Guard);
         await giveUp.CancelAsync();
         var raised = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => open.WaitAsync(Guard));
         await scopeHost.ClosedAsync().WaitAsync(Guard);
@@ -187,7 +187,7 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         var subject = Guid.NewGuid();
         var one = scopes.OpenAsync(Request(subject), CancellationToken.None);
         var other = scopes.OpenAsync(Request(subject), CancellationToken.None);
-        await scopeHost.OpenedAsync(2).WaitAsync(Guard);
+        await scopeHost.OpenedAsync(one, other).WaitAsync(Guard);
         release.SetResult();
 
         await using var first = await one.WaitAsync(Guard);
