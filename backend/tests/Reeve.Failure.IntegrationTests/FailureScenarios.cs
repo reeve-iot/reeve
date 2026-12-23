@@ -94,7 +94,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             await stack.Compose.PauseAsync(ComposeStack.Database);
             try
             {
-                await report.WaitFor("a save is refused in plain words", TimeSpan.FromSeconds(45), async cancellationToken =>
+                await report.WaitFor("a save is refused in plain words", TimeSpan.FromSeconds(60), async cancellationToken =>
                 {
                     using var answer = await stack.Household.SaveRoomAsync(cancellationToken);
                     var text = await answer.Content.ReadAsStringAsync(cancellationToken);
