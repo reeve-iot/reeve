@@ -15,6 +15,7 @@ public sealed partial class PostgresSessionStore : ISessionStore, IDisposable
 {
     internal static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan KeptFor = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan WaitWithCopy = TimeSpan.FromSeconds(5);
 
     private const int ExpiredRowsPerSignIn = 500;
 
@@ -101,7 +102,7 @@ public sealed partial class PostgresSessionStore : ISessionStore, IDisposable
         StoredSession? session;
         try
         {
-            session = await ReadUsableAsync(key, now, cancellationToken);
+            session = await ReadUsableAsync(key, now, hasCopy: copy is not null, cancellationToken);
         }
         catch (Exception exception) when (copy is not null && now < copy.KeptUntil && now < copy.Session.ExpiresAt
             && DatabaseContention.IsDatabaseOutage(exception))
@@ -190,10 +191,15 @@ public sealed partial class PostgresSessionStore : ISessionStore, IDisposable
 
     private static DateTimeOffset Earlier(DateTimeOffset left, DateTimeOffset right) => left < right ? left : right;
 
-    private async Task<StoredSession?> ReadUsableAsync(string key, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<StoredSession?> ReadUsableAsync(string key, DateTimeOffset now, bool hasCopy, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = DatabaseOf(scope);
+        if (hasCopy)
+        {
+            db.Database.SetCommandTimeout(WaitWithCopy);
+        }
+
         var found = await db.UserSessions.AsNoTracking()
             .Where(row => row.Key == key && row.ExpiresAt > now)
             .Join(db.Users, row => row.UserId, user => user.Id, (row, user) => new { Row = row, user.Status })

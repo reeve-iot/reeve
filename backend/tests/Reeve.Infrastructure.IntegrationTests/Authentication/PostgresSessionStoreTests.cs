@@ -147,6 +147,21 @@ public sealed class PostgresSessionStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_database_that_hangs_holds_up_a_session_with_a_copy_for_a_few_seconds_only()
+    {
+        var replica = replicas.Add();
+        var sessionId = await SignInAsync(replica);
+        await replica.Store.GetSessionAsync(sessionId, Token);
+        replicas.Clock.Advance(PostgresSessionStore.FreshFor);
+        await using var held = await db.Database.BeginTransactionAsync(Token);
+        await db.Database.ExecuteSqlRawAsync("LOCK TABLE auth.user_sessions IN ACCESS EXCLUSIVE MODE", Token);
+
+        var session = await replica.Store.GetSessionAsync(sessionId, Token).WaitAsync(PostgresSessionStore.WaitWithCopy * 3, Token);
+
+        session!.UserId.Should().Be(UserId);
+    }
+
+    [Fact]
     public async Task A_database_that_is_away_is_asked_again_after_thirty_seconds_and_not_by_every_request()
     {
         var replica = replicas.Add();
