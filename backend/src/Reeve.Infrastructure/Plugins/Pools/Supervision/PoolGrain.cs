@@ -29,6 +29,7 @@ internal sealed partial class PoolGrain(
     public static readonly TimeSpan ApplyDeadline = TimeSpan.FromSeconds(10);
 
     private DesiredInstances? sent;
+    private IReadOnlySet<Guid>? placed;
 
     public async Task<PoolApplied> Apply()
     {
@@ -40,23 +41,34 @@ internal sealed partial class PoolGrain(
         }
 
         using var limit = new CancellationTokenSource(ApplyDeadline, clock.Time);
-        var desired = await PoolDesiredSets.BuildAsync(poolId, await ReadAsync(limit.Token), builds, limit.Token);
-        var found = await copies.FindAsync(poolId, [.. desired.Set.Instances.Select(instance => instance.InstanceId)], limit.Token);
+        var (inputs, pools) = await ReadAsync(limit.Token);
+        var desired = await PoolDesiredSets.BuildAsync(poolId, inputs, builds, limit.Token);
+        placed ??= LivingIn(await supervisors.ObserveAsync(connected, limit.Token)).ToHashSet();
+        var added = desired.Set.Instances.Select(instance => instance.InstanceId).Except(placed).ToHashSet();
+        var found = await copies.FindAsync(poolId, pools, added, limit.Token);
         IReadOnlyList<UnreadyInstance> unready = [.. desired.Unready, .. UnknownOf(desired.Set, found)];
         var set = new DesiredInstances([.. desired.Set.Instances.Where(instance => !found.Held.Contains(instance.InstanceId) && !found.Unknown.Contains(instance.InstanceId))])
         {
             Unready = [.. desired.Set.Unready.Concat(found.Unknown).Order()],
         };
         Log(poolId, set, unready);
+        placed = null;
         var observed = await supervisors.EnsureAsync(connected, set, limit.Token);
+        placed = set.Instances.Select(instance => instance.InstanceId).Concat(LivingIn(observed).Intersect(set.Unready)).ToHashSet();
         return new PoolApplied.Observed(observed, desired.Refused, unready, [.. found.Held]);
     }
 
-    private async Task<DesiredInputs> ReadAsync(CancellationToken cancellationToken)
+    private async Task<(DesiredInputs Inputs, IReadOnlyList<string> Pools)> ReadAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.Open();
-        return await PoolDesiredRows.ReadAsync(scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), cancellationToken);
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return (await PoolDesiredRows.ReadAsync(db, cancellationToken), await PoolDesiredRows.PoolIdsAsync(db, cancellationToken));
     }
+
+    private static IEnumerable<Guid> LivingIn(PoolObserved observed) =>
+        observed.Instances
+            .Where(instance => instance.State is InstanceState.Starting or InstanceState.Running)
+            .Select(instance => instance.InstanceId);
 
     private static IEnumerable<UnreadyInstance> UnknownOf(DesiredInstances set, PoolCopies found) =>
         set.Instances

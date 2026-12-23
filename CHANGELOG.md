@@ -83,8 +83,8 @@ Changed:
 
 Fixed:
 
-- **A plugin moved to another pool no longer runs twice for a moment.** A replica that had not yet seen the old pool could
-  start the plugin in the new pool while the old copy was still stopping.
+- **A plugin moved to another pool no longer runs twice for a moment.** A replica whose view of the old pool was
+  missing or old could start the plugin in the new pool while the old copy still ran.
 - **Device states no longer stand still after a node drops out of the network.** When the answer to a plugin's report was
   lost, the reports of that plugin instance could wait for up to 30 minutes.
 - **The first state change after a restart starts its automation**, and a state-change trigger on one channel of a device

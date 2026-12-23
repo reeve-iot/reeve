@@ -10,7 +10,6 @@ internal sealed class PoolCopySearch(
     IPoolSupervisors supervisors,
     IPoolLossAlerts lossAlerts,
     IPoolSiloLiveness silos,
-    PooledProxies proxies,
     TimeProvider clock)
 {
     public static readonly TimeSpan ObserveDeadline = TimeSpan.FromSeconds(3);
@@ -28,35 +27,27 @@ internal sealed class PoolCopySearch(
         public sealed record Gone : Answer;
     }
 
-    public async Task<PoolCopies> FindAsync(string poolId, IReadOnlyList<Guid> wanted, CancellationToken cancellationToken)
+    public async Task<PoolCopies> FindAsync(
+        string poolId, IReadOnlyList<string> knownPools, IReadOnlySet<Guid> added, CancellationToken cancellationToken)
     {
-        var unseen = wanted.Where(instanceId => proxies.ObservedIn(instanceId) is null).ToHashSet();
-        if (unseen.Count == 0 && PoolMoveGate.Held(poolId, wanted, proxies.ObservedIn, NoPools).Count == 0)
+        if (added.Count == 0)
         {
             return new PoolCopies(None, None, []);
         }
 
         var lost = await lossAlerts.OpenAsync(cancellationToken).ConfigureAwait(false);
-        var held = PoolMoveGate.Held(poolId, wanted, proxies.ObservedIn, lost).ToHashSet();
-        if (unseen.Count == 0)
-        {
-            return new PoolCopies(held, None, []);
-        }
-
-        var others = roster.Known().Where(other => other != poolId && !lost.Contains(other)).Order(StringComparer.Ordinal);
-        var answers = await Task.WhenAll(others.Select(other => AskAsync(other, cancellationToken))).ConfigureAwait(false);
-        foreach (var (other, instances) in answers.OfType<Answer.Shown>())
-        {
-            held.UnionWith(instances
-                .Where(instance => unseen.Contains(instance.InstanceId) && PoolMoveGate.VerdictOf(poolId, (other, instance.State), lost) == MoveVerdict.Held)
-                .Select(instance => instance.InstanceId));
-        }
-
+        var others = knownPools.Where(other => other != poolId).Order(StringComparer.Ordinal);
+        var answers = await Task.WhenAll(others.Select(other => AskAsync(other, lost.Contains(other), cancellationToken))).ConfigureAwait(false);
+        var held = answers.OfType<Answer.Shown>()
+            .SelectMany(answer => answer.Instances.Where(instance => PoolMoveGate.VerdictOf(poolId, (answer.PoolId, instance.State), NoPools) == MoveVerdict.Held))
+            .Select(instance => instance.InstanceId)
+            .Where(added.Contains)
+            .ToHashSet();
         var silent = answers.OfType<Answer.Silent>().Select(answer => answer.PoolId).ToList();
-        return new PoolCopies(held, silent.Count == 0 ? None : unseen.Except(held).ToHashSet(), silent);
+        return new PoolCopies(held, silent.Count == 0 ? None : added.Except(held).ToHashSet(), silent);
     }
 
-    private async Task<Answer> AskAsync(string poolId, CancellationToken cancellationToken)
+    private async Task<Answer> AskAsync(string poolId, bool lost, CancellationToken cancellationToken)
     {
         if (roster.Connected().FirstOrDefault(pool => string.Equals(pool.PoolId, poolId, StringComparison.Ordinal)) is { } connected
             && await ObserveAsync(connected, cancellationToken).ConfigureAwait(false) is { } observed)
@@ -64,7 +55,7 @@ internal sealed class PoolCopySearch(
             return new Answer.Shown(poolId, observed.Instances);
         }
 
-        return await silos.AnySiloAliveAsync(poolId, cancellationToken).ConfigureAwait(false) ? new Answer.Silent(poolId) : new Answer.Gone();
+        return !lost && await silos.AnySiloAliveAsync(poolId, cancellationToken).ConfigureAwait(false) ? new Answer.Silent(poolId) : new Answer.Gone();
     }
 
     private async Task<PoolObserved?> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken)

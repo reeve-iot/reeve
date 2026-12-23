@@ -153,6 +153,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
             var bRun = await held.Journal.FirstAsync(run => run.ReplicaId == b.ReplicaId, "B runs the workflow");
             var aRun = await StartOneAsync(held, factory.Services);
             await Waits.UntilAsync(() => bRun.Ticks.Count > 0, "B's run steps while B serves");
+            await using var rejoinBar = await RejoinBar.RaiseAsync(factory, b.Services);
             var step0 = FenceSteps.LeavesServingAsync(b.Services);
 
             peerRun = held.TriggerUntilAsync(
