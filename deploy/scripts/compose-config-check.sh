@@ -201,8 +201,8 @@ if backend["environment"]["E2E__PoolToken"] != pool["environment"]["REEVE_POOL_T
     sys.exit("the e2e backend and the e2e pool hold different tokens")
 if backend["environment"]["Plugins__Pools__EgressProxy__AdvertisedHost"] != "backend":
     sys.exit("the e2e backend does not advertise its egress proxy")
-if pool["image"] != backend["image"] or pool.get("pull_policy") != "never":
-    sys.exit("the e2e pool does not run the e2e backend image without pulling")
+if pool["image"] != "reeve-e2e-plugin-pool:local" or pool.get("pull_policy") != "never" or pool.get("entrypoint"):
+    sys.exit("the e2e pool does not run the built plugin pool image without pulling")
 if pool["environment"]["REEVE_POOL_ID"] != "default" or pool["environment"]["REEVE_POOL_URL"] != "http://backend:8080":
     sys.exit("the e2e pool does not connect as default to the backend")
 if pool.get("restart") != "unless-stopped" or not pool.get("init") or not pool["deploy"]["resources"]["limits"]["memory"]:
