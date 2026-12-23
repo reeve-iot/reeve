@@ -23,6 +23,16 @@ describe('SignatureBadge', () => {
     expect(tooltip).toBeDefined()
   })
 
+  it.each([
+    { status: PluginSignatureStatus.Verified, badge: 'signature-badge-verified', text: /plugin files are unchanged/ },
+    { status: PluginSignatureStatus.VerificationFailed, badge: 'signature-badge-failed', text: /plugin files may have been tampered with/ },
+  ])('explains $badge in terms of the plugin files when nothing more is known', async ({ status, badge, text }) => {
+    const user = setupUser()
+    render(<SignatureBadge status={status} />)
+    await user.hover(screen.getByTestId(badge))
+    expect(await screen.findByText(text)).toBeDefined()
+  })
+
   it('renders gray chip for Unsigned status', () => {
     render(<SignatureBadge status={PluginSignatureStatus.Unsigned} />)
     const chip = screen.getByTestId('signature-badge-unsigned')

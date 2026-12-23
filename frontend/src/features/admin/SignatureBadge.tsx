@@ -12,7 +12,7 @@ export function SignatureBadge({ status, signedBy, rejectionReason }: SignatureB
   if (status === PluginSignatureStatus.Verified) {
     const tooltipText = signedBy
       ? `Verified by ${signedBy}`
-      : 'Signature verified — DLL integrity confirmed.'
+      : 'Signature verified — the plugin files are unchanged since they were signed.'
     return (
       <Tooltip title={tooltipText} placement="top">
         <Chip
@@ -43,7 +43,7 @@ export function SignatureBadge({ status, signedBy, rejectionReason }: SignatureB
   if (status === PluginSignatureStatus.VerificationFailed) {
     const tooltipText = rejectionReason
       ? `Verification failed: ${rejectionReason}`
-      : 'Signature verification failed — DLL may have been tampered with.'
+      : 'Signature verification failed — the plugin files may have been tampered with.'
     return (
       <Tooltip title={tooltipText} placement="top">
         <Chip
