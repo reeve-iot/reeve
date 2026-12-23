@@ -17,6 +17,8 @@ internal static partial class LibraryRun
     private static int running;
     private static int repeatedReplyLogged;
 
+    public static ILogger Logger => logger;
+
     public static void Start(PluginTable table)
     {
         if (Interlocked.Exchange(ref running, 1) != 0)

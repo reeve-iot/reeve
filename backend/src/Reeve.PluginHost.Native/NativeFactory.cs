@@ -25,5 +25,5 @@ internal sealed partial class NativeFactory(NativeType type, PluginFactoryDescri
     public IReadOnlyList<string> RequestedHosts => declared.RequestedHosts;
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new NativePlugin(type, config, host);
+        made = new NativePlugin(type, config, host) { InstanceId = instanceId };
 }

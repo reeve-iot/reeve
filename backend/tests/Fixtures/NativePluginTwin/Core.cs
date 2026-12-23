@@ -36,6 +36,7 @@ public sealed partial class TwinPlugin : IInputPlugin
 
         host.Logger.LogInformation("Started with {Name}", config.GetValueOrDefault("name", "no name"));
         await DiscoverAsync(cancellationToken);
+        RegisterRefreshContext();
     }
 
     public async Task StopAsync(CancellationToken cancellationToken) =>

@@ -38,6 +38,7 @@ internal sealed partial class NativePlugin : IReevePlugin
     {
         await using var givingUp = cancellationToken.UnsafeRegister(static host => ((NativeHost)host!).GiveUp(), Host);
         await RunAsync(type.Table.Start).ConfigureAwait(false);
+        await RegisterRefreshContextAsync(cancellationToken).ConfigureAwait(false);
         started = true;
     }
 
@@ -75,10 +76,11 @@ internal sealed partial class NativePlugin : IReevePlugin
         TRequest request,
         CancellationToken cancellationToken,
         Func<NativeError, Exception>? failed = null,
-        Action<TResponse>? late = null)
+        Action<TResponse>? late = null,
+        IPluginHostServices? services = null)
         where TRequest : class
         where TResponse : class =>
-        NativeHost.ForCall(type, this, cancellationToken).AskAsync(operation, request, failed, late, cancellationToken);
+        NativeHost.ForCall(type, this, services, cancellationToken).AskAsync(operation, request, failed, late, cancellationToken);
 
     private static PluginHealthReport Stamped(HealthReport health) =>
         new(health.Status, health.Message, health.CheckedAtUtc ?? DateTimeOffset.UtcNow);

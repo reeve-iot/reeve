@@ -33,11 +33,6 @@ internal static class OperationsToCome
         "script.clock",
         "script.http_check",
 
-        "config_flow.start",
-        "config_flow.submit",
-        "config_flow.ended",
-        "repair_flow.start",
-        "repair_flow.submit",
         "action_flow.start",
         "action_flow.submit",
         "action_flow.ended",
@@ -110,7 +105,6 @@ internal static class OperationsToCome
 
         "notification.send",
         "notification.test",
-        "oauth.refresh_context",
         "connection.lost",
         "host.info",
         "scenes.list",

@@ -36,12 +36,12 @@ internal sealed class NativeSide : Side
 
     protected override string EntryPath => Path.Combine(directory.FullName, NativeBuild.PluginName);
 
-    public static async Task<NativeSide> StartAsync(NativeBuild build, PluginTypeDescriptor? declared = null)
+    public static async Task<NativeSide> StartAsync(NativeBuild build, PluginTypeDescriptor? declared = null, string leftOut = "")
     {
         var side = new NativeSide();
         try
         {
-            await side.RunAsync(build, declared ?? TwinSide.Description);
+            await side.RunAsync(build, declared ?? TwinSide.Description, leftOut);
             return side;
         }
         catch
@@ -84,7 +84,7 @@ internal sealed class NativeSide : Side
         directory.Delete(recursive: true);
     }
 
-    private async Task RunAsync(NativeBuild build, PluginTypeDescriptor declared)
+    private async Task RunAsync(NativeBuild build, PluginTypeDescriptor declared, string leftOut)
     {
         File.CreateHardLink(EntryPath, build.PluginPath);
         new NativePluginFile(declared.PluginTypeId, "7.8.9", NativeBuild.PluginName, PluginDeclarations.Of(declared)).WriteTo(directory.FullName);
@@ -96,6 +96,11 @@ internal sealed class NativeSide : Side
         var start = new ProcessStartInfo(EntryPath) { RedirectStandardError = true };
         start.Environment[LinkTargets.SocketVariable] = path;
         start.Environment["LD_LIBRARY_PATH"] = build.LibraryDirectory;
+        if (leftOut.Length > 0)
+        {
+            start.Environment["SUITE_LEFT_OUT"] = leftOut;
+        }
+
         process = Process.Start(start)!;
         process.ErrorDataReceived += (_, line) =>
         {
