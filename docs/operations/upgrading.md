@@ -24,8 +24,8 @@ If you get it wrong, the start is the guard. A build that has to migrate does no
 - Take a database backup and verify it, together with the Data Protection key ring ([backup and restore](backup-and-restore.md#restoring)). Going back over a migration is a restore, and some releases encrypt data irreversibly on their first start.
 - Back up retained workload volumes. Mark the claims worth keeping with the storage-retention annotation before the chart upgrade, or a pruning sync deletes them.
 - Pin the release with a chart version from the registry, which fixes the chart and its images together, or with an image tag. Do not use `latest`. On a mutable tag with `imagePullPolicy: Always`, a pod re-created during the upgrade pulls whatever the tag points to by then.
-- Finish every open plugin update on the release that still runs. `GET /api/workloads/updates` lists the updates; retry a
-  halted one or give it up there. The new release has no Retry or Give up, and its migration drops the tables behind them.
+- Finish every open plugin update on the release that still runs. `GET /api/workloads/updates?pluginInstanceId=<id>`
+  lists those of one plugin instance; retry a halted one or give it up there. The new release has no Retry or Give up, and its migration drops the tables behind them.
 - Expect each [pool](plugin-pools.md#updating-the-pools) to be away while its image moves to the new build, which
   happens on its own as the new build applies its workload; a release that changes the pool's manifest also updates
   the pools, on its own unless the update needs more consent ([the pools during a roll](#the-pools-during-a-roll)).
@@ -232,7 +232,8 @@ PostgreSQL is the only service Reeve needs. The settings under `Redis` and `Clus
 start; a leftover `_FILE` or `_REF` variable is named in a warning. `/health/details` has no `redis` check any more.
 
 **Helm.** Before the upgrade, remove the `redis` and `cluster.ask` blocks from your values. The chart refuses both,
-whatever they hold. The upgrade deletes the built-in Redis and the Secrets the chart generated for it (with Argo CD,
+whatever they hold. An install upgraded with `--reuse-values` carries the old blocks even after you removed them from
+your file: upgrade with `--reset-values -f values.yaml`. The upgrade deletes the built-in Redis and the Secrets the chart generated for it (with Argo CD,
 only when the sync prunes). These stay, and you may delete them once the new release runs:
 
 - the volume claim of the built-in Redis: `kubectl delete pvc data-redis-0 -n <namespace>`
@@ -753,7 +754,7 @@ and the clients connect to its silo once that image runs ([updating the pools](p
 **Compose.** Pass every command the `-f` files the stack runs with.
 1. Build and pull the release's images (`docker compose -f … build`, then `docker compose -f … pull --ignore-buildable`). The multi-replica peers run the image `backend` builds and are never pulled.
 2. Stop only the backends, leaving the database running: `docker compose -f … stop backend`, adding `backend2 backend3` with the multi-replica overlay. The pools are workloads, not Compose services: they keep running and wait for a backend.
-3. Run `docker compose -f … up -d`, which recreates every service whose image changed. The first reconcile of the new build moves the pools to its image; with the Manual provider apply each pool's artifact again ([with the Manual provider](plugin-pools.md#with-the-manual-provider)).
+3. Run `docker compose -f … up -d`, which recreates every service whose image changed. Add `--remove-orphans` when the release drops a service, as [the removal of Redis](#reeve-needs-no-redis) does. The first reconcile of the new build moves the pools to its image; with the Manual provider apply each pool's artifact again ([with the Manual provider](plugin-pools.md#with-the-manual-provider)).
 
 ### Shutdown windows
 

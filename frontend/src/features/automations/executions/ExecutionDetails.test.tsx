@@ -107,6 +107,19 @@ describe('ExecutionDetails — a refused start', () => {
   })
 })
 
+describe('ExecutionDetails — a step that is not repeated', () => {
+  it('says what to do instead of the code of the interrupted step', async () => {
+    vi.spyOn(apiClient.automations, 'getExecution').mockResolvedValue({
+      ...baseExecution, status: 'Failed', errorMessage: 'block_not_idempotent_during_recovery: s', failureReason: null,
+    })
+
+    render(<ExecutionDetails automationId="auto-1" executionId="exec-1" />)
+
+    expect(await screen.findByText(/Check the device, then start the workflow again/)).toBeInTheDocument()
+    expect(screen.queryByText(/block_not_idempotent/)).not.toBeInTheDocument()
+  })
+})
+
 const callStack = (...calls: [node: string, workflowId: string][]) =>
   JSON.stringify(calls.map(([node, workflowId]) => ({ node, workflowId, versionId: `${workflowId}-v` })))
 
