@@ -28,10 +28,6 @@ database:
     existingSecret: reeve-db
     existingSecretKey: password
 
-redis:
-  builtin:
-    enabled: true
-
 secrets:
   jwtSigningKey:
     existingSecret: reeve-app-secrets

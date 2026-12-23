@@ -2,14 +2,12 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Application.Devices;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Devices;
-using StackExchange.Redis;
 using Xunit;
 using Reeve.Tests.Shared;
 
@@ -27,7 +25,6 @@ public sealed class SourceRemovalNotifierRegistrationTests
             ["REPLICA_ID"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();
@@ -35,8 +32,6 @@ public sealed class SourceRemovalNotifierRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterServices(configuration);
-        services.RemoveAll<IConnectionMultiplexer>();
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddSingleton(Substitute.For<Reeve.Application.Authorization.ICurrentUserAccessor>());
 

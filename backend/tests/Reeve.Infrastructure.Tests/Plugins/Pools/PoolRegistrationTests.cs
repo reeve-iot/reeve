@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -29,7 +28,6 @@ using Reeve.PluginAbstractions.Alerts;
 using Reeve.Infrastructure.Tests.DependencyInjection;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -110,7 +108,6 @@ public sealed class PoolRegistrationTests
             ["REPLICA_ID"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();
@@ -120,8 +117,6 @@ public sealed class PoolRegistrationTests
         services.AddClusterServices(configuration);
         var store = Guid.NewGuid().ToString("N");
         services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(store).Options));
-        services.RemoveAll<IConnectionMultiplexer>();
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         await using var provider = services.BuildServiceProvider();
 
@@ -171,7 +166,6 @@ public sealed class PoolRegistrationTests
             ["REPLICA_ID"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();
@@ -181,8 +175,6 @@ public sealed class PoolRegistrationTests
         services.AddClusterServices(configuration);
         var store = Guid.NewGuid().ToString("N");
         services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(store).Options));
-        services.RemoveAll<IConnectionMultiplexer>();
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         return services.BuildServiceProvider();
     }
@@ -226,7 +218,6 @@ public sealed class PoolRegistrationTests
             ["REPLICA_ID"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
             ["Plugins:Pools:Default:HostPath"] = hostPath,
         }.Concat(settings ?? new Dictionary<string, string?>()).ToDictionary()).Build();
         var services = new ServiceCollection();
@@ -235,8 +226,6 @@ public sealed class PoolRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddEmptyDatabaseConfigViews();
         services.AddPermissivePluginGenerationGuard();
-        services.RemoveAll<IConnectionMultiplexer>();
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         configure?.Invoke(services);
         return services.BuildServiceProvider();

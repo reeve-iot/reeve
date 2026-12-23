@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -12,7 +11,6 @@ using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
-using StackExchange.Redis;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -25,11 +23,9 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
     private readonly SemaphoreSlim peersLock = new(1, 1);
     private readonly List<FencedReplica> live = [];
     private readonly Dictionary<FencedReplica, DatabaseLink> links = [];
-    private readonly Dictionary<FencedReplica, RedisLink> redisLinks = [];
     private readonly List<Func<Task>> restores = [];
     private (FencedReplica B, FencedReplica C)? peers;
     private DatabaseLink? linkOfA;
-    private RedisLink? redisLink;
 
     protected override bool WaitsUntilServingOnStart => false;
 
@@ -44,7 +40,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         builder.UseSetting("Workflow:Engine:ReplicaId", $"acc-a-{Guid.NewGuid():N}");
         linkOfA ??= new DatabaseLink(PostgresConnectionString);
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", linkOfA.ConnectionString);
-        builder.UseSetting("Redis:ConnectionString", FleetRedisLink.ConnectionString);
         builder.ConfigureServices(services =>
         {
             Mutexes.Install(services);
@@ -78,20 +73,14 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
 
     internal async Task<FencedReplica> StartReplicaAsync(
         string name, Action<IServiceCollection>? services = null, IReadOnlyDictionary<string, string>? settings = null,
-        bool linkRedis = false, string? replicaId = null)
+        string? replicaId = null)
     {
         var link = new DatabaseLink(PostgresConnectionString);
-        var redisLink = linkRedis ? RedisLinkTo(FleetRedisLink.ConnectionString) : null;
         var merged = new Dictionary<string, string>
         {
             ["Cluster:RejoinBackoff"] = "00:00:30",
             ["ConnectionStrings:PrimaryDatabase"] = link.ConnectionString,
         };
-        if (redisLink is not null)
-        {
-            merged["Redis:ConnectionString"] = redisLink.ConnectionString;
-        }
-
         foreach (var (key, value) in settings ?? new Dictionary<string, string>())
         {
             merged[key] = value;
@@ -105,11 +94,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         catch
         {
             await link.DisposeAsync();
-            if (redisLink is not null)
-            {
-                await redisLink.DisposeAsync();
-            }
-
             throw;
         }
 
@@ -117,10 +101,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         {
             live.Add(replica);
             links[replica] = link;
-            if (redisLink is not null)
-            {
-                redisLinks[replica] = redisLink;
-            }
         }
 
         return replica;
@@ -129,15 +109,12 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
     internal async Task StopReplicaAsync(FencedReplica replica)
     {
         DatabaseLink? link;
-        RedisLink? redisLink;
         lock (live)
         {
             live.Remove(replica);
             links.Remove(replica, out link);
-            redisLinks.Remove(replica, out redisLink);
         }
 
-        redisLink?.Restore();
         try
         {
             await replica.DisposeAsync();
@@ -147,11 +124,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
             if (link is not null)
             {
                 await link.DisposeAsync();
-            }
-
-            if (redisLink is not null)
-            {
-                await redisLink.DisposeAsync();
             }
         }
     }
@@ -167,32 +139,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
     internal void Kill(IServiceProvider host) => LinkOf(host).Cut();
 
     internal void Reconnect(IServiceProvider host) => LinkOf(host).Restore();
-
-    internal void CutRedis(IServiceProvider host)
-    {
-        lock (live)
-        {
-            redisLinks.Single(entry => entry.Key.Services == host).Value.Cut();
-        }
-    }
-
-    internal void RestoreRedis(IServiceProvider host)
-    {
-        lock (live)
-        {
-            redisLinks.Single(entry => entry.Key.Services == host).Value.Restore();
-        }
-    }
-
-    internal async Task CutRedisAsync()
-    {
-        (redisLink ?? throw new InvalidOperationException("A has not started, so the fleet has no Redis link.")).Cut();
-        foreach (var host in Hosts)
-        {
-            var redis = host.GetRequiredService<IConnectionMultiplexer>();
-            await Waits.UntilAsync(() => !redis.IsConnected, "every host's Redis client sees the cut", TimeSpan.FromSeconds(30));
-        }
-    }
 
     internal async Task RetireAsync(FencedReplica replica)
     {
@@ -294,7 +240,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
             }
 
             await AssertAllServingAsync(FleetServing);
-            await AssertRedisAnswersAsync(FleetServing);
         }
         catch (Exception restoreFailure) when (historyFailure is not null)
         {
@@ -304,16 +249,10 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
 
     private void ReconnectAll()
     {
-        redisLink?.Restore();
         linkOfA?.Restore();
         lock (live)
         {
             foreach (var link in links.Values)
-            {
-                link.Restore();
-            }
-
-            foreach (var link in redisLinks.Values)
             {
                 link.Restore();
             }
@@ -328,41 +267,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
             await ReplicaPhases.WaitForPhaseAsync(hosts[i], ReplicaPhase.Serving, bound);
         }
     }
-
-    private async Task AssertRedisAnswersAsync(TimeSpan bound)
-    {
-        foreach (var host in Hosts)
-        {
-            var redis = host.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
-            await Waits.UntilAsync(
-                async () =>
-                {
-                    try
-                    {
-                        await redis.PingAsync();
-                        return true;
-                    }
-                    // A command queued while the multiplexer reconnects fails with RedisTimeoutException, a
-                    // TimeoutException rather than a RedisException: it has not answered yet, so ask again.
-                    catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
-                    {
-                        return false;
-                    }
-                },
-                "every host reaches Redis again",
-                bound);
-        }
-    }
-
-    private RedisLink FleetRedisLink => redisLink ??= RedisLinkTo(RedisConnectionString);
-
-    private static RedisLink RedisLinkTo(string connectionString) =>
-        ConfigurationOptions.Parse(connectionString).EndPoints.Single() switch
-        {
-            DnsEndPoint dns => new RedisLink(dns.Host, dns.Port),
-            IPEndPoint ip => new RedisLink(ip.Address.ToString(), ip.Port),
-            var other => throw new InvalidOperationException($"The Redis endpoint {other} is neither a name nor an address."),
-        };
 
     internal void AssertStillServing()
     {
@@ -382,12 +286,11 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
             live.Clear();
         }
 
-        TcpLink[] replicaLinks;
+        DatabaseLink[] replicaLinks;
         lock (live)
         {
-            replicaLinks = [.. links.Values, .. redisLinks.Values];
+            replicaLinks = [.. links.Values];
             links.Clear();
-            redisLinks.Clear();
         }
 
         foreach (var link in replicaLinks)
@@ -406,16 +309,10 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         }
 
         linkOfA?.Restore();
-        redisLink?.Restore();
         await base.DisposeAsync();
         if (linkOfA is not null)
         {
             await linkOfA.DisposeAsync();
-        }
-
-        if (redisLink is not null)
-        {
-            await redisLink.DisposeAsync();
         }
     }
 

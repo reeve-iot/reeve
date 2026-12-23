@@ -208,7 +208,7 @@ list that does not parse stops the start.
 
 The host trusts the list after the system roots for its own outbound TLS: its HTTP clients and secret
 providers, and so the plugins that use them. A plugin that opens its own
-TLS asks for `IHostTlsTrust`. Database, Redis, Kubernetes and Docker clients keep their own settings.
+TLS asks for `IHostTlsTrust`. Database, Kubernetes and Docker clients keep their own settings.
 
 A workload that declares `trustedCaCertificates` receives the PEM in an env. The value is not part of
 the spec hash, so a change needs a host restart and rolls out no workload: a workload sees it on its next

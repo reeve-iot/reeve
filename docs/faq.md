@@ -21,7 +21,7 @@ No. It exports metrics, traces and logs and delegates backup, identity and TLS t
 
 ### Why does readiness stay green while something is broken?
 
-Readiness says only that the replica has started and is not stopping. A fenced replica stays ready. PostgreSQL, Redis and everything else that all replicas share are deliberately left out of it. Alert on
+Readiness says only that the replica has started and is not stopping. A fenced replica stays ready. PostgreSQL and everything else that all replicas share are deliberately left out of it. Alert on
 `/health/details` instead; it answers in full only to an administrator's session or token. See
 [Observability](operations/observability.md).
 

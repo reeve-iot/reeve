@@ -179,96 +179,17 @@ back to the primary. The `postgresql-replica` health check, tagged `degraded`, c
 that the endpoint is a standby and never fails the pod. See [Data and persistence](../architecture/data.md)
 for which reads may use the standby.
 
-## Redis
+## Waiting for PostgreSQL
 
-Configure exactly one Redis mode. The render fails if neither `redis.builtin.enabled` nor `redis.external.enabled` is
-true, and if both are.
-
-### Built-in Redis
-
-```yaml
-redis:
-  builtin:
-    enabled: true
-    persistence:
-      size: 2Gi
-```
-
-The built-in Redis accepts unauthenticated connections unless you give it a password. It holds device observations and requests between replicas, and
-plugin workloads run in the release namespace by default, so set a password, and add a
-[network policy](deployment.md#network-policy) of your own that admits only the backend pods:
-
-```yaml
-redis:
-  builtin:
-    enabled: true
-    passwordSource:
-      existingSecret:
-        name: redis-credentials
-        key: password
-```
-
-`passwordSource` also takes `value` or `externalSecret`. `file` and `ref` are refused, because the Redis pod mounts
-the same Secret. The server reads the password as `requirepass` once at start and its probes use that copy. The
-backend's `wait-for-redis` authenticates with it, and the backend reads it as `Redis__Password_FILE`. An empty value
-stops Redis from starting.
-
-Turning the password on or off over a running release causes a short Redis outage until the backend has rolled. A
-changed `value` rolls Redis and the backend together. Rotating an `existingSecret` or `externalSecret` needs a restart
-of Redis and then of the backend, as [Configuration](configuration.md#redis-redis) describes.
-
-### External Redis
-
-An external Redis must be 8.4 or newer. The backend refuses to start against an older server.
-
-```yaml
-redis:
-  external:
-    enabled: true
-    host: redis.example.com
-    port: 6379
-    password: "your-password"
-```
-
-To read the password from a Kubernetes Secret, leave `password` empty and name the Secret:
-
-```yaml
-redis:
-  external:
-    enabled: true
-    host: redis.example.com
-    port: 6379
-    existingSecret: redis-credentials
-    existingSecretPasswordKey: auth-token   # defaults to "password"
-```
-
-The Secret must exist in the release namespace and contain the key. Set either `existingSecret` or the inline
-`password`, not both.
-
-### Start-up ordering
-
-The backend pod starts only once Redis answers. A `wait-for-redis` init container, beside `wait-for-postgres`, repeats
-`PING` against the configured Redis until it gets `PONG` and logs each failed reply. With a password it authenticates
-from the same Secret or file as the backend (a `file` source reaches it through `backend.extraVolumeMounts`). A wrong
-password keeps the pod in its init phase with `WRONGPASS` in that container's log. The init container uses
-`redis.waitImage` (it needs `redis-cli`). The chart has no Redis TLS setting, so the `PING` is plain TCP like the
-backend's connection.
-
-The init container runs only when the pod is created, not when the backend container restarts inside it. For those
-restarts, and for a Redis that restarts during an upgrade, the backend retries the `PING` itself for
-`Redis:StartupWaitSeconds` (90 s by default) before it fails the boot, waiting 2 s after each failed `PING`, which
-takes up to its 5 s timeout. This
-relies on the `abortConnect=false` that the chart adds to the connection string.
-
-PostgreSQL is waited for in the same way: by `wait-for-postgres` when the pod is created, and by the backend on every
-start before anything else touches the database. The wait is `backend.postgresStartupWaitSeconds` (90 s by default,
+PostgreSQL is waited for twice: by the `wait-for-postgres` init container when the pod is created, and by the backend on
+every start, before anything else touches the database. The wait is `backend.postgresStartupWaitSeconds` (90 s by default,
 0 to 600), rendered as `Database__StartupWaitSeconds` on the backend. `backend.extraEnv` cannot
 override it. A start that runs out of the wait exits with code 75, and the kubelet starts the container again.
 
 ## Starting and stopping the backend
 
 The backend bounds its own start with `Hosting__StartupTimeoutSeconds` (300; it accepts 30 to 3600). Past it the
-process exits with code 75. The Redis wait and the cluster join both run inside that bound. The Kubernetes probe counts
+process exits with code 75. The cluster join runs inside that bound. The Kubernetes probe counts
 from the container's start and the timeout from the host's, so the probe must also cover what runs before the host
 starts: the PostgreSQL wait (up to `backend.postgresStartupWaitSeconds` plus one connect timeout, about 107 s by
 default) and the migrations. The `startupProbe` allows about 30 minutes (10 s plus 180 x 10 s), so the pod that migrates
@@ -473,8 +394,7 @@ container environment variables. Two configured sources for one setting fail the
 The chart holds no credential of the media plane: Reeve generates the plane's password and ingest secret and keeps them
 ([media plane](media-plane.md#credentials)).
 
-`ref` is refused for `redis.external.password` and `metrics.bearerToken`: the values have no consumer that resolves
-provider references. With the ServiceMonitor enabled, Prometheus reads the metrics bearer
+`ref` is refused for `metrics.bearerToken`: the value has no consumer that resolves provider references. With the ServiceMonitor enabled, Prometheus reads the metrics bearer
 token from a Kubernetes Secret, so the chart rejects a `file` source there.
 
 ### Placeholders the chart rejects
@@ -579,7 +499,7 @@ when both forms are set.
 An inline change replaces the backend pods by itself. A ConfigMap change does not, so restart the backend: `kubectl
 rollout restart deployment/<fullname>-backend`. Either way, the change never reaches a running workload: redeploy each
 workload that should see the new list (on the Manual provider, render the artifacts again and deploy them). Npgsql,
-Redis, Kubernetes, Docker and the Loki sink are not covered; see [Network
+Kubernetes, Docker and the Loki sink are not covered; see [Network
 egress](../architecture/security/network-egress.md#tls-trust-for-a-private-ca).
 
 ## OIDC
@@ -767,4 +687,4 @@ With `backend.strategy: Recreate` no pod of the old build is running by then.
 
 - The liveness probe (`/health/live`) checks that the pod is alive.
 - The readiness probe (`/health/ready`) covers the start and the stop of the host. The synchronous-replication check
-  only warns. A fence, PostgreSQL, Redis and the read replica never take a pod out.
+  only warns. A fence, PostgreSQL and the read replica never take a pod out.

@@ -173,7 +173,7 @@ Docker socket, joins the backend to the network `reeve-workloads` under the alia
 backend's egress proxy there as `reeve-backend` ([network egress](#network-egress-of-a-pool)). Set the provider's network
 to `reeve-workloads` and its gateway URL to `ws://reeve-backend:8080` in the orchestrator settings, then deploy the pool
 in the panel. The pool's container is on `reeve-workloads` and not on the stack's default network, so it reaches the
-backend and its egress proxy and not the database or Redis.
+backend and its egress proxy and not the database.
 
 Only the backend that mounts the Docker socket drives the Docker provider ([running multiple
 replicas](running-multiple-replicas.md#the-docker-workload-provider)), and the replicas of `docker-compose.multi.yml` mount none, so a stack with it deploys

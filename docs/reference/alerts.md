@@ -264,7 +264,7 @@ Alert writes happen after the committed operation and its reload, notification a
 
 ## Replica status reports
 
-The status page and these alerts ask every active replica of the backend cluster for a report about itself and wait at most 4 seconds. The request goes from replica to replica, so it works while Redis is down, and nothing is stored. A report holds:
+The status page and these alerts ask every active replica of the backend cluster for a report about itself and wait at most 4 seconds. The request goes from replica to replica, and nothing is stored. A report holds:
 
 - the build version and start time
 - the plugin instances that faulted on that replica (id, type, message), and the ones waiting for a secret

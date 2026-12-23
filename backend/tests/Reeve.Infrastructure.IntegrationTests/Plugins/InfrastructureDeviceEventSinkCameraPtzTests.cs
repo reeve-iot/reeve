@@ -331,7 +331,7 @@ public sealed class InfrastructureDeviceEventSinkCameraPtzTests
         public Task SignalAsync(Guid cameraId, DateTimeOffset signalAt, CancellationToken cancellationToken)
         {
             Signals.Enqueue((cameraId, signalAt));
-            return fails ? Task.FromException(new InvalidOperationException("redis is down")) : Task.CompletedTask;
+            return fails ? Task.FromException(new InvalidOperationException("the bus is down")) : Task.CompletedTask;
         }
     }
 

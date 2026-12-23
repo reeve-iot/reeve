@@ -19,7 +19,6 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Security;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.DependencyInjection;
 

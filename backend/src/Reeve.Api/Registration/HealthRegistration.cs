@@ -57,7 +57,6 @@ internal static class HealthRegistration
                     : HealthCheckResult.Degraded("Configured read-replica endpoint is NOT a standby (pg_is_in_recovery=false).");
             }, tags: [DegradedTag])
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
-            .AddCheck<ResilientRedisHealthCheck>("redis", tags: [DegradedTag])
             .AddCheck<HostRunningHealthCheck>(ReadinessResponse.HostCheck, tags: ["ready"]);
     }
 

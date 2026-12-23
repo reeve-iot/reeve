@@ -124,8 +124,7 @@ public sealed class HelperServiceTests
             }
 
             (await fixture.ReadCounterAsync()).Should().Be(count,
-                "sequential single-replica increments must total exactly — the single-replica path keeps " +
-                "its no-Redis behaviour unchanged.");
+                "sequential single-replica increments must total exactly");
         }
         finally
         {

@@ -641,9 +641,8 @@ direction also writes needs an echo guard. `services/matter-bridge/test/mappingC
 ### One database holds everything
 
 PostgreSQL with the TimescaleDB extension is the only persistent store: devices, accounts, permissions,
-workflows, scenes, dashboards, integration metadata, the audit trail and all time-series history. Redis carries
-signals only, and broker retained messages are advisory. Losing Redis costs a
-restart and no data. Any new high-write table is a hypertable, never a plain table.
+workflows, scenes, dashboards, integration metadata, the audit trail and all time-series history. Broker
+retained messages are advisory. Any new high-write table is a hypertable, never a plain table.
 
 ### Telemetry carries no foreign key
 
@@ -782,7 +781,7 @@ image) and is never set explicitly, because changing it makes every ciphertext u
 ### Every commit that changes a device ingest view reaches the cache
 
 A device ingest view outlives a batch, so every commit that changes one is pushed to the ingest-view cache when
-the batch is flushed, not when the context is disposed, because the start migrates and seeds before it connects to Redis.
+the batch is flushed, not when the context is disposed.
 
 ### Change-only telemetry forgets a source another replica wrote
 
@@ -1019,24 +1018,9 @@ A request that writes configuration is answered once its own replica has reloade
 
 `stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Its `Up` commits the version on the grant and the installation, may run again after it succeeded, and waits for no replica. A commit that fails throws, so the library asks the stage again. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
 
-### Redis is mandatory on every deployment
-
-Every host that serves requests needs a reachable Redis, whatever the replica count. The workflow library's engine subscribes its restart and debugger channels on it; no run publishes on them. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
-
-Redis keys can hold what a plugin puts into its cache keys. Redis diagnostics expose no keys, but `Exception.Data["Redis-Message"]` can contain one, so log sinks and enrichers must not capture `Exception.Data` unless they drop that entry.
-
-### Redis runs no server-side code
-
-An operation that must be atomic in Redis uses one native command (`GETDEL`, `SET … NX`, `SET … IFEQ`, `DELEX … IFEQ`, `EXPIRE … NX`, `ZADD XX`) or a `MULTI`/`EXEC` transaction, with `WATCH` where a read value decides the write. Never use a Lua script or a Redis function, including through the raw-command escape hatch. A script is logic in a string the compiler and tests cannot see, it blocks the server while it runs, and it needs a script cache to recover.
-
-- A conditional transaction reports a lost race as `false` and does not retry. Retry in a bounded loop.
-- A condition check blocks a thread-pool thread, and a timed-out check reads as `false`. A path that admits on a Redis error, or runs per reading or per frame, must not decide with a condition. Use `SET … IFEQ` or `DELEX … IFEQ` for a compare-and-set on one key, and decide from what an unconditional transaction returns otherwise.
-- A write a retry may repeat must be idempotent. Keep a budget a retry touches as a set of ids, not a counter (`ZADD NX` to take, `ZREM` to release).
-- A native compare-and-set that replies "not written" means that only while no command retry (`WithRetry`) wraps the database.
-
 ### The worker thread pool has a floor of sixteen threads
 
-At start-up the backend raises the .NET worker pool minimum to `ThreadPool:MinWorkerThreads` (default 16, valid 1 to 1024) and keeps a higher minimum the runtime already chose. An out-of-range value refuses the start. The runtime sizes the floor from the CPU limit, one thread on a one-CPU pod, and adds threads only slowly. A few blocking waits at once, such as Redis condition checks, would otherwise stall every awaited Redis reply while the CPU idles.
+At start-up the backend raises the .NET worker pool minimum to `ThreadPool:MinWorkerThreads` (default 16, valid 1 to 1024) and keeps a higher minimum the runtime already chose. An out-of-range value refuses the start. The runtime sizes the floor from the CPU limit, one thread on a one-CPU pod, and adds threads only slowly. A few blocking waits at once would otherwise stall all other work while the CPU idles.
 
 ### A start that cannot finish ends the process
 
@@ -1044,12 +1028,12 @@ A backend that cannot start writes one line, `[start] <type>: <message>`, and ex
 
 - The Postgres wait (`Database:StartupWaitSeconds`) runs before the host is built. It retries only transient failures (a refused, reset or timed-out connection, SQLSTATE class `08`, `57P01`-`57P03`, `53300`). A wrong password or a TLS failure ends it at once. The operator commands do not wait.
 - The migration lock is waited for without a limit. Its holder either finishes or dies, and PostgreSQL drops the session of a dead one ([advisory locks](cluster.md#advisory-locks)).
-- The host's start, with the Redis wait, the cluster join and every hosted service, is bounded by `Hosting:StartupTimeoutSeconds` (default 300, range 30 to 3600). Start-up refuses a `Redis:StartupWaitSeconds` not at least 10 s below it. Hosted services start one at a time.
+- The host's start, with the cluster join and every hosted service, is bounded by `Hosting:StartupTimeoutSeconds` (default 300, range 30 to 3600). Hosted services start one at a time.
 - The chart's `startupProbe` covers the Postgres wait, the migrations and the other steps before the host starts, and that timeout. The chart refuses a `backend.postgresStartupWaitSeconds` that does not fit.
 
 ### Readiness says that the replica has started
 
-`/health/live` answers as long as the process answers. `/health/ready` is healthy once the host has started, which includes an active silo, until it begins to stop. It does not cover a fence, which the cluster status page shows, or a configuration group that cannot be loaded, which the alert `configuration.not_loaded` reports. PostgreSQL, Redis and the read replica are degraded-tagged: they appear in `/health/details` but never pull a replica out of rotation, because an outage of a shared dependency would take out all of them at once. Alert on the details endpoint, not on readiness. Code that must react to the replica serving or not reads `IReplicaPhase`, never the readiness status.
+`/health/live` answers as long as the process answers. `/health/ready` is healthy once the host has started, which includes an active silo, until it begins to stop. It does not cover a fence, which the cluster status page shows, or a configuration group that cannot be loaded, which the alert `configuration.not_loaded` reports. PostgreSQL and the read replica are degraded-tagged: they appear in `/health/details` but never pull a replica out of rotation, because an outage of a shared dependency would take out all of them at once. Alert on the details endpoint, not on readiness. Code that must react to the replica serving or not reads `IReplicaPhase`, never the readiness status.
 
 ### Transport and proxies
 
@@ -1079,7 +1063,7 @@ An older build does not start on the migrated database. `Down` is not a way back
 
 ### A message between replicas stays additive
 
-A release without a migration may replace the replicas one at a time, so two builds share the database, Redis and the cluster for as long as that takes. What one replica sends another, or leaves for another to read, therefore changes only by addition: a grain interface and its serialized types, a request to a replica and its answer, a bus or hub message, a value stored in a column or in Redis.
+A release without a migration may replace the replicas one at a time, so two builds share the database and the cluster for as long as that takes. What one replica sends another, or leaves for another to read, therefore changes only by addition: a grain interface and its serialized types, a request to a replica and its answer, a bus or hub message, a value stored in a column.
 
 - Additive is an optional field, a new message, a new unit kind that a build without it can ignore. It ships as is.
 - Anything else ships in a release with a migration, an empty one if the release has no other. The migration makes the start check stop the older build first. That covers a changed key formula, a new value an older build misreads, the cluster timings in `ClusterHostRegistration`, the grain directory, and a library or Orleans package whose notes do not say that two versions may meet.
@@ -1111,7 +1095,7 @@ The SemVer core of a host build is `<Version>` in `backend/Directory.Build.props
 
 ## Testing conventions
 
-- Integration tests run against real PostgreSQL/TimescaleDB and Redis in containers. Never use SQLite or an in-memory provider for persistence or sessions there. A change to entity shape, mapping or keys runs against the integration tier.
+- Integration tests run against real PostgreSQL/TimescaleDB in containers. Never use SQLite or an in-memory provider for persistence or sessions there. A change to entity shape, mapping or keys runs against the integration tier.
 - A test asserts behaviour (a call returns, refuses, routes or converges), not a version pin, a naming convention or a constant's literal. A test that asserts a refusal pins the specific failure (error code or exception type), not just "it failed".
 - Unit tests use fake time (`FakeTimeProvider`, `vi.useFakeTimers`) or await a signal, never a fixed sleep.
 - Tests do not hard-code `/tmp`. Use a per-test temporary directory.

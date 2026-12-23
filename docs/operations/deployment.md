@@ -42,13 +42,10 @@ Reeve needs one writable PostgreSQL primary that every backend replica connects 
 optional read-only connection (`ConnectionStrings:ReplicaDatabase`). Multi-primary PostgreSQL is not supported, and
 neither is a proxy that sends reads of the main connection to a standby, such as Pgpool-II with load balancing.
 
-Everything else has a working default, but Redis must be reachable on every deployment, one replica
-included: the backend opens the connection eagerly and every authenticated request reads its session
-from it. The chart holds the backend pod in an init container until Redis answers `PING`, and Compose
-starts the backend after Redis's healthcheck passes. After a host reboot the Docker daemon restarts
-containers in no particular order, so the backend also retries Redis for `Redis:StartupWaitSeconds`
-(90 s by default) and PostgreSQL for `Database:StartupWaitSeconds`
-(90 s by default) before it exits with code 75. Once the database has answered, an error during
+Everything else has a working default. The chart holds the backend pod in an init container until PostgreSQL accepts
+connections, and Compose starts the backend after PostgreSQL's healthcheck passes. After a host reboot the Docker
+daemon restarts containers in no particular order, so the backend also retries PostgreSQL for
+`Database:StartupWaitSeconds` (90 s by default) before it exits with code 75. Once the database has answered, an error during
 start, such as losing the connection while the migration advisory lock is held, ends the process; the
 container restart policy or the pod brings it back.
 
@@ -89,7 +86,7 @@ docker compose up -d
 ```
 
 `bootstrap-secrets.sh` creates the missing files under `deploy/secrets/`, in a directory only its owner can enter,
-and never replaces an existing file. The stack brings up TimescaleDB, Redis, the backend
+and never replaces an existing file. The stack brings up TimescaleDB, the backend
 and the frontend on <http://localhost:5173>, which proxies the API to the backend. The Swagger UI is served
 only by a backend in the Development environment, not by this stack. The default services bind their ports to loopback. The media plane, when Reeve deploys it as an [application](media-plane.md#deploying-it) with `network.externalService` set to `host`, publishes port 8189 on all interfaces. The Matter bridge, when Reeve deploys it as an [application](matter-bridge.md#deploying-it), runs on the host network, so its ports (5540, 5541 and 8090) are on every interface. Set `FRONTEND_BIND` in `.env` to publish
 the frontend on another interface for your reverse proxy. Publish the frontend, never the backend:
@@ -106,7 +103,7 @@ healthy, and `docker compose ps` shows the state at any time: the backend's heal
 first start five minutes, and reports `unhealthy` after three failed checks in a row. Compose restarts a backend that
 exits, not one that is `unhealthy`.
 
-The loopback ports (`POSTGRES_PORT`, `REDIS_PORT`, `BACKEND_PORT`,
+The loopback ports (`POSTGRES_PORT`, `BACKEND_PORT`,
 `FRONTEND_PORT`) can be moved in `.env` when another stack holds them, and the containers take Compose's own
 names, so a second stack under another project name (`docker compose -p <name>`) runs beside this one. 
 
@@ -232,8 +229,8 @@ secrets:
   bootstrap_admin_password: { file: ./secrets/bootstrap-admin-password }
 ```
 
-- The stack reads `deploy/secrets/postgres-password`, `jwt-signing-key`, `bootstrap-admin-password`,
-  `oidc-state-signing-key` and `redis-password`. The database password file is
+- The stack reads `deploy/secrets/postgres-password`, `jwt-signing-key`, `bootstrap-admin-password` and
+  `oidc-state-signing-key`. The database password file is
   shared by PostgreSQL and the backend; the backend receives a non-secret connection string plus
   `Database__Password_FILE`. The script creates no pool token: Reeve generates each pool's token and keeps it
   ([plugin pools](plugin-pools.md#the-token-and-its-rotation)).
@@ -446,7 +443,7 @@ Setting any `networkPolicy.*` value is refused at render, with a message that po
 Every pod the chart ships wears the same `app.kubernetes.io/name` and `app.kubernetes.io/instance` labels (the
 instance is the release name), and a label selector matches any superset of the labels it lists. Select by
 `app.kubernetes.io/component` as well, or a policy captures every pod of the release. The components are
-`backend` (the backend pods), `redis` (the built-in Redis) and `frontend`. A
+`backend` (the backend pods) and `frontend`. A
 plugin pool, the media plane and the Matter bridge are not pods of the chart: the Kubernetes workload provider runs it, like
 every workload, in the workloads namespace (`workloads.kubernetes.namespace`, the release namespace by default).
 
@@ -476,8 +473,6 @@ either end.
 | Prometheus | Backend pods | TCP 8080, path `/metrics` | `prometheus.enabled` and `prometheus.serviceMonitor.enabled` |
 | Backend pods | Other backend pods | TCP 11111 (`backend.silo.port`): the backend cluster's silo, mutual TLS, dialled by every replica to every other, to the pod address | Always |
 | Backend pods | PostgreSQL | The port in the CNPG Secret with `useCnpgSecret`, else `postgresql.external.port` (default TCP 5432) | Always |
-| Backend pods | Built-in Redis pod | TCP 6379 | `redis.builtin.enabled` |
-| Backend pods | External Redis | `redis.external.port` | `redis.external.enabled` |
 | Backend pods | MQTT broker the integrations name | TCP 1883 and 8883 (a broker on another port needs its own rule) | An MQTT integration |
 | Backend pods | Cluster DNS (the `kube-system` namespace) | UDP and TCP 53 | Always |
 | Backend pods | OIDC provider | TCP 443 | External OIDC |
@@ -505,35 +500,6 @@ node's own namespace, and pod-selector rules do not cover it. The chart ships no
 
 The policies below are examples, not a recommended configuration. Each one cuts off traffic that your
 installation may need, as stated with it. Replace `my-release` with your release name and check the namespace.
-
-Reach the built-in Redis from the backend pods only. This cuts off an exporter or debugging pod and plugin
-workloads, which is the point; a host-network pod on the Redis node is not covered by a pod
-selector, and `redis.builtin.passwordSource` covers it.
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: my-release-redis
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: reeve
-      app.kubernetes.io/instance: my-release
-      app.kubernetes.io/component: redis
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: reeve
-              app.kubernetes.io/instance: my-release
-              app.kubernetes.io/component: backend
-      ports:
-        - protocol: TCP
-          port: 6379
-```
 
 Allow the workload pods to reach only the backend and DNS, and accept no connection, which also blocks the backend's calls to the pools' gateway port: the pool policy below opens that port and the pool rows of the table above add the rest. It assumes a workloads namespace
 of its own, `reeve-workloads` here, with the release in `my-namespace`, and selects every pod in it: the pools, so every native plugin runs under it, and

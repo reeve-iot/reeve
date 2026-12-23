@@ -275,7 +275,7 @@ public sealed class SystemStatusController(
         var unresolved = newestScan?.UnresolvedSecretReferences ?? secretDiagnostics.UnresolvedReferenceCount ?? 0;
         var providerGroups = providers.GroupBy(provider => provider.ProviderId, StringComparer.Ordinal).ToArray();
         var unhealthy = providerGroups.Count(group => group.Any(provider => !string.Equals(provider.Status, SecretProviderStatus.Healthy, StringComparison.OrdinalIgnoreCase)));
-        var state = SystemStatusDecisions.ReportBoxState(true, 0, unhealthy);
+        var state = SystemStatusDecisions.ReportBoxState(unhealthy);
         var missingReports = silent.Count;
         var fact = missingReports > 0 ? $"Status reports missing from {SystemStatusDecisions.ReplicaCount(missingReports)}"
             : providerGroups.Length > 0 ? $"{providerGroups.Length - unhealthy} of {SystemStatusDecisions.Count(providerGroups.Length, "provider")} healthy"
@@ -333,7 +333,7 @@ public sealed class SystemStatusController(
             healthUnavailable = true;
         }
         var attentionCount = faults.Length + waiting.Length + unhealthy.Length;
-        var state = healthUnavailable ? UnavailableValue : SystemStatusDecisions.ReportBoxState(true, 0, attentionCount);
+        var state = healthUnavailable ? UnavailableValue : SystemStatusDecisions.ReportBoxState(attentionCount);
         var affectedInstances = faults.Select(fault => fault.InstanceId).Concat(waiting.Select(item => item.InstanceId))
             .Concat(unhealthy.Select(item => item.InstanceId)).Distinct().Count();
         var missingReports = silent.Count;

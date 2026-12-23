@@ -456,31 +456,6 @@ public sealed class DomainExceptionHandlerTests
         body.TryGetProperty("errorCode", out _).Should().BeFalse("the switch is on; only the plugin is missing");
     }
 
-    public static TheoryData<Exception> RedisOutages() => new()
-    {
-        new StackExchange.Redis.RedisConnectionException(StackExchange.Redis.ConnectionFailureType.UnableToConnect, StackExchange.Redis.CommandFlags.None, $"No connection is active to {InternalHost}", null, StackExchange.Redis.CommandStatus.Unknown),
-        new StackExchange.Redis.RedisTimeoutException(StackExchange.Redis.CommandFlags.None, $"Timeout awaiting response from {InternalHost}", StackExchange.Redis.CommandStatus.Sent),
-    };
-
-    [Theory]
-    [MemberData(nameof(RedisOutages))]
-    public async Task A_Redis_outage_answers_503_with_Retry_After_and_no_internal_detail(Exception outage)
-    {
-        var (context, body) = await HandleRawAsync(outage);
-
-        context.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
-        context.Response.Headers.RetryAfter.ToString().Should().NotBeEmpty();
-        body.GetRawText().Should().NotContain(InternalHost);
-    }
-
-    [Fact]
-    public async Task A_Redis_server_error_is_not_an_outage_and_stays_500()
-    {
-        var (context, _) = await HandleRawAsync(new StackExchange.Redis.RedisServerException(StackExchange.Redis.RedisErrorKind.WrongType, StackExchange.Redis.CommandFlags.None, "WRONGTYPE Operation against a key"));
-
-        context.Response.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
-    }
-
     [Fact]
     public async Task A_start_whose_admission_could_not_be_asked_answers_503_with_Retry_After_and_its_own_words()
     {

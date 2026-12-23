@@ -33,7 +33,6 @@ public sealed class DockerAutoDetectRegistrationTests
             ["REPLICA_ID"] = "test-replica",
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1,abortConnect=false,connectTimeout=100",
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();

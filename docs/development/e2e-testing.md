@@ -5,7 +5,7 @@
 | Tier | Runner | Subject | May assume |
 | --- | --- | --- | --- |
 | Backend unit | xUnit v3 with AwesomeAssertions and NSubstitute | One class and its collaborators | Nothing about the database provider. Much of this tier runs on the in-memory provider |
-| Backend integration (API) | xUnit v3 over the real application | The whole stack | Containerised PostgreSQL/TimescaleDB and Redis. In-memory or file-database substitutes for persistence or session storage are not allowed |
+| Backend integration (API) | xUnit v3 over the real application | The whole stack | Containerised PostgreSQL/TimescaleDB. In-memory or file-database substitutes for persistence or session storage are not allowed |
 | Backend integration (infrastructure) | xUnit v3 | The persistence layer | A throwaway database force-dropped and recreated per test, with the real migration applied |
 | Frontend unit | Vitest with Testing Library and a request-mocking service worker | Components and pure modules | One shared module registry per worker. Charts do not render |
 | Mobile unit | xUnit v3 against the platform-free core project only | View models and services | No page, host, activity or container can be constructed |
@@ -29,7 +29,7 @@ The Playwright suite can also be started by hand from the Actions tab. Locally, 
 - Assert the full expected set when you assert that something is absent, or the assertion holds for any input.
 - A test executes the production code. One that re-implements the production predicate cannot go red when production
   changes.
-- A test of a Redis- or PostgreSQL-backed store runs against the real store. A test double for a collaborator is fine.
+- A test of a PostgreSQL-backed store runs against the real store. A test double for a collaborator is fine.
 - Golden constants stay as they are. New behaviour gets new, non-golden cases.
 
 ### Persistence and schema
@@ -95,7 +95,7 @@ The Playwright suite can also be started by hand from the Actions tab. Locally, 
 
 ## Running the end-to-end suite
 
-The stack is TimescaleDB, a test MQTT broker (built from `deploy/test-broker`), Redis, a mail catcher, a trace
+The stack is TimescaleDB, a test MQTT broker (built from `deploy/test-broker`), a mail catcher, a trace
 collector, the virtual-devices simulator and the backend running the E2E image under the end-to-end environment.
 `deploy/docker-compose.e2e.yml` defines it.
 
@@ -217,7 +217,7 @@ types there. See the CI section of [deploy/e2e/README.md](../../deploy/e2e/READM
 
 `.github/workflows/e2e-kubernetes.yml` runs the specs tagged `@replicas` against Reeve on a `kind` cluster of three
 nodes, one control-plane and two workers, with no node tainted. The Helm chart runs two backend replicas with the
-Kubernetes workload provider, over a TimescaleDB, the chart's built-in Redis and a mail catcher in the cluster. Nothing
+Kubernetes workload provider, over a TimescaleDB and a mail catcher in the cluster. Nothing
 runs it except a hand start: CI calls it only when the CI run itself was started by hand, never on a pull request, a push
 or the nightly. Start it from the Actions tab, or:
 

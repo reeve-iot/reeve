@@ -487,12 +487,11 @@
         <div class="term-body">
 <div class="ln"><span class="c-com">$</span> helm upgrade --install reeve reeve/reeve \</div>
 <div class="ln">    <span class="c-key">--set</span> backend.replicas=<span class="c-str">3</span> <span class="c-key">--set</span> oidc.enabled=<span class="c-str">true</span></div>
-<div class="ln c-com"># waiting for advisory-lock leader election…</div>
-<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">reeve-backend-0</span>   leader   ready</div>
-<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">reeve-backend-1</span>   follower ready</div>
-<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">reeve-backend-2</span>   follower ready</div>
+<div class="ln c-com"># waiting for the replicas to join…</div>
+<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">reeve-backend-0</span>   active</div>
+<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">reeve-backend-1</span>   active</div>
+<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">reeve-backend-2</span>   active</div>
 <div class="ln"><span class="c-ok">✓</span> <span class="c-dev">timescaledb</span>       hypertables ok</div>
-<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">redis</span>             signalr backplane</div>
 <div class="ln c-com"># 3/3 replicas serving — RBAC + audit live</div>
         </div>
       </div>
@@ -632,7 +631,7 @@
       <div class="pillar-head">
         <span class="idx">—</span>
         <h3>Kubernetes-native, end to end</h3>
-        <span class="tag">Helm · Redis backplane · leader election</span>
+        <span class="tag">Helm · multi-replica · PostgreSQL only</span>
       </div>
       <div class="cards" style="grid-template-columns:1fr;">
         <div class="card" style="display:flex;gap:20px;align-items:flex-start;">
@@ -641,7 +640,7 @@
           </div>
           <div>
             <h4>One Helm chart, real production posture</h4>
-            <p style="max-width:760px;">Multi-replica stateless backend, a Redis SignalR backplane for real-time updates across replicas, advisory-lock leader election for scheduled work, and DaemonSet adapters for hardware. The same deploy you'd give a service at work — at home.</p>
+            <p style="max-width:760px;">Multi-replica stateless backend, Orleans for real-time updates and scheduled work across replicas, and DaemonSet adapters for hardware. The same deploy you'd give a service at work — at home.</p>
           </div>
         </div>
       </div>

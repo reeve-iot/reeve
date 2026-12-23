@@ -58,7 +58,6 @@
     <PackageVersion Include="ReeveWorkflow.EntityFrameworkCore" Version="1.10.0" />
     <PackageVersion Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" Version="1.10.0" />
     <PackageVersion Include="ReeveWorkflow.History" Version="1.10.0" />
-    <PackageVersion Include="ReeveWorkflow.Redis" Version="1.10.0" />
     <PackageVersion Include="ReeveWorkflow.Machine" Version="1.10.0" />
     <PackageVersion Include="ReeveWorkflow.Machine.Testing" Version="1.10.0" />
     <PackageVersion Include="Makaretu.Dns" Version="2.0.1" />
@@ -102,7 +101,6 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="1.18.0-beta.1" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.22.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.22.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.StackExchangeRedis" Version="1.18.0-beta.3" />
     <PackageVersion Include="Otp.NET" Version="1.4.1" />
     <PackageVersion Include="Plugin.Fingerprint" Version="3.0.0-beta.1" />
     <PackageVersion Include="Sentry.AspNetCore" Version="7.1.0" />
@@ -111,7 +109,6 @@
     <PackageVersion Include="Serilog.Settings.Configuration" Version="11.0.1" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
     <PackageVersion Include="Serilog.Sinks.Grafana.Loki" Version="9.0.2" />
-    <PackageVersion Include="StackExchange.Redis" Version="3.6.0" />
     <PackageVersion Include="Swashbuckle.AspNetCore" Version="11.0.1" />
     <PackageVersion Include="System.Reflection.MetadataLoadContext" Version="10.0.16" />
     <PackageVersion Include="Testcontainers" Version="4.17.0" />

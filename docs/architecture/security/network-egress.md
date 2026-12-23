@@ -480,7 +480,7 @@ plugin's. A plugin that opens its own TLS can ask for `IHostTlsTrust`.
 
 It does not cover:
 
-- Npgsql and Redis, which keep the trust settings of their connection strings, and the Kubernetes and
+- Npgsql, which keeps the trust settings of its connection string, and the Kubernetes and
   Docker clients, which trust the cluster CA or a socket.
 - The Serilog Grafana Loki sink, built from configuration outside the host's dependency injection.
 - An OTLP exporter configured with its own mTLS options (`OTEL_EXPORTER_OTLP_CERTIFICATE`, client
@@ -517,7 +517,7 @@ container or a test host is a different process and is not covered.
 
 ### Key exchange
 
-Reeve sets no TLS group or cipher list. Every .NET client and listener, Npgsql and Redis included, uses the defaults of
+Reeve sets no TLS group or cipher list. Every .NET client and listener, Npgsql included, uses the defaults of
 the OpenSSL in the image, and on the backend image's OpenSSL 3.5 those offer X25519MLKEM768 (X25519 combined with
 ML-KEM-768, RFC 10024) first and then X25519 and the NIST curves. A TLS 1.3 server that supports the hybrid agrees on it,
 so the traffic resists a future quantum computer; one that does not falls back to X25519. The pool process inherits the

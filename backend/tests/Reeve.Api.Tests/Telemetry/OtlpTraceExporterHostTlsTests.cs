@@ -26,7 +26,7 @@ public sealed class OtlpTraceExporterHostTlsTests
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddHttpClient();
         builder.Services.AddHostTlsTrust(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
-        builder.Services.AddReeveTracing($"https://localhost:{server.Port}/v1/traces", enableRedisInstrumentation: false, new KnownSecretRegistry());
+        builder.Services.AddReeveTracing($"https://localhost:{server.Port}/v1/traces", new KnownSecretRegistry());
         using var app = builder.Build();
         var provider = app.Services.GetRequiredService<TracerProvider>();
 

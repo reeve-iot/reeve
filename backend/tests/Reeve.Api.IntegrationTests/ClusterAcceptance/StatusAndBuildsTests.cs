@@ -42,9 +42,9 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
     }
 
     [Fact]
-    public async Task with_Redis_cut_the_status_page_still_lists_the_replica_and_its_plugin_faults()
+    public async Task the_status_page_lists_the_replica_and_its_plugin_faults()
     {
-        await PrepareAsync("status-redis");
+        await PrepareAsync("status-faults");
         await factory.PeersAsync();
         Guid? instance = null;
         Exception? failure = null;
@@ -54,13 +54,9 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
             instance = absent;
             await factory.PublishPluginInstancesAsync();
             var self = FenceSteps.ReplicaIdOf(factory.Services);
-            await PageWhenAsync(page => FaultsOf(page, absent).Contains(self), "A reports the instance's fault");
-
-            await factory.CutRedisAsync();
-            var shown = await PageWhenAsync(_ => true, "A answers without Redis");
+            var shown = await PageWhenAsync(page => FaultsOf(page, absent).Contains(self), "A reports the instance's fault");
 
             ReplicasOf(shown)[self].GetProperty("answered").GetBoolean().Should().BeTrue();
-            FaultsOf(shown, absent).Should().Contain(self);
             IncompleteOf(shown).Should().NotContain(self);
         }
         catch (Exception exception)

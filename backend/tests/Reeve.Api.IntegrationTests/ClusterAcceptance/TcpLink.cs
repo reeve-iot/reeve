@@ -144,14 +144,3 @@ internal sealed class DatabaseLink : TcpLink
         new NpgsqlConnectionStringBuilder(connectionString).Host
         ?? throw new InvalidOperationException("The database connection string names no host.");
 }
-
-internal sealed class RedisLink : TcpLink
-{
-    public RedisLink(string host, int port)
-        : base(host, port)
-    {
-        ConnectionString = $"{IPAddress.Loopback}:{LocalPort}";
-    }
-
-    public string ConnectionString { get; }
-}
