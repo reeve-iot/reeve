@@ -337,7 +337,7 @@ An instance that another operation (a permission-grant reload, a configuration r
 
 ## Replica identity and status
 
-**Every process needs a replica id**: `REPLICA_ID`, else `Workflow:Engine:ReplicaId`. The host refuses to start without one, or with one longer than 200 characters. The same id serves cluster membership and the plugins' `ReplicaId`. A process also draws a process id at start, so a restarted pod that reuses its replica id is a different process. Nothing detects two live processes with one id. The Cluster tab then lists the id twice; give each process its own. The chart sets `REPLICA_ID` to the pod name.
+**Every process needs a replica id**: `REPLICA_ID`, else `Workflow:Engine:ReplicaId`. The host refuses to start without one, or when `backend/<build>/<replica id>` is longer than 150 characters. The same id serves cluster membership and the plugins' `ReplicaId`. A process also draws a process id at start, so a restarted pod that reuses its replica id is a different process. Nothing detects two live processes with one id. The Cluster tab then lists the id twice; give each process its own. The chart sets `REPLICA_ID` to the pod name.
 
 **MQTT.** The host has no MQTT client. A plugin that talks to a broker opens its own connection and derives its client id from `ReplicaId`, so ids are distinct per replica; the broker disconnects the older of two connections that share an id, so a fixed id across replicas is a permanent reconnect storm. A plugin that has one copy sees the id of the replica that answered the instance's spec at its start, which can change when the instance starts again, and only one connection carries it at a time.
 

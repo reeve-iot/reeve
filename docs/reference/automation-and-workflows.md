@@ -90,7 +90,8 @@ publishes. Closing it during the wait publishes nothing and removes the stored d
 
 **A workflow with no block is not published.** Workflow Input and Workflow Output do not count. A publish or a rollback
 of one answers 400. A save that publishes, a create or an import stores it as a draft with the finding
-`workflow-has-no-blocks`.
+`workflow-has-no-blocks`. A refused rollback leaves the copy of the old version as the draft, in place of the previous
+draft.
 
 Rollback creates a *new* version based on the target, so history is kept, and needs its own permission on top of
 ownership. Diff lists added, removed and modified nodes, added and removed edges, and parameter changes. A background

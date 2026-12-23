@@ -303,7 +303,7 @@ because a host started with another content root has no `appsettings.json`.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host requires one; the same precedence selects it for the backend cluster, the cluster library and the plugins' `ReplicaId`. Every live replica needs a unique id: duplicates overwrite membership and can place a unit on two replicas. Nothing detects them; the Cluster tab shows the id twice. On Kubernetes set it from the pod name, at most 200 characters |
+| `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host requires one; the same precedence selects it for the backend cluster, the cluster library and the plugins' `ReplicaId`. Every live replica needs a unique id: duplicates overwrite membership and can place a unit on two replicas. Nothing detects them; the Cluster tab shows the id twice. On Kubernetes set it from the pod name. `backend/<build>/<replica id>` may have at most 150 characters |
 
 The replica and workload alerts are raised and cleared every 30 seconds by the
 [health pass](../reference/alerts.md#the-health-pass), which runs on one replica. Running a fleet is described in [running multiple replicas](running-multiple-replicas.md).
@@ -841,7 +841,7 @@ under a cluster mutex, so one replica performs it at a time, and stops if that r
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Workflow:Engine:ReplicaId` | none, required unless `REPLICA_ID` is set | The replica id. `REPLICA_ID` wins when both are set. On Kubernetes, set it from the pod name, which must be 200 characters or fewer; a longer one stops the replica starting. Unset, with no `REPLICA_ID`, the host refuses to start |
+| `Workflow:Engine:ReplicaId` | none, required unless `REPLICA_ID` is set | The replica id. `REPLICA_ID` wins when both are set. On Kubernetes, set it from the pod name. The host refuses to start when `backend/<build>/<replica id>` is longer than 150 characters. Unset, with no `REPLICA_ID`, the host refuses to start |
 | `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | How long the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain) waits for an unavailable block before it ends a run `machine_block_not_registered`. 60-86400 |
 | `Workflow:Engine:RunImageWarningBytes` | `1048576` | A run image larger than this is logged as a Warning, once per activation of the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain). 65536-1073741824 |
 | `Workflow:Engine:ContainerTimeoutSeconds` | unset | A deadline on every loop, if/else and try/catch that names none of its own. Unset means none: the engine cannot size a container's body, and a guessed deadline cuts a branch between opening a valve and closing it, and repeats the branch whole wherever that container's retry is on. 1-86400 when set |
