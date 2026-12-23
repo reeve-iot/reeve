@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Reeve.PluginAbstractions;
@@ -39,6 +40,7 @@ internal static class NativeFailures
         InvalidOperationException => Plain(NativeErrorCodes.InvalidOperation, exception),
         TimeoutException or PoolCallException { Code: PoolCallCodes.DeadlineExceeded } => Plain(NativeErrorCodes.Timeout, exception),
         OperationCanceledException => Plain(NativeErrorCodes.Cancelled, exception),
+        _ when IsDefect(exception) => Plain(NativeErrorCodes.Internal, exception),
         IWorkflowCodedException coded => With(
             NativeErrorCodes.Failed,
             exception,
@@ -50,6 +52,7 @@ internal static class NativeFailures
     {
         LibraryException failure => failure.Status,
         ObjectDisposedException => NativeStatus.InvalidState,
+        _ when IsDefect(exception) => NativeStatus.Internal,
         _ => NativeStatus.Failed,
     };
 
@@ -77,6 +80,9 @@ internal static class NativeFailures
             return null;
         }
     }
+
+    private static bool IsDefect(Exception exception) =>
+        exception is SocketException or NullReferenceException or InvalidCastException or IndexOutOfRangeException or KeyNotFoundException or OutOfMemoryException;
 
     private static NativeError Plain(string code, Exception exception) => new(code, exception.Message);
 

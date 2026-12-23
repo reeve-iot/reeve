@@ -15,6 +15,9 @@ internal sealed class LibraryException(int status, string code, string message) 
     public static LibraryException State(string message) =>
         new(NativeStatus.InvalidState, NativeErrorCodes.InvalidState, message);
 
+    public static LibraryException Internal(string message) =>
+        new(NativeStatus.Internal, NativeErrorCodes.Internal, message);
+
     public static LibraryException HostEnded() =>
         State("The reeve_host is no longer alive.");
 

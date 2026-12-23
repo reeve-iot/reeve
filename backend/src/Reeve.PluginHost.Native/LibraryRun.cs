@@ -42,7 +42,7 @@ internal static partial class LibraryRun
     private static async Task RunAsync(PluginTable table, string directory)
     {
         var path = Environment.GetEnvironmentVariable(LinkTargets.SocketVariable)
-            ?? throw new InvalidOperationException($"{LinkTargets.SocketVariable} is not set. A plugin is started by Reeve, not by hand.");
+            ?? throw LibraryException.Internal($"{LinkTargets.SocketVariable} is not set. A plugin is started by Reeve, not by hand.");
         using var logs = new LinkedLoggerFactory();
         logger = logs.CreateLogger(LinkTargets.LibraryCategory);
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
