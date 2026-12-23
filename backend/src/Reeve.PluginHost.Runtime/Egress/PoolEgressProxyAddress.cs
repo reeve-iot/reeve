@@ -28,7 +28,7 @@ internal sealed class PoolEgressProxyAddress(PoolEgressSettings settings, Guid i
 
     public bool IsBypassed(Uri host) => false;
 
-    private Uri? Current()
+    internal Uri? Current()
     {
         if (settings.ProxyHost.Length > 0)
         {

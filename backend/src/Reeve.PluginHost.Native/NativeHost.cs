@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Types;
 using Reeve.PluginNative;
 using ReeveWorkflow.Abstractions;
@@ -49,6 +50,10 @@ internal sealed partial class NativeHost
     public WorkflowBlockContext? Run { get; }
 
     public HostState State { get; }
+
+    public IPoolCaller Pool => type.Pool;
+
+    public bool IsGivenUp => givenUp.IsCancellationRequested;
 
     public ILogger Logger => Run?.Logger ?? Services.Logger;
 
