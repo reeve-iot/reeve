@@ -309,12 +309,14 @@ public sealed class WorkflowRunObserverTests
     }
 
     [Theory]
-    [InlineData("DeviceOfflineCommandException", LogLevel.Warning, "leaf")]
-    [InlineData("DeviceNotFoundException", LogLevel.Warning, "leaf")]
-    [InlineData("InvalidOperationException", LogLevel.Error, "loop")]
+    [InlineData("DeviceOfflineCommandException", LogLevel.Warning, false)]
+    [InlineData("DeviceNotFoundException", LogLevel.Warning, false)]
+    [InlineData("InvalidOperationException", LogLevel.Error, false)]
+    [InlineData("DeviceOfflineCommandException", LogLevel.Warning, true)]
     public async Task A_failure_inside_a_container_is_told_by_the_error_of_the_innermost_failed_node(
-        string exceptionType, LogLevel level, string node)
+        string exceptionType, LogLevel level, bool inCalledWorkflow)
     {
+        var inner = inCalledWorkflow ? Path("loop", "leaf") : Path("leaf");
         var committed = Committed(1, MachineRunState.Finished, MachineRunOutcome.Failed);
         var failure = new MachineFailure(
             "block.failed", null, "the lamp fell off", "loop", "loop-block", "WorkflowNodeExecutionException");
@@ -322,8 +324,8 @@ public sealed class WorkflowRunObserverTests
         {
             Events =
             [
-                Errored("leaf", exceptionType),
-                Errored("loop", "WorkflowNodeExecutionException"),
+                Errored(inner, exceptionType),
+                Errored(Path("loop"), "WorkflowNodeExecutionException"),
                 new RunFinished(At, 1, WorkflowExecutionStatus.Failed, "the lamp fell off", failure, null, false, null),
             ],
         };
@@ -332,11 +334,11 @@ public sealed class WorkflowRunObserverTests
 
         var entry = logger.Entries.Should().ContainSingle().Subject;
         entry.Level.Should().Be(level);
-        entry.Message.Should().Contain($"node {node}");
+        entry.Message.Should().Contain("node loop").And.NotContain("node leaf");
     }
 
-    private static NodeFinished Errored(string node, string exceptionType) =>
-        Finished(Path(node), WorkflowExecutionStepStatus.Failed) with
+    private static NodeFinished Errored(MachineNodePath node, string exceptionType) =>
+        Finished(node, WorkflowExecutionStepStatus.Failed) with
         {
             Error = new MachineNodeError(
                 "the lamp fell off", null, JsonSerializer.Serialize(new { type = exceptionType, policy = "FailWorkflow" })),
