@@ -17,6 +17,8 @@ internal interface IInstanceRuntime
 
     Task RestoreDrainAsync(Guid instanceId, byte[] state, CancellationToken cancellationToken);
 
+    Task<Fault>? EndOf(Guid instanceId) => null;
+
     Task DisposeAsync(Guid instanceId, CancellationToken cancellationToken);
 
     Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken);

@@ -42,6 +42,8 @@ internal sealed partial class NativeHost
 
     public NativePlugin? Plugin { get; }
 
+    public Guid? InstanceId => Plugin?.InstanceId;
+
     public WorkflowBlockContext? Run { get; }
 
     public HostState State { get; }
@@ -63,9 +65,13 @@ internal sealed partial class NativeHost
     public static NativeHost Of(nint handle) =>
         handle == 0 ? throw LibraryException.Argument("host is NULL.") : Open.Find(handle) ?? throw LibraryException.HostEnded();
 
+    public T? Find<T>()
+        where T : class =>
+        Run is { } run ? run.HostServices!.TryGet<T>() : Services.TryGet<T>();
+
     public T Service<T>(string name)
         where T : class =>
-        (Run is { } run ? run.HostServices!.TryGet<T>() : Services.TryGet<T>()) ?? throw NativeFailure.ServiceUnavailable(name);
+        Find<T>() ?? throw NativeFailure.ServiceUnavailable(name);
 
     public Task<string> CallAsync(string operation, string? request)
     {

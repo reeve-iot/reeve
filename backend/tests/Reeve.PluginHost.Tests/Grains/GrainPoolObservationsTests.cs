@@ -78,6 +78,8 @@ public sealed class GrainPoolObservationsTests
 
         public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation) => throw new NotSupportedException();
 
+        public Task Ended(Guid instanceId, long incarnation, Fault fault) => throw new NotSupportedException();
+
         public Task<CallResult> Describe(TypeDescribe request) => throw new NotSupportedException();
 
         public Task<SpreadAnswer> Spread() => throw new NotSupportedException();
