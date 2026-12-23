@@ -134,7 +134,7 @@ internal static class NativeContractMap
         ["IOAuthClientTokenAccess.GetAsync(Guid)"] = ["oauth.tokens"],
         ["IPeerPluginInvoke.GetPeers()"] = ["peers.list"],
         ["IPeerPluginInvoke.InvokeAsync(String, String, Nullable<Guid>)"] = ["peers.invoke"],
-        ["IOutputPluginLocator.GetOutputPlugins()"] = ["notify.outputs", "notify.send"],
+        ["IOutputPluginLocator.GetOutputPlugins()"] = ["notify.outputs", "notify.send", "notify.test"],
         ["IPluginIssueRegistry.RaiseIssueAsync(String, IssueSeverity, String, String, String, IReadOnlyDictionary<String, Object>)"] = ["issue.raise"],
         ["IPluginIssueRegistry.RaiseIssueAsync(IssueReport)"] = ["issue.raise"],
         ["IPluginIssueRegistry.ClearIssueAsync(String)"] = ["issue.clear"],

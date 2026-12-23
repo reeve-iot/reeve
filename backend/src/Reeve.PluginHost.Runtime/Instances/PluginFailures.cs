@@ -21,7 +21,7 @@ internal static class PluginFailures
 
     public static PoolCallException ToCommandException(Exception exception)
     {
-        var data = new Dictionary<string, string> { [PluginCallData.ExceptionType] = exception.GetType().Name };
+        var data = new Dictionary<string, string> { [PluginCallData.ExceptionType] = PluginFailureText.NameOf(exception) };
         return exception switch
         {
             PoolCallException or NotSupportedException or PluginHolderUnavailableException => ToCallException(exception),
