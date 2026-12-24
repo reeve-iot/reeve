@@ -500,6 +500,25 @@ Upgrading:
   ingest address, and takes it over only when that replica drains, stops or restarts at another address
   ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
 
+## [1.6.0-rc.3] - 2026-12-24
+
+A release candidate of 1.6.0, for testing and for plugin authors who rebuild a plugin before 1.6.0. It is not meant for
+production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-rc.3/CHANGELOG.md#unreleased)
+  lists. Its Upgrading part has steps to take before the upgrade, and every replica has to be stopped for it, also when
+  it comes from an earlier release candidate.
+- New since 1.6.0-rc.2: plugins written in Rust, C and other compiled languages install and run
+  ([native plugins in a pool](docs/operations/plugin-pools.md#native-plugins-in-a-pool)).
+- New since 1.6.0-rc.2: schedules go on within a minute when the replica that runs them stops, and each counter
+  increment is stored by itself. The increment endpoint and the block "Increment Helper" now answer with the new value,
+  so a workflow that added the delta to the answer must stop doing so.
+- Fixed since 1.6.0-rc.2: on Compose, a workload on the host network, such as the Matter adapter, reaches the backend.
+- A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.14.1. A widget's `minBackendVersion` is
+  compared with the application version: a prerelease sorts below its release, so this build does not meet `1.6.0`. A
+  widget to be tested on this build declares `1.6.0-rc.3` or lower.
+- The images carry only the tag `1.6.0-rc.3`, and `latest` stays on 1.5.1. Use this prerelease on a test installation.
+
 ## [1.6.0-rc.2] - 2026-12-24
 
 A release candidate of 1.6.0, for testing and for plugin authors who rebuild a plugin before 1.6.0. It is not meant for
