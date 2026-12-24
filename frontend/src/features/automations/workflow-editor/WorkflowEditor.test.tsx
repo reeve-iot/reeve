@@ -497,13 +497,10 @@ describe('declared-output warnings overlay', () => {
 
     await waitFor(() => expect(screen.getByTestId('workflow-canvas')).toBeInTheDocument())
 
-    await waitFor(() => {
-      expect(screen.getByText(/output warning/i)).toBeInTheDocument()
-    })
-
-    const alerts = screen.queryAllByRole('alert')
-    expect(alerts.some(a => a.textContent?.includes('output warning'))).toBe(true)
-    expect(alerts.some(a => a.textContent?.includes('validation issue(s)'))).toBe(false)
+    expect(await screen.findByRole('status')).toHaveTextContent(/^1 warning$/)
+    await openFindings()
+    expect(screen.getByTestId('workflow-warnings')).toHaveTextContent("does not set output 'setpoint'")
+    expect(screen.queryByTestId('workflow-live-problems')).not.toBeInTheDocument()
   })
 
   it('does NOT disable the save button when warnings are present but no errors exist', async () => {
@@ -550,6 +547,7 @@ describe('declared-output warnings overlay', () => {
 
     await waitFor(() => expect(screen.getByTestId('workflow-canvas')).toBeInTheDocument())
 
+    await openFindings()
     await waitFor(() => {
       expect(screen.getByText(/missing required mapping for 'Setpoint'/)).toBeInTheDocument()
     })
@@ -575,6 +573,7 @@ describe('declared-output warnings overlay', () => {
 
     await waitFor(() => expect(screen.getByTestId('workflow-canvas')).toBeInTheDocument())
 
+    await openFindings()
     await waitFor(() => {
       expect(screen.getByText(/does not set output 'setpoint'/)).toBeInTheDocument()
     })
@@ -626,6 +625,7 @@ describe('declared-output warnings overlay', () => {
 
     await waitFor(() => expect(screen.getByTestId('workflow-canvas')).toBeInTheDocument())
 
+    await openFindings()
     await waitFor(() => {
       expect(screen.getByText(/Set Device State \(1 of 2\)/)).toBeInTheDocument()
     })
@@ -650,6 +650,7 @@ describe('declared-output warnings overlay', () => {
       />,
     )
 
+    await openFindings()
     await waitFor(() => expect(screen.getByText(/Set Device State \(2 of 2\)/)).toBeInTheDocument())
 
     const seqBefore = useWorkflowEditorStore.getState().flashSeq
@@ -956,6 +957,11 @@ function stubValidation(findings: {
     validateWorkflowWarningFindings: () => findings.warnings ?? [],
     ...(findings.structure ? { validateStructureFindings: () => findings.structure } : {}),
   } as Parameters<typeof useWorkflowEditorStore.setState>[0])
+}
+
+async function openFindings() {
+  const toggle = await screen.findByTestId('workflow-findings-toggle')
+  if (toggle.getAttribute('aria-expanded') !== 'true') await userEvent.click(toggle)
 }
 
 function awaitLiveAnswer() {
@@ -1572,6 +1578,7 @@ describe('findings on sub-canvases', () => {
     stubValidation({ warnings: [{ nodeId: 'then-act', message: 'Output unset.', canvasPath: thenPath }], structure: [] })
     renderDocument()
 
+    await openFindings()
     const group = await screen.findByText('Set Device State in Then of If / Else')
     await user.click(group)
 
@@ -1600,6 +1607,7 @@ describe('findings on sub-canvases', () => {
       stubValidation({ warnings: [], structure: [] })
       renderDocument()
 
+      await openFindings()
       const panel = await screen.findByTestId('workflow-model-findings')
       expect(await within(panel).findByText('Set Device State in Then of If / Else')).toBeInTheDocument()
       expect(within(panel).getByText('Capability isOn no longer exists')).toBeInTheDocument()
@@ -1636,6 +1644,7 @@ describe('findings on sub-canvases', () => {
         />,
       )
 
+      await openFindings()
       const panel = await screen.findByTestId('workflow-model-findings')
       expect(await within(panel).findByTestId('workflow-model-findings-draft-note')).toHaveTextContent('unpublished draft')
       expect(within(panel).getByText('Set Device State block (not on the canvas)')).toBeInTheDocument()
@@ -1652,6 +1661,7 @@ describe('findings on sub-canvases', () => {
       stubValidation({ warnings: [], structure: [] })
       renderDocument()
 
+      await openFindings()
       await within(await screen.findByTestId('workflow-model-findings')).findByRole('button', { name: 'Set Device State in Then of If / Else' })
       expect(screen.queryByTestId('workflow-model-findings-draft-note')).not.toBeInTheDocument()
     })
@@ -1665,6 +1675,7 @@ describe('findings on sub-canvases', () => {
       stubValidation({ warnings: [], structure: [] })
       renderDocument()
 
+      await openFindings()
       const panel = await screen.findByTestId('workflow-model-findings')
       const block = await within(panel).findByRole('button', { name: 'Set Device State in Then of If / Else' })
       block.focus()
@@ -1701,6 +1712,7 @@ describe('findings on sub-canvases', () => {
     stubValidation({ warnings: [{ nodeId: 'body-act', message: 'Output unset.', canvasPath: bodyPath }], structure: [] })
     renderDocument()
 
+    await openFindings()
     await user.click(await screen.findByText(/in Body of PluginLoop/))
 
     expect(useWorkflowEditorStore.getState().canvasStack).toEqual([])
@@ -1724,6 +1736,7 @@ describe('findings on sub-canvases', () => {
     stubValidation({ warnings: [{ nodeId: 'else-act', message: 'Output unset.', canvasPath: elsePath }], structure: [] })
     renderNested()
 
+    await openFindings()
     expect(await screen.findByText('Set Device State in Then of If / Else → Else of If / Else')).toBeInTheDocument()
   })
 
@@ -1740,6 +1753,7 @@ describe('findings on sub-canvases', () => {
 
     const openPath = () => useWorkflowEditorStore.getState().canvasStack.map((f) => ({ nodeId: f.parentNodeId, branchName: f.subCanvasName }))
 
+    await openFindings()
     await user.click(await screen.findByText('Set Device State in Then of If / Else'))
     await user.click(screen.getByText('Set Device State in Then of If / Else → Else of If / Else'))
     expect(openPath()).toEqual(elsePath)
@@ -1755,6 +1769,7 @@ describe('findings on sub-canvases', () => {
     stubValidation({ warnings: [{ nodeId: 'then-act', message: 'Output unset.', canvasPath: [{ nodeId: 'if1', branchName: 'Loop' }] }], structure: [] })
     renderDocument()
 
+    await openFindings()
     await user.click(await screen.findByText(/in Loop of If \/ Else/))
 
     expect(useWorkflowEditorStore.getState().canvasStack).toEqual([])
@@ -1772,6 +1787,7 @@ describe('findings on sub-canvases', () => {
     })
     const onSave = renderDocument()
 
+    await openFindings()
     await user.click(await screen.findByText(/in Body of PluginLoop/))
     await user.click(screen.getByText('Set Device State in Then of If / Else'))
     await user.click(screen.getByTestId('workflow-editor-save-button'))
@@ -2147,17 +2163,16 @@ describe('compile problems before a save', () => {
     renderWithDataRouter(<WorkflowEditor workflow={gateWorkflow()} blockTypes={gateBlockTypes} onSave={onSave} onClose={vi.fn()} />)
   const editGate = (condition: string) => act(() => { useWorkflowEditorStore.getState().updateNodeConfig('gate', { Condition: condition }) })
   const openPanel = async () => {
-    const panel = await screen.findByTestId('workflow-compile-problems')
-    if (within(panel).queryByTestId('workflow-live-compile-problems') === null) await userEvent.click(within(panel).getByRole('button', { name: /problem/ }))
-    return panel
+    await openFindings()
+    return screen.getByTestId('workflow-findings')
   }
 
   it('counts the problems of the unsaved draft in a closed panel and lists them, each on its block, once opened', async () => {
     compiled = [typeMismatch]
     renderGate()
 
-    const panel = await screen.findByTestId('workflow-compile-problems')
-    expect(within(panel).getByRole('status')).toHaveTextContent('1 problem(s) found by the server')
+    const panel = await screen.findByTestId('workflow-findings')
+    expect(within(panel).getByRole('status')).toHaveTextContent('1 problem to fix')
     expect(within(panel).queryByText(typeMismatch.message)).not.toBeInTheDocument()
 
     await userEvent.click(within(panel).getByRole('button', { name: /problem/ }))
@@ -2257,7 +2272,7 @@ describe('compile problems before a save', () => {
     const panel = await openPanel()
 
     expect(within(panel).getAllByRole('listitem')).toHaveLength(8)
-    expect(within(panel).getByRole('status')).toHaveTextContent('8 problem(s)')
+    expect(within(panel).getByRole('status')).toHaveTextContent('8 problems to fix')
     expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -2267,7 +2282,21 @@ describe('compile problems before a save', () => {
     renderGate()
 
     await waitFor(() => expect(useWorkflowEditorStore.getState().analysis).not.toBeNull())
-    expect(screen.queryByTestId('workflow-compile-problems')).not.toBeInTheDocument()
+    const panel = await openPanel()
+    expect(within(panel).getByRole('status')).toHaveTextContent('1 problem to fix')
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(1)
+    expect(panel).toHaveTextContent('client words')
+  })
+
+  it('lists a problem of the last save once when the live check finds it too', async () => {
+    compiled = [typeMismatch]
+    renderGate(vi.fn().mockResolvedValue(answer('DraftDoesNotCompile', [typeMismatch, deviceFinding])))
+    await awaitLiveAnswer()
+
+    await userEvent.click(screen.getByTestId('workflow-editor-save-draft-button'))
+
+    await screen.findByTestId('workflow-save-outcome')
+    expect(screen.getAllByText(typeMismatch.message)).toHaveLength(1)
   })
 
   it('still lists the server\'s problem on another port of a block and rule the client check reports', async () => {
@@ -2276,7 +2305,8 @@ describe('compile problems before a save', () => {
     renderGate()
 
     const panel = await openPanel()
-    expect(panel).toHaveTextContent('the other port')
+    await waitFor(() => expect(panel).toHaveTextContent('the other port'))
+    expect(panel).toHaveTextContent('client words')
   })
 
   it('shows a fixed problem nowhere: not live, and not as the saved draft\'s', async () => {
@@ -2292,7 +2322,7 @@ describe('compile problems before a save', () => {
     compiled = []
     editGate('true')
 
-    await waitFor(() => expect(screen.queryByTestId('workflow-compile-problems')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByTestId('workflow-findings')).not.toBeInTheDocument())
     expect(screen.queryByText(typeMismatch.message)).not.toBeInTheDocument()
   })
 
@@ -2318,7 +2348,7 @@ describe('compile problems before a save', () => {
     expect(screen.getByTestId('workflow-compile-markers')).toHaveTextContent(deviceFinding.message)
 
     await userEvent.click(screen.getByTestId('workflow-editor-save-draft-button'))
-    await waitFor(() => expect(screen.queryByTestId('workflow-compile-problems')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByTestId('workflow-findings')).not.toBeInTheDocument())
   })
 
   it('keeps the last list, marked as checking, while an edit awaits its answer', async () => {
@@ -2340,7 +2370,7 @@ describe('compile problems before a save', () => {
     expect(within(panel).getByRole('status')).toHaveTextContent('checking')
 
     release()
-    await waitFor(() => expect(screen.queryByTestId('workflow-compile-problems')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByTestId('workflow-findings')).not.toBeInTheDocument())
   })
 
   it('says the server could not check the draft and drops the dimmed list and the checking heading', async () => {
@@ -2362,8 +2392,8 @@ describe('compile problems before a save', () => {
     renderGate(onSave)
     await awaitLiveAnswer()
     await userEvent.click(screen.getByTestId('workflow-editor-save-draft-button'))
-    const panel = await screen.findByTestId('workflow-compile-problems')
-    expect(within(panel).getByRole('status')).toHaveTextContent('1 problem(s) found by the server')
+    const panel = await screen.findByTestId('workflow-findings')
+    expect(within(panel).getByRole('status')).toHaveTextContent('1 problem to fix')
 
     analysisStatus = 503
     editGate('true')
@@ -2384,7 +2414,7 @@ describe('compile problems before a save', () => {
 
     compiled = []
     editGate('true')
-    await waitFor(() => expect(screen.queryByTestId('workflow-compile-problems')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByTestId('workflow-findings')).not.toBeInTheDocument())
     await userEvent.click(screen.getByTestId('workflow-save-retry'))
 
     await screen.findByTestId('workflow-save-outcome')
@@ -2422,7 +2452,7 @@ describe('compile problems before a save', () => {
       await userEvent.click(await screen.findByTestId('drawer-publish'))
 
       expect(await screen.findByTestId('workflow-compile-markers')).toHaveTextContent(typeMismatch.message)
-      expect(screen.getByTestId('workflow-live-compile-problems')).toHaveTextContent(deviceFinding.message)
+      expect(screen.getByTestId('workflow-live-problems')).toHaveTextContent(deviceFinding.message)
     })
 
     it('lets the live answer supersede that set when the canvas is the stored draft', async () => {
