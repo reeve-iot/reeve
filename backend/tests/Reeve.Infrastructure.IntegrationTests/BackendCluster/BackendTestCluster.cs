@@ -15,6 +15,7 @@ using Orleans.Hosting;
 using Orleans.Reminders;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.BackendCluster.Singletons;
 using Reeve.Infrastructure.IntegrationTests.Startup;
 using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Persistence;
@@ -136,6 +137,34 @@ internal sealed class BackendTestCluster : IAsyncDisposable
     {
         silos.Remove(silo);
         await silo.KillAsync();
+    }
+
+    public async Task EnsureRunningAsync<TGrain>()
+        where TGrain : IHomeSingletonGrain
+    {
+        Exception? last = null;
+        try
+        {
+            await Spin.UntilAsync(
+                async () =>
+                {
+                    try
+                    {
+                        await Silos[0].Grains.GetGrain<TGrain>(0).EnsureRunning();
+                        return true;
+                    }
+                    catch (Exception exception)
+                    {
+                        last = exception;
+                        return false;
+                    }
+                },
+                StartBudget);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"{typeof(TGrain).Name} did not answer: {last?.Message}", last);
+        }
     }
 
     public async Task<IReadOnlyList<string>> ActiveSiloNamesAsync()
