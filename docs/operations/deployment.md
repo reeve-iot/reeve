@@ -188,7 +188,7 @@ its own is `postgresql.clusterStore.database` ([the cluster store on Helm](helm-
 The replicas talk to each other on the port `BackendCluster:SiloPort` (11111), which every replica must reach on every
 other. The Compose stacks need nothing, because the replicas share a network and each advertises its container address;
 the chart sets the pod address and `backend.silo.port`. Set `BackendCluster:AdvertisedAddress` to an IP address (never a
-host name) when a replica has more than one non-loopback address and the first is not the one its peers reach.
+host name) when a replica has more than one non-loopback address and the lowest is not the one its peers reach.
 
 Some releases change the tables of the store, and such a release is a full stop
 ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other

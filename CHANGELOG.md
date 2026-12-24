@@ -98,6 +98,9 @@ Fixed:
 - **The history of a run shows the calls of the HTTP Request block again**, which 1.6.0-rc.1 left out: one log entry for
   each call, now also for a call that timed out or was cancelled
   ([the detail of a run](docs/reference/automation-and-workflows.md)).
+- **A killed backend is back sooner on Compose.** A container in two networks advertised one or the other address after a
+  restart, and with the other one it waited about 50 seconds for its own former entry in the cluster. It now always
+  advertises the lowest of its IPv4 addresses.
 - **A plugin moved to another pool no longer runs twice for a moment.** A replica whose view of the old pool was
   missing or old could start the plugin in the new pool while the old copy still ran.
 - **A restart or an update no longer cuts off a plugin block that is about to finish.** A replica that stops waits up to
