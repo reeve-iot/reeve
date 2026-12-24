@@ -565,6 +565,8 @@ public sealed class PluginPoolsApiTests : IDisposable
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         db.WorkloadApplicationReleases.Add(new WorkloadApplicationRelease(PluginPoolApplication.TypeId, OlderVersion, "{}", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync();
+        (await factory.Services.GetRequiredService<PluginPoolFollower>().FollowAsync(TestContext.Current.CancellationToken))
+            .Should().Be(PluginPoolFollowOutcome.BuildsDiffer, "only the test itself starts an update of the pools");
     }
 
     private static PluginPoolsUpdateRequest Reviewed(PluginPoolsUpdatePreviewResponse preview) => new()

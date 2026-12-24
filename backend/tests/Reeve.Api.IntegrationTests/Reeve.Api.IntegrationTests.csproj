@@ -52,6 +52,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\WorkloadsTestContext.cs" Link="Shared\WorkloadsTestContext.cs" />
     <Compile Include="..\Shared\TestPluginRegistry.cs" Link="Shared\TestPluginRegistry.cs" />
+    <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />
     <Compile Include="..\Shared\SiloPorts.cs" Link="Shared\SiloPorts.cs" />
     <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
     <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
