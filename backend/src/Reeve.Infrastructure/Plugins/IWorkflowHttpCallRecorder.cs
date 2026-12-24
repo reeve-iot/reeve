@@ -1,40 +1,36 @@
-using Reeve.Domain.Entities;
-using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public interface IWorkflowHttpCallRecorder : IWorkflowRunLogContributor
+public interface IWorkflowHttpCallRecorder
 {
     void Append(RecordedHttpCall call);
+
+    IReadOnlyList<RecordedHttpCall> Drain();
 }
 
-public sealed record RecordedHttpCall(string NodeId, string BlockTypeId, string Message, string DataJson, LogEntryLevel Level);
+public sealed record RecordedHttpCall(string NodeId, string BlockTypeId, string Message, string DataJson, LogEntryLevel Level)
+{
+    public DateTimeOffset RecordedAt { get; init; }
+}
 
-public sealed class WorkflowHttpCallRecorder : IWorkflowHttpCallRecorder
+public sealed class WorkflowHttpCallRecorder(TimeProvider clock) : IWorkflowHttpCallRecorder
 {
     private readonly System.Threading.Lock _gate = new();
     private readonly List<RecordedHttpCall> _calls = new();
 
-    public void Append(RecordedHttpCall call) { lock (_gate) _calls.Add(call); }
-
-    public IReadOnlyList<WorkflowExecutionLogEntry> DrainEntries(Guid executionId)
+    public void Append(RecordedHttpCall call)
     {
-        RecordedHttpCall[] snapshot;
+        lock (_gate) _calls.Add(call with { RecordedAt = clock.GetUtcNow() });
+    }
+
+    public IReadOnlyList<RecordedHttpCall> Drain()
+    {
         lock (_gate)
         {
-            if (_calls.Count == 0) return Array.Empty<WorkflowExecutionLogEntry>();
-            snapshot = _calls.ToArray();
+            RecordedHttpCall[] drained = [.. _calls];
             _calls.Clear();
+            return drained;
         }
-        var now = DateTimeOffset.UtcNow;
-        var entries = new WorkflowExecutionLogEntry[snapshot.Length];
-        for (var i = 0; i < snapshot.Length; i++)
-        {
-            var c = snapshot[i];
-            entries[i] = new WorkflowExecutionLogEntry(Guid.NewGuid(), executionId, c.NodeId, c.BlockTypeId,
-                c.Level, c.Message, c.DataJson, iterationIndex: null, callStackJson: null, now);
-        }
-        return entries;
     }
 }

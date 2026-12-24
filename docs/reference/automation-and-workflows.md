@@ -134,6 +134,11 @@ run that waited for its place says so, and since when it has been running. The l
 also while other runs of the same workflow are under way. The page of a running run refreshes until
 the run ends.
 
+The HTTP Request block adds a log entry for each call: the method, the host, the path without the query, the status or
+that no response came, and the duration. The entry is there also when the run does not record its log entries. It is
+stored when the block's result is, so a call whose replica stops or dies before that leaves none. A cancelled run keeps
+the entry of the call it interrupted.
+
 ### A called workflow has no run policy of its own
 
 The execution timeout and the retry policy are settings of a workflow that is started. For a workflow that a

@@ -609,7 +609,7 @@ Credentials travel in paths (webhook tokens, bot tokens, bridge application keys
 keep is safe, and an opt-in "sensitive" marker would leave every plugin already published leaking until rebuilt. The
 fingerprint key is random per process, because an unkeyed hash of a short secret can be reversed by enumeration, so
 fingerprints correlate only within one process. A template that repeats a long segment of the real path is taken for a
-mistaken interpolation and replaced by the fingerprint; a short secret put in a template still leaks. Workflow HTTP blocks and scripts keep their paths in
+mistaken interpolation and replaced by the fingerprint; a short secret put in a template still leaks. The HTTP Request block of a workflow keeps the path in
 the run log but not on the span, and the HTTP client factory's own request logging still writes workflow URLs to the
 backend log at Information.
 
