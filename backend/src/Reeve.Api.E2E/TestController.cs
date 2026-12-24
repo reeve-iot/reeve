@@ -208,9 +208,20 @@ public sealed class TestController : ControllerBase
             memoryCache.Clear();
         }
         _ingestViews.InvalidateAll();
+        await KeepTheOfficialIndexDisabledAsync(cancellationToken);
         await _initializer.InitializeAsync(cancellationToken);
         await ResetDeviceStateAsync(cancellationToken);
         return Ok();
+    }
+
+    private async Task KeepTheOfficialIndexDisabledAsync(CancellationToken cancellationToken)
+    {
+        var index = new Reeve.Domain.Entities.ResourceIndex(
+            Guid.NewGuid(), "Reeve Official Index", SeedIds.OfficialIndexUrl, "main", priority: 100, credentialId: null,
+            createdByUserId: Guid.NewGuid(), _clock.UtcNow);
+        index.UpdateSettings(index.Name, index.Priority, index.CredentialId, enabled: false);
+        _dbContext.ResourceIndexes.Add(index);
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private async Task KeepThePoolStackAsync(bool preserveSubstrate, CancellationToken cancellationToken)

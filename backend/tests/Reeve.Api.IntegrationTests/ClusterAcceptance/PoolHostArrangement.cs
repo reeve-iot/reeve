@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Reeve.Api.IntegrationTests.ClusterHost;
+using Reeve.Api.IntegrationTests.Support;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
@@ -202,14 +203,14 @@ internal sealed class PoolHostArrangement
 
     public Task WaitConnectedOnAllReplicasAsync(HostedPool pool) =>
         Task.WhenAll(Replicas.Select((replica, index) => Waits.UntilAsync(
-            () => replica.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
-            $"replica {index} connects its client to the silo of {pool.Id}",
+            () => KnowsSiloOf(replica, pool.Id),
+            $"replica {index} connects its client to the silo of {pool.Id} and learns its grains",
             PoolHostBounds.Admission)));
 
     public Task WaitConnectedAtEveryHostAsync() =>
         Task.WhenAll(factory.Hosts.Select((host, index) => Waits.UntilAsync(
-            () => pools.All(poolId => host.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == poolId)),
-            $"live host {index} connects its client to the silo of the pool",
+            () => pools.All(poolId => KnowsSiloOf(host, poolId)),
+            $"live host {index} connects its client to the silo of the pool and learns its grains",
             PoolHostBounds.Admission)));
 
     public async Task AddSiloAsync(HostedPool pool) => addedSilos.Add(await StartSiloAsync(pool));
@@ -282,10 +283,15 @@ internal sealed class PoolHostArrangement
     public async Task WaitConnectedEverywhereAsync(HostedPool pool)
     {
         await Task.WhenAll(Replicas.Select(host => Waits.UntilAsync(
-            () => host.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
-            "a replica connects its client to the silo of the pool",
+            () => KnowsSiloOf(host, pool.Id),
+            "a replica connects its client to the silo of the pool and learns its grains",
             PoolHostBounds.Admission)));
     }
+
+    private bool KnowsSiloOf(IServiceProvider host, string poolId) =>
+        silos.TryGetValue(poolId, out var running)
+        && host.GetRequiredService<IPoolClientRoster>().Connected().SingleOrDefault(connected => connected.PoolId == poolId) is { } pool
+        && pool.Client.KnowsSiloOn(running.SiloPort);
 
     private async Task<RunningSilo> StartSiloAsync(HostedPool pool, (int Silo, int Gateway)? ports = null)
     {
@@ -471,20 +477,41 @@ internal sealed class PoolHostArrangement
         return deviceId;
     }
 
-    public static Task WaitRunningAsync(IServiceProvider host, Guid instanceId, Func<Task>? alsoEachPoll = null) =>
-        Waits.UntilAsync(
-            async () =>
-            {
-                if (alsoEachPoll is not null)
+    public static async Task WaitRunningAsync(IServiceProvider host, Guid instanceId, Func<Task>? alsoEachPoll = null)
+    {
+        try
+        {
+            await Waits.UntilAsync(
+                async () =>
                 {
-                    await alsoEachPoll();
-                }
+                    if (alsoEachPoll is not null)
+                    {
+                        await alsoEachPoll();
+                    }
 
-                var manager = ManagerOf(host);
-                return manager.IsInstanceRunning(instanceId) && manager.GetInputPlugin(instanceId) is not null;
-            },
-            "the instance manager of the replica registers the instance as running",
-            PoolHostBounds.Registered);
+                    var manager = ManagerOf(host);
+                    return manager.IsInstanceRunning(instanceId) && manager.GetInputPlugin(instanceId) is not null;
+                },
+                "the instance manager of the replica registers the instance as running",
+                PoolHostBounds.Registered);
+        }
+        catch (TimeoutException exception)
+        {
+            throw new TimeoutException($"{exception.Message} {DescribeStart(host, instanceId)}", exception);
+        }
+    }
+
+    private static string DescribeStart(IServiceProvider host, Guid instanceId)
+    {
+        var seen = host.GetRequiredService<PooledProxies>().StateOf(instanceId) switch
+        {
+            null => "no state",
+            InstanceState.Failed failed => $"Failed with {failed.Fault.Code}: {failed.Fault.Message}",
+            var state => state.GetType().Name,
+        };
+        var pools = string.Join(", ", host.GetRequiredService<IPoolClientRoster>().Connected().Select(pool => pool.PoolId));
+        return $"The replica has seen {seen} of the instance and is connected to the pools [{pools}].";
+    }
 
     public static Task WaitRemoteAsync(IServiceProvider host, Guid instanceId) =>
         Waits.UntilAsync(

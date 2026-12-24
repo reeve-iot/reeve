@@ -23,8 +23,6 @@ namespace Reeve.PluginHost.Tests.Cluster;
 
 internal sealed class FlowStepSilo : IAsyncDisposable
 {
-    public const string ClusterId = "pool:flow-steps";
-
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly IHost host;
@@ -32,13 +30,16 @@ internal sealed class FlowStepSilo : IAsyncDisposable
     private readonly List<IHost> clients = [];
     private bool stopped;
 
-    private FlowStepSilo(PoolRig rig, BindingHomes homes, IHost host, int gatewayPort)
+    private FlowStepSilo(string clusterId, PoolRig rig, BindingHomes homes, IHost host, int gatewayPort)
     {
+        ClusterId = clusterId;
         Rig = rig;
         Homes = homes;
         this.host = host;
         GatewayPort = gatewayPort;
     }
+
+    public string ClusterId { get; }
 
     public int GatewayPort { get; }
 
@@ -62,11 +63,12 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         (string Scope, string Instance)? builds = null)
     {
         var ports = FreePorts(4);
+        var clusterId = $"pool:flow-steps:{Guid.NewGuid():N}";
         var shared = observations ?? new ScriptedObservations();
         var scopeCalls = new DeferredInstanceCalls();
         var instanceCalls = new DeferredInstanceCalls();
-        var scope = await StartAsync(ports[0], ports[1], null, scopeCalls, beforeScopeRigStarts, shared, storage, hostCallers: hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Target, grains, homes), build: builds?.Scope);
-        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared, storage, unboundedStop, hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Source, grains, homes), instanceSiloClock, instanceSiloParticipant, builds?.Instance);
+        var scope = await StartAsync(clusterId, ports[0], ports[1], null, scopeCalls, beforeScopeRigStarts, shared, storage, hostCallers: hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Target, grains, homes), build: builds?.Scope);
+        var instance = await StartAsync(clusterId, ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared, storage, unboundedStop, hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Source, grains, homes), instanceSiloClock, instanceSiloParticipant, builds?.Instance);
         await scope.WaitUntilSeesAsync(instance.Address);
         await instance.WaitUntilSeesAsync(scope.Address);
         scopeCalls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(scope.Grains, TimeProvider.System), instance.Address));
@@ -77,7 +79,7 @@ internal sealed class FlowStepSilo : IAsyncDisposable
     public static async Task<FlowStepSilo> JoinAsync(IReadOnlyList<FlowStepSilo> members, SharedGrainStorage storage, Func<IGrainFactory, BindingHomes, IPoolCaller> hostCaller)
     {
         var ports = FreePorts(2);
-        var joined = await StartAsync(ports[0], ports[1], members[0].Address.Endpoint, null, storage: storage, hostCallers: hostCaller);
+        var joined = await StartAsync(members[0].ClusterId, ports[0], ports[1], members[0].Address.Endpoint, null, storage: storage, hostCallers: hostCaller);
         foreach (var member in members)
         {
             await member.WaitUntilSeesAsync(joined.Address);
@@ -173,7 +175,7 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         await Rig.DisposeAsync();
     }
 
-    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null, SharedGrainStorage? storage = null, bool unboundedStop = false, Func<IGrainFactory, BindingHomes, IPoolCaller>? hostCallers = null, TimeProvider? clock = null, ILifecycleParticipant<ISiloLifecycle>? participant = null, string? build = null)
+    private static async Task<FlowStepSilo> StartAsync(string clusterId, int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null, SharedGrainStorage? storage = null, bool unboundedStop = false, Func<IGrainFactory, BindingHomes, IPoolCaller>? hostCallers = null, TimeProvider? clock = null, ILifecycleParticipant<ISiloLifecycle>? participant = null, string? build = null)
     {
         var homes = new BindingHomes();
         var rig = await PoolRig.StartAsync(beforeStart: started => beforeRigStarts?.Invoke(started, homes), instanceCalls: calls, homes: homes, observations: observations);
@@ -203,7 +205,7 @@ internal sealed class FlowStepSilo : IAsyncDisposable
 
         builder.UseOrleans(orleans =>
         {
-            orleans.UseLocalhostClustering(siloPort, gatewayPort, primary, ClusterId, ClusterId);
+            orleans.UseLocalhostClustering(siloPort, gatewayPort, primary, clusterId, clusterId);
             if (build is not null)
             {
                 orleans.Configure<SiloOptions>(options => options.SiloName = PoolSiloName.Of(build));
@@ -231,7 +233,7 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         var started = builder.Build();
         await started.StartAsync();
         _ = started.Services.GetRequiredService<PoolEnvelopeRuntime>();
-        return new FlowStepSilo(rig, homes, started, gatewayPort);
+        return new FlowStepSilo(clusterId, rig, homes, started, gatewayPort);
     }
 
     private static async Task UntilAsync<T>(T current, IAsyncEnumerable<T> updates, Func<T, bool> seen, CancellationToken cancellationToken)

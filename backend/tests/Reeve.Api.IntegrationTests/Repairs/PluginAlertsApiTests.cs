@@ -45,7 +45,7 @@ public sealed class PluginAlertsApiTests : IDisposable
 
     private async Task<(Guid InstanceId, PluginIssueRegistry Registry)> SeedStubInstanceAndRegistryAsync()
     {
-        var instanceId = await factory.CreatePluginInstanceAsync(StubRepairsPluginFactory.PluginTypeIdValue, "Stub Repairs Instance");
+        var instanceId = await factory.CreateStoppedPluginInstanceAsync(StubRepairsPluginFactory.PluginTypeIdValue, "Stub Repairs Instance");
         return (instanceId, BuildRegistry(instanceId));
     }
 
@@ -126,7 +126,7 @@ public sealed class PluginAlertsApiTests : IDisposable
     public async Task Two_registries_raising_the_same_code_produce_one_alert()
     {
         await SignInAsAdminAsync("plugin-alerts-dedup");
-        var instanceId = await factory.CreatePluginInstanceAsync(StubRepairsPluginFactory.PluginTypeIdValue, "Dedup");
+        var instanceId = await factory.CreateStoppedPluginInstanceAsync(StubRepairsPluginFactory.PluginTypeIdValue, "Dedup");
 
         await BuildRegistry(instanceId).RaiseIssueAsync("dedup-code", PluginSeverity.Warning, "first");
         await BuildRegistry(instanceId).RaiseIssueAsync("dedup-code", PluginSeverity.Critical, "second");
@@ -181,7 +181,7 @@ public sealed class PluginAlertsApiTests : IDisposable
     public async Task A_caller_who_may_see_but_not_act_on_an_alert_is_refused_the_repair()
     {
         await SignInAsAdminAsync("plugin-alerts-viewer");
-        var instanceId = await factory.CreatePluginInstanceAsync(StubRepairsPluginFactory.PluginTypeIdValue, "Viewer");
+        var instanceId = await factory.CreateStoppedPluginInstanceAsync(StubRepairsPluginFactory.PluginTypeIdValue, "Viewer");
         await BuildRegistry(instanceId).RaiseIssueAsync(
             "secret_unreadable", PluginSeverity.Error, "x", repairFlowId: StubRepairsPluginFactory.FlowIdValue);
         var alertId = await AlertIdAsync(instanceId, "secret_unreadable");

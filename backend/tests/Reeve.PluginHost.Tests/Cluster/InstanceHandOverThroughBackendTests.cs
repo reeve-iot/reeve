@@ -285,8 +285,8 @@ public sealed class InstanceHandOverThroughBackendTests
                 orleans.UseStaticClustering(new IPEndPoint(IPAddress.Loopback, Leaving.GatewayPort), new IPEndPoint(IPAddress.Loopback, Staying.GatewayPort));
                 orleans.Configure<ClusterOptions>(options =>
                 {
-                    options.ClusterId = FlowStepSilo.ClusterId;
-                    options.ServiceId = FlowStepSilo.ClusterId;
+                    options.ClusterId = Leaving.ClusterId;
+                    options.ServiceId = Leaving.ClusterId;
                 });
             });
             client = builder.Build();
