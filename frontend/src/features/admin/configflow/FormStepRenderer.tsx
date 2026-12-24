@@ -9,6 +9,7 @@ import Typography from '@mui/material/Typography'
 import type { ConfigFlowStep } from '../../../contracts/generated/configFlow'
 import type { PluginConfigFieldResponse } from '../../../contracts/generated/plugins'
 import { SecretField } from '../../secrets/SecretField'
+import { LargeTextField } from '../../secrets/LargeTextField'
 import { PluginSelectField } from '../PluginSelectField'
 import { configHostFieldErrors } from '../pluginConfigHosts'
 
@@ -113,19 +114,16 @@ export function FormStepRenderer({ step, isPending, onSubmit, onBack, onCancel, 
 
           if (field.type === 'LargeText') {
             return (
-              <TextField
+              <LargeTextField
                 key={field.name}
                 label={field.label}
-                size="small"
-                multiline
                 rows={5}
                 value={value}
-                onChange={(event) => handleChange(field.name, event.target.value)}
+                onChange={(next) => handleChange(field.name, next)}
                 onBlur={() => markTouched(field.name)}
                 required={field.required}
-                helperText={error ?? field.description}
+                helperText={error ?? field.description ?? undefined}
                 error={Boolean(error)}
-                fullWidth
               />
             )
           }

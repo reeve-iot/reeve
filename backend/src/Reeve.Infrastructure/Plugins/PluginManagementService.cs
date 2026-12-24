@@ -1620,15 +1620,17 @@ public sealed partial class PluginManagementService(
         return actions;
     }
 
-    private const string SensitiveMaskSentinel = "***";
+    private const string SensitiveMaskSentinel = SecretMask.Value;
 
     internal async Task ValidateSecretBindingsAsync(Guid actorUserId, IReadOnlyDictionary<string, string> incoming,
         IReadOnlyDictionary<string, string> prior, IReadOnlyCollection<PluginConfigField> schema,
         IReadOnlyCollection<string>? flowSensitiveFields, IReadOnlyDictionary<string, string> submitted, CancellationToken ct,
         IReadOnlyDictionary<string, string>? priorReadable = null)
     {
+        var secretFields = SecretBearingFields.Of(schema, flowSensitiveFields).Names;
+        SecretMask.RefuseMixed(submitted, secretFields);
         RequireSecretReferencesPolicy.ValidateSubmittedValues(submitted,
-            SecretBearingFields.Of(schema, flowSensitiveFields).Names, RequiresReferences, secretProviderRegistry,
+            secretFields, RequiresReferences, secretProviderRegistry,
             prior, priorReadable);
         var changedBindings = SecretReferenceMerge.HasBindingChanges(
             SecretReferenceMerge.WithNullableValues(prior), SecretReferenceMerge.WithNullableValues(incoming));
