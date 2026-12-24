@@ -152,13 +152,12 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
                 SELECT id FROM core.device_model_jobs
                 WHERE kind = ANY({wanted})
                   AND ((state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= now()))
-                       OR (state = 'running' AND (claimed_by IS NULL OR lease_until <= now())))
+                       OR state = 'running')
                 ORDER BY created_at
                 FOR UPDATE SKIP LOCKED LIMIT 1
             )
             UPDATE core.device_model_jobs AS job
-            SET state = 'running', claimed_by = NULL, lease_until = now() + interval '5 minutes',
-                attempts = attempts + 1, updated_at = now()
+            SET state = 'running', attempts = attempts + 1, updated_at = now()
             FROM candidate WHERE job.id = candidate.id
             RETURNING job.*
             """).AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);

@@ -17,6 +17,11 @@ Fixed:
 - **A session renewed by a WebSocket behind Traefik keeps its `Secure` cookie.** Traefik sends `X-Forwarded-Proto: wss`
   for a WebSocket, and the backend did not count it as HTTPS.
 
+Upgrading from 1.6.0:
+
+- **A full stop.** This release has a database migration: stop every replica and start the fleet on this release
+  ([the full stop](docs/operations/upgrading.md#the-full-stop)).
+
 ## [1.6.0] - 2026-12-24
 
 Added:
