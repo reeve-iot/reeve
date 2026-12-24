@@ -1282,7 +1282,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     loadedDocumentFault,
   })
 
-  const { ConfirmDialog } = useUnsavedChanges(isDirty, { context: 'workflow' })
+  const { confirmDialog } = useUnsavedChanges(isDirty, { context: 'workflow' })
   const closeOnceClean = useRef(false)
   useEffect(() => {
     closeWhenClean(closeOnceClean, isDirty, onClose)
@@ -1650,7 +1650,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
         />
       )}
 
-      <ConfirmDialog />
+      {confirmDialog}
 
       <RollbackConfirm workflow={workflow} savable={savable} submit={submit} setRollbackConfirm={setRollbackConfirm} readDocument={readDocument} rollbackConfirm={rollbackConfirm} />
     </Box>
