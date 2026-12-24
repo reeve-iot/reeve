@@ -376,6 +376,95 @@ describe('useWorkflowDebugSession', () => {
     expect(mockConnection.stop).not.toHaveBeenCalled()
   })
 
+  describe('when the session is gone', () => {
+    const OTHER_SESSION_ID = 'session-eeee-ffff-0000-111111111111'
+    const notFound = () => HttpResponse.json({ status: 404, detail: 'Debug session not found' }, { status: 404 })
+
+    let gone = false
+
+    beforeEach(() => {
+      gone = false
+      server.use(
+        http.get('/api/workflows/debug-sessions/:id', ({ params }) =>
+          gone && params.id === SESSION_ID ? notFound() : HttpResponse.json(buildSession({ id: String(params.id), status: 'Running' }))),
+        http.get('/api/workflows/debug-sessions/:id/snapshots', () => HttpResponse.json([])),
+        http.delete('/api/workflows/debug-sessions/:id', notFound),
+      )
+    })
+
+    const watchSession = async () => {
+      const hook = renderHook(
+        ({ sessionId }: { sessionId: string | null }) => useWorkflowDebugSession({ workflowId: WORKFLOW_ID, sessionId }),
+        { wrapper, initialProps: { sessionId: SESSION_ID as string | null } },
+      )
+      await waitFor(() => expect(hook.result.current.isConnected).toBe(true))
+      await waitFor(() => expect(hook.result.current.session?.status).toBe('Running'))
+      return hook
+    }
+
+    const listener = (event: string) =>
+      mockConnection.on.mock.calls.find((call) => call[0] === event)![1] as (payload: string) => void
+
+    it('says so once the hub is back, and no longer reports the run', async () => {
+      const { result } = await watchSession()
+      act(() => { listener('Paused')(JSON.stringify(buildSnapshot('n3'))) })
+      expect(result.current.isPaused).toBe(true)
+      expect(result.current.isSessionLost).toBe(false)
+
+      gone = true
+      const reconnected = mockConnection.onreconnected.mock.calls[0]![0] as () => void
+      act(() => { reconnected() })
+
+      await waitFor(() => expect(result.current.isSessionLost).toBe(true), { timeout: 4_000 })
+      expect(result.current.session).toBeNull()
+      expect(result.current.isPaused).toBe(false)
+      expect(result.current.currentPauseNodeId).toBeNull()
+    })
+
+    it('says so when a command finds no session, instead of a command error', async () => {
+      const { result } = await watchSession()
+      mockConnection.invoke.mockResolvedValueOnce({ outcome: 'NotFound', status: null })
+
+      await act(async () => { await result.current.step() })
+
+      expect(result.current.isSessionLost).toBe(true)
+      expect(result.current.session).toBeNull()
+      expect(result.current.commandError).toBeNull()
+    })
+
+    it('deletes a session that is already gone without an error', async () => {
+      const { result } = await watchSession()
+
+      await act(async () => { await expect(result.current.deleteSession()).resolves.toBeUndefined() })
+    })
+
+    it('starts the next session clean', async () => {
+      const { result, rerender } = await watchSession()
+      mockConnection.invoke.mockResolvedValueOnce({ outcome: 'NotFound', status: null })
+      await act(async () => { await result.current.kill() })
+      expect(result.current.isSessionLost).toBe(true)
+
+      rerender({ sessionId: OTHER_SESSION_ID })
+
+      expect(result.current.isSessionLost).toBe(false)
+      await waitFor(() => expect(result.current.session?.id).toBe(OTHER_SESSION_ID))
+    })
+
+    it('does not carry a refused command or a pause into the next session', async () => {
+      const { result, rerender } = await watchSession()
+      act(() => { listener('Paused')(JSON.stringify(buildSnapshot('n3'))) })
+      mockConnection.invoke.mockResolvedValueOnce({ outcome: 'WrongState', status: 'Running' })
+      await act(async () => { await result.current.step() })
+      expect(result.current.commandError).toContain('WrongState')
+
+      rerender({ sessionId: OTHER_SESSION_ID })
+
+      expect(result.current.commandError).toBeNull()
+      expect(result.current.isPaused).toBe(false)
+      expect(result.current.latestSnapshot).toBeNull()
+    })
+  })
+
   it('does not query when enabled=false', () => {
     let queryCalled = false
     server.use(
