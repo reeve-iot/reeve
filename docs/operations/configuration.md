@@ -1122,6 +1122,8 @@ from `/etc/hosts` is not resolved by the resolver; give it as an address. The re
 - Proxies `/api/` with gzip off (against BREACH), a 120 s read and 60 s send timeout; `/hubs/` and the camera socket
   locations with the WebSocket upgrade and 3600 s timeouts (without the upgrade headers a socket answers 400). The
   upstream is never marked down (`max_fails=0`).
+- Passes on the `X-Forwarded-Proto` of a proxy in front of it, with `wss` sent as `https`, and sends `http` when there is
+  none. The backend marks its cookies `Secure` from it.
 - Serves `/manifest.webmanifest` as `application/manifest+json`, and `/.well-known/assetlinks.json` as exactly
   `application/json`, with 404 when the file is missing rather than the application's fallback page.
 - Falls back to `index.html` for every other path.

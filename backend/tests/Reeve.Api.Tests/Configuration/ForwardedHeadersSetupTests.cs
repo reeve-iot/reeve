@@ -29,7 +29,7 @@ public sealed class ForwardedHeadersSetupTests
         ("ForwardedHeaders:ForwardedForHeaderName", "CF-Connecting-IP"));
 
     private static async Task<HttpContext> SendAsync(
-        IConfiguration configuration, string peer, string? forwardedFor, string? originalFor = null)
+        IConfiguration configuration, string peer, string? forwardedFor, string? originalFor = null, string? forwardedProto = null)
     {
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.Parse(peer);
@@ -41,6 +41,11 @@ public sealed class ForwardedHeadersSetupTests
         if (originalFor is not null)
         {
             context.Request.Headers["X-Original-For"] = originalFor;
+        }
+
+        if (forwardedProto is not null)
+        {
+            context.Request.Headers["X-Forwarded-Proto"] = forwardedProto;
         }
 
         return await RunAsync(configuration, context);
@@ -110,6 +115,28 @@ public sealed class ForwardedHeadersSetupTests
         var context = await SendAsync(twoHops, "172.18.0.3", $"{Client}, 172.18.0.1");
 
         context.Connection.RemoteIpAddress.Should().Be(IPAddress.Parse(Client));
+    }
+
+    [Theory]
+    [InlineData("1", Client)]
+    [InlineData("2", $"{Client}, 172.18.0.1")]
+    [InlineData("1", $"{Client}, 172.18.0.1")]
+    [InlineData("3", $"{Client}, 172.18.0.1, 172.18.0.4")]
+    public async Task The_scheme_named_once_by_the_edge_is_honoured_however_many_hops_follow(string forwardLimit, string forwardedFor)
+    {
+        var configuration = Config(("ForwardedHeaders:Enabled", "true"), ("ForwardedHeaders:ForwardLimit", forwardLimit));
+
+        var context = await SendAsync(configuration, "172.18.0.3", forwardedFor, forwardedProto: "https");
+
+        context.Request.IsHttps.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_untrusted_peer_cannot_name_the_scheme()
+    {
+        var context = await SendAsync(TrustsProxy, "198.51.100.9", Client, forwardedProto: "https");
+
+        context.Request.IsHttps.Should().BeFalse();
     }
 
     [Fact]

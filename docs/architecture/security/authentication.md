@@ -421,7 +421,9 @@ another header instead, such as a CDN's single-value `CF-Connecting-IP` with `Fo
 trust rules apply, and the origin must again accept only the CDN's ranges, or the header can be forged.
 Anything on a private network that reaches the backend without the proxy can name its counted address;
 an operator whose backend is reachable that way sets the trusted networks to the proxy's address or
-narrowest subnet. Operator settings are in [configuration](../../operations/configuration.md).
+narrowest subnet. The same middleware takes the request's scheme from `X-Forwarded-Proto`, which decides whether
+cookies are `Secure`; the Compose frontend passes on the value of a proxy in front of it. Operator settings
+are in [configuration](../../operations/configuration.md).
 
 ## Passkeys
 

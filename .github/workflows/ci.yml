@@ -722,6 +722,7 @@ jobs:
               - 'services/adapter-protocol/**'
               - 'schemas/**'
               - 'mobile/Reeve.Mobile.Core/**'
+              - 'frontend/nginx.conf'
               - 'tools/Directory.Build.targets'
             mobile:
               - *workflows
