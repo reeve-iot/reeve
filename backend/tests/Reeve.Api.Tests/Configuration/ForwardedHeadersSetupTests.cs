@@ -213,6 +213,37 @@ public sealed class ForwardedHeadersSetupTests
         ForwardedHeadersSetup.ForwardedForWasIgnored(context, ForwardedHeadersSetup.ForwardedForHeaderName(CdnHeader)).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("wss", true)]
+    [InlineData("WSS", true)]
+    [InlineData("https", true)]
+    [InlineData("ws", false)]
+    [InlineData("http", false)]
+    [InlineData(null, false)]
+    public async Task A_socket_a_trusted_proxy_took_over_tls_counts_as_https(string? forwardedProto, bool https)
+    {
+        var context = await SendAsync(TrustsProxy, Proxy, Client, forwardedProto: forwardedProto);
+
+        context.Request.IsHttps.Should().Be(https);
+    }
+
+    [Fact]
+    public async Task An_untrusted_peer_cannot_make_its_socket_count_as_https()
+    {
+        var context = await SendAsync(TrustsProxy, "198.51.100.9", Client, forwardedProto: "wss");
+
+        context.Request.IsHttps.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_socket_does_not_count_as_https_unless_forwarded_headers_are_enabled()
+    {
+        var context = await SendAsync(
+            Config(("ForwardedHeaders:KnownProxies:0", Proxy)), Proxy, Client, forwardedProto: "wss");
+
+        context.Request.IsHttps.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Forwarded_headers_are_ignored_unless_enabled()
     {

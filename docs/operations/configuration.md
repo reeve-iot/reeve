@@ -316,7 +316,7 @@ policy, and one person's wrong passwords block everyone**, unless forwarded head
 
 | Setting | Default | Effect |
 |---|---|---|
-| `ForwardedHeaders:Enabled` | `false` in the backend; `true` in the Compose stack and the Helm chart | Honour `X-Forwarded-For` and `X-Forwarded-Proto` |
+| `ForwardedHeaders:Enabled` | `false` in the backend; `true` in the Compose stack and the Helm chart | Honour `X-Forwarded-For` and `X-Forwarded-Proto`. A proxy may name a WebSocket's scheme `wss`, as Traefik does; it counts as `https` |
 | `ForwardedHeaders:TrustedNetworks` | unset: `127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` | CIDRs or single addresses whose forwarded headers are trusted, separated by commas, semicolons or whitespace. Set, it replaces the default |
 | `ForwardedHeaders:KnownNetworks__<n>`, `ForwardedHeaders:KnownProxies__<n>` | unset | The same trust as indexed lists, CIDRs and addresses respectively. Any entry in either also replaces the default |
 | `ForwardedHeaders:ForwardLimit` | `1` | How many `X-Forwarded-For` entries to unwind from the right; see below |
@@ -1122,8 +1122,8 @@ from `/etc/hosts` is not resolved by the resolver; give it as an address. The re
 - Proxies `/api/` with gzip off (against BREACH), a 120 s read and 60 s send timeout; `/hubs/` and the camera socket
   locations with the WebSocket upgrade and 3600 s timeouts (without the upgrade headers a socket answers 400). The
   upstream is never marked down (`max_fails=0`).
-- Passes on the `X-Forwarded-Proto` of a proxy in front of it, with `wss` sent as `https`, and sends `http` when there is
-  none. The backend marks its cookies `Secure` from it.
+- Passes on the `X-Forwarded-Proto` of a proxy in front of it, and sends `http` when there is none. The backend marks its
+  cookies `Secure` from it.
 - Serves `/manifest.webmanifest` as `application/manifest+json`, and `/.well-known/assetlinks.json` as exactly
   `application/json`, with 404 when the file is missing rather than the application's fallback page.
 - Falls back to `index.html` for every other path.

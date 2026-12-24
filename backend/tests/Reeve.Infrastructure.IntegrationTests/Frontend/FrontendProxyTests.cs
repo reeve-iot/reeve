@@ -27,9 +27,9 @@ public sealed class FrontendProxyTests(FrontendProxyFixture proxy) : IClassFixtu
 
     [Theory]
     [MemberData(nameof(ProxiedPaths))]
-    public async Task A_proxy_that_names_a_secure_web_socket_counts_as_https(string path)
+    public async Task The_backend_learns_that_an_outer_proxy_took_a_secure_web_socket(string path)
     {
-        (await SchemeSeenByTheBackendAsync(path, "wss")).Should().Be("https");
+        (await SchemeSeenByTheBackendAsync(path, "wss")).Should().Be("wss");
     }
 
     private async Task<string> SchemeSeenByTheBackendAsync(string path, string? outerProxyScheme)

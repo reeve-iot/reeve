@@ -108,10 +108,24 @@ public static class ForwardedHeadersSetup
         if (Build(configuration) is { } options)
         {
             app.UseForwardedHeaders(options);
+            app.UseHttpsForSecureWebSockets();
             app.UseUncountedProxyWarning(headerName, options, logger);
         }
 
         return app.UseIgnoredForwardedForWarning(headerName, logger);
+    }
+
+    private static void UseHttpsForSecureWebSockets(this IApplicationBuilder app)
+    {
+        app.Use((context, next) =>
+        {
+            if (string.Equals(context.Request.Scheme, Uri.UriSchemeWss, StringComparison.OrdinalIgnoreCase))
+            {
+                context.Request.Scheme = Uri.UriSchemeHttps;
+            }
+
+            return next(context);
+        });
     }
 
     private static void UseUncountedProxyWarning(
