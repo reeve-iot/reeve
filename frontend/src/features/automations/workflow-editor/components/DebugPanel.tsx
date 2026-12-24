@@ -135,9 +135,10 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
 
       {sessionLost && (
         <Alert severity="warning" data-testid="debug-session-lost" sx={{ borderRadius: 0 }}>
-          The debugger lost this run, most likely because Reeve restarted. The run goes on without the debugger and does not
-          stop at breakpoints any more. Its result is in the run history of this workflow. To step through it again, start a
-          new debug session.
+          The debugger lost this run, most likely because Reeve restarted, and cannot control it any more. A run that was
+          moving goes on and does not stop at breakpoints. A run that was paused either goes on or is cancelled after a
+          few minutes. The run history of this workflow shows how it ended. To step through it again, start a new debug
+          session.
         </Alert>
       )}
 
