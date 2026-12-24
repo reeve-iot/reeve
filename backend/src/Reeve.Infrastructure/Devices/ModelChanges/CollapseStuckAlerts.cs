@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Domain.Entities;
@@ -14,14 +13,13 @@ public sealed class CollapseStuckAlerts(
     ICollapseStuckFacts facts,
     IPluginIssueRegistryFactory registries,
     IOpenAlertReader openAlerts,
-    ISystemClock clock,
     ILogger<CollapseStuckAlerts> logger) : ICollapseStuckAlerts
 {
     public const string Code = "device.collapse_stuck";
     public const int Threshold = 5;
 
     private const string Kind = "plugin.issue";
-    private const string NoErrorRecorded = "none recorded, the worker stopped before reporting one";
+    private const string NoErrorRecorded = "none recorded, see the log of the backend";
 
     public async Task RaiseAsync(DeviceModelJob job, string lastError, CancellationToken cancellationToken)
     {
@@ -80,7 +78,7 @@ public sealed class CollapseStuckAlerts(
         }
 
         var withAlert = open.Select(item => item.JobId).ToHashSet();
-        foreach (var job in await facts.ReadStuckJobsAsync(Threshold, clock.UtcNow, cancellationToken).ConfigureAwait(false))
+        foreach (var job in await facts.ReadStuckJobsAsync(Threshold, cancellationToken).ConfigureAwait(false))
             if (!withAlert.Contains(job.Id)) await RaiseAsync(job, NoErrorRecorded, cancellationToken).ConfigureAwait(false);
         return cleared;
     }

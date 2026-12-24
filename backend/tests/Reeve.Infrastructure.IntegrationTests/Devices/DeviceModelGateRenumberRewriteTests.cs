@@ -4,7 +4,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices.ModelChanges;
@@ -81,21 +80,21 @@ public sealed class DeviceModelGateRenumberRewriteTests
 
     private static DeviceModelGate Gate(ReeveDbContext db, IDeviceModelJobStore? jobs = null)
     {
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         return GateTestKit.Gate(db, jobs ?? new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
     }
 
     private static Task<DeviceModelGateResult> RenumberAsync(ReeveDbContext db, Rig rig) =>
         Gate(db).ApplyAsync(rig.SourceId, ModelChangeOrigin.Discovery, Strip(4), CancellationToken.None);
 
-    private static async Task DrainWorkerAsync(Rig rig)
+    private static async Task DrainJobsAsync(Rig rig)
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => Open(rig));
-        services.AddSingleton<IDeviceModelJobSignal>(new DeviceModelJobSignal());
+        services.AddSingleton<IDeviceModelJobSignal>(Substitute.For<IDeviceModelJobSignal>());
         services.AddScoped<IDeviceModelJobStore, EfDeviceModelJobStore>();
         services.AddScoped<IDeviceModelFindingStore, EfDeviceModelFindingStore>();
         services.AddScoped<IDeviceReferenceSource, AutomationTriggerReferenceSource>();
@@ -108,9 +107,9 @@ public sealed class DeviceModelGateRenumberRewriteTests
         services.AddSingleton(Substitute.For<IDeviceModelRedescribeHandler>());
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
         await using var provider = services.BuildServiceProvider();
-        var worker = new DeviceModelJobWorker(provider.GetRequiredService<IServiceScopeFactory>(), new DeviceModelJobSignal(),
-            Options.Create(new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance);
-        for (var turn = 0; turn < 20 && await worker.RunOneAsync(CancellationToken.None); turn++) { }
+        var runner = new DeviceModelJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DeviceModelJobRunner>.Instance);
+
+        await runner.DrainAsync([DeviceModelJobKinds.Revalidate, DeviceModelJobKinds.Settle, DeviceModelJobKinds.Collapse], CancellationToken.None);
     }
 
     private static string KeyOf(AutomationTrigger trigger) =>
@@ -143,7 +142,7 @@ public sealed class DeviceModelGateRenumberRewriteTests
         var rig = await SeedAsync(nameof(The_scan_after_a_rewriting_renumber_raises_no_finding_and_disables_nothing));
         await using (var db = Open(rig)) await RenumberAsync(db, rig);
 
-        await DrainWorkerAsync(rig);
+        await DrainJobsAsync(rig);
 
         await using var check = Open(rig);
         (await check.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync()).Should().BeEmpty();

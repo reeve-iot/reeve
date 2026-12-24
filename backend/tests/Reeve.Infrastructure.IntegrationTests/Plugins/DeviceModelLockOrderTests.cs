@@ -604,7 +604,7 @@ public sealed class DeviceModelLockOrderTests
 
     private static (IDeviceModelGate Gate, IDeviceModelJobSignal Signal) Gate(ReeveDbContext db)
     {
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         return (GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal), signal);
     }
 

@@ -10,5 +10,5 @@ public interface ICollapseStuckFacts
 
     Task<IReadOnlySet<Guid>> ReadLiveJobIdsAsync(IReadOnlyCollection<Guid> jobIds, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<DeviceModelJob>> ReadStuckJobsAsync(int threshold, DateTimeOffset now, CancellationToken cancellationToken);
+    Task<IReadOnlyList<DeviceModelJob>> ReadStuckJobsAsync(int threshold, CancellationToken cancellationToken);
 }

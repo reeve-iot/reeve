@@ -44,7 +44,7 @@ public sealed class PluginUpkeepAcrossReplicasTests : IAsyncLifetime
         var interrupted = await Operations(lost).BeginAsync(Install, TestContext.Current.CancellationToken);
 
         await cluster.KillAsync(lost);
-        await survivor.Grains.GetGrain<IPluginUpkeepGrain>(0).EnsureRunning();
+        await cluster.EnsureRunningAsync<IPluginUpkeepGrain>();
 
         await Spin.UntilAsync(async () => (await OpenAsync(survivor)).Count == 0, TimeSpan.FromMinutes(2));
         await using (var db = TestDbContextFactory.Create(database, ensureFresh: false))

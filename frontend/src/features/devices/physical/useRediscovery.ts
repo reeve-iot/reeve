@@ -35,7 +35,7 @@ const POLL_BACKOFF_CEILING_MS = 15_000
 
 function progressOf(job: RediscoveryJobResponse | undefined, starting: boolean): { label: string; step: number; value: number } {
   if (!job || starting) return { label: 'Sending the request', step: 1, value: 10 }
-  if (job.state === 'queued') return { label: 'Queued, waiting for a worker', step: 1, value: 25 }
+  if (job.state === 'queued') return { label: 'Queued, waiting for its turn', step: 1, value: 25 }
   return { label: 'Asking the plugin to describe the device', step: 2, value: 60 }
 }
 

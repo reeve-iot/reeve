@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Domain.Entities;
@@ -26,10 +25,8 @@ public sealed class CollapseStuckAlertsTests
     {
         facts.ReadAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(new CollapseStuckFacts(Instance, "strip", "Strip", ["Plug A", "Plug B"]));
-        facts.ReadStuckJobsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns([]);
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
-        return new CollapseStuckAlerts(facts, issues, issues, clock, NullLogger<CollapseStuckAlerts>.Instance);
+        facts.ReadStuckJobsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        return new CollapseStuckAlerts(facts, issues, issues, NullLogger<CollapseStuckAlerts>.Instance);
     }
 
     private static DeviceModelJob Job(int attempts, Guid? sourceId = null)
@@ -94,7 +91,7 @@ public sealed class CollapseStuckAlertsTests
     }
 
     [Fact]
-    public async Task A_failing_registry_never_reaches_the_worker()
+    public async Task A_failing_registry_never_reaches_the_caller()
     {
         var service = Create();
         issues.FailNext = true;
@@ -154,7 +151,7 @@ public sealed class CollapseStuckAlertsTests
     {
         var service = Create();
         var crashing = Job(6);
-        facts.ReadStuckJobsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns([crashing]);
+        facts.ReadStuckJobsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([crashing]);
         LiveJobs(crashing.Id);
 
         await service.ReconcileAsync(CancellationToken.None);

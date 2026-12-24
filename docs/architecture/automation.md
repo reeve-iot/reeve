@@ -209,14 +209,14 @@ seconds ahead. It also evaluates helpers that depend on the time ([evaluation](#
   so an occurrence that falls due meanwhile is caught up by the next one.
 - **The start point.** The clock looks at occurrences later than the mark (the trigger's creation while it has none) and
   later than the last edit of the automation. Enabling or editing an automation therefore never runs a past occurrence.
-- **Catching up.** The newest occurrence that is at most 10 minutes old runs once. When every open one is older, the mark
-  moves to now and `automation.schedule_missed` is raised with the first missed time. A start that fails or is not decided
-  within 30 seconds is reported the same way. The 10 minutes are a constant: a field per trigger would serve few people.
-- **Failover.** After a crash of its replica the grain activates on another one within seconds to about a minute, after a
-  power cut within about 70 seconds. The marks make it run what was due in between.
+- **Catching up.** The newest occurrence that is at most 10 minutes old runs once. When every open one is older, the
+  mark moves to now and `automation.schedule_missed` is raised with the first missed time. A start that fails or is not
+  decided within 30 seconds is reported the same way. The 10 minutes are a constant.
+- **Failover.** The grain activates on another replica within a minute after its replica stopped or was declared dead by
+  Orleans; after a power cut that is about 75 seconds in all. The marks make it run what was due in between.
 - **Plugins first.** A clock that has just activated starts nothing until every enabled plugin instance runs, for at most
-  2 minutes, because a run that starts earlier could not command a device. When every backend has
-  just started, it also waits for the adapters, within the same 2 minutes.
+  2 minutes, because a run that starts earlier could not command a device. While no backend has run
+  for 2 minutes yet, it also waits for the adapters.
 - **PostgreSQL away.** The mark, the gate and the run all need it, so nothing starts. The clock keeps its last list and
   tries again at each tick, under the same 10-minute rule.
 
@@ -459,8 +459,6 @@ Expressions are parsed and size-checked at write time.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.
-- Counter increments are debounced per replica (200 ms) and flushed under a per-helper cluster-wide advisory lock, so
-  none is lost across replicas.
 
 Changing a helper's value type is refused, listing the blockers, while any of these names the helper: an unfinished
 run or parked suspension of a version that reads or writes it, a `SetHelperValue` or `IncrementHelper` node, a state-change trigger

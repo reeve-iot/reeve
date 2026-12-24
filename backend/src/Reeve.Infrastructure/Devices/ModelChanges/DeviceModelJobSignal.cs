@@ -1,22 +1,34 @@
+using Microsoft.Extensions.Logging;
 using Reeve.Application.Devices.ModelChanges;
+using Reeve.Application.Workflows;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Maintenance;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
-public sealed class DeviceModelJobSignal : IDeviceModelJobSignal
+public sealed partial class DeviceModelJobSignal(IBackendCluster cluster, ILogger<DeviceModelJobSignal> logger) : IDeviceModelJobSignal
 {
-    private readonly SemaphoreSlim pulse = new(0, 1);
-
     public void Pulse()
     {
-        try { pulse.Release(); }
-        catch (SemaphoreFullException) { }
+        _ = AskForRunAsync(DeviceModelJobsStep.Name);
+        _ = AskForRunAsync(DeviceRedescribeStep.Name);
     }
 
-    public async Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    private async Task AskForRunAsync(string step)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        linked.CancelAfter(timeout);
-        try { await pulse.WaitAsync(linked.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+        try
+        {
+            await cluster.Grains.GetGrain<IMaintenanceGrain>(0).StartNowAsync(step).ConfigureAwait(false);
+        }
+        catch (WorkflowHostStartingException)
+        {
+        }
+        catch (Exception exception)
+        {
+            LogRunNotAsked(logger, exception, step);
+        }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The background step {Step} could not be asked to run. Its jobs are saved, and it takes them up within 30 seconds once a replica runs it.")]
+    private static partial void LogRunNotAsked(ILogger logger, Exception exception, string step);
 }

@@ -16,7 +16,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
 
     [Fact]
     public Task Crash_of_each_backend_in_turn() => RunAsync(
-        "the work of a crashed backend moves to the others within seconds",
+        "the other backends answer in place of a crashed one at once and go on with its schedules within a minute",
         async report =>
         {
             var begin = DateTimeOffset.UtcNow;

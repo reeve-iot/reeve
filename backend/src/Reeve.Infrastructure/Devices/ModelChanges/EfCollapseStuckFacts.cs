@@ -31,10 +31,10 @@ public sealed class EfCollapseStuckFacts(ReeveDbContext db) : ICollapseStuckFact
         return live.ToHashSet();
     }
 
-    public async Task<IReadOnlyList<DeviceModelJob>> ReadStuckJobsAsync(int threshold, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DeviceModelJob>> ReadStuckJobsAsync(int threshold, CancellationToken cancellationToken)
         => await db.DeviceModelJobs.AsNoTracking()
             .Where(j => j.Kind == DeviceModelJobKinds.Collapse && j.Attempts >= threshold
-                && (j.State == DeviceModelJobStates.Queued || (j.State == DeviceModelJobStates.Running && j.LeaseUntilUtc <= now))
+                && j.State == DeviceModelJobStates.Queued
                 && db.DeviceSources.Any(s => s.Id == j.SourceId))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 }

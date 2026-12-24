@@ -68,6 +68,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         await StartSilosAsync();
         var holder = await HolderAsync();
         await cluster.StopAsync(holder);
+        await cluster.EnsureRunningAsync<IAutomationClock>();
 
         time.Advance(TimeSpan.FromMinutes(6));
         await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "no silo started the automation");
@@ -93,6 +94,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         fired.Should().BeEmpty("a stopping replica starts no runs");
 
         await cluster.StopAsync(holder);
+        await cluster.EnsureRunningAsync<IAutomationClock>();
         await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "no silo started the automation");
         fired.Should().ContainSingle().Which.Silo.Should().NotBe(holder.Name);
     }
@@ -140,6 +142,21 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         await StartSilosAsync();
 
         await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "the clock waits for the adapters");
+    }
+
+    [Fact]
+    public async Task A_clock_that_moved_waits_for_the_adapters_only_until_a_replica_has_run_for_two_minutes()
+    {
+        plugins.AreAdaptersConnected = false;
+        await ClockSeed.CronAsync(db, "* * * * *");
+        time.SetUtcNow(TimeProvider.System.GetUtcNow().AddSeconds(90));
+        await StartSilosAsync();
+        await TickedAsync();
+        fired.Should().BeEmpty("every replica has just started");
+
+        time.Advance(AutomationClockGrain.LongestWaitForPlugins - TimeSpan.FromSeconds(10));
+
+        await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "the clock counts the two minutes from its own start");
     }
 
     [Fact]
