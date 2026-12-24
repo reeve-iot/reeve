@@ -85,8 +85,8 @@ receives the event and needs no owner.
 | `BackendCluster:SiloPort` | `11111` | The TCP port of the silo, 1 to 65535. The silo listens on all addresses (on all IPv6 addresses when it advertises an IPv6 one) |
 | `BackendCluster:AdvertisedAddress` | unset | The address the other replicas dial, an IP written in full (`10.4.0.7`), never a host name |
 
-Without `AdvertisedAddress` the silo advertises the first IPv4 address of the host that is neither loopback nor
-link-local. A host with none does not start: the process exits with a message that names the setting. A host name, an abbreviated address and a wildcard address are refused at start-up. The Helm chart
+Without `AdvertisedAddress` the silo advertises the lowest IPv4 address of the host that is neither loopback nor
+link-local, so a container in two networks keeps its address over a restart. A host with none does not start: the process exits with a message that names the setting. A host name, an abbreviated address and a wildcard address are refused at start-up. The Helm chart
 sets the address to the pod address and the port to `backend.silo.port`; Compose needs neither, because the replicas share
 a network and the automatic choice finds the container's address.
 
