@@ -62,7 +62,8 @@ public sealed class SettingsViewModelTests
         var settings = new FakeSettingsService();
         settings.SetShareLocationEnabledAsync(true).GetAwaiter().GetResult();
         var sharing = new LocationSharingController(
-            settings, new FakeLocationPermissionService(), new ReporterBackedHost(reporter), new RecordingBackgroundServiceCoordinator(settings));
+            settings, new FakeLocationPermissionService { HasFineLocation = true }, new ReporterBackedHost(reporter),
+            new RecordingBackgroundServiceCoordinator(settings), new FakeSessionService(), new FakeDialogService());
         var dispatcher = new FakeMainThreadDispatcher { Defer = true };
         var sut = new SettingsViewModel(apiClient, new FakeDialogService(), new FakeGeolocationService(), settings,
             new FakeBiometricAuthenticator(), new FakeOnboardingApiClient(), new FakeAppVersionProvider(), new RecordingBabyMonitorSessions(),

@@ -18,7 +18,7 @@ public sealed class LoginStepFlowTests
     private static readonly OidcProviderSummaryResponse Zulu =
         new(Guid.Parse("22222222-2222-4222-8222-222222222222"), "Zulu");
 
-    private static SessionService BuildSessionService(FakeAuthApiClient authApi, FakeCookieSessionStore? cookieStore = null) =>
+    internal static SessionService BuildSessionService(FakeAuthApiClient authApi, FakeCookieSessionStore? cookieStore = null) =>
         new(authApi, new FakeApiConfigurationStore(), cookieStore ?? new FakeCookieSessionStore(), new ChallengeBinding());
 
     private static LoginViewModel BuildViewModel(

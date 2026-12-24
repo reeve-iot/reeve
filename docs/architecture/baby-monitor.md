@@ -267,7 +267,8 @@ stops in deep sleep. It holds a partial wake lock with no timeout, released when
 process dies, because .NET timers stall when the CPU suspends.
 
 Dead-man switch. An exact alarm, re-armed on every contact. If the process dies, it fires a receiver that only posts
-a quiet notice. It needs `USE_EXACT_ALARM` on API 33 and later and `SCHEDULE_EXACT_ALARM` on API 31 and 32.
+a quiet notice. It needs `SCHEDULE_EXACT_ALARM` on API 31 and later, which the user
+grants from the readiness check.
 
 Reboot. A reboot ends every session silently, so the boot receiver posts one notice and clears the persisted running
 set. It touches no network.

@@ -7,8 +7,18 @@ checked against.
 
 ## [Unreleased]
 
+Changed:
+
+- **The Android app asks before it shares your location.** After you sign in it explains what the location is used for,
+  and sharing stays off until you agree. If you never changed the switch, the app asks once after the update. It no
+  longer needs the "Allow all the time" permission.
+- **The baby monitor asks for permission to set exact alarms.** Open **Check readiness** after the update and allow it,
+  or a stopped monitor may not be reported on time.
+
 Fixed:
 
+- **The Android app reaches a server on the home network on Android 17.** It asks for the "Nearby devices" permission
+  that Android 17 requires, and the sign-in names the permission when it is missing.
 - **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in
   between made the next one cost more time and memory until the run ended.
 - **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's

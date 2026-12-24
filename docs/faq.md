@@ -345,11 +345,13 @@ for HTTPS. The system browser runs in its own task, so backing out of it may nev
 Fix: use an HTTPS server address. For browser sign-in, the sign-in screen abandons the attempt shortly after the app
 resumes and re-enables its controls.
 
-### "Allow all the time" location cannot be granted in one step
+### The app cannot reach a server on the home network
 
-Android 11 and later never grant background location together with foreground location. The app asks for precise
-location first, then sends you to the system settings for the background grant. A Bluetooth scan also needs location,
-so onboarding asks for precise location either way.
+Cause: Android 17 blocks an app from the local network until you allow it. The connection then ends in a timeout, not in
+a message about a permission.
+
+Fix: allow Reeve to use **Nearby devices** in the phone's app settings. The app asks for it when the server's address
+belongs to the local network.
 
 ### Notifications never appear
 

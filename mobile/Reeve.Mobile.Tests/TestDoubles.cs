@@ -107,7 +107,7 @@ internal sealed class FakeSettingsService : ISettingsService
     private readonly Dictionary<string, Guid> defaultOnboardingInstances = new(StringComparer.OrdinalIgnoreCase);
 
     private AppThemePreference theme = AppThemePreference.Dark;
-    private bool shareLocationEnabled = true;
+    public bool? ShareLocationChoice { get; set; } = true;
     private bool showInQuickSettingsEnabled = true;
     private bool notifyWhenClosedEnabled;
     private bool autoPreviewCamerasEnabled;
@@ -208,12 +208,15 @@ internal sealed class FakeSettingsService : ISettingsService
 
     public Task<bool> GetShareLocationEnabledAsync(CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(shareLocationEnabled);
+        return Task.FromResult(ShareLocationChoice ?? false);
     }
+
+    public Task<bool?> GetShareLocationChoiceAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(ShareLocationChoice);
 
     public Task SetShareLocationEnabledAsync(bool enabled, CancellationToken cancellationToken = default)
     {
-        shareLocationEnabled = enabled;
+        ShareLocationChoice = enabled;
         ShareLocationWrites++;
         return Task.CompletedTask;
     }
@@ -1869,12 +1872,18 @@ public sealed class RecordingSharingController : ILocationSharingController
 
     public Task ApplyAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task SetSharingEnabledAsync(bool enabled, CancellationToken cancellationToken)
+    public bool Refuse { get; set; }
+
+    public bool CanReadLocation { get; set; } = true;
+
+    public Task<bool> SetSharingEnabledAsync(bool enabled, CancellationToken cancellationToken)
     {
         Calls++;
         LastRequested = enabled;
-        return Task.CompletedTask;
+        return Task.FromResult(enabled && !Refuse);
     }
+
+    public Task<bool> CanReadLocationAsync(CancellationToken cancellationToken) => Task.FromResult(CanReadLocation);
 }
 
 internal sealed class FakeWebViewSessionBridge : IWebViewSessionBridge
@@ -1998,14 +2007,20 @@ internal sealed class FakeLocationPermissionService : ILocationPermissionService
         return Task.FromResult(HasFineLocation);
     }
 
-    public Task<bool> RequestLocationPermissionsAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(HasFineLocation);
+    public Func<Task<bool>>? RequestHandler { get; set; }
 
-    public Task<bool> HasBackgroundLocationPermissionAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(false);
+    public int Requests { get; private set; }
 
-    public Task<bool> RequestBackgroundLocationPermissionAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(false);
+    public async Task<bool> RequestLocationPermissionsAsync(CancellationToken cancellationToken = default)
+    {
+        Requests++;
+        if (RequestHandler is { } handler)
+        {
+            HasFineLocation = await handler();
+        }
+
+        return HasFineLocation;
+    }
 }
 
 internal sealed class RecordingLogger<T> : Microsoft.Extensions.Logging.ILogger<T>

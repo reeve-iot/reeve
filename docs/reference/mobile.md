@@ -77,6 +77,10 @@ Sign-in gives an HttpOnly session cookie. One shared cookie container carries it
 
 - The last dashboard and per-device snapshots are cached on disk so the house still renders with the server unreachable. Signing out clears that cache and every external surface, because the cached dashboard is a full list of accessible devices with no revocation signal.
 
+### Local network permission
+
+Android 17 and later block an app that targets them from the local network until the user grants `ACCESS_LOCAL_NETWORK`, shown as **Nearby devices**. The app asks before it contacts a server whose address, or one of the addresses its name resolves to, is private, link-local, shared (`100.64.0.0/10`) or an IPv6 unique local address, and for every `.local` name. It asks on the server step of the sign-in and at start-up. After a refusal it still tries to connect, and a sign-in that gets no answer names the permission.
+
 ### Certificates
 
 The app trusts the phone's system certificate authorities and any CA the user installed. Cleartext HTTP is refused with no exceptions. A server behind a private CA (a home PKI, Caddy's internal CA) works once its root certificate is installed on the phone:
@@ -108,7 +112,9 @@ Before prompting, the app asks the phone whether a fingerprint can be used. A ph
 
 The **Share my location** setting decides whether position reporting runs. When it is on, the background service's location job keeps the process alive so the GPS loop survives backgrounding. The app does not stop it when minimised, because reporting only while the app is open makes the phone read stale within a minute and geofence automations fire late or never.
 
-The loop follows consent alone, because it is what asks for the permission. A refused request ends the loop, and the first resume that finds the grant starts it again. The service job also needs the grant and a signed-in session, and joins the service on the first resume after both hold. Foreground and background location are separate grants, requested in that order.
+Sharing is off until the user agrees to it. After the first sign-in the app explains what it does with the location, and only **Share location** in that dialog leads to the Android permission prompt. Declining either one leaves the switch off, and the app does not ask again. Turning the switch on in Settings shows the same explanation.
+
+The loop runs while sharing is on and precise location is granted. When the permission is taken away in the Android settings, the loop stops without a prompt, the Share my location row says so, and the first resume that finds the grant starts it again. The service job also needs a signed-in session. The app does not request background location: the service starts while the app is visible, so the grant for use of the app lasts as long as the service.
 
 - A job is added only while the app is visible. Dropping one (a sign-out, a switch turned off) may happen in the background.
 - Each installation reports with its persistent installation id as the reporter label, so two phones of one user are two reporters, and a geofence crossing is computed from each one's own previous fix.
@@ -398,7 +404,7 @@ The Thread fulfiller (kind and capability `thread.active-operational-dataset`) r
 | --- | --- | --- |
 | Device state on the phone stops changing until pulled to refresh | The realtime connection is down or muted | Logcat tag `DeviceUpdatesClient` names the failure. A command still re-reads the device it was sent to, about two seconds after it answered. |
 | An automation notification never arrives | The notification permission was declined, or the app was backgrounded with **Notify me when the app is closed** off (which closes the hub connection), or Android killed the process, which stays silent until the app is opened | Grant notifications in system settings, turn the setting on, and open the app once after a kill. Opening the app also shows the messages missed meanwhile, but not those sent while notifications were declined and the app was running. None of these raises an error anywhere. |
-| The phone reads stale, and geofence automations fire late or never | Location sharing is off, background location was never granted "all the time", or the service notification was dismissed by killing the app | Re-enable sharing, then grant background location from the system settings page. |
+| The phone reads stale, and geofence automations fire late or never | Location sharing is off, the location permission was taken away, or the service notification was dismissed by killing the app | Open the app, turn on **Share my location** and allow precise location while using the app. |
 | A home-screen widget is empty | The user has no favourites | Set favourites. |
 | Tapping a critical device does nothing the first time | The first tap arms confirmation | Tap again within the window. Closing the notification shade disarms a Quick Settings tile, so one tap can never run a scene. |
 | A command reports neither success nor failure | A client or adapter timeout surfaced as a server error | The app cannot know whether the device executed it and does not claim either way. |

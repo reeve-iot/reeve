@@ -220,6 +220,18 @@
                    Style="{StaticResource MetaText}"
                    TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}"
                    IsVisible="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyConverter}}" />
+
+            <Label Text="Privacy policy"
+                   AutomationId="LoginPrivacyPolicy"
+                   Style="{StaticResource MetaText}"
+                   TextDecorations="Underline"
+                   MinimumHeightRequest="48"
+                   HorizontalOptions="Center"
+                   VerticalTextAlignment="Center">
+                <Label.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnPrivacyTapped" />
+                </Label.GestureRecognizers>
+            </Label>
         </VerticalStackLayout>
     </ScrollView>
 </ContentPage>
