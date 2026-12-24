@@ -81,15 +81,15 @@ Before it applies a change of term, Reeve checks what depends on the helper and 
 `helper_type_change_refused` if anything does. The response lists these blockers:
 
 - A workflow version, current or draft, that reads the helper or writes it with a `SetHelperValue` or
-  `IncrementHelper` node. Versions that unfinished runs or parked suspensions are pinned to are checked as well.
-- Unfinished runs and parked suspensions of such a version.
+  `IncrementHelper` node. Versions that unfinished runs are pinned to are checked as well.
+- Unfinished runs of such a version, parked ones included.
 - A `WaitForTrigger` node waiting on a trigger that compares the helper's value.
 - A `StateChange` trigger of an automation that watches the helper and has a non-empty `fromValue` or `toValue`. Such a
   trigger compares the value as text of the old type, which a new type would never match or always mismatch. A trigger
   with neither value never fires and does not block. A trigger whose configuration cannot be read blocks and is named
   by its automation.
 - An expression helper that reads this helper and no longer types against the new term, or that declares no result type.
-- A run or suspension whose pin manifest cannot be read.
+- A run whose pinned versions cannot be read.
 
 A change that keeps the term (Counter and DateTime) is not held up by compile checks or by the helpers that read it.
 
@@ -97,7 +97,7 @@ Nothing is rewritten when a change is applied. A value helper emits a value chan
 expression helper keeps its body, is queued for evaluation, and its stored value is reset to null and emitted as a
 value change. A value write or counter flush that loses a race to a type change is refused, and a flush is dropped.
 
-The check is a snapshot taken before the change commits. A version published, a run admitted or a suspension parked
+The check is a snapshot taken before the change commits. A version published, a run admitted or a run parked
 meanwhile is not refused by it. The version is refused at its own next compile or admission, and a run that holds values
 of the old type fails at the gate or on resume.
 

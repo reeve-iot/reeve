@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Machine;
@@ -82,5 +81,55 @@ public sealed class WaitForTriggerMachineTests
         run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message
             .Should().Contain($"Trigger '{foreign:D}' is not a trigger of this workflow owner's automations.");
         run.Events.OfType<NodeWaiting>().Should().BeEmpty();
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_delivery_for_the_second_listed_trigger_wakes_the_wait_and_the_block_after_it_runs_once()
+    {
+        var owner = ReeveMachinePostgresWorlds.SeedOwner(nameof(A_delivery_for_the_second_listed_trigger_wakes_the_wait_and_the_block_after_it_runs_once));
+        var first = await ReeveMachinePostgresWorlds.SeedTriggerAsync(owner.DatabaseName, owner.UserId);
+        var second = await ReeveMachinePostgresWorlds.SeedTriggerAsync(owner.DatabaseName, owner.UserId);
+        var lamp = ReeveMachinePostgresWorlds.SeedLight(owner.DatabaseName, brightness: 10);
+        var set = new GraphStep("set", "SetProperty")
+        {
+            Literals = new Dictionary<string, object?> { ["Target"] = new { deviceId = lamp.ToString("D"), key = "light.brightness" }, ["Value"] = 80d },
+            TypeArguments = new Dictionary<string, string> { ["T"] = "Number" },
+        };
+        var wait = new GraphStep("w", "WaitForTrigger")
+        {
+            Config = new Dictionary<string, object?> { ["TriggerIds"] = $"{first:N},{second:N}".ToUpperInvariant(), ["TimeoutSeconds"] = 60 },
+        };
+        var graph = MachineGraphs.Chain(wait, set, new GraphStep("after", "recording"));
+
+        var run = await ReeveMachinePostgresWorlds.RecordAsync(
+            "second trigger", effects => ReeveMachinePostgresWorlds.Build(owner, graph, effects, Delivered(second)), cut: true);
+        var reference = await new MachineReferenceDriver(ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects(), Delivered(second)))
+            .RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        run.Record.Outcome.Should().StartWith("completed:");
+        run.Effects.CanonicalCommandCount.Should().Be(1);
+        ReeveMachineChecks.OutputOf(reference, "w", "Outcome").GetString().Should().Be("satisfied");
+        reference.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At
+            .Should().Be(ReeveMachineWorlds.T0.AddSeconds(10));
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_trigger_delivered_to_a_wait_in_a_callee_wakes_the_callee_and_then_the_caller()
+    {
+        var owner = ReeveMachinePostgresWorlds.SeedOwner(nameof(A_trigger_delivered_to_a_wait_in_a_callee_wakes_the_callee_and_then_the_caller));
+        var trigger = await ReeveMachinePostgresWorlds.SeedTriggerAsync(owner.DatabaseName, owner.UserId);
+        var calleeId = Guid.NewGuid();
+        var graph = MachineGraphs.Chain(
+            new GraphStep("call", "SubWorkflow") { Config = new Dictionary<string, object?> { ["WorkflowId"] = calleeId.ToString("D") } },
+            new GraphStep("after", "recording"));
+        var callee = MachineGraphs.Chain(Wait(trigger), new GraphStep("inner", "recording"));
+        var options = Delivered(trigger) with { Callees = [new ReeveMachineCallee(calleeId, Guid.NewGuid(), callee)] };
+
+        var run = await ReeveMachinePostgresWorlds.RecordAsync(
+            "trigger in a callee", effects => ReeveMachinePostgresWorlds.Build(owner, graph, effects, options), cut: true);
+
+        run.Record.Outcome.Should().StartWith("completed:");
+        run.Record.Steps.Should().Contain(step => step.StartsWith("attempt 1, call 0: inner|", StringComparison.Ordinal))
+            .And.Contain(step => step.StartsWith("attempt 1: after|", StringComparison.Ordinal));
     }
 }

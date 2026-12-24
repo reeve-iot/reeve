@@ -8,7 +8,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
-using ReeveWorkflow.Debug;
 using ReeveWorkflow.History;
 using Xunit;
 using ReeveWorkflow.Core.Hosting;
@@ -112,17 +111,17 @@ public sealed class WorkflowRetentionRegistrationTests
     }
 
     [Fact]
-    public void The_leader_gate_is_derived_from_the_hosts_own_lock()
+    public void The_sweeps_ask_the_hosts_cluster_gate_who_leads()
     {
         using var provider = Container([]);
 
         provider.GetRequiredService<IWorkflowLeaderGate>()
-            .Should().BeOfType<ReeveWorkflow.Core.Hosting.Defaults.LockedLeaderGate>();
+            .Should().BeOfType<ClusterWorkflowLeaderGate>();
         provider.GetRequiredService<ReeveWorkflowClock>().Should().NotBeNull();
     }
 
     [Fact]
-    public void All_three_sweeps_are_hosted()
+    public void Both_sweeps_are_hosted()
     {
         var configuration = Configuration([]);
 
@@ -131,21 +130,8 @@ public sealed class WorkflowRetentionRegistrationTests
             .Select(d => d.ImplementationType ?? d.ImplementationFactory?.GetType().GenericTypeArguments[1])
             .ToList();
 
-        hosted.Should().Contain(typeof(WorkflowDebugSessionRetentionService));
         hosted.Should().Contain(typeof(WorkflowExecutionHistoryRetentionService));
         hosted.Should().Contain(typeof(WorkflowVersionRetentionService));
-    }
-
-    [Fact]
-    public async Task The_debug_sweep_reads_the_window_an_operator_wrote_in_Reeves_own_section()
-    {
-        await using var provider = Container(new Dictionary<string, string?>
-        {
-            ["Debug:SnapshotRetentionDays"] = "3",
-        });
-
-        provider.GetRequiredService<IOptions<WorkflowDebugOptions>>().Value
-            .SnapshotRetentionDays.Should().Be(3);
     }
 
     [Fact]

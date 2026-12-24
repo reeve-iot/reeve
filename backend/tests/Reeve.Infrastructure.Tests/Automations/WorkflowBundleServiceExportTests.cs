@@ -50,8 +50,7 @@ public sealed class WorkflowBundleServiceExportTests : IDisposable
         WorkflowMode mode,
         int maxConcurrentRuns,
         int maxQueuedRuns,
-        WorkflowOverflowBehavior overflowBehavior,
-        string? checkpointPolicyJson = null)
+        WorkflowOverflowBehavior overflowBehavior)
     {
         if (!_db.Users.Any(u => u.Id == _userId))
         {
@@ -61,7 +60,6 @@ public sealed class WorkflowBundleServiceExportTests : IDisposable
 
         var wf = SeededWorkflow.New(Guid.NewGuid(), name, "desc", "{\"nodes\":[]}", null, null, true, _userId, _now, null);
         wf.ConfigureConcurrency(mode, maxConcurrentRuns, maxQueuedRuns, overflowBehavior, _now);
-        wf.SetCheckpointPolicyJson(checkpointPolicyJson, _now);
 
         var ver = new WorkflowVersion(Guid.NewGuid(), wf.Id, 1, "{\"nodes\":[]}",
             null, null, _userId, _now, isPublished: true, publishedAtUtc: _now);
@@ -129,6 +127,7 @@ public sealed class WorkflowBundleServiceExportTests : IDisposable
 
         json.Should().Contain("\"schemaVersion\"");
         json.Should().Contain("\"definitionJson\"");
+        json.Should().NotContain("checkpointPolicyJson");
         json.Should().NotContain("\"SchemaVersion\"");
         json.Should().NotContain("\"DefinitionJson\"");
 
@@ -155,20 +154,4 @@ public sealed class WorkflowBundleServiceExportTests : IDisposable
         root.GetProperty("overflowBehavior").GetString().Should().Be("Drop");
     }
 
-    [Fact]
-    public async Task Bundle_export_and_import_conversion_preserve_checkpoint_policy()
-    {
-        const string checkpointPolicy = "{\"Mode\":\"EveryBlock\"}";
-        var wf = await SeedWorkflowWithConcurrencyAsync(
-            "Checkpoint policy workflow", WorkflowMode.Single, 1, 10, WorkflowOverflowBehavior.Drop, checkpointPolicy);
-
-        var bundle = await _sut.ExportBundleAsync(_userId, [wf.Id], []);
-        ReadWorkflowEntry(bundle, out var root);
-        root.GetProperty("checkpointPolicyJson").GetString().Should().Be(checkpointPolicy);
-
-        var converted = await WorkflowBundleService.ConvertFormRequestToBundleImportAsync(bundle,
-            new BundleImportFormRequest(null, null, null, null, null));
-        converted.Workflows.Values.Should().ContainSingle()
-            .Which.CheckpointPolicyJson.Should().Be(checkpointPolicy);
-    }
 }

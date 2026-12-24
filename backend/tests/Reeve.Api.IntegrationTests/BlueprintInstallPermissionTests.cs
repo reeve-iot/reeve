@@ -225,7 +225,7 @@ public sealed class BlueprintInstallPermissionTests : IDisposable
             factory.Clock.UtcNow,
             displayName,
             null,
-            SeededWorkflow.StartOnly,
+            SeededWorkflow.OneBlock,
             null,
             null);
 

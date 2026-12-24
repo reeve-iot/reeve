@@ -20,7 +20,7 @@ public sealed class PoolContextBlockFactory() : PoolExecutionBlockFactory(Id)
 
 public sealed class PoolContextBlock : IWorkflowBlockPlugin
 {
-    public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         var report = new Dictionary<string, string>
@@ -37,10 +37,8 @@ public sealed class PoolContextBlock : IWorkflowBlockPlugin
             ["Settings"] = context.HostServices.TryGet<ISettingsStoreAccess>() is null ? "null" : "set",
             ["HasCache"] = context.HostServices.Has<IPluginDistributedCache>().ToString(),
             ["Expression"] = Message(() => context.Expressions.Evaluate("1", new Dictionary<string, object?>())),
-            ["SubCanvas"] = await MessageAsync(() => context.SubCanvasExecutor!.ExecuteAsync("Body", new Dictionary<string, object?>(), cancellationToken)),
-            ["TrySubCanvas"] = await MessageAsync(() => context.SubCanvasExecutor!.TryExecuteAsync("Body", new Dictionary<string, object?>(), cancellationToken)),
         };
-        return new Dictionary<string, object?> { ["Report"] = report };
+        return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["Report"] = report });
     }
 
     private static string Message(Action action)
@@ -48,19 +46,6 @@ public sealed class PoolContextBlock : IWorkflowBlockPlugin
         try
         {
             action();
-            return "none";
-        }
-        catch (Exception exception)
-        {
-            return exception.GetType().Name + ": " + exception.Message;
-        }
-    }
-
-    private static async Task<string> MessageAsync(Func<Task> action)
-    {
-        try
-        {
-            await action();
             return "none";
         }
         catch (Exception exception)

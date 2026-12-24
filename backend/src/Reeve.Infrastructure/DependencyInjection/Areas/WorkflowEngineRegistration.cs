@@ -24,28 +24,13 @@ public static partial class ServiceCollectionExtensions
             .Bind(configuration.GetSection(DebugOptions.SectionName))
             .ValidateAnnotations<DebugOptions, DebugOptionsAnnotationsValidator>(DebugOptions.SectionName)
             .ValidateOnStart();
-        services.AddOptions<ReeveWorkflow.Debug.WorkflowDebugOptions>().Configure<IOptions<DebugOptions>>(
-            (target, source) =>
-            {
-                target.SnapshotRetentionDays = source.Value.SnapshotRetentionDays;
-                target.OrphanedSessionTimeoutSeconds = source.Value.OrphanedSessionTimeoutSeconds;
-            });
-
         services.AddSingleton<Automations.Seams.ReeveWorkflowClock>();
 
         services.AddSingleton<TimeProvider>(sp => sp.GetRequiredService<Automations.Seams.ReeveWorkflowClock>());
 
-        ReeveWorkflow.Debug.WorkflowDebugServiceCollectionExtensions.AddWorkflowDebug(
-            services,
-            clock: sp => sp.GetRequiredService<Automations.Seams.ReeveWorkflowClock>(),
-            seams: debug =>
-            {
-                debug.Notifier.Use<Automations.Seams.ReeveWorkflowDebugNotifier>();
-                debug.BlobStore.Use<Automations.Seams.ReeveWorkflowDebugBlobStore>();
-            });
-
         services.TryAddSingleton<Reeve.Application.Automations.IWorkflowDebugNotifier,
             Reeve.Infrastructure.Automations.NullWorkflowDebugNotifier>();
+        services.AddSingleton<ReeveWorkflow.Core.Hosting.IWorkflowLeaderGate, Automations.Seams.ClusterWorkflowLeaderGate>();
         ReeveWorkflow.History.WorkflowHistoryServiceCollectionExtensions.AddWorkflowRetention(services, options =>
         {
             var configured = ReadWorkflowOptions(configuration);
@@ -64,9 +49,6 @@ public static partial class ServiceCollectionExtensions
             };
         }, sp => sp.GetRequiredService<Automations.Seams.ReeveWorkflowClock>());
 
-        services.AddSingleton<Reeve.Application.Automations.IWorkflowSuspensionService,
-            Reeve.Infrastructure.Automations.WorkflowSuspensionService>();
-        services.AddSingleton<Automations.Seams.ReeveWorkflowWakeSource>();
         services.AddHostedService<Reeve.Infrastructure.Workflows.Waking.WorkflowRunPropertyWakeFeed>();
     }
 
@@ -91,20 +73,10 @@ public static partial class ServiceCollectionExtensions
         {
             foreach (var expressionNamespace in Automations.ReeveExpressionNamespaces.All)
                 workflows.Defaults.ExpressionNamespaces.Add(expressionNamespace);
-            workflows.Defaults.IsMultiReplica = true;
-            workflows.Defaults.ReplicaId = replicaId;
-            workflows.Defaults.SignalChannels.RestartCancel = Reeve.Application.Abstractions.ClusterChannels.WorkflowRestartCancel;
-            workflows.Defaults.SignalChannels.DebugCommands = Reeve.Application.Abstractions.ClusterChannels.WorkflowDebugCommands;
-            workflows.Defaults.SignalChannels.DebugBreakpoints = Reeve.Application.Abstractions.ClusterChannels.WorkflowDebugBreakpoints;
-            workflows.Defaults.SignalChannels.DebugCommandAcks = Reeve.Application.Abstractions.ClusterChannels.WorkflowDebugCommandAcks;
-            workflows.Defaults.Tracing.ActivitySourceName =
-                Reeve.Application.Abstractions.WorkflowTelemetryNames.ActivitySource;
             workflows.ConfigureDbContext(options => options.UseNpgsql(boundConnectionString, npgsqlOptions =>
                 npgsqlOptions.CommandTimeout(configuration.GetValue<int?>(CommandTimeoutConfigKey) ?? 30)));
 
             workflows.Seams.Metrics.Use<Automations.Seams.ReeveWorkflowMetrics>();
-            workflows.Seams.NodeObserver.Use(
-                sp => sp.GetRequiredService<Reeve.Application.Automations.IWorkflowExecutionNotifier>());
             workflows.Seams.AuditSink.Use<Automations.Seams.ReeveWorkflowAuditSink>(ServiceLifetime.Scoped);
             workflows.Seams.Authorization.Use<Automations.Seams.ReeveWorkflowAuthorization>(ServiceLifetime.Scoped);
             workflows.Seams.StartAdmission.Use(
@@ -114,15 +86,6 @@ public static partial class ServiceCollectionExtensions
             workflows.Seams.NodeValidator.Use<Automations.Seams.ReeveWorkflowNodeValidator>();
             workflows.Seams.StartArgumentValidator.Use<Automations.Seams.ReeveWorkflowStartArgumentValidator>();
             workflows.Seams.Blocks.Use(sp => sp.GetRequiredService<Automations.WorkflowBlockRegistry>());
-            workflows.Seams.RunSlotGate.Use(sp => new Automations.Seams.ReeveRunSlotGate(
-                sp.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.ClusterMutexProvider>(),
-                sp.GetRequiredService<Reeve.Cluster.IReplicaPhase>(),
-                sp.GetRequiredService<ILogger<Automations.Seams.ReeveRunSlotGate>>()));
-            workflows.Seams.RunStateStore.Use(sp =>
-                sp.GetRequiredService<Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore>());
-            workflows.Seams.RunRecoveryStore.Use(sp =>
-                new Reeve.Infrastructure.Workflows.ReeveWorkflowRunRecoveryStore(
-                    sp.GetRequiredService<IServiceScopeFactory>()));
             workflows.Defaults.ResolveTimeZoneAsync = (services, cancellationToken) =>
                 Automations.Seams.ReeveHomeTimeZone.ResolveAsync(
                     services.GetRequiredService<Reeve.Infrastructure.Household.Reconciling.HomeConfigProvider>(),
@@ -131,18 +94,7 @@ public static partial class ServiceCollectionExtensions
                     cancellationToken);
             workflows.Seams.BlockSandbox.Use<Automations.Seams.ReeveWorkflowBlockSandbox>();
             services.AddWorkflowBlockFacadeScope();
-            workflows.Defaults.AuditTransitions = ReadWorkflowOptions(configuration).Engine.AuditTransitions;
             workflows.Defaults.DurableSleepBlockTypeIds.Add("WaitForDuration");
-            workflows.Seams.SuspensionStore.Use(sp => new Automations.Seams.ReeveWorkflowSuspensionStore(
-                sp.GetRequiredService<Reeve.Application.Automations.IWorkflowSuspensionService>(),
-                new ReeveWorkflow.EntityFrameworkCore.EfWorkflowSuspensionStore(
-                    sp.GetRequiredService<IServiceScopeFactory>(), Automations.ReeveExpressionNamespaces.All)));
-            workflows.Seams.SuspensionWakeSource.Use(
-                sp => sp.GetRequiredService<Automations.Seams.ReeveWorkflowWakeSource>());
-            workflows.Seams.FireDedup.Use(_ => new Automations.Seams.EveryFireIsNew());
-            workflows.Seams.RunLockProvider.Use(
-                sp => new Automations.Seams.ClusterWorkflowRunLockProvider(
-                    sp.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>()));
 
             foreach (var record in Automations.ReevePortTypes.All)
                 workflows.Seams.PortTypes.Add(record);
@@ -153,11 +105,6 @@ public static partial class ServiceCollectionExtensions
             var options = ReadWorkflowOptions(configuration);
             engine.TraceMode = options.TraceMode;
             engine.MaxPayloadValueBytes = options.MaxPayloadValueBytes;
-            engine.SleepPollInterval = TimeSpan.FromSeconds(options.Engine.CancellationPollSeconds);
-            engine.LoggerCategory = Reeve.Application.Abstractions.WorkflowTelemetryNames.LoggerCategory;
-            engine.Recovery.Enabled = false;
-            engine.Recovery.AbandonedAfter = Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore.AbandonedAfter;
-            engine.Waker = engine.Waker with { Enabled = false };
             engine.DefaultContainerTimeoutSeconds = options.Engine.ContainerTimeoutSeconds;
             engine.RetryOnlyIdempotentBlocks = options.Engine.RetryOnlyIdempotentBlocks;
         })
@@ -168,11 +115,6 @@ public static partial class ServiceCollectionExtensions
 
         services.AddScoped<Automations.IWorkflowEnabledStates, Automations.EfWorkflowEnabledStates>();
         services.AddSingleton<Automations.IWorkflowEnabledGate, Automations.WorkflowEnabledGate>();
-
-        services.AddSingleton(new ReeveWorkflow.EntityFrameworkCore.WorkflowSuspensionOptions
-        {
-            MaxStatePayloadBytes = Automations.WorkflowSuspensionService.MaxPayloadBytes
-        });
 
         services.AddSingleton<ReeveWorkflow.EntityFrameworkCore.IWorkflowDbContextConfigurator,
             Persistence.WorkflowContextInterceptors>();

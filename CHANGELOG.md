@@ -16,7 +16,10 @@ Added:
 - **Administrators can keep password sign-in while single sign-on is in use.**
   `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start. Under Compose set
   `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
-- **Reeve SDK 1.13.0.** The host provides SDK 1.13.0, so a plugin whose manifest requires it installs.
+- **Reeve SDK 1.14.1.** The host provides SDK 1.14.1, so a plugin whose manifest requires it installs.
+- **Breakpoints in the workflow editor.** Right-click a block, before a debug run or during one
+  ([debugger](docs/reference/automation-and-workflows.md#debugger)).
+- **The page of a run shows its end** without a reload.
 - **A page for one plugin pool.** The name of a pool on the Pools tab opens its page: its replicas and their state, which
   instances run on each with their health and fault, how often a start failed and when the next try is due, the pool's
   open alerts, its actions, its deployment and its log, which for a pool with several replicas is that of the replica
@@ -61,6 +64,11 @@ Changed:
 - **A start is refused as a whole** when a workflow it calls is switched off, has unresolved import references, has its
   own execution timeout or retry policy, or its owner may not script. A workflow without blocks is refused too (`400` on
   the execute endpoint).
+- **A workflow without a block is not published.** Publish and rollback answer 400, and a save, create or import keeps it
+  as a draft with the finding `workflow-has-no-blocks`.
+- **Finished runs from before the new run driver leave the administrators' run list** and stay in the history of their
+  workflow.
+- **The checkpoint policy of a workflow is gone.** Files that carry it still import.
 - **Time in the queue counts toward a workflow's execution timeout.**
 - **A stopping replica starts no further block.** Its runs move to another replica or wait for the next start. A run that
   a restart interrupted waits up to 2 minutes for the plugins before its next block.
@@ -72,8 +80,9 @@ Changed:
   whose replica stops goes on without its debugger, past its breakpoints, and commands devices. Any replica answers a
   command, and a second execute of a session is refused with `409`.
 - **A failed run is logged**, with its node and error; a cancelled or timed-out one too, at Information.
-- **The alert `ClusterWorkflowWakesLost` is gone**, and the metrics `reeve_workflow_suspensions_total` and
-  `reeve_workflow_suspension_duration_seconds` have no measurements.
+- **The alert `ClusterWorkflowWakesLost` is gone**, and so are the metrics `reeve_workflow_suspensions_total`,
+  `reeve_workflow_suspension_duration_seconds`, `reeve_workflow_suspension_wakes_total`,
+  `reeve_workflow_recovery_claimed_rows` and `reeve_workflow_recovery_endings_total`.
 - **Automations no longer depend on one replica that holds the triggers.** Reports, phone locations and webhook calls are
   evaluated on the replica that receives them, and one clock runs the schedules and moves to another replica when its own
   stops ([when a replica dies](docs/operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
@@ -191,10 +200,17 @@ Upgrading:
   call to a workflow that has them, is refused with `subworkflow-callee-run-policy`. A workflow already in this state no
   longer starts; the alert `workflow.called_run_policy` names it
   ([steps](docs/operations/upgrading.md#workflows-that-call-a-workflow-with-its-own-run-policy)).
-- **Runs in progress do not go on.** A run that the previous release left unfinished is not resumed; cancel it in the
-  workflow's active runs ([runs in progress](docs/operations/upgrading.md#runs-in-progress-at-the-upgrade)).
-- **Settings without effect:** `Debug:SnapshotRetentionDays` and `Workflow:Engine:ResumeIntervalSeconds`,
-  `ResumeMaxBatch`, `CancellationPollSeconds`, `AuditTransitions` and `DurableSleepParkWhenAtLeastSeconds`.
+- **Runs of the old engine do not go on.** Stop every replica, back up, then start one; there is no way back but the
+  backup. A run left unfinished ends `Cancelled` with `cancelled-by-upgrade`, so let the runs of old waits finish first
+  ([runs in progress](docs/operations/upgrading.md#runs-in-progress-at-the-upgrade)).
+- **Reload open browser tabs** after the upgrade: an older tab cannot save a workflow.
+- **Settings that are no longer read:** `Debug:SnapshotRetentionDays`, `Workflow:Engine:ResumeIntervalSeconds`,
+  `ResumeMaxBatch`, `CancellationPollSeconds`, `AuditTransitions`, `DurableSleepParkWhenAtLeastSeconds`, and
+  `Workflow:JournalReconcileIntervalSeconds`, `JournalReconcileGraceMinutes` and `JournalReconcileMaxBatch`. The chart
+  refuses `automations.durableSleep`: remove that block from your values.
+- **Plugins.** A plugin whose block uses `ISubCanvasExecutor` is refused at load with `preflight_host_type_missing`,
+  which names the type. A release that ships a native program (manifest member `executable`) is refused as
+  `native_plugin_unsupported`.
 - **A `WaitForTrigger` or `WaitTemplate` with a timeout of zero or less no longer compiles.** Such a workflow, which used
   to fail when the node ran, is refused at publish and at start with `wait-bound-required`. Write a
   timeout above zero on the node, then publish and start the workflow again

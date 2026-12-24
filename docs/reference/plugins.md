@@ -154,8 +154,8 @@ The services a plugin sees are scoped to it:
 ## Workflow blocks
 
 A plugin block is an action block: input and output ports, a configuration schema and one execution from inputs
-to outputs with the grant-built facade as `context.HostServices`. Its `context.Services` resolves nothing, it gets no
-sub-canvas executor, and its expression evaluator throws. A block that declares sub-canvases
+to outputs with the grant-built facade as `context.HostServices`. Its `context.Services` resolves nothing and its
+expression evaluator throws. A block that declares sub-canvases
 (`SubCanvasNames`, `OnlyDrivesItsSubCanvases`), declared outputs (`SupportsDeclaredOutputs`,
 `DeclaredOutputsCollect`), generic ports (`TypeParameters`), dynamic ports (`HasDynamicPorts`) outside a native plugin, ports resolved elsewhere
 (`PortsAreResolvedElsewhere`, `RunsWorkflowFrom`), suspension (`CanSuspend`) or an `Expression<T>` or scope-variable

@@ -417,17 +417,7 @@ export async function createdWorkflow(response: APIResponse, label: string) {
 }
 
 export async function createExecutableWorkflow(api: APIRequestContext, name: string) {
-  const definition = {
-    nodes: [
-      {
-        id: 'add',
-        blockTypeId: 'Math',
-        position: { x: 100, y: 100 },
-        configuration: { A: 1, B: 2, Op: 'Add' },
-      },
-    ],
-    edges: [],
-  }
+  const definition = { nodes: [HARMLESS_BLOCK], edges: [] }
 
   return createdWorkflow(
     await api.post('/api/workflows', {
@@ -441,6 +431,13 @@ export async function createExecutableWorkflow(api: APIRequestContext, name: str
     }),
     `create executable workflow ${name}`,
   )
+}
+
+export const HARMLESS_BLOCK = {
+  id: 'add',
+  blockTypeId: 'Math',
+  position: { x: 100, y: 100 },
+  configuration: { A: 1, B: 2, Op: 'Add' },
 }
 
 export function normalizeWorkflowDefinition<T extends JsonObject>(definition: T): T {

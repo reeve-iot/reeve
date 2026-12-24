@@ -60,7 +60,7 @@ public sealed class WorkflowDefinitionRefusalApiTests
     public async Task Update_refuses_an_unreadable_definition_and_keeps_the_workflow_as_it_was(string definition, string pointer, string detail)
     {
         await factory.SeedHouseholdMemberAsync();
-        var created = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("Kept", null, SeededWorkflow.StartOnly, null, null));
+        var created = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("Kept", null, SeededWorkflow.OneBlock, null, null));
         var workflow = (await created.Content.ReadCreatedWorkflowAsync())!;
 
         var response = await client.PutAsJsonAsync($"api/workflows/{workflow.Id}",

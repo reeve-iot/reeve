@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -16,6 +19,7 @@ using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using ReeveWorkflow.Core.Model;
 using ILogger = Microsoft.Extensions.Logging.ILogger;
 
 namespace Reeve.Infrastructure.IntegrationTests;
@@ -708,9 +712,85 @@ public sealed class DatabaseInitializerTests
                 "FK_blueprint_installations_workflows_WorkflowId blueprint_installations.WorkflowId delete=r");
         (await dbContext.Database.SqlQueryRaw<string>(
             "SELECT indexname AS \"Value\" FROM pg_indexes WHERE indexname IN ('ix_workflow_execution_logs_open', 'ix_workflow_executions_state_journal_entry')")
-            .ToListAsync()).Should().BeEquivalentTo(
-                "ix_workflow_execution_logs_open", "ix_workflow_executions_state_journal_entry");
+            .ToListAsync()).Should().BeEquivalentTo(["ix_workflow_execution_logs_open"], "the 1.x state table and its index are gone");
+        (await OneXTablesAsync(dbContext)).Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task InitializeAsync_over_a_1_x_workflow_schema_cancels_the_unfinished_run_and_drops_the_1_x_tables()
+    {
+        using var dbContext = TestDbContextFactory.Create(
+            nameof(InitializeAsync_over_a_1_x_workflow_schema_cancels_the_unfinished_run_and_drops_the_1_x_tables), ensureCreated: false);
+        var connectionString = dbContext.Database.GetConnectionString()!;
+        await using (var workflows = TestDbContextFactory.WorkflowContext(connectionString))
+        {
+            await workflows.Database.GetService<IMigrator>().MigrateAsync("20261222210048_WorkflowMachineRunHistoryReads");
+        }
+
+        await dbContext.Database.MigrateAsync();
+        var workflowId = Guid.NewGuid();
+        var versionId = Guid.NewGuid();
+        var unfinished = Guid.NewGuid();
+        var finished = Guid.NewGuid();
+        var stateId = Guid.NewGuid();
+        var state = JsonSerializer.Serialize(new
+        {
+            CheckpointFormat = "reeve-workflow/checkpoint@1",
+            ExecutionStateId = stateId,
+            JournalExecutionId = unfinished,
+        });
+        var startedAt = new DateTimeOffset(2026, 5, 1, 8, 0, 0, TimeSpan.Zero);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO automation.workflows
+                (id, name, has_import_warnings, mode, max_concurrent_runs, max_queued_runs, overflow_behavior,
+                 created_by_user_id, created_at_utc, updated_at_utc)
+            VALUES ({workflowId}, 'from 1.x', FALSE, 0, 1, 10, 0, {Guid.NewGuid()}, {startedAt}, {startedAt});
+            INSERT INTO automation.workflow_versions
+                (id, workflow_id, version_number, definition_json, created_by_user_id, created_at_utc, is_published, published_at_utc)
+            VALUES ({versionId}, {workflowId}, 1, {"{}"}::jsonb, {Guid.NewGuid()}, {startedAt}, TRUE, {startedAt});
+            INSERT INTO automation.workflow_execution_logs
+                (id, workflow_id, workflow_version_id, status, started_at_utc, completed_at_utc)
+            VALUES
+                ({unfinished}, {workflowId}, {versionId}, 0, {startedAt}, NULL),
+                ({finished}, {workflowId}, {versionId}, 1, {startedAt}, {startedAt.AddMinutes(1)});
+            INSERT INTO automation.workflow_executions_state
+                (execution_id, workflow_id, workflow_version, status, current_block_path, variables_json,
+                 last_transition_utc, started_at_utc, version)
+            VALUES ({stateId}, {workflowId}, 1, 'Suspended', 'wait-for-door', {state}::jsonb, {startedAt}, {startedAt}, 1);
+            INSERT INTO automation.workflow_suspensions
+                (id, execution_log_id, workflow_id, block_id, kind, status, config_json, state_payload_json,
+                 suspended_at_utc, timeout_at_utc)
+            VALUES ({Guid.NewGuid()}, {unfinished}, {workflowId}, 'wait-for-door', 0, 'Suspended', {"{}"}::jsonb,
+                    {state}::jsonb, {startedAt}, {startedAt.AddYears(1)});
+            """);
+        (await OneXTablesAsync(dbContext)).Should().NotBeEmpty();
+
+        await CreateInitializer(dbContext, new Pbkdf2PasswordHasher(), new TestClock(DateTimeOffset.UtcNow)).InitializeAsync();
+
+        dbContext.ChangeTracker.Clear();
+        var logs = await dbContext.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().ToListAsync();
+        var cancelled = logs.Single(log => log.Id == unfinished);
+        (cancelled.Status, cancelled.FailureReason).Should().Be((WorkflowExecutionStatus.Cancelled, "cancelled-by-upgrade"));
+        cancelled.CompletedAtUtc.Should().NotBeNull();
+        (await dbContext.Database.SqlQuery<string>(
+            $"""SELECT "Message" AS "Value" FROM automation.workflow_execution_log_entries WHERE "ExecutionLogId" = {unfinished}""")
+            .ToListAsync()).Should().ContainSingle().Which.Should().Contain("wait-for-door");
+        var untouched = logs.Single(log => log.Id == finished);
+        (untouched.Status, untouched.FailureReason, untouched.CompletedAtUtc)
+            .Should().Be((WorkflowExecutionStatus.Succeeded, null, startedAt.AddMinutes(1)));
+        (await OneXTablesAsync(dbContext)).Should().BeEmpty();
+    }
+
+    private static async Task<IReadOnlyList<string>> OneXTablesAsync(ReeveDbContext dbContext) =>
+        await dbContext.Database.SqlQueryRaw<string>(
+            """
+            SELECT table_name AS "Value" FROM information_schema.tables
+            WHERE table_schema = 'automation' AND table_name IN (
+                'workflow_executions_state', 'workflow_suspensions', 'workflow_suspension_dependency_keys',
+                'workflow_debug_sessions', 'workflow_debug_snapshots', 'workflow_debug_blobs',
+                'workflow_restart_generations', 'workflow_restart_waiters')
+            """).ToListAsync();
 
     private sealed class CommandErrorProbe : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {

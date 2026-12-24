@@ -55,7 +55,6 @@ internal sealed partial class ConfigTables
             ConfigGroup.Automations, e => e.IsEnabled, e => e.WorkflowId, e => e.InputParametersJson, e => e.IsDebugMode, e => e.CreatedByUserId),
         Of<AutomationTrigger>(
             ConfigGroup.Automations, e => e.AutomationId, e => e.TriggerTypeId, e => e.ConfigurationJson, e => e.IsEnabled),
-        Of<ReeveWorkflow.Core.Model.Workflow>(ConfigGroup.Workflows),
 
         Of<IntegrationSetting>(ConfigGroup.Matter, e => e.ValueJson),
         Of<DeviceCloudExposure>(ConfigGroup.Matter, e => e.LogicalDeviceId, e => e.MetadataJson),

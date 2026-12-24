@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Json;
@@ -31,7 +30,6 @@ using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
-using ReeveWorkflow.Debug;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -137,7 +135,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
             var workflowId = await CreateWorkflowAsync(rig, rig.C, definition);
             var run = RunPlacedOn(rig.B, new ManualWorkflowRun(workflowId, new Dictionary<string, object?>(), RecordLogEntries: true));
             await rig.Probe.WaitForLineAsync("entered");
-            (await SiloRunningAsync(workflowId)).Should().Be(SiloOf(rig.B), "the test stops the replica that runs the block");
+            (await SiloRunningAsync(workflowId)).Should().Be(SiloOf(rig.B)!, "the test stops the replica that runs the block");
 
             rig.B.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
             await File.WriteAllTextAsync(gate, string.Empty);
@@ -281,7 +279,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
             PoolHostBounds.Rest,
             "the debug session is created");
         session.StatusCode.Should().Be(HttpStatusCode.Created, await session.Content.ReadAsStringAsync());
-        var sessionId = (await session.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>())!.Id;
+        var sessionId = (await session.Content.ReadFromJsonAsync<WorkflowDebugSessionView>())!.Id;
         var execute = await PoolHostArrangement.Within(
             client.PostAsync($"/api/workflows/debug-sessions/{sessionId}/execute", null), PoolHostBounds.Rest, "the debug run starts");
         execute.StatusCode.Should().Be(HttpStatusCode.Accepted, await execute.Content.ReadAsStringAsync());
@@ -295,7 +293,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
             await Waits.UntilAsync(
                 async () =>
                 {
-                    var state = (await at.Client.GetFromJsonAsync<WorkflowDebugSessionResponse>($"/api/workflows/debug-sessions/{sessionId}"))!;
+                    var state = (await at.Client.GetFromJsonAsync<WorkflowDebugSessionView>($"/api/workflows/debug-sessions/{sessionId}"))!;
                     if (state.Status == "Paused")
                     {
                         return true;

@@ -24,7 +24,7 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 
 | Requirement | Why |
 |---|---|
-| A non-blank `REPLICA_ID` or `Workflow:Engine:ReplicaId`, unique to each replica | Workflow run state, cluster membership and the replica id plugins read (`IPluginHostServices.ReplicaId`) use this one identity. Start-up refuses a host without either setting and names both in its error. Duplicate ids make replicas overwrite the same membership entry and can make both believe they own exclusive work ([replica identity](#replica-identity-and-status)). |
+| A non-blank `REPLICA_ID` or `Workflow:Engine:ReplicaId`, unique to each replica | Cluster membership and the replica id plugins read (`IPluginHostServices.ReplicaId`) use this one identity. Start-up refuses a host without either setting and names both in its error. Duplicate ids make replicas overwrite the same membership entry and can make both believe they own exclusive work ([replica identity](#replica-identity-and-status)). |
 | `ForwardedHeaders:Enabled=true` (the chart's default), the ingress inside the trusted networks (the private ranges unless `forwardedHeaders.trustedNetworks` is set), and every proxy in front of the ingress counted in `forwardedHeaders.forwardLimit`, trusted and passing the client address on | Otherwise the per-address sign-in and 2FA limits and the failed-login lock see the ingress's address for every client. One client can then spend every user's budget, and one person's wrong passwords block everyone. Every replica must carry the same trust configuration, or the lock counts differently on each. See [configuration](configuration.md#rate-limiting-and-shedding). |
 | Every replica stopped for a release with a migration | A replica that has to migrate does not start while another one runs. Among replicas that start together, one migrates under a lock and the others wait for it ([the full stop](upgrading.md#the-full-stop)). |
 | A session-affine route for the database pool | Start-up takes session-level advisory locks on it, so a transaction-pooling proxy must not reassign the session without clearing advisory locks. Use direct PostgreSQL or session pooling for `Database:Pool`. |
@@ -132,7 +132,7 @@ Owned work and held mutexes run through the cluster library at every replica cou
 
 Unit kinds start after the replica serves. The placer puts every kind on the only replica one placement pass (2 s) after it serves, not at boot. A fence stops them at its first step, and they start again at the first placement pass after readmission, so a PostgreSQL outage long enough to fence the replica stops them for its length.
 
-No mutex is granted before the replica serves or while it is fenced, and its holder loses it at drain start. A workflow sweep is skipped there (see [the lock of the workflow sweeps](#the-lock-of-the-workflow-sweeps)).
+No mutex is granted before the replica serves or while it is fenced, and its holder loses it at drain start. A workflow retention sweep is skipped there (see [the lock of the workflow sweeps](#the-lock-of-the-workflow-sweeps)).
 
 The workloads engine, the plugins, the helpers and the device-model jobs do not depend on the fence. The engine runs where its [home singleton grain](#the-workloads-engine) is active, and a plugin takes its connection lease from its pool, for as long as its instance runs there ([a pooled plugin's connection lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)).
 
@@ -142,7 +142,7 @@ Reeve's Home Assistant discovery plugin uses `homeassistant/status`, a topic Ree
 
 PostgreSQL arbitrates ownership, liveness and held slots, so a partition collapses to one question for each replica: can it reach the database? Rate limits count in the memory of each replica.
 
-The locks of the workflow sweeps are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
+The locks of the workflow retention sweeps are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
 
 One session advisory lock remains, the one of the database initializer (`BootLock`), which runs before the replica serves. It needs a database session that belongs to its client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
 
@@ -152,13 +152,9 @@ Each replica is a member of the cluster library, which holds its lease and its s
 
 ### Placed unit kinds
 
-These unit kinds are registered on every replica and placed by the cluster library. Periodic clean-up and refresh work is not among them: it runs as [background steps](#background-steps).
+Reeve registers no unit kind of its own. Periodic clean-up and refresh work runs as [background steps](#background-steps).
 
-| Group | Kinds |
-|---|---|
-| Automations | the workflow journal reconcile |
-
-The library also places three convergent units of its own: `reeve.once-sweeper`, `reeve.command-sweep` and `reeve.primitive-retention` (which deletes slot rows 24 h after they end).
+The library places three convergent units of its own: `reeve.once-sweeper`, `reeve.command-sweep` and `reeve.primitive-retention` (which deletes slot rows 24 h after they end).
 
 The placer assigns a kind to one serving replica, moves it when that replica drains, and starts it again elsewhere within the library's failover bound after a crash. A unit whose feature is off is still placed and does nothing. A start that throws is logged and retried with a growing backoff (1 s up to 30 s) until the replica loses the kind. The replica that holds a kind is `owner_replica` of its row in `reeve_cluster.owned`.
 
@@ -217,9 +213,9 @@ A replica that has begun shutting down hands its unit kinds over at the start of
 
 ### The lock of the workflow sweeps
 
-The four workflow sweeps (execution history, version retention, debug-session retention and the compilation sweep) take
-a cluster mutex for one pass. A sweep already running when its lock is lost finishes its pass, and a crashed replica's
-lock frees after the mutex's 30 s time to live.
+The two workflow retention sweeps (execution history and superseded versions) take a cluster mutex for one pass, so
+each runs on one replica at a time. A sweep whose replica loses the lock stops, and the next pass goes on. A crashed
+replica's lock frees after the mutex's 30 s time to live.
 
 A workflow run takes no lock: it is one [run grain](../architecture/cluster.md#the-workflow-run-grain) and its commits
 are conditioned on its stored row.
@@ -242,7 +238,7 @@ A readmitted replica takes new tenures. The units it held start again only if th
 - a unit with an effect outside the cluster: one call already past its ownership check
 - the workloads engine: it follows the backend cluster and not this fence, so it runs on until its grain leaves the replica
 - a workflow run: the block it is running finishes, and it starts no other
-- the workflow library's sweeps: the rest of one pass
+- the workflow retention sweeps: the statement that is running; the pass is cancelled
 - a flow: nothing, because a step that finishes after its turn or its flow ended is not written
 
 At a drain the mutex holders do not overlap, because each releases only after its effects stopped. A unit whose stop runs past `StopBudget` can overlap its successor by one call already past its check.
@@ -341,7 +337,7 @@ An instance that another operation (a permission-grant reload, a configuration r
 
 ## Replica identity and status
 
-**Every process needs a replica id**: `REPLICA_ID`, else `Workflow:Engine:ReplicaId`. The host refuses to start without one, or with one too wide for the workflow column. The same id serves workflow rows, cluster membership and the plugins' `ReplicaId`. A process also draws a process id at start, so a restarted pod that reuses its replica id is a different process. Nothing detects two live processes with one id. The Cluster tab then lists the id twice; give each process its own. The chart sets `REPLICA_ID` to the pod name.
+**Every process needs a replica id**: `REPLICA_ID`, else `Workflow:Engine:ReplicaId`. The host refuses to start without one, or when `backend/<build>/<replica id>` is longer than 150 characters. The same id serves cluster membership and the plugins' `ReplicaId`. A process also draws a process id at start, so a restarted pod that reuses its replica id is a different process. Nothing detects two live processes with one id. The Cluster tab then lists the id twice; give each process its own. The chart sets `REPLICA_ID` to the pod name.
 
 **MQTT.** The host has no MQTT client. A plugin that talks to a broker opens its own connection and derives its client id from `ReplicaId`, so ids are distinct per replica; the broker disconnects the older of two connections that share an id, so a fixed id across replicas is a permanent reconnect storm. A plugin that has one copy sees the id of the replica that answered the instance's spec at its start, which can change when the instance starts again, and only one connection carries it at a time.
 

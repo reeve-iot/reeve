@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;

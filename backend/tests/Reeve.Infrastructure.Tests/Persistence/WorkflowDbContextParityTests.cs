@@ -34,14 +34,14 @@ public sealed class WorkflowDbContextParityTests
     }
 
     [Fact]
-    public void The_host_context_describes_none_of_the_eleven_tables()
+    public void The_host_context_describes_none_of_the_library_s_tables()
     {
         var described = HostModel().GetEntityTypes()
             .Select(entity => entity.ClrType.Name)
             .Intersect(WorkflowMappingDescription.Entities, StringComparer.Ordinal)
             .ToArray();
 
-        described.Should().BeEmpty("ReeveDbContext stopped mapping the workflow tables in 4.2.0");
+        described.Should().BeEmpty("ReeveDbContext maps none of the workflow tables");
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class WorkflowDbContextParityTests
     }
 
     [Fact]
-    public void Only_the_library_context_may_emit_ddl_for_the_eleven_tables()
+    public void Only_the_library_context_may_emit_ddl_for_the_library_s_tables()
     {
         var library = LibraryModel();
 
@@ -83,45 +83,39 @@ public sealed class WorkflowDbContextParityTests
     public void Every_table_keeps_the_key_it_has()
     {
         WorkflowMappingDescription.DescribeKeys(LibraryModelWithSchema()).Should().Equal(
+            "MachineRunBudgetEntity key (workflow_id)",
+            "MachineRunEntity key (execution_id)",
+            "MachineRunPinEntity key (execution_id,workflow_id,version_id)",
+            "MachineRunWaitEntity key (execution_id,wait_sequence,key)",
             "Workflow key (id)",
-            "WorkflowDebugSession key (id)",
-            "WorkflowDebugSnapshot key (id)",
+            "WorkflowCompilation key (workflow_version_id,definition_digest,dependency_hash)",
             "WorkflowExecutionLog key (id)",
             "WorkflowExecutionLogEntry key (Id)",
-            "WorkflowExecutionState key (execution_id)",
             "WorkflowExecutionStep key (StartedAt,Id)",
-            "WorkflowRestartGeneration key (workflow_id)",
-            "WorkflowRestartWaiter key (workflow_id,generation)",
-            "WorkflowSuspension key (id)",
             "WorkflowVersion key (id)");
     }
 
     [Fact]
-    public void Every_index_the_eleven_tables_have_stays()
+    public void Every_index_of_the_library_s_tables_stays()
     {
         WorkflowMappingDescription.DescribeIndexes(LibraryModelWithSchema()).Should().Equal(
+            "MachineRunEntity index (admission_order) unique=True filter=-",
+            "MachineRunEntity index (admitted_at,execution_id) unique=False filter=-",
+            "MachineRunEntity index (finished_at) unique=False filter=state = 'Finished'",
+            "MachineRunEntity index (workflow_id,admission_order) unique=False filter=state <> 'Finished'",
+            "MachineRunEntity index (workflow_id,admitted_at,execution_id) unique=False filter=-",
+            "MachineRunPinEntity index (version_id) unique=False filter=-",
+            "MachineRunPinEntity index (workflow_id) unique=False filter=-",
+            "MachineRunWaitEntity index (key) unique=False filter=-",
             "Workflow index (created_by_user_id) unique=False filter=-",
             "Workflow index (current_version_id) unique=False filter=-",
             "Workflow index (draft_version_id) unique=False filter=-",
-            "WorkflowDebugSession index (owner_user_id) unique=False filter=-",
-            "WorkflowDebugSession index (workflow_execution_log_id) unique=False filter=-",
-            "WorkflowDebugSession index (workflow_id) unique=False filter=-",
-            "WorkflowDebugSnapshot index (debug_session_id) unique=False filter=-",
             "WorkflowExecutionLog index (automation_id,started_at_utc) unique=False filter=-",
             "WorkflowExecutionLog index (trigger_id) unique=False filter=-",
             "WorkflowExecutionLog index (workflow_id) unique=False filter=-",
             "WorkflowExecutionLog index (workflow_version_id) unique=False filter=-",
             "WorkflowExecutionLogEntry index (ExecutionLogId,Timestamp) unique=False filter=-",
-            "WorkflowExecutionState index (status,wait_until_utc) unique=False filter=-",
-            """WorkflowExecutionState index (wait_for_event_key) unique=False filter="wait_for_event_key" IS NOT NULL""",
-            "WorkflowExecutionState index (workflow_id,started_at_utc,execution_id) unique=False filter=-",
-            "WorkflowExecutionState index (workflow_id,status) unique=False filter=-",
             "WorkflowExecutionStep index (ExecutionLogId,SortOrder) unique=False filter=-",
-            "WorkflowSuspension index (execution_log_id) unique=False filter=-",
-            """WorkflowSuspension index (resolved_at_utc,id) unique=False filter="status" IN ('Resumed', 'TimedOut')""",
-            "WorkflowSuspension index (status,timeout_at_utc) unique=False filter=-",
-            """WorkflowSuspension index (suspended_at_utc,id) unique=False filter="status" = 'Suspended' AND "kind" IN (0, 1, 3, 4)""",
-            "WorkflowSuspension index (workflow_id) unique=False filter=-",
             "WorkflowVersion index (created_by_user_id) unique=False filter=-",
             "WorkflowVersion index (workflow_id,version_number) unique=True filter=-");
     }

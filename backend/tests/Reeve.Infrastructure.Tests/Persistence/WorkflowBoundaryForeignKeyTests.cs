@@ -50,7 +50,6 @@ public sealed class WorkflowBoundaryForeignKeyTests
         ColumnExists("Workflow", "created_by_user_id").Should().BeTrue();
         ColumnExists("Workflow", "host_metadata").Should().BeTrue();
         ColumnExists("WorkflowVersion", "created_by_user_id").Should().BeTrue();
-        ColumnExists("WorkflowDebugSession", "owner_user_id").Should().BeTrue();
         ColumnExists("WorkflowExecutionLog", "automation_id").Should().BeTrue();
         ColumnExists("WorkflowExecutionLog", "trigger_id").Should().BeTrue();
     }
@@ -60,7 +59,6 @@ public sealed class WorkflowBoundaryForeignKeyTests
     {
         IndexedColumns("Workflow").Should().Contain("created_by_user_id");
         IndexedColumns("WorkflowVersion").Should().Contain("created_by_user_id");
-        IndexedColumns("WorkflowDebugSession").Should().Contain("owner_user_id");
         IndexedColumns("WorkflowExecutionLog").Should().Contain("trigger_id");
         IndexedColumns("WorkflowExecutionLog").Should().Contain("automation_id");
     }

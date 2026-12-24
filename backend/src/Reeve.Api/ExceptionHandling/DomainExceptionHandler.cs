@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

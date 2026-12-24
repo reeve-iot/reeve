@@ -530,7 +530,7 @@ public sealed class BlueprintMarketplaceApiExtendedTests : IDisposable
             exportedAtUtc = "2026-05-01T00:00:00+00:00",
             name,
             description = (string?)null,
-            definitionJson = SeededWorkflow.StartOnly,
+            definitionJson = SeededWorkflow.OneBlock,
         });
     }
 

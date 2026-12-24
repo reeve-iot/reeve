@@ -222,7 +222,7 @@ public sealed class BlockTypeEndpointsTests
     }
 
     [Fact]
-    public async Task The_context_refuses_services_expressions_and_sub_canvases_with_the_in_process_messages()
+    public async Task The_context_refuses_services_and_expressions_with_the_in_process_messages()
     {
         await using var rig = await PoolRig.StartAsync();
         var binding = await rig.OpenBlockScopeAsync();
@@ -238,8 +238,6 @@ public sealed class BlockTypeEndpointsTests
         report["Logger"].Should().Be("set");
         report["Service"].Should().Be("null");
         report["Expression"].Should().Be("InvalidOperationException: A plugin block evaluates no engine expression: it receives its inputs as values.");
-        report["SubCanvas"].Should().Be("InvalidOperationException: A plugin block runs no sub-canvas: sub-canvases belong to the host's built-in control-flow blocks.");
-        report["TrySubCanvas"].Should().Be(report["SubCanvas"]);
     }
 
     [Fact]

@@ -115,29 +115,6 @@ public sealed class WorkflowUserDeletionTests
     }
 
     [Fact]
-    public async Task Deleting_a_user_takes_only_their_own_debug_sessions()
-    {
-        using var dbContext = TestDbContextFactory.Create(nameof(Deleting_a_user_takes_only_their_own_debug_sessions));
-        var admin = await AddUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId);
-        var doomed = await AddUserAsync(dbContext, "doomed", SeedIds.HouseholdMemberRoleId);
-        var bystander = await AddUserAsync(dbContext, "bystander", SeedIds.HouseholdMemberRoleId);
-
-        var workflow = NewWorkflow(admin.Id, "debugged");
-        await dbContext.SeedWorkflowAsync(workflow);
-        var doomedSession = new WorkflowDebugSession(Guid.NewGuid(), workflow.Id, doomed.Id, DateTimeOffset.UtcNow);
-        var keptSession = new WorkflowDebugSession(Guid.NewGuid(), workflow.Id, bystander.Id, DateTimeOffset.UtcNow);
-        dbContext.WorkflowStore().WorkflowDebugSessions.AddRange(doomedSession, keptSession);
-        await dbContext.SaveBothAsync();
-        var service = CreateService(dbContext);
-
-        await service.DeleteUserAsync(admin.Id, doomed.Id);
-
-        var remaining = await dbContext.WorkflowStore().WorkflowDebugSessions.AsNoTracking()
-            .Select(session => session.Id).ToListAsync();
-        remaining.Should().Equal(keptSession.Id);
-    }
-
-    [Fact]
     public async Task Deleting_a_user_deletes_their_automation_folders_and_moves_what_was_filed_in_them_to_the_root()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(Deleting_a_user_deletes_their_automation_folders_and_moves_what_was_filed_in_them_to_the_root));
@@ -160,39 +137,6 @@ public sealed class WorkflowUserDeletionTests
         (await dbContext.AutomationFolders.AsNoTracking().Select(folder => folder.Id).ToListAsync()).Should().Equal(keptFolder.Id);
         (await dbContext.Automations.AsNoTracking().SingleAsync(row => row.Id == automation.Id)).FolderId.Should().BeNull();
         (await dbContext.WorkflowStore().Workflows.AsNoTracking().SingleAsync(row => row.Id == filed.Id)).HostMetadata.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_user_delete_that_fails_on_the_host_leaves_their_debug_sessions_alone()
-    {
-        using var dbContext = TestDbContextFactory.Create(
-            nameof(A_user_delete_that_fails_on_the_host_leaves_their_debug_sessions_alone));
-        var connectionString = dbContext.Database.GetConnectionString()!;
-        var admin = await AddUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId);
-        var doomed = await AddUserAsync(dbContext, "doomed", SeedIds.HouseholdMemberRoleId);
-
-        var workflow = NewWorkflow(admin.Id, "debugged");
-        await dbContext.SeedWorkflowAsync(workflow);
-        var session = new WorkflowDebugSession(Guid.NewGuid(), workflow.Id, doomed.Id, DateTimeOffset.UtcNow);
-        dbContext.WorkflowStore().WorkflowDebugSessions.Add(session);
-        await dbContext.SaveBothAsync();
-
-        using var faulting = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString)
-            .UseTimescaleDb()
-            .AddInterceptors(new ThrowOnSave())
-            .Options);
-
-        var delete = async () => await CreateService(faulting).DeleteUserAsync(admin.Id, doomed.Id);
-        await delete.Should().ThrowAsync<InvalidOperationException>();
-
-        await using var verifyWorkflow = WorkflowContextForTests.Over(connectionString);
-        (await verifyWorkflow.WorkflowDebugSessions.AsNoTracking().AnyAsync(s => s.Id == session.Id))
-            .Should().BeTrue("the session half must roll back with the host half");
-
-        using var verifyHost = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString).UseTimescaleDb().Options);
-        (await verifyHost.Users.AsNoTracking().AnyAsync(u => u.Id == doomed.Id)).Should().BeTrue();
     }
 
     private sealed class ThrowOnSave : SaveChangesInterceptor

@@ -154,9 +154,8 @@ const mockFolder: AutomationFolderResponse = {
 }
 
 describe('ParameterDeclarationDialog — folder picker', () => {
-  it('renders the execution timeout, retry, and checkpoint controls when Reeve supplies their workflow fields', async () => {
+  it('renders the execution timeout, and retry controls when Reeve supplies their workflow fields', async () => {
     const user = setupUser()
-    const setCheckpointPolicyJson = vi.fn()
     render(
       <ParameterDeclarationDialog
         {...defaultProps}
@@ -164,8 +163,6 @@ describe('ParameterDeclarationDialog — folder picker', () => {
         setExecutionTimeoutSeconds={vi.fn()}
         retryPolicyJson={null}
         setRetryPolicyJson={vi.fn()}
-        checkpointPolicyJson={null}
-        setCheckpointPolicyJson={setCheckpointPolicyJson}
       />,
     )
 
@@ -173,10 +170,6 @@ describe('ParameterDeclarationDialog — folder picker', () => {
     expect(await screen.findByTestId('execution-timeout-seconds')).toHaveValue('30')
     expect(screen.getByTestId('retry-policy-max-attempts')).toBeInTheDocument()
     expect(screen.getByTestId('retry-policy-initial-delay-ms')).toBeInTheDocument()
-    expect(screen.getByTestId('checkpoint-policy-mode')).toBeInTheDocument()
-    await user.click(screen.getByRole('combobox', { name: 'Checkpoint policy mode' }))
-    await user.click(screen.getByRole('option', { name: 'Every block', exact: true }))
-    expect(setCheckpointPolicyJson).toHaveBeenLastCalledWith('{"Mode":"EveryBlock"}')
   })
 
   it('shows the folder the workflow is in and leaves the id alone', async () => {

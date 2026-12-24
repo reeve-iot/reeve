@@ -1364,7 +1364,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.ReasonCode).HasColumnName("reason_code").HasMaxLength(100);
             builder.Property(entity => entity.Reason).HasColumnName("reason").HasMaxLength(PluginOperation.ReasonLength);
             builder.Property(entity => entity.ActorUserId).HasColumnName("actor_user_id").IsRequired();
-            builder.Property(entity => entity.ReplicaId).HasColumnName("replica_id").HasMaxLength(200).IsRequired();
+            builder.Property(entity => entity.ReplicaId).HasColumnName("replica_id").HasMaxLength(PluginOperation.ReplicaIdLength).IsRequired();
             builder.Property(entity => entity.StartedUtc).HasColumnName("started_utc").IsRequired();
             builder.Property(entity => entity.ChangedUtc).HasColumnName("changed_utc").IsRequired();
             builder.Property(entity => entity.FinishedUtc).HasColumnName("finished_utc").IsConcurrencyToken();

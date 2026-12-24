@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -160,7 +159,7 @@ public sealed class WorkflowRunLeafHostTests
     {
         var clock = TimeProvider.System;
         var plan = new WaitPlan().Trigger("w", ["k"], TimeSpan.FromDays(1), new WorkflowWaitCheck(WaitBlock.ConditionPort.Name));
-        var blocks = new RegisteredWorkflowBlocks([new WaitBlock(new RecordingLedger(), plan, clock)]);
+        var blocks = new RegisteredWorkflowBlocks([new WaitBlock(new RecordingLedger(), plan)]);
         var options = new WorkflowGraphExecutorOptions { TimeProvider = clock };
         var compiled = MachineCompiledWorkflow.Compile(
             MachineGraphs.Chain(new GraphStep("w", WaitBlock.DefaultTypeId) { Config = new Dictionary<string, object?> { ["Condition"] = "expr:false" } }),
@@ -211,7 +210,7 @@ public sealed class WorkflowRunLeafHostTests
     private static WorkflowRunLeafHost Host(ServiceProvider provider) => new(
         new MachineLeafRunner(
             new RegisteredWorkflowBlocks([]), NullLoggerFactory.Instance, NullHelperResolver.Instance,
-            new WorkflowGraphExecutorOptions { TimeProvider = TimeProvider.System }, TimeSpan.FromSeconds(5)),
+            new WorkflowGraphExecutorOptions { TimeProvider = TimeProvider.System }, TimeSpan.FromSeconds(5), sandbox: null),
         provider.GetRequiredService<IServiceScopeFactory>(),
         Permitting(),
         Uncounted(),

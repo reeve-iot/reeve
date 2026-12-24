@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration.Managed;
 using NSubstitute;
@@ -79,7 +78,6 @@ public sealed class AutomationServicesTests
         var db = TestDbContextFactory.Create(nameof(CreateAutomationAsync_persists_automation_with_triggers));
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
-
 
         var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: NSubstitute.Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
         var workflowId = Guid.NewGuid();

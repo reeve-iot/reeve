@@ -4,10 +4,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Automations.Seams;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Hosting.Defaults;
-using ReeveWorkflow.Debug;
 using ReeveWorkflow.History;
 using Xunit;
 
@@ -16,13 +16,12 @@ namespace Reeve.Infrastructure.Tests.Automations;
 public sealed class WorkflowRetentionLeaderGateTests
 {
     private const string VersionSweep = "version";
-    private const string DebugSweep = "debug-session";
     private const string HistorySweep = "execution-history";
 
     private sealed record Subject(
         string LeaderLockKey, Func<CancellationToken, Task> UnderLeader, Func<CancellationToken, Task> Tick);
 
-    private static Subject Build(string service, IServiceScopeFactory scopeFactory, IWorkflowRunLockProvider? lockProvider)
+    private static Subject Build(string service, IServiceScopeFactory scopeFactory, IClusterMutexProvider? mutexes)
     {
         switch (service)
         {
@@ -31,28 +30,17 @@ public sealed class WorkflowRetentionLeaderGateTests
                     scopeFactory,
                     Options.Create(new WorkflowRetentionOptions()),
                     TimeProvider.System,
-                    lockProvider is null ? new SingleReplicaLeaderGate() : new LockedLeaderGate(lockProvider),
+                    mutexes is null ? new SingleReplicaLeaderGate() : new ClusterWorkflowLeaderGate(mutexes),
                     NullLogger<WorkflowVersionRetentionService>.Instance);
                 return new Subject(
                     WorkflowVersionRetentionService.LeaderLockKey,
                     async ct => await version.CleanupUnderLeaderAsync(ct), async ct => await version.RunCleanupTickAsync(ct));
-            case DebugSweep:
-                var debug = new WorkflowDebugSessionRetentionService(
-                    scopeFactory,
-                    Options.Create(new WorkflowDebugOptions()),
-                    TimeProvider.System,
-                    lockProvider is null ? new SingleReplicaLeaderGate() : new LockedLeaderGate(lockProvider),
-                    Substitute.For<IWorkflowDebugBlobStore>(),
-                    NullLogger<WorkflowDebugSessionRetentionService>.Instance);
-                return new Subject(
-                    WorkflowDebugSessionRetentionService.LeaderLockKey,
-                    async ct => await debug.SweepUnderLeaderAsync(ct), async ct => await debug.RunSweepTickAsync(ct));
             default:
                 var history = new WorkflowExecutionHistoryRetentionService(
                     scopeFactory,
                     Options.Create(new WorkflowRetentionOptions()),
                     TimeProvider.System,
-                    lockProvider is null ? new SingleReplicaLeaderGate() : new LockedLeaderGate(lockProvider),
+                    mutexes is null ? new SingleReplicaLeaderGate() : new ClusterWorkflowLeaderGate(mutexes),
                     NullLogger<WorkflowExecutionHistoryRetentionService>.Instance);
                 return new Subject(
                     WorkflowExecutionHistoryRetentionService.LeaderLockKey,
@@ -74,45 +62,42 @@ public sealed class WorkflowRetentionLeaderGateTests
 
     [Theory]
     [InlineData(VersionSweep)]
-    [InlineData(DebugSweep)]
     [InlineData(HistorySweep)]
     public async Task Non_leader_does_not_open_a_scope(string service)
     {
-        var lockProvider = Substitute.For<IWorkflowRunLockProvider>();
-        lockProvider.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IWorkflowRunLock?>(null));
+        var mutexes = Substitute.For<IClusterMutexProvider>();
+        mutexes.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IClusterMutex?>(null));
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        var subject = Build(service, scopeFactory, lockProvider);
+        var subject = Build(service, scopeFactory, mutexes);
 
         await subject.UnderLeader(CancellationToken.None);
 
         scopeFactory.DidNotReceive().CreateScope();
-        await lockProvider.Received(1).TryAcquireAsync(subject.LeaderLockKey, Arg.Any<CancellationToken>());
-    }
-
-    [Theory]
-    [InlineData(VersionSweep)]
-    [InlineData(DebugSweep)]
-    public async Task Leader_opens_a_scope_and_releases_the_lock(string service)
-    {
-        var leaderLock = Substitute.For<IWorkflowRunLock>();
-        var lockProvider = Substitute.For<IWorkflowRunLockProvider>();
-        lockProvider.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IWorkflowRunLock?>(leaderLock));
-        var scopeFactory = ScopeFactoryReturningBareScope();
-        var subject = Build(service, scopeFactory, lockProvider);
-
-        await subject.UnderLeader(CancellationToken.None);
-
-        scopeFactory.Received(1).CreateScope();
-        await leaderLock.Received().DisposeAsync();
+        await mutexes.Received(1).TryAcquireAsync(subject.LeaderLockKey, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Single_replica_without_a_lock_provider_still_sweeps()
+    public async Task Leader_opens_a_scope_and_releases_the_mutex()
+    {
+        var mutex = Substitute.For<IClusterMutex>();
+        var mutexes = Substitute.For<IClusterMutexProvider>();
+        mutexes.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IClusterMutex?>(mutex));
+        var scopeFactory = ScopeFactoryReturningBareScope();
+        var subject = Build(VersionSweep, scopeFactory, mutexes);
+
+        await subject.UnderLeader(CancellationToken.None);
+
+        scopeFactory.Received(1).CreateScope();
+        await mutex.Received().DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Single_replica_without_a_mutex_provider_still_sweeps()
     {
         var scopeFactory = ScopeFactoryReturningBareScope();
-        var subject = Build(VersionSweep, scopeFactory, lockProvider: null);
+        var subject = Build(VersionSweep, scopeFactory, mutexes: null);
 
         await subject.UnderLeader(CancellationToken.None);
 
@@ -121,16 +106,15 @@ public sealed class WorkflowRetentionLeaderGateTests
 
     [Theory]
     [InlineData(VersionSweep)]
-    [InlineData(DebugSweep)]
     [InlineData(HistorySweep)]
-    public async Task Retention_tick_does_not_propagate_a_transient_lock_acquisition_fault(string service)
+    public async Task Retention_tick_does_not_propagate_a_transient_mutex_acquisition_fault(string service)
     {
-        var lockProvider = Substitute.For<IWorkflowRunLockProvider>();
-        lockProvider.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<IWorkflowRunLock?>(
+        var mutexes = Substitute.For<IClusterMutexProvider>();
+        mutexes.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IClusterMutex?>(
                 new InvalidOperationException("transient DB fault (stand-in for Npgsql 57P01)")));
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        var subject = Build(service, scopeFactory, lockProvider);
+        var subject = Build(service, scopeFactory, mutexes);
 
         var tick = async () => await subject.Tick(CancellationToken.None);
 

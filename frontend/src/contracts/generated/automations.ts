@@ -220,7 +220,6 @@ export const workflowExportSchema = z.object({
   maxConcurrentRuns: z.number().int().nullable().optional(),
   maxQueuedRuns: z.number().int().nullable().optional(),
   overflowBehavior: z.string().nullable().optional(),
-  checkpointPolicyJson: z.string().nullable().optional(),
 })
 export type WorkflowExport = z.infer<typeof workflowExportSchema>
 
@@ -376,7 +375,6 @@ export const createWorkflowRequestSchema = z.object({
   maxConcurrentRuns: z.number().int().nullable().optional(),
   maxQueuedRuns: z.number().int().nullable().optional(),
   overflowBehavior: z.string().max(256).refine(hasNoControlCharacters).nullable().optional(),
-  checkpointPolicyJson: z.string().nullable().optional(),
 })
 export type CreateWorkflowRequest = z.infer<typeof createWorkflowRequestSchema>
 
@@ -403,7 +401,6 @@ export const workflowResponseSchema = z.object({
   maxConcurrentRuns: z.number().int().default(1),
   maxQueuedRuns: z.number().int().default(10),
   overflowBehavior: z.string().default('Drop'),
-  checkpointPolicyJson: z.string().nullable().optional(),
   documentsFrom: z.string().nullable().optional(),
   revision: z.number().int(),
 })
@@ -824,7 +821,6 @@ export const updateWorkflowRequestSchema = z.object({
   maxConcurrentRuns: z.number().int().nullable().optional(),
   maxQueuedRuns: z.number().int().nullable().optional(),
   overflowBehavior: z.string().max(256).refine(hasNoControlCharacters).nullable().optional(),
-  checkpointPolicyJson: z.string().nullable().optional(),
   expectedRevision: z.number().int().nullable().optional(),
 })
 export type UpdateWorkflowRequest = z.infer<typeof updateWorkflowRequestSchema>
@@ -1035,7 +1031,6 @@ export const workflowExecutionStateDetailResponseSchema = z.object({
   waitUntilUtc: z.iso.datetime({ offset: true }).nullable(),
   waitForEventKey: z.string().nullable(),
   failureReason: z.string().nullable(),
-  ownedByReplicaId: z.string().nullable(),
   version: z.number().int(),
 })
 export type WorkflowExecutionStateDetailResponse = z.infer<typeof workflowExecutionStateDetailResponseSchema>

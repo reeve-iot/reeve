@@ -30,7 +30,6 @@ public sealed record HelperTypeChangeBlocker(string Code, string Subject, string
 {
     public const string VersionDoesNotCompile = "version-does-not-compile";
     public const string UnfinishedRun = "unfinished-run";
-    public const string ParkedSuspension = "parked-suspension";
     public const string SetHelperValueNode = "set-helper-value-node";
     public const string ReadingHelperDoesNotType = "reading-helper-does-not-type";
     public const string IncrementHelperNode = "increment-helper-node";

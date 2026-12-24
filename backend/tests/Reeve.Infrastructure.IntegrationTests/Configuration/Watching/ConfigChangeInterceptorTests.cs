@@ -145,64 +145,6 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_removed_workflow_is_announced_through_the_workflow_context()
-    {
-        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Watched", null, SeededWorkflow.StartOnly, null, null, true, userId, Moment);
-        await using (var seeding = Open())
-        {
-            await seeding.SeedWorkflowAsync(workflow);
-        }
-
-        changes.Taken();
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddWorkflows(workflows => workflows.ConfigureDbContext(options => options.UseNpgsql(connectionString).AddInterceptors(Interceptor())))
-            .AddPostgreSqlSchema();
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
-
-        await db.Workflows.Where(row => row.Id == workflow.Id).ExecuteUpdateAsync(row => row.SetProperty(entity => entity.Name, "Renamed"));
-        changes.Taken().Should().BeEmpty();
-
-        await db.Workflows.Where(row => row.Id == workflow.Id).ExecuteUpdateAsync(
-            row => row.SetProperty(entity => entity.CurrentVersionId, (Guid?)null).SetProperty(entity => entity.DraftVersionId, (Guid?)null));
-        await db.WorkflowVersions.Where(row => row.WorkflowId == workflow.Id).ExecuteDeleteAsync();
-        await db.Workflows.Where(row => row.Id == workflow.Id).ExecuteDeleteAsync();
-        changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Workflows);
-    }
-
-    [Fact]
-    public async Task A_workflow_removed_in_a_scope_enlisted_in_the_host_is_announced_when_the_host_commits()
-    {
-        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Watched", null, SeededWorkflow.StartOnly, null, null, true, userId, Moment);
-        await using (var seeding = Open())
-        {
-            await seeding.SeedWorkflowAsync(workflow);
-        }
-
-        changes.Taken();
-        var interceptor = Interceptor();
-        await using var host = new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().AddInterceptors(interceptor).Options);
-        await using var workflows = new WorkflowDbContext(
-            new DbContextOptionsBuilder<WorkflowDbContext>().UseNpgsql(host.Database.GetDbConnection()).AddInterceptors(interceptor).Options);
-        await using var transaction = await host.Database.BeginTransactionAsync();
-        await using (var scope = await new ReeveWorkflowEditorTransaction(host, workflows).BeginAsync())
-        {
-            await workflows.Workflows.Where(row => row.Id == workflow.Id).ExecuteUpdateAsync(
-                row => row.SetProperty(entity => entity.CurrentVersionId, (Guid?)null).SetProperty(entity => entity.DraftVersionId, (Guid?)null));
-            await workflows.WorkflowVersions.Where(row => row.WorkflowId == workflow.Id).ExecuteDeleteAsync();
-            await workflows.Workflows.Where(row => row.Id == workflow.Id).ExecuteDeleteAsync();
-            await scope.CommitAsync();
-        }
-
-        changes.Taken().Should().BeEmpty();
-        await transaction.CommitAsync();
-        changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Workflows);
-    }
-
-    [Fact]
     public async Task A_failing_announcement_does_not_fail_the_save()
     {
         changes.Read = () => throw new InvalidOperationException("The bus is away.");

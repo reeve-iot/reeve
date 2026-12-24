@@ -23,13 +23,13 @@ public sealed class WaitBlockTimeoutInputTests
 
     private static Func<Task> Run(string block, Dictionary<string, object?> inputs)
     {
-        IWorkflowBlockPlugin plugin = block == Template ? new WaitTemplateBlock(TimeProvider.System) : new WaitForTriggerBlock(TimeProvider.System);
+        IWorkflowLeafWaits plugin = block == Template ? new WaitTemplateBlock(TimeProvider.System) : new WaitForTriggerBlock(TimeProvider.System);
         if (block == Trigger)
         {
             inputs["TriggerIds"] = "t1";
         }
 
-        return () => plugin.ExecuteAsync(inputs, Ctx(), CancellationToken.None);
+        return () => plugin.ExecuteOrWaitAsync(inputs, Ctx(), CancellationToken.None);
     }
 
     [Theory]

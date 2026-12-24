@@ -29,21 +29,24 @@ public sealed class WaitForPropertyBlockTests
     private void PredicateAnswers(bool answer) =>
         expressions.Evaluate("Predicate", Arg.Any<IReadOnlyDictionary<string, object?>>()).Returns(answer);
 
-    private Task<IReadOnlyDictionary<string, object?>> Run(
+    private Task<WorkflowLeafAnswer> Answer(
         ReeveDbContext db, string key, object? timeoutSeconds = null, bool withTimeout = false,
         IReadOnlyDictionary<string, ClosedPortType>? types = null)
     {
         var inputs = new Dictionary<string, object?>(Target(deviceId, key));
         if (withTimeout)
             inputs["TimeoutSeconds"] = timeoutSeconds;
-        return new WaitForPropertyBlock(TimeProvider.System).ExecuteAsync(inputs, Context(db, expressions: expressions, types: types), CancellationToken.None);
+        return new WaitForPropertyBlock(TimeProvider.System).ExecuteOrWaitAsync(inputs, Context(db, expressions: expressions, types: types), CancellationToken.None);
     }
 
-    private static async Task<SuspendResult> Parks(Func<Task> run)
-    {
-        var parked = await run.Should().ThrowAsync<WorkflowSuspendException>();
-        return parked.Which.SuspendResult;
-    }
+    private async Task<IReadOnlyDictionary<string, object?>> Run(
+        ReeveDbContext db, string key, object? timeoutSeconds = null, bool withTimeout = false,
+        IReadOnlyDictionary<string, ClosedPortType>? types = null) =>
+        (await Answer(db, key, timeoutSeconds, withTimeout, types)).Should().BeOfType<WorkflowLeafAnswer.DoneAnswer>().Subject.Outputs;
+
+    private static async Task<WorkflowWaitTrigger> Parks(Func<Task<WorkflowLeafAnswer>> run) =>
+        (await run()).Should().BeOfType<WorkflowLeafAnswer.WaitAnswer>().Which.Request
+            .Should().BeOfType<WorkflowWaitTrigger>().Subject;
 
     [Fact]
     public async Task A_device_the_workflow_owner_may_not_view_is_answered_as_not_found_without_parking()
@@ -52,7 +55,7 @@ public sealed class WaitForPropertyBlockTests
         SeedDevice(db, deviceId, Light(isOn: false));
         var context = Context(db, expressions: expressions, hiddenFromOwner: [deviceId]);
 
-        var act = () => new WaitForPropertyBlock(TimeProvider.System).ExecuteAsync(Target(deviceId, "light.isOn"), context, CancellationToken.None);
+        var act = () => new WaitForPropertyBlock(TimeProvider.System).ExecuteOrWaitAsync(Target(deviceId, "light.isOn"), context, CancellationToken.None);
 
         (await act.Should().ThrowAsync<DeviceTargetException>()).Which.Code.Should().Be(WorkflowDeviceTargetCodes.DeviceNotFound);
         expressions.DidNotReceiveWithAnyArgs().Evaluate(default!, default!);
@@ -96,35 +99,16 @@ public sealed class WaitForPropertyBlockTests
         using var db = CreateDb();
         SeedDevice(db, deviceId, Light(brightness: 30));
         PredicateAnswers(false);
-        var before = DateTimeOffset.UtcNow;
+        var parked = await Parks(() => Answer(db, "light.brightness", 60L, withTimeout: true));
 
-        var parked = await Parks(() => Run(db, "light.brightness", 60L, withTimeout: true));
-
-        parked.Kind.Should().Be(WorkflowSuspensionKind.Predicate);
-        parked.TimeoutAtUtc.Should().BeOnOrAfter(before.AddSeconds(60)).And.BeOnOrBefore(DateTimeOffset.UtcNow.AddSeconds(60));
-        using var config = JsonDocument.Parse(parked.ConfigJson);
-        var root = config.RootElement;
-        root.GetProperty("Input").GetString().Should().Be("Predicate");
+        parked.Timeout.Should().Be(TimeSpan.FromSeconds(60));
+        parked.Check.Should().Be(new WorkflowWaitCheck("Predicate"));
         var id = deviceId.ToString("D").ToLowerInvariant();
-        root.GetProperty("Keys").EnumerateArray().Select(k => k.GetString()).Should().Equal(id, $"{id}/light.brightness");
-        var host = root.GetProperty("Host");
-        host.EnumerateObject().Select(m => (m.Name, m.Value.GetString())).Should().Equal(("deviceId", id), ("key", "light.brightness"));
+        parked.Keys.Should().Equal(id, $"{id}/light.brightness");
+        using var host = JsonDocument.Parse(parked.HostJson!);
+        host.RootElement.EnumerateObject().Select(m => (m.Name, m.Value.GetString())).Should().Equal(("deviceId", id), ("key", "light.brightness"));
         expressions.Received(1).Evaluate("Predicate",
             Arg.Is<IReadOnlyDictionary<string, object?>>(v => Equals(v["value"], 30d)));
-    }
-
-    [Fact]
-    public async Task The_parked_config_reads_back_as_the_librarys_predicate_wait_config()
-    {
-        using var db = CreateDb();
-        SeedDevice(db, deviceId, Light(isOn: false));
-        PredicateAnswers(false);
-
-        var parked = await Parks(() => Run(db, "light.isOn"));
-
-        var config = JsonSerializer.Deserialize<WorkflowPredicateWaitConfig>(parked.ConfigJson)!;
-        config.Input.Should().Be("Predicate");
-        config.Keys.Should().Equal(deviceId.ToString("D"), $"{deviceId:D}/light.isOn");
     }
 
     [Fact]
@@ -134,9 +118,9 @@ public sealed class WaitForPropertyBlockTests
         SeedDevice(db, deviceId, Light(brightness: null),
             Described(DeviceType.Light, Present("light.isOn", CapabilityKind.Toggle), Present("light.brightness", CapabilityKind.Number)));
 
-        var parked = await Parks(() => Run(db, "light.brightness"));
+        var parked = await Parks(() => Answer(db, "light.brightness"));
 
-        parked.Kind.Should().Be(WorkflowSuspensionKind.Predicate);
+        parked.Check.Should().Be(new WorkflowWaitCheck("Predicate"));
         expressions.DidNotReceiveWithAnyArgs().Evaluate(default!, default!);
     }
 
@@ -148,11 +132,9 @@ public sealed class WaitForPropertyBlockTests
         using var db = CreateDb();
         SeedDevice(db, deviceId, Light(isOn: false));
         PredicateAnswers(false);
-        var before = DateTimeOffset.UtcNow;
+        var parked = await Parks(() => Answer(db, "light.isOn", null, withTimeout: explicitNull));
 
-        var parked = await Parks(() => Run(db, "light.isOn", null, withTimeout: explicitNull));
-
-        parked.TimeoutAtUtc.Should().BeOnOrAfter(before.AddSeconds(300)).And.BeOnOrBefore(DateTimeOffset.UtcNow.AddSeconds(300));
+        parked.Timeout.Should().Be(TimeSpan.FromSeconds(300));
     }
 
     [Theory]
@@ -163,7 +145,7 @@ public sealed class WaitForPropertyBlockTests
         using var db = CreateDb();
         SeedDevice(db, deviceId, Light());
 
-        var act = () => Run(db, "light.isOn", seconds, withTimeout: true);
+        var act = () => Answer(db, "light.isOn", seconds, withTimeout: true);
 
         await act.Should().ThrowAsync<ArgumentException>().WithMessage("*TimeoutSeconds*");
     }
@@ -173,7 +155,7 @@ public sealed class WaitForPropertyBlockTests
     {
         using var db = CreateDb();
 
-        var act = () => Run(db, "light.isOn");
+        var act = () => Answer(db, "light.isOn");
 
         (await act.Should().ThrowAsync<DeviceTargetException>()).Which.Code.Should().Be(WorkflowDeviceTargetCodes.DeviceNotFound);
     }
@@ -184,7 +166,7 @@ public sealed class WaitForPropertyBlockTests
         using var db = CreateDb();
         SeedDevice(db, deviceId, Light(), Described(DeviceType.Light, Present("light.brightness", CapabilityKind.Number)));
 
-        var act = () => Run(db, "light.isOn");
+        var act = () => Answer(db, "light.isOn");
 
         (await act.Should().ThrowAsync<DeviceTargetException>()).Which.Code.Should().Be("device.capability.missing");
     }
@@ -195,7 +177,7 @@ public sealed class WaitForPropertyBlockTests
         using var db = CreateDb();
         SeedDevice(db, deviceId, Light());
 
-        var act = () => Run(db, "light.color");
+        var act = () => Answer(db, "light.color");
 
         (await act.Should().ThrowAsync<DeviceTargetException>()).Which.Code.Should().Be(WorkflowDeviceTargetCodes.PropertyKeyNotInCatalogue);
     }

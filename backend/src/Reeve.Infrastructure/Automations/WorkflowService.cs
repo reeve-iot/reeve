@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -67,8 +66,7 @@ public sealed class WorkflowService(
             request.Name, request.Description, request.DefinitionJson,
             request.InputParametersJson, request.OutputParametersJson, WorkflowFolderMetadata.Of(folderId),
             request.ExecutionTimeoutSeconds, request.RetryPolicyJson,
-            request.Mode, request.MaxConcurrentRuns, request.MaxQueuedRuns, request.OverflowBehavior,
-            CheckpointPolicyJson: request.CheckpointPolicyJson),
+            request.Mode, request.MaxConcurrentRuns, request.MaxQueuedRuns, request.OverflowBehavior),
             cancellationToken)).ConfigureAwait(false);
 
         db.WorkflowEnabledStates.Add(new WorkflowEnabledState(result.Workflow.Id, true));
@@ -141,8 +139,7 @@ public sealed class WorkflowService(
             request.Name, request.Description, request.DefinitionJson,
             request.InputParametersJson, request.OutputParametersJson, WorkflowFolderMetadata.Of(folderId),
             request.ExecutionTimeoutSeconds, request.RetryPolicyJson, request.ChangeMessage, request.AutoPublish,
-            request.Mode, request.MaxConcurrentRuns, request.MaxQueuedRuns, request.OverflowBehavior,
-            request.CheckpointPolicyJson)
+            request.Mode, request.MaxConcurrentRuns, request.MaxQueuedRuns, request.OverflowBehavior)
             {
                 ExpectedRevision = request.ExpectedRevision,
             },
@@ -475,10 +472,7 @@ public sealed class WorkflowService(
             InputParametersJson: shown?.InputParametersJson,
             OutputParametersJson: shown?.OutputParametersJson,
             ExecutionTimeoutSeconds: workflow.ExecutionTimeoutSeconds,
-            RetryPolicyJson: workflow.RetryPolicyJson)
-        {
-            CheckpointPolicyJson = workflow.CheckpointPolicyJson,
-        };
+            RetryPolicyJson: workflow.RetryPolicyJson);
     }
 
     public async Task<WorkflowImportValidationResult> ValidateWorkflowImportAsync(
@@ -558,7 +552,6 @@ public sealed class WorkflowService(
             definition.MaxQueuedRuns,
             definition.OverflowBehavior,
             ImportWarningsJson: importWarningsJson,
-            CheckpointPolicyJson: definition.CheckpointPolicyJson,
             Origin: ReeveWorkflow.Core.Hosting.WorkflowDefinitionOrigin.Imported),
             cancellationToken)).ConfigureAwait(false);
 

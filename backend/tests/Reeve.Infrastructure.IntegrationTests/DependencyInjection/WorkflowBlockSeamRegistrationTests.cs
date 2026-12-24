@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.PluginAbstractions.Automations;
 using ReeveWorkflow.Abstractions;
@@ -13,7 +12,6 @@ using ReeveWorkflow.Core.Catalog;
 using ReeveWorkflow.Core.Execution;
 using Xunit;
 using Reeve.Tests.Shared;
-using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 
@@ -87,40 +85,6 @@ public sealed class WorkflowBlockSeamRegistrationTests
         result["Success"].Should().Be(false);
         result["StatusCode"].Should().Be(0L, "Int is read and answered as a long");
         ((string?)result["Body"]).Should().Contain("blocked");
-    }
-
-    [Fact]
-    public async Task The_SubWorkflow_block_this_host_resolves_asks_who_owns_the_child_before_running_it()
-    {
-        await using var provider = Container();
-        var block = provider.GetRequiredService<IWorkflowBlocks>().Find("SubWorkflow")!.Create();
-        await using var scope = provider.CreateAsyncScope();
-        var watched = new RecordingServices(scope.ServiceProvider, Substitute.For<IWorkflowEngine>());
-
-        await Record.ExceptionAsync(() => block.ExecuteAsync(
-            new Dictionary<string, object?> { ["WorkflowId"] = Guid.NewGuid().ToString() },
-            new WorkflowBlockContext
-            {
-                ExecutionId = Guid.NewGuid(),
-                UserId = Guid.NewGuid(),
-                Logger = NullLogger.Instance,
-                Services = watched,
-            },
-            CancellationToken.None));
-
-        watched.Requested.Should().Contain(typeof(IWorkflowService),
-            "a sub-workflow block that never asks who owns the child runs whichever workflow the node names");
-    }
-
-    private sealed class RecordingServices(IServiceProvider inner, IWorkflowEngine engine) : IServiceProvider
-    {
-        public List<Type> Requested { get; } = [];
-
-        public object? GetService(Type serviceType)
-        {
-            Requested.Add(serviceType);
-            return serviceType == typeof(IWorkflowEngine) ? engine : inner.GetService(serviceType);
-        }
     }
 
     private sealed class StubLifetime : IHostApplicationLifetime

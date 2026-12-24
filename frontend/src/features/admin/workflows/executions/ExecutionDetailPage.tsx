@@ -27,6 +27,8 @@ import type { WorkflowExecutionSummaryResponse } from '../../../../contracts/aut
 
 type ExecutionStatus = WorkflowExecutionSummaryResponse['status']
 
+const RUN_REFRESH_MS = 3_000
+
 function executionStatusColor(status: ExecutionStatus): 'primary' | 'info' | 'warning' | 'success' | 'error' | 'default' {
   switch (status) {
     case 'Running': return 'primary'
@@ -132,6 +134,7 @@ export function ExecutionDetailPage() {
     queryKey: queryKeys.workflowExecutionState(executionId ?? ''),
     queryFn: ({ signal }) => apiClient.workflowExecutions.get(executionId ?? '', signal),
     enabled: canManage && !!executionId,
+    refetchInterval: (query) => (query.state.data && !isTerminalStatus(query.state.data.status) ? RUN_REFRESH_MS : false),
   })
 
   const cancelMutation = useMutation({
@@ -210,11 +213,6 @@ export function ExecutionDetailPage() {
               size="small"
               color={executionStatusColor(execution.status)}
             />
-            {execution.ownedByReplicaId && (
-              <Typography variant="caption" color="textSecondary">
-                Replica: <code>{execution.ownedByReplicaId}</code>
-              </Typography>
-            )}
             <Typography variant="caption" color="textSecondary">
               Row version: {execution.version}
             </Typography>

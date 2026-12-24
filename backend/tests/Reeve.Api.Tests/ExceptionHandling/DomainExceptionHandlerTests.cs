@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Reflection;
 using System.Net.Sockets;
 using System.Text.Json;

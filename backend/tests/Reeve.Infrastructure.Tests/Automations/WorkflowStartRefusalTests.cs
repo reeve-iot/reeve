@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Automations;
@@ -33,28 +32,19 @@ internal static class StartRefusals
     public static readonly IReadOnlyDictionary<Type, string> NotRefusals = new Dictionary<Type, string>
     {
         [typeof(WorkflowCallDepthExceededException)] = "admission throws it only for a pinned call depth; no door pins",
-        [typeof(PinnedWorkflowVersionNotFoundException)] = "admission throws it only for a pinned version; no door pins",
         [typeof(CompilationFaultException)] = "admission wraps a compile fault in the unanswered refusal",
         [typeof(CompilationStoreUnavailableException)] = "admission wraps a compile fault in the unanswered refusal",
         [typeof(WorkflowConfigValueNotAllowedException)] = "thrown by a running run, at the node whose value is not allowed",
         [typeof(SubCanvasRethrowException)] = "thrown by a running run",
-        [typeof(SuspendPayloadTooLargeException)] = "thrown by a running run",
-        [typeof(SuspendedWorkflowException)] = "thrown by a running run",
-        [typeof(WorkflowCheckpointNotWrittenException)] = "thrown by a running run",
-        [typeof(WorkflowContinuationDivergedException)] = "thrown by a running run",
         [typeof(InvalidBlockTypeException)] = "thrown by a running run",
         [typeof(InvalidWorkflowDefinitionException)] = "thrown by a running run",
         [typeof(WorkflowNodeExecutionException)] = "thrown by a running run",
         [typeof(WorkflowNodeOutputTooLargeException)] = "thrown by a running run, at the node whose output is past the cap",
         [typeof(WorkflowOutputTypeMismatchException)] = "thrown by a running run, at the node whose output is not of its term",
         [typeof(WorkflowRequiredInputAbsentException)] = "thrown by a running run, at the node a required value never reached",
-        [typeof(WorkflowRunBudgetLostException)] = "thrown by a running run",
-        [typeof(WorkflowRunNotRecordedException)] = "a run whose row could not be written: a fault, not a verdict",
-        [typeof(WorkflowRunOwnershipLostException)] = "thrown by a running run",
         [typeof(WorkflowRunCancelledException)] = "thrown by a running run that something else cancelled",
         [typeof(WorkflowRunTimedOutException)] = "thrown by a running run its own timeout stopped",
         [typeof(WorkflowSupersededException)] = "a running run superseded by a newer Restart start",
-        [typeof(WorkflowSuspendException)] = "thrown by a running run",
         [typeof(MachineRunStoreException)] = "a refusal of the machine run store: a fault, not a verdict",
         [typeof(WorkflowExecutionNotFoundException)] = "the catalog's read, never a start's",
         [typeof(WorkflowVersionNotFoundException)] = "the catalog's read, never a start's",

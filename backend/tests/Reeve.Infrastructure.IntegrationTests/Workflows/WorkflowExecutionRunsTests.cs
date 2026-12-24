@@ -1,9 +1,6 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workflows;
@@ -21,18 +18,13 @@ public sealed class WorkflowExecutionRunsTests
     private static readonly DateTimeOffset Base = new(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Each_page_of_both_stores_together_is_the_same_slice_of_one_newest_first_list()
+    public async Task Each_page_is_the_same_slice_of_one_newest_first_list()
     {
         await using var world = await World.CreateAsync();
         var runs = new List<(Guid Id, int Minute)>();
-        foreach (var minute in new[] { 0, 2, 2, 5, 7, 8, 9 })
+        foreach (var minute in new[] { 0, 1, 2, 2, 2, 3, 5, 6, 7, 8, 9 })
         {
             runs.Add((await world.MachineAsync(Base.AddMinutes(minute)), minute));
-        }
-
-        foreach (var minute in new[] { 1, 2, 3, 6 })
-        {
-            runs.Add((await world.EngineAsync(Base.AddMinutes(minute), "Running"), minute));
         }
 
         var expected = runs.OrderByDescending(run => run.Minute).ThenByDescending(run => run.Id).Select(run => run.Id).ToList();
@@ -54,13 +46,13 @@ public sealed class WorkflowExecutionRunsTests
     }
 
     [Fact]
-    public async Task Every_status_filter_lists_the_runs_of_both_stores_that_show_it()
+    public async Task Every_status_filter_lists_the_runs_that_show_it()
     {
         await using var world = await World.CreateAsync();
         var expected = new Dictionary<WorkflowExecutionStateStatus, List<Guid>>();
         foreach (var status in Enum.GetValues<WorkflowExecutionStateStatus>())
         {
-            expected[status] = [await world.EngineAsync(Base, status.ToString())];
+            expected[status] = [];
         }
 
         foreach (var (state, kind, outcome, status) in new[]
@@ -98,23 +90,23 @@ public sealed class WorkflowExecutionRunsTests
     }
 
     [Fact]
-    public async Task The_workflow_the_execution_ids_and_the_start_window_narrow_both_stores()
+    public async Task The_workflow_the_execution_ids_and_the_start_window_narrow_the_list()
     {
         await using var world = await World.CreateAsync();
         var early = await world.MachineAsync(Base);
         var inside = await world.MachineAsync(Base.AddMinutes(10));
-        var engine = await world.EngineAsync(Base.AddMinutes(11), "Running");
+        var last = await world.MachineAsync(Base.AddMinutes(11));
         var late = await world.MachineAsync(Base.AddMinutes(30));
         var other = await World.SeedWorkflowAsync(world.Database, world.UserId);
         var elsewhere = await world.MachineAsync(Base.AddMinutes(10), other);
 
         (await world.IdsAsync(new WorkflowExecutionFilter(world.WorkflowId, FromUtc: Base.AddMinutes(5), ToUtc: Base.AddMinutes(11))))
-            .Should().Equal(engine, inside);
-        (await world.IdsAsync(new WorkflowExecutionFilter(ExecutionIds: [early, engine, elsewhere])))
-            .Should().Equal(engine, elsewhere, early);
+            .Should().Equal(last, inside);
+        (await world.IdsAsync(new WorkflowExecutionFilter(ExecutionIds: [early, last, elsewhere])))
+            .Should().Equal(last, elsewhere, early);
         (await world.IdsAsync(new WorkflowExecutionFilter(ExecutionIds: []))).Should().BeEmpty();
         (await world.IdsAsync(new WorkflowExecutionFilter(other.WorkflowId))).Should().Equal(elsewhere);
-        (await world.IdsAsync(new WorkflowExecutionFilter(world.WorkflowId))).Should().Equal(late, engine, inside, early);
+        (await world.IdsAsync(new WorkflowExecutionFilter(world.WorkflowId))).Should().Equal(late, last, inside, early);
     }
 
     [Fact]
@@ -154,42 +146,13 @@ public sealed class WorkflowExecutionRunsTests
     }
 
     [Fact]
-    public async Task Without_machine_runs_the_1x_store_is_asked_once_for_the_asked_page()
+    public async Task A_run_the_store_does_not_know_is_not_found()
     {
         await using var world = await World.CreateAsync();
-        var row = EngineRow(Base);
-        var engine = Substitute.For<IWorkflowExecutionStateStore>();
-        engine.ListAsync(default, default, default, default, default, default, default, default).ReturnsForAnyArgs([row]);
+        await world.MachineAsync(Base);
 
-        var listed = await world.RunsOver(engine).ListAsync(new WorkflowExecutionFilter(), 3, 2, CancellationToken.None);
-
-        listed.Should().Equal(row);
-        engine.ReceivedCalls().Should().ContainSingle();
-        await engine.Received(1).ListAsync(null, null, null, null, 3, 2, null, CancellationToken.None);
+        (await world.Runs().FindAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
     }
-
-    [Fact]
-    public async Task A_run_that_shifts_between_two_page_reads_is_listed_once()
-    {
-        await using var world = await World.CreateAsync();
-        var machine = await world.MachineAsync(Base);
-        var (first, shifted, last) = (EngineRow(Base.AddMinutes(3)), EngineRow(Base.AddMinutes(2)), EngineRow(Base.AddMinutes(1)));
-        var engine = Substitute.For<IWorkflowExecutionStateStore>();
-        engine.ListAsync(null, null, null, null, 1, 2, null, CancellationToken.None).Returns([first, shifted]);
-        engine.ListAsync(null, null, null, null, 2, 2, null, CancellationToken.None).Returns([shifted, last]);
-
-        var listed = await world.RunsOver(engine).ListAsync(new WorkflowExecutionFilter(), 2, 2, CancellationToken.None);
-
-        listed.Select(run => run.ExecutionId).Should().Equal(last.ExecutionId, machine);
-    }
-
-    private static WorkflowExecutionStateRow EngineRow(DateTimeOffset startedAt) => new()
-    {
-        ExecutionId = Guid.NewGuid(),
-        WorkflowId = Guid.NewGuid(),
-        Status = WorkflowExecutionStateStatus.Running,
-        StartedAtUtc = startedAt,
-    };
 
     private sealed class World(ReeveDbContext database, Guid userId, Guid workflowId, Guid versionId) : IAsyncDisposable
     {
@@ -230,24 +193,14 @@ public sealed class WorkflowExecutionRunsTests
             return executionId;
         }
 
-        public async Task<Guid> EngineAsync(DateTimeOffset startedAt, string status)
-        {
-            var executionId = Guid.NewGuid();
-            database.WorkflowStore().WorkflowExecutionStates.Add(new WorkflowExecutionState(
-                executionId, workflowId, 1, status, "{}", null, "replica", startedAt, null));
-            await database.WorkflowStore().SaveChangesAsync();
-            return executionId;
-        }
-
         public Task MoveAsync(Guid executionId, string state, string? parkedKind, string? outcome) =>
             database.WorkflowStore().Database.ExecuteSqlAsync(
                 $"UPDATE automation.machine_runs SET state = {state}, parked_kind = {parkedKind}, outcome = {outcome} WHERE execution_id = {executionId}");
 
-        public WorkflowExecutionRuns RunsOver(IWorkflowExecutionStateStore engine) => new(engine, new EfMachineRunStore(scopes), scopes);
+        public WorkflowExecutionRuns Runs() => new(new EfMachineRunStore(scopes), scopes);
 
         public Task<IReadOnlyList<WorkflowExecutionStateRow>> ListAsync(WorkflowExecutionFilter filter, int page = 1, int pageSize = 50) =>
-            RunsOver(new WorkflowExecutionStateStore(scopes, NullLogger<WorkflowExecutionStateStore>.Instance))
-                .ListAsync(filter, page, pageSize, CancellationToken.None);
+            Runs().ListAsync(filter, page, pageSize, CancellationToken.None);
 
         public async Task<IReadOnlyList<Guid>> IdsAsync(WorkflowExecutionFilter filter) =>
             [.. (await ListAsync(filter)).Select(row => row.ExecutionId)];

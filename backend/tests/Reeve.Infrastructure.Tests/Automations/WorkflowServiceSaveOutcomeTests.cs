@@ -101,36 +101,6 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_create_passes_the_checkpoint_policy_to_the_library_editor()
-    {
-        const string policy = "{\"Mode\":\"Heartbeat\",\"HeartbeatSeconds\":60}";
-        var workflowId = Guid.NewGuid();
-        editor.CreateAsync(userId, Arg.Any<Editor.CreateWorkflowRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflowId, null), Guid.NewGuid(), 1, VersionPublished: true));
-
-        await sut.CreateWorkflowAsync(userId, CreateRequest() with { CheckpointPolicyJson = policy });
-
-        await editor.Received(1).CreateAsync(userId,
-            Arg.Is<Editor.CreateWorkflowRequest>(request => request.CheckpointPolicyJson == policy),
-            Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task An_update_passes_the_checkpoint_policy_to_the_library_editor()
-    {
-        const string policy = "{\"Mode\":\"BeforeNonIdempotentOnly\"}";
-        var workflow = await SeedPublishedAsync(RoomInput);
-        editor.UpdateAsync(userId, workflow.Id, Arg.Any<Editor.UpdateWorkflowRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflow.Id, RoomInput), Guid.NewGuid(), 2, VersionPublished: true));
-
-        await sut.UpdateWorkflowAsync(userId, workflow.Id, UpdateRequest(autoPublish: true) with { CheckpointPolicyJson = policy });
-
-        await editor.Received(1).UpdateAsync(userId, workflow.Id,
-            Arg.Is<Editor.UpdateWorkflowRequest>(request => request.CheckpointPolicyJson == policy),
-            Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task A_create_whose_publish_faulted_is_refused_as_unfinished_naming_the_stored_draft()
     {
         var workflowId = Guid.NewGuid();
@@ -162,39 +132,6 @@ public sealed class WorkflowServiceSaveOutcomeTests : IDisposable
         imported.Workflow.Id.Should().Be(workflowId);
         imported.VersionPublished.Should().BeFalse();
         imported.Diagnostics.Should().ContainSingle().Which.RuleId.Should().Be("wire-port-unknown");
-    }
-
-    [Fact]
-    public async Task An_import_passes_the_checkpoint_policy_to_the_library_editor()
-    {
-        const string policy = "{\"Mode\":\"EveryBlock\"}";
-        var workflowId = Guid.NewGuid();
-        editor.CreateAsync(userId, Arg.Any<Editor.CreateWorkflowRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new Editor.WorkflowEditResult(Response(workflowId, null), Guid.NewGuid(), 1, VersionPublished: true));
-        var definition = new WorkflowExportDto(
-            "1.0", now, "Imported", null, "{\"nodes\":[],\"edges\":[]}", null, null)
-        {
-            CheckpointPolicyJson = policy,
-        };
-
-        await sut.ImportWorkflowAsync(userId, new WorkflowImportRequest(definition, null, null, null, null));
-
-        await editor.Received(1).CreateAsync(userId,
-            Arg.Is<Editor.CreateWorkflowRequest>(request => request.CheckpointPolicyJson == policy),
-            Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_single_workflow_export_carries_the_checkpoint_policy()
-    {
-        const string policy = "{\"Mode\":\"EveryBlock\"}";
-        var workflow = await SeedPublishedAsync(RoomInput);
-        workflow.SetCheckpointPolicyJson(policy, now);
-        await db.WorkflowStore().SaveChangesAsync();
-
-        var exported = await sut.ExportWorkflowAsync(userId, workflow.Id);
-
-        exported.CheckpointPolicyJson.Should().Be(policy);
     }
 
     [Fact]

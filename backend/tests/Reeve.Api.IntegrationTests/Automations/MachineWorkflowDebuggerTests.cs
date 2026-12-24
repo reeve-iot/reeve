@@ -8,10 +8,12 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Application.Workflows;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Tests.Shared;
-using ReeveWorkflow.Debug;
+using ReeveWorkflow.Abstractions;
 using Xunit;
 
 namespace Reeve.Api.IntegrationTests.Automations;
@@ -51,7 +53,7 @@ public sealed class MachineWorkflowDebuggerTests : IDisposable
         var created = await client.PostAsJsonAsync(
             $"/api/workflows/{workflowId}/debug-sessions", new CreateDebugSessionRequest(BreakpointNodeIds: ["n1"]));
         created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
-        var session = (await created.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>())!;
+        var session = (await created.Content.ReadFromJsonAsync<WorkflowDebugSessionView>())!;
         session.Status.Should().Be("Idle");
 
         await using var connection = Hub();
@@ -72,16 +74,17 @@ public sealed class MachineWorkflowDebuggerTests : IDisposable
         (await CommandAsync(connection, "Resume", session.Id)).Should().Be("Applied");
         (await NextAsync("Completed")).Should().Be("Completed");
 
-        var ended = await client.GetFromJsonAsync<WorkflowDebugSessionResponse>($"/api/workflows/debug-sessions/{session.Id}");
+        var ended = await client.GetFromJsonAsync<WorkflowDebugSessionView>($"/api/workflows/debug-sessions/{session.Id}");
         ended!.Status.Should().Be("Completed");
         ended.WorkflowExecutionLogId.Should().Be(session.Id);
-        var snapshots = await client.GetFromJsonAsync<List<WorkflowDebugSnapshotResponse>>(
+        var snapshots = await client.GetFromJsonAsync<List<WorkflowDebugSnapshotView>>(
             $"/api/workflows/debug-sessions/{session.Id}/snapshots");
         snapshots!.Select(snapshot => snapshot.NodeId).Should().Equal("n1", "n2");
         var again = await client.PostAsJsonAsync($"/api/workflows/debug-sessions/{session.Id}/execute", new { });
         again.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         await RefusesAnotherUserAsync(session.Id);
+        await AllowsAnAdministratorAsync(session.Id);
 
         (await client.DeleteAsync($"/api/workflows/debug-sessions/{session.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await client.GetAsync($"/api/workflows/debug-sessions/{session.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -94,14 +97,34 @@ public sealed class MachineWorkflowDebuggerTests : IDisposable
         TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.HomeManage);
 
         (await client.GetAsync($"/api/workflows/debug-sessions/{sessionId}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.GetAsync($"/api/workflows/debug-sessions/{sessionId}/snapshots")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         await using var stranger = Hub();
         await stranger.StartAsync();
         var join = () => stranger.InvokeAsync("JoinDebugSession", sessionId.ToString());
         await join.Should().ThrowAsync<Microsoft.AspNetCore.SignalR.HubException>().WithMessage("*not the owner*");
+        var step = () => stranger.InvokeAsync("Step", sessionId.ToString());
+        await step.Should().ThrowAsync<Microsoft.AspNetCore.SignalR.HubException>().WithMessage("*not the owner*");
+        var breakpoints = () => stranger.InvokeAsync("SetBreakpoints", sessionId.ToString(), new List<string> { "n2" });
+        await breakpoints.Should().ThrowAsync<Microsoft.AspNetCore.SignalR.HubException>().WithMessage("*not the owner*");
 
         TestAuthHandler.UserId = defaultUserId;
         TestAuthHandler.UserName = defaultUserName;
         TestAuthHandler.ExcludedPermissions.Clear();
+    }
+
+    private async Task AllowsAnAdministratorAsync(Guid sessionId)
+    {
+        TestAuthHandler.UserId = await factory.CreateUserAsync("admin-debug-user", SeedIds.AdministratorRoleId);
+        TestAuthHandler.UserName = "admin-debug-user";
+
+        (await client.GetAsync($"/api/workflows/debug-sessions/{sessionId}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync($"/api/workflows/debug-sessions/{sessionId}/snapshots")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var administrator = Hub();
+        await administrator.StartAsync();
+        await administrator.InvokeAsync("JoinDebugSession", sessionId.ToString());
+
+        TestAuthHandler.UserId = defaultUserId;
+        TestAuthHandler.UserName = defaultUserName;
     }
 
     private static async Task<string> CommandAsync(HubConnection connection, string command, Guid sessionId)

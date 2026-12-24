@@ -231,7 +231,7 @@ public sealed class ExpressionInputResolutionTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
 
         var wfResponse = await client.PostAsJsonAsync(
-            "api/workflows", new CreateWorkflowRequest("WF with a trigger", null, SeededWorkflow.StartOnly, null, null));
+            "api/workflows", new CreateWorkflowRequest("WF with a trigger", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
 
         var deviceId = await factory.CreateDeviceAsync("0x0t7leaves", "Button", null, controllable: false);
@@ -258,7 +258,7 @@ public sealed class ExpressionInputResolutionTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
 
         var wfResponse = await client.PostAsJsonAsync(
-            "api/workflows", new CreateWorkflowRequest("Described WF", null, SeededWorkflow.StartOnly, null, null));
+            "api/workflows", new CreateWorkflowRequest("Described WF", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
 
         var deviceId = await factory.CreateDeviceAsync("0x0t7descr", "Button", null, controllable: false);
@@ -286,7 +286,7 @@ public sealed class ExpressionInputResolutionTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
 
         var wfResponse = await client.PostAsJsonAsync(
-            "api/workflows", new CreateWorkflowRequest("Cron WF", null, SeededWorkflow.StartOnly, null, null));
+            "api/workflows", new CreateWorkflowRequest("Cron WF", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
 
         var created = await client.PostAsJsonAsync("api/automations", new CreateAutomationRequest(
@@ -308,7 +308,7 @@ public sealed class ExpressionInputResolutionTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
 
         var wfResponse = await client.PostAsJsonAsync(
-            "api/workflows", new CreateWorkflowRequest("Preview WF", null, SeededWorkflow.StartOnly, null, null));
+            "api/workflows", new CreateWorkflowRequest("Preview WF", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
 
         var deviceId = await factory.CreateDeviceAsync("0x0t7preview", "Button", null, controllable: false);
@@ -357,7 +357,7 @@ public sealed class ExpressionInputResolutionTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
 
         var wfResponse = await client.PostAsJsonAsync(
-            "api/workflows", new CreateWorkflowRequest("Unbound WF", null, SeededWorkflow.StartOnly, null, null));
+            "api/workflows", new CreateWorkflowRequest("Unbound WF", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
 
         var response = await client.GetAsync($"api/expressions/context-schema?scope=workflow:{workflow!.Id}");
@@ -372,7 +372,7 @@ public sealed class ExpressionInputResolutionTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
 
         var wfResponse = await client.PostAsJsonAsync(
-            "api/workflows", new CreateWorkflowRequest("Owner WF", null, SeededWorkflow.StartOnly, null, null));
+            "api/workflows", new CreateWorkflowRequest("Owner WF", null, SeededWorkflow.OneBlock, null, null));
         var workflow = await wfResponse.Content.ReadCreatedWorkflowAsync();
         var deviceId = await factory.CreateDeviceAsync("0x0t7oracle", "Button", null, controllable: false);
         var created = await client.PostAsJsonAsync("api/automations", new CreateAutomationRequest(

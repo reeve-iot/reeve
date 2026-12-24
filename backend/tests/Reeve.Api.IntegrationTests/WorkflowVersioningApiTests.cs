@@ -43,7 +43,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
     private async Task<WorkflowResponse> CreateWorkflowAsync(string name = "Test WF")
     {
         var response = await client.PostAsJsonAsync("api/workflows",
-            new CreateWorkflowRequest(name, null, SeededWorkflow.StartOnly, null, null));
+            new CreateWorkflowRequest(name, null, SeededWorkflow.OneBlock, null, null));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return (await response.Content.ReadCreatedWorkflowAsync())!;
     }
@@ -112,7 +112,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
         var workflow = await CreateWorkflowAsync("Diff WF");
 
-        var updateRequest = new UpdateWorkflowRequest("Diff WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", null, null);
+        var updateRequest = new UpdateWorkflowRequest("Diff WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"n1\",\"targetNodeId\":\"math\",\"mappings\":{}}]}", null, null);
         await client.PutAsJsonAsync($"api/workflows/{workflow.Id}", updateRequest);
 
         var user2Id = await factory.CreateUserAsync("user2-diff", SeedIds.HouseholdMemberRoleId);
@@ -130,7 +130,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
         var workflow = await CreateWorkflowAsync("Diff My WF");
 
-        var updateRequest = new UpdateWorkflowRequest("Diff My WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", null, null);
+        var updateRequest = new UpdateWorkflowRequest("Diff My WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"n1\",\"targetNodeId\":\"math\",\"mappings\":{}}]}", null, null);
         await client.PutAsJsonAsync($"api/workflows/{workflow.Id}", updateRequest);
 
         var response = await client.GetAsync($"api/workflows/{workflow.Id}/versions/1/diff/2");
@@ -160,7 +160,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
         var workflow = await CreateWorkflowAsync("Rollback WF");
 
-        var updateRequest = new UpdateWorkflowRequest("Rollback WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", null, null);
+        var updateRequest = new UpdateWorkflowRequest("Rollback WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"n1\",\"targetNodeId\":\"math\",\"mappings\":{}}]}", null, null);
         await client.PutAsJsonAsync($"api/workflows/{workflow.Id}", updateRequest);
 
         TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.WorkflowsVersionsRollback);
@@ -176,7 +176,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
         var workflow = await CreateWorkflowAsync("Rollback OK WF");
 
-        var updateRequest = new UpdateWorkflowRequest("Rollback OK WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", null, null);
+        var updateRequest = new UpdateWorkflowRequest("Rollback OK WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"n1\",\"targetNodeId\":\"math\",\"mappings\":{}}]}", null, null);
         await client.PutAsJsonAsync($"api/workflows/{workflow.Id}", updateRequest);
 
         var response = await client.PostAsync($"api/workflows/{workflow.Id}/versions/1/rollback", null);
@@ -197,7 +197,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
         await factory.SeedHouseholdMemberAsync();
         var workflow = await CreateWorkflowAsync("Publish WF");
 
-        var updateRequest = new UpdateWorkflowRequest("Publish WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", null, null, AutoPublish: false);
+        var updateRequest = new UpdateWorkflowRequest("Publish WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"n1\",\"targetNodeId\":\"math\",\"mappings\":{}}]}", null, null, AutoPublish: false);
         await client.PutAsJsonAsync($"api/workflows/{workflow.Id}", updateRequest);
 
         var response = await client.PostAsync($"api/workflows/{workflow.Id}/publish", null);
@@ -260,7 +260,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
 
-        var updateRequest = new UpdateWorkflowRequest("Publish Foreign WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", null, null, AutoPublish: false);
+        var updateRequest = new UpdateWorkflowRequest("Publish Foreign WF", null, "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"n1\",\"targetNodeId\":\"math\",\"mappings\":{}}]}", null, null, AutoPublish: false);
 
         var workflow = await CreateWorkflowAsync("Publish Foreign WF");
         await client.PutAsJsonAsync($"api/workflows/{workflow.Id}", updateRequest);
@@ -277,7 +277,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
     private const string KnownBlocksDoNotCompile = "{\"nodes\":[{\"id\":\"in1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},"
         + "{\"id\":\"n1\",\"blockTypeId\":\"Math\",\"position\":{\"x\":200,\"y\":0},\"configuration\":{\"A\":\"expr:${parameter.missing}\",\"B\":2,\"Op\":\"Add\"}}],"
         + "\"edges\":[{\"id\":\"c0\",\"sourceNodeId\":\"in1\",\"targetNodeId\":\"n1\",\"mappings\":{}}]}";
-    private const string Compiles = "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}";
+    private const string Compiles = "{\"nodes\":[{\"id\":\"n1\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"n1\",\"targetNodeId\":\"math\",\"mappings\":{}}]}";
 
     private async Task<WorkflowResponse> GetWorkflowAsync(Guid workflowId)
     {
@@ -418,8 +418,8 @@ public sealed class WorkflowVersioningApiTests : IDisposable
         WebApplicationFactory<Program>[] replicas = [replicaA, replicaB];
         using var heldClient = replicas[overtaken].CreateClient();
         using var overtakingClient = replicas[1 - overtaken].CreateClient();
-        const string held = "{\"nodes\":[{\"id\":\"held\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}";
-        const string overtaking = "{\"nodes\":[{\"id\":\"overtaking\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}";
+        const string held = "{\"nodes\":[{\"id\":\"held\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"held\",\"targetNodeId\":\"math\",\"mappings\":{}}]}";
+        const string overtaking = "{\"nodes\":[{\"id\":\"overtaking\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"math\",\"blockTypeId\":\"Math\",\"position\":{\"x\":100,\"y\":0},\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"}}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"overtaking\",\"targetNodeId\":\"math\",\"mappings\":{}}]}";
 
         gates[overtaken].Arm();
         var heldSave = heldClient.PutAsJsonAsync($"api/workflows/{workflow.Id}",

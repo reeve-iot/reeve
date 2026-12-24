@@ -36,14 +36,6 @@ internal static class MachineRunProbe
         return await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().SingleAsync(log => log.Id == executionId);
     }
 
-    public static async Task<int> EngineRowsAsync(IServiceProvider services, Guid workflowId)
-    {
-        await using var scope = services.CreateAsyncScope();
-        var store = scope.ServiceProvider.GetRequiredService<ReeveDbContext>().WorkflowStore();
-        return await store.WorkflowExecutionStates.CountAsync(row => row.WorkflowId == workflowId)
-            + await store.WorkflowSuspensions.CountAsync(row => row.WorkflowId == workflowId);
-    }
-
     private static async Task<MachineRunState> ReachedAsync(IServiceProvider services, Guid workflowId, string state)
     {
         using var bound = new CancellationTokenSource(Bound);

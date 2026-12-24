@@ -5,11 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using NSubstitute;
-using Reeve.Application.Workflows;
-using Reeve.Infrastructure.Cluster.OwnedUnits;
-using Reeve.Infrastructure.Cluster.Units;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Xunit;
 using Reeve.Tests.Shared;
@@ -45,23 +40,6 @@ public sealed class WorkflowEngineWiringTests
     }
 
     [Theory]
-    [InlineData(null, false)]
-    [InlineData("false", false)]
-    [InlineData("true", true)]
-    public void Auditing_a_transition_is_off_unless_the_deployment_asked_for_it(string? configured, bool expected)
-    {
-        AuditTransitions(configured).Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData("Workflow:Engine:ResumeIntervalSeconds", "0")]
-    [InlineData("Workflow:Engine:ResumeIntervalSeconds", "3601")]
-    [InlineData("Workflow:Engine:ResumeMaxBatch", "0")]
-    [InlineData("Workflow:Engine:ResumeMaxBatch", "1001")]
-    [InlineData("Workflow:Engine:CancellationPollSeconds", "0")]
-    [InlineData("Workflow:Engine:CancellationPollSeconds", "3601")]
-    [InlineData("Workflow:Engine:DurableSleepParkWhenAtLeastSeconds", "0")]
-    [InlineData("Workflow:Engine:DurableSleepParkWhenAtLeastSeconds", "86401")]
     [InlineData("Workflow:Engine:RefusedReplayGiveUpAfterSeconds", "59")]
     [InlineData("Workflow:Engine:RefusedReplayGiveUpAfterSeconds", "86401")]
     public void An_engine_interval_outside_its_range_stops_startup_with_a_message_that_names_the_key(
@@ -75,74 +53,23 @@ public sealed class WorkflowEngineWiringTests
     [Fact]
     public void A_replica_id_past_the_column_it_is_written_to_stops_startup_naming_the_setting()
     {
-        var act = () => Registered("Workflow:Engine:ReplicaId", new string('r', 101));
+        var act = () => Registered("Workflow:Engine:ReplicaId", new string('r', 201));
 
         act.Should().Throw<InvalidOperationException>().Which.Message
-            .Should().Contain("Workflow:Engine:ReplicaId").And.Contain("101").And.Contain("100");
+            .Should().Contain("Workflow:Engine:ReplicaId").And.Contain("201").And.Contain("200");
     }
 
     [Fact]
     public void A_replica_id_exactly_as_wide_as_its_column_is_taken()
     {
-        Registered("Workflow:Engine:ReplicaId", new string('r', 100));
-    }
-
-    [Fact]
-    public async Task The_journal_reconcile_is_registered_as_a_unit_kind_and_ticks()
-    {
-        var services = Registered("Workflow:JournalReconcileIntervalSeconds", "1");
-        services.AddSingleton<Reeve.Application.Automations.IWorkflowExecutionNotifier>(new StubNotifier());
-        var passes = 0;
-        var store = Substitute.For<Reeve.Application.Workflows.IStrandedJournalEntryStore>();
-        store.FindStrandedAsync(default, default).ReturnsForAnyArgs(_ =>
-        {
-            Interlocked.Increment(ref passes);
-            return Task.FromResult<IReadOnlyList<Reeve.Application.Workflows.StrandedJournalEntry>>([]);
-        });
-        services.AddSingleton(store);
-        await using var provider = services.BuildServiceProvider();
-
-        services.Should().ContainSingle(d => d.ImplementationInstance is ReeveUnitKind
-            && ((ReeveUnitKind)d.ImplementationInstance).Kind == WorkflowJournalReconcileOwnedUnit.Key
-            && ((ReeveUnitKind)d.ImplementationInstance).Unit == typeof(WorkflowJournalReconcileOwnedUnit));
-        provider.GetRequiredService<ReeveUnit<WorkflowJournalReconcileOwnedUnit>>().Should().BeAssignableTo<Reeve.Cluster.IOwnedUnit>();
-        var unit = ActivatorUtilities.CreateInstance<WorkflowJournalReconcileOwnedUnit>(provider);
-
-        WorkflowJournalReconcileOwnedUnit.IntervalFor(
-                provider.GetRequiredService<IOptions<WorkflowOptions>>().Value)
-            .Should().Be(TimeSpan.FromSeconds(1));
-
-        await unit.StartAsync(CancellationToken.None);
-        try
-        {
-            var deadline = DateTime.UtcNow.AddSeconds(15);
-            while (Volatile.Read(ref passes) < 4 && DateTime.UtcNow < deadline) await Task.Delay(100);
-        }
-        finally
-        {
-            await unit.StopAsync(CancellationToken.None);
-        }
-
-        passes.Should().BeGreaterThanOrEqualTo(4, "a one-second interval sweeps again every second");
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("300")]
-    public void A_park_threshold_still_starts_the_host_and_the_engine_neither_parks_nor_wakes(string? configured)
-    {
-        var options = ParkOptions(configured);
-
-        options.DurableSleep.ParkWhenAtLeast.Should().BeNull();
-        options.Waker.Enabled.Should().BeFalse();
+        Registered("Workflow:Engine:ReplicaId", new string('r', 200));
     }
 
     [Fact]
     public void A_deployment_that_set_a_stop_window_gives_its_hosted_services_that_long()
     {
         ShutdownTimeout(configured: "45").Should().Be(TimeSpan.FromSeconds(45),
-            "the durable-sleep waker saves the walks it resumed inside this, and is killed mid-save past it");
+            "a run in flight saves its state inside this, and is killed mid-save past it");
     }
 
     [Theory]
@@ -183,51 +110,8 @@ public sealed class WorkflowEngineWiringTests
             .Which.Message.Should().Contain("Hosting:StartupTimeoutSeconds");
     }
 
-    [Fact]
-    public async Task The_cap_the_engine_parks_against_is_the_size_the_store_starts_refusing_at()
-    {
-        var cap = Instance<ReeveWorkflow.EntityFrameworkCore.WorkflowSuspensionOptions>(
-            Registered("Workflow:Engine:ReplicaId", "registration-test-replica")).MaxStatePayloadBytes;
-        var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        scopeFactory.CreateScope().Returns<IServiceScope>(_ => throw new PastTheCapException());
-        var store = new Reeve.Infrastructure.Automations.WorkflowSuspensionService(
-            scopeFactory, TestDomainMetrics.Create());
-
-        var overTheCap = async () => await store.SuspendAsync(APayloadOf(cap + 1));
-        var atTheCap = async () => await store.SuspendAsync(APayloadOf(cap));
-
-        await overTheCap.Should().ThrowAsync<ReeveWorkflow.Core.Execution.SuspendPayloadTooLargeException>();
-        await atTheCap.Should().ThrowAsync<PastTheCapException>(
-            "a payload the engine would park is one this store writes rather than refuses");
-    }
-
-    private static ReeveWorkflow.Core.Execution.SuspendRequest APayloadOf(int bytes) => new()
-    {
-        ExecutionLogId = Guid.NewGuid(),
-        WorkflowId = Guid.NewGuid(),
-        BlockId = "sleeper",
-        Kind = ReeveWorkflow.Core.Model.WorkflowSuspensionKind.Sleep,
-        ConfigJson = "{}",
-        StatePayloadJson = new string('x', bytes),
-        SuspendedAtUtc = DateTimeOffset.UtcNow,
-        TimeoutAtUtc = DateTimeOffset.UtcNow.AddMinutes(10)
-    };
-
-    private sealed class PastTheCapException : Exception;
-
-    private static ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions ParkOptions(string? configured) =>
-        EngineOptions("Workflow:Engine:DurableSleepParkWhenAtLeastSeconds", configured);
-
     private static int? Ceiling(string? configured) =>
         EngineOptions("Workflow:Engine:ContainerTimeoutSeconds", configured).DefaultContainerTimeoutSeconds;
-
-    private static bool AuditTransitions(string? configured)
-    {
-        var services = Registered("Workflow:Engine:AuditTransitions", configured);
-
-        var defaults = Instance<ReeveWorkflow.EntityFrameworkCore.WorkflowHostDefaultsOptions>(services);
-        return defaults.AuditTransitions;
-    }
 
     private static ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions EngineOptions(
         string key, string? configured) =>
@@ -283,21 +167,6 @@ public sealed class WorkflowEngineWiringTests
         services.AddClusterServices(configuration);
         services.AddClusterLibraryStandIns();
         return services;
-    }
-
-    private sealed class StubNotifier : Reeve.Application.Automations.IWorkflowExecutionNotifier
-    {
-        public Task NotifyNodeStartedAsync(Guid workflowId, Guid executionId, string nodeId,
-            IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
-
-        public Task NotifyNodeCompletedAsync(Guid workflowId, Guid executionId, string nodeId,
-            IReadOnlyDictionary<string, object?> inputs, IReadOnlyDictionary<string, object?> outputs,
-            long durationMs, CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public Task NotifyNodeFailedAsync(Guid workflowId, Guid executionId, string nodeId,
-            IReadOnlyDictionary<string, object?> inputs, string error, long durationMs,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class StubLifetime : IHostApplicationLifetime

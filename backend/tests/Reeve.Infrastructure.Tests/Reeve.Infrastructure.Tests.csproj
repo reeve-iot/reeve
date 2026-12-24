@@ -101,7 +101,7 @@
     <Compile Include="..\Shared\TestMatchGate.cs" Link="Shared\TestMatchGate.cs" />
     <Compile Include="..\Shared\TestWorkflowEnabledGate.cs" Link="Shared\TestWorkflowEnabledGate.cs" />
     <Compile Include="..\Shared\EngineComposition.cs" Link="Shared\EngineComposition.cs" />
-    <Compile Include="..\Shared\TestWorkflowEngine.cs" Link="Shared\TestWorkflowEngine.cs" />
+    <Compile Include="..\Shared\TestWorkflowCompiler.cs" Link="Shared\TestWorkflowCompiler.cs" />
     <Compile Include="..\Shared\TestTypeRegistry.cs" Link="Shared\TestTypeRegistry.cs" />
     <Compile Include="..\Shared\MachineGraphs.cs" Link="Shared\MachineGraphs.cs" />
     <Compile Include="..\Shared\ReeveMachineChecks.cs" Link="Shared\ReeveMachineChecks.cs" />
@@ -109,7 +109,6 @@
     <Compile Include="..\Shared\ReeveMachineProbeBlocks.cs" Link="Shared\ReeveMachineProbeBlocks.cs" />
     <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
-    <Compile Include="..\Shared\TestWakeSource.cs" Link="Shared\TestWakeSource.cs" />
     <Compile Include="..\Shared\TestPluginArtifactStore.cs" Link="Shared\TestPluginArtifactStore.cs" />
     <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
     <Compile Include="..\Shared\HotPathComparison.cs" Link="Shared\HotPathComparison.cs" />

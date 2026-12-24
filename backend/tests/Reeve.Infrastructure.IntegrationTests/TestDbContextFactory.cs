@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reeve.Domain.Entities;
@@ -50,19 +49,6 @@ internal static class TestDbContextFactory
 
     public static void MigrateEveryChain(ReeveDbContext dbContext) =>
         MigrateEveryChainAsync(dbContext).GetAwaiter().GetResult();
-
-    public static async Task RollBackEveryChainAsync(ReeveDbContext dbContext)
-    {
-        ArgumentNullException.ThrowIfNull(dbContext);
-        await dbContext.Database.MigrateAsync(Migration.InitialDatabase);
-
-        await using (var provider = WorkflowProvider(dbContext.Database.GetConnectionString()!))
-        {
-            await using var scope = provider.CreateAsyncScope();
-            var workflowDb = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
-            await workflowDb.Database.GetService<IMigrator>().MigrateAsync(Migration.InitialDatabase);
-        }
-    }
 
     internal static async Task MigrateWorkflowSchemaAsync(string connectionString)
     {

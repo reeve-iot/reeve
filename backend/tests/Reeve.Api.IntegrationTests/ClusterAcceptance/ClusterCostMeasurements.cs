@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
-using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -18,35 +17,9 @@ public sealed class ClusterCostMeasurements(ClusterAcceptanceFactory factory, IT
 
     private const int HeldMutexes = 100;
 
-    private const int ConcurrentRunEnds = 50;
-
     private static readonly TimeSpan ServingBound = TimeSpan.FromSeconds(60);
 
     private static readonly TimeSpan Overrun = TimeSpan.FromSeconds(30);
-
-    [PerformanceFact]
-    public async Task Run_lock_acquire_and_release_latency()
-    {
-        await StartFleetAsync();
-        var locks = factory.Services.GetRequiredService<IWorkflowRunLockProvider>();
-        var acquires = new List<TimeSpan>(Samples);
-        var releases = new List<TimeSpan>(Samples);
-        for (var i = 0; i < Samples; i++)
-        {
-            var started = Stopwatch.GetTimestamp();
-            var held = await locks.TryAcquireAsync($"WorkflowRunBudget_{Guid.NewGuid():N}");
-            acquires.Add(Stopwatch.GetElapsedTime(started));
-            held.Should().NotBeNull();
-            started = Stopwatch.GetTimestamp();
-            await held!.DisposeAsync();
-            releases.Add(Stopwatch.GetElapsedTime(started));
-        }
-
-        Record("run_lock.acquire", acquires);
-        Record("run_lock.release", releases);
-        Percentile(acquires, 0.95).Should().BeLessThanOrEqualTo(RenewTimeout(), "an acquire is one statement");
-        Percentile(releases, 0.95).Should().BeLessThanOrEqualTo(RenewTimeout(), "a release is one statement");
-    }
 
     [PerformanceFact]
     public async Task Mutex_renewal_load()
@@ -153,60 +126,6 @@ public sealed class ClusterCostMeasurements(ClusterAcceptanceFactory factory, IT
         {
             await factory.RestoreFleetAsync(failure);
         }
-    }
-
-    [PerformanceFact]
-    public async Task Acquire_latency_under_concurrent_run_ends()
-    {
-        await StartFleetAsync();
-        var (b, _) = await factory.PeersAsync();
-        var onB = b.Services.GetRequiredService<IWorkflowRunLockProvider>();
-        var onA = factory.Services.GetRequiredService<IWorkflowRunLockProvider>();
-        var keys = Enumerable.Range(0, ConcurrentRunEnds).Select(_ => $"WorkflowRunBudget_{Guid.NewGuid():N}").ToArray();
-        var running = new List<IWorkflowRunLock>();
-        foreach (var key in keys)
-        {
-            running.Add((await onB.TryAcquireAsync(key))!);
-        }
-
-        var statements = new List<TimeSpan>();
-        var handovers = new List<TimeSpan>();
-        var ended = Stopwatch.GetTimestamp();
-        var ends = Task.WhenAll(running.Select(run => run.DisposeAsync().AsTask()));
-        var next = await Task.WhenAll(keys.Select(key => Task.Run(async () =>
-        {
-            while (true)
-            {
-                var started = Stopwatch.GetTimestamp();
-                var taken = await onA.TryAcquireAsync(key);
-                var elapsed = Stopwatch.GetElapsedTime(started);
-                lock (statements)
-                {
-                    statements.Add(elapsed);
-                }
-
-                if (taken is not null)
-                {
-                    lock (handovers)
-                    {
-                        handovers.Add(Stopwatch.GetElapsedTime(ended));
-                    }
-
-                    return taken;
-                }
-
-                await Task.Delay(TimeSpan.FromMilliseconds(20));
-            }
-        })).ToArray()).WaitAsync(ServingBound);
-        await ends;
-        foreach (var run in next)
-        {
-            await run.DisposeAsync();
-        }
-
-        Record("run_lock.acquire_under_concurrent_run_ends", statements);
-        Record("run_lock.end_to_next_acquire", handovers);
-        Percentile(statements, 0.95).Should().BeLessThanOrEqualTo(RenewTimeout(), "an acquire stays one bounded statement while runs end around it");
     }
 
     private async Task StartFleetAsync()

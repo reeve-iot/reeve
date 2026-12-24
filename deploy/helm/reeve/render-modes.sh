@@ -468,6 +468,7 @@ printf 'redis: {}\n' >"$TMP"/removed-redis.yaml
 refuses "(be-7) an empty redis block left in the values is refused" "redis was removed in 1.6.0: .*Remove the redis block" "${SETS[@]}" -f "$TMP"/removed-redis.yaml
 refuses "(be-7) redis.builtin.enabled=false is refused" "redis was removed in 1.6.0" "${SETS[@]}" --set redis.builtin.enabled=false
 refuses "(be-7) redis.external.host is refused" "redis was removed in 1.6.0" "${SETS[@]}" --set redis.external.host=redis.example.com
+refuses "(be-7) automations.durableSleep left in the values is refused" "automations.durableSleep was removed in 1.6.0: .*Remove the automations.durableSleep block" "${SETS[@]}" --set automations.durableSleep.parkWhenAtLeastSeconds=30
 fi
 
 if [[ -z "$ONLY" ]]; then
@@ -850,30 +851,6 @@ refuses "(sd-4) a kill deadline that is not a number is refused" \
 refuses "(sd-4) a kill deadline below the chart's own floor is refused as a floor, not as a gap" \
   "gracePeriodSeconds must be at least 15, the least the chart accepts" \
   "${SETS[@]}" --set backend.shutdown.gracePeriodSeconds=14
-
-if sd_default="$(helm template rel "$CHART" "${SETS[@]}" 2>&1)"; then
-  printf '%s\n' "$sd_default" \
-    | grep -A1 'name: Workflow__Engine__DurableSleepParkWhenAtLeastSeconds' \
-    | grep -q 'value: "30"' \
-    && ok "(sd-5) the default park threshold reaches the backend" \
-    || bad "(sd-5) the default park threshold did not reach the backend"
-else
-  bad "(sd-5) the default render failed, so the absence of a park threshold proves nothing"
-fi
-helm template rel "$CHART" "${SETS[@]}" --set automations.durableSleep.parkWhenAtLeastSeconds=300 2>&1 \
-  | grep -A1 'name: Workflow__Engine__DurableSleepParkWhenAtLeastSeconds' | grep -q 'value: "300"' \
-  && ok "(sd-5) a park threshold an operator set reaches the backend" \
-  || bad "(sd-5) a park threshold of 300 did not reach the backend"
-helm template rel "$CHART" "${SETS[@]}" --set automations.durableSleep.parkWhenAtLeastSeconds=null 2>&1 \
-  | grep -A1 'name: Workflow__Engine__DurableSleepParkWhenAtLeastSeconds' | grep -q 'value: ""' \
-  && ok "(sd-5) null disables parking by rendering an empty backend value" \
-  || bad "(sd-5) null did not render an empty backend value"
-refuses "(sd-5) a park threshold below the engine's range is refused" \
-  "parkWhenAtLeastSeconds must be at least 1" \
-  "${SETS[@]}" --set automations.durableSleep.parkWhenAtLeastSeconds=0
-refuses "(sd-5) a park threshold above the engine's range is refused" \
-  "parkWhenAtLeastSeconds must be at most 86400" \
-  "${SETS[@]}" --set automations.durableSleep.parkWhenAtLeastSeconds=86401
 fi
 
 if want gw; then

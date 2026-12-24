@@ -589,9 +589,50 @@ installed.
 
 ### Runs in progress at the upgrade
 
-A run that was in progress under the previous release does not go on: nothing resumes, wakes or recovers it. One that its
-stopping replica did not end stays unfinished, listed among the workflow's active runs. Cancel it there: an unfinished
-run keeps its workflow from being deleted, and counts for the plugin uninstall and helper type-change checks.
+Release 1.6.0 has one workflow engine. The engine of 1.5 and of the 1.6.0 alphas before `1.6.0-alpha.7` is removed, with
+its tables, and there is no way back but the backup. Do the upgrade in this order:
+
+1. Let the runs of old waits finish first, or cancel them, if their end matters to you. A run of the old engine does not
+   go on after the upgrade. A workflow's active runs show what waits.
+2. Stop every replica.
+3. [Back up the database](backup-and-restore.md), so nothing is written between the backup and the upgrade.
+4. Start one replica on the new release. It migrates. Then start the others.
+
+The migration locks the workflow tables in one transaction, so it only makes the start longer. With 200,000 runs in the
+history and up to a hundred unfinished runs of the old engine it takes well under a second; with 2 million runs and
+5,000 unfinished ones it took 42 seconds on a workstation. Hundreds of unfinished runs over a history of a few hundred
+thousand can take minutes, which is one more reason for step 1. Do not stop the replica while it migrates: the
+transaction would start again from the beginning.
+
+What happens to runs:
+
+- **Unfinished runs of the old engine end `Cancelled`** with the failure reason `cancelled-by-upgrade` and a warning in
+  their log. No audit event is written. This query lists them, until the history retention removes them:
+
+  ```sql
+  SELECT id AS execution_id, workflow_id, completed_at_utc
+  FROM automation.workflow_execution_logs
+  WHERE failure_reason = 'cancelled-by-upgrade'
+  ORDER BY completed_at_utc;
+  ```
+
+- **Finished runs of the old engine** stay in the history of their workflow. They leave the administrators' run list,
+  and a saved link to one of them there answers 404.
+- **A run parked by an earlier 1.6.0 alpha** goes on, unless its program holds a map value: a map that a node of the
+  workflow, or of one it calls, fixes in its configuration or in the default outputs of an error policy. Such a run ends
+  with `run_image_program_mismatch`. Start the workflow again.
+
+What else changes:
+
+- **Debug snapshots of the old debugger** stay in object storage, under the subsystem `workflow-debug`. Nothing reads
+  them, and you may delete them. On the database backend they are the rows of `core.object_storage` whose `namespace` is
+  `core:workflow-debug`, on the filesystem backend the directory `core:workflow-debug` under the storage root, and on S3
+  the objects under `core%3Aworkflow-debug/`, after the configured prefix.
+- **Reload open browser tabs.** A tab opened before the upgrade cannot save a workflow until it is reloaded.
+- **Checkpoint policies are deleted.** Exported workflows, bundles and blueprints that carry `checkpointPolicyJson` still
+  import.
+- **A plugin whose block uses `ISubCanvasExecutor` is refused** at load with `preflight_host_type_missing`, which names
+  the type. Update the plugin.
 
 ### Workflows that call a workflow with its own run policy
 
@@ -625,8 +666,10 @@ A database outside the recognised schema states of the cluster library is refuse
 A non-zero `statement_timeout` is refused with `StatementTimeoutNotZero`, on the cluster library's connections at start and on the application's fenced, claim and slot transactions. Check it with `SHOW statement_timeout;` as that role, and clear it with `ALTER ROLE <role> RESET statement_timeout;` and `ALTER DATABASE <db> RESET statement_timeout;`.
 
 `Workflow:Engine:ResumeIntervalSeconds`, `ResumeMaxBatch`, `CancellationPollSeconds`, `AuditTransitions`,
-`DurableSleepParkWhenAtLeastSeconds` and `Debug:SnapshotRetentionDays` have no effect. A configured install starts with
-them.
+`DurableSleepParkWhenAtLeastSeconds`, `Workflow:JournalReconcileIntervalSeconds`, `JournalReconcileGraceMinutes`,
+`JournalReconcileMaxBatch` and `Debug:SnapshotRetentionDays` are no longer read. A configured install starts with them;
+remove them when convenient. The chart refuses `automations.durableSleep`, so remove that block from your values before
+the upgrade.
 
 Deployment-managed sections (`Managed:*`, see [managed configuration](managed-configuration.md)) that a release introduces are ignored by a replica of the previous build. Declare a new section only after every replica runs the build that knows it, because during a roll an older replica keeps reading and writing the stored settings the section replaces. A set `Managed:Directory` that is missing or unreadable refuses the boot.
 

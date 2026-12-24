@@ -35,5 +35,4 @@ public sealed record WorkflowExecutionStateDetailResponse(
     DateTimeOffset? WaitUntilUtc,
     string? WaitForEventKey,
     string? FailureReason,
-    string? OwnedByReplicaId,
     int Version);

@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render } from '../../../test/render'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { ExecutionDetails } from './ExecutionDetails'
 import {
@@ -371,5 +371,29 @@ describe('ExecutionDetails — a replica of the previous release answers', () =>
 
     expect(screen.getByText('Only')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /Attempt/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('ExecutionDetails — a run that ends while the page is open', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('shows the end of the run and its steps without being opened again', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const running = { ...baseExecution, status: 'Running' as const, completedAtUtc: null, durationMs: null }
+    const ended = { ...baseExecution, steps: [step(1, 'Log')] }
+    const getExecution = vi.spyOn(apiClient.automations, 'getExecution')
+      .mockResolvedValueOnce(running as never)
+      .mockResolvedValue(ended as never)
+
+    render(<ExecutionDetails automationId="auto-1" executionId="exec-1" />)
+    expect(await screen.findByRole('tab', { name: 'Steps (0)' })).toBeInTheDocument()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+
+    expect(await screen.findByRole('tab', { name: 'Steps (1)' })).toBeInTheDocument()
+    expect(screen.queryByText('Running')).not.toBeInTheDocument()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    expect(getExecution).toHaveBeenCalledTimes(2)
   })
 })

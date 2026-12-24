@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Reeve.Application.Analytics;
 using Reeve.Domain.Entities;
@@ -303,7 +304,7 @@ public sealed class ContinuousAggregateTests
 
         countBefore.Should().Be(1, "CA must exist before rolling back the migration");
 
-        await TestDbContextFactory.RollBackEveryChainAsync(dbContext);
+        await dbContext.Database.MigrateAsync(Migration.InitialDatabase);
 
         var countAfter = await RawScalarAsync<long>(
             dbContext,

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { RUN_ID } from '../support/env'
-import { createdWorkflow, json, newApiContext, newVirtualDevicesContext } from '../support/api'
+import { HARMLESS_BLOCK, createWorkflow, createdWorkflow, json, newApiContext, newVirtualDevicesContext } from '../support/api'
 import { expectVirtualDeviceState, loginAsAdmin, resetDatabase } from '../support/functional-fixtures'
 import { createVirtualLight, ensureVirtualDevicesPlugin, patchVirtualState, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from '../support/virtual-devices'
 import { addSetPropertyTurningOn, connectFromWorkflowStart, linearWorkflowDefinition, publishIfDraft } from '../support/workflow-build'
@@ -62,11 +62,8 @@ test.describe('Workflow editor host integrations', () => {
     const api = await newApiContext(request)
     const innerName = `Picker inner ${RUN_ID}`
     const outerName = `Picker outer ${RUN_ID}`
+    await createWorkflow(api, innerName, 'picker target', { nodes: [HARMLESS_BLOCK], edges: [] })
     await page.goto('/app/workflows')
-    await page.getByTestId('create-workflow-button').click()
-    await page.getByLabel('Workflow name').fill(innerName)
-    await page.getByRole('button', { name: 'Create workflow', exact: true }).click()
-    await page.getByTestId('workflow-editor-close-button').click()
     await page.getByTestId('create-workflow-button').click()
     await page.getByLabel('Workflow name').fill(outerName)
     await page.getByRole('button', { name: 'Create workflow', exact: true }).click()
