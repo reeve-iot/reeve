@@ -28,6 +28,21 @@ public sealed class ConfigTablesTests
         { "UPDATE auth.users_archive SET \"Status\" = 1", [] },
         { "SELECT l.\"FriendlyName\" FROM core.logical_devices AS l FOR UPDATE", [] },
         { "UPDATE core.logical_devices SET \"UpdatedAtUtc\" = now() WHERE \"Id\" = @a; UPDATE automation.automations SET \"IsEnabled\" = TRUE WHERE \"Id\" = @b", [ConfigGroup.Automations] },
+        { "update CORE.Logical_Devices set friendlyname = @p where id = @id", [ConfigGroup.Devices] },
+        { "UPDATE \"core\".\"logical_devices\" SET \"FriendlyName\" = @p WHERE \"Id\" = @id", [ConfigGroup.Devices] },
+        { "UPDATE ONLY core.logical_devices AS l SET \"DeviceType\" = @p", [ConfigGroup.Devices] },
+        { "UPDATE ONLY core.logical_devices AS l SET \"UpdatedAtUtc\" = @p", [] },
+        { "DELETE FROM ONLY \"auth\".\"user_roles\" WHERE \"UserId\" = @user", [ConfigGroup.Access] },
+        { "INSERT INTO \"core\".\"logical_devices\" AS \"l\" (\"Id\", \"FriendlyName\") VALUES (@id, @name)", [ConfigGroup.Devices] },
+        { "INSERT INTO core.logical_devices AS l (\"Id\", \"UpdatedAtUtc\") SELECT s.\"Id\", s.\"FriendlyName\" FROM staged AS s", [] },
+        { "INSERT INTO core.logical_devices SELECT * FROM staged", [ConfigGroup.Devices] },
+        { "INSERT INTO auth.roles (\"Id\", \"Description\") VALUES (@id, @text)", [ConfigGroup.Access] },
+        { "UPDATE auth.roles SET \"Name\" = @name", [] },
+        { "UPDATE core.logical_devices SET \"FriendlyName\" = @a; DELETE FROM auth.user_roles; INSERT INTO automation.helpers (\"Name\") VALUES (@b)", [ConfigGroup.Devices, ConfigGroup.Access, ConfigGroup.Helpers] },
+        { "UPDATE core.logical_devices SET \"FriendlyNameNormalized\" = @a, \"OldFriendlyName\" = @b, \"Device_DeviceType\" = @c", [] },
+        { "INSERT INTO automation.scenes (\"DisplayName\", \"IsEnabledByDefault\") VALUES (@a, @b)", [] },
+        { "DELETE FROM archive_core.logical_devices; DELETE FROM core.logical_devices_archive", [] },
+        { "DELETE FROM integration.plugin_pool_assignments_old; DELETE FROM integration.plugin_pool", [] },
     };
 
     [Theory]

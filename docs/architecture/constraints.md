@@ -964,6 +964,7 @@ A write service saves and does nothing else. `ConfigChangeInterceptor` watches t
 - A table or column that a group starts to read is added to `ConfigTables` in the same change.
 - A write to a table named there goes through one of the two contexts: a tracked save, `ExecuteUpdate`, `ExecuteDelete` or raw SQL run through EF. A command on a connection of its own is not seen.
 - A raw `INSERT` names its columns, because only the named ones count. An update of runtime columns only (health, timestamps, state values) announces nothing.
+- The expressions of `ConfigTables` live as long as the process, so they are built without `RegexOptions.NonBacktracking`, whose matching tables keep about 1 MB for each expression. They stay plain alternations between word boundaries, for which backtracking is linear in the length of the statement.
 
 Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveAsync`, which loads the attached helpers, so that their detachment is saved and announced beside the device.
 
