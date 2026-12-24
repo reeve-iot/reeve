@@ -115,6 +115,8 @@ Removed:
 
 Fixed:
 
+- **A plugin starts again at once when its pool replica dies while the plugin is being stopped there.** It could stay
+  down until the next check of the backend, up to 30 seconds later.
 - **Workloads on the host network connect on a Compose install.** The Matter bridge and the adapters of the Matter and
   Bluetooth plugins were given an address that exists only inside the Docker network. With the Docker gateway URL blank
   they now dial the backend's published port. An install that keeps its own copy of `docker-compose.docker-workloads.yml`
