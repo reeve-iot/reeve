@@ -1,16 +1,17 @@
-import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, screen, fireEvent, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { createMemoryRouter, RouterProvider, Link } from 'react-router-dom'
 import { render as rtlRender } from '@testing-library/react'
 import { useUnsavedChanges } from './useUnsavedChanges.tsx'
 
 function EditorPage({ isDirty }: { isDirty: boolean }) {
-  const { ConfirmDialog } = useUnsavedChanges(isDirty, { context: 'test editor' })
+  const { confirmDialog } = useUnsavedChanges(isDirty, { context: 'test editor' })
   return (
     <div>
       <p>{isDirty ? 'dirty' : 'clean'}</p>
       <Link to="/other">Go to other page</Link>
-      <ConfirmDialog />
+      {confirmDialog}
     </div>
   )
 }
@@ -32,6 +33,27 @@ function renderApp(isDirty: boolean) {
 }
 
 describe('useUnsavedChanges', () => {
+  it('keeps the open dialog, and the click on it, when the editor renders again', async () => {
+    let renderAgain = () => {}
+    function BusyEditorPage() {
+      const [renders, setRenders] = useState(0)
+      renderAgain = () => setRenders((count) => count + 1)
+      return <><p>rendered {renders}</p><EditorPage isDirty /></>
+    }
+    const router = createMemoryRouter(
+      [{ path: '/', element: <BusyEditorPage /> }, { path: '/other', element: <OtherPage /> }],
+      { initialEntries: ['/'] },
+    )
+    rtlRender(<RouterProvider router={router} />)
+    fireEvent.click(screen.getByText('Go to other page'))
+    const stay = await screen.findByRole('button', { name: /stay/i })
+
+    act(() => renderAgain())
+
+    expect(screen.getByText('rendered 1')).toBeInTheDocument()
+    expect(stay).toBeInTheDocument()
+  })
+
   it('allows navigation without a dialog when not dirty', async () => {
     renderApp(false)
     fireEvent.click(screen.getByText('Go to other page'))
