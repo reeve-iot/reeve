@@ -1,7 +1,10 @@
 # Backup and restore
 
-Reeve has no backup button and does not remind you. This page sets up a nightly backup with the scripts that come with
-Reeve, and shows how to check that it works. It takes about ten minutes.
+Reeve fits into the backup you already have. Its data is in a PostgreSQL database, and it comes with scripts that save
+the database to an ordinary file, check that file and restore it. Your usual tool, such as restic or a NAS job, takes it
+from there.
+
+This page sets up a nightly backup and tests it, which takes about ten minutes. Do it as soon as your home runs on Reeve.
 
 ## What to back up
 
@@ -12,8 +15,8 @@ Reeve, and shows how to check that it works. It takes about ten minutes.
 | The secrets directory | `reeve/deploy/secrets/` | The passwords that Reeve made during installation |
 | Plugin data on disk | Docker volumes whose name starts with `reeve-` | Pairings of Matter and Bluetooth devices, if you use those plugins or the Matter bridge |
 
-Zigbee2MQTT and your MQTT broker are programs of their own. Back up their folders too, or you will have to pair your
-Zigbee devices again.
+Zigbee2MQTT and your MQTT broker are programs of their own. Back up their folders too, so that you don't have to pair
+your Zigbee devices again.
 
 The database also holds the key that protects the passwords stored in it, for example the one for your MQTT broker. So
 whoever has the backup can read them. Keep it as safe as the passwords themselves.
@@ -49,13 +52,13 @@ Open the list of scheduled jobs with `crontab -e` and add this line. Change the 
 0 3 * * * cd ~/reeve/deploy && ./scripts/backup-db.sh && find backups -name '*.sql.gz' -mtime +14 -delete
 ```
 
-It makes a backup at three in the morning and deletes those older than two weeks. Let your usual tool, such as restic or
-a NAS job, copy the folder away afterwards.
+It makes a backup at three in the morning and deletes those older than two weeks. Let the tool that backs up your other
+things copy the folder to another machine afterwards.
 
 ## Test it
 
-Find out now whether the backup works, not on the day you need it. This command restores the file into a temporary
-database, looks inside and deletes it again. Your running Reeve is not touched:
+Try the backup once while everything is fine. This command restores the file into a temporary database, looks inside and
+deletes that database again. Your running Reeve is not touched:
 
 ```bash
 ./scripts/verify-backup.sh --input backups/reeve-20261223-030000.sql.gz
@@ -120,8 +123,8 @@ plugins that use them.
 
 ## On Kubernetes
 
-The scripts work with Docker only, and the database of the [quick installation](install-kubernetes.md) has no backup of
-its own. Either back up its volume with the tool you already use for the cluster, or run the database with
+The scripts on this page are for Docker. On Kubernetes, add Reeve to the backup you have for the cluster: include the
+volume of the database in the tool you already use, or run the database with
 [CloudNativePG](../operations/deployment.md#postgresql-with-a-standby-cloudnativepg), which can make backups by itself.
 Save the secret `reeve-secrets` too.
 

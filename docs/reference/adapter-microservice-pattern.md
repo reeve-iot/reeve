@@ -16,7 +16,7 @@ for that plugin version; a tag-only reference requires an explicit operator opt-
 The operator consents to a **privilege posture** — privileged flags, device passthrough, volumes,
 ports, network mode, parameters — not to a set of bytes. See
 [consent covers what a workload may do](plugin-distribution.md#consent-covers-what-a-workload-may-do-not-which-bytes-it-runs)
-for what that means and what it gives up.
+for what that covers and what it leaves to your trust in the publisher.
 
 Deployment parameters are typed and may be grouped into sections. An `enum` parameter can be a
 **switch** — `widget`, `enumLabels` and `reveals` — that shows the sections of one alternative at a time
@@ -91,7 +91,7 @@ configuration API. Reeve renders no network policy between workloads, so a port 
 a port every co-resident workload can reach, and a media server's configuration API accepts arbitrary
 stream sources including command lines.
 
-Traps:
+When a plugin serves media, keep these four things in mind:
 
 - **A workload with no declared ports gets no service object on Kubernetes**, yet its DNS name is
   computed from the stored row and resolves fine, so the failure surfaces as a refused connection.
@@ -112,7 +112,7 @@ Discovery providers that need node-local privileges — SSDP, USB, BLE, DHCP —
 workload that scans **on demand, once, to completion**, then leaves nothing running, forwarding
 candidates back over the session plane. Multicast DNS is browsed in-process by the backend instead,
 because it only works from a process sharing the devices' layer-2 segment. See
-[discovery traps](integrations.md#discovery-traps).
+[discovery across networks](integrations.md#discovery-across-networks).
 
 ## What an operator will meet
 

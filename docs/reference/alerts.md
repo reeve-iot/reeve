@@ -258,7 +258,7 @@ occurrence fails or is not decided within 30 seconds.
 A Warning condition, one for the home. It is raised while the home has no location and at least one enabled automation has an enabled sun trigger. The message carries that count.
 
 - It clears once the home has a location or no such trigger is left.
-- It links to the home settings and is shown to holders of `integrations.manage`, who can follow the link. Setting the location needs `home.manage`.
+- It links to the home settings and is shown to holders of `automations.manage`. Setting the location needs `home.manage`.
 
 Alert writes happen after the committed operation and its reload, notification and cache steps. A failed alert write is logged and does not fail the operation.
 

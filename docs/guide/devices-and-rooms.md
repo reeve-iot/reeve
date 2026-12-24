@@ -1,9 +1,9 @@
 # Devices and rooms
 
-Devices appear by themselves once a [plugin](plugins.md) is connected. This page shows how to sort them into rooms, name
-them, and clean up when the same lamp turns up twice.
+Devices appear by themselves once a [plugin](plugins.md) is connected. What's left for you is to put them in rooms and
+give them names you'll recognise. And if the same lamp turns up twice, you can merge the two.
 
-Most of this is in the full menu. At the bottom of the menu, switch from **Basic** to **Advanced** first.
+Most of this is in the full menu, so switch from **Basic** to **Advanced** at the bottom of the menu first.
 
 ## Create your rooms
 
@@ -11,7 +11,7 @@ Most of this is in the full menu. At the bottom of the menu, switch from **Basic
 2. Enter a **Room name**, for example `Hall`, and choose **Add room**.
 3. Repeat for the other rooms. You can rename and reorder them on the same page.
 
-Deleting a room does not delete its devices. They stay, without a room.
+If you delete a room, its devices stay. They just have no room until you give them a new one.
 
 ## Put a device in a room and name it
 
@@ -19,20 +19,20 @@ Deleting a room does not delete its devices. They stay, without a room.
 2. Open **More actions**, then **Change room**, and pick the room.
 3. In the same menu, choose **Rename** and give it a name that everybody in the house understands, such as `Hall lamp`.
 
-Until you rename a device, it carries the name that the plugin reports. Your own name stays, whatever the plugin reports
-later.
+Until you rename a device, it carries the name that the plugin reports. Once you've given it your own name, that name
+stays, whatever the plugin reports later.
 
 ## Two lists: logical and physical devices
 
 A **physical device** is what one plugin sees. A **logical device** is the thing in your home, and it is what you use in
 rooms, scenes and automations. For most devices the two are the same.
 
-They differ when two plugins report the same thing. A plug may arrive through Zigbee2MQTT and also through Matter. Reeve
-shows it twice until you merge the two.
+They differ when two plugins report the same thing, for example a plug that arrives through Zigbee2MQTT and also through
+Matter. Reeve shows it twice until you merge the two.
 
 ## Merge a device that shows up twice
 
-Reeve never merges by itself. It only suggests.
+Reeve looks for likely pairs and leaves the decision to you.
 
 1. Open **Home control > Logical devices** and go to the **Merge suggestions** tab.
 2. Find the pair. Choose **Merge into this one** on the device you want to keep, or **Dismiss** if they are different
@@ -41,19 +41,19 @@ Reeve never merges by itself. It only suggests.
 If there is no suggestion, open the device you want to keep, go to its **Sources** tab and choose **Merge with another
 device**. Both have to be of the same type.
 
-After that you have one device with two connections. If one of them fails, Reeve uses the other.
+After that you have one device with two connections, and if one of them fails, Reeve uses the other.
 
-> **Note:** You cannot undo a merge. The device you merge away disappears, together with its history and the access
-> rights you set on it. Keep the one you have already set up. A workflow that used the other device has to be opened and
-> published again.
+> **Note:** A merge cannot be undone, so decide first which of the two to keep. It's best to keep the one you've already
+> set up, because the other one disappears together with its history and the access rights you set on it. If a workflow
+> used that other device, open it and publish it again.
 
 If you merged the wrong two, choose **Detach** on the **Sources** tab. The connection becomes a new device, but the old
 history and settings do not come back.
 
 ## Choose what people see on Start
 
-**Start** is the first page of the Basic menu. It shows every room with its devices, so you do not have to build
-anything. You can change how a device looks there:
+**Start** is the first page of the Basic menu. Reeve fills it with your rooms and their devices, and you can change how
+each device looks there:
 
 1. Open the device and go to the **Settings** tab.
 2. Under **Basic tile**, set what you need:
@@ -71,15 +71,15 @@ tab, switch on **Do not include in the average temperature**.
 |---|---|
 | Online | Everything is fine |
 | Not reporting | A sensor has been silent for more than 30 minutes. Often normal for a door sensor, otherwise check the battery |
-| Offline | The plugin cannot reach the device. Check its power, then the plugin |
+| Offline | The plugin can't reach the device. Check its power, then the plugin |
 
 **More actions > Remove device** deletes a device for good. If it is still paired with the plugin, it can come back, so
 remove it there first, for example in Zigbee2MQTT.
 
 ## Devices that Reeve found by itself
 
-The **Discovered** tab lists things on your network that no plugin handles yet. It is a hint which plugin to add. You
-cannot control anything from there. An empty list is no fault: not everything announces itself.
+The **Discovered** tab lists things on your network that are still waiting for a plugin, so it's a good hint about which
+one to add next. Don't worry if the list is empty. Plenty of devices never announce themselves on the network.
 
 ## Next
 

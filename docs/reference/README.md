@@ -1,15 +1,18 @@
 # Reference
 
-What each part of the product is, the model it uses, its surface, and the rules and traps that come with it. For the
-rules a change must not break see [architecture constraints](../architecture/constraints.md); for deploying and running the product see
-[operations](../operations/README.md); for building and extending it see [development](../development/README.md).
+These pages describe each part of Reeve in detail: what it does, how it is modelled, and which settings, endpoints and
+rules belong to it. [What Reeve does](requirements.md) is a good first read, because it tours the whole product and links
+to the rest.
+
+To deploy and run Reeve see [operations](../operations/README.md), and to build or extend it see
+[development](../development/README.md). The rules a change to the code must not break are in
+[architecture constraints](../architecture/constraints.md).
 
 ## The product
 
 | Page | Covers |
 |---|---|
-| [requirements.md](requirements.md) | The capability surface, area by area |
-| [when-to-choose.md](when-to-choose.md) | When Reeve fits a deployment and when it does not |
+| [requirements.md](requirements.md) | What Reeve does, area by area |
 | [signalr.md](signalr.md) | Real-time hubs and the events they carry |
 | [workloads.md](workloads.md) | Workload deployments, secret parameters, references and rollouts |
 | [observability.md](observability.md) | Metrics, traces and logs the backend emits |
@@ -27,7 +30,7 @@ rules a change must not break see [architecture constraints](../architecture/con
 
 | Page | Covers |
 |---|---|
-| [baby-monitor.md](baby-monitor.md) | The baby monitor: household switch, profiles, sessions, alarms and the phone |
+| [baby-monitor.md](baby-monitor.md) | The baby monitor: turning it on, profiles, sessions, alarms and the phone |
 | [mobile.md](mobile.md) | The Android companion app: screens, sessions, surfaces and failure modes |
 
 ## Automation and content
@@ -54,8 +57,8 @@ rules a change must not break see [architecture constraints](../architecture/con
 
 | Page | Covers |
 |---|---|
-| [integrations.md](integrations.md) | The catalogue, operator guides, and the traps that cut across protocols |
-| [matter-vendor-clusters.md](matter-vendor-clusters.md) | Manufacturer clusters: what the stack can read, what it cannot invoke, and when to reach for one |
+| [integrations.md](integrations.md) | The catalogue, operator guides, and advice that applies to every protocol |
+| [matter-vendor-clusters.md](matter-vendor-clusters.md) | Manufacturer clusters: what Reeve reads from them, what invoking a command takes, and when to reach for one |
 | [cast-plugin.md](cast-plugin.md) | Google Cast |
 | [esphome.md](esphome.md) | ESPHome over its native protocol |
 

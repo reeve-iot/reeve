@@ -1,25 +1,27 @@
 # Coming from Home Assistant
 
-You know how a smart home works, so you will find your way quickly. This page shows how to bring your devices to Reeve, and
-what the things you know are called here.
+You already know how a smart home works, so you'll find your way quickly. This page shows how to bring your devices to
+Reeve, and what the things you know are called here.
 
 ## Bring your devices
 
 [Install Reeve](install-docker.md), take the [first steps](first-steps.md), then connect what you have:
 
 - **Zigbee2MQTT.** Install the **Zigbee2MQTT** plugin and enter the address of the broker you already have. Your devices
-  appear by themselves. Nothing has to be paired again.
+  appear by themselves and stay paired as they are.
 - **ESPHome.** Install the **ESPHome** plugin. Your devices keep their firmware.
 - **Tasmota, Shelly and others** that announce themselves over MQTT. Install the **Home Assistant MQTT Discovery** plugin.
-- **Matter.** Install the **Matter** plugin.
+- **Matter.** Install the **Matter** plugin, then [add the devices with the Android
+  app](phone-app.md#add-a-new-device-from-the-phone).
 
-You build automations and dashboards again in Reeve. There is no importer. While you move, switch an automation off in the
-old place before you switch it on in the new one. Otherwise both react and the light flickers.
+You draw your [automations](automations.md) and put your [dashboards](dashboards.md) together in Reeve, and there's no
+hurry: both systems can share the same broker while you move, one room at a time. Switch an automation off in the old
+place before you switch it on in the new one, so that only one of them reacts and the light doesn't flicker.
 
 ## Bring devices over MQTT
 
-A device that has no plugin of its own can reach Reeve through MQTT. If Home Assistant already controls it, let Home
-Assistant announce it:
+MQTT is a way in for many other devices. If Home Assistant already controls a device, let it announce the device to
+Reeve:
 
 1. In Home Assistant, install [MQTT Discovery Statestream](https://github.com/RogerSelwyn/mqtt_discoverystream_ha), a
    community integration.
@@ -32,21 +34,21 @@ Assistant announce it:
 
 | In Home Assistant | In Reeve | Good to know |
 |---|---|---|
-| Integration | Plugin | Installed from the marketplace in the panel. Runs apart from Reeve itself |
+| Integration | Plugin | Installed from the marketplace in the panel, and runs in a container apart from Reeve itself |
 | Config entry | Plugin instance | One configured use of a plugin, such as one broker |
 | Add-on | A container of your own | Run Zigbee2MQTT or Mosquitto in Docker, next to Reeve |
 | Device with many entities | Device | One lamp is one device with all its functions |
-| Area | Room | |
+| Area | Room | One room for each device |
 | Automation | Automation | It says when to start, and names the workflow that then runs |
 | Script, or the actions of an automation | Workflow | You draw it with blocks and lines. Several automations can use the same one |
-| Scene | Scene | |
-| Helper | Helper | |
-| Blueprint | Blueprint | A ready-made workflow. The format is Reeve's own |
+| Scene | Scene | Set the room as you like it, and Reeve captures it |
+| Helper | Helper | A switch, a number, a counter, a date or a calculated value |
+| Blueprint | Blueprint | A ready-made workflow in Reeve's own format. You fill in your devices |
 | Template (Jinja) | Expression | A small language for values, in the fields of a block |
 | Dashboard and cards | Dashboard and widgets | Built in the panel |
 | Recorder | History | Kept in the database |
 | Person and user | User | Permissions go down to one device and one time of day |
-| Companion app | Reeve app | Android only |
+| Companion app | Reeve app | For Android 8 or newer. On an iPhone, open Reeve in the browser |
 
 ## Next
 

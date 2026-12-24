@@ -285,15 +285,16 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
 
         var calls = 0;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var feed = new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>());
-        feed.Subscribe(async (s, _) =>
+        feed.Subscribe(async (s, cancellationToken) =>
         {
             if (s.LogicalDeviceId != deviceId) return;
             if (Interlocked.Increment(ref calls) == 1)
             {
+                using var cancelled = cancellationToken.Register(() => stopping.TrySetResult());
                 entered.TrySetResult();
-                await gate.Task;
+                await stopping.Task;
             }
         });
 
@@ -322,9 +323,7 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
             }
             sink.PendingStateUpdateCount.Should().Be(queued, "the backlog must be queued on the mirror before the stop");
 
-            var dispose = sink.DisposeAsync().AsTask();
-            gate.TrySetResult();
-            await dispose.WaitAsync(TimeSpan.FromSeconds(10));
+            await sink.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
             disposed = true;
 
             Volatile.Read(ref calls).Should().Be(1,
@@ -332,7 +331,6 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
         }
         finally
         {
-            gate.TrySetResult();
             if (!disposed) await sink.DisposeAsync();
         }
     }

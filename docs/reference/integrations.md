@@ -1,7 +1,7 @@
 # Integrations
 
 Every device integration is a [plugin](plugins.md). This page is the catalogue: what ships, where it
-lives, and the driver traps that are not specific to one protocol.
+lives, and the rules that hold for every driver, whatever protocol it speaks.
 
 ## Where integrations live
 
@@ -42,15 +42,13 @@ plugin.
 | Virtual devices | Plugin only | Deterministic simulated devices for development and testing. | [reeve-plugin-virtual-devices](https://github.com/reeve-iot/reeve-plugin-virtual-devices) |
 | Discovery host | Per-node workload | On-demand SSDP, USB, BLE and DHCP scanning. | [reeve-plugin-discovery-host](https://github.com/reeve-iot/reeve-plugin-discovery-host) |
 
-Reeve has no cloud voice fulfilment for Google Home or Amazon Alexa. That would need per-partner cloud projects, skill
-approvals and event-gateway registration, which a self-hosted product cannot ship. The
-[Matter bridge](matter-bridge.md) reaches the same assistants locally, with no cloud, no per-vendor OAuth and no
-public HTTPS endpoint.
+Voice control goes through the [Matter bridge](matter-bridge.md). You choose which devices to expose, and Apple Home,
+Google Home and Alexa reach them over your local network, with no per-vendor OAuth and no public HTTPS endpoint to set up.
 
 ## Operator guides
 
-Each ecosystem that needs a sidecar has an operator guide covering what the integration does, how to set it up and
-how it behaves when it goes wrong.
+The Matter bridge has an operator guide of its own, which covers what it does, how to set it up and how to troubleshoot
+it.
 
 | Integration | Guide | Sidecar workload |
 |---|---|---|
@@ -69,9 +67,9 @@ persistence flows through its companion plugin.
 The split is about topology, not trust: the sidecar and its companion plugin are equally trusted, so a sidecar is not
 a sandbox. A protocol that is just a network socket stays a plugin with no sidecar.
 
-## Cross-protocol driver traps
+## Rules for every driver
 
-These apply to any driver regardless of protocol.
+These hold for any driver, regardless of protocol.
 
 - Vendor payloads are not in canonical units. Voltage in millivolts, energy in the vendor's own
   scale, temperature in centi-degrees. The driver converts, the descriptor declares the unit, and no
@@ -113,7 +111,7 @@ These apply to any driver regardless of protocol.
   discovery or integration subsystem must degrade and keep retrying — it must never be able to abort
   host startup.
 
-## Discovery traps
+## Discovery across networks
 
 The backend browses multicast DNS itself, because it only works from a process on the devices' layer-2 segment.
 The other network-level providers run in a per-node discovery workload that scans on demand, once, to completion, and
@@ -122,16 +120,16 @@ then exits, so no privileged scanner stays resident on every node.
 - mDNS multicast does not traverse a pod-network overlay, and mDNS-typed candidates are not
   accepted from a remote forwarder — the forwarded-candidate validator accepts only the SSDP, USB,
   BLE and DHCP types.
-- On a VLAN where multicast does not propagate, protocol discovery silently finds nothing.
-  Plugins for such protocols carry a static host-and-port list as the escape hatch. A
-  controller-backed discovery source, which knows every client across every VLAN, is the other way to
-  seed candidates where multicast cannot reach.
+- On a VLAN where multicast does not propagate, protocol discovery finds nothing and reports no error.
+  Plugins for such protocols therefore take a static host-and-port list. A controller-backed
+  discovery source, which knows every client across every VLAN, is the other way to seed candidates
+  where multicast cannot reach.
 - Unicast discovery to a device's own address crosses subnet boundaries; broadcast discovery does
   not. Where a vendor protocol offers both, addressing the device directly is what makes it work
   across a routed LAN.
 - Bluetooth devices using resolvable private addresses rotate their advertised address roughly
   every quarter hour, so each rotation is a new discovery candidate. Resolving them needs the
-  bonding key, which only exists after pairing — this cannot be fixed downstream.
+  bonding key, which only exists after pairing.
 
 Candidates are ephemeral. They carry a time-to-live and are keyed by provider type plus a stable identifier.
 Discovery metadata is allowlisted for privacy, and raw Bluetooth addresses are hashed rather than stored.
@@ -173,4 +171,4 @@ See [discovery](discovery.md) for the pipeline and
 | A device stops responding to typed commands after its identity changes | Some device identities are re-keyed on re-discovery, orphaning references | Prefer the stable protocol identifier the vendor supplies over anything derived from a name |
 | A device reported by two integrations becomes uncontrollable after detaching one | The ownership reverse index must keep a set per logical device and drop the entry only when the last source detaches | If a device is unreachable by id while it still exists, this is the shape of it |
 | A discovery candidate keeps coming back after dismissal | A candidate is keyed by provider type plus identifier, and dismissal hides that one row until it expires | Expected for privacy-rotating addresses; stable identifiers dismiss once and stay dismissed |
-| An integration that needs a broker cannot connect on a fresh install | Reeve ships no broker, and the instance names none or one that refuses its credentials | Run a broker and enter it with its credentials in the instance's settings; sidecars on the session plane need none and must not be given any |
+| An integration that needs a broker cannot connect on a fresh install | The instance names no broker, or one that refuses its credentials. Reeve connects to the broker you run | Enter your broker and its credentials in the instance's settings; sidecars on the session plane need none and must not be given any |

@@ -1,30 +1,17 @@
 # What Reeve does
 
-A reference to what Reeve does, area by area: what you can configure and what you will see. Terms are defined in the
-[glossary](../architecture/glossary.md). The rules a change must not break are in
+This page is a tour of Reeve, area by area: what each part gives your home, what you can configure and what you will see.
+It goes into detail, so start with the area you care about and follow its links from there. If you are new to Reeve,
+[What is Reeve?](../guide/what-is-reeve.md) is the short version.
+
+Terms are defined in the [glossary](../architecture/glossary.md). The rules a change must not break are in
 [architecture constraints](../architecture/constraints.md).
-
-## Secret providers
-
-A deployment can configure several secret providers, each with a stable, unique, lowercase id. The built-in Vault
-type reads KV v2 values and metadata, restricts each provider to its allowed path prefixes, and authenticates with
-Kubernetes, AppRole or a token file. Providers are read-only.
-
-Renewable tokens are renewed before they expire. If a renewal is refused, Reeve authenticates again. A secret read the
-server refuses gets one re-authentication and one retry. An unhealthy provider degrades service health but does not make
-the process unready.
-
-The Secrets page has two tabs, **Stored secrets** and **Secret providers**. Each tab has its own permission check and
-its own link. The provider list shows the latest cached health check and its time, non-secret connection and
-authentication details, allowed prefixes, the CA source and the renewal time. It never returns credentials or CA
-contents. Opening the tab does not run a health check.
-
-Each replica checks provider health shortly after start and then every 60 seconds, with a 15 second limit per provider.
-Health, renewal and unresolved-reference diagnostics are per replica, and a page shows the replica that answered.
 
 ## Devices
 
-For the full device model, the device API and the rules for drivers, see [devices](devices.md).
+A light is a light in Reeve, whichever maker or radio it comes with. It gets the same controls, fits into the same scenes
+and automations, and answers the same API. For the full device model, the device API and the rules for drivers, see
+[devices](devices.md).
 
 ### The canonical model
 
@@ -228,6 +215,10 @@ workload claims).
 
 ## Automation
 
+An automation starts from something that happens at home: a door opens, the sun sets, a phone comes back, a camera sees a
+person. What it does then is a workflow, which you draw block by block in the editor and can step through in the debugger
+once it is published. Each publish makes a version, so you can compare two of them or go back to an earlier one.
+
 For the editor, triggers, blocks, concurrency, waits, webhooks and the debugger in full, see
 [automation and workflows](automation-and-workflows.md).
 
@@ -389,8 +380,8 @@ geofence triggers carry only `id` and `firedAt`.
 | `CameraMotion` | Motion starting or stopping, once per edge. |
 
 The minimum interval is a cluster-wide claim, and if the coordination store is down the trigger fires. A block turns a
-detection's event id into links to the snapshot and clip the camera kept. Reeve stores neither, so a link stops working
-when the camera plugin's retention expires, and it opens only in a signed-in client.
+detection's event id into links to the snapshot and clip the camera kept. The files stay with the camera plugin, so a
+link works for as long as the plugin keeps them, and it opens only in a signed-in client.
 
 ### Concurrency, waits and expressions
 
@@ -398,8 +389,8 @@ when the camera plugin's retention expires, and it opens only in a signed-in cli
 `Restart` (supersede), `Queued` (enqueue until full) and `Parallel` (run up to the permit count). An overflow setting
 decides whether excess runs are dropped, logged or raised.
 
-**Wait blocks** pause a run durably and survive a restart. A wait on helpers only costs nothing while idle, and any other
-reference makes it poll.
+**Wait blocks** pause a run durably and survive a restart. A trigger or a device report wakes a run that waits for it,
+and a wait on an expression is checked every 5 seconds by default.
 
 **Expressions** are a small closed language, switched on with the `expr:` prefix on a block input. They offer arithmetic,
 comparison, logic, ternary, concatenation, variable paths and a fixed list of functions. There are no loops,
@@ -411,7 +402,7 @@ A scene applies a stored set of canonical device actions as one unit, in the ord
 command per device, carrying that device's actions in order. Different devices are commanded in parallel, at most 8 at a
 time, and the order across devices is not guaranteed.
 
-Application is partial by design. An action that cannot be applied, or that went to a device that did not answer in
+A scene does as much as it can. An action that cannot be applied, or that went to a device that did not answer in
 time, is reported in a skipped list, and the other actions still go out. Dispatched plus skipped always equals the number
 of stored actions. A command the plugin reports as not carried out is skipped with the plugin's reason. A device whose
 sources are all offline is skipped as offline. An action the device refuses (a missing channel or capability, a read-only
@@ -500,13 +491,14 @@ resolving, the workflow is disabled and the error names the missing entity. See 
 
 Workflows export as self-contained documents and import with reference remapping. A document that cannot be read is
 refused, naming what could not be read, and nothing of a refused import is stored. Several workflows export together as a
-bundle. There is no whole-installation export. To move to new hardware, restore a database backup on the new host, the
-same way you recover from total loss.
+bundle. To move the whole installation to new hardware, restore a database backup on the new host, the same way you
+recover from total loss, and bring the [volumes with pairing keys](#retained-volumes) along.
 
 ## Integrations and plugins
 
-Integrations are plugins. The pages [Plugins](plugins.md), [Plugin distribution](plugin-distribution.md) and
-[Integrations](integrations.md) hold the detail. This section lists what an operator can rely on.
+Integrations come as plugins. You install the ones your home needs, see which permissions and network hosts each one asks
+for, and decide what to grant. This section lists what an operator can rely on, and the pages [Plugins](plugins.md),
+[Plugin distribution](plugin-distribution.md) and [Integrations](integrations.md) hold the detail.
 
 ### One manifest, one pipeline
 
@@ -521,11 +513,11 @@ redacted JSON.
 
 ### Protocols
 
-Zigbee (through the Zigbee2MQTT plugin, or a plugin built on another Zigbee stack), Matter as a
-controller, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast, DLNA, UniFi and
-notification services, outbound webhooks included.
-Protocol plugins live in their own repositories. Reeve ships no MQTT broker and needs none. An MQTT plugin
-connects to the broker named in the instance's settings, and an instance that names none is refused.
+Zigbee (through the Zigbee2MQTT plugin, or a plugin built on another Zigbee stack), Matter as a controller, Thread,
+Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast, DLNA, UniFi and notification services, outbound
+webhooks included. Protocol plugins live in their own repositories. MQTT plugins work with the broker you already run:
+each instance connects to the broker named in its settings, and an instance that names none is refused. Reeve itself
+needs no broker.
 
 ### Permissions and consent
 
@@ -700,9 +692,10 @@ stop. An unreadable answer never blocks pairing.
 
 ## Workloads and deployment
 
-A plugin may declare container workloads. The platform reconciles them onto a provider. The pages
-[Workloads](workloads.md), [Workloads architecture](../architecture/workloads.md) and
-[Multi-replica cluster](../architecture/cluster.md) hold the detail.
+Some integrations need a container of their own, for a Matter controller or a Bluetooth adapter for example. The plugin
+declares it as a workload, and Reeve runs it for you on Docker or Kubernetes, or prepares the files for you to run
+yourself. The pages [Workloads](workloads.md), [Workloads architecture](../architecture/workloads.md) and [Multi-replica
+cluster](../architecture/cluster.md) hold the detail.
 
 ### Providers and gateway addresses
 
@@ -862,9 +855,10 @@ Several backend replicas can run behind a load balancer with no session affinity
 
 ## Exposing devices to other ecosystems
 
-Reeve publishes its devices as a local Matter bridge node: a root node, an aggregator and one bridged endpoint
-per exposed device. Any Matter controller can commission it over the LAN, such as Apple Home, Google Home, Alexa
-or Home Assistant. Twenty-two of the twenty-five canonical device types are covered, appliances only as washers, dryers and dishwashers. Commissioning uses IP and mDNS
+The people at home can keep the app and the voice assistant they are used to. Reeve publishes its devices as a local
+Matter bridge node: a root node, an aggregator and one bridged endpoint per exposed device. Any Matter controller can
+commission it over the LAN, such as Apple Home, Google Home, Alexa or Home Assistant. Twenty-two of the twenty-five
+canonical device types are covered, appliances only as washers, dryers and dishwashers. Commissioning uses IP and mDNS
 only. The full description is in [Matter bridge](matter-bridge.md).
 
 ### What is exposed
@@ -920,9 +914,10 @@ Resync of the exposure snapshot is served by the replica the bridge is connected
 
 ## Cameras and media
 
-Every frame reaches a client through the backend proxy or, for WebRTC, through the optional media plane. A camera
-workload is never exposed to the browser or the network. See [Media plane](media-plane.md) and
-[Camera media](../architecture/camera-media.md).
+Reeve shows the live picture of your cameras in the browser and on the phone, and what a camera detects can start an
+automation. The picture reaches a client through the backend proxy or, for WebRTC, over a peer connection, directly on
+the home network or through the optional media plane. A camera workload is never exposed to the browser or the network.
+See [Media plane](media-plane.md) and [Camera media](../architecture/camera-media.md).
 
 ### Transports
 
@@ -931,7 +926,7 @@ workload is never exposed to the browser or the network. See [Media plane](media
 - Per device, clients also get routes for the negotiated transport, a single frame, a viewer-slot probe, and the
   snapshot and clip the camera kept for one detection.
 - Access control applies to every frame, including per-user overrides. Camera media routes accept session cookies
-  only. A personal access token cannot fetch a camera, and neither can the phone.
+  only, which the browser and the Android app both have. A personal access token cannot fetch a camera.
 - A camera whose plugin can negotiate gets a WebRTC peer connection with the viewer, over a signalling socket the
   backend relays and reads only the envelope of. Peers connect directly on the home network. A viewer that cannot
   is served by the shared media plane, which answers with its own addresses. A camera that answers several seconds
@@ -971,10 +966,10 @@ state, motion and motion detection. Stream URLs, snapshot URLs and credentials a
 
 Detections travel as events: object detection, plate recognition, zone stop, doorbell press and chime playback.
 The first two carry the camera's own detection identifier. Camera automation triggers pass it into the run, and
-links to that detection's snapshot and clip are built from it. The platform stores no video and no snapshots.
-Recording and retention belong to the recorder, so a link stops working when the recorder's retention expires.
+links to that detection's snapshot and clip are built from it. Recording and retention belong to the recorder you choose.
+The platform keeps no copy of its video or snapshots, so a link works for as long as the recorder keeps the file.
 
-Two recorder postures exist. A managed recorder is installed and owned by the platform and has its own
+A recorder can be managed or external. A managed recorder is installed and owned by the platform and has its own
 per-instance broker, so detection traffic never touches the operator's broker. An external recorder is one the
 operator already runs and is attached strictly read-only.
 
@@ -1054,10 +1049,10 @@ blocks start collapsed, show a count in the header ("Recent commands · 20") and
 
 ## Baby monitor
 
-The baby monitor turns a camera into an alarm. The detail is in [Baby monitor](baby-monitor.md). It is off by
-default and enabled per deployment with `BabyMonitor:Enabled`. There is no switch in the application, and where it
-is off nobody sees the feature. Turning it off keeps every profile, and each phone with a running session is told
-once.
+The baby monitor turns a camera and the household's Android phones into an alarm that sounds even when a phone's ringer
+is silenced. The detail is in [Baby monitor](baby-monitor.md). It is off by default and enabled per deployment with
+`BabyMonitor:Enabled`. The setting is the only switch, and where it is off nobody sees the feature. Turning it off keeps
+every profile, and each phone with a running session is told once.
 
 An administrator or power user creates a **profile**. It names a camera, the sound classes and motion duration it
 reacts to, a sensitivity preset, a quiet period, an optional reminder interval and the household members who may
@@ -1116,7 +1111,9 @@ optional sound toggle, PTZ for members with device control, a status strip and r
 
 ## The web application
 
-A React single-page application with code-split routes. Light and dark colour schemes follow the browser. The interface is English only. User-written markdown is sanitised against an allowlist.
+The web application is where the household uses the home and where you look after it, from any computer, tablet or phone
+with a browser. Light and dark colour schemes follow the browser, and the interface is in English. It is a React
+single-page application with code-split routes. User-written markdown is sanitised against an allowlist.
 
 ### Basic and Advanced
 
@@ -1169,7 +1166,9 @@ The frontend serves the app shell, `sw.js`, the manifest and other unhashed file
 
 ### Dashboards and widgets
 
-Dashboards are recursive layouts of containers and widgets, personal or shared, with pinning. A save replaces the whole dashboard and the last save wins, with no conflict prompt ([known limitation](../architecture/security/known-limitations.md#two-editors-of-one-dashboard-the-later-save-wins)).
+Dashboards are recursive layouts of containers and widgets, personal or shared, with pinning. A save replaces the whole
+dashboard and the last save wins without a prompt, so edit a shared dashboard from one place at a time ([more on
+this](../architecture/security/known-limitations.md#two-editors-of-one-dashboard-the-later-save-wins)).
 
 With no dashboard, Basic links to Start. Advanced (with `dashboards.edit` and at least one room) offers, on a click, to create a dashboard with one room panel per room. Panels flow into as many columns as fit (about one per 460 px). On a phone each room panel keeps its device list behind a "Show <room> devices (n)" toggle.
 
@@ -1205,7 +1204,13 @@ Every instant is English text in the viewer's browser time zone. Under 24 hours 
 
 ## The mobile companion
 
-A read-oriented Android companion, not a second web application. It monitors the home and sends simple commands. The phone may change only a closed list: a device's name, room and favourite flag, scene activation, per-capability actuation, adding a device by pairing, and starting, stopping, acknowledging and testing a baby monitor session. Full detail is in [mobile](mobile.md).
+The Android app keeps the home at hand. You see how things are, switch a light, start a scene, add a Matter device or
+listen in on the baby's room, and parts of Reeve also appear in Android itself: in Device Controls, Quick Settings and
+home-screen widgets. It runs on Android 8 or newer.
+
+What the phone may change is a closed list: a device's name, room and favourite flag, scene activation, per-capability
+actuation, adding a device by pairing, and starting, stopping, acknowledging and testing a baby monitor session. The
+administration stays in the web application. Full detail is in [mobile](mobile.md).
 
 - Four tabs (home, devices, map, settings) with bottom sheets instead of pickers.
 - Android surfaces: a Device Controls provider, Quick Settings scene tiles, launcher shortcuts and home-screen widgets for favourites and presence. Only the Device Controls panel sends device commands and only the scene tile activates scenes.
@@ -1218,7 +1223,15 @@ A read-oriented Android companion, not a second web application. It monitors the
 
 ## Identity and access
 
-Reeve supports local password sign-in and OpenID Connect with several providers at once. Reeve never contacts a provider to check it, so an enabled OIDC integration reports "Configured (not checked)", never Healthy. TOTP and WebAuthn are second factors and step-up proofs. Personal access tokens give scripts a revocable, bounded credential. Details are in [authentication](../architecture/security/authentication.md) and [authorization](../architecture/security/authorization.md).
+Everyone at home can have an account of their own, and you decide what each person sees and controls. You can hide the
+front-door lock from one person, for example, or let another control devices only during the day.
+
+People sign in with a local password or through the OpenID Connect provider you already use, and several providers can
+be active at once. An enabled OIDC integration reads "Configured (not checked)" and never Healthy, because Reeve does
+not contact a provider just to check it. TOTP and WebAuthn are second factors and step-up proofs. Personal access tokens
+give scripts a revocable, bounded credential. Details are in
+[authentication](../architecture/security/authentication.md) and
+[authorization](../architecture/security/authorization.md).
 
 **Roles and permissions.** Access control uses a closed catalogue of permission codes. Per-user overrides can hide a device or make it view-only. Per-user time windows follow the household time zone and restrict device control and history. Analytics and utility metering data stay visible outside a window.
 
@@ -1238,9 +1251,30 @@ A built-in role's default grants are given once, when the role is created or a c
 
 **How fast changes apply.** A change to what a user may see or control takes effect on every replica within five seconds for requests and thirty seconds for realtime pushes, both tunable. Revoking a session or token, changing a password, and disabling or deleting a user also close that user's SignalR connections on every replica. Sessions and tokens are stored in Postgres. When it does not answer, a session used in the last 15 minutes keeps working and any other request gets 503 with `Retry-After`; nobody is signed out.
 
+## Secret providers
+
+If you already keep passwords and tokens in Vault, Reeve can read them from there, and a plugin's settings then hold a
+reference instead of the value. A deployment can configure several secret providers, each with a stable, unique,
+lowercase id. The built-in Vault type reads KV v2 values and metadata, restricts each provider to its allowed path
+prefixes, and authenticates with Kubernetes, AppRole or a token file. Providers are read-only.
+
+Renewable tokens are renewed before they expire. If a renewal is refused, Reeve authenticates again. A secret read the
+server refuses gets one re-authentication and one retry. An unhealthy provider degrades service health but does not make
+the process unready.
+
+The Secrets page has two tabs, **Stored secrets** and **Secret providers**. Each tab has its own permission check and
+its own link. The provider list shows the latest cached health check and its time, non-secret connection and
+authentication details, allowed prefixes, the CA source and the renewal time. It never returns credentials or CA
+contents. Opening the tab does not run a health check.
+
+Each replica checks provider health shortly after start and then every 60 seconds, with a 15 second limit per provider.
+Health, renewal and unresolved-reference diagnostics are per replica, and a page shows the replica that answered.
+
 ## Energy and utilities
 
-Plans, meters and the formula language are described in [utility resources](utility-resources.md). This section covers what the pages show.
+Reeve shows what the house draws right now and what it has used today, and it estimates the cost from the tariff you
+enter. Plans, meters and the formula language are described in [utility resources](utility-resources.md). This section
+covers what the pages show.
 
 **Meters and units.** Meters cover electricity, gas, water, sewage and heat. Energy is normalised to kilowatt-hours and volume to cubic metres. An unrecognised unit raises an unsupported-conversion flag instead of being guessed.
 
@@ -1267,9 +1301,18 @@ To get these figures right, add a meter for the mains reading and put the plug m
 
 ## Data, history and operations
 
+Reeve keeps its data in one PostgreSQL database that you run, and it fits into the backup and the monitoring that you
+already have.
+
 ### Storage, analytics and retention
 
-TimescaleDB is the only persistent store, for domain data and time-series history. One database backup is a complete backup, plus the directory or bucket of a filesystem or S3 object storage provider if one is in use. Backup itself is left to infrastructure. The repository ships backup, restore and verification scripts, and the operator owns frequency, retention and storage. See [backup and restore](../operations/backup-and-restore.md).
+PostgreSQL with TimescaleDB is the only persistent store, for domain data and time-series history. One database backup
+is therefore a backup of everything Reeve stores there. Add the directory or bucket of a filesystem or S3 object storage
+provider if one is in use. That makes Reeve easy to add to the backup you already run: any PostgreSQL tool works, and
+the repository ships scripts for backup, restore and verification. You choose how often it runs, how long copies are
+kept and where. If you use Matter, Thread or Bluetooth through a workload, or run the Matter bridge, back up their
+volumes too, because they hold the pairing keys and the database does not. See [backup and
+restore](../operations/backup-and-restore.md).
 
 One hourly continuous aggregate backs wide analytics windows, and narrow windows read the raw data. The aggregate excludes the newest hour. Statistics that cannot be recomputed from hourly buckets return null over aggregate-sourced ranges.
 
@@ -1287,7 +1330,12 @@ See [running multiple replicas](../operations/running-multiple-replicas.md).
 
 A liveness probe answers while the process runs. Readiness says that the replica has started and is not stopping. A details endpoint exposes degraded-tagged checks without pulling a pod from rotation.
 
-Observability is exported, never bundled: a Prometheus scrape endpoint (optionally bearer-protected) and OTLP trace push to the operator's collector. Prometheus scraping and OTLP metrics are off unless enabled, and tracing is registered only when a collector endpoint is set. Dashboards and alert rules ship as importable files. Spans carry no workflow values, tokens or connection strings. The backend and the browser app can each report errors to a Sentry-protocol service, each with its own project DSN, both off by default. See [observability](../operations/observability.md).
+Reeve reports to the monitoring you already run, through a Prometheus scrape endpoint (optionally bearer-protected) and
+OTLP trace push to your collector. Prometheus scraping and OTLP metrics are off unless enabled, and tracing is
+registered only when a collector endpoint is set. Dashboards and alert rules ship as importable files. Spans carry no
+workflow values, tokens or connection strings. The backend and the browser app can each report errors to a
+Sentry-protocol service, each with its own project DSN, both off by default. See
+[observability](../operations/observability.md).
 
 ### Trusted certificate authorities
 
@@ -1311,18 +1359,23 @@ Switching providers is a verified copy-and-flip migration that works on any numb
 
 ### Resilience
 
-A backend that cannot start writes the reason as the last line of its log and exits, so its restart policy tries again. It counts no failures and has no reduced mode. A backend started while the database is still coming up waits for it for a bounded time.
+A backend that cannot start writes the reason as the last line of its log and exits, so its restart policy tries again.
+It is started again until the start succeeds. A backend started while the database is still coming up waits for it for a
+bounded time.
 
 The operator status API summarises the permission-filtered cluster, plugin, workload, gateway, security, certificate and build views. A replica that does not answer is named, and the boxes show what the others report. Key-ring metadata is available to `secrets.bind` holders through the status API.
 
-## Deliberately not in the product
+## Works with the tools you already have
 
-- Cloud voice fulfilment. There is no Google Home or Alexa cloud integration. The local Matter bridge reaches those ecosystems instead.
-- An in-application backup action. Use Postgres-native tooling.
-- Video storage. Recording and retention belong to the recorder.
-- A sandbox for the C# scripting block. Access control is the control.
-- Plugin quality tiers or a certification programme. A manifest declaring a quality level is rejected. The only trust signal is a signature the operator's own key list verifies.
-- iOS. The mobile companion is Android only.
+Reeve connects to Apple Home, Google Home and Alexa on your own network, through its local [Matter
+bridge](matter-bridge.md). Backups use the PostgreSQL tools you know or the scripts in `deploy/scripts`, as [backup and
+restore](../operations/backup-and-restore.md) describes. For video, pick the recorder you like: one such as Frigate
+keeps the recordings, while Reeve shows the live picture and reacts to detections. Android phones have an app of their
+own, and every other phone opens the web application in its browser.
+
+You also decide whom to trust. A plugin's signature is checked against a list of keys that you control, and a manifest
+that declares a quality level of its own is rejected. The C# scripting block runs without a sandbox, so give its
+permission to administrators only.
 
 ## Device model findings
 

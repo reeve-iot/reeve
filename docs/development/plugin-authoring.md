@@ -1,32 +1,33 @@
 # Plugin authoring guide
 
-How to write a Reeve plugin. Read [plugins](../reference/plugins.md) first for the model: the trust position, isolation and the multi-replica rules this guide assumes.
+A plugin gives Reeve something new: a device, a service, an automation block. This guide covers what a plugin can do and what Reeve expects of it. If this is your first one, begin with [your first plugin](plugin-contribution-kit.md) and come back here when you need a detail. [Plugins](../reference/plugins.md) describes the model this guide assumes: the trust position, isolation and the multi-replica rules.
 
-This guide is written for a plugin in .NET. A plugin can also be a **native plugin**, a Linux program in Rust, C or
-another compiled language: see [native plugins](#native-plugins) for where to start and what differs.
+You can write a plugin in .NET, as this guide does, or as a **native plugin**, a Linux program in Rust, C or another
+compiled language: see [native plugins](#native-plugins) for where to start and what is specific to them.
 
 What a plugin compiles against and the tools around it are in [the SDK repository](https://github.com/reeve-iot/reeve-sdk): the packages and their contract rules, the `reeve-plugindev` tool ([reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md)), the `dotnet new reeve-plugin` template and the test kit ([reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md)). This guide is what the platform adds: the manifest the host reads, what the host enforces at install and at load, and how a plugin behaves across replicas.
 
-## Common mistakes
+## Good habits from the start
 
-These mistakes compile and fail silently or break the protocol.
+These are easy to get right while you write the code, and worth knowing early: the compiler accepts the other way too, and
+the plugin then fails silently or breaks the protocol.
 
-| Mistake | What happens | Do this instead |
+| Do this | Rather than | Because |
 |---|---|---|
-| Bumping the SDK package version | The release pipeline re-derives `minSdkVersion` from the resolved SDK version. Nothing fails at build or publish, and the plugin refuses to install on a Reeve that provides an older SDK. | Bump the SDK only when you intend to raise your SDK floor, and say so in the release notes. |
-| Marking a permission `required: true` | It blocks the install when the code is not granted at first setup. It is not a hint. | Mark it required only if the plugin cannot start without it. |
-| Deriving the sensitive-field set from the static schema | A config-flow plugin's static schema is typically empty, so every secret is written to the settings store in plaintext. | Union the sensitive set from the per-step field declarations. |
-| Keeping device state in plugin memory | The cache goes stale and the plugin acts on wrong data. | Read through the host and hold nothing. |
-| Building state in an `IAdapterObservationConsumer` | The host never calls the observation interfaces, so the state stays empty. | Build the state and cause the effects in the ingestor. See [adapter frames](#adapter-frames). |
-| Opening a long-lived connection without a lease | A plugin has one copy, but an instance of a plugin that also runs outside a pool has a copy on every replica, and a pooled copy can overlap a zombie one (a frozen or partitioned pool process that was replaced) until that process notices it was declared dead; each opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
-| Reading a `null` lease as final | Your instance still holds the resource. The connection never opens, or opens only at the next discovery scan. | Retry the acquire on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). |
-| Timestamping a broadcast reading with the process's clock | Where more than one process hears one message (an unshared subscription reaches every process that holds it), each passes a different time, so each stores its own telemetry row and a DeltaUsage meter bills it once per process. | Pass the device's clock, or the receipt time only where one process hears each message. Otherwise leave it null. |
-| Returning the `Faulted` health status | Faulted is host-set and means "threw during start". Returning it destroys the only signal that separates a crash from "not started yet". | Return degraded or unhealthy with a message. |
-| Throwing on a missing capability | An existing installation does not gain a newly requested permission on upgrade. | Check for the capability and degrade to an actionable unhealthy state. |
-| A device credential in a fixture | Tests assert on shape, so a real secret produces a green suite and no signal. | Keep credentials out of source, test constants, example configuration, published artifacts and diagnostics exports. |
-| A static reference to a socket or native handle | It blocks the load context from unloading, and an unload can orphan a live connection. | Dispose in the unloading handler. |
-| Serializing your own types after `DisposeAsync` returned | The type is cached in the pool process again after the pool released it, and your load context stays loaded until the pool retires another context. | End background work in `StopAsync`, and prefer a source-generated context. See [serializing your own types](#serializing-your-own-types). |
-| Parsing an operator-supplied address with the framework parser | It accepts historical shorthand, so a three-part or zero-padded address resolves to a different host than the operator typed. | Parse strictly. |
+| Bump the SDK only when you intend to raise your SDK floor, and say so in the release notes. | Bumping the SDK package version as routine maintenance | The release pipeline re-derives `minSdkVersion` from the resolved SDK version. Nothing fails at build or publish, and the plugin refuses to install on a Reeve that provides an older SDK. |
+| Mark a permission `required: true` only if the plugin cannot start without it. | Marking every permission required | A required permission blocks the install when the code is not granted at first setup. It is not a hint. |
+| Build the set of sensitive fields from the declarations of every step. | Deriving the sensitive-field set from the static schema | A config-flow plugin's static schema is typically empty, so every secret is written to the settings store in plaintext. |
+| Read device state through the host and hold none of it. | Keeping device state in plugin memory | The cache goes stale and the plugin acts on wrong data. |
+| Build your state from adapter frames, and cause their effects, in the ingestor. See [adapter frames](#adapter-frames). | Building state in an `IAdapterObservationConsumer` | The host never calls the observation interfaces, so the state stays empty. |
+| Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. | Opening a long-lived connection without a lease | A plugin has one copy, but an instance of a plugin that also runs outside a pool has a copy on every replica, and a pooled copy can overlap a zombie one (a frozen or partitioned pool process that was replaced) until that process notices it was declared dead; each opens its own socket to the same device. |
+| Retry a refused lease on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). | Reading a `null` lease as final | Your instance still holds the resource. The connection never opens, or opens only at the next discovery scan. |
+| Timestamp a reading with the device's clock, or with the receipt time only where one process hears each message. Otherwise leave it null. | Timestamping a broadcast reading with the process's clock | Where more than one process hears one message (an unshared subscription reaches every process that holds it), each passes a different time, so each stores its own telemetry row and a DeltaUsage meter bills it once per process. |
+| Report a problem as degraded or unhealthy, with a message. | Returning the `Faulted` health status | Faulted is host-set and means "threw during start". Returning it destroys the only signal that separates a crash from "not started yet". |
+| Check for a capability before you use it, and degrade to an actionable unhealthy state. | Throwing on a missing capability | An existing installation does not gain a newly requested permission on upgrade. |
+| Keep credentials out of source, test constants, example configuration, published artifacts and diagnostics exports. | A device credential in a fixture | Tests assert on shape, so a real secret produces a green suite and no signal. |
+| Dispose sockets and native handles in the unloading handler. | A static reference to a socket or native handle | It blocks the load context from unloading, and an unload can orphan a live connection. |
+| End background work in `StopAsync`, and prefer a source-generated context. See [serializing your own types](#serializing-your-own-types). | Serializing your own types after `DisposeAsync` returned | The type is cached in the pool process again after the pool released it, and your load context stays loaded until the pool retires another context. |
+| Parse an operator-supplied address strictly. | Using the framework parser | It accepts historical shorthand, so a three-part or zero-padded address resolves to a different host than the operator typed. |
 
 ## Native plugins
 
@@ -43,15 +44,16 @@ with:
 | A check before a release | [`validate` for a native plugin](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#validate-for-a-native-plugin) |
 
 What this guide says about permissions, hosts, grants, devices, entities, flows, health, issues, leases and several
-replicas holds for a native plugin too, with the operations in the place of the .NET interfaces. These things differ:
+replicas holds for a native plugin too, with the operations in the place of the .NET interfaces. This is specific to a
+native plugin:
 
 - **The manifest** names an `executable` in the place of `dllAssetName`, its `builds` name a `runtimeIdentifier`, and you
   write the `declared` section by hand, because no tool can read it from a program.
-- **No workloads.** `deployment` beside `executable` is refused.
-- **OCI only.** A GitHub or GitLab release cannot carry the builds.
+- **Workloads** belong to .NET plugins: `deployment` beside `executable` is refused.
+- **Publish to an OCI registry**, which carries the builds. A GitHub or GitLab release cannot.
 - **glibc 2.43 or older** on the system you build on, and `linux-x64`, `linux-arm64` or both.
-- **One process for all instances** of the plugin on a pool replica. A crash ends all of them, and they start again with
-  a growing delay. Nothing else in the pool is affected.
+- **One process for all instances** of the plugin on a pool replica. A crash ends those instances and nothing else in the
+  pool, and they start again with a growing delay.
 - **Files.** The program reads its own build and the system's files, and writes only below `HOME` and `TMPDIR`, one
   directory that is deleted when the process ends. Keep what must last in the host's settings or storage.
 - **Programs you start** end with the plugin. They stay in its process group: `setsid` and `setpgid` fail with `EPERM`, so
@@ -64,7 +66,7 @@ replicas holds for a native plugin too, with the operations in the place of the 
 
 ## Project setup
 
-A plugin lives in its own repository. The product tree carries no plugin source. The versioned SDK package, the compatibility check and the publisher index keep plugins consistent with the host, so a breaking SDK change surfaces at your build, not at someone's runtime. A repository that holds several plugins still builds and tests every plugin on each change, and publishes each one on its own version bump.
+A plugin lives in its own repository, and you release it at your own pace. The versioned SDK package, the compatibility check and the publisher index keep plugins consistent with the host, so a breaking SDK change surfaces at your build, not at someone's runtime. A repository that holds several plugins still builds and tests every plugin on each change, and publishes each one on its own version bump.
 
 Reference only the published packages: the plugin abstractions, the contracts, the authoring helpers, the sidecar wire-protocol contracts if you write a sidecar client, and NuGet packages. Never reference the product source tree. See [what a plugin may reference](../reference/plugins.md#what-a-plugin-may-reference).
 
@@ -189,12 +191,12 @@ Every client that `IHttpEgress.CreateHttpClient` vends runs the same guarded, al
 
 ### MQTT: bring your own client
 
-The host has no MQTT client and Reeve ships no broker. A plugin that talks to an MQTT broker ships its own client
-library, such as MQTTnet, and connects to the broker the owner types into its config. It needs no permission for
-that connection: like any raw socket it passes neither the host list nor the address check. A manifest that requests
+A plugin that talks to an MQTT broker ships the client library of your choice, such as MQTTnet, and connects to the
+owner's broker at the address the owner types into its config. The host has no MQTT client to share. The plugin needs no
+permission for that connection: like any raw socket it passes neither the host list nor the address check. A manifest that requests
 `mqtt.outbound` is refused as an unknown code.
 
-The client carries what the host does not: a client id unique per replica (build it from
+Three things are the client's job: a client id unique per replica (build it from
 `IPluginHostServices.ReplicaId`, the instance id and the connection's role; for a plugin, which has one copy,
 `ReplicaId` is the id of the replica that answered the instance's spec at its start, which can change when the instance
 starts again, and an id derived from it stays unique because there is one copy), reconnects and resubscription, and TLS
@@ -563,8 +565,8 @@ What a plugin notices in a pool:
   set with `TrySetAsync`, for example "already sent", can be lost as well, so the action behind it may then happen
   twice. A native library belongs in the build's own files, where it is listed. The
   rule is the platform's and binds every plugin in every pool; what a pool does about a file written there, and what it
-  does not detect, is in [known
-  limitations](../architecture/security/known-limitations.md#a-plugin-is-not-contained).
+  does not detect, is in [security
+  boundaries](../architecture/security/known-limitations.md#a-plugin-is-trusted-code).
 - **Environment.** A plugin in a pool sees the environment of the pool's container, including the variable that may
   hold the pool's credential, `LD_LIBRARY_PATH` and every `DOTNET_` variable. Take configuration from the plugin's own
   settings, not from the environment.
@@ -672,8 +674,8 @@ of `Onboarding:Service` (5 s and 2 min by default) plus 10 s, and the context th
 
 ## Workflow blocks are actions
 
-A plugin contributes action blocks only: a block with fixed input and output ports that runs once from its inputs to
-its outputs. Branches, loops, Try/Catch, waits and sub-workflow calls are built into the host. A block factory declares
+Every block a plugin contributes is an action block: it has input and output ports and runs once from its inputs to its
+outputs. Branches, loops, Try/Catch, waits and sub-workflow calls are built into the host. A block factory declares
 its id, display name, description, category, input and output ports and configuration schema, and may also say
 `IsIdempotent` (a crash re-runs it) and `IsPrivileged` (a workflow holding it runs only for someone trusted with
 privileged blocks). A port takes any registered type, a `Map<String,String>` port may carry `SecretValues`, and a
@@ -691,7 +693,6 @@ The host refuses a plugin block that declares any of these:
 | `SubCanvasNames`, `OnlyDrivesItsSubCanvases` | Running the engine's sub-canvases from inside the block |
 | `SupportsDeclaredOutputs`, `DeclaredOutputsCollect` | Ports the author declares per node and maps onto sub-canvases |
 | `TypeParameters` | Ports whose type is decided per node |
-| `HasDynamicPorts` | Ports whose list is decided per node |
 | `PortsAreResolvedElsewhere`, `RunsWorkflowFrom` | Ports belonging to another workflow, which the block runs |
 | `CanSuspend` | Parking the run and being re-entered later |
 | An `Expression<T>` port (also inside a collection) or a port with `ScopeVariables` | Evaluating engine expressions while the block runs |
@@ -773,9 +774,10 @@ which plugins share a pool:
 
 ### A plugin starts automations through its devices
 
-A plugin contributes no trigger type. Report what happened as a state or as a device event of a device, and the
-installation's `StateChange` and `DeviceEvent` triggers and the camera triggers start the automation
-([triggers](../reference/automation-and-workflows.md#triggers)). A trigger type that the `declared` section lists beside
+Report what happened as a state or as a device event of a device, and the installation's `StateChange` and
+`DeviceEvent` triggers and the camera triggers start the automation
+([triggers](../reference/automation-and-workflows.md#triggers)). There is nothing else to write: Reeve takes no trigger
+type from a plugin. A trigger type that the `declared` section lists beside
 other parts is ignored with one warning, and a plugin that declares nothing else is refused as `nothing_declared`.
 
 ### Alert subscribers of a pooled type
@@ -869,7 +871,7 @@ var ups = CanonicalDeviceBuilder.Sensor(deviceId, sourceId, "Rack UPS")
 
 `SensorDeviceBuilder` has one method per `SensorDevice` reading, named after the member, with the parameter named after its canonical unit (`WithTemperature(celsius)`, `WithCo2(partsPerMillion)`, `WithRadon(becquerelsPerCubicMeter)`). The energy readings are grouped as `WithPower(watts, wattHours, volts, amperes)`, as on the outlet builder, and the battery as `WithBattery(levelPercent, low)`. A null argument omits that reading.
 
-See [devices](../reference/devices.md) for the canonical model, and [integrations](../reference/integrations.md#cross-protocol-driver-traps) for the driver traps that cost the most to rediscover.
+See [devices](../reference/devices.md) for the canonical model, and [integrations](../reference/integrations.md#rules-for-every-driver) for the rules that hold for every driver, worth reading before you write one.
 
 ### When an operator removes your device sources
 
@@ -921,7 +923,7 @@ public async Task<ConfigFlowResult> SubmitAsync(string stepId,
 };
 ```
 
-Rules that bite:
+Rules to keep in mind:
 
 - The issue registry is a no-op during a flow. Surface a correctable error as a retry result and a fatal one as an error result.
 - The host facade during a flow is built from the requested set, so a setup wizard can test a connection with capabilities the operator is about to grant, and never beyond what the manifest declared. Steady-state and repair flows use the granted set.
@@ -931,7 +933,13 @@ Rules that bite:
 - Flow state is ephemeral.
 - An options flow reconfigures an existing instance. On every submit, including after the operator goes back a step, `context.PriorStepAnswers[OptionsFlow.PriorAnswersKey]` holds the instance's current configuration keyed by field name. A sensitive field's value there is `OptionsFlow.RedactedValue`, and a field that your `Finish` returns with that value keeps its stored value.
 
-Every submit of a flow runs on the process that started it, whichever replica the request reaches, so a flow's work may live in memory between submits (a commissioning run, an open connection), keyed by the flow id. If that process stops, the next submit runs on another one that holds none of it, exactly as after a restart on one replica. Treat a submit for a flow you hold nothing for as a fresh start from the answers in the context.
+Which pool process runs a submit depends on the flow. Every submit of a configuration or options flow opens a scope of its
+own, and a pool with several replicas can open it on any of them, so a step can reach a process that holds nothing of the
+flow. An action step, and a repair step served by the factory of a running instance, run on the process where that
+instance runs. In a pool with one replica every step reaches the same process until it restarts. Keep work that has to
+last between submits (a commissioning run, an open connection) in something every replica reaches, such as your adapter or
+a shared store, keyed by the flow id. Treat a submit for a flow you hold nothing for as a fresh start from the answers in
+the context.
 
 The steps of a flow run in the pool, each submit in a scope of its own. A step may be submitted again
 after the pool restarted, possibly after a first attempt that ran halfway: the operator sees "Submit this step again",
@@ -1063,7 +1071,7 @@ The host asks for a context three times in one onboarding flow: when it builds t
 
 ## User interface, diagnostics and telemetry
 
-A plugin ships no frontend code. Expose server-driven views as a component kind plus a payload, and the frontend renders them generically. A new capability hangs off the live plugin instance, never off a new factory member.
+A plugin ships no frontend code, so you have none to write: expose server-driven views as a component kind plus a payload, and the frontend renders them generically. A new capability hangs off the live plugin instance, never off a new factory member.
 
 Diagnostics are opt-in per instance and always rendered in the most restrictive sandbox. The host redacts the assembly path and internal hostnames before the payload leaves the server. Host configuration redaction is schema-driven and recursive, while plugin-supplied data is redacted by a key-suffix heuristic only. Absent plugin data means the key is omitted, not present and null. Diagnostics never return a server error because a plugin threw: the failure is enveloped and logged. Drain and diagnostics collection both use a bounded wait rather than cancellation alone, because an uncooperative plugin ignores the token. The runaway task is abandoned and its result discarded.
 

@@ -2,19 +2,17 @@
 
 Track energy and resource consumption and **estimate** cost. Users map numeric device properties to named **meters**,
 then configure **tariff plans** whose formulas are evaluated against historical telemetry. Supported types:
-electricity, gas, water, sewage, and heat (modelled, not surfaced).
+electricity, gas, water, sewage and heat.
 
-This is an estimate. It does not reproduce an invoice.
+The result is an estimate, good for finding the big consumers and for following a trend. Your supplier's invoice will
+differ from it.
 
-## Out of scope
+## You enter the prices
 
-| Excluded | Reason |
-|---|---|
-| Provider tariff import, invoice import, invoice matching | The product is global; no country-specific providers or catalogues are modelled. |
-| VAT, tax, gross/net handling | Every price a user enters is used as the effective calculation price, whatever it represents. |
-| Photovoltaic, net billing, feed-in, dynamic market-price feeds | Not supported. |
-| CO₂ estimation, anomaly detection, budgeting, alerts, optimisation suggestions | Not supported. |
-| Holiday calendars | Day-of-week and date-range rules cover the need. |
+Reeve is not tied to a country or a provider: a tariff plan holds the prices and fees you type in from your own
+contract. Every price is used exactly as entered, whatever it represents, so decide once whether you enter prices with or
+without tax and stay with it. Weekend, seasonal and holiday prices are written as day-of-week and date-range rules
+([scheduled coefficients](#scheduled-coefficients)).
 
 ## Meters
 
@@ -71,7 +69,8 @@ counts once per whole period and a daily fee written as `daily_fee * days_in_per
 With one combined expression a monthly standing charge would be multiplied by the bucket count. Simple component
 mode achieves the same split through the component type.
 
-Any term not proportional to measured usage belongs in the fixed expression. Nothing validates this at save time.
+Any term not proportional to measured usage belongs in the fixed expression. Check this yourself before you save, because
+the editor accepts a term in either one.
 Every variable detected in either expression must be mapped before the tariff is usable, to a constant, a measured
 usage (linked to a meter), a scheduled coefficient, or a billing-period value such as days in period.
 
@@ -97,8 +96,8 @@ gas billed in energy from a volume meter:
 variable:  usage_m3 * conversion_factor * gas_rate + usage_m3 * conversion_factor * distribution_rate
 ```
 
-The gas volume-to-energy conversion factor is an ordinary user-configurable constant. Reeve ships no default, suggests
-no national value and fetches none, because it varies by gas composition and supplier. If the meter already
+The gas volume-to-energy conversion factor is an ordinary user-configurable constant. It varies by gas composition and
+supplier, so enter the value your supplier uses; Reeve fills in no default. If the meter already
 reports energy, drop the factor entirely. Sewage has three configuration modes: equal to water, a separate meter, or
 water minus an excluded meter such as garden irrigation.
 
@@ -153,12 +152,14 @@ so a day with a clock change is one bucket.
 
 **Manual preview** takes typed values per variable — and per time window when a scheduled coefficient is involved —
 evaluates the plan's formula and shows the variable, fixed and total cost. It needs a formula, so the plan page offers it
-only for a formula plan and says so while none is saved. It deliberately does not ask for an expected invoice amount and
-shows no match, difference or tolerance status. **Historical preview** takes a tariff, a scope (a meter, a device, a
-room or the whole home) and a date range, loads real telemetry, evaluates the plan in either mode, and shows the usage
-and the estimate with all quality flags. The plan page runs it for the whole home over the days it asks for, counted in the home's
-time zone, so a simple-components plan is previewed this way. When no meter of the plan's utility in the scope counts
-in calculations, the preview says so in a warning and reports no unit.
+only for a formula plan and says so while none is saved. It asks for no expected invoice amount and shows no
+comparison with one.
+
+**Historical preview** takes a tariff, a scope (a meter, a device, a room or the whole home) and a date range, loads real
+telemetry, evaluates the plan in either mode, and shows the usage and the estimate with all quality flags. The plan page
+runs it for the whole home over the days it asks for, counted in the home's time zone, so a simple-components plan is
+previewed this way. When no meter of the plan's utility in the scope counts in calculations, the preview says so in a
+warning and reports no unit.
 
 | Flag | Meaning |
 |---|---|
@@ -216,16 +217,16 @@ once near its end, weighs that hour by those readings. A counter reset inside an
 highest reading comes from before the reset, and the fall to the next hour's reading is treated like any other fall
 between two readings (more than half is a reset, less is counted as no use).
 
-## Traps
+## Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
 | A meter reads zero forever | Its unit string is outside the recognised set and cannot be normalised. |
 | Bucket sums do not add up to the whole-window total | The anchor sample before the bucket start is missing from the query. |
-| A monthly standing charge appears multiplied | A fixed term was written into the variable expression. Nothing validates this at save. |
+| A monthly standing charge appears multiplied | A fixed term was written into the variable expression, which the editor accepts. Move it to the fixed expression. |
 | The calculation fails outright | A scheduled coefficient has no default and no rule matched. |
 | Two rates fight over the same moment | Two rules share a priority. The validation warning names them. |
-| The dashboard shows only part of the home's consumption | No whole-home main meter is configured, so no unassigned figure is invented. |
+| The dashboard shows only part of the home's consumption | No whole-home main meter is configured. Add one and put the other meters behind it, and the dashboard shows the unassigned figure. |
 | The estimate differs from the invoice | Expected. Sampling gaps, counter resets, rounding, billing-day alignment, unmetered devices, taxes and provider surcharges all diverge. Use this to find major consumers and trends, not to reproduce line items. |
 
 ## Metering details

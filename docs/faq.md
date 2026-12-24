@@ -1,42 +1,31 @@
-# FAQ
+# Questions and fixes
 
-Known problems and recurring questions. Problems are listed by the symptom or the exact error, with the cause and
-the fix; questions have a short answer. The full symptom tables for a running installation are in
+Answers to common questions, and fixes for specific errors. To find an error, search this page for the text you see on
+the screen or in the log. The full tables for a running installation are in
 [Troubleshooting](operations/troubleshooting.md); option names and defaults are in
 [Configuration](operations/configuration.md).
 
 ## Running Reeve
 
-### Does Reeve back itself up?
+### What does readiness tell me, and what should I alert on?
 
-No. PostgreSQL is the only persistent store and the backup surface; there is no in-app backup button and nothing
-warns you that a backup has not happened. Back the database up with your own tooling and test the restore, as in
-[Backup and restore](operations/backup-and-restore.md). An installation moves to new hardware the same way: restore
-the backup on the new host.
-
-### Does Reeve ship Prometheus, an identity provider or a TLS terminator?
-
-No. It exports metrics, traces and logs and delegates backup, identity and TLS to what you already run. See
-[Observability](operations/observability.md) and [Deployment](operations/deployment.md).
-
-### Why does readiness stay green while something is broken?
-
-Readiness says only that the replica has started and is not stopping. PostgreSQL and everything else that all replicas share are deliberately left out of it. Alert on
-`/health/details` instead; it answers in full only to an administrator's session or token. See
+Readiness tells the balancer that the replica has started and is not stopping. PostgreSQL and everything else that all
+replicas share are left out of it, so a short database outage does not take every replica out of rotation at once. Alert
+on `/health/details`; it answers in full only to an administrator's session or token. See
 [Observability](operations/observability.md).
 
 ### Who should hold `workloads.approve`?
 
-Only someone you would trust with root on the nodes. It approves privileged containers, device passthrough and host
-paths. In the same way, install a plugin only from a publisher you would trust to run any program on the
-host: nothing sandboxes a plugin, .NET or native, and network policy and an egress firewall are the only containment.
+Only someone you would trust with root on the nodes, because it approves privileged containers, device passthrough and
+host paths. Choose plugins with the same care, and install one only from a publisher you would trust to run any program
+on the host. A plugin, .NET or native, is trusted code and does not run in a sandbox: the only limits on it are the ones
+you set with a network policy and an egress firewall.
 
 ### The page shows a network error right after a restart from the Cluster tab
 
-Cause: the restart succeeded. Stopping the host would close the socket that carries the `202` acknowledgement, so
-the host acknowledges first and stops a moment later; the page then loses its connection.
-
-Fix: nothing. Wait for the replica to come back and reload.
+The restart worked. Stopping the host would close the socket that carries the `202` acknowledgement, so the host
+acknowledges first and stops a moment later, and the page then loses its connection. Wait for the replica to come back
+and reload.
 
 ### A plugin is installed but not offered
 
@@ -57,8 +46,9 @@ an image on another base, install it as well.
 
 ### The PostgreSQL 18 container will not initialise
 
-PostgreSQL 18 refuses a data volume mounted directly at the data root. Mount the volume one level up, as the shipped
-Compose files do, and do not override `PGDATA`.
+PostgreSQL 18 refuses a data volume mounted directly at the data root. Keep the data in a subdirectory of the mount, as
+the shipped Compose file does: it mounts the volume at `/var/lib/postgresql/data` and sets
+`PGDATA=/var/lib/postgresql/data/pgdata`, so leave that setting as it is.
 
 ## Networks, proxies and sign-in
 
@@ -101,7 +91,7 @@ and the recovery are in [Signing in, permissions and network access](operations/
 ### Android passkeys fail their origin check, with nothing logged
 
 Cause: `/.well-known/assetlinks.json` is answered `200` with `content-type: text/html` because the single-page
-application's fallback serves the path. That is worse than a 404, because status-only uptime checks pass; Google's
+application's fallback serves the path. An uptime check that looks at the status alone passes on it, while Google's
 verifier reports `ERROR_CODE_WRONG_CONTENT_TYPE`.
 
 Fix: serve the file as `application/json`, with no redirect. The path is fixed by the Digital Asset Links
@@ -118,9 +108,8 @@ and the asset-links file answer HTML too, so the chart refuses it at render time
 
 ### Passkey enrolment says the server is not configured, or answers 503
 
-Cause: the enrolment endpoints answer 503 with a specific detail when WebAuthn is not configured on the deployment.
-That is a deployment fact, not a fault. An ingress with no healthy backend also answers 503, so the client decides by
-the detail and the status together.
+Cause: the enrolment endpoints answer 503 with a specific detail until WebAuthn is configured on the deployment. An
+ingress with no healthy backend also answers 503, so the client decides by the detail and the status together.
 
 Fix: configure WebAuthn (the relying-party identifier and origins) in the deployment. If the 503 carries no such
 detail, check the backend and ingress health.
@@ -136,8 +125,8 @@ detail, check the backend and ingress health.
 - 409: an install, update or uninstall of the plugin is running, or the install was closed while it ran. Wait until
   it ends, then retry.
 
-An unattended auto-update that escalates privileges is parked for an operator to approve, not failed. A parked
-version that needs a newer Reeve (a higher SDK floor) is skipped quietly, because approving cannot fix it.
+An unattended auto-update that escalates privileges is parked until an operator approves it. A parked version that
+needs a newer Reeve (a higher SDK floor) is skipped quietly, because an approval alone would not make it run.
 
 ### Uninstall is refused because workload instances did not reach Terminating
 
@@ -231,10 +220,10 @@ no field for it: use Relocate on a Kubernetes instance, plan first, then execute
 
 ### The Orphans card is missing or shows an error
 
-The card renders nothing when no container is stranded. An error means the container runtime cannot be inspected
-(the Docker socket is unreachable); that is a state to fix, not a transient failure, and it is not retried
-automatically. Restore access to the socket on the host (on Compose, `docker-compose.docker-workloads.yml` and
-`DOCKER_GID`) and reload. Leave containers of another installation alone.
+The card belongs to the Docker provider and stays hidden while no container is stranded. An error means that Reeve
+cannot inspect the container runtime (the Docker socket is unreachable), so it cannot tell whether anything is stranded.
+Restore access to the socket on the host (on Compose, `docker-compose.docker-workloads.yml` and `DOCKER_GID`) and reload
+the page; the card does not retry by itself. Leave containers of another installation alone.
 
 ### Every workload call fails with 403 on Kubernetes
 
@@ -254,8 +243,9 @@ category rule (hidden applies in Basic only). A new integration's devices are fo
 
 ### Why do camera tiles show no picture?
 
-A snapshot dials the camera and wakes battery or cloud cameras, so tiles ask for nothing. The picture starts from the
-device drawer, or from a tap on the phone unless automatic previews are on. A camera with privacy on is never fetched.
+A snapshot dials the camera and wakes a battery or cloud one, so a tile waits until you ask for the picture. Open the
+device drawer, or tap for a preview on the phone, where you can also turn automatic previews on. A camera with privacy
+on is never fetched.
 
 ### A meter shows a unit warning
 
@@ -277,10 +267,10 @@ previous reading; a smaller fall counts no use and becomes the new baseline.
 
 Cause: the map measures its container once, when it mounts. A map inside a drawer that is still animating, a hidden
 tab, a collapsed section or a container that changes size later keeps its first size and shows grey bands or nothing.
-Tiles come from OpenStreetMap, so an installation without internet access shows blank tiles.
+Blank tiles can also mean that the browser cannot reach OpenStreetMap, where the tiles come from.
 
-Fix: the shared map component re-measures on container resize; use it for any new map. On an installation without
-internet access, accept blank tiles or provide a tile source.
+Fix: the shared map component re-measures on container resize; use it for any new map. For the tiles, let the browser
+reach `tile.openstreetmap.org`.
 
 ## Cameras and media
 
@@ -326,9 +316,10 @@ exit 125. See [Matter bridge](operations/matter-bridge.md).
 ### A device exposed in Reeve is missing in Google Home, Apple Home or Alexa
 
 Cause: the device produced no Matter endpoint: its type is not mapped, its plan is empty, or the mapper produced an
-endpoint that matter.js rejects. The bridge logs it at warn and counts it in a gauge of exposed devices without an
-endpoint; a non-zero value is a defect worth reporting, unless the device is an appliance the bridge does not expose.
-Health, the endpoint gauge and the UI look healthy otherwise.
+endpoint that matter.js rejects. The bridge logs it at warn and counts it in the gauge
+`matter_bridge_devices_without_endpoints`. Look at that one first, because readiness, the count of bridged endpoints and
+the Devices tab all look healthy in this case. When it is above zero and the device is not an appliance the bridge
+leaves out, please report it.
 
 Also check: a camera with no media plane is exposed as a snapshot camera; coordinators are exposed only when opted in;
 only washers, dryers and dishwashers among appliances are exposed (`bridge.appliance_class_not_bridged`); Google Home
@@ -342,7 +333,8 @@ Cause: the system caches Device Controls titles indefinitely and the app can ove
 subscription; Quick Settings tiles repaint only while active; launchers keep a widget's signed-out plate until
 something repaints it.
 
-Fix: it clears at the next listening window or sign-in. Taps and commands always re-check the signed-in user.
+Fix: it clears by itself at the next listening window or sign-in. Before you hand the phone to somebody else, look over
+its tiles, widgets and pinned shortcuts. Taps and commands always re-check the signed-in user.
 
 ### The camera view says unavailable on a plain-HTTP server, or sign-in through the browser hangs
 
@@ -384,10 +376,9 @@ Fix: use a phone with Google Play services, or sign in with a password and secon
 
 ### Why does pairing show a count-up clock and four steps instead of a percentage?
 
-The app makes no progress claim it cannot back: nothing reports a count of devices heard, and commissioning has no
-honest percentage. The spine shows the four steps, highlighting only the current one. The clock counts elapsed time
-against a "usually 0:30" mark and explains the delay after it. Digits sit in fixed-width cells so they do not jitter
-every second.
+Commissioning reports the step it is on and no percentage, so the app shows exactly that: four steps, with the current
+one highlighted. The clock counts elapsed time against a "usually 0:30" mark, and explains the delay once it passes that
+mark.
 
 ## Plugin development
 

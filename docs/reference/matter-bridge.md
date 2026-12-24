@@ -236,10 +236,10 @@ The Matter library's storage holds the fabric table with the per-ecosystem opera
 pinned passcode and discriminator, and endpoint-number assignments. It lives on a local writable volume keyed by a
 deployment-stable node id. A new id on every boot would be a fresh, uncommissioned node.
 
-The storage is read synchronously on the hot path, so it cannot live in the application database. There is no in-app
-export and no fabric backup button. Recovery is a volume snapshot or a volume tar, and losing the volume means
-re-commissioning every ecosystem. After every fabric add or remove, the storage tree is fsynced, so a hard kill right
-after commissioning still leaves the operational certificate intact.
+The storage is read synchronously on the hot path, so it has a volume of its own beside the application database. Include
+that volume in the backup you already run, as a volume snapshot or a volume tar. Recovery is restoring that copy, and
+losing the volume without one means re-commissioning every ecosystem. After every fabric add or remove, the storage
+tree is fsynced, so a hard kill right after commissioning still leaves the operational certificate intact.
 
 ## Attestation
 
@@ -279,8 +279,8 @@ set on the manufacturer-specific raw cluster, by default. It composes the full c
 both a media port and a signaller wired. The Matter library generates every camera cluster but implements no
 command, and Matter derives the advertised command list from the schema, so a type whose commands are unimplemented
 would advertise a permanently broken tile. The snapshot type disallows video and audio features and the full type
-mandates them, so the feature set follows the device type. Only one major controller ships Matter camera support, so an
-exposed camera may not appear elsewhere.
+mandates them, so the feature set follows the device type. An exposed camera appears in the controllers that support
+Matter cameras.
 
 ### WebRTC media
 
@@ -357,9 +357,9 @@ name only. Clean-mode numbers follow the same all-or-nothing rule. An administra
 `AreaLabels` of the expose message (area token to name) and are shown as the ServiceArea location name. A change of
 labels rebuilds the endpoint with the same endpoint ids.
 
-Unit and polarity traps:
+Units and polarity:
 
-| Trap | Rule |
+| Topic | Rule |
 |---|---|
 | Window covering | Matter is 0 open, 100 closed, the inverse of the canonical model. Tilt percentage inverts the same way. |
 | Brightness | Level maps to 1-254 as `round(percent/100 × 253) + 1`. Zero brightness is expressed as off, never as level 0. |
@@ -401,7 +401,7 @@ declaration's `Number` as the endpoint member identity. `channelLabels` are a fa
 absent, and device state never creates endpoints. Read-only gang channels reject On/Off commands, while scene-controller
 buttons remain event sources although they are non-controllable.
 
-Structural limits:
+How devices become endpoints:
 
 - There is no per-ecosystem device-type morphing on one endpoint. A lowest-common-denominator fallback is always a
   separately advertised endpoint, never a runtime type change.
@@ -413,7 +413,7 @@ Structural limits:
   fails on every interaction is worse than no tile. A write-only capability key with nowhere to route is refused for
   the same reason.
 
-## Limits
+## Capacity and ports
 
 - The pairing window lasts 15 minutes by default and mints a fresh single-use code. Windows are closed at rest.
 - The node-side supported-fabric cap is effectively off (`MATTER_BRIDGE_SUPPORTED_FABRICS`, default 254). The limits
@@ -436,10 +436,10 @@ Structural limits:
 | "Uncertified accessory" prompt | The shipped test attestation identity | Accept once. It disappears only after certification. |
 | One ecosystem refuses to commission at all | It requires the test vendor and product id to be registered in a free developer-console project, and test ids are limited to a few accounts | Register them and commission with that account |
 | A device is greyed out in the controller | Reeve considers it stale or unreachable, which maps to the Matter reachable flag | It recovers when Reeve sees the device again. A device that is un-exposed or deleted is removed from the bridge, not marked unreachable. |
-| Every ecosystem must be re-paired after a redeploy | The fabric volume was lost, or the node's storage identity changed | Restore from a volume snapshot. There is no other recovery. |
+| Every ecosystem must be re-paired after a redeploy | The fabric volume was lost, or the node's storage identity changed | Restore the volume from its snapshot or archive. Without one, pair every ecosystem again. |
 | Fabric slots exhausted | One ecosystem consumes two slots, and another caps at roughly fifty bridged devices | Unpair an unused fabric. Raising the node's supported-fabrics number changes nothing. |
-| Media controls, sirens and alarm panels work in one ecosystem and not others | Known rendering limits of the bridged types | A mismatch from the documented rendering, such as a controller crashing on the raw cluster, is a defect worth reporting |
-| A camera is exposed but no tile appears | The controller does not implement Matter cameras | Nothing is broken |
+| Media controls, sirens and alarm panels work in one ecosystem and not others | Each controller decides how it renders the bridged types | Compare it with the documented rendering. A mismatch, such as a controller crashing on the raw cluster, is a defect worth reporting |
+| A camera is exposed but no tile appears | The controller does not implement Matter cameras | The bridge is fine. View the camera in a controller that supports them, or in Reeve |
 | The bridge reports healthy with zero fabrics | A freshly deployed, never-commissioned bridge is awaiting commissioning, not degraded | Only a bridge that was commissioned and now has zero fabrics is degraded |
 | A commissioning code stops working | Each pairing window mints a fresh single-use code with a bounded lifetime | Re-open the window or rotate the code |
 | New devices appear in one ecosystem but not another after a re-sync | Some ecosystems only refresh on an explicit "look for new devices" | Trigger it in that ecosystem's app |

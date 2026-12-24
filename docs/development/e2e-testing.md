@@ -1,5 +1,9 @@
 # Testing
 
+Reeve is tested in tiers, from a single class up to a running stack of three backends that is broken on purpose. This
+page has the tiers, the rules a test follows, and how to run the end-to-end suite, the visual harness and the failure
+suite.
+
 ## The tiers
 
 | Tier | Runner | Subject | May assume |
@@ -410,7 +414,7 @@ its condition around the real time instead.
   including a bare `/health`, returns RFC 7807 `application/problem+json` carrying a trace id. See
   [observability](../reference/observability.md#health-endpoints).
 
-## Failure modes
+## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |

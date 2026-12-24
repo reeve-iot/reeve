@@ -1,9 +1,8 @@
 # Matter manufacturer clusters (MEI)
 
 A Matter device may carry clusters, attributes and commands that no version of the specification
-defines. They are the vendor's own, and they are where a device's advertised feature set stops
-matching what the product actually does. The ecosystem app offers effects, zones, valve position or
-person tracking, and the Matter surface offers on/off and a level.
+defines. They are the vendor's own, and they carry what a product does beyond the standard: effects,
+zones, valve position or person tracking, next to the on/off and the level of the standard clusters.
 
 This page describes what those elements are, what the controller can do with them, and how to decide whether
 reaching one is worth the work. Matter in both directions is described in
@@ -41,7 +40,7 @@ Reading and invoking are very different amounts of work. The controller adapter 
 |---|---|
 | Read a manufacturer attribute | Works generically. The adapter's cluster read takes numeric cluster and attribute ids, and a value whose element the data model does not know passes through unreshaped. A manufacturer cluster needs only to reach the probe list. |
 | Subscribe to one | Works the same way: the wildcard subscription already carries whatever the node reports. |
-| Invoke a manufacturer command | Refused. The invoke path resolves the command's TLV schema from the data model first and raises an unmodelled-element error when there is none. There is no raw-payload escape hatch. |
+| Invoke a manufacturer command | Refused until the cluster is defined. The invoke path resolves the command's TLV schema from the data model first and raises an unmodelled-element error when there is none; it takes no raw payload. |
 
 Mapping a vendor attribute means adding it to the probe list, a canonical slot and a capability descriptor.
 Invoking a vendor command needs the cluster to be defined first for the underlying Matter library, as a TLV schema

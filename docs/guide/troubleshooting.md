@@ -10,7 +10,7 @@ Two places answer most questions:
 
 ## The panel does not open right after installation
 
-1. Wait. The first start can take up to five minutes on a slow machine.
+1. Give it a moment. The first start can take up to five minutes on a slow machine.
 2. Run `docker compose ps`. All three containers should be `healthy`.
 3. If the backend is not, or restarts again and again, run `docker compose logs --tail 50 backend` and find the last
    line that begins with `[start]`. It names the problem.
@@ -31,8 +31,9 @@ With a certificate you made yourself, install its root certificate on the phone.
 ## I cannot install plugins, or the marketplace is empty
 
 - **Empty marketplace.** It fills a few minutes after the first start, and Reeve needs internet access for it.
-- **Install is greyed out.** You have no plugin pool, the container that plugins run in. Open **Extensions > Plugins >
-  Pools**, deploy a pool as in the [first steps](first-steps.md#2-turn-plugins-on), wait for **Connected** and choose **Make default**.
+- **Install is greyed out.** Plugins need a pool first, the container that they run in. Open **Extensions > Plugins >
+  Pools**, deploy a pool as in the [first steps](first-steps.md#2-turn-plugins-on), wait for **Connected** and choose
+  **Make default**.
 
 ## The plugin pool does not connect
 
@@ -49,8 +50,9 @@ With a certificate you made yourself, install its root certificate on the phone.
 
 ## My device is not found
 
-- **ESPHome, Chromecast and others that are found over the network.** In Docker, Reeve usually cannot hear their
-  announcements. Enter the device's address in the settings of the plugin instance.
+- **ESPHome, Chromecast and others that are found over the network.** Enter the device's address in the settings of
+  the plugin instance, and Reeve connects to it directly. With Docker this is the usual way, because the announcements of
+  such devices stay on your home network, outside the containers.
 - **It is found but not in the list.** Open **Home control > Logical devices > Discovered** and switch from **Matched**
   to **All**.
 - **It is in the device list but not on the Start page.** Start leaves out hubs, routers and devices it does not
@@ -60,7 +62,8 @@ With a certificate you made yourself, install its root certificate on the phone.
 
 1. Look at the device in Reeve. If it is offline, check the plugin first, under **Extensions > Plugins > Installed**.
 2. If the plugin is not **Healthy**, open the menu on the instance and choose **Reload**.
-3. Try the device in Zigbee2MQTT or its own app. If it does not react there either, the problem is not in Reeve.
+3. Try the device in Zigbee2MQTT or its own app. If it does not react there either, look at the device itself: its
+   battery, its power or how far it is from the nearest Zigbee device.
 
 ## An automation does not run
 

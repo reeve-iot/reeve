@@ -1,8 +1,8 @@
 # Helpers
 
 A helper is named, persistent automation state, such as a vacation toggle, a guest counter, an "alarm armed" boolean
-or a tally of how often the door opened today. Helpers let workflows share state across runs without forcing it into
-the device model, which would tie automation state to the lifecycle of an integration.
+or a tally of how often the door opened today. Workflows use helpers to share state from one run to the next. A standalone
+helper belongs to no device or integration, so it stays when you replace either.
 
 A helper is a separate entity and never a device source. It is either attached to a logical device for grouping or
 standalone.
@@ -17,8 +17,8 @@ standalone.
 | `DateTime` | `{ precision? }` (`date`, `minute` or `second`) | Stored as Unix seconds. A write accepts whole Unix seconds or an ISO-8601 timestamp between 1970-01-01 and 9999-12-31 UTC. |
 | `ExpressionDerived` | `{ evaluationDebounceMs }` and a result type | Re-evaluated when a dependency changes. The result type is required at create. |
 
-A wrap-around counter needs both a minimum and a maximum. Configuration validation does not enforce the pairing, and
-a half-configured range produces a wrong value.
+Give a wrap-around counter both a minimum and a maximum. A range with only one of them passes the validation and produces
+a wrong value.
 
 Names are slugs matching `^[a-z0-9_]{1,64}$`. The slug cannot change after creation. The display name and the type
 config can change, and the type can change as described in [Type change](#type-change). Slugs are unique per scope:
@@ -44,8 +44,9 @@ Without `helpers.manage`, a helper attached to a device follows the caller's acc
   nothing, and the helper's read and value calls answer `404`.
 - When the caller may only view the device, the helper reads normally and its value calls answer `403`.
 
-An expression helper is not filtered by the devices its expression reads
-([known limitation](../architecture/security/known-limitations.md#an-expression-helper-shows-values-derived-from-devices-its-reader-cannot-see)).
+An expression helper is not filtered by the devices its expression reads: whoever may read helpers sees its value, its
+expression and its dependency list. To keep a value that comes from a restricted device private, attach the helper to that
+device ([more on this](../architecture/security/known-limitations.md#attach-a-helper-that-summarises-a-restricted-device)).
 Helper widgets disable their toggle, slider, input and counter buttons for a user without device control or helper
 management, and, without helper management, on a helper attached to a device the user cannot control. The Helpers page
 is gated on `helpers.manage`.
@@ -222,4 +223,4 @@ with increment and decrement buttons.
 | A helper keeps following a device under its old name | The rename bypassed change tracking (bulk update or raw SQL), so no replica saw it. Route the write through the normal save path. |
 | Helper creation fails at the limit | The per-installation cap (`Helpers:MaxHelpers`). Raise it or delete unused helpers. |
 | Helpers vanish when a device is removed | Attached helpers are deleted with their logical device. References then resolve to null with one log warning. |
-| A wrap-around counter drifts to a nonsense value | Only one bound was configured. Validation does not catch it. |
+| A wrap-around counter drifts to a nonsense value | Only one bound was configured. Set both the minimum and the maximum. |

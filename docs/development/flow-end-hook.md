@@ -1,3 +1,11 @@
+# The flow end hook
+
+An action flow or a configuration flow can override `OnFlowEndedAsync(flowId, reason, ct)`. Reeve calls it when the
+operator aborts the flow, when a step times out or fails, and when the flow reaches its deadline, so the plugin can tidy
+up what the flow had started: close a commissioning window, stop a pairing run, drop a connection. The [plugin authoring
+guide](plugin-authoring.md#when-a-flow-ends-without-the-plugin-ending-it) has the short version. This page lists every
+ending, those that do not call the hook included.
+
 ## When it is called
 
 Every end of a flow, including one the plugin reports itself, first takes the flow's state out of the replica that holds
@@ -27,7 +35,7 @@ before it stops it.
 | The plugin instance stops, reloads or is uninstalled while a flow is open | no | | | There is no live plugin to call. A later expiry finds none or a new incarnation, which must ignore a flow id it holds nothing for. |
 | The client disconnects mid-step | no | | | The flow stays for its next submit. |
 
-## What is guaranteed, and what is not
+## What the hook guarantees
 
 - **At most once per flow, across replicas.** Only the end that took the flow's state calls the plugin.
 - **Never after the plugin's own `Finish` or `Error`.** That end is taken when it is decided, so no abort, timeout or

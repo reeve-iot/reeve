@@ -1,11 +1,13 @@
 # Configuration
 
-The complete reference of what an operator sets: every application setting the backend reads, every
-environment variable of the Compose stack and the sidecars, the configuration files shipped under
-`deploy/`, and, last, every value of the Helm chart. How to stand an installation up is in
-[deployment](deployment.md); moving credentials to a secret store is in [secrets](secrets.md). Settings a
-deployment declares in files are in [managed configuration](managed-configuration.md), and the workload settings are in
-[workloads configuration](workloads-configuration.md).
+A standard installation runs on the defaults, with a handful of values that `setup.sh` or your Helm values fill in.
+This page is for the day you want to change something else. It lists every application setting the backend reads, the
+environment variables of the Compose stack and the sidecars, the configuration files under `deploy/` and, at the end,
+every value of the Helm chart.
+
+To set up an installation, start with [deployment](deployment.md). Moving credentials to a secret store is covered in
+[secrets](secrets.md), declaring settings in files in [managed configuration](managed-configuration.md), and the
+containers of plugins and applications in [workloads configuration](workloads-configuration.md).
 
 ## How configuration is read
 
@@ -19,8 +21,8 @@ underscores, and an indexed list is `Section__Key__0`, `__1` and so on. Names ar
 `AUTHENTICATION__OIDC__CALLBACKBASEURL` and `Authentication__Oidc__CallbackBaseUrl` are the same setting.
 
 The `Development` and `E2E` environments ship their own `appsettings.{Environment}.json` with local defaults.
-Production (`ASPNETCORE_ENVIRONMENT` unset or `Production`) ships no
-default JWT signing key, OIDC state key or bootstrap password.
+In Production (`ASPNETCORE_ENVIRONMENT` unset or `Production`) the JWT signing key, the OIDC state key and the bootstrap
+password have no default, so all three are always your own.
 
 A value is range-checked at the start, before anything touches the database. A bad value ends the start with a
 message naming the key, and the restart policy repeats that until the value is corrected
@@ -316,7 +318,7 @@ policy, and one person's wrong passwords block everyone**, unless forwarded head
 
 | Setting | Default | Effect |
 |---|---|---|
-| `ForwardedHeaders:Enabled` | `false` in the backend; `true` in the Compose stack and the Helm chart | Honour `X-Forwarded-For` and `X-Forwarded-Proto` |
+| `ForwardedHeaders:Enabled` | `false` in the backend; `true` in the Compose stack and the Helm chart | Honour `X-Forwarded-For` and `X-Forwarded-Proto`. A proxy may name a WebSocket's scheme `wss`, as Traefik does; it counts as `https` |
 | `ForwardedHeaders:TrustedNetworks` | unset: `127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` | CIDRs or single addresses whose forwarded headers are trusted, separated by commas, semicolons or whitespace. Set, it replaces the default |
 | `ForwardedHeaders:KnownNetworks__<n>`, `ForwardedHeaders:KnownProxies__<n>` | unset | The same trust as indexed lists, CIDRs and addresses respectively. Any entry in either also replaces the default |
 | `ForwardedHeaders:ForwardLimit` | `1` | How many `X-Forwarded-For` entries to unwind from the right; see below |
@@ -443,8 +445,8 @@ restart clears them. The counted address is the one
 Fixed and not configurable: a mid-login second-factor challenge that expires after five minutes and is destroyed
 by five wrong attempts; step-up tokens valid for five minutes and one use, bound to a single purpose; ten
 single-use backup codes per enrolment. Passkey credentials bind to the relying-party identifier at the
-authenticator, so changing the deployment domain forces everyone to re-enrol; plan the cut-over, because there is
-no migration.
+authenticator, so after a change of the deployment domain everyone enrols their passkeys again. Settle on the domain
+before people enrol, and plan the cut-over if you change it later.
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -557,9 +559,9 @@ Manual repository sync is limited to ten calls per hour per user; manual discove
 A plugin view is resolved from the live plugin under a short budget, after the caller is authorised, and its
 payload is never logged; a timeout or failure returns nothing. A diagnostics bundle redacts every field the
 plugin's **current** schema marks sensitive and every name the instance itself recorded as sensitive, plus any key
-ending in `Key`, `Token`, `Secret` or `Password`, recursively, with no administrator bypass. Two gaps are
-structural: a value stored by an older schema version whose field is gone passes through unredacted, and a secret
-embedded inside a free-text value is not caught.
+ending in `Key`, `Token`, `Secret` or `Password`, recursively, with no administrator bypass. Read a bundle before you
+share it all the same: a value stored by an older schema version whose field is gone passes through unredacted, and so
+does a secret embedded inside a free-text value.
 
 ### What the plugin host does on its own
 
@@ -570,10 +572,8 @@ embedded inside a free-text value is not caught.
 
 ### Plugin pools
 
-One setting holds for every pool.
-
-| Setting | Default | Effect |
-|---|---|---|
+Pools are deployed and assigned in the panel, under Extensions > Plugins > Pools ([plugin pools](plugin-pools.md)). The
+one thing to configure here is the egress proxy that carries the HTTP requests of their plugins, in the table below.
 
 ### The pool processes
 
@@ -619,9 +619,8 @@ the same code before anything changes. A multi-replica host takes the section on
 address. The listener has no authentication of its own beyond the per-binding password, so the port must be reachable
 from the pools' network only. The hop is not encrypted: the binding's credentials, every destination host name and port
 and the whole request and answer of a plain-HTTP target cross it in clear, and TLS on the pool's gateway URL does not
-cover this port. See the limitation on reaching the network through the proxy in [known
-limitations](../architecture/security/known-limitations.md), and [plugin
-pools](plugin-pools.md#network-egress-of-a-pool).
+cover this port. See [plugin pools](plugin-pools.md#network-egress-of-a-pool) and the [security
+boundaries](../architecture/security/known-limitations.md).
 
 **What a pooled plugin carries.** Every plugin type runs in the pool. A pooled plugin has the baseline host
 services and the gated facades its grant holds, including object storage, the device state feeds, `IHostTlsTrust`
@@ -782,9 +781,9 @@ alert catalogue.
 | `Debug:OrphanedSessionTimeoutSeconds` | `300` | A paused debug session nobody drives for this long is abandoned and its run is ended |
 | `EgressLog:RetentionDays` | `90` | See [outbound network control](#outbound-network-control) |
 
-**The analytics retention settings are descriptive only.** Nothing at runtime reads them; the database job enforces
-retention. Change the policy in the database *and* the setting, or the configuration file misleads the next
-operator. Every history table and its policy is listed in [time-series storage](../architecture/data.md#time-series-storage).
+**The database enforces analytics retention.** The `Analytics:*RetentionDays` settings record its policy and nothing at
+runtime reads them, so change the policy in the database first and then the setting, to keep the two in step. Every
+history table and its policy is listed in [time-series storage](../architecture/data.md#time-series-storage).
 
 ### Workflow version history
 
@@ -870,10 +869,9 @@ What each signal means and how to collect it is in [observability](observability
 
 Browser error reporting loads its SDK only when these settings switch it on, sends the page URL and the stack but not
 who the user is or what requests carried, and disables session pings. Maps use OpenStreetMap tiles and the Nominatim
-geocoder for address search: an air-gapped installation shows blank tiles and an unavailable search, never a crash.
-The application
-supports plain-HTTP LAN installations, where the browser clipboard is unavailable, so copy actions report whether
-they worked.
+geocoder for address search, so those two need internet access; an air-gapped installation shows blank tiles and an
+unavailable search. The application also runs over plain HTTP on a LAN. Browsers withhold the clipboard there, so copy
+actions report whether they worked.
 
 ## Feature flags
 
@@ -900,8 +898,7 @@ to apply a change. The heartbeat interval must be less than half the session lif
 start, so a session survives at least one missed heartbeat. The feature is described in
 [baby monitor](../reference/baby-monitor.md).
 
-The baby monitor has no on/off control in the application; the operator turns it on. Set the same value on every
-replica. On Helm:
+The operator turns the baby monitor on in the deployment, with the same value on every replica. On Helm:
 
 ```yaml
 backend:
@@ -926,9 +923,9 @@ short link loss, and after turning it off they are told once that the operator t
 
 ## MQTT broker
 
-Reeve ships no MQTT broker and the host has no MQTT client, so it has no broker settings. An MQTT plugin connects
-with its own client to the broker named in its instance's configuration, which the operator runs; any MQTT 3.1.1 or 5
-broker works. The plugin derives its client id from the replica id
+Reeve works with the broker you already run; any MQTT 3.1.1 or 5 broker will do. You name it in the configuration of the
+MQTT plugin's instance, and the plugin connects to it with its own client, so there is nothing to set on the backend. The
+plugin derives its client id from the replica id
 ([replica identity](#replica-identity)). The connection is the plugin's own socket, so the plugin egress
 host list and address check do not apply to it.
 
@@ -1046,7 +1043,7 @@ on port 5433 and the test broker fixture on 1884. `deploy/demo.env.example` adds
 
 The multi-replica overlay unwinds two forwarded hops. No
 replica has the Docker socket; do not add the Docker workloads overlay to it. Its `backend2` and `backend3` use their
-own replica ids, plugin volumes and ports (8081, 8082) and the Manual workload provider.
+own replica ids and ports (8081, 8082) and the Manual workload provider.
 
 ### Secret files
 
@@ -1119,8 +1116,8 @@ from `/etc/hosts` is not resolved by the resolver; give it as an address. The re
 - Proxies `/api/` with gzip off (against BREACH), a 120 s read and 60 s send timeout; `/hubs/` and the camera socket
   locations with the WebSocket upgrade and 3600 s timeouts (without the upgrade headers a socket answers 400). The
   upstream is never marked down (`max_fails=0`).
-- Passes on the `X-Forwarded-Proto` of a proxy in front of it, with `wss` sent as `https`, and sends `http` when there is
-  none. The backend marks its cookies `Secure` from it.
+- Passes on the `X-Forwarded-Proto` of a proxy in front of it, and sends `http` when there is none. The backend marks its
+  cookies `Secure` from it.
 - Serves `/manifest.webmanifest` as `application/manifest+json`, and `/.well-known/assetlinks.json` as exactly
   `application/json`, with 404 when the file is missing rather than the application's fallback page.
 - Falls back to `index.html` for every other path.
@@ -1150,7 +1147,7 @@ list item.
 
 | Key | Default | Effect |
 |---|---|---|
-| `replicaCount` | `1` | Number of backend replicas. Also the frontend default. There is no autoscaler; scale by changing this value. |
+| `replicaCount` | `1` | Number of backend replicas. Also the frontend default. Scale by changing this value; the chart renders no autoscaler. |
 | `nameOverride` | `""` | Replaces the chart name in resource names. |
 | `fullnameOverride` | `""` | Replaces the full resource-name prefix. The backend Service is `<fullname>-backend`, and the chart passes that name to the backend so adapter pods find it under any release name. |
 | `image.backend.repository` | `ghcr.io/reeve-iot/reeve-backend` | Backend image. Point it at your own registry to run a mirror. |
@@ -1176,7 +1173,8 @@ list item.
 | `nodeSelector` | `{}` | Node selector for backend and frontend pods. |
 | `tolerations` | `[]` | Tolerations for backend and frontend pods. The chart adds one for `node.kubernetes.io/not-ready` and one for `node.kubernetes.io/unreachable` (`NoExecute`, 30 s), so the pods of a lost node are replaced after 30 s and not after the 300 s Kubernetes gives. Each is left out when a `NoExecute` toleration of yours names that key or tolerates every key. |
 | `affinity` | `null` | Affinity for backend pods only. `null` spreads them across nodes (preferred hostname anti-affinity); `{}` disables that; any other value replaces it. Frontend placement is `frontend.affinity`. |
-| `clusterDomain` | `frontend.replicaCount` | `null` | `null` follows `replicaCount`; a number scales the stateless frontend on its own. |
+| `clusterDomain` | `cluster.local` | The cluster's DNS domain, used in the fully qualified backend address the frontend proxies to. |
+| `frontend.replicaCount` | `null` | `null` follows `replicaCount`; a number scales the stateless frontend on its own. |
 | `frontend.affinity` | `null` | `null` spreads frontend pods across nodes (preferred hostname anti-affinity); `{}` disables that; any other value replaces it. |
 
 ### Resources
@@ -1226,7 +1224,8 @@ process at once with a message naming the setting, the provider and the failure 
 
 ### Database (`postgresql`, `database`)
 
-No PostgreSQL is bundled; the chart expects an external server, by default a CloudNativePG cluster.
+The chart connects to the PostgreSQL you run, so backups, upgrades and failover stay in the hands of the tools you
+already use for it. The defaults fit a CloudNativePG cluster.
 
 | Key | Default | Effect |
 |---|---|---|
@@ -1242,13 +1241,13 @@ No PostgreSQL is bundled; the chart expects an external server, by default a Clo
 | `database.objectStoragePool.maxSize` | `8` | A separate pool for object-storage calls, which hold their connection for a whole transfer (`Database__ObjectStoragePool__MaxSize`). It counts against the server's connection limit together with `database.pool.maxSize`. |
 
 The backend migrates the database when it starts: the first pod applies the migrations under a database lock and the
-others wait up to 2 minutes for it ([database migration](helm-values.md#database-migration)).
+others wait until it is done ([database migration](helm-values.md#database-migration)).
 
 ### MQTT
 
-The chart deploys no MQTT broker and has no `mqtt` values.
-MQTT integrations connect to the broker named in their plugin instance's configuration. Under a network policy of your
-own, the backend pods need egress to its port; see [Network policy](deployment.md#network-policy).
+MQTT integrations connect to the broker named in their plugin instance's configuration, so the chart needs no `mqtt`
+values. Under a network policy of your own, the backend pods and the pods of the plugin pools need egress to the broker's
+port; see [Network policy](deployment.md#network-policy).
 
 ### Service, ingress and client addresses
 
@@ -1395,8 +1394,8 @@ the backend's side. See
 
 | Key | Default | Effect |
 |---|---|---|
-| `analytics.rawRetentionDays` | `90` | `Analytics__RawRetentionDays`: how long raw telemetry is kept. |
-| `analytics.hourlyRetentionDays` | `1825` | `Analytics__HourlyRetentionDays`: how long hourly aggregates are kept. |
+| `analytics.rawRetentionDays` | `90` | `Analytics__RawRetentionDays`: records how long the database keeps raw telemetry ([history and retention](#history-and-retention)). |
+| `analytics.hourlyRetentionDays` | `1825` | `Analytics__HourlyRetentionDays`: the same for the hourly aggregates. |
 | `analytics.routingThresholdDays` | `7` | `Analytics__RoutingThresholdDays`: a query window up to this width reads raw telemetry; a wider one reads the hourly aggregates. |
 | `automations.freshness.presenceLabelTtlSeconds` | `2700` | `Automations__Freshness__PresenceLabelTtlSeconds`: how long a phone may be silent before its card reads "stale" and its source health decays to Degraded. The compiled default, 900 s, assumes the client's 5-minute reporting interval holds; Android Doze stretches a stationary handset past it. 45 minutes clears that without hiding a handset that has gone quiet. The other freshness thresholds stay at their compiled defaults, because they depend on device cadences the chart cannot know. |
 
@@ -1428,8 +1427,8 @@ See [observability](observability.md).
 
 ### Matter bridge
 
-The chart does not deploy the Matter bridge. Reeve deploys it as an [application](matter-bridge.md#deploying-it)
-through its Kubernetes workload provider, and the chart refuses any `adapters` value.
+Reeve deploys the Matter bridge itself, as an [application](matter-bridge.md#deploying-it), through its Kubernetes
+workload provider. There is nothing to set in the chart, which refuses any `adapters` value.
 
 ### GitOps (`argocd`)
 
@@ -1460,8 +1459,8 @@ when:
   `startupProbe` is off while startup secret references exist;
 - `backend.shutdown.gracePeriodSeconds` is not longer than the timeout and the preStop sleep together;
 - `backend.strategy` is neither `Recreate` nor `RollingUpdate`;
-- a value that the chart no longer has is set, whatever it holds: `persistence.plugins`, `databaseMigration`,
-  `cluster` or `redis`. The error names the value and what to do instead;
+- one of the values `persistence.plugins`, `databaseMigration`, `cluster`, `redis` or `automations.durableSleep` is set,
+  whatever it holds. The error names the value and what to do instead;
 - an image digest is not `sha256:<64 hex>`;
 - `errorReporting.<side>.enabled` has no `dsn`;
 - `forwardedHeaders.forwardedForHeader` is not a header name, or is `X-Original-For`;
@@ -1469,11 +1468,11 @@ when:
   is set without `configMap`;
 - `workloads.kubernetes.enabled` is on with `serviceAccount.create: false` and no `serviceAccount.name` (the
   backend would run as the namespace default account and every call would answer 403);
-- any `cameras.mediaPlane` value is set: the chart no longer deploys the media plane, which is an application
+- any `cameras.mediaPlane` value is set, because Reeve deploys the media plane as an application
   ([Media plane](media-plane.md)), or `backend.extraEnv` sets one of the `Cameras__MediaPlane__` settings the backend
   refuses ([refused settings](../reference/media-plane.md#refused-settings));
-- any `adapters` value is set: the chart no longer deploys the Matter bridge;
-- any `pools` value is set, an empty list included, or `defaultPool`: the chart runs no plugin pool;
+- any `adapters` value is set, because Reeve deploys the Matter bridge as an application;
+- any `pools` value is set, an empty list included, or `defaultPool`, because Reeve deploys the plugin pools;
 - `assetlinks.releaseFingerprint` is not 32 uppercase colon-separated hex pairs (lowercase `apksigner` output is
   refused too), `extraFingerprints` is set without `acknowledgeExtraSigningKeys`, without `ingress.tls`, or with a
   host that is not publicly resolvable, or an ingress annotation rewrites or redirects the request URI;

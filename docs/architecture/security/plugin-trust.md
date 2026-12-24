@@ -1,14 +1,15 @@
 # Plugin trust: what to install, and from whom
 
-Installing a plugin is a trust decision. This page states exactly what that decision buys you, and
-what it does not. How plugins are built, distributed and loaded is in [plugins](../plugins.md).
+Installing a plugin is a trust decision, like installing any other program on your server. This page helps you make it:
+how a plugin runs and what it can reach, what a signature proves, and what you agree to when you grant a permission.
+How plugins are built, distributed and loaded is in [plugins](../plugins.md).
 
 ## How a plugin runs
 
 | | |
 |---|---|
 | What runs | A .NET assembly in a pool process, or a Linux program (a native plugin) in a process of its own beside it. The pool is a container of its own, a workload the provider creates from the `plugin-pool` manifest ([plugin pools](../../operations/plugin-pools.md)) |
-| Isolation | **None.** A [pool](../plugins.md#the-connection-of-a-pool) has the user, files and network its operator gives its container, none of which the backend decides (the image's default user is `app`); load contexts are for reload, not containment. A native plugin has a process of its own, which [separates it from its neighbours](#what-separates-a-native-plugin) and does not contain it. What a pool shares with the backend is [stated below](#what-a-plugin-of-the-default-pool-shares-with-the-backend) |
+| Isolation | The [pool](../plugins.md#the-connection-of-a-pool) is a container apart from the backend, with the user, files and network its operator gives it, none of which the backend decides (the image's default user is `app`). **Inside the pool a plugin is not contained**: load contexts are for reload, not containment. A native plugin has a process of its own, which [separates it from its neighbours](#what-separates-a-native-plugin) and does not contain it. What a pool shares with the backend is [stated below](#what-a-plugin-of-the-default-pool-shares-with-the-backend) |
 | Capabilities | Declared permissions are consent and an audit trail |
 | Reach | What the pool process's operating-system user can read or connect to (what its operator gave its container, which in the backend's pod or network namespace includes the backend's loopback, and its vended client reaches the proxy only through the listener configured for pools), and, for a .NET plugin, every binding of the pool by name |
 | Use for | Code from a publisher you would trust to run any program on your server |
@@ -40,13 +41,14 @@ pool and from the other plugins ([how it runs](../plugins.md#a-native-plugin-run
   included, and the pool logs a Warning.
 - It has a memory limit of its own.
 
-What it does not have:
+What to know when you rely on this separation:
 
-- **A limit on the network.** Nothing enforces which hosts and ports it reaches with its own sockets, the same as for a
-  .NET plugin. The granted hosts bind only requests through the egress proxy.
-- **A user of its own.** It has the pool's user id.
-- **Protection from a .NET plugin of the same pool.** A .NET plugin runs in the pool process, which starts and serves
-  the native ones, and can do to them whatever the pool can.
+- **Its network is open.** Nothing enforces which hosts and ports it reaches with its own sockets, the same as for a
+  .NET plugin. The granted hosts bind only requests through the egress proxy. A network policy or an egress firewall
+  around the pool sets a limit.
+- **It shares the pool's user id.**
+- **A .NET plugin of the same pool has power over it.** A .NET plugin runs in the pool process, which starts and serves
+  the native ones, and can do to them whatever the pool can. Give a native plugin a pool of its own if that matters.
 
 This limits accidents and makes a hostile plugin's work harder. It does not make an untrusted publisher safe: install a
 native plugin under the same rule as any other.
@@ -96,10 +98,10 @@ pools](../../operations/plugin-pools.md#the-token-and-its-rotation).
 
 ## What the backend takes on trust from a pool
 
-A pool speaks a private envelope protocol to the backend over grain calls, as a peer on the network. Its token admits a process the operator
-started from the backend's image, and a .NET plugin in a pool can do everything a pool process can do over the same grains,
-so the backend bounds what it can and names what it cannot. What the backend takes on trust from a pool that was
-admitted:
+A pool speaks a private envelope protocol to the backend over grain calls, as a peer on the network. Its token admits a
+process the operator started from the backend's image, and a .NET plugin in a pool can do everything a pool process can
+do over the same grains, so the backend sets a bound wherever it can, and this section names the rest. What the backend
+takes on trust from a pool that was admitted:
 
 | What the pool names | Bound | Held in |
 |---|---|---|
@@ -137,9 +139,8 @@ carries a files digest and the path of the entry within the build. A pool has no
 the backend serves it the files of a build only through the two calls in the table above, and the pool loads its own
 fetched copy. The pool checks each fetched file against the size and the SHA-256 of the list the same backend sent, and
 checks the copy again before a load, which detects a damaged transfer or a copy that changed on the pool's disk, not a
-backend that names another build. The architecture of a pool is in
-[plugins](../plugins.md#the-connection-of-a-pool), and the copies a pool keeps are in
-[known limitations](known-limitations.md#a-plugin-is-not-contained).
+backend that names another build. The architecture of a pool is in [plugins](../plugins.md#the-connection-of-a-pool),
+and the copies a pool keeps are in [security boundaries](known-limitations.md#a-plugin-is-trusted-code).
 
 ## Signing
 
@@ -193,11 +194,10 @@ the bytes are the ones the index meant; it says nothing about who built them, so
 signature.
 
 The catalogue's verified badge is computed from `Plugins:VerifiedPublicKeys` and the built-in official publisher key,
-and only for an installation whose signature verified. **A plugin author cannot
-set it from the manifest**, and there is no author-declared quality tier or certification programme: a
-self-declared tier signals nothing, and provenance is the only trust signal. Signatures are not forced on
-every plugin, because the project runs no key infrastructure for third-party authors; the update-review path
-handles a takeover instead.
+and only for an installation whose signature verified. **A plugin author cannot set it from the manifest**, and there
+is no author-declared quality tier: provenance is the only trust signal. Signing is the author's choice. For an
+unsigned plugin, the update review shows you when the identity behind a release has changed, and waits for your
+decision.
 
 A signed plugin still has the full power of the pool process once loaded. A signature tells you *who* built the
 artefact, not what it does.
@@ -232,13 +232,13 @@ editable instead of being permanently trapped.
 
 ## Privileged workloads
 
-Some plugins ship a container workload alongside the half that runs in a pool. Whether an update escalates
-privilege is computed **server-side**, by comparing the recorded consented profile against a profile
-derived from the release manifest and the resubmitted parameters
-([constraint](../constraints.md#the-server-decides-whether-a-privileged-update-needs-fresh-consent)). The browser cannot manufacture
-coverage: a parameter reaching a wider posture widens the candidate, which is the side tested for
-containment. Privileged fields are disclosed verbatim at consent rather than blocked by a deny-list, which
-would be both circumventable and paternalistic.
+Some plugins ship a container workload alongside the half that runs in a pool. Whether an update escalates privilege is
+computed **server-side**, by comparing the recorded consented profile against a profile derived from the release
+manifest and the resubmitted parameters
+([constraint](../constraints.md#the-server-decides-whether-a-privileged-update-needs-fresh-consent)). The browser
+cannot manufacture coverage: a parameter reaching a wider posture widens the candidate, which is the side tested for
+containment. Privileged fields are disclosed verbatim at consent, so you see exactly what you approve. There is no
+deny-list behind it, because one would be easy to get around.
 
 Coverage by a prior install is the only way to skip a fresh acknowledgement. The evaluation fails
 closed on a fresh install, a missing recorded profile, an added workload, or any derivation error, and
@@ -249,11 +249,11 @@ Approving a privileged deployment needs `workloads.approve`, an Administrator-on
 workload credential needs it too, and is checked before any instance is resolved. A workload's parameter
 reads use a default-deny mask: a value is returned only when the manifest positively proves it non-secret.
 
-**Operator caveat: the workload image digest is deliberately not a consent axis.** A new build of an
-already-consented privileged plugin's workload auto-applies with no consent signal. The change is
-visible afterwards in the informational note and the audit trail, but nothing withholds it. Consent does not
-record which exact bytes were approved, because a digest axis would demand a manual acknowledgement for every
-release of every privileged plugin.
+**Consent covers the profile of a workload and not its image digest**, so approve a privileged workload only from a
+publisher you trust with later releases too. A new build of an already-consented privileged plugin's workload
+auto-applies with no consent signal. The change is visible afterwards in the informational note and the audit trail,
+but nothing withholds it. Consent does not record which exact bytes were approved, because a digest axis would demand a
+manual acknowledgement for every release of every privileged plugin.
 
 ## The Docker socket
 
@@ -294,8 +294,8 @@ so it would admit them for any caller.
 
 ## Operator checklist
 
-1. **Know the publisher.** This is the whole control. Would you run their other
-   software on this host?
+1. **Know the publisher.** Install their plugin only if you would run their other software on this host too. This is the
+   control that counts, and the steps below only support it.
 2. **Turn on signature enforcement** once your trusted key list reflects the publishers you actually
    use.
 3. **Pin a key on a repository** you want narrowed, and remember the pin is exclusive.

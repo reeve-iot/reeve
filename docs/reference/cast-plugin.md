@@ -13,9 +13,9 @@ mDNS is browsed for the Cast service type. Each resolved record supplies a stabl
 identifier from its TXT record — the source id — and a friendly name, both falling back to the mDNS
 display name when absent. The port defaults to 8009 when the service record advertises zero.
 
-**On a VLAN where multicast does not propagate, discovery finds nothing.** The escape hatch is a
-static host-and-port list; a static device's source id is its host and port, since there is no TXT
-identifier.
+Multicast usually stays within one VLAN, and discovery finds only the receivers it can reach that way. List
+receivers on another VLAN by host and port in `StaticDevices`. A static device's source id is its host and
+port, since there is no TXT identifier.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -34,9 +34,9 @@ On connect: connect and request status on the receiver namespace; when a running
 in the receiver status, connect and request status again on the media namespace, addressed to that
 application's transport id.
 
-**Cast devices present self-signed certificates**, so the transport accepts any certificate and there
-is no pinning knob. The threat model assumes a trusted LAN: on a network where an attacker can
-intercept traffic, interception is technically possible.
+**Cast devices present self-signed certificates**, so the transport accepts any certificate and has
+no setting to pin one. Keep the receivers on a LAN you trust: an attacker who can intercept traffic on that
+network can intercept this connection too.
 
 A ping goes out every heartbeat interval. If no message of any kind arrives for three intervals, the plugin
 declares the socket dead and reconnects with exponential backoff from one second to a thirty-second cap, with

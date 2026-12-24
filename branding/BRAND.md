@@ -1,11 +1,9 @@
 # Reeve — Brand Guidelines
 
-> **TL;DR** — Reeve is engineered home automation for serious operators. The brand is
-> *competent, quiet, trusted* — senior-SRE energy, not framework-hipster energy. Three
-> pillars: **Engineered**, **Open & extensible**, **Operator-grade**. Logo is a tally
-> mark (four verticals + one brass diagonal). Colours: forest green `#1B4332`, brass gold
-> `#C9A267`, cream `#F8F4ED`, slate `#475569` — nothing else. Type: Spectral (display),
-> Inter (body/UI), JetBrains Mono (code).
+> **TL;DR** — Reeve is home automation that lives on your own hardware. The brand is *calm, warm and trusted*. Three
+> pillars: **Clear**, **Yours**, **Dependable**. Logo is a tally mark (four verticals + one brass diagonal). Colours:
+> forest green `#1B4332`, brass gold `#C9A267`, cream `#F8F4ED`, slate `#475569` — nothing else. Type: Spectral
+> (display), Inter (body/UI), JetBrains Mono (code).
 
 This document defines the Reeve brand for designers and contributors: the name, tagline, logo, colours and
 typography. Match what is written here, and do not invent colours, fonts, taglines or names.
@@ -17,18 +15,18 @@ typography. Match what is written here, and do not invent colours, fonts, taglin
 | Field | Value |
 | --- | --- |
 | **Name** | Reeve |
-| **Tagline (5s, verbatim)** | Engineered home automation for serious operators. |
-| **One-line story** | A reeve was the medieval estate manager — the trusted operator who actually ran a manor day-to-day. The lord owned it; the reeve made it work. Reeve plays exactly that role in your home. |
+| **Tagline (verbatim)** | You own the home. Reeve runs it. |
+| **One-line story** | A reeve was the medieval estate manager, the trusted person who ran a manor from day to day. The lord owned it, and the reeve made it work. Reeve plays that role in your home. |
 | **Category** | Self-hosted home-automation platform |
-| **Archetype** | Competent, quiet, trusted. Senior SRE. |
+| **Character** | Calm, capable, trusted. |
 
 **Pillars (exactly three, in this order):**
 
 | # | Pillar | In one line |
 | --- | --- | --- |
-| 1 | **Engineered** | Typed workflows, audit, testable, reproducible. Built like you'd build a backend at work. |
-| 2 | **Open & extensible** | C# plugins, MIT-licensed, Kubernetes, GitOps. The operator stays in control. No black box, no vendor lock, no SaaS. |
-| 3 | **Operator-grade** | RBAC, OIDC, audit log, observability. Runs for real, in production. |
+| 1 | **Clear** | Automations you can read, and the right access for everybody at home. |
+| 2 | **Yours** | Your hardware, your data, open source. No account, no subscription. |
+| 3 | **Dependable** | Works without the internet. One machine is enough, and it grows with you. |
 
 ---
 
@@ -36,161 +34,93 @@ typography. Match what is written here, and do not invent colours, fonts, taglin
 
 ### The reeve
 
-A **reeve** was the medieval estate manager — the trusted operator who actually ran a manor
-day-to-day. He kept the records, enforced the rules, knew every tenant and every harvest.
-The lord owned the estate; the reeve made it *work*. Crucially, the reeve tallied — he kept
-the count of stock, yield, and obligation on wooden sticks, a practice that predates
-double-entry bookkeeping. The role is the record-keeper, the enforcer, the operator.
+A **reeve** was the medieval estate manager, the trusted person who ran a manor from day to day. He kept the records,
+looked after the rules, and knew every tenant and every harvest. The lord owned the estate, and the reeve made it *work*.
+He also tallied: he kept the count of stock, yield and obligation on wooden sticks, a practice older than double-entry
+bookkeeping.
 
-We named the product **Reeve** because that is exactly the role it plays in your home: a
-competent, quiet operator that runs it the way you'd run production. It keeps the records
-(audit log, telemetry), enforces the rules (RBAC, typed workflows), and knows every device
-and every user. You own the home; Reeve makes it work.
+We named the product **Reeve** because that is the role it plays in your home. It keeps the records, looks after the
+rules you set, and knows every device and every person. You own the home; Reeve runs it.
 
-### The archetype
+### The character
 
-Competent, quiet, trusted. **Senior SRE energy** — not a flashy JS-framework hipster. Reeve
-earns trust through reliability, not volume. The defining sentence:
+Calm, capable, trusted. The defining sentence:
 
-> *"You don't notice me when it's working — that's the whole point."*
-
-Everything we ship and everything we say should be consistent with a calm, senior operator
-who has run real systems and has nothing to prove.
+> *"The best home automation is the one you forget is there."*
 
 ---
 
 ## 3. Pillars
 
-The three pillars are fixed in count and order. Every page, deck, and README should be
-traceable back to at least one of them.
+### Pillar 1 — Clear
 
-### Pillar 1 — Engineered
+You draw an automation by connecting blocks, and Reeve checks every connection while you draw. Earlier versions are kept,
+so you can go back to one. Everybody has an account of their own, with access down to a single device and certain hours of
+the day, and a record shows who changed what.
 
-**What it means.** Reeve is built the way you'd build a backend at work. Workflows are
-typed and node-based. Changes are audited. Behaviour is testable and reproducible. The
-platform is .NET 11 on Clean Architecture, with a React 19 SPA and a .NET MAUI Android app.
+- **We say:** "Automations you can read at a glance." "The right access for everyone under your roof."
 
-- **We DO say:** "Typed visual workflows." "Audited, testable, reproducible." "Built like
-  production software, because it is."
-- **We DON'T say:** "It just works." "No config needed." "Magic automations." Anything that
-  implies the system hides its own behaviour from the operator.
+### Pillar 2 — Yours
 
-### Pillar 2 — Open & extensible
+Reeve runs on your own hardware. There is no account with us and no subscription. It is MIT-licensed, and anybody can
+write a plugin in C#, Rust, C or another compiled language.
 
-**What it means.** MIT-licensed. Extend it with native .NET plugins
-(trusted code). Deploy it on Kubernetes. Manage it with GitOps. The
-operator stays in control of code, data, and deployment. No black box, no vendor lock-in,
-no mandatory SaaS.
+- **We say:** "Free and open source." "None of your data leaves your home unless you connect it."
 
-- **We DO say:** "Native .NET plugins." "MIT-licensed,
-  self-hosted, your data stays yours." "Helm chart, GitOps-friendly."
-- **We DON'T say:** "Cloud-connected for your convenience." "Premium tier." Anything that
-  smells like a phone-home or a lock-in. If a feature requires our servers, we don't have
-  that feature.
+### Pillar 3 — Dependable
 
-### Pillar 3 — Operator-grade
+Your home keeps working when the internet is down. One small machine with Docker runs a whole house. The same Reeve also
+runs on several machines, and when one stops, the others take over.
 
-**What it means.** Reeve has the access control and observability posture of a real
-production system: a role-based access model over a closed catalogue of permission codes, with per-device and time-windowed overrides,
-OIDC federation, an audit log, and OpenTelemetry instrumentation. It runs multi-replica
-as an Orleans cluster, with PostgreSQL as the only service it needs.
-
-- **We DO say:** "RBAC with per-device, time-windowed overrides." "OIDC
-  federation: Keycloak, Authentik, Auth0, Entra." "Multi-replica on Orleans, with
-  OpenTelemetry."
-- **We DON'T say:** "Enterprise-grade" as a hollow adjective. "Bank-level security." Vague
-  trust claims with no mechanism behind them. Name the mechanism or don't make the claim.
+- **We say:** "One small machine is enough." "A home that outlives a broken server."
 
 ---
 
-## 4. Positioning
+## 4. What we lead with
 
-### Honest about scope
-
-Reeve goes **deep, not wide**. We invest in **architecture, access control, and
-operations** rather than chasing integration count. The canonical honest line, used
-verbatim:
-
-> **"Reeve goes deep, not wide — we invest in architecture, access control, and operations
-> rather than chasing integration count. If breadth of device support is your single most
-> important need, Reeve may not be your tool, and we'd rather say so now."**
-
-State that tradeoff plainly. Honesty *is* the positioning: it is what a skeptical senior
-engineer trusts.
-
-### The ICP (who we're for)
-
-Self-hosters and homelab operators who **run their lab like production**. Concretely:
-
-- **.NET engineers** who want to extend their home automation in a language they ship in.
-- **Kubernetes / DevOps people** who want enterprise posture — RBAC, OIDC, audit,
-  observability — at home.
-- Operators whose **device count, user count, or compliance posture** has outgrown
-  single-box, single-admin automation.
-
-They smell marketing fluff instantly. Write for the skeptical senior engineer.
-
-### Who it's for
-
-This is the core positioning frame. Reeve is **for homes that have outgrown single-box,
-single-admin automation** — many devices, multiple people with different access, real
-audit/compliance needs, deployed like production:
-
-> Reeve is for homes that have outgrown single-box, single-admin automation.
-
-Frame Reeve as where you go *after* a single-admin, single-machine setup stops fitting —
-on its own merits, not as a replacement for any one product.
+1. What life with Reeve is like: lights, heating, locks, sensors and cameras in one place.
+2. How quickly it starts: one small machine with Docker, and a demo home to look around in.
+3. What it is good at: automations you can read, access for each person, energy in real money.
+4. How far it goes: several machines, plugins of your own, Kubernetes.
 
 ---
 
 ## 5. Messaging library
 
-### 5-second tagline (verbatim — do not edit)
+### Tagline (verbatim)
 
-> Engineered home automation for serious operators.
+> You own the home. Reeve runs it.
 
-### 30-second pitch (canonical wording — verbatim)
+### Short pitch
 
-> Reeve is engineered home automation for serious operators. Typed visual workflows,
-> granular RBAC, OIDC federation, Kubernetes-native deployment. Built the way you'd build a
-> backend at work — testable, audited, multi-replica. It's for homes that have outgrown
-> single-box, single-admin automation.
+> Reeve is home automation that lives on your own hardware. Every light, lock and sensor in one place, automations you
+> can read at a glance, and the right access for everyone under your roof. One small machine with Docker is enough.
 
-### 60-second elevator pitch
+### Long pitch
 
-> Reeve is a self-hosted home-automation platform for people who run their homelab like
-> production. The core is a .NET 11 backend on Clean Architecture with a React 19 SPA and a
-> .NET MAUI Android app — and a node-based, typed visual workflow engine, so your
-> automations are things you can read, test, and reproduce instead of YAML you're afraid to
-> touch.
+> Reeve brings your lights, heating, locks, sensors and cameras into one place and lets them work together. You draw
+> automations by connecting blocks, and Reeve checks them while you draw, so a mistake shows up while you build and not
+> on a cold morning. Everybody at home gets their own access, down to a single device and certain hours of the day. You
+> see what electricity, gas and water cost you on your own tariff.
 >
-> Access control is operator-grade: role-based access control with per-device and
-> time-windowed overrides, OIDC federation against Keycloak, Authentik, Auth0 or Entra,
-> local PBKDF2 auth, scoped personal access tokens, and TOTP. You extend it with native
-> .NET plugins (trusted code), and you deploy it Kubernetes-native: a Helm
-> chart, multiple replicas as one Orleans cluster on PostgreSQL alone,
-> OpenTelemetry throughout.
->
-> Reeve goes deep, not wide: we invest in architecture, access control, and operations
-> rather than chasing integration count, and we say so. If breadth of device support is
-> your single most important need, Reeve may not be your tool. It's for homes that have
-> outgrown single-box, single-admin automation, when your device count, your user count,
-> or your compliance posture has moved past that design. It's MIT-licensed.
+> It runs on a mini PC, a home server or a Raspberry Pi with Docker, needs no account and keeps working when the internet
+> is down. When you want more, the same Reeve runs on several machines, so your home carries on when one of them fails.
+> It is free, open source and MIT-licensed.
 
-### Three one-liners by audience
+### One-liners
 
-| Audience | One-liner |
+| Topic | One-liner |
 | --- | --- |
-| **Self-hoster / homelab** | Self-hosted home automation that runs like production — RBAC, audit log, Helm chart, your data stays on your hardware. |
-| **.NET developer** | Extend your home automation in C#: native .NET plugins, typed workflows, Clean Architecture, .NET 11. |
-| **Kubernetes operator** | Kubernetes-native home automation: multi-replica on Orleans, PostgreSQL as the only dependency, OpenTelemetry. |
+| **At home** | Every light, lock and sensor in one place, on your own hardware. |
+| **Plugins** | Write the plugin you miss in C#, Rust, C or another compiled language. |
+| **Several machines** | Update or restart a machine without switching the house off. |
 
 ### Social bios
 
 - **≤160 chars:**
-  `Engineered home automation for serious operators. Self-hosted, .NET 11, typed visual workflows, RBAC + OIDC, Kubernetes-native. MIT.`
+  `Home automation that lives on your own hardware. Automations you can read, the right access for everyone at home. Free and open source.`
 - **≤80 chars:**
-  `Engineered home automation for serious operators. Self-hosted, K8s-native. MIT.`
+  `Home automation on your own hardware. Free and open source.`
 
 ---
 
@@ -285,18 +215,15 @@ primary call-to-action on dark surfaces. It is high-contrast, warm, and unmistak
 
 ### Avoid
 
-- **Home-automation-blue `#03A9F4`** and the whole blue zone around it. Avoid the
-  home-automation-blue cliché; do not borrow that colour signal.
-- **Generic-startup purple.** No `#6E56CF`/`#7C3AED`-style violets. They read as the exact
-  framework-hipster energy we reject.
+- **Bright blues**, such as `#03A9F4` and its neighbours. They pull against the forest green.
+- **Violets**, such as `#6E56CF` and `#7C3AED`. They clash with the palette.
 - Any hue outside the four locked colours and their tints/shades.
 
 ### Application theme tokens (light + dark)
 
 The four locked colours above are the **brand** palette (logo, marketing, og-image, landing).
-The Reeve **app UI ships two themes — light and dark — with dark as the default** ("operator
-console" look). Both derive from the brand palette. App colour is driven by semantic CSS
-custom properties, not raw hex. Canonical token values:
+The Reeve **app UI ships two themes, light and dark, and opens in light**. Both derive from the brand palette. App colour
+is driven by semantic CSS custom properties, not raw hex. Canonical token values:
 
 | Token | Light | Dark | Role |
 | --- | --- | --- | --- |
@@ -362,49 +289,37 @@ Inter; code in JetBrains Mono.
 
 ## 9. Voice & tone
 
-Five traits. Each with a concrete good/bad pair. The voice itself should read like a calm
-senior operator — direct, technical, respectful of the reader's time.
+Calm and friendly, in plain words. Five traits, each with an example.
 
-### 1. Direct
+### 1. Plain
 
-State cause and fix. No hedging, no padding.
+Use the words of somebody at home. Explain a term when it first appears.
 
-- ✅ **Good:** "The replica lost the other replicas during a network partition. Restart it; it
-  joins them again."
-- ❌ **Bad:** "Oops! Something went a little sideways with your setup — but don't worry, this
-  happens sometimes!"
+- ✅ **Good:** "Reeve keeps a history of every device."
 
-### 2. Honest
+### 2. Positive
 
-Name what Reeve does *not* do, and point to the right tool when it isn't us.
+Say what Reeve does and what the reader gets.
 
-- ✅ **Good:** "Reeve goes deep, not wide. If breadth of device support is your single most
-  important need, Reeve may not be your tool, and we'd rather say so now."
-- ❌ **Bad:** "Reeve supports every device on the market, and then some!"
+- ✅ **Good:** "One small machine with Docker is enough for a whole house."
 
-### 3. Technical
+### 3. Concrete
 
-Use real terminology. Trust the reader to know it or look it up.
+Name the feature. Claim only what the product does.
 
-- ✅ **Good:** "Telemetry lands in TimescaleDB hypertables; the replicas form one
-  Orleans cluster."
-- ❌ **Bad:** "Your data is stored super efficiently and the system magically picks a leader."
+- ✅ **Good:** "Give the cleaner the front door on Tuesday mornings."
 
 ### 4. Respectful of time
 
-TL;DR on top, drill-down below. Lead with the answer.
+Lead with the answer, details below.
 
-- ✅ **Good:** "**TL;DR:** set `backend.replicas=3`. Details on why below."
-- ❌ **Bad:** A 600-word preamble about the history of clustering before the one
-  setting the reader came for.
+- ✅ **Good:** "Run `./scripts/setup.sh`, then `docker compose up -d --wait`."
 
-### 5. Quietly confident
+### 5. Helpful
 
-Reliability over volume. Let the mechanism do the bragging.
+In an error message, say what happened and what to do.
 
-- ✅ **Good:** "Runs multi-replica with OpenTelemetry tracing. You don't notice it when it's
-  working."
-- ❌ **Bad:** "The most powerful, revolutionary home automation platform ever built!!!"
+- ✅ **Good:** "Reeve cannot reach the MQTT broker. Check its address in the plugin's settings."
 
 ### Banned words & phrases
 
@@ -433,7 +348,8 @@ Lowercase and hyphenated, under `github.com/reeve-iot`. Plugins are named `reeve
 
 | Repository | Contents |
 | --- | --- |
-| `reeve` | The platform: backend, web application, mobile companion, Helm chart, SDKs |
+| `reeve` | The platform: backend, web application, mobile companion, Helm chart |
+| `reeve-sdk` | The plugin SDK: packages, the `reeve-plugindev` tool, the plugin template and the test kit |
 | `reeve-plugin-*` | One plugin each |
 | `reeve-index` | The official plugin index |
 | `reeve-blueprints` | The official blueprints |

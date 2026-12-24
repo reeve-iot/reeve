@@ -1,8 +1,8 @@
 # Observability
 
-Reeve exports telemetry and bundles no monitoring stack: there is no Prometheus, Grafana or tracing backend in the
-production stack, because operators already run those. Dashboards and alert rules ship as importable files under
-`deploy/observability/`:
+Reeve plugs into the monitoring you already run. Prometheus can scrape it, any OpenTelemetry (OTLP) endpoint can receive
+its metrics and traces, and the logs go to standard output, where your platform collects them. Dashboards for Grafana
+and alert rules for Prometheus come with it, ready to import from `deploy/observability/`:
 
 | File | Content |
 |---|---|
@@ -61,7 +61,7 @@ id, not a health response.
 
 | Check | Tag | Probe | Why that tag |
 |---|---|---|---|
-| `postgresql` | `degraded` | Open a connection | Every replica shares the database, so a replica that left rotation would help nobody |
+| `postgresql` | `degraded` | Open a connection | Every replica shares the database, so replicas stay in rotation and answer with a clear error |
 | `host` | `ready` | The host has started and is not stopping | A replica takes requests from the end of its start to the begin of its stop |
 | `self` | `live` | None | Liveness only |
 | `postgresql-replica` | `degraded` | Open a connection to `ReplicaDatabase` and check `pg_is_in_recovery()`; healthy when none is configured | Replica-safe reads fall back to the primary |
@@ -86,8 +86,8 @@ output; the workload's page shows its state as for any workload. A pool that is 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older
 version (read from envelope metadata, without decrypting rows), and the configured host CA certificates. The workloads
-box reads each instance's live volume status one at a time. That is the only storage Reeve reports on: it does not
-monitor the disks of its hosts, its database or its object storage, so watch those with your infrastructure monitoring.
+box reads each instance's live volume status one at a time. Watch the disks of the hosts, the database and the object
+storage with your infrastructure monitoring.
 
 ## What to alert on
 
@@ -360,7 +360,7 @@ A run has no span of its own, and neither has a block.
 The pool process exports no traces and no metrics of its own runtime, and neither does the process of a native plugin. The HTTP client spans and the runtime metrics
 describe the backend process, so a plugin's HTTP calls, threads and allocations are in neither, and the pool's
 memory is visible only as the container's. A plugin's own meters are collected ([plugin meters](#plugin-meters)); an
-`Activity` a plugin starts goes nowhere.
+`Activity` a plugin starts is not exported.
 
 An inbound request span carries the HTTP semantic-convention attributes ASP.NET Core sets, each once. Its `url.query`
 keeps the parameter names and redacts every value.
@@ -379,10 +379,10 @@ Logs go to standard output for the platform to collect. HttpClient request logs 
 Two application-level logs are read through the interface rather than through log aggregation:
 
 - **The blocked-egress log** records every refused outbound call with host, port, reason, subsystem and the plugin or
-  automation it belongs to; it turns "the integration silently does nothing" into a diagnosable event. `egress.view`
-  reads it.
+  automation it belongs to, so you can see at once when a refused call is why an integration gets no answer.
+  `egress.view` reads it.
 - **The plugin call log** summarises every outbound call through the vended client: method, host, path, status and
-  duration. A plugin in any pool has no entries there: its calls are lines in the binding's log
+  duration. The calls of a plugin in a pool are lines in the binding's log instead
   (the instance's or the scope's, in the pool's own log) that end with
   "(reported by the plugin process)". Bodies, headers and the query string are never captured, nor is the path's text, since plugins carry
   credentials there (a webhook token, a bridge key): the log shows the route template the plugin names for the request,
@@ -430,16 +430,17 @@ secret has a bug. Whoever can read the pool's workload log reads them unmasked, 
 
 ## The audit trail
 
-The audit trail is detection, not prevention. Rows carry no append-only constraint and no hash chain, so write access
-to the database can rewrite history undetectably; treat the trail as evidence for an operator, not as tamper-proof (see
-[known limitations](../architecture/security/known-limitations.md)).
+The audit trail tells you who changed what, and when. Every privileged mutation writes a row: user and role
+administration, plugin install, configuration and uninstall, automation version rollback, repository credentials, egress
+changes, self-service password change, token issue and revocation, every second-factor lifecycle event, and any role sync
+that changed a role set. Anything that changes what an account can do, or how it signs in, writes its row in the same save
+as the change, so the trail can neither describe a rolled-back demotion nor miss a committed one. Metadata never carries a
+plaintext secret; credential events record the identifier only.
 
-Every privileged mutation writes a row: user and role administration, plugin install, configuration and uninstall,
-automation version rollback, repository credentials, egress changes, self-service password change, token issue and
-revocation, every second-factor lifecycle event, and any role sync that changed a role set. Anything that changes what
-an account can do, or how it signs in, writes its row in the same save as the change, so the trail can neither describe
-a rolled-back demotion nor miss a committed one. Metadata never carries a plaintext secret; credential events record
-the identifier only.
+Keep write access to the database to the backend and its operators, and keep backups that a database writer cannot alter.
+The rows carry no append-only constraint and no hash chain, so somebody who can write to the database can rewrite the
+trail without a trace. Read it as evidence for an operator, not as a tamper-proof record ([security
+boundaries](../architecture/security/known-limitations.md)).
 
 Plugins report operator-actionable problems through a separate issue registry with a stable code and a severity,
 optionally with a fix hint and a guided repair ([repairs](../reference/repairs.md)). Health checks answer "is the system

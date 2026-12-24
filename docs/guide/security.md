@@ -1,50 +1,50 @@
 # Security
 
-What Reeve protects from the start, where it has to trust you or a plugin, and what is worth doing in the first week.
+Reeve starts closed, and you open only what you need. Here is what it protects from the start, what Docker and your
+plugins can reach, and the few things worth doing in the first week.
 
 ## What is protected from the start
 
-- **Nothing is open.** After installation the panel answers only on the machine itself. You decide when [other devices
-  may reach it](remote-access.md).
-- **Everybody signs in.** The panel shows nothing of your home without an account. The first password is random, and you
-  have to change it.
-- **Guessing is slow.** After five wrong passwords, the address they came from is blocked for 15 minutes.
-- **People see only what you allow.** You decide for each person which devices they see and which they may switch. See
-  [people and access](people-and-access.md).
-- **Stored passwords are encrypted.** That includes the ones you type into plugins. The key is in the same database, so
-  keep [backups](backup.md) as safe as passwords.
-- **Changes are recorded.** **System > Audit log** shows who changed what, for one year.
-- **No root.** Reeve and the container that your plugins run in work as ordinary users.
+After installation the panel answers only on the machine itself, and you decide when [other devices may reach
+it](remote-access.md). Even then, nobody sees anything of your home without an account. The first password is random and
+has to be changed, and after five wrong passwords the address they came from is blocked for 15 minutes.
+
+For each person you choose which devices they see and which they may switch, as described in [people and
+access](people-and-access.md). If you wonder who changed something, look in **System > Audit log**, which goes back one
+year.
+
+Stored passwords are encrypted, including the ones you type into plugins. The key is in the same database, so keep
+[backups](backup.md) as safe as passwords. Reeve and the container that your plugins run in work as ordinary users,
+without root.
 
 ## The Docker socket
 
 Your plugins run in a container of their own, the plugin pool, and Reeve starts it for you. To be able to do that, Reeve
-has access to Docker on your machine, through the so-called Docker socket. Portainer and Watchtower work the same way.
+has access to Docker on your machine, through the so-called Docker socket. The plugins themselves don't get this access.
 
 Whoever controls Docker controls the machine. So if somebody broke into Reeve itself, they could take over the whole
-machine. The plugins do not get this access.
-
-If that is too much for you, choose one of these:
+machine. The [steps below](#sensible-steps) help to keep strangers out. If you also want more distance between Reeve and
+the rest of the machine, choose one of these:
 
 - **Rootless Docker.** Docker then runs as an ordinary user, and so does everything it starts. `setup.sh` recognises it.
   Plugins that need hardware, such as a Bluetooth adapter, are limited there.
-- **A virtual machine only for Reeve.** Then there is nothing else on it to take over.
+- **A virtual machine only for Reeve.** Your other programs and files are then somewhere else.
 - **Kubernetes.** Reeve gets rights in its own namespace and no Docker socket.
 - **No access at all.** Reeve then shows you what to start, and you start the containers yourself. It is described in
   [the Docker socket](../operations/deployment.md#the-docker-socket) in the technical docs.
 
 ## What a plugin can do
 
-A plugin is a program from somebody else in your home network.
+A plugin is a program from another author that runs in your home network. This is how far it can go:
 
 | It cannot | It can |
 |---|---|
 | Read Reeve's files or open its database directly | Reach other devices in your home network |
 | Use Docker on your machine | See the data of other plugins in the same pool |
-| Get new permissions in an update without asking you | Do harm if its author wants to |
+| Get new permissions in an update without asking you | Do whatever its author programmed, so the author has to be somebody you trust |
 
-The permissions you confirm during installation keep an honest plugin within its limits. They do not stop a dishonest
-one. So the real protection is to [install plugins only from people you trust](plugins.md#before-you-trust-a-plugin).
+The permissions you confirm during installation keep an honest plugin within its limits, but they do not stop a dishonest
+one. Your best protection is to [install plugins only from people you trust](plugins.md#before-you-trust-a-plugin).
 
 The plugin **C# Script** lets an administrator run their own program code in automations. Install it only if you need
 it.
@@ -67,7 +67,7 @@ it.
 
 - Change the password of the account, and switch the account off if you do not need it.
 - Look in **System > Audit log** at what it did.
-- Uninstall a plugin you do not trust, and choose **Stop** and then **Start** on its pool, so that nothing of it is left
+- Uninstall a plugin you don't trust, and choose **Stop** and then **Start** on its pool, so that nothing of it is left
   running. Then change the passwords that you had typed into it.
 
 Found a security problem in Reeve? Please report it privately, as [the security policy](../../SECURITY.md) describes.
@@ -75,5 +75,5 @@ Found a security problem in Reeve? Please report it privately, as [the security 
 ## Next
 
 - [People and access](people-and-access.md)
-- [Plugin trust](../architecture/security/plugin-trust.md) and [known
-  limitations](../architecture/security/known-limitations.md), in the technical docs
+- [Plugin trust](../architecture/security/plugin-trust.md) and [security
+  boundaries](../architecture/security/known-limitations.md), in the technical docs

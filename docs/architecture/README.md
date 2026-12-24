@@ -2,10 +2,10 @@
 
 Reeve is a self-hosted home-automation platform. One backend owns the household's devices, automations,
 scenes, dashboards, accounts and access control; two first-party clients present them; and drivers and
-sidecar workloads reach the actual hardware. Devices, automations and access are core. Protocols are not:
-every vendor integration is a plugin. This page is the map of the system: what each part owns, which way
-the dependencies point, how a value travels in each direction, and which principles a change must keep.
-The topic pages below hold the detail and the rules.
+sidecar workloads reach the actual hardware. Devices, automations and access live in the core, and every
+vendor integration is a plugin with a release cycle of its own. This page is the map of the system: what
+each part owns, which way the dependencies point, how a value travels in each direction, and which
+principles a change must keep. The topic pages below hold the detail and the rules.
 
 ## Scope
 
@@ -17,9 +17,8 @@ This repository is the platform. It holds:
 - the Matter bridge (`services/`), the service that runs beside the backend, and its wire-protocol contract;
 - the deployment artefacts (`deploy/`: Docker Compose and the Helm chart) and the repository tooling (`tools/`).
 
-It holds no plugin source and no plugin SDK. Every plugin lives in its own repository, and the SDK (the packages a
-plugin compiles against, the `reeve-plugindev` tool and the plugin template)
-lives in [reeve-sdk](https://github.com/reeve-iot/reeve-sdk).
+Every plugin lives in its own repository. So does the plugin SDK: the packages a plugin compiles against, the
+`reeve-plugindev` tool and the plugin template are in [reeve-sdk](https://github.com/reeve-iot/reeve-sdk).
 
 ## Where it sits among the Reeve repositories
 
@@ -164,22 +163,24 @@ it. The principles they serve:
 - **Contracts grow additively.** Published contracts and persisted enums change by appending, so built
   plugins and stored rows keep working.
 - **The operator is the source of trust.** A plugin is trusted code,
-  workloads run on informed consent, and nothing pretends to be a boundary it is not
-  ([known limitations](security/known-limitations.md)).
+  workloads run on informed consent, and the security pages say how far each boundary reaches
+  ([security boundaries](security/known-limitations.md)).
 - **Deny by default at the edges.** Permissions are a closed catalogue checked in services, outbound
   connections to private addresses are refused unless allowed, and secrets at rest go through
   purpose-isolated protectors ([network egress](security/network-egress.md),
   [secrets and audit](security/secrets-and-audit.md)).
 - **Gates degrade open; destructive steps fail closed.** A check that only protects latency or tidiness lets
   work through when its dependency is down; a step that deletes or overwrites stops.
-- **Reeve exports, the infrastructure keeps.** Backups, monitoring stacks and disk watching belong to the
-  operator's infrastructure; Reeve exports telemetry and readiness.
+- **Reeve fits the infrastructure you already run.** Its data is in PostgreSQL, where the backup tools you know can
+  reach it, and it exports telemetry and readiness for the monitoring you use. Backups, monitoring stacks and disk
+  watching stay with that infrastructure.
 - **Refuse rare cases.** A case no real data reaches is refused with a clear diagnostic rather than handled
   by a mechanism that costs code and tests for as long as it exists.
 
-### Two things that fail silently
+### Two rules to check by hand
 
-Each produces a system that looks healthy and is wrong, with no error to follow:
+Breaking either of these raises no error, and the system still looks healthy. Check them whenever you change the
+Matter bridge or a media path:
 
 - A Matter mapper that writes a cluster it did not declare on the endpoint plan freezes every control on
   that device; a Matter node with no declared device type never advertises
@@ -206,7 +207,7 @@ Each produces a system that looks healthy and is wrong, with no error to follow:
 | [data.md](data.md) | persistence, time series, retention, object storage, alerts and system status |
 | [cluster.md](cluster.md) | active-active replicas: exclusive work, background work, the hint bus, start and stop |
 | [clients.md](clients.md) | the web application and the Android companion |
-| [security/](security/authentication.md) | [authentication](security/authentication.md), [authorization](security/authorization.md), [network egress](security/network-egress.md), [plugin trust](security/plugin-trust.md), [secrets and audit](security/secrets-and-audit.md), [known limitations](security/known-limitations.md) |
+| [security/](security/authentication.md) | [authentication](security/authentication.md), [authorization](security/authorization.md), [network egress](security/network-egress.md), [plugin trust](security/plugin-trust.md), [secrets and audit](security/secrets-and-audit.md), [security boundaries](security/known-limitations.md) |
 | [glossary.md](glossary.md) | the vocabulary, and what separates the confusable terms |
 
 Elsewhere: [reference](../reference/README.md) (one page per module), [development](../development/README.md)

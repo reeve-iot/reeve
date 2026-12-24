@@ -1,7 +1,7 @@
 # Operating Reeve
 
-The guide for whoever deploys Reeve, runs it and repairs it. What Reeve is and why it is built this way is
-in [Architecture](../architecture/README.md).
+Everything an administrator needs to install Reeve, set it up, keep it running and move it to the next version. How it is
+built, and why, is in [Architecture](../architecture/README.md).
 
 | Situation | Page |
 |---|---|
@@ -19,30 +19,29 @@ in [Architecture](../architecture/README.md).
 | Protecting the data and getting it back | [Backup and restore](backup-and-restore.md) |
 | Moving to a new version, or rolling one back | [Upgrading](upgrading.md), [Changelog](../../CHANGELOG.md) |
 | Metrics, traces, logs, alert thresholds | [Observability](observability.md) |
-| Something is broken | [Troubleshooting](troubleshooting.md), [FAQ](../faq.md) |
+| Finding the cause of an error, and the fix | [Troubleshooting](troubleshooting.md), [FAQ](../faq.md) |
 
 ## The moving parts
 
-| Component | Role | Losing it costs |
+| Component | Role | What depends on it |
 |---|---|---|
-| Backend | The whole application. Stateless; scales horizontally | Everything, until it restarts |
+| Backend | The whole application. Stateless; scales horizontally | All of Reeve |
 | Frontend | Static single-page application served by nginx, which proxies the API | The browser client |
-| PostgreSQL with TimescaleDB | The only persistent store: devices, users, automations, integration metadata, the audit trail, all time-series history | Everything. This is the backup surface |
-| MQTT broker | Only MQTT plugins (Zigbee2MQTT, Home Assistant MQTT discovery, Frigate detections, the discovery host). Sidecar workloads never use it | Those integrations, until it returns |
+| PostgreSQL with TimescaleDB | The only persistent store: devices, users, automations, integration metadata, the audit trail, all time-series history | All of Reeve. This is what you back up |
+| MQTT broker | Only MQTT plugins (Zigbee2MQTT, Home Assistant MQTT discovery, Frigate detections, the discovery host). Sidecar workloads never use it | Those integrations |
 | Workloads | Plugin-declared sidecar containers under the Kubernetes, Docker or manual provider | The integrations that need a pinned radio or a heavy runtime |
-| [Matter bridge](matter-bridge.md) | Optional sidecar exposing Reeve devices over Matter | Ecosystem control; its fabric volume is backup-worthy |
-| [Camera media plane](media-plane.md) | Optional shared media server for cameras and viewers, deployed by Reeve as an application | Live view through the plane, until it restarts |
-| [Plugin pool](plugin-pools.md) | Optional container that runs plugin types apart from the backend | The plugins assigned to it, until it connects again |
+| [Matter bridge](matter-bridge.md) | Optional sidecar exposing Reeve devices over Matter | Control from the ecosystems. Back up its fabric volume |
+| [Camera media plane](media-plane.md) | Optional shared media server for cameras and viewers, deployed by Reeve as an application | Live view through the plane |
+| [Plugin pool](plugin-pools.md) | Optional container that runs plugin types apart from the backend | The plugins assigned to it |
 
-Reeve exports observability and delegates backup; it bundles neither. There is no in-app backup button, no
-bundled Prometheus, no bundled identity provider and no bundled TLS terminator. Bring your own, or use the
-tooling you already run.
+Reeve works with the tooling you already run: Prometheus and OpenTelemetry for metrics and traces, any OpenID Connect
+provider for sign-in, your reverse proxy or Ingress for TLS, and PostgreSQL tools for backup.
 
 ## Standing operator rules
 
-- **Back up PostgreSQL yourself, and test the restore.** Nothing in the product does it for you, and nothing
-  warns you that it has not happened.
-- **Move an installation with a database backup.** There is no in-app transfer; restore the backup on the
+- **Schedule a PostgreSQL backup, monitor the job and test the restore.** Let the scheduler or the monitoring you already
+  run tell you when a backup did not happen. The scripts are in [Backup and restore](backup-and-restore.md).
+- **Move an installation with a database backup.** Restore the backup on the
   new host, as in [Moving an installation to new hardware](backup-and-restore.md#moving-an-installation-to-new-hardware).
 - **Take a backup and render the chart before every upgrade**, and read [Upgrading](upgrading.md) for
   whether the release rolls or needs a full stop.
@@ -51,7 +50,7 @@ tooling you already run.
 - **Know what the Docker socket grants.** On Compose the backend holds the machine's Docker socket, so Reeve can run
   plugins. Whoever controls the backend controls that Docker. Use rootless Docker, or the Manual provider, where that is
   too much. See [The Docker socket](deployment.md#the-docker-socket).
-- **Install a plugin only from a publisher you would trust to run any program on the host.** Nothing
-  sandboxes a plugin; network policy and an egress firewall are the only containment. See
-  [Plugin trust](../architecture/security/plugin-trust.md).
+- **Install a plugin only from a publisher you would trust to run any program on the host.** A plugin is trusted code
+  and does not run in a sandbox: the only limits on it are the ones you set with a network policy and an egress
+  firewall. See [Plugin trust](../architecture/security/plugin-trust.md).
 - **Alert on `/health/details`, not on readiness.** Readiness says that the replica has started and serves; PostgreSQL and the read replica never fail it.

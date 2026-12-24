@@ -1,8 +1,12 @@
 # Workloads configuration
 
-Settings for workloads: the containers and pods that plugins and [applications](../architecture/applications.md),
-such as the Matter bridge, run as. The workload model
-is in [workloads](../architecture/workloads.md). The rest of the configuration is in [configuration](configuration.md).
+Plugin pools, [applications](../architecture/applications.md) such as the Matter bridge, and the adapters some plugins
+bring along run in containers or pods of their own. Reeve calls them workloads. On Docker and Kubernetes it deploys and
+updates them for you; with the Manual provider it writes the files and you run them. This page lists the settings behind
+that, and the defaults suit a stock deployment.
+
+How workloads work is explained in [workloads](../architecture/workloads.md), and the rest of the settings are in
+[configuration](configuration.md).
 
 ## Settings
 
@@ -106,7 +110,7 @@ Entry and selection saves are judged before they are written, and a refusal writ
 |---|---|---|
 | `provider_switch_blocked` | 409 | The selection moves to another provider while instances still run on the current one. The body lists them |
 | `provider_in_use` | 409 | An entry is relocated or dropped while instances or retained volumes are bound to it. The body lists the entries with their instances and volumes |
-| unavailable | 400 | The selection names a provider that is not compiled into this build, or Docker while the backend runs as a cluster |
+| unavailable | 400 | The selection names a provider that is not compiled into this build |
 
 Every compiled-in provider counts as configured. An entry with no fields means its defaults.
 
@@ -168,7 +172,7 @@ refused as a shape error naming the provider. To declare a provider with no real
 | `Provider` | required | `docker`, `kubernetes` or `manual`. There is no automatic detection, and an empty value is refused |
 | `Mirrors` | empty | A list of `MatchRegistry` and `MirrorRegistry` |
 
-The former `AllowUnpinnedImages` key no longer exists. A declaration that still names it is refused, naming the key, and the stored settings stay in force until the key is deleted.
+A declaration with the key `AllowUnpinnedImages` is refused with a message that names it, and the stored settings stay in force until you delete the key.
 
 ```json
 {

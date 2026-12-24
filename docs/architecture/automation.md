@@ -2,10 +2,10 @@
 
 This page describes the model and rules of Reeve's automation: the workflow engine and how the backend hosts it,
 triggers, the path from a fire to a run, waits and recovery, helpers, scenes, utility metering and blueprints. Block
-catalogue, trigger fields, endpoints and traps are in
-[automation and workflows](../reference/automation-and-workflows.md), [expressions](../reference/expressions.md),
-[helpers](../reference/helpers.md), [blueprints](../reference/blueprints.md) and
-[utility resources](../reference/utility-resources.md).
+catalogue, trigger fields, endpoints and refusals are in [automation and
+workflows](../reference/automation-and-workflows.md), [expressions](../reference/expressions.md),
+[helpers](../reference/helpers.md), [blueprints](../reference/blueprints.md) and [utility
+resources](../reference/utility-resources.md).
 
 ## Building blocks
 
@@ -209,9 +209,9 @@ seconds ahead. It also evaluates helpers that depend on the time ([evaluation](#
   so an occurrence that falls due meanwhile is caught up by the next one.
 - **The start point.** The clock looks at occurrences later than the mark (the trigger's creation while it has none) and
   later than the last edit of the automation. Enabling or editing an automation therefore never runs a past occurrence.
-- **Catching up.** The newest occurrence that is at most 10 minutes old runs once. When every open one is older, the mark
-  moves to now and `automation.schedule_missed` is raised with the first missed time. A start that fails or is not decided
-  within 30 seconds is reported the same way. The 10 minutes are a constant: a field per trigger would serve few people.
+- **Catching up.** The newest occurrence that is at most 10 minutes old runs once. When every open one is older, the
+  mark moves to now and `automation.schedule_missed` is raised with the first missed time. A start that fails or is not
+  decided within 30 seconds is reported the same way. The 10 minutes are a constant.
 - **Failover.** The grain activates on another replica within a minute after its replica stopped or was declared dead by
   Orleans; after a power cut that is about 75 seconds in all. The marks make it run what was due in between.
 - **Plugins first.** A clock that has just activated starts nothing until every enabled plugin instance runs, for at most
@@ -490,7 +490,7 @@ merge leaves the old references missing until re-pointed. Activation skips a rem
 
 ## Scenes
 
-### Activation is access-checked per user and partial by design
+### Activation is access-checked per user and applies every action it can
 
 Scene access is checked per user and per scene, with optional hidden overrides and time windows in the household time
 zone. A scene the user cannot see answers not found, and a visible scene outside its window is forbidden.

@@ -1,8 +1,10 @@
 # Running multiple replicas
 
-Read this page before scaling the backend out. It covers what you configure, what you see and what it costs. The design behind it (PostgreSQL as the arbiter, grains for work that runs once, configuration in memory) is in [the cluster architecture](../architecture/cluster.md).
+Reeve can run as several backend replicas side by side. Each of them answers the browsers and phones in the house, and when one stops, the others take over its work. PostgreSQL holds the shared state, so a replica can come and go without anything to copy or move.
 
-The backend always runs as a cluster, whether it has one replica or many. No setting declares it, and nothing is switched off for a single replica. What the cluster needs runs at every replica count:
+Read this page before you scale the backend out. It covers what to configure, what you will see and what to plan for. The design behind it (PostgreSQL as the arbiter, grains for work that runs once, configuration in memory) is in [the cluster architecture](../architecture/cluster.md).
+
+The backend always runs as a cluster, whether it has one replica or many. You don't have to declare it, and a single replica has every feature. What the cluster needs runs at every replica count:
 
 - the Matter bridge's state and button-press messages between replicas
 - the list of running replicas behind the status page
@@ -30,7 +32,7 @@ The replicas talk to each other over mutual TLS on the TCP port `BackendCluster:
 | A session-affine route for the database pool | Start-up takes session-level advisory locks on it, so a transaction-pooling proxy must not reassign the session without clearing advisory locks. Use direct PostgreSQL or session pooling for `Database:Pool`. |
 | `transaction_timeout` and `statement_timeout` at 0 | A timeout cuts long migrations and storage transfers ([database session settings](#database-session-settings)). |
 | The same shutdown timings on every replica | One replica's wait covers its peers' budgets ([timings](#timings)). |
-| A fixed replica count | The chart ships no autoscaler. |
+| A fixed replica count | You set it yourself: `replicaCount` on Helm, the Compose files on Compose. The chart renders no autoscaler. |
 
 ## Requests between replicas
 
@@ -39,7 +41,7 @@ restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)), an
 
 A replica is **running** while its silo is active. One that stopped, or that Orleans declared dead, is not.
 
-A request that runs past the `/api` proxy timeout is refused rather than supported. A polling step's single submit may run for up to `ConfigFlow:PollingSubmitTimeoutMs` (180 s), but the `/api` proxies (the frontend image, the Compose balancer and the chart's ingress) cut the request at 120 s. The step then gets a 504 with no error code from the proxy, which the web application does not retry. A plugin keeps each poll short by running a long operation in the background and answering the poll at once.
+A request through the `/api` proxies has 120 s to answer. A polling step's single submit may run for up to `ConfigFlow:PollingSubmitTimeoutMs` (180 s), but the `/api` proxies (the frontend image, the Compose balancer and the chart's ingress) cut the request at 120 s. The step then gets a 504 with no error code from the proxy, which the web application does not retry. A plugin keeps each poll short by running a long operation in the background and answering the poll at once.
 
 **Manual device redescribe** runs in the [background step](#background-steps) `device-redescribe`, which asks the plugin
 instance in its pool. An instance that is not running produces `failed/plugin-not-running`. While the pool is not connected, the job is
@@ -69,7 +71,7 @@ ingress:
 
 A flow runs each step on the replica the submit reaches, one step at a time. Its state is in the memory of one replica, normally the one that started it, so the flow ends with that replica and is started again.
 
-A plugin that runs in the backend process and keeps a flow's work in memory starts that work afresh when the next step reaches another replica. A pooled plugin keeps it in the pool.
+Work that a plugin keeps in memory for a flow stays in the plugin's pool, whichever backend replica a step reaches.
 
 | Answer | Meaning | Client behaviour |
 |---|---|---|
@@ -95,7 +97,7 @@ A plugin that runs in the backend process and keeps a flow's work in memory star
 
 ### What trails a change made on another replica
 
-Plugin install and instance changes, config and repair flows, the restart of a named replica, workflow deletion, the object-storage switch, the identity-provider session refresh and the second-factor counters hold on any replica. The behaviours below remain per replica. Cookie affinity hides some of them from the user who made the change, but not from anyone else, so adding it does not fix them.
+Plugin install and instance changes, config and repair flows, the restart of a named replica, workflow deletion, the object-storage switch, the identity-provider session refresh and the second-factor counters hold on any replica. The behaviours below remain per replica. Cookie affinity would only hide some of them from the user who made the change, so you don't need to add it for their sake.
 
 | Area | Effect behind round-robin |
 |---|---|
@@ -120,7 +122,7 @@ Work that must run on one replica is a grain of the backend cluster: [the backgr
 
 Two things take a session advisory lock: the start of a replica (the check, the migrations and the seeds) and the workflow retention sweeps. It needs a database session that belongs to its client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
 
-The database initializer creates the first data-protection key before any replica loads its key ring, under a transaction-scoped advisory lock. Serving replicas also run this check at boot when migrations are disabled. The lock makes concurrent replicas create at most one replacement when all stored keys have expired or been revoked. A serving replica that cannot reach PostgreSQL fails through the counted boot-failure path rather than starting with a private key ring.
+The database initializer creates the first data-protection key before any replica loads its key ring, under a transaction-scoped advisory lock. The lock makes concurrent replicas create at most one replacement when all stored keys have expired or been revoked. A replica that cannot reach PostgreSQL ends its start and is started again by the container runtime, so it never serves with a key ring of its own.
 
 A replica raises its own alerts from a buffer every 10 s and at shutdown. Everything that derives alerts from the state of the home, and the snooze expiry and the purge, run in the [health pass](../reference/alerts.md#the-health-pass) on one replica of the backend cluster. A delivery row that a replica had claimed when it stopped keeps its claim until it expires and is then sent by another one.
 
@@ -196,9 +198,9 @@ A write is answered once the replica that took it has reloaded, or after 5 secon
 
 A write does not wait for the other replicas, so one of them can answer from its earlier state until it has reloaded. That takes moments. A replica that missed the message is told so as soon as it can be reached and reads the whole configuration again. Every replica also does that when another one joins or leaves.
 
-Two changes are announced by nobody: one made directly in the database, past Reeve, and the loss of committed writes in a database failover. Restart the replicas after either.
+Restart the replicas after a change made directly in the database, past Reeve, and after a database failover that lost committed writes. The replicas are not told about either.
 
-A replica that cannot load a group keeps the last state it has, tries again every 5 seconds and raises the alert `configuration.not_loaded` with the name of the group after two failures ([alerts](../reference/alerts.md)). A replica that has never loaded a group starts all the same, and answers 503 to requests that need it until the first load succeeds. A replica that is cut off from the database keeps the last rights and settings it loaded for as long as the cut lasts. Its readiness check fails, so route only to ready replicas.
+A replica that cannot load a group keeps the last state it has, tries again every 5 seconds and raises the alert `configuration.not_loaded` with the name of the group after two failures ([alerts](../reference/alerts.md)). A replica that has never loaded a group starts all the same, and answers 503 to requests that need it until the first load succeeds. A replica that is cut off from the database keeps the last rights and settings it loaded for as long as the cut lasts, and it stays in the load balancer. Stop such a replica when the removal of a right must take effect at once.
 
 ### Timings
 
@@ -273,9 +275,9 @@ No trigger belongs to a replica, so nothing has to be moved or registered again.
 | Geofences | The phone sends its next report to another replica. The zone a phone was in is stored, so a crossing that was not stored yet is seen then. |
 | Webhooks | A call whose connection breaks got no 202 and has to be repeated by its caller. Any replica answers it. A stored call without a run can remain in the history. |
 
-Lost are the fires that waited in the memory of the dead replica, and an occurrence whose mark was stored but whose run had
-not started. A run that had started is brought back
-([recovery](../architecture/automation.md#recovery)). While PostgreSQL is away no automation starts on any replica.
+A run that had started is brought back ([recovery](../architecture/automation.md#recovery)). A fire that still waited in
+the memory of the dead replica is not repeated, and neither is an occurrence whose mark was stored but whose run had not
+started. While PostgreSQL is away no automation starts on any replica.
 
 ## Telemetry de-duplication
 
@@ -363,7 +365,7 @@ Real use is a handful of connections, but a burst can reach the caps.
 
 ## The MQTT broker is the operator's
 
-Reeve ships no broker, and scaling the backend scales none. Every replica's MQTT integrations connect to the broker named in the plugin instance's settings, so a highly available MQTT setup is a clustered broker of your own.
+MQTT integrations connect to the broker you run, the one named in the plugin instance's settings, however many replicas the backend has. For highly available MQTT, point them at a clustered broker.
 
 Reeve's Home Assistant discovery plugin uses `homeassistant/status`, a topic Reeve stands in for. A real Home Assistant on the same broker writes its own `offline` Will there with the same payload, so the plugin answers it with `online` and every device that listens to the topic republishes its discovery each time. Do not share that topic between Reeve and a real Home Assistant.
 

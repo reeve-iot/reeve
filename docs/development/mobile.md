@@ -1,6 +1,6 @@
 # Mobile development
 
-The Android companion lives in `mobile/`. This page covers its projects, how to build and test it, the platform pitfalls that pass the build silently, and the behaviour a change to the app has to keep. What the app does is described in the [mobile reference](../reference/mobile.md).
+The Android companion lives in `mobile/`. This page covers its projects, how to build and test it, the platform details that a build cannot check for you, and the behaviour a change to the app has to keep. What the app does is described in the [mobile reference](../reference/mobile.md).
 
 ## Projects
 
@@ -21,11 +21,11 @@ dotnet build mobile/Reeve.Mobile/Reeve.Mobile.csproj -f net11.0-android
 dotnet test mobile/Reeve.Mobile.Tests
 ```
 
-`Reeve.slnx` references the Core and test projects. The Android head is not in the solution, so build it explicitly as above. Mobile builds need JDK 21 in `JAVA_HOME`.
+`Reeve.slnx` references the Core and test projects. The Android head is built on its own, with the first command above. Mobile builds need JDK 21 in `JAVA_HOME`.
 
 Tests use xUnit v3, AwesomeAssertions and hand-written fakes (the shared ones are in `mobile/Reeve.Mobile.Tests/TestDoubles.cs`, plus `FakeTimeProvider` for time). There is no mocking library.
 
-CI does not build the Android head. The release workflow builds the signed Release APK on a version tag (`vX.Y.Z` or `vX.Y.Z-rc.N`) and attaches it to the GitHub Release. The tag sets the app version and the workflow run number is the Android `versionCode`. A local build has no release signature, because the release keystore is a secret of the `release` GitHub environment, which only a version tag can use. A green CI run says nothing about the head. Build it locally in Release configuration and run it on a device or emulator, uninstalling the previous build first.
+CI runs the Core tests and does not build the Android head. The release workflow builds the signed Release APK on a version tag (`vX.Y.Z` or `vX.Y.Z-rc.N`) and attaches it to the GitHub Release. The tag sets the app version and the workflow run number is the Android `versionCode`. A local build has no release signature, because the release keystore is a secret of the `release` GitHub environment, which only a version tag can use. A green CI run therefore says nothing about the head: when you change it, build it locally in Release configuration and run it on a device or emulator, uninstalling the previous build first.
 
 ### On-device UI tests
 
@@ -39,9 +39,9 @@ CI does not build the Android head. The release workflow builds the signed Relea
 - A tap test asserts the resulting selection, not only that the click landed. Measure touch targets from rendered bounds. A screenshot is authoritative for anything visual.
 - Let the screen settle before reading the hierarchy. A stale dump looks like a broken feature.
 
-## Platform pitfalls
+## Platform details to check by hand
 
-Each of these builds cleanly and logs nothing, so check them by hand.
+A slip in any of these still builds cleanly and logs nothing, so look at them yourself.
 
 ### Build and trimming
 

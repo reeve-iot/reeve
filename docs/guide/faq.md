@@ -4,7 +4,7 @@ What people ask first.
 
 ## What does it cost?
 
-Nothing. Reeve has no subscription and no paid version.
+Nothing. Reeve is free and open source, without a subscription or a paid version.
 
 ## What is the licence?
 
@@ -17,46 +17,46 @@ No. Reeve runs on your machine, and the accounts in it are your own.
 
 ## Does it work without internet?
 
-Yes. Automations, the panel and all devices that work locally go on. You need the internet for the plugin marketplace,
-for updates and for the background of the map. Services that live on the internet, such as the public ntfy server, are
-away too.
+Yes. The panel, your automations and all devices that work locally carry on. You need the internet only for what lives
+there: the plugin marketplace, updates, maps and address search (from OpenStreetMap), the weather widget (from
+Open-Meteo) and services such as the public ntfy server.
 
-From outside your home you need a connection to it. See [reach Reeve from your phone](remote-access.md).
+To use Reeve while you're out, see [reach Reeve from your phone](remote-access.md).
 
-## Can I import my Home Assistant setup?
+## How do I move from Home Assistant?
 
-No. Devices appear by themselves once a plugin is connected, but you build automations and dashboards again. See [coming from Home
+Start with the devices. Connect Zigbee2MQTT, for example, and your Zigbee devices appear by themselves, without pairing
+them again. Then build your automations and dashboards new in the panel, one at a time if you like. See [coming from Home
 Assistant](coming-from-home-assistant.md).
 
 ## Which devices work?
 
-Zigbee through Zigbee2MQTT, Matter, Bluetooth, ESPHome, cameras with an RTSP stream, and everything that announces
-itself over MQTT, as Tasmota and Shelly do. See [which plugins there are](plugins.md#which-plugins-there-are).
+Zigbee through Zigbee2MQTT, Matter, Bluetooth, ESPHome, cameras with an RTSP stream, and devices that announce
+themselves over MQTT, as Tasmota and Shelly do. See [which plugins there are](plugins.md#which-plugins-there-are).
 
-## Is there Z-Wave?
+## Can I use Z-Wave devices?
 
-There is no Z-Wave plugin in the marketplace. Z-Wave devices can reach Reeve [through
+Yes, over MQTT, when another program announces them there. See [bring devices over
 MQTT](coming-from-home-assistant.md#bring-devices-over-mqtt).
 
 ## How many devices can it handle?
 
-Reeve sets no limit. We have no tested number to give you either. What grows with many devices is mainly the database,
-so use an SSD.
+Reeve sets no limit. With many devices it's mainly the database that grows, so give it an SSD.
 
 ## Does it run on a Raspberry Pi?
 
-On a Raspberry Pi 4 or 5 with a 64-bit system, yes. Take one with at least 4 GB of memory and an SSD instead of a memory
-card. The Pi 4 starts Reeve more slowly than a PC does. There is no ready-made image: you install Docker first. See
-[what you need](what-you-need.md).
+Yes, on a Raspberry Pi 4 or 5 with a 64-bit system and at least 1 GB of free memory. Use an SSD instead of a memory card.
+You install Docker first, and then Reeve. See [what you need](what-you-need.md).
 
-## Is there an app for the iPhone?
+## Does it work on my phone?
 
-No. On an iPhone you use the panel in the browser, and you can put it on the home screen. The [app](phone-app.md) is for
-Android 8 and newer. You download it from the [releases on GitHub](https://github.com/reeve-iot/reeve/releases).
+Yes. The panel works in the browser of any phone, and you can put it on the home screen. That is how you use Reeve on
+an iPhone. For Android 8 and newer there is also an [app](phone-app.md), which you download from the [releases on
+GitHub](https://github.com/reeve-iot/reeve/releases).
 
 ## Can I use my voice?
 
-Reeve has no voice assistant of its own. It can show its devices to Google Home, Apple Home and Alexa on your home
+Yes, through the assistant you already have. Reeve can show its devices to Google Home, Apple Home and Alexa on your home
 network, and you speak to those. See [Apple, Google and Alexa](apple-google-alexa.md).
 
 ## Does it send notifications to my phone?
@@ -65,29 +65,28 @@ Messages from your automations reach the Android app. To get them while the app 
 the app is closed** in its settings. Warnings about Reeve itself go through a service such as ntfy or email: see
 [alerts](alerts.md).
 
-## Do I have to write YAML or code?
+## Do I have to write code?
 
-No. You draw automations and build dashboards in the panel.
+No. You draw automations and build dashboards in the panel. The few things that are set outside it, such as the address
+of your Reeve, are short snippets that you copy from this guide.
 
 ## Can I give a guest or a child their own access?
 
-Yes, down to a single device and certain hours of the day. See [people and access](people-and-access.md).
+Yes. Create an account for them, then choose which devices they can use and, if you like, at what times. [People and
+access](people-and-access.md) has the steps.
 
-## Does Reeve record my cameras?
+## Can I see my cameras?
 
-No. It shows live pictures and can react to motion. For recordings use Frigate or another recorder next to it. See
-[cameras](cameras.md).
+Yes, live, and automations can react to motion. For recordings you choose the recorder, for example Frigate, and run it
+next to Reeve. See [cameras](cameras.md).
 
 ## Do I need Kubernetes?
 
-No. Docker on one machine is enough. Kubernetes is only worth it if Reeve should [survive the loss of a
-machine](several-machines.md).
+No. Docker on one machine is enough. With Kubernetes, Reeve can also [carry on when a machine
+fails](several-machines.md).
 
-## What is not there yet?
+## How do I back it up?
 
-- Most brands. The list of plugins is short.
-- An iPhone app.
-- A voice assistant of its own.
-- A backup button. You [set up a backup](backup.md) yourself.
-- Access from outside without a VPN or a proxy of your own.
-- A ready-made image for a memory card.
+With Docker, you run one script. It saves your devices, automations, people and history to a file, and Reeve keeps
+running meanwhile. One more line makes it run every night. The settings and passwords go into a second file, and your
+usual tool copies both away. See [backup and restore](backup.md).

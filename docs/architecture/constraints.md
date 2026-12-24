@@ -744,8 +744,8 @@ A rename wakes the dependents that reference `${device.<oldName>.*}`. A logical 
 
 ### Backup is the infrastructure's job
 
-There is no in-application backup, restore or whole-installation transfer. The operator backs up the database
-with their own tooling, and moving an installation is a database restore on the new host. See
+Operators back up the database with the tools they already use, and moving an installation is a database restore on
+the new host. Keep it so: the application gets no backup, restore or whole-installation transfer of its own. See
 [backup and restore](../operations/backup-and-restore.md).
 
 ### Retention and destructive steps fail closed
@@ -900,9 +900,9 @@ The silo of the backend cluster is active before the web server and every other 
 when its silo cannot start or is declared dead. No code restarts a silo inside a living process
 ([start and stop](cluster.md#start-and-stop)).
 
-### Replica-local singletons are deliberate
+### Which singletons may live on one replica
 
-A singleton that outlives requests on one replica does so by design. The accepted cases are the camera codec memory, the media plane's hardware probe and decorator and the repairs orchestrator. Anything else kept in one replica's memory is a
+A few singletons outlive requests on one replica. They are the camera codec memory, the media plane's hardware probe and decorator and the repairs orchestrator. Anything else kept in one replica's memory is a
 [multi-replica hazard](#no-correctness-critical-state-in-one-replicas-memory). A mutable per-process coordination
 dictionary in the infrastructure layer is either propagated through the cluster or safe to lose with its replica.
 
@@ -955,7 +955,7 @@ A replica's report, its log lines, its stop, the Matter bridge's pairing actions
 
 ### Every process has one replica id
 
-Every process resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:ReplicaId`) and refuses to start without it. No component generates a fallback, since plugins, the backend cluster and the workflow store must name the same replica. Two processes with one id are an operator's mistake that nothing detects. The database is PostgreSQL 18 or newer.
+Every process resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:ReplicaId`) and refuses to start without it. No component generates a fallback, since plugins, the backend cluster and the workflow store must name the same replica. Each process needs an id of its own, and nothing detects two that share one. The database is PostgreSQL 18 or newer.
 
 ### Configuration writes are announced from the statements themselves
 

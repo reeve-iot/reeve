@@ -673,9 +673,9 @@ The update flow has a consent mode and an observe-only progress-watch mode.
 - `findBy*` and `waitFor` time out after 5000 ms. The shared render helper also waits for the lazy route chunk, which is not the page: a page behind a data query still shows its spinner when `renderApp` returns.
 - A test file that renders a route warms it up once in `beforeAll` with `warmUpRoute(options, ready)` from `src/test/render.tsx`, so that no test pays the cold render of the page inside its 5000 ms wait. Put the `beforeAll` at the top of the file, not inside a later `describe`, so that it runs before any test and does not depend on state an earlier test left behind. The warm-up serves the data that makes the page render its data-driven content, a populated list even where the file's first test serves an empty one, waits for that content (for a page behind a data query not its spinner, its static title or subtitle, or any other element that renders without data; the shell only where the shell is the page under test) for at most 240 s, then cleans up. Each warm-up has its own `beforeAll`, so that its wait sits inside that hook's 300 s timeout. A warm-up that stops at the route chunk leaves the first test to pay the cold render of the content, which fails on a loaded machine. The one file that renders a route without a warm-up is `src/test/renderApp.test.tsx`, which tests the helper's own wait for the cold route chunk and would prove nothing on a warm one.
 
-## Failure modes a user will meet
+## What a user may see, and what to do
 
-| Symptom | Cause | What to do |
+| What the screen shows | Cause | What to do |
 | --- | --- | --- |
 | A working light or blind shows "Unavailable" | Its last reading is over 24 hours old, its source is not Online, or it lost its source binding | Check the integration on the operator surface. The control returns as soon as it reports again |
 | A device is missing from the home screen but present in the inventory | It is a coordinator or a presence device, both hidden by design | Use the operator inventory or the location map |

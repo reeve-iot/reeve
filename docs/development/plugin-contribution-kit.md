@@ -1,13 +1,21 @@
-# Your first plugin in 15 minutes
+# Your first plugin
 
-This tutorial walks a plugin author from a fresh checkout to a plugin published as an OCI artifact that operators
-can install through the marketplace UI. The kit has three parts:
+If you have a device or use a service that Reeve doesn't know yet, you can teach it. A plugin is a small project of your
+own that brings in devices, controls them, adds a block to the automation editor or delivers notifications. It lives in
+your repository, you release it when you like, and other people install it from the panel like any other plugin.
+
+This tutorial goes from an empty folder to a plugin published as an OCI artifact. You generate a project that already
+builds and has a passing test, connect it to a Reeve running on your machine, and see each change shortly after you
+save the file. A git tag then publishes the release. The first two steps need only the .NET SDK, so you can have a plugin
+that builds and passes its test before you set up anything else.
+
+The kit has three parts:
 
 1. **A project template.** `dotnet new reeve-plugin --kind=Input` generates the project, manifest, tests and IDE
    launch profiles with the right interfaces wired. The variant option is `--kind` because the `dotnet new` host
    reserves `--type` for `project | item | solution`.
 2. **A reload loop.** `reeve-plugindev watch` rebuilds on file change and drives the host's existing reload endpoint,
-   so the development loop matches the production reload path.
+   so what you see while developing is what an operator's reload does.
 3. **Pre-flight validation.** `reeve-plugindev validate` runs it locally. Its pre-flight uses `MetadataLoadContext`,
    and its default mode then loads the plugin in the tool's own process to compare the manifest's `declared` section
    with the code; `--metadata-only` runs no plugin code. It catches a missing factory, a manifest mismatch, a version
@@ -15,9 +23,9 @@ can install through the marketplace UI. The kit has three parts:
    before it stops the running instance: a declaration that differs from the build, a manifest that is missing or a
    floor the SDK of this Reeve does not meet refuses the reload and the running instance keeps running.
 
-The tutorial builds a plugin in .NET. For one in Rust, C or another compiled language start at [native
-plugins](plugin-authoring.md#native-plugins); steps 1 to 3, the template and the reload loop, do not apply to it, and the
-operator installs it the same way.
+The tutorial builds a plugin in .NET. If you would rather write Rust, C or another compiled language, start at [native
+plugins](plugin-authoring.md#native-plugins), which points you to a crate, a C interface and examples. Steps 1 to 3, with
+the template and the reload loop, are for .NET. An operator installs a native plugin the same way.
 
 ## Prerequisites
 
@@ -47,13 +55,21 @@ dotnet new install Reeve.PluginTemplate::<sdk-version>
 ```
 
 The template is the `Reeve.PluginTemplate` package, released from [the SDK repository](https://github.com/reeve-iot/reeve-sdk/tree/main/templates/Reeve.PluginTemplate)
-on the SDK's version; use the SDK version you build against, 1.4.0 or later. Use one of
-the variants `Input`, `Output`, `Block` and `Notification`. `Input`, `Output` and `Notification`
-generate an `IPluginFactory` with the matching primary interface; `Block` generates an
-`IWorkflowBlockFactory` with its registration. Each comes with a manifest stub
-whose `capabilities[]` is already populated. Do not use the variant `Trigger` if the template offers it: Reeve takes no
-trigger type from a plugin and refuses a plugin that declares nothing else
-([a plugin starts automations through its devices](plugin-authoring.md#a-plugin-starts-automations-through-its-devices)).
+on the SDK's version; use the SDK version you build against, 1.4.0 or later. Pick the variant that matches your idea:
+
+| `--kind` | For a plugin that |
+|---|---|
+| `Input` | Finds devices and reports what they do |
+| `Output` | Sends commands to devices |
+| `Block` | Adds a block to the automation editor |
+| `Notification` | Delivers notifications through a service of your choice |
+
+`Input`, `Output` and `Notification` generate an `IPluginFactory` with the matching primary interface; `Block`
+generates an `IWorkflowBlockFactory` with its registration. Each comes with a manifest stub whose `capabilities[]` is
+already populated. To start automations, choose `Input`:
+[a plugin starts automations through its devices](plugin-authoring.md#a-plugin-starts-automations-through-its-devices).
+Reeve takes no trigger type from a plugin and refuses a plugin that declares nothing else, so leave the variant
+`Trigger` aside if your version of the template lists it.
 
 ## Step 2 — Scaffold the plugin
 
@@ -206,17 +222,15 @@ workflow downloads a pinned `oras` release and checks it against its published S
 
 ## Trust model
 
-A plugin is trusted code that shares a pool process with the other plugins of the pool. Its declared
-permissions are consent and an audit trail, not containment: an operator installing it is
-deciding to run your program on their server.
+A plugin is trusted code. An operator who installs yours decides to run your program on their server, where it shares a
+pool process with the other plugins of the pool. The permissions you declare tell the operator what the plugin asks for
+and leave an audit trail; they do not contain the code.
 
-The contribution kit helps you build and test a plugin; it does not sandbox one. `PluginHarness` simulates host services for offline unit testing, and
-the pre-flight validator catches honest mistakes — a missing required interface,
-a target-framework mismatch, capability declaration drift — without running
-plugin code.
+The kit's checks are there to help you, and they are not a sandbox: `PluginHarness` simulates host services for offline
+unit tests, and the pre-flight finds a missing required interface, a target-framework mismatch or a capability
+declaration that has drifted from the code, without running plugin code.
 
-There are no quality tiers and no certification programme; a manifest declaring
-one is rejected. The only trust signal is a signature the operator's own trusted
-key list verifies, computed server-side and impossible for an author to set. Sign
-your releases and request the narrowest permission set your plugin needs. See
+You earn an operator's trust with a signature that their own list of trusted keys verifies. Reeve works that out on the
+server and an author cannot set it; a manifest that declares a quality tier or a certification is rejected. So sign your
+releases, and request the narrowest permission set your plugin needs. See
 [plugin trust and publishers](../architecture/security/plugin-trust.md).

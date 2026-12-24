@@ -1,8 +1,8 @@
 # Helm chart settings
 
-The settings of the Reeve Helm chart that need an explanation beyond the value's name. The install steps are in the
-[chart README](../../deploy/helm/reeve/README.md), and every value with its default is in the
-[Helm chart values](configuration.md#helm-chart-values) reference.
+This page explains the settings of the Reeve Helm chart that need more than the value's name. The install steps are in
+the [chart README](../../deploy/helm/reeve/README.md), and every value with its default is in the [Helm chart
+values](configuration.md#helm-chart-values) reference.
 
 The chart sets `REPLICA_ID` from each pod name at every replica count. The
 backend refuses to start without one. Entries you add under `backend.extraEnv` must not assign duplicate ids, because
@@ -273,9 +273,9 @@ workloads:
 
 ## MQTT integrations
 
-The chart deploys no MQTT broker and the backend needs none. An MQTT integration (Zigbee2MQTT, Home Assistant
-discovery, Frigate events and the like) connects to the broker named in its plugin instance's configuration. Any
-MQTT 3.1.1 or 5 broker works. Under a [network policy](deployment.md#network-policy) of your own, the backend pods
+An MQTT integration (Zigbee2MQTT, Home Assistant discovery, Frigate events and the like) connects to the broker named in
+its plugin instance's configuration. Any MQTT 3.1.1 or 5 broker works, so keep the one you run: the chart deploys none,
+and the backend itself needs none. Under a [network policy](deployment.md#network-policy) of your own, the backend pods
 need egress to the broker's port.
 
 ## Ingress
@@ -487,12 +487,11 @@ egress](../architecture/security/network-egress.md#tls-trust-for-a-private-ca).
 
 ## OIDC
 
-The chart has no `oidc` values for providers. Identity providers (authority, client ID, scopes, role claim and client
-secret) are configured through the administration UI or API and stored in the database. A deployment can instead
-declare them as the `Managed:Oidc`
-[managed configuration](managed-configuration.md) through `managed.files` or
-`managed.existingConfigMap`. A client secret is then the `ClientSecret`, `ClientSecret_FILE` or `ClientSecret_REF` of
-a declared provider, and a file or reference is resolved when the backend starts.
+Identity providers (authority, client ID, scopes, role claim and client secret) are configured through the
+administration UI or API and stored in the database, so the chart has no `oidc` values for them. A deployment can
+instead declare them as the `Managed:Oidc` [managed configuration](managed-configuration.md) through `managed.files` or
+`managed.existingConfigMap`. A client secret is then the `ClientSecret`, `ClientSecret_FILE` or `ClientSecret_REF` of a
+declared provider, and a file or reference is resolved when the backend starts.
 
 `authentication.oidc.callbackBaseUrl` is the public address of the frontend (the callback is built from it), and
 `authentication.oidc.allowInsecureMetadata` and `allowPrivateMetadata` relax the checks on provider metadata
@@ -500,11 +499,11 @@ addresses. Both default to `false`.
 
 ## Workload settings
 
-The chart has no workload-settings values. The deployment declares the provider entries and the selection as the
-`Managed:WorkloadProviders` and `Managed:WorkloadOrchestrator`
-[managed configuration](workloads-configuration.md#managed-workload-settings) through `managed.files` or
-`managed.existingConfigMap`. They apply only when every backend replica declares the same content. Without these
-sections the settings stay the administration panel's.
+Workload settings are made in the administration panel, and the chart has no values for them. To keep them in your
+deployment instead, declare the provider entries and the selection as the `Managed:WorkloadProviders` and
+`Managed:WorkloadOrchestrator` [managed configuration](workloads-configuration.md#managed-workload-settings) through
+`managed.files` or `managed.existingConfigMap`. They apply only when every backend replica declares the same content.
+Without these sections the settings stay the administration panel's.
 
 ```yaml
 managed:
@@ -567,8 +566,8 @@ cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the po
 replicaCount: 3
 ```
 
-The chart renders no HorizontalPodAutoscaler: you scale by changing `replicaCount`. Rate limits
-count per replica, so N replicas allow up to N times as many tries.
+You scale by changing `replicaCount`; the chart renders no HorizontalPodAutoscaler. Rate limits count per replica, so N
+replicas allow up to N times as many tries.
 
 `replicaCount` controls the backend and is also the frontend default. Set `frontend.replicaCount` to scale the
 stateless frontend independently. The pods of each prefer different nodes (a preferred hostname anti-affinity):
@@ -610,11 +609,11 @@ resources:
 
 ## Plugin pools
 
-The chart runs no plugin pool. Reeve deploys each pool as an application of the type `plugin-pool` from Extensions >
-Plugins > Pools, through the workload provider, which on Kubernetes needs `workloads.kubernetes.enabled` ([workload
-settings](#workload-settings)). Reeve generates the pool's token and hands it to the pool's pod, so no token is in your
-values. The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` at the running Reeve version; the setting
-`Workloads:ProductImages:Components:plugin-pool` (`Ref`, `Tag`, `Digest`, see [workloads
+Reeve deploys each plugin pool itself, not the chart: a pool is an application of the type `plugin-pool`, deployed from
+Extensions > Plugins > Pools through the workload provider, which on Kubernetes needs `workloads.kubernetes.enabled`
+([workload settings](#workload-settings)). Reeve generates the pool's token and hands it to the pool's pod, so no token
+is in your values. The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` at the running Reeve version; the
+setting `Workloads:ProductImages:Components:plugin-pool` (`Ref`, `Tag`, `Digest`, see [workloads
 configuration](workloads-configuration.md)) names another, for instance through `backend.extraEnv`. [Plugin
 pools](plugin-pools.md) describes the pool's settings, its token and its updates.
 
@@ -648,24 +647,27 @@ through the proxy cannot reach it there.
 
 ## Plugin files
 
-No plugin ships in the image. Installed plugins live in the cluster's object storage, and the database records what is
-installed, so the chart has no volume for them. A backend pod unpacks what it needs of a plugin below `/tmp`. A replica
-that finds no usable copy in object storage downloads the plugin from its source again, and an unreachable source never
-blocks the boot ([where an installed artifact
+Installed plugins live in the cluster's object storage, and the database records what is installed, so they need no
+volume in the chart. The image ships without any. A backend pod unpacks what it needs of a plugin below `/tmp`. A
+replica that finds no usable copy in object storage downloads the plugin from its source again, and an unreachable
+source never blocks the boot ([where an installed artifact
 lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)).
 
 ## Database migration
 
 The backend migrates the database when it starts. The first pod applies the migrations under a database lock, and the
-others wait for the lock and find nothing left to do. A pod that has waited 2 minutes goes on without the lock, so set
-`replicaCount: 1` for an upgrade whose migration takes longer. A migration that fails ends the process with a message
-in the log of that pod, and Kubernetes starts it again:
+others wait until the lock is free, however long that takes, and find nothing left to do. A waiting pod logs
+`Another replica holds the start lock` every 30 seconds. You can keep your `replicaCount` for a long migration; what has
+to cover it is the `startupProbe`, about 30 minutes by default, for the pod that migrates and for those that wait. A
+migration that fails ends the process with a message in the log of that pod, and Kubernetes starts it again:
 
 ```bash
 kubectl logs -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=backend --prefix --tail=200
 ```
 
-With `backend.strategy: Recreate` no pod of the old build is running by then.
+With `backend.strategy: Recreate` no pod of the old build is running by then. If another replica is still alive when a pod
+has to migrate, the pod waits up to 2 minutes for it to stop, then refuses to start and names it
+([how start-up enforces it](upgrading.md#how-start-up-enforces-it)).
 
 ## Health checks
 

@@ -8,7 +8,7 @@ above a plugin parses vendor keys or coerces wire values.
 - Publish and install one: [plugin distribution](plugin-distribution.md)
 - What ships today: [integrations](integrations.md)
 
-## Nothing sandboxes a plugin
+## A plugin runs with full trust
 
 A plugin comes in one of two forms:
 
@@ -20,8 +20,8 @@ A plugin comes in one of two forms:
 Both offer the same: devices, workflow blocks, alert subscribers, configuration flows, cameras and views. Two things
 differ for a native plugin. It cannot deploy workloads, so it has no sidecar, and it is published to an OCI registry only.
 
-Either form runs with the full trust of the pool's operating-system user, so it may use arbitrary libraries, native SDKs
-and raw sockets. The permission
+Either form runs with the full trust of the pool's operating-system user and no sandbox around it, so it may use
+arbitrary libraries, native SDKs and raw sockets. The permission
 model is consent, least privilege and an audit trail, not containment. A .NET plugin can reach past its grants by
 reflection, and either form bypasses the egress proxy entirely by constructing its own client or opening a raw socket.
 

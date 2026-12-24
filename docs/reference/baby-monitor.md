@@ -380,14 +380,16 @@ Managers see who is watching on each profile card in the web app (**Watching now
 
 Deleting a profile ends its sessions and its open episode and removes what was stored.
 
-## Limitations
+## Before you rely on a camera
 
-- While a camera's plugin is disabled the monitor is blind: no motion and no picture check. The phone shows the camera as
-  offline and does not say that the plugin is disabled.
-- A plugin that detects sound but sends no `camera.listening` reports lets its profiles ring, but they always show
-  `not-listening`, and phones ring once for it after 5 minutes.
-- A detector that works on a silent or broken microphone looks the same as a quiet room.
-- A camera that only supports a WebRTC stream is judged by its availability alone and never raises `no-picture`.
-- A plugin call for the picture check that never returns keeps that camera's picture check failing until the backend
-  restarts.
+- Listen to the camera's sound before you trust it with an alarm. A detector that works on a silent or broken microphone
+  looks the same as a quiet room.
+- Keep the camera's plugin enabled. While it is disabled the monitor is blind: no motion and no picture check. The phone
+  shows the camera as offline and does not say that the plugin is disabled.
+- For sound, choose a plugin that sends `camera.listening` reports. One that detects sound without them lets its profiles
+  ring, but they always show `not-listening`, and phones ring once for it after 5 minutes.
+- A camera that only supports a WebRTC stream is judged by its availability alone and never raises `no-picture`, so look
+  at its live picture yourself.
+- If a camera keeps showing `no-picture` although its picture works, restart the backend. A plugin call for the picture
+  check that never returns keeps the check failing until then.
 - A rule of several detections starts counting again when the monitor moves to another replica.
