@@ -335,7 +335,7 @@ A re-home re-identifies every endpoint of the old device. A collapse into an exp
 
 The job has a `state` and a failure `reason`. Its `revalidation` is `pending` until the scan that follows the applied
 model event is `done`, and absent when no event was applied. The deadline is `DeviceModel:RedescribeCallTimeout` (2
-minutes), plus 30 seconds. Every replica can run the job, because it asks the plugin instance in its pool.
+minutes), plus 30 seconds. The background step `device-redescribe` runs the job and asks the plugin instance in its pool.
 
 | Failure reason | Meaning |
 |---|---|
@@ -352,7 +352,7 @@ The web app offers Rediscover in the More actions menu of a source's page when t
 
 ### Model event and job maintenance
 
-Model events and finished jobs are kept for `DeviceModel:EventRetention` (30 days; 1 to 3650 days) and outlive the device. Revalidation jobs are durable. A failed job retries with backoff (`DeviceModel:ErrorBackoff`, 5 s, doubling to 30 s). Workers claim jobs under leases (`DeviceModel:LeaseDuration`, 2 minutes, renewed every `LeaseRenewalInterval`, 30 s), so a crashed or stopped host's jobs are recovered by the next claimant and several replicas never run one job twice. See [Configuration](../operations/configuration.md) for the options.
+Model events and finished jobs are kept for `DeviceModel:EventRetention` (30 days; 1 to 3650 days) and outlive the device. The jobs are durable. The background steps `device-model-jobs` and `device-redescribe` run them, one at a time each, at once when a job is queued and every 30 seconds ([background steps](../operations/running-multiple-replicas.md#background-steps)). A failed job other than a redescribe is tried again after 10 seconds, and each further failure doubles the delay, up to an hour. The next run can take a retry up to 30 seconds after it is due. A job that a crashed or stopped replica left unfinished is taken again by the next run. See [Configuration](../operations/configuration.md) for the options.
 
 A revalidation of a structural event is one job per event. Passthrough jobs for a device merge into one queued job, with the changed keys combined. After a report that leaves the descriptor unchanged, a device that still has an open Warning (other than `device.channel.labels-orphaned`) and no source awaiting description gets one settle scan. It judges the whole device at structural severity, so a warning no source resolves becomes an Error and disables its automation.
 

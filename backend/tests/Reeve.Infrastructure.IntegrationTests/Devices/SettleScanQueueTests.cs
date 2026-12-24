@@ -84,11 +84,11 @@ public sealed class SettleScanQueueTests
     }
 
     [Fact]
-    public async Task The_worker_is_woken_after_commit_only_when_a_settle_row_was_queued()
+    public async Task The_steps_are_woken_after_commit_only_when_a_settle_row_was_queued()
     {
-        var warned = await World.SeedAsync($"{nameof(The_worker_is_woken_after_commit_only_when_a_settle_row_was_queued)}-warned",
+        var warned = await World.SeedAsync($"{nameof(The_steps_are_woken_after_commit_only_when_a_settle_row_was_queued)}-warned",
             [Typed("a", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing);
-        var clean = await World.SeedAsync($"{nameof(The_worker_is_woken_after_commit_only_when_a_settle_row_was_queued)}-clean",
+        var clean = await World.SeedAsync($"{nameof(The_steps_are_woken_after_commit_only_when_a_settle_row_was_queued)}-clean",
             [Typed("a", Light)], null, null);
         var rowsVisibleAtPulse = new List<int>();
         var warnedSignal = new CountingSignal(() => rowsVisibleAtPulse.Add(warned.SettleRowsAsync().GetAwaiter().GetResult()));
@@ -124,7 +124,7 @@ public sealed class SettleScanQueueTests
         var world = await World.SeedAsync(nameof(A_collapse_request_with_nothing_left_to_replace_still_queues_the_settle_row),
             [Typed("a", Light)], FindingSeverity.Warning, DeviceModelFindingCodes.ChannelMissing);
         await using var db = await world.OpenAsync();
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var collapse = new CollapseRequest(world.PluginId, world.ExternalIds[0], [], ["already-gone"]);
 
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
@@ -195,8 +195,6 @@ public sealed class SettleScanQueueTests
             Pulses++;
             onPulse();
         }
-
-        public Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private static SeedSource Typed(string id, CapabilityAvailabilityDescriptor? descriptor) => new(id, "Light", descriptor);
@@ -249,7 +247,7 @@ public sealed class SettleScanQueueTests
         public async Task<DeviceModelGateResult> ReportAsync(Guid sourceId, ModelChangeOrigin origin, IDeviceModelJobSignal? signal = null)
         {
             await using var db = await OpenAsync();
-            signal ??= new DeviceModelJobSignal();
+            signal ??= Substitute.For<IDeviceModelJobSignal>();
             return await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
                 .ApplyAsync(sourceId, origin, await StoredAsync(sourceId), CancellationToken.None);
         }
@@ -257,7 +255,7 @@ public sealed class SettleScanQueueTests
         public async Task<DeviceModelGateResult> RedescribeAsync(Guid sourceId, Guid jobId, bool failCompletion = false)
         {
             await using var db = await OpenAsync();
-            var signal = new DeviceModelJobSignal();
+            var signal = Substitute.For<IDeviceModelJobSignal>();
             IDeviceModelJobStore jobs = new EfDeviceModelJobStore(db, signal, TimeProvider.System);
             if (failCompletion)
             {

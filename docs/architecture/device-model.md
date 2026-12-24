@@ -567,9 +567,15 @@ transaction it was handed. A new writer of several workflow or automation rows m
 
 ### Model jobs and retention
 
-- Model jobs (redescribe, collapse, revalidation) are claimed through a lease decided on the database clock. Every
-  replica runs a worker. A job kind written by a newer build stays queued for that build.
-  `DeviceModel:RedescribeCallTimeout` may not exceed `DeviceModel:LeaseDuration`.
+- Model jobs are durable rows in `core.device_model_jobs`. Two [maintenance steps](cluster.md#background-work) run them,
+  one job at a time each: `device-model-jobs` takes revalidations, settle scans and collapses, `device-redescribe` takes
+  redescribes. A step runs every 30 seconds and at once when a job is queued, and ends when no job is due.
+- A job is `running` while its handler works. A job that a stopped replica left `running` is taken again by the next run,
+  so every handler can be repeated. While replicas of an older build run, a job one of them holds is left alone until
+  its lease ends.
+- A failed job is queued again after 10 seconds, and each further failure doubles the delay, up to an hour. A failed
+  redescribe ends as failed; it is tried again only while the pool of its plugin is not connected.
+- A job kind written by a newer build stays queued for that build.
 - A job that applied a model event reads pending until its paired revalidation is done. A source whose device link was
   cleared has nothing to re-describe against.
 - Model events and terminal model jobs are kept for `DeviceModel:EventRetention`, thirty days by default (1 to 3650 days),

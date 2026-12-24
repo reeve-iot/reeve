@@ -55,8 +55,8 @@ Two cases are refused rather than supported:
 
   Run the DELETE only once the pod is gone. Deleting the row of a fenced replica whose process still runs makes it read as gone. The same statement without the `state` filter is the housekeeping for rows that are `draining` or expired and whose pod is gone. The library never deletes member rows, so under a Deployment each pod replacement leaves one.
 
-**Manual device redescribe** runs on the replica that claims the job, and that replica asks the plugin instance in its
-pool. An instance that is not running produces `failed/plugin-not-running`. While the pool is not connected, the job is
+**Manual device redescribe** runs in the [background step](#background-steps) `device-redescribe`, which asks the plugin
+instance in its pool. An instance that is not running produces `failed/plugin-not-running`. While the pool is not connected, the job is
 tried again until its deadline, and then fails with the same reason.
 
 ## Load balancing without session affinity
@@ -179,6 +179,8 @@ System status, tab Cluster, box "Background work" shows each step with its last 
 | `command-clean-up` | Close and delete old device commands | 1 minute | A device command without an outcome after 5 minutes reads as timed out. Commands older than 90 days are deleted. |
 | `onboarding-sessions` | Close expired device setups | 1 minute | A device setup that nobody finished ends as expired or failed. Old ones are deleted. |
 | `device-follow-ups` | Follow up on changed devices | 1 minute | Alerts about devices are raised and cleared, and automations that use a removed device stop. |
+| `device-model-jobs` | Apply changes of device models | 30 seconds, and at once when there is work | After a device changed, the automations, scenes and workflows that use it are checked, and devices that replace others take over from them. |
+| `device-redescribe` | Read devices again on request | 30 seconds, and at once when there is work | A device is read again after you press Rediscover. |
 | `device-model-retention` | Delete retired devices | 1 hour | Old model events and retired devices are deleted. |
 | `device-history-orphans` | Delete the history of removed devices | 10 minutes, 1 minute while there is more | The history of removed devices is deleted. |
 | `media-paths` | Remove unused camera streams | 5 minutes, 1 minute while a path is in use | Camera paths that no camera needs any more leave the media plane. |
@@ -431,7 +433,7 @@ A fenced replica stays in the load balancer. It keeps its open connections, answ
 
 It stops its unit kinds at fence step 0, and its mutexes read lost from that step. It starts no workflow run, and a running one starts no further step on this replica: it moves to another. An automation fired by an event that only the fenced replica takes therefore does not run. An event a peer takes runs there. The replica takes its share back once the cluster library reports it `Serving` after that fence (the unit kinds at the library's next placement pass). The log reads `This replica is fenced: it stops its cluster work…` at the fence and `This replica serves again after fence N…` at readmission.
 
-Everything else goes on. The replica keeps its connections to the plugin pools, so commands, notifications, alert deliveries, peer calls and discovery scans reach the plugins. It evaluates helpers, claims device-model jobs and passes what the pools report on. While the database does not answer, whatever needs it fails, as on any replica.
+Everything else goes on. The replica keeps its connections to the plugin pools, so commands, notifications, alert deliveries, peer calls and discovery scans reach the plugins. It evaluates helpers, runs the [background steps](#background-steps) if it holds them, and passes what the pools report on. While the database does not answer, whatever needs it fails, as on any replica.
 
 ### Object-storage backend switch
 

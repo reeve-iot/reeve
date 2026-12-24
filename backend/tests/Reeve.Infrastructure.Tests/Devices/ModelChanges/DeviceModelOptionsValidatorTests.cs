@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Devices.ModelChanges;
 
 namespace Reeve.Infrastructure.Tests.Devices.ModelChanges;
@@ -7,15 +6,28 @@ namespace Reeve.Infrastructure.Tests.Devices.ModelChanges;
 public sealed class DeviceModelOptionsValidatorTests
 {
     [Fact]
-    public void Lease_shorter_than_redescribe_call_timeout_is_rejected()
+    public void The_defaults_are_accepted()
     {
-        var result = new DeviceModelOptionsValidator().Validate(null, new DeviceModelOptions
-        {
-            LeaseDuration = TimeSpan.FromSeconds(10),
-            RedescribeCallTimeout = TimeSpan.FromSeconds(11),
-            LeaseRenewalInterval = TimeSpan.FromSeconds(2)
-        });
+        new DeviceModelOptionsValidator().Validate(null, new DeviceModelOptions()).Succeeded.Should().BeTrue();
+    }
 
-        result.Failed.Should().BeTrue();
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void A_redescribe_call_without_time_is_rejected(int seconds)
+    {
+        var options = new DeviceModelOptions { RedescribeCallTimeout = TimeSpan.FromSeconds(seconds) };
+
+        new DeviceModelOptionsValidator().Validate(null, options).Failed.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3651)]
+    public void A_retention_out_of_range_is_rejected(int days)
+    {
+        var options = new DeviceModelOptions { EventRetention = TimeSpan.FromDays(days) };
+
+        new DeviceModelOptionsValidator().Validate(null, options).Failed.Should().BeTrue();
     }
 }

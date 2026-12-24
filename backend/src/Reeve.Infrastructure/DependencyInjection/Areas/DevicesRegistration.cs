@@ -126,7 +126,7 @@ public static partial class ServiceCollectionExtensions
         services.AddHostedService<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceStopWorker>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelRedescribeHandler,
             Reeve.Infrastructure.Devices.ModelChanges.RedescribeJobHandler>();
-        services.AddHostedService<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobWorker>();
+        services.AddSingleton<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobRunner>();
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.RetiredDevicePurger>();
         services.TryAddScoped<IDeviceModelFindingDeltaNotifier, NoOpDeviceModelFindingDeltaNotifier>();
         services.AddScoped<IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
@@ -173,8 +173,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceExposureAnnouncer, Reeve.Infrastructure.Devices.ModelChanges.DeviceExposureAnnouncer>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IWorkflowDraftRewriter, Reeve.Infrastructure.Devices.ModelChanges.WorkflowDraftRewriter>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IWorkflowInputDeclarations, Reeve.Infrastructure.Devices.ModelChanges.WorkflowInputDeclarations>();
-        services.AddSingleton<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobSignal>();
-        services.AddSingleton<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(sp => sp.GetRequiredService<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobSignal>());
+        services.AddSingleton<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal, Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobSignal>();
         return services;
     }
 }

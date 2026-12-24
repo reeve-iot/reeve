@@ -93,6 +93,12 @@ Changed:
   and a declaration that cannot be applied raises `configuration.pending` at once
   ([managed workload settings](docs/operations/workloads-configuration.md#managed-workload-settings)).
 
+Removed:
+
+- **`DeviceModel:LeaseDuration`, `DeviceModel:LeaseRenewalInterval` and `DeviceModel:ErrorBackoff`.** The background
+  steps `device-model-jobs` and `device-redescribe` apply the changes of device models and need none of them. A value
+  that is still set has no effect.
+
 Fixed:
 
 - **A plugin moved to another pool no longer runs twice for a moment.** A replica whose view of the old pool was

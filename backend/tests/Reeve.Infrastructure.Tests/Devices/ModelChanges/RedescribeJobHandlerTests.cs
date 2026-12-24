@@ -27,7 +27,7 @@ public sealed class RedescribeJobHandlerTests
 
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "not-supported", null, Arg.Any<CancellationToken>());
     }
 
@@ -45,7 +45,7 @@ public sealed class RedescribeJobHandlerTests
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
         await plugin.Received(1).RedescribeDeviceAsync(source.ExternalId, Arg.Any<RedescribeOptions>(), Arg.Any<CancellationToken>());
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "not-supported", null, Arg.Any<CancellationToken>());
     }
 
@@ -66,7 +66,7 @@ public sealed class RedescribeJobHandlerTests
 
         await handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "plugin-not-running", null, Arg.Any<CancellationToken>());
     }
 
@@ -164,7 +164,7 @@ public sealed class RedescribeJobHandlerTests
         await handler.HandleAsync(rig.Job, CancellationToken.None);
 
         call.Should().Be(2);
-        await rig.Store.DidNotReceive().TryCompleteAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(),
+        await rig.Store.DidNotReceive().TryCompleteAsync(Arg.Any<Guid>(), Arg.Any<string>(),
             Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
     }
 
@@ -179,7 +179,7 @@ public sealed class RedescribeJobHandlerTests
 
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "timeout", null, Arg.Any<CancellationToken>());
     }
 
@@ -194,7 +194,7 @@ public sealed class RedescribeJobHandlerTests
 
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "unreachable", null, Arg.Any<CancellationToken>());
     }
 
@@ -207,7 +207,7 @@ public sealed class RedescribeJobHandlerTests
 
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "invalid-options", null, Arg.Any<CancellationToken>());
     }
 
@@ -222,7 +222,7 @@ public sealed class RedescribeJobHandlerTests
 
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "unknown-result", null, Arg.Any<CancellationToken>());
     }
 
@@ -237,7 +237,7 @@ public sealed class RedescribeJobHandlerTests
 
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "plugin-error", null, Arg.Any<CancellationToken>());
     }
 
@@ -260,7 +260,7 @@ public sealed class RedescribeJobHandlerTests
         await handler.HandleAsync(rig.Job, CancellationToken.None);
 
         await ((IRedescribeDeviceEventSink)eventSink).Received(1).DeviceRedescribedAsync(sibling, null, Arg.Any<CancellationToken>());
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "invalid-descriptor", null, Arg.Any<CancellationToken>());
     }
 
@@ -305,7 +305,7 @@ public sealed class RedescribeJobHandlerTests
 
         await Rebuild(rig, source, manager, hosts).HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "registration-failed", null, Arg.Any<CancellationToken>());
     }
 
@@ -328,7 +328,7 @@ public sealed class RedescribeJobHandlerTests
 
         await Rebuild(rig, source, manager, hosts).HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "apply-failed", null, Arg.Any<CancellationToken>());
     }
 
@@ -376,7 +376,7 @@ public sealed class RedescribeJobHandlerTests
 
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "unreachable", null, Arg.Any<CancellationToken>());
     }
 
@@ -388,7 +388,7 @@ public sealed class RedescribeJobHandlerTests
 
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "plugin-not-running", null, Arg.Any<CancellationToken>());
     }
 
@@ -408,7 +408,7 @@ public sealed class RedescribeJobHandlerTests
 
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, DeviceModelJobStates.Failed,
             "plugin-not-running", null, Arg.Any<CancellationToken>());
     }
 
@@ -422,13 +422,12 @@ public sealed class RedescribeJobHandlerTests
         plugin.RedescribeDeviceAsync(source.ExternalId, Arg.Any<RedescribeOptions>(), Arg.Any<CancellationToken>())
             .Returns<ValueTask<RedescribeResult>>(_ => throw new PooledPluginCallException(code, "no pool"));
         var rig = Create(source, plugin);
-        typeof(DeviceModelJob).GetProperty(nameof(DeviceModelJob.ClaimedBy))!.SetValue(rig.Job, "worker");
 
         await rig.Handler.HandleAsync(rig.Job, CancellationToken.None);
 
-        await rig.Store.Received(1).SetRedescribeRetryReasonAsync(rig.Job.Id, "worker", "plugin-not-running", Arg.Any<CancellationToken>());
-        await rig.Store.Received(1).ScheduleRetryAsync(rig.Job.Id, "worker", Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
-        await rig.Store.DidNotReceive().TryCompleteAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(),
+        await rig.Store.Received(1).SetRedescribeRetryReasonAsync(rig.Job.Id, "plugin-not-running", Arg.Any<CancellationToken>());
+        await rig.Store.Received(1).ScheduleRetryAsync(rig.Job.Id, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        await rig.Store.DidNotReceive().TryCompleteAsync(Arg.Any<Guid>(), Arg.Any<string>(),
             Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
     }
 

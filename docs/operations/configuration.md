@@ -795,9 +795,6 @@ alert catalogue.
 | `Alerts:Retention` | `30.00:00:00` | How long an alert whose condition has ended is kept after it was last seen; between `1.00:00:00` and `3650.00:00:00`, and a value outside that range stops start-up. An alert whose condition is still active is never purged, and silences and snoozes outlive the alert row |
 | `DeviceModel:EventRetention` | `30.00:00:00` | Retention for model events and finished jobs; between `1.00:00:00` and `3650.00:00:00` |
 | `DeviceModel:RedescribeCallTimeout` | `00:02:00` | Longest one plugin redescribe call may take |
-| `DeviceModel:LeaseDuration` | `00:02:00` | Lease of a claimed model job. Must be at least `RedescribeCallTimeout`, or start-up refuses the configuration |
-| `DeviceModel:LeaseRenewalInterval` | `00:00:30` | Lease renewal cadence; shorter than the lease |
-| `DeviceModel:ErrorBackoff` | `00:00:05` | Delay before retrying a failed worker iteration; the worker doubles it on each consecutive failure up to 30 s and keeps retrying |
 | `Workflow:Retention:MaxVersionsPerWorkflow` | `50` | 1-10000. Superseded versions kept per workflow, newest first |
 | `Workflow:Retention:RetentionDays` | `365` | 1-36500. How long an older superseded version stays restorable |
 | `Workflow:ExecutionHistory:RetentionDays` | `90` | 1-3650. How long a finished automation run stays readable |

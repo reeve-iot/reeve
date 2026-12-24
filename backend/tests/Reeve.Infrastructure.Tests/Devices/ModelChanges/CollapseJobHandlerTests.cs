@@ -101,7 +101,7 @@ public sealed class CollapseJobHandlerTests
     }
 
     [Fact]
-    public async Task A_gate_failure_propagates_so_the_worker_retries_the_job()
+    public async Task A_gate_failure_propagates_so_the_job_is_retried()
     {
         gate.ApplyDeferredCollapseAsync(Source, Arg.Any<CollapseRequest>(), Arg.Any<CancellationToken>())
             .Returns<DeviceModelCollapseResult?>(_ => throw new InvalidOperationException("sources changed while locking"));

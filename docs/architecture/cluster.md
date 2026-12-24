@@ -619,7 +619,8 @@ Rules for the class:
 - **It throws on failure.** It does not catch an error to log it. A step that works through a list finishes the other
   items first and then throws one error that names the ones that failed.
 - **It passes `stop` on.** The token fires at the time limit and when the replica stops.
-- **It limits one run.** A long backlog is worked off in parts with `MoreToDo`.
+- **It limits one run.** A long backlog is worked off in parts with `MoreToDo`. `device-model-jobs` and
+  `device-redescribe` are the exception: a person waits for their jobs, so a run ends only when no job is due.
 - **It keeps nothing on its own.** Its instance ends with the run. What has to survive goes into the database. What may
   be lost with the replica can stay in a singleton, as the retry times of `catalogue` do.
 
@@ -858,12 +859,13 @@ A run is driven by its [run grain](#the-workflow-run-grain), on the silo that ho
 the start. Which pools its blocks are in does not choose that silo. The run opens a scope grain of each pool it needs and
 calls it from there ([the block](plugins.md#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow)).
 
-### Redescribe runs on the replica that has the job
+### Redescribe is a background step
 
-The replica that claims a manual redescribe job runs it: it asks the plugin instance in its pool and applies the answer
-through the instance's event sink, which every replica can build. No other replica is asked. The job stays durable in the
-device-model job store. Its lease is at least `DeviceModel:RedescribeCallTimeout` (120 s) and is renewed while the job
-runs.
+A manual redescribe is a durable job in the device-model job store. The [step](#background-work) `device-redescribe` runs
+it: it asks the plugin instance in its pool and applies the answer through the instance's event sink, which every replica
+can build. No other replica is asked. The step runs every 30 s, and a new job starts it at once. The other model jobs run
+in `device-model-jobs`, so a plugin that answers slowly does not hold them up
+([model jobs](device-model.md#model-jobs-and-retention)).
 
 ### Logs and restart ask one named replica
 
@@ -893,9 +895,10 @@ A fenced replica:
 - starts no workflow run and no further leaf of a running one ([eligibility](#eligibility-after-a-fence));
 - rejoins by itself.
 
-Everything else goes on: it reaches the plugins in their pools, evaluates helpers and claims device-model jobs. Each of
-these is safe on several replicas by itself: the pool's supervisor is one grain, a helper evaluation holds a lock per
-helper and reads its inputs again, and a job is claimed through a lease in the database.
+Everything else goes on: it reaches the plugins in their pools, evaluates helpers and runs the
+[background steps](#background-work) if it holds them, the device-model jobs included. Each of these is safe on several
+replicas by itself: the pool's supervisor is one grain, a helper evaluation holds a lock per helper and reads its inputs
+again, and a background step can be repeated at any time.
 
 It stays ready, keeps its open connections and refuses no request or hub call: each one runs, and its database writes
 commit when the database answers. What
