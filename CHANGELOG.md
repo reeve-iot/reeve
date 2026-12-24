@@ -133,6 +133,8 @@ Fixed:
 - **A replica that lost the database for a while keeps working.** It still sends commands and notifications to plugins, an
   expression helper no longer keeps an old value afterwards, and automations go on once the database answers.
 - **A database outage no longer disconnects open clients.**
+- **A session renewed by a WebSocket behind Traefik keeps its `Secure` cookie.** Traefik sends `X-Forwarded-Proto: wss`
+  for a WebSocket, and the backend did not count it as HTTPS.
 - **One failing device no longer stops a scene.** Commands, scenes and location reports finish even if the client
   disconnects, and answer 504 after 30 seconds.
 - **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
