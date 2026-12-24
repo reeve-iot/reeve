@@ -115,6 +115,8 @@ Removed:
 
 Fixed:
 
+- **A backend no longer ignores a plugin pool for up to 30 seconds after connecting to it.** In rare cases a replica
+  missed its own connection, and assigning a plugin type to the pool was refused because the replica was not registered.
 - **Workloads on the host network connect on a Compose install.** The Matter bridge and the adapters of the Matter and
   Bluetooth plugins were given an address that exists only inside the Docker network. With the Docker gateway URL blank
   they now dial the backend's published port. An install that keeps its own copy of `docker-compose.docker-workloads.yml`

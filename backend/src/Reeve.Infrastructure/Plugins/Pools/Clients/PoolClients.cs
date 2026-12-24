@@ -120,12 +120,6 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
         try
         {
             var created = await factory.CreateAsync(poolId, fingerprint, cancellationToken).ConfigureAwait(false);
-            created.BecameConnected += SignalConnection;
-            if (created.Status.State is PoolClientState.Connected)
-            {
-                SignalConnection();
-            }
-
             next = new Held.Running(fingerprint, created);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
@@ -139,7 +133,22 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
             next = new Held.Failed(fingerprint, new PoolClientStatus(new PoolClientState.NotCreated(exception.Message), failedSince));
         }
 
-        await RetireAsync(Swap(poolId, next)).ConfigureAwait(false);
+        var previous = Swap(poolId, next);
+        if (next is Held.Running listed)
+        {
+            SignalWhenConnected(listed.Client);
+        }
+
+        await RetireAsync(previous).ConfigureAwait(false);
+    }
+
+    private void SignalWhenConnected(IPoolClient client)
+    {
+        client.BecameConnected += SignalConnection;
+        if (client.Status.State is PoolClientState.Connected)
+        {
+            SignalConnection();
+        }
     }
 
     public void BeforeRemoval(Func<string, Orleans.IClusterClient, Task> handler)
