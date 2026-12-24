@@ -1,5 +1,7 @@
 # Reeve documentation
 
+**Setting Reeve up at home? Read the [guide](guide/what-is-reeve.md).** The other pages are the technical documentation.
+
 Reeve is a self-hosted home-automation platform: a .NET backend, a React web app, a .NET MAUI mobile companion and a
 plugin host that runs integrations as native .NET plugins, which are trusted code that runs in a pool process. The operator can require plugin
 signatures. This tree describes the code in this repository.
@@ -8,6 +10,8 @@ signatures. This tree describes the code in this repository.
 
 | You want to | Read |
 |---|---|
+| Set it up and use it at home | [What is Reeve?](guide/what-is-reeve.md), [Install with Docker](guide/install-docker.md), [First steps](guide/first-steps.md) |
+| Come from Home Assistant | [Coming from Home Assistant](guide/coming-from-home-assistant.md) |
 | Decide whether Reeve fits your home | [When to choose Reeve](reference/when-to-choose.md), [What Reeve does](reference/requirements.md) |
 | Install and run it | [Requirements](operations/requirements.md), [Deployment](operations/deployment.md) |
 | Configure or upgrade a running install | [Configuration](operations/configuration.md), [Helm chart settings](operations/helm-values.md), [Upgrading](operations/upgrading.md) |
@@ -19,6 +23,7 @@ signatures. This tree describes the code in this repository.
 
 ## The tree
 
+- [guide/](guide/what-is-reeve.md): installing and using Reeve at home.
 - [architecture/](architecture/README.md): how the system is put together, the constraints every change keeps,
   and [security](architecture/security/authentication.md) (authentication, authorization, plugin trust,
   network egress, secrets and audit, known limitations).

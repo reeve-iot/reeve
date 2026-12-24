@@ -1,0 +1,95 @@
+# Plugins
+
+A plugin connects Reeve to one kind of thing: Zigbee2MQTT, ESPHome, a Chromecast, an ntfy topic. Home Assistant calls
+this an integration. This page shows how to
+install one, set it up, keep it up to date and decide whether to trust it.
+
+Everything here is in the full menu. At the bottom of the menu, switch from **Basic** to **Advanced** first.
+
+## The three words you need
+
+- **Plugin**: the software, installed once.
+- **Instance**: one configured use of it. With two MQTT brokers you have one Zigbee2MQTT plugin and two instances.
+- **Plugin pool**: the container that your plugins run in. Reeve starts it for you, next to its own containers. If a
+  plugin crashes, the pool restarts and Reeve itself keeps running. One pool is enough for most homes.
+
+You need a pool before you can install anything. The [first steps](first-steps.md) show how to create it.
+
+## Which plugins there are
+
+| For | Plugins |
+|---|---|
+| Zigbee | Zigbee2MQTT |
+| Matter and Thread | Matter |
+| Bluetooth | Bluetooth LE |
+| ESPHome | ESPHome |
+| Tasmota, Shelly and others that announce themselves over MQTT | Home Assistant MQTT Discovery |
+| Cameras | RTSP Camera, Frigate detections |
+| TVs and speakers | Google Cast, DLNA |
+| Air conditioning | Midea Air Conditioner |
+| Network and power | UniFi, NUT UPS |
+| Messages to you | ntfy, Discord Webhook, Notifications (webhook and email) |
+
+The **Marketplace** tab shows the current list. If your device is not there, it may still reach Reeve
+[over MQTT](coming-from-home-assistant.md#bring-devices-over-mqtt).
+
+## Install a plugin
+
+1. Open **Extensions > Plugins** and go to the **Marketplace** tab.
+2. Choose the plugin, then **Install**.
+3. Read what it asks for: permissions, the kinds of device it may touch and the addresses it may connect to. Untick what
+   you do not want to give. What is marked **required** has to stay.
+4. Confirm. Some plugins, such as Bluetooth LE, also need a container of their own. Reeve then shows what that container
+   may do on your machine and asks for your consent.
+
+## Set it up
+
+Some plugins ask for their settings while you install them. For the others:
+
+1. Go to the **Installed** tab, then **Available plugins**, and choose **Add instance** on the plugin.
+2. Enter the settings, for example the address of your MQTT broker. Use the address on your network, such as
+   `192.168.1.20`. `localhost` does not work, because the plugin runs in a container.
+3. Save. Under **Instances** the plugin should show **Healthy** after a moment.
+
+To change something later, choose **Edit** or **Edit configuration** on the instance.
+
+> **Note:** Deleting an instance also deletes its devices and their history. To pause a plugin, switch the instance off
+> instead.
+
+## Update a plugin
+
+Open the plugin in the **Marketplace**. When there is a newer version, a button offers the update. Devices of that
+plugin are unavailable for a few seconds while it restarts.
+
+To let Reeve do it, set **Auto-update** on the same page:
+
+- **Follow patch** takes small fixes, for example 1.6.0 to 1.6.1.
+- **Follow minor** also takes new features, for example 1.6 to 1.7.
+
+An automatic update that wants more rights, or is signed by somebody else, is not installed. It waits on this page until
+you choose **Approve** or **Reject**.
+
+If an update causes trouble, the list under **Versions** lets you install an older one.
+
+## Remove a plugin
+
+Delete its instances first, then open the plugin in the **Marketplace** and choose **Uninstall**.
+
+## Before you trust a plugin
+
+A plugin is a program that runs in your home network. The permissions show what it asks for, but they are not a cage: a
+malicious plugin could ignore them. What counts is who made it.
+
+- **Verified** means that the plugin comes unchanged from a publisher whose key Reeve or you trust. It does not mean
+  that somebody checked what the plugin does. The plugins of the Reeve project are signed.
+- **Unsigned plugin install** is the warning for a plugin whose origin Reeve cannot check. Continue only if you know
+  where it comes from.
+- Plugins from other people are added as a source on the **Repositories** tab. Ask yourself whether you would run
+  another program by that person on this machine.
+- Be careful with a plugin that asks for more than its job needs, such as a lamp plugin that wants to control locks.
+
+## Next
+
+- [Security](security.md): what a plugin can and cannot reach
+- [Troubleshooting](troubleshooting.md): when a plugin does not start
+- [Plugin pools](../operations/plugin-pools.md), in the technical docs

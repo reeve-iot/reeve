@@ -344,7 +344,7 @@ Upgrading:
   beside it, and a pool of the previous build has no silo, so the clients find no gateway of it ("finds no active
   gateway of pool") until its workload runs the new image
   ([the full stop](docs/operations/upgrading.md#the-full-stop),
-  [plugin pools on Orleans](docs/operations/upgrading.md#plugin-pools-are-orleans-clusters)).
+  [plugin pools on Orleans](docs/operations/upgrading.md#each-plugin-pool-is-a-cluster-of-its-own)).
   - **The pools' cluster store is the schema `cluster`.** The backend creates the schema in the application database
     and installs the store into it when it starts, so a default install sets nothing and
     needs no second database; the application's role needs `CREATE` on the database, which its owner
@@ -375,7 +375,7 @@ Upgrading:
     other's two ports. A Manual pool is applied again from its revealed artifact, and a pool that runs outside the
     backend's network sets `REEVE_POOL_ADVERTISED_ADDRESS` (and, for a published port,
     `REEVE_POOL_ADVERTISED_SILO_PORT` and `REEVE_POOL_ADVERTISED_GATEWAY_PORT`)
-    ([the pool's silo and its ports](docs/operations/plugin-pools.md#the-pools-silo-and-its-ports)).
+    ([the pool's silo and its ports](docs/operations/plugin-pools.md#the-pools-ports)).
   - **A pool holds no session with a replica.** `/ws/pools/{pool id}`, its handshake, heartbeat and grace period, the
     pool host and the forwards between replicas (`plugin.pool-forward`, `plugin.pool-type-forward`,
     `plugin.pool-callback`) are gone, and so are `Plugins:Pools:HeartbeatSeconds`, the metric

@@ -6,7 +6,7 @@ The settings of the Reeve Helm chart that need an explanation beyond the value's
 
 The chart sets `REPLICA_ID` from each pod name at every replica count. The
 backend refuses to start without one. Entries you add under `backend.extraEnv` must not assign duplicate ids, because
-membership records and exclusive ownership use the id of each live replica.
+the list of running replicas and the ownership of exclusive work use the id of each live replica.
 
 ## Resource names
 
@@ -76,7 +76,8 @@ A superuser must create the TimescaleDB extension before the first start.
 
 ### The cluster store
 
-The plugin pools' clusters keep their state (membership and grain state), and the backend cluster its membership and reminders, in the PostgreSQL schema `cluster`. By default
+The cluster store is the PostgreSQL schema `cluster`. The backend keeps in it which backend replicas and which replicas
+of each plugin pool are running, the state the pools save and the scheduled wake-ups of its own work. By default
 that schema is in the application database: the backend creates it there with the application's role, which owns the
 database, installs the store into it and needs no setting from the chart. The `postgresql.clusterStore` block stays empty,
 and with CloudNativePG nothing is added beside the `Cluster` resource.
@@ -151,8 +152,8 @@ CREATE DATABASE reeve_cluster_store OWNER reeve_cluster_store TEMPLATE template0
 ```
 
 The backend installs the store when it starts. Everything in the schema is
-disposable, so it needs no backup. When Microsoft.Orleans' PostgreSQL scripts or the Reeve store revision change, the release is
-a full stop: the backend refuses to change the store while other replicas are running, and the first start after the
+disposable, so it needs no backup. A release that changes the tables of the store is a full stop: the backend refuses to
+change the store while other replicas are running, and the first start after the
 stop drops the schema `cluster` and installs it again; whatever was made to depend on the schema (views, foreign keys) goes with it, and nothing else in the database is touched. After a restore of the
 application database the schema has to be dropped ([backup and restore](backup-and-restore.md#restoring)).
 
@@ -630,7 +631,7 @@ values. The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` at the run
 configuration](workloads-configuration.md)) names another, for instance through `backend.extraEnv`. [Plugin
 pools](plugin-pools.md) describes the pool's settings, its token and its updates.
 
-Each pod of a pool runs one silo of the pool's cluster and listens on three ports, 11111 for the silo, 30000 for the gateway and 8081 for its health endpoint ([the health endpoint](plugin-pools.md#the-pools-health-endpoint)), which the `plugin-pool` application sets and exposes. Only the first two carry cluster traffic. Neither is a chart value, and the chart renders no Service and no NetworkPolicy for them. Every backend pod has to reach the gateway port of each pool pod, and the pods of one pool each other's two ports ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports), [network policy](deployment.md#network-policy)). The pools' clusters are stored in the schema `cluster` of the application database, or of the database that `postgresql.clusterStore.database` names ([the cluster store](#the-cluster-store)).
+Each pod of a pool is one replica of it and listens on three ports: 11111, which the replicas of the pool use to talk to each other, 30000, the gateway port, which the backend connects to, and 8081 for its health endpoint ([the health endpoint](plugin-pools.md#the-pools-health-endpoint)), which the `plugin-pool` application sets and exposes. Only the first two carry cluster traffic. Neither is a chart value, and the chart renders no Service and no NetworkPolicy for them. Every backend pod has to reach the gateway port of each pool pod, and the pods of one pool each other's two ports ([the pool's ports](plugin-pools.md#the-pools-ports), [network policy](deployment.md#network-policy)). The pools' clusters are stored in the schema `cluster` of the application database, or of the database that `postgresql.clusterStore.database` names ([the cluster store](#the-cluster-store)).
 
 The chart refuses to render when:
 
@@ -638,8 +639,9 @@ The chart refuses to render when:
   Extensions > Plugins > Pools ([upgrading](upgrading.md#plugin-pools-are-reeve-applications));
 - `defaultPool` is set: the Pools tab chooses the default pool;
 - `backend.poolEgressProxy.port` is not a port or is 8080, the backend's own HTTP port; on a multi-replica render too;
-- `backend.silo.port` is not a port, is 8080, or equals `backend.poolEgressProxy.port`;
-- `backend.extraEnv` sets a `BackendCluster__*` variable: the chart sets the silo's port and advertised address (the pod
+- `backend.silo.port`, the port the backend replicas use to talk to each other, is not a port, is 8080, or equals
+  `backend.poolEgressProxy.port`;
+- `backend.extraEnv` sets a `BackendCluster__*` variable: the chart sets that port and the advertised address (the pod
   address, from `REEVE_POD_IP`) and `backend.extraEnv` renders last and wins;
 - `backend.extraEnv` sets a `Plugins__Pools__Default__*` or `Plugins__Pools__EgressProxy__*` variable: `backend.extraEnv`
   renders last and wins, and those are set by the chart and `backend.poolEgressProxy`.
@@ -682,4 +684,5 @@ With `backend.strategy: Recreate` no pod of the old build is running by then.
 
 - The liveness probe (`/health/live`) checks that the pod is alive.
 - The readiness probe (`/health/ready`) covers the start and the stop of the host. The synchronous-replication check
-  only warns. A fence, PostgreSQL and the read replica never take a pod out.
+  only warns. A fenced replica (one that has lost contact with the others or the database and stops taking work until it
+  is back) stays ready, and PostgreSQL and the read replica never take a pod out.
