@@ -6,7 +6,8 @@ Reeve is a self-hosted platform for running a home: devices, automations, scenes
 people who use them. It is built the way you would build a system at work — typed contracts, real
 access control, audited administration, multi-replica deployment, tests against real infrastructure.
 
-Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
+New here? [What Reeve is](https://reeve-iot.dev) and the [guide](https://reeve-iot.dev/docs/) to setting it up at home are on
+the website.
 
 A reeve was the medieval estate manager: the trusted operator who ran a manor day to day, kept the
 records and enforced the rules. That is the role this software plays — you should not notice it when
@@ -86,15 +87,13 @@ Full detail: [what Reeve does](docs/reference/requirements.md).
 
 Reeve suits a home or small organisation that has outgrown single-box, single-admin automation: several people need
 different levels of access, automations want types and error handling, and "it broke and nobody knows why" is not
-acceptable. It goes deep rather than wide. The investment is in architecture, access control and operations (typed
+acceptable. The investment is in architecture, access control and operations (typed
 visual workflows, a permission-based access model with per-user and per-device overrides and time windows, OIDC, TOTP
 and WebAuthn, an audit trail, a Helm chart with multi-replica backends, OpenTelemetry) and in a curated plugin set
-(Zigbee2MQTT, ESPHome, Bluetooth LE, Home Assistant MQTT discovery, Cast, the Matter bridge) instead of
-integration count.
+(Zigbee2MQTT, ESPHome, Bluetooth LE, Home Assistant MQTT discovery, Cast, the Matter bridge).
 
 It fits when you run many devices, several people need different access, you already have an identity provider, you
-want automations you can read and test, and you deploy like production. It does not fit when you want the simplest
-possible single-box setup, raw integration breadth is your first criterion, or you prefer YAML-only configuration.
+want automations you can read and test, and you deploy like production. One machine with Docker is enough.
 There is no automated importer from other platforms: migration is a manual rebuild, best done incrementally beside a
 parallel instance. More in [when to choose Reeve](docs/reference/when-to-choose.md).
 
