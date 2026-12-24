@@ -407,8 +407,9 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
             return result with { Checks = [.. ManualGatewayPreflightChecks.For(row.ManualExternalGatewayUrl), .. result.Checks] };
         }
 
+        var hostNetwork = spec.Network?.HostNetwork == true;
         var gateway = DockerGatewayPreflightChecks.For(
-            _gatewayBaseUrls.BaseUrlFor(provider, row), spec.Network?.HostNetwork == true);
+            _gatewayBaseUrls.BaseUrlFor(provider, row, hostNetwork), hostNetwork);
         return result with { Checks = [.. result.Checks, .. gateway] };
     }
 
