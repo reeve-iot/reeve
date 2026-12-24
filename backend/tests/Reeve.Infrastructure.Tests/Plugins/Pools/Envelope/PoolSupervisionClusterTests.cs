@@ -39,7 +39,7 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        cluster = await EnvelopeCluster.StartAsync(ServeHealth, _ => { }, lifecycle: new PoolLifecycle(runtime, specs, "build-1"), runtimeClock: clock);
+        cluster = await EnvelopeCluster.StartAsync(ServeHealth, _ => { }, lifecycle: new PoolLifecycle(runtime, specs, "build-1", EnvelopeCluster.PoolId), runtimeClock: clock);
         client = await cluster.ClientAsync();
         supervisor = client.GetGrain<IPoolSupervisorGrain>(EnvelopeCluster.PoolId);
     }
@@ -86,6 +86,24 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     private static InstanceState StateOf(PoolObserved observed, Guid id) => observed.Instances.Single(instance => instance.InstanceId == id).State;
 
     private static bool Holds(byte[] bytes, byte[] needle) => bytes.AsSpan().IndexOf(needle) >= 0;
+
+    [Fact]
+    public async Task An_instance_that_ended_by_itself_is_failed_with_the_reason_and_started_again_by_the_next_ensure()
+    {
+        var id = Guid.NewGuid();
+        var end = new TaskCompletionSource<Fault>(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.End = end;
+        await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard);
+        (await Settled(id)).Should().BeOfType<OperatorAnswer.Accepted>();
+        runtime.End = null;
+
+        end.SetResult(new Fault(InstanceFaults.ProcessEnded, "It crashed.", new Dictionary<string, string>()));
+        await cluster.Storage.WhenWritten("supervisor", bytes => Text(bytes).Contains(InstanceFaults.ProcessEnded, StringComparison.Ordinal)).WaitAsync(Guard);
+
+        StateOf(await supervisor.Observe().WaitAsync(Guard), id).Should().BeOfType<InstanceState.Failed>().Which.Fault.Message.Should().Be("It crashed.");
+        await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard);
+        await runtime.Reached("start", 2).WaitAsync(Guard);
+    }
 
     [Fact]
     public async Task An_instance_the_pool_lost_with_its_silo_is_started_again_by_the_next_ensure_of_a_new_silo_on_the_same_storage()

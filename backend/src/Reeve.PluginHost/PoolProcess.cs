@@ -22,7 +22,7 @@ internal sealed partial class PoolProcess
     private PoolProcess(PoolConnectSettings settings, PoolAdvertisementChoice.Advertised advertisement, TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, PoolSiloLauncher? launcher, HttpMessageHandler? backendHandler)
     {
         this.backendHandler = backendHandler;
-        this.launcher = launcher ?? ((backend, cancellationToken) => PoolSilo.LaunchAsync(settings.Silo, advertisement, backend, settings.FilesDirectory, loggerFactory, cancellationToken));
+        this.launcher = launcher ?? ((backend, cancellationToken) => PoolSilo.LaunchAsync(settings.Silo, advertisement, backend, settings.FilesDirectory, settings.Native, loggerFactory, cancellationToken));
         this.settings = settings;
         this.timeProvider = timeProvider;
         this.loggerFactory = loggerFactory;

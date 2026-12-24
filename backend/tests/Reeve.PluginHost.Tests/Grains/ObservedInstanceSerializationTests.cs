@@ -15,7 +15,7 @@ public sealed class ObservedInstanceSerializationTests
 
     public static TheoryData<StartFailures?> Cases() => new()
     {
-        null,
+        default(StartFailures),
         new StartFailures(3, new DateTimeOffset(2026, 12, 17, 12, 5, 0, TimeSpan.Zero)),
         new StartFailures(1, null),
     };
@@ -28,7 +28,7 @@ public sealed class ObservedInstanceSerializationTests
 
         var restored = Serializer.Deserialize(Serializer.SerializeToArray(original));
 
-        restored.InstanceId.Should().Be(original.InstanceId);
+        restored!.InstanceId.Should().Be(original.InstanceId);
         restored.Failures.Should().Be(failures);
     }
 }

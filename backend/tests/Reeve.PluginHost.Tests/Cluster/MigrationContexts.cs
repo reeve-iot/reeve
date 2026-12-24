@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Buffers;
 using Orleans.Runtime;
 
@@ -20,7 +21,7 @@ internal sealed class HeldDehydrationContext : IDehydrationContext
         values[key] = buffer.WrittenSpan.ToArray();
     }
 
-    public bool TryAddValue<T>(string key, T value)
+    public bool TryAddValue<T>(string key, T? value)
     {
         if (values.ContainsKey(key) || value is null)
         {
@@ -48,7 +49,7 @@ internal sealed class HeldRehydrationContext(IReadOnlyDictionary<string, object>
         return false;
     }
 
-    public bool TryGetValue<T>(string key, out T? value)
+    public bool TryGetValue<T>(string key, [NotNullWhen(true)] out T? value)
     {
         if (unreadable && values.ContainsKey(key))
         {

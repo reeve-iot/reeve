@@ -68,6 +68,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\PluginValuesByReflection.cs" Link="Shared\PluginValuesByReflection.cs" />
     <Compile Include="..\Shared\SettableConfigView.cs" Link="Shared\SettableConfigView.cs" />
     <Compile Include="..\Shared\FixedFleetReports.cs" Link="Shared\FixedFleetReports.cs" />
     <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />
@@ -109,6 +110,7 @@
     <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestPluginArtifactStore.cs" Link="Shared\TestPluginArtifactStore.cs" />
+    <Compile Include="..\Shared\NativePackage.cs" Link="Shared\NativePackage.cs" />
     <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
     <Compile Include="..\Shared\HotPathComparison.cs" Link="Shared\HotPathComparison.cs" />
     <Compile Include="..\Shared\ThreadAllocations.cs" Link="Shared\ThreadAllocations.cs" />

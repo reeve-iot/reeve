@@ -9,6 +9,8 @@
     <Project Path="backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj" />
     <Project Path="backend/src/Reeve.Egress/Reeve.Egress.csproj" />
     <Project Path="backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj" />
+    <Project Path="backend/src/Reeve.PluginHost.Runtime/Reeve.PluginHost.Runtime.csproj" />
+    <Project Path="backend/src/Reeve.PluginHost.Native/Reeve.PluginHost.Native.csproj" />
     <Project Path="backend/src/Reeve.PluginHost.Grains/Reeve.PluginHost.Grains.csproj" />
     <Project Path="backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj" />
   </Folder>
@@ -27,6 +29,7 @@
     <Project Path="backend/tests/Reeve.Infrastructure.Tests/Reeve.Infrastructure.Tests.csproj" />
     <Project Path="backend/tests/Reeve.PluginHost.Protocol.Tests/Reeve.PluginHost.Protocol.Tests.csproj" />
     <Project Path="backend/tests/Reeve.PluginHost.Tests/Reeve.PluginHost.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.PluginHost.Native.Tests/Reeve.PluginHost.Native.Tests.csproj" />
     <Project Path="backend/tests/Reeve.TestInfrastructure/Reeve.TestInfrastructure.csproj" />
   </Folder>
   <Folder Name="/tools/">
@@ -38,6 +41,7 @@
     <Project Path="backend/tests/Fixtures/PluginWithJson13/PluginWithJson13.csproj" />
     <Project Path="backend/tests/Fixtures/PluginForPreflight/PluginForPreflight.csproj" />
     <Project Path="backend/tests/Fixtures/PluginForPool/PluginForPool.csproj" />
+    <Project Path="backend/tests/Fixtures/NativePluginTwin/NativePluginTwin.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithWorkflowBlock/PluginWithWorkflowBlock.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithControlFlowBlock/PluginWithControlFlowBlock.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithRefusedBlock/PluginWithRefusedBlock.csproj" />

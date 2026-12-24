@@ -842,6 +842,7 @@ export const pluginRepositoryReleaseSchema = z.object({
   sha256: z.string(),
   isYanked: z.boolean(),
   createdAtUtc: z.iso.datetime({ offset: true }),
+  platformRefusal: z.string().nullable().optional(),
 })
 export type PluginRepositoryRelease = z.infer<typeof pluginRepositoryReleaseSchema>
 

@@ -1,0 +1,137 @@
+{
+  "pluginTypeId": "e2e-native-lamp",
+  "displayName": "Native lamp",
+  "version": "1.0.0",
+  "executable": "lamp",
+  "minSdkVersion": "1.14.1",
+  "permissions": [
+    {
+      "code": "http.outbound",
+      "required": true
+    }
+  ],
+  "hosts": [
+    "config:CameraUrl:url"
+  ],
+  "declared": {
+    "schemaVersion": 1,
+    "factory": {
+      "displayName": "Native lamp",
+      "description": "A lamp and a camera of a native program.",
+      "category": "Input",
+      "configurationSchema": [
+        {
+          "name": "CameraUrl",
+          "label": "Camera URL",
+          "type": "Text",
+          "required": true,
+          "sensitive": false,
+          "defaultValue": null,
+          "description": null,
+          "options": null
+        }
+      ],
+      "discoveryMatchers": [],
+      "requestedPermissions": [
+        "http.outbound"
+      ],
+      "requestedDeviceTypes": [],
+      "requestedHosts": [
+        "config:CameraUrl:url"
+      ],
+      "supportsConfigFlow": false
+    },
+    "parts": {
+      "blocks": [
+        {
+          "blockTypeId": "e2e.native.invert",
+          "displayName": "Invert",
+          "description": "Gives the opposite of its input.",
+          "category": "Logic",
+          "inputs": [
+            {
+              "name": "Value",
+              "displayName": "Value",
+              "type": "Boolean",
+              "isRequired": true,
+              "allowedValues": null,
+              "scopeVariables": [],
+              "sensitive": false
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Result",
+              "displayName": "Result",
+              "type": "Boolean",
+              "isRequired": false,
+              "allowedValues": null,
+              "scopeVariables": [],
+              "sensitive": false
+            }
+          ],
+          "configurationSchema": [],
+          "isIdempotent": false,
+          "isPrivileged": false,
+          "source": null,
+          "hasDynamicPorts": false,
+          "supportsDeclaredOutputs": false,
+          "declaredOutputsCollect": false,
+          "typeParameters": [],
+          "subCanvases": [],
+          "onlyDrivesItsSubCanvases": false,
+          "canSuspend": false,
+          "portsAreResolvedElsewhere": false,
+          "runsWorkflowFrom": null
+        },
+        {
+          "blockTypeId": "e2e.native.raise-issue",
+          "displayName": "Raise an issue",
+          "description": "Raises an issue of the lamp.",
+          "category": "Logic",
+          "inputs": [],
+          "outputs": [],
+          "configurationSchema": [],
+          "isIdempotent": false,
+          "isPrivileged": false,
+          "source": null,
+          "hasDynamicPorts": false,
+          "supportsDeclaredOutputs": false,
+          "declaredOutputsCollect": false,
+          "typeParameters": [],
+          "subCanvases": [],
+          "onlyDrivesItsSubCanvases": false,
+          "canSuspend": false,
+          "portsAreResolvedElsewhere": false,
+          "runsWorkflowFrom": null
+        },
+        {
+          "blockTypeId": "e2e.native.crash",
+          "displayName": "Crash",
+          "description": "Ends the program.",
+          "category": "Logic",
+          "inputs": [],
+          "outputs": [],
+          "configurationSchema": [],
+          "isIdempotent": false,
+          "isPrivileged": false,
+          "source": null,
+          "hasDynamicPorts": false,
+          "supportsDeclaredOutputs": false,
+          "declaredOutputsCollect": false,
+          "typeParameters": [],
+          "subCanvases": [],
+          "onlyDrivesItsSubCanvases": false,
+          "canSuspend": false,
+          "portsAreResolvedElsewhere": false,
+          "runsWorkflowFrom": null
+        }
+      ],
+      "alertSubscribers": [
+        {
+          "typeName": "lamp"
+        }
+      ]
+    }
+  }
+}

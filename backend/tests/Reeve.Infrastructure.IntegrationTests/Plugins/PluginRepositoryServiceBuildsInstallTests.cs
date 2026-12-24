@@ -27,8 +27,10 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
+using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -389,7 +391,133 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         await TheRecordHoldsAsync(changed, changedManifest);
     }
 
-    private PluginRepositoryService CreateService()
+    private static readonly string OwnPlatform = HostRuntimeVersion.Current.RuntimeIdentifier!;
+
+    private static readonly string OtherPlatform = PluginRuntimeIdentifiers.All.Single(platform => platform != OwnPlatform);
+
+    [Fact]
+    public async Task A_signed_executable_installs_and_is_offered_on_the_build_of_the_platform_of_the_host_under_RequireSignature()
+    {
+        var package = new NativePackage().Built();
+        var (layer, manifest) = (package.Layer(), package.Manifest(_key));
+        Seed(layer, manifest);
+
+        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
+
+        await TheRecordHoldsAsync(layer, manifest);
+        var record = await _db.PluginInstallations.AsNoTracking().SingleAsync();
+        record.SignatureStatus.Should().Be(SignatureStatus.Verified);
+        record.VerifyingPublicKeyMlDsa65.Should().Be(PublicKeyBase64);
+        var entry = (await JudgeInstalledAsync()).Should().BeOfType<NativeEntryReading.Found>().Subject.Entry;
+        entry.Declared.Factory!.DisplayName.Should().Be("Acme Switch");
+        var build = entry.Build.Should().BeOfType<PluginBuildRef.Artifact>().Subject;
+        build.ArtifactSha256.Should().Be(Hex(layer));
+        build.EntryRelativePath.Should().Be($"{OwnPlatform}/{NativePackage.Executable}");
+    }
+
+    [Fact]
+    public async Task An_executable_is_checked_in_the_pool_on_the_build_of_the_platform_of_the_host_before_it_is_recorded()
+    {
+        var package = new NativePackage().Built();
+        Seed(package.Layer(), package.Manifest(_key));
+        var pool = Substitute.For<IPooledTypeVerification>();
+        PooledTypeSource? asked = null;
+        pool.EnsureAsync(Arg.Any<string>(), Arg.Do<PooledTypeSource>(source => asked = source), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(PooledPluginCallException.OfVerification(PluginCallCodes.DeclarationMismatch, "The executable declares another type.")));
+
+        var act = () => CreateService(TestPoolChecks.Over(pool)).InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Message.Should().Contain("declares another type");
+        asked!.Build.Should().BeOfType<PluginBuildRef.Artifact>().Which.EntryRelativePath.Should().Be($"{OwnPlatform}/{NativePackage.Executable}");
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_executable_without_a_build_for_the_host_is_refused_naming_both_platforms()
+    {
+        var package = new NativePackage { RuntimeIdentifiers = [OtherPlatform] }.Built();
+        var layer = package.Layer();
+        Seed(layer, package.Manifest(_key));
+
+        var refusal = await InstallRefused();
+
+        refusal.Reason.Should().Be("runtime_identifier_unsupported");
+        refusal.Message.Should().Contain(OtherPlatform).And.Contain(OwnPlatform);
+        await NothingIsRecordedAsync(layer);
+    }
+
+    [Fact]
+    public async Task A_layer_whose_build_for_another_platform_is_no_executable_of_it_is_refused()
+    {
+        var package = new NativePackage().Built().With($"{OtherPlatform}/{NativePackage.Executable}", NativePackage.Elf(OwnPlatform));
+        var layer = package.Layer();
+        Seed(layer, package.Manifest(_key));
+
+        var refusal = await InstallRefused();
+
+        refusal.Reason.Should().Be("invalid_build");
+        refusal.Message.Should().Contain(OtherPlatform);
+        await NothingIsRecordedAsync(layer);
+    }
+
+    [Fact]
+    public async Task An_executable_that_needs_a_newer_glibc_than_the_pool_has_is_refused_naming_both_versions()
+    {
+        var package = new NativePackage().Built().With($"{OwnPlatform}/{NativePackage.Executable}", NativePackage.Elf(OwnPlatform, glibc: "2.99"));
+        var layer = package.Layer();
+        Seed(layer, package.Manifest(_key));
+
+        var refusal = await InstallRefused();
+
+        refusal.Reason.Should().Be("invalid_build");
+        refusal.Message.Should().Contain("glibc 2.99").And.Contain($"glibc {NativeBuildCheck.HostGlibc}");
+        await NothingIsRecordedAsync(layer);
+    }
+
+    [Fact]
+    public async Task A_same_version_reinstall_of_an_executable_with_different_code_asks_for_confirmation()
+    {
+        var package = new NativePackage().Built();
+        var (layer, manifest) = (package.Layer(), package.Manifest(_key));
+        Seed(layer, manifest);
+        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
+        var changed = new NativePackage().Built(marker: 1);
+        Seed(changed.Layer(), changed.Manifest(_key));
+
+        var act = () => CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PluginInstallRequiresConfirmationException>()).Which.Anomalies.Select(anomaly => anomaly.Code)
+            .Should().Equal("code_changed_same_version");
+        await TheRecordHoldsAsync(layer, manifest);
+    }
+
+    [Fact]
+    public async Task The_releases_say_why_an_executable_does_not_run_on_the_platform_of_the_host()
+    {
+        var package = new NativePackage { RuntimeIdentifiers = [OtherPlatform] }.Built();
+        Seed(package.Layer(), package.Manifest(_key));
+
+        var release = (await CreateService().ListReleasesAsync(_actor, _repoId)).Should().ContainSingle().Subject;
+
+        release.PlatformRefusal.Should().Contain(OtherPlatform).And.Contain(OwnPlatform);
+    }
+
+    [Fact]
+    public async Task The_releases_have_no_platform_refusal_for_an_executable_that_runs_here_and_for_a_dotnet_plugin_that_does_not()
+    {
+        var package = new NativePackage().Built();
+        Seed(package.Layer(), package.Manifest(_key));
+        var executable = (await CreateService().ListReleasesAsync(_actor, _repoId)).Single();
+        var (layer, manifest) = Layer(_key, [new Built($"net{_major + 1}.0", Assembly("Fixture", _major + 1))]);
+        Seed(layer, manifest);
+
+        var dotnet = (await CreateService().ListReleasesAsync(_actor, _repoId)).Single();
+
+        executable.PlatformRefusal.Should().BeNull();
+        dotnet.PlatformRefusal.Should().BeNull();
+    }
+
+    private PluginRepositoryService CreateService(PluginPoolCheck? poolCheck = null)
     {
         var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = [OciHost, "github.com"] }));
@@ -435,7 +563,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             configWriteCoordinator: Substitute.For<IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(_db),
-            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
+            poolCheck: poolCheck ?? Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),

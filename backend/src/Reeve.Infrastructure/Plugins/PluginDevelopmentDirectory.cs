@@ -19,10 +19,10 @@ internal sealed class PluginDevelopmentDirectory(IOptions<PluginsOptions> option
 
         return
         [
-            .. InstalledPluginManifest.ScanDirectory(root, path => logger.LogWarning("The plugin manifest '{Path}' cannot be read or names no .NET assembly in 'dllAssetName' (native programs are not run); its development build is not offered.", path))
+            .. InstalledPluginManifest.ScanDirectory(root, path => logger.LogWarning("The plugin manifest '{Path}' cannot be read; its development build is not offered.", path))
                 .GroupBy(manifest => manifest.PluginTypeId, StringComparer.OrdinalIgnoreCase)
                 .Select(ofType => ofType.MaxBy(manifest => manifest.Version, ByVersion)!)
-                .Select(manifest => new DevelopmentBuild(manifest, BuiltUtcOf(manifest.DirectoryPath))),
+                .Select(manifest => new DevelopmentBuild(manifest, BuiltUtcOf(manifest))),
         ];
     }
 
@@ -31,6 +31,6 @@ internal sealed class PluginDevelopmentDirectory(IOptions<PluginsOptions> option
         : Path.IsPathRooted(directory) ? directory
         : Path.Combine(AppContext.BaseDirectory, directory);
 
-    private static DateTime BuiltUtcOf(string directory) =>
-        Directory.EnumerateFiles(directory, "*.dll", SearchOption.AllDirectories).Select(File.GetLastWriteTimeUtc).DefaultIfEmpty().Max();
+    private static DateTime BuiltUtcOf(InstalledPluginManifest manifest) =>
+        Directory.EnumerateFiles(manifest.DirectoryPath, manifest.Executable is null ? "*.dll" : "*", SearchOption.AllDirectories).Select(File.GetLastWriteTimeUtc).DefaultIfEmpty().Max();
 }

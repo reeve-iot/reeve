@@ -9,7 +9,7 @@ internal sealed class RecordingLoggerFactory : ILoggerFactory
     private readonly object gate = new();
     private readonly List<Entry> entries = [];
     private readonly List<string> categories = [];
-    private readonly List<(Func<Entry, bool> Match, TaskCompletionSource Signal)> waiting = [];
+    private readonly List<(Func<Entry, bool> Match, int Times, TaskCompletionSource Signal)> waiting = [];
 
     public IReadOnlyList<Entry> Entries
     {
@@ -33,18 +33,18 @@ internal sealed class RecordingLoggerFactory : ILoggerFactory
         }
     }
 
-    public Task WaitForAsync(Func<Entry, bool> match)
+    public Task WaitForAsync(Func<Entry, bool> match, int times = 1)
     {
         TaskCompletionSource signal;
         lock (gate)
         {
-            if (entries.Any(match))
+            if (entries.Count(match) >= times)
             {
                 return Task.CompletedTask;
             }
 
             signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            waiting.Add((match, signal));
+            waiting.Add((match, times, signal));
         }
 
         return signal.Task.WaitAsync(HangGuard);
@@ -73,7 +73,7 @@ internal sealed class RecordingLoggerFactory : ILoggerFactory
         lock (gate)
         {
             entries.Add(entry);
-            foreach (var wait in waiting.Where(wait => wait.Match(entry)).ToList())
+            foreach (var wait in waiting.Where(wait => wait.Match(entry) && entries.Count(wait.Match) >= wait.Times).ToList())
             {
                 waiting.Remove(wait);
                 wait.Signal.TrySetResult();

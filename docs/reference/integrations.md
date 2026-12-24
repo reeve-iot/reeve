@@ -25,7 +25,7 @@ answered; the timestamps identify the health check and diagnostics scan when ava
 ## Catalogue
 
 *Plugin only* names an integration that is a plugin with no sidecar. It runs in a plugin pool process, like every
-native plugin.
+plugin.
 
 | Integration | Topology | Notes | Source |
 |---|---|---|---|

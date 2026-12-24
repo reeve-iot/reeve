@@ -23,7 +23,8 @@ import { queryKeys } from '../../lib/queryKeys'
 import type { InstallPluginFromRepositoryResponse, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PluginInstallDialog } from './PluginInstallDialog'
-import type { InstallTarget } from './pluginInstallShared'
+import { PluginReleasePlatforms } from './PluginReleasePlatforms'
+import { parseManifest, type InstallTarget } from './pluginInstallShared'
 import {
   deriveVersionAction,
   deriveVersionStatus,
@@ -174,6 +175,7 @@ export function PluginVersionsSection({
                     >
                       <TableCell>
                         <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{release.version}</Typography>
+                        <PluginReleasePlatforms manifest={parseManifest(release.manifestJson)} refusal={release.platformRefusal} />
                       </TableCell>
                       <TableCell><Timestamp value={release.releasedAtUtc} fallback="Not reported" /></TableCell>
                       <TableCell>
@@ -188,10 +190,10 @@ export function PluginVersionsSection({
                           size="small"
                           variant={action.kind === 'rollback' ? 'outlined' : 'contained'}
                           color={action.kind === 'rollback' ? 'warning' : 'primary'}
-                          disabled={action.disabled || !canManage || poolList.installBlocked || blockedTitle !== undefined}
+                          disabled={action.disabled || !canManage || poolList.installBlocked || blockedTitle !== undefined || Boolean(release.platformRefusal)}
                           onClick={() => handleActionClick(release)}
                           data-testid={`version-action-${release.version}`}
-                          title={canManage ? (poolList.installBlockedReason ?? blockedTitle) : pluginInstallOn ? 'Requires the integrations.manage permission' : CAPABILITY_SWITCHED_OFF_TITLE}
+                          title={canManage ? (poolList.installBlockedReason ?? blockedTitle ?? release.platformRefusal ?? undefined) : pluginInstallOn ? 'Requires the integrations.manage permission' : CAPABILITY_SWITCHED_OFF_TITLE}
                         >
                           {action.label}
                         </Button>
