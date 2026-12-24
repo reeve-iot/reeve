@@ -184,17 +184,15 @@ internal sealed class RedescribeJobHandler(
 
     private async Task ScheduleRetryAsync(DeviceModelJob job, string reason, CancellationToken cancellationToken)
     {
-        if (job.ClaimedBy is null) return;
-        await jobs.SetRedescribeRetryReasonAsync(job.Id, job.ClaimedBy, reason, cancellationToken).ConfigureAwait(false);
+        await jobs.SetRedescribeRetryReasonAsync(job.Id, job.Attempts, reason, cancellationToken).ConfigureAwait(false);
         var delay = TimeSpan.FromSeconds(Math.Min(30, Math.Max(1, 5 * Math.Pow(2, Math.Min(job.Attempts, 3)))));
-        await jobs.ScheduleRetryAsync(job.Id, job.ClaimedBy, delay, cancellationToken).ConfigureAwait(false);
+        await jobs.ScheduleRetryAsync(job.Id, job.Attempts, delay, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task FailAsync(DeviceModelJob job, string reason, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await jobs.TryCompleteAsync(job.Id, job.ClaimedBy ?? string.Empty, DeviceModelJobStates.Failed,
-            reason, null, cancellationToken).ConfigureAwait(false);
+        await jobs.TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Failed, reason, null, cancellationToken).ConfigureAwait(false);
     }
 
     private enum RunKind { Completed, Failed, Retry }

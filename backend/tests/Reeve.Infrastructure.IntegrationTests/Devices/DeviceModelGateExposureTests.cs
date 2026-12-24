@@ -38,7 +38,7 @@ public sealed class DeviceModelGateExposureTests
 
         public DeviceModelGate Gate(ReeveDbContext db)
         {
-            var signal = new DeviceModelJobSignal();
+            var signal = Substitute.For<IDeviceModelJobSignal>();
             return GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal,
                 new DeviceRehomeAnnouncer(Alerts), new DeviceExposureAnnouncer(Alerts));
         }

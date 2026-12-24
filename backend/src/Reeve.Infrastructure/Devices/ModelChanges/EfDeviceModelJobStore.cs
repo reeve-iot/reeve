@@ -144,20 +144,20 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
         => db.DeviceModelJobs.FirstOrDefaultAsync(j => j.SourceId == sourceId && j.Kind == DeviceModelJobKinds.Redescribe
             && (j.State == DeviceModelJobStates.Queued || j.State == DeviceModelJobStates.Running), cancellationToken);
 
-    public async Task<DeviceModelJob?> TryClaimAsync(string workerId, TimeSpan lease,
-        CancellationToken cancellationToken)
+    public async Task<DeviceModelJob?> TryClaimAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken)
     {
-        var leaseSeconds = lease.TotalSeconds;
+        var wanted = kinds.ToArray();
         var rows = await db.DeviceModelJobs.FromSql($"""
             WITH candidate AS (
                 SELECT id FROM core.device_model_jobs
-                WHERE (state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= now()))
-                   OR (state = 'running' AND lease_until <= now())
+                WHERE kind = ANY({wanted})
+                  AND ((state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= now()))
+                       OR (state = 'running' AND (claimed_by IS NULL OR lease_until <= now())))
                 ORDER BY created_at
                 FOR UPDATE SKIP LOCKED LIMIT 1
             )
             UPDATE core.device_model_jobs AS job
-            SET state = 'running', claimed_by = {workerId}, lease_until = now() + ({leaseSeconds} * interval '1 second'),
+            SET state = 'running', claimed_by = NULL, lease_until = now() + interval '5 minutes',
                 attempts = attempts + 1, updated_at = now()
             FROM candidate WHERE job.id = candidate.id
             RETURNING job.*
@@ -173,53 +173,22 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
             .ExecuteUpdateAsync(s => s
                 .SetProperty(j => j.State, DeviceModelJobStates.Failed)
                 .SetProperty(j => j.ResultReason, j => j.ResultReason ?? "no-owner")
-                .SetProperty(j => j.ClaimedBy, (string?)null)
-                .SetProperty(j => j.LeaseUntilUtc, (DateTimeOffset?)null)
                 .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken);
 
-    public async Task<TimeSpan?> GetNextWakeDelayAsync(CancellationToken cancellationToken)
-    {
-        var seconds = await db.DeviceModelJobs
-            .Where(j => j.State == DeviceModelJobStates.Queued || j.State == DeviceModelJobStates.Running)
-            .GroupBy(_ => 1)
-            .Select(g => (double?)(g.Min(j =>
-                j.State == DeviceModelJobStates.Queued && j.Kind == DeviceModelJobKinds.Redescribe && j.Attempts > 0 && j.ResultReason != null && j.DeadlineUtc != null
-                    ? EF.Functions.Least(j.NextAttemptAtUtc ?? DateTimeOffset.UtcNow, j.DeadlineUtc.Value)
-                : j.State == DeviceModelJobStates.Queued ? j.NextAttemptAtUtc ?? DateTimeOffset.UtcNow
-                : j.Kind == DeviceModelJobKinds.Redescribe && j.Attempts > 0 && j.ResultReason != null && j.DeadlineUtc != null
-                    ? EF.Functions.Least(j.LeaseUntilUtc!.Value, j.DeadlineUtc.Value)
-                : j.LeaseUntilUtc) - DateTimeOffset.UtcNow)!.Value.TotalSeconds)
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        return ToWakeDelay(seconds);
-    }
+    private static Expression<Func<DeviceModelJob, bool>> Running(Guid jobId, int attempt)
+        => j => j.Id == jobId && j.State == DeviceModelJobStates.Running && j.Attempts == attempt;
 
-    private static TimeSpan? ToWakeDelay(double? seconds) => seconds is null ? null : TimeSpan.FromSeconds(Math.Max(1, seconds.Value));
-
-    private static Expression<Func<DeviceModelJob, bool>> HeldBy(Guid jobId, string workerId)
-        => j => j.Id == jobId && j.State == DeviceModelJobStates.Running && j.ClaimedBy == workerId
-            && j.LeaseUntilUtc > DateTimeOffset.UtcNow;
-
-    public async Task<bool> RenewLeaseAsync(Guid jobId, string workerId, TimeSpan lease,
-        CancellationToken cancellationToken)
-        => await db.DeviceModelJobs.Where(HeldBy(jobId, workerId)).ExecuteUpdateAsync(s => s
-            .SetProperty(j => j.LeaseUntilUtc, j => DateTimeOffset.UtcNow + lease)
-            .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false) == 1;
-
-    public async Task<bool> TryCompleteAsync(Guid jobId, string workerId, string state, string? reason, Guid? modelEventId, CancellationToken cancellationToken)
+    public async Task<bool> TryCompleteAsync(Guid jobId, int attempt, string state, string? reason, Guid? modelEventId, CancellationToken cancellationToken)
     {
         if (modelEventId is null)
-            return await db.DeviceModelJobs.Where(HeldBy(jobId, workerId)).ExecuteUpdateAsync(s => s
+            return await db.DeviceModelJobs.Where(Running(jobId, attempt)).ExecuteUpdateAsync(s => s
                 .SetProperty(j => j.State, state)
                 .SetProperty(j => j.ResultReason, reason)
-                .SetProperty(j => j.ClaimedBy, (string?)null)
-                .SetProperty(j => j.LeaseUntilUtc, (DateTimeOffset?)null)
                 .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false) == 1;
-        return await db.DeviceModelJobs.Where(HeldBy(jobId, workerId)).ExecuteUpdateAsync(s => s
+        return await db.DeviceModelJobs.Where(Running(jobId, attempt)).ExecuteUpdateAsync(s => s
             .SetProperty(j => j.State, state)
             .SetProperty(j => j.ResultReason, reason)
             .SetProperty(j => j.ModelEventId, modelEventId)
-            .SetProperty(j => j.ClaimedBy, (string?)null)
-            .SetProperty(j => j.LeaseUntilUtc, (DateTimeOffset?)null)
             .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false) == 1;
     }
 
@@ -232,26 +201,24 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
                 .SetProperty(j => j.State, state)
                 .SetProperty(j => j.ResultReason, reason)
                 .SetProperty(j => j.ModelEventId, modelEventId)
-                .SetProperty(j => j.ClaimedBy, (string?)null)
-                .SetProperty(j => j.LeaseUntilUtc, (DateTimeOffset?)null)
                 .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false) == 1;
 
-    public async Task<bool> SetRedescribeRetryReasonAsync(Guid jobId, string workerId, string reason, CancellationToken cancellationToken)
-        => await db.DeviceModelJobs.Where(HeldBy(jobId, workerId)).Where(j => j.Kind == DeviceModelJobKinds.Redescribe).ExecuteUpdateAsync(s => s
+    public async Task<bool> SetRedescribeRetryReasonAsync(Guid jobId, int attempt, string reason, CancellationToken cancellationToken)
+        => await db.DeviceModelJobs.Where(Running(jobId, attempt)).Where(j => j.Kind == DeviceModelJobKinds.Redescribe).ExecuteUpdateAsync(s => s
             .SetProperty(j => j.ResultReason, reason)
             .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false) == 1;
 
-    public async Task<DeviceModelJobRetryOutcome> ScheduleRetryAsync(Guid jobId, string workerId, TimeSpan delay, CancellationToken cancellationToken)
+    public async Task<DeviceModelJobRetryOutcome> ScheduleRetryAsync(Guid jobId, int attempt, TimeSpan delay, CancellationToken cancellationToken)
     {
         var delaySeconds = Math.Max(0, delay.TotalSeconds);
-        for (var attempt = 0; ; attempt++)
+        for (var round = 0; ; round++)
         {
             try
             {
                 var states = await db.Database.SqlQuery<string>($"""
                     WITH mine AS (
                         SELECT id, kind, device_id, model_event_id, changed_keys FROM core.device_model_jobs
-                        WHERE id = {jobId} AND state = 'running' AND claimed_by = {workerId} AND lease_until > now()
+                        WHERE id = {jobId} AND state = 'running' AND attempts = {attempt}
                         FOR UPDATE
                     ), folded AS (
                         UPDATE core.device_model_jobs AS sibling
@@ -269,26 +236,17 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
                     UPDATE core.device_model_jobs AS job
                     SET state = CASE WHEN EXISTS (SELECT 1 FROM folded) THEN 'done' ELSE 'queued' END,
                         result_reason = CASE WHEN EXISTS (SELECT 1 FROM folded) THEN 'merged' ELSE job.result_reason END,
-                        claimed_by = NULL, lease_until = NULL,
                         next_attempt_at = CASE WHEN EXISTS (SELECT 1 FROM folded) THEN job.next_attempt_at ELSE now() + ({delaySeconds} * interval '1 second') END,
                         updated_at = now()
                     FROM mine WHERE job.id = mine.id
                     RETURNING job.state AS "Value"
                     """).ToListAsync(cancellationToken).ConfigureAwait(false);
-                return states.Count == 0 ? DeviceModelJobRetryOutcome.NotOwned
+                return states.Count == 0 ? DeviceModelJobRetryOutcome.NotRunning
                     : states[0] == DeviceModelJobStates.Done ? DeviceModelJobRetryOutcome.Merged : DeviceModelJobRetryOutcome.Requeued;
             }
-            catch (Exception ex) when (attempt < 2 && IsQueuedSlotViolation(ex)) { }
+            catch (Exception ex) when (round < 2 && IsQueuedSlotViolation(ex)) { }
         }
     }
-
-    public async Task<bool> ReleaseClaimAsync(Guid jobId, string workerId, CancellationToken cancellationToken)
-        => await db.DeviceModelJobs
-            .Where(j => j.Id == jobId && j.State == DeviceModelJobStates.Running && j.ClaimedBy == workerId)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(j => j.LeaseUntilUtc, j => DateTimeOffset.UtcNow)
-                .SetProperty(j => j.ClaimedBy, (string?)null)
-                .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false) == 1;
 
     public async Task<int> DeleteExpiredAsync(TimeSpan retention, CancellationToken cancellationToken)
     {
