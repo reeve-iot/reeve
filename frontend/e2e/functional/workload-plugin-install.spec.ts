@@ -62,7 +62,7 @@ test.describe('virtual-devices arrives as a deployed workload', () => {
     await dialog.getByLabel('plugin repository display name').fill('Virtual Devices (local mirror)')
     await dialog.getByRole('button', { name: 'Add' }).click()
 
-    const row = page.getByRole('row').filter({ hasText: 'reeve-plugin-virtual-devices' })
+    const row = page.getByRole('row').filter({ hasText: MIRROR_REFERENCE })
     await expect(row).toBeVisible({ timeout: 15_000 })
 
     const synced = page.waitForResponse(
@@ -72,7 +72,7 @@ test.describe('virtual-devices arrives as a deployed workload', () => {
     expect((await synced).ok(), 'sync the mirror repository').toBe(true)
 
     await page.goto('/app/admin/plugin-marketplace')
-    const card = page.locator('[data-testid^="marketplace-card-"]').filter({ hasText: /virtual devices/i }).first()
+    const card = page.getByTestId(`marketplace-card-${MIRROR_REFERENCE}`)
     await expect(card).toBeVisible({ timeout: 30_000 })
     await card.getByRole('button', { name: /install/i }).click()
 

@@ -156,7 +156,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
 
     private static async Task<Guid> CreateWorkflowAsync(PoolHostArrangement rig, FencedReplica at, string definition)
     {
-        await rig.WaitConnectedAtFactoryHostAsync();
+        await rig.WaitConnectedAtEveryHostAsync();
         var created = await PoolHostArrangement.Within(
             at.Client.PostAsJsonAsync("/api/workflows", new CreateWorkflowRequest("Pool block stop", null, SeededWorkflow.WellFormed(definition), null, null)),
             PoolHostBounds.Rest,
@@ -260,7 +260,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
     private static async Task<DebugRun> StartDebugRunAsync(
         PoolHostArrangement rig, FencedReplica at, string definition, string breakpoint, Func<WorkflowResponse, Task>? inspectStored = null)
     {
-        await rig.WaitConnectedAtFactoryHostAsync();
+        await rig.WaitConnectedAtEveryHostAsync();
         var client = at.Client;
         var created = await PoolHostArrangement.Within(
             client.PostAsJsonAsync("/api/workflows", new CreateWorkflowRequest("Pool block run", null, SeededWorkflow.WellFormed(definition), null, null)),
