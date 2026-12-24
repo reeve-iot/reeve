@@ -410,6 +410,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
         var preflight = new DemoContentPreflight(
             dbContext, WorkloadsTestContext.For(dbContext), Substitute.For<IResourceIndexService>(), PassingPreflight(),
             Reeve.Application.Versioning.HostRuntimeVersion.Current,
+            () => throw new InvalidOperationException("The pools are not asked while an instance exists."),
             NullLogger<DemoContentPreflight>.Instance);
 
         var response = await preflight.CheckAsync(CancellationToken.None);

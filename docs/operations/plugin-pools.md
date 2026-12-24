@@ -88,7 +88,7 @@ The same request is `POST /api/plugins/pools` with the `id`, the `name`, the `pa
 `POST /api/applications/types/plugin-pool/preview`.
 The generic application routes refuse to deploy or remove a pool: a pool is deployed and deleted only through the Pools
 tab, which creates and deletes its row with its application. Starting and stopping a pool are the application's own
-(Start and Stop on the pool's card, `PUT /api/applications/{id}/enabled`). A stopped pool is not connected, and its
+(Start and Stop on the pool's card, `PUT /api/applications/{id}/enabled`). Stop asks first and names the plugins that stop with the pool. A stopped pool is not connected, and its
 types do not run.
 
 Each pool's card has its workload's state, Start or Stop, the settings the pool runs with, Replicas, New token and
@@ -565,7 +565,8 @@ and from the moment the client loses it.
   pool and the replicas that report the fault ([how the alert is
   filled](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)). An instance whose start met the absent pool raises no
   `plugin.load_fault` of its own, and an instance with another fault keeps its own alert. The check runs every 30 seconds
-  and clears at the first pass after the pool is back.
+  and clears at the first pass after the pool is back. For a pool you stopped, the text says that the pool is stopped
+  instead of naming the replicas and their faults, and `plugin.pool_degraded` is not raised.
 - **Devices of a running instance.** The proxies of a pool one replica cannot reach read Unknown with "pool unreachable"
   on that replica, and the instance stays recorded as running. The alert alone does not change the devices: the devices
   of the pool's instances read Offline only while the alert is marked as lost everywhere, which is the case when every serving
@@ -839,7 +840,7 @@ time in memory: whenever a replica takes over the check, even one that ran it be
 alert is up to 2 minutes later, and a standing alert stays open meanwhile.
 
 A pool whose [required process count](#a-pools-required-process-count) is 0 raises neither this alert nor
-`plugin.pool_not_connected`. A pool with no active silo at all raises both, once their waits have passed: the
+`plugin.pool_not_connected`. A stopped pool raises only `plugin.pool_not_connected`. A running pool with no active replica at all raises both, once their waits have passed: the
 `plugin.pool_not_connected` text names why the backend cannot connect, the degraded text says how many replicas are
 missing.
 

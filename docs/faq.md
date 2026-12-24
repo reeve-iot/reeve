@@ -160,7 +160,8 @@ uninstall. Uninstall and install again with the binding resolved.
 ### Sensitive plugin settings show `***`
 
 Sensitive values are returned masked. Submitting the mask back keeps the stored value; with no stored value the key is
-dropped. A denied outbound call from a plugin is fixed with a host grant for that plugin, never with an operator
+dropped. A value that holds the mask together with other text is refused: to change a hidden value, enter the whole new
+value. A denied outbound call from a plugin is fixed with a host grant for that plugin, never with an operator
 allowlist entry. Operator allowlist entries (the list also covers on-premises hosts that resolve to private ranges)
 are read live and need no restart, and an `egress.denied` alert clears itself after the next allowed call to the
 same host and port.

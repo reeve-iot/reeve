@@ -56,13 +56,15 @@ internal sealed class OpsArea : ContractArea
             .Response<CompleteOnboardingResponse>()
             .Response<DemoContentPreflightResponse>()
             .Request<CompleteOnboardingRequest>()
-            .Rename(typeof(DemoContentSeedStates), "DemoContentSeedState");
+            .Rename(typeof(DemoContentSeedStates), "DemoContentSeedState")
+            .Rename(typeof(DemoContentBlockers), "DemoContentBlocker");
         area.Member<DemoContentSeedStatusResponse>(nameof(DemoContentSeedStatusResponse.State)).Constants(typeof(DemoContentSeedStates))
             .Member<OnboardingStatusResponse>(nameof(OnboardingStatusResponse.HomeAlreadyConfigured)).Default(false, MayBeAbsent)
             .Member<DemoContentSeedStatusResponse>(nameof(DemoContentSeedStatusResponse.Outcome)).Optional(MayBeAbsent)
             .Member<DemoContentSeedStatusResponse>(nameof(DemoContentSeedStatusResponse.Detail)).Optional(MayBeAbsent)
             .Member<DemoContentSeedStatusResponse>(nameof(DemoContentSeedStatusResponse.DeviceCount)).Default(0, MayBeAbsent)
             .Member<DemoContentPreflightResponse>(nameof(DemoContentPreflightResponse.Reason)).Optional(MayBeAbsent)
+            .Member<DemoContentPreflightResponse>(nameof(DemoContentPreflightResponse.Blocker)).Constants(typeof(DemoContentBlockers)).Optional(MayBeAbsent)
             .Member<CompleteOnboardingResponse>(nameof(CompleteOnboardingResponse.DemoSeed)).Optional(MayBeAbsent);
     }
 }

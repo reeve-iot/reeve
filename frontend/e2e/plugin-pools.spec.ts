@@ -73,6 +73,7 @@ test.describe('plugin pools deployed by Reeve', () => {
     await expectPooledTypeRunsIn(api, DEFAULT_POOL)
 
     await page.getByTestId(`pool-${poolId}`).getByRole('button', { name: /^Stop / }).click({ timeout: POLL_TIMEOUT_MS })
+    await page.getByRole('dialog').getByRole('button', { name: 'Stop' }).click()
     await expectPoolConnected(api, poolId, false)
 
     const refusedMove = await requestMoveInPanel(page, DEFAULT_POOL, poolId)

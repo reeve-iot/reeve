@@ -31,6 +31,7 @@ import { featureKeys } from '../../contracts/featureKeys'
 import { LazyLocationPicker } from '../location/LazyLocationPicker'
 import type { DemoContentSeedStatusResponse, OnboardingStatusResponse } from '../../contracts/generated/ops'
 import { ReeveMark } from '../../components/ReeveMark'
+import { PoolBlockerNotice } from './PoolBlockerNotice'
 import { WORKLOAD_SETTINGS_PATH } from '../workloads/workloadSettingsPath'
 import { DecimalField } from '../../components/DecimalField'
 import { DecimalGuardContext, useDecimalGuard } from '../../lib/decimalGuard'
@@ -60,6 +61,8 @@ function getBrowserLocale(): { timezone: string; locale: string } {
     return { timezone: '', locale: '' }
   }
 }
+
+const PLUGIN_POOLS_PATH = '/app/admin/plugin-pools'
 
 const DEMO_PREFLIGHT_RECHECK_MS = 5_000
 
@@ -478,7 +481,15 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
                 </CardActionArea>
               </Card>
 
-              {demoBlocked ? (
+              {demoBlocked && demoPreflight.data?.blocker ? (
+                <PoolBlockerNotice
+                  preflight={demoPreflight.data}
+                  disabled={submitting}
+                  onOpenPools={() => handleComplete(false, PLUGIN_POOLS_PATH)}
+                />
+              ) : null}
+
+              {demoBlocked && !demoPreflight.data?.blocker ? (
                 <Alert
                   severity="warning"
                   data-testid="demo-preflight-blocked"

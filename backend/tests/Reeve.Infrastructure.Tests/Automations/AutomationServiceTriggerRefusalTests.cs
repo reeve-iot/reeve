@@ -53,6 +53,22 @@ public sealed class AutomationServiceTriggerRefusalTests : IAsyncDisposable
         await db.SaveChangesAsync();
     }
 
+    [Fact]
+    public async Task An_edit_that_extends_the_masked_webhook_secret_is_refused_and_keeps_the_trigger()
+    {
+        await SeedAutomationAsync();
+        const string before = """{"webhookId":"door","secret":"first"}""";
+        var trigger = new AutomationTrigger(Guid.NewGuid(), automationId, "Webhook", before, true, Now);
+        db.AutomationTriggers.Add(trigger);
+        await db.SaveChangesAsync();
+
+        var act = () => Service().UpdateTriggerAsync(userId, automationId, trigger.Id,
+            new UpdateAutomationTriggerRequest("Webhook", """{"webhookId":"door","secret":"***second"}"""));
+
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*'secret'*");
+        (await db.AutomationTriggers.AsNoTracking().SingleAsync()).ConfigurationJson.Should().Be(before);
+    }
+
     private async Task<Guid> SeedDeviceAsync(string deviceType, CanonicalDevice? typedState, CapabilityAvailabilityDescriptor? descriptor = null)
     {
         var deviceId = Guid.NewGuid();

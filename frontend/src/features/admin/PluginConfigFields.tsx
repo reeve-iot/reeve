@@ -6,6 +6,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import type { PluginConfigFieldResponse } from '../../contracts/generated/plugins'
 import { SecretField } from '../secrets/SecretField'
+import { LargeTextField } from '../secrets/LargeTextField'
 import { PluginSelectField } from './PluginSelectField'
 import { configHostFieldErrors, configHostModesByField } from './pluginConfigHosts'
 
@@ -110,19 +111,16 @@ export function PluginConfigFields({
 
         if (kind === 'largetext') {
           return (
-            <TextField
+            <LargeTextField
               key={field.name}
               label={field.label}
-              size="small"
-              multiline
               rows={6}
               value={value}
               disabled={disabled}
-              onChange={(event) => onChange(field.name, event.target.value)}
+              onChange={(next) => onChange(field.name, next)}
               required={field.required}
-              helperText={error ?? field.description}
+              helperText={error ?? field.description ?? undefined}
               error={Boolean(error)}
-              fullWidth
             />
           )
         }

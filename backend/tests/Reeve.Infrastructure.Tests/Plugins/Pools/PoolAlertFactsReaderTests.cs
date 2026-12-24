@@ -6,7 +6,10 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans.Runtime;
 using Reeve.Application.ReplicaStatus;
+using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
+using Reeve.Domain.Workloads;
+using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -91,6 +94,31 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
 
         facts.ConnectingPools.Should().ContainSingle().Which.Silos.Should().BeNull();
         await membership.DidNotReceiveWithAnyArgs().ReadAllAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task A_pool_whose_application_is_switched_off_reads_as_stopped_and_has_its_membership_left_unread()
+    {
+        await SeedAsync(Deployed("running", enabled: true), Deployed("stopped", enabled: false));
+        Table("running", Silo(SiloStatus.Active, TimeSpan.FromSeconds(10)));
+
+        var facts = await Reader().ReadAsync(CancellationToken.None);
+
+        facts.ConnectingPools.Select(pool => (pool.PoolId, pool.Stopped, pool.Silos)).Should().Equal(
+            ("running", false, new PoolSilos.Counted(1)), ("stopped", true, null));
+        await membership.DidNotReceive().ReadAllAsync("stopped", Arg.Any<CancellationToken>());
+    }
+
+    private PluginPool Deployed(string id, bool enabled)
+    {
+        var application = new WorkloadApplication(Guid.NewGuid(), "plugin-pool", id,
+            new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)), null, Now);
+        application.SetEnabled(enabled, Now);
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.WorkloadApplications.Add(application);
+        db.SaveChanges();
+        return PluginPool.ForApplication(id, id, "hash", "protected", application.Id, Now);
     }
 
     private PoolAlertFactsReader Reader() => new(services.GetRequiredService<IServiceScopeFactory>(), membership, proxies, clock);

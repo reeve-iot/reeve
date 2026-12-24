@@ -272,6 +272,15 @@ describe('DebugPanel', () => {
     expect(screen.getByTestId('debug-command-error')).toHaveTextContent(/WrongState/)
   })
 
+  it('says that a lost session no longer follows the run, and claims no state for it', () => {
+    render(<DebugPanel {...defaultProps} session={null} isConnected sessionLost />)
+
+    expect(screen.getByTestId('debug-session-lost')).toHaveTextContent(/A run that was paused either goes on or is cancelled/)
+    expect(screen.queryByText('Connected')).not.toBeInTheDocument()
+    expect(screen.queryByText('Running')).not.toBeInTheDocument()
+    expect(screen.getByTestId('debug-kill-button')).toBeDisabled()
+  })
+
   it('shows no refusal when the last command took effect', () => {
     render(<DebugPanel {...defaultProps} commandError={null} />)
     expect(screen.queryByTestId('debug-command-error')).not.toBeInTheDocument()

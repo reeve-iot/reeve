@@ -27,7 +27,7 @@ export const EditToolbar: React.FC<EditToolbarProps> = ({ dashboardId, type }) =
   const { save, isSaving } = useSaveDashboard(dashboardId, type)
   const { publish, isPublishing, publishError, resetPublish } = usePublishDashboard()
 
-  const { ConfirmDialog } = useUnsavedChanges(isEditMode && isDirty, { context: 'dashboard' })
+  const { confirmDialog } = useUnsavedChanges(isEditMode && isDirty, { context: 'dashboard' })
 
   const handleSave = async () => {
     if (draftDefinition) {
@@ -125,7 +125,7 @@ export const EditToolbar: React.FC<EditToolbarProps> = ({ dashboardId, type }) =
       </Alert>
     </Snackbar>
 
-    <ConfirmDialog />
+    {confirmDialog}
 
     <AppConfirmDialog
       open={publishConfirmOpen}

@@ -16,6 +16,7 @@ import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
 import { errorMessage } from '../workloads/deployment/deploymentErrors'
@@ -63,14 +64,21 @@ interface Review {
   preview: ApplicationPreviewResponse
 }
 
+interface PoolIdentity {
+  id: string
+  name: string
+}
+
 export function DeployPoolDialog({
   open,
   type,
+  suggested,
   onClose,
   onDeployed,
 }: {
   open: boolean
   type: ApplicationType | null
+  suggested?: PoolIdentity
   onClose: () => void
   onDeployed: (pool: PluginPoolResponse) => void
 }) {
@@ -79,7 +87,7 @@ export function DeployPoolDialog({
       <DialogTitle id="deploy-pool-title">Deploy a pool</DialogTitle>
       {open ? (
         type ? (
-          <DeployPoolSteps type={type} onClose={onClose} onDeployed={onDeployed} />
+          <DeployPoolSteps type={type} suggested={suggested} onClose={onClose} onDeployed={onDeployed} />
         ) : (
           <>
             <DialogContent>
@@ -97,10 +105,12 @@ export function DeployPoolDialog({
 
 function DeployPoolSteps({
   type,
+  suggested,
   onClose,
   onDeployed,
 }: {
   type: ApplicationType
+  suggested?: PoolIdentity
   onClose: () => void
   onDeployed: (pool: PluginPoolResponse) => void
 }) {
@@ -108,8 +118,8 @@ function DeployPoolSteps({
   const canApprove = hasPermission('workloads.approve', permissions)
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
   const manifestJson = useMemo(() => manifestJsonOf(type.deploymentJson), [type.deploymentJson])
-  const [id, setId] = useState('')
-  const [name, setName] = useState('')
+  const [id, setId] = useState(suggested?.id ?? '')
+  const [name, setName] = useState(suggested?.name ?? '')
   const [replicasText, setReplicasText] = useState('1')
   const replicas = parseReplicas(replicasText)
   const [missingIdentity, setMissingIdentity] = useState(false)
@@ -361,6 +371,13 @@ export function PoolReplicasDialog({ pool, onClose }: { pool: PluginPoolResponse
   )
 }
 
+function stopMessage(pool: PluginPoolResponse): string {
+  const plugins = (pool.types ?? []).map((type) => type.displayName ?? type.pluginTypeId)
+  return plugins.length === 0
+    ? `Stop the pool ${pool.name}? No plugin runs in it.`
+    : `Stop the pool ${pool.name}? These plugins stop with it, and their devices do not answer until you start the pool again: ${plugins.join(', ')}.`
+}
+
 export function PoolApplicationSection({
   pool,
   application,
@@ -372,12 +389,14 @@ export function PoolApplicationSection({
 }) {
   const invalidate = useInvalidatePools()
   const [showSettings, setShowSettings] = useState(false)
+  const [confirmingStop, setConfirmingStop] = useState(false)
   const labels = poolLabels(pool.id)
   const manifestJson = useMemo(() => manifestJsonOf(application?.deploymentJson), [application?.deploymentJson])
 
   const enabledMutation = useMutation({
     mutationFn: (target: Application) => apiClient.applications.setEnabled(target.id, !target.enabled),
     onSuccess: invalidate,
+    onSettled: () => setConfirmingStop(false),
   })
 
   if (pool.applicationId === null) {
@@ -418,7 +437,7 @@ export function PoolApplicationSection({
         <Button
           size="small"
           variant="outlined"
-          onClick={() => enabledMutation.mutate(application)}
+          onClick={() => (application.enabled ? setConfirmingStop(true) : enabledMutation.mutate(application))}
           disabled={enabledMutation.isPending || updating}
           aria-label={`${application.enabled ? 'Stop' : 'Start'} ${pool.name}`}
         >
@@ -435,6 +454,15 @@ export function PoolApplicationSection({
           </Button>
         ) : null}
       </Stack>
+      <ConfirmDialog
+        open={confirmingStop}
+        title="Stop pool"
+        message={stopMessage(pool)}
+        confirmLabel="Stop"
+        busy={enabledMutation.isPending}
+        onConfirm={() => enabledMutation.mutate(application)}
+        onCancel={() => setConfirmingStop(false)}
+      />
       {enabledMutation.error ? (
         <Alert severity="error" role="alert">
           {errorMessage(enabledMutation.error, 'The pool could not be started or stopped.')}

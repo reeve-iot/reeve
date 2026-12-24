@@ -726,8 +726,8 @@ Pin the next release only once every backend pod runs the previous one and is re
 A stack with one backend moves to the release you check out. Run this in `deploy/`:
 
 ```bash
-git fetch --depth 1 origin tag v1.6.0
-git checkout v1.6.0
+git fetch --depth 1 origin tag v1.6.1
+git checkout v1.6.1
 docker compose pull
 docker compose up -d --wait
 ```

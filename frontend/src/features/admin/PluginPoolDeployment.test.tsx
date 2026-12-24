@@ -460,6 +460,7 @@ describe('The deployment of a pool', () => {
     render(<PluginPoolsPage />)
 
     await user.click(await screen.findByRole('button', { name: 'Stop Garage pool' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Stop' }))
 
     const start = await screen.findByRole('button', { name: 'Start Garage pool' })
     expect(within(screen.getByTestId('pool-garage-application')).getByText('Stopped', { selector: '.MuiChip-label' }))
@@ -471,6 +472,26 @@ describe('The deployment of a pool', () => {
       { id: GARAGE_APP_ID, body: { enabled: false } },
       { id: GARAGE_APP_ID, body: { enabled: true } },
     ])
+  })
+
+  it('names the plugins that a stop takes down and stops nothing when it is cancelled', async () => {
+    pools = [{
+      ...GARAGE_POOL,
+      types: [
+        { pluginTypeId: 'sonoff', displayName: 'Sonoff', instances: [] },
+        { pluginTypeId: 'matter', displayName: null, instances: [] },
+      ],
+    }]
+    const user = setupUser()
+    render(<PluginPoolsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Stop Garage pool' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('their devices do not answer until you start the pool again: Sonoff, matter.')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(recorded.enabled).toEqual([])
   })
 
   it('opens its settings with the values it runs with and saves them', async () => {

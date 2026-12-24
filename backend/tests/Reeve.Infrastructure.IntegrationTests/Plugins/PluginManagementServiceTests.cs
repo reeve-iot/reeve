@@ -701,6 +701,27 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
+    public async Task An_update_that_extends_the_mask_is_refused_and_keeps_the_stored_secret()
+    {
+        var factory = CreateFactory("plugin.test", hasSensitiveFields: true);
+        var (service, dbContext) = CreateService(nameof(An_update_that_extends_the_mask_is_refused_and_keeps_the_stored_secret),
+            new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory });
+        var created = await service.CreateInstanceAsync(actorUserId,
+            new CreatePluginInstanceRequest("plugin.test", "Secure", false,
+                new Dictionary<string, string> { ["host"] = "h1", ["apiKey"] = "first-key" }),
+            CancellationToken.None);
+
+        var act = () => service.UpdateInstanceAsync(actorUserId, created.Id,
+            new UpdatePluginInstanceRequest("Secure", false,
+                new Dictionary<string, string> { ["host"] = "h1", ["apiKey"] = "***\nsecond-key" }),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*'apiKey'*");
+        var store = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance);
+        (await store.GetInstanceConfigAsync(created.Id))["apiKey"].Should().Be("first-key");
+    }
+
+    [Fact]
     public async Task A_password_field_the_schema_does_not_mark_sensitive_is_encrypted_masked_and_kept_by_a_masked_update()
     {
         var factory = Substitute.For<IPluginFactory>();
