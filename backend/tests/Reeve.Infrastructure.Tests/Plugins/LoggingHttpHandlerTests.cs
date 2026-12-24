@@ -20,6 +20,45 @@ public sealed class LoggingHttpHandlerTests
             => Task.FromResult(responder(request));
     }
 
+    private sealed class UnansweringHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Entered.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            throw new InvalidOperationException("The delay ended without a cancellation.");
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_unanswered_call_is_recorded_only_when_asked_for(bool recordUnanswered)
+    {
+        var sink = new CapturingSink();
+        var inner = new UnansweringHandler();
+        var client = new HttpClient(new LoggingHttpHandler(sink, HttpCallPathPolicy.Verbatim, recordUnanswered) { InnerHandler = inner });
+        using var cancel = new CancellationTokenSource();
+
+        var sent = client.GetAsync("https://slow.example.com/ping?secret=1", cancel.Token);
+        await inner.Entered.Task;
+        await cancel.CancelAsync();
+
+        await ((Func<Task>)(() => sent)).Should().ThrowAsync<OperationCanceledException>();
+        if (!recordUnanswered)
+        {
+            sink.Records.Should().BeEmpty();
+            return;
+        }
+
+        var r = sink.Records.Should().ContainSingle().Subject;
+        r.StatusCode.Should().BeNull();
+        r.Error.Should().Be(LoggingHttpHandler.NoResponseError);
+        r.Path.Should().Be("/ping");
+    }
+
     private static HttpClient BuildClient(IHttpCallSink sink, HttpMessageHandler inner)
         => new(new LoggingHttpHandler(sink, HttpCallPathPolicy.Verbatim) { InnerHandler = inner });
 

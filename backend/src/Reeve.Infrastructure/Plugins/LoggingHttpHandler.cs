@@ -8,9 +8,14 @@ public sealed class LoggingHttpHandler : DelegatingHandler
 {
     private readonly IHttpCallSink _sink;
     private readonly HttpCallPathPolicy _pathPolicy;
+    private readonly bool _recordUnanswered;
 
-    public LoggingHttpHandler(IHttpCallSink sink, HttpCallPathPolicy pathPolicy = HttpCallPathPolicy.Redacted)
+    public const string NoResponseError = "no response";
+
+    public LoggingHttpHandler(
+        IHttpCallSink sink, HttpCallPathPolicy pathPolicy = HttpCallPathPolicy.Redacted, bool recordUnanswered = false)
     {
+        _recordUnanswered = recordUnanswered;
         _sink = sink ?? throw new ArgumentNullException(nameof(sink));
         _pathPolicy = pathPolicy;
     }
@@ -32,6 +37,12 @@ public sealed class LoggingHttpHandler : DelegatingHandler
             stopwatch.Stop();
             _sink.Record(new HttpCallRecord(method, host, path, (int)response.StatusCode, stopwatch.ElapsedMilliseconds, Error: null, Port: uri?.Port));
             return response;
+        }
+        catch (OperationCanceledException) when (_recordUnanswered)
+        {
+            stopwatch.Stop();
+            _sink.Record(new HttpCallRecord(method, host, path, StatusCode: null, stopwatch.ElapsedMilliseconds, Error: NoResponseError, Port: uri?.Port));
+            throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
