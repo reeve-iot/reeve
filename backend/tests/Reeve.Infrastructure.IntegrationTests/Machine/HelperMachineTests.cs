@@ -69,6 +69,7 @@ public sealed class HelperMachineTests
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         reference.Should().Be("3");
+        ReeveMachineChecks.OutputOf(run, "inc", "ValueJson").GetString().Should().Be("3");
         cut.CrashCuts.Should().BeGreaterThan(0);
         var untouched = ReeveMachineChecks.WorldsWithoutEffect(cut);
         values.Count(value => value == "0").Should().Be(untouched);

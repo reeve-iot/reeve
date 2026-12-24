@@ -69,8 +69,6 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
             _feed,
             clock,
             Options.Create(new HelpersOptions { MaxHelpers = 500 }),
-            NullLogger<HelperService>.Instance,
-            NullLogger<HelperCoalescer>.Instance,
             ExpressionDependencyWalker.Instance,
             new NoOpHelperEvaluationQueue(),
             new HelperTypedTreeCache(),
@@ -78,7 +76,6 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        await _helpers.DisposeAsync();
         await _services.DisposeAsync();
         await _seed.DisposeAsync();
     }
@@ -477,18 +474,6 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Increments_queued_before_a_change_from_Counter_are_dropped()
-    {
-        var counter = await ValueHelperAsync(HelperType.Counter, "presses", "3");
-        await _helpers.IncrementAsync(counter.Id, 5, CancellationToken.None);
-        await _helpers.UpdateAsync(counter.Id, Retype(counter, HelperType.Number, "1"), CancellationToken.None);
-        await Task.Delay(TimeSpan.FromSeconds(1));
-
-        var stored = await StoredAsync(counter.Id);
-        (stored.Type, stored.ValueJson).Should().Be(("Number", "1"));
-    }
-
-    [Fact]
     public async Task An_expression_helper_does_not_become_a_value_helper()
     {
         var score = await DerivedHelperAsync("score", "1 + 2", "Int");
@@ -523,7 +508,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
     {
         var flag = await ValueHelperAsync(HelperType.Boolean, "flag", "true");
         var clock = new HookClock(Now);
-        await using var racing = ServiceOver(clock);
+        var racing = ServiceOver(clock);
         clock.OnRead = () => ChangeTypeBehindTheServiceBack(flag.Id, HelperType.Number);
 
         var act = async () => await racing.SetValueAsync(flag.Id, "false", CancellationToken.None);
@@ -538,7 +523,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
     {
         var flag = await ValueHelperAsync(HelperType.Boolean, "flag", "true");
         var clock = new HookClock(Now);
-        await using var racing = ServiceOver(clock);
+        var racing = ServiceOver(clock);
         clock.OnRead = () => _seed.Helpers.Where(h => h.Id == flag.Id).ExecuteDelete();
 
         var act = async () => await racing.SetValueAsync(flag.Id, "false", CancellationToken.None);
@@ -547,24 +532,31 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_counter_flush_that_loses_the_race_to_a_type_change_stores_nothing()
+    public async Task An_increment_that_loses_the_race_to_a_type_change_is_refused_and_stores_nothing()
     {
         var counter = await ValueHelperAsync(HelperType.Counter, "presses", "3");
         var clock = new HookClock(Now);
-        var fired = new TaskCompletionSource();
-        await using var racing = ServiceOver(clock);
-        clock.OnRead = () =>
-        {
-            ChangeTypeBehindTheServiceBack(counter.Id, HelperType.Number);
-            fired.SetResult();
-        };
+        var racing = ServiceOver(clock);
+        clock.OnRead = () => ChangeTypeBehindTheServiceBack(counter.Id, HelperType.Number);
 
-        await racing.IncrementAsync(counter.Id, 5, CancellationToken.None);
-        await fired.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        var act = async () => await racing.IncrementAsync(counter.Id, 5, CancellationToken.None);
 
+        await act.Should().ThrowAsync<HelperNotACounterDomainException>();
         var stored = await StoredAsync(counter.Id);
         (stored.Type, stored.ValueJson).Should().Be(("Number", "3"));
+    }
+
+    [Fact]
+    public async Task An_increment_of_a_counter_deleted_meanwhile_is_answered_not_found()
+    {
+        var counter = await ValueHelperAsync(HelperType.Counter, "presses", "3");
+        var clock = new HookClock(Now);
+        var racing = ServiceOver(clock);
+        clock.OnRead = () => _seed.Helpers.Where(h => h.Id == counter.Id).ExecuteDelete();
+
+        var act = async () => await racing.IncrementAsync(counter.Id, 5, CancellationToken.None);
+
+        await act.Should().ThrowAsync<HelperNotFoundDomainException>();
     }
 
     [Theory]

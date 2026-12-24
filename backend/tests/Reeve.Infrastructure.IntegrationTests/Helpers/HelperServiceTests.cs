@@ -28,82 +28,54 @@ public sealed class HelperServiceTests
             configJson: "{}");
 
         var replicas = fixture.CreateReplicas(replicaCount);
-        try
+
+        var workers = replicas.Select(replica => Task.Run(async () =>
         {
-            var workers = replicas.Select(replica => Task.Run(async () =>
-            {
-                for (var i = 0; i < incrementsPerReplica; i++)
-                    await replica.IncrementAsync(fixture.HelperId, 1, CancellationToken.None);
-                await replica.FlushCoalescerAsync();
-            })).ToArray();
+            for (var i = 0; i < incrementsPerReplica; i++)
+                await replica.IncrementAsync(fixture.HelperId, 1, CancellationToken.None);
+        })).ToArray();
 
-            await Task.WhenAll(workers);
+        await Task.WhenAll(workers);
 
-            foreach (var replica in replicas)
-                await replica.DisposeAsync();
+        var expected = (long)incrementsPerReplica * replicaCount;
+        var persisted = await fixture.ReadCounterAsync();
 
-            var expected = (long)incrementsPerReplica * replicaCount;
-            var persisted = await fixture.ReadCounterAsync();
-
-            persisted.Should().Be(expected,
-                "every coalesced delta must be applied as an atomic DB add (a per-helper advisory " +
-                "lock serialises cross-replica flushes); no increment may be lost cluster-wide " +
-                $"(expected {expected}, the sum of {replicaCount}×{incrementsPerReplica}).");
-        }
-        finally
-        {
-            foreach (var replica in replicas)
-                await replica.DisposeAsync();
-        }
+        persisted.Should().Be(expected,
+            "every delta must be applied as an atomic DB add (a per-helper advisory " +
+            "lock serialises cross-replica increments); no increment may be lost cluster-wide " +
+            $"(expected {expected}, the sum of {replicaCount}×{incrementsPerReplica}).");
     }
 
     [Fact]
-    public async Task Two_replicas_flushing_overlapping_deltas_sum_exactly()
+    public async Task Two_replicas_incrementing_overlapping_deltas_sum_exactly()
     {
         await using var fixture = await CounterFixture.CreateAsync(
-            nameof(Two_replicas_flushing_overlapping_deltas_sum_exactly),
+            nameof(Two_replicas_incrementing_overlapping_deltas_sum_exactly),
             configJson: "{}");
 
         var replicas = fixture.CreateReplicas(2);
-        try
-        {
-            const int rounds = 50;
-            long expectedDelta = 0;
-            var tasks = new List<Task>();
-            for (var i = 0; i < rounds; i++)
-            {
-                var deltaA = 7L;
-                var deltaB = 3L;
-                expectedDelta += deltaA + deltaB;
-                var a = replicas[0];
-                var b = replicas[1];
-                tasks.Add(Task.Run(async () =>
-                {
-                    await a.IncrementAsync(fixture.HelperId, deltaA, CancellationToken.None);
-                    await a.FlushCoalescerAsync();
-                }));
-                tasks.Add(Task.Run(async () =>
-                {
-                    await b.IncrementAsync(fixture.HelperId, deltaB, CancellationToken.None);
-                    await b.FlushCoalescerAsync();
-                }));
-            }
 
-            await Task.WhenAll(tasks);
-            foreach (var replica in replicas)
-                await replica.FlushCoalescerAsync();
-
-            var persisted = await fixture.ReadCounterAsync();
-            persisted.Should().Be(expectedDelta,
-                "interleaved flushes from two replicas must compose to the exact total of " +
-                "all deltas — proving the persisted apply is an atomic add, not a " +
-                "read-then-write of an absolute value.");
-        }
-        finally
+        const int rounds = 50;
+        long expectedDelta = 0;
+        var tasks = new List<Task>();
+        for (var i = 0; i < rounds; i++)
         {
-            foreach (var replica in replicas)
-                await replica.DisposeAsync();
+            var deltaA = 7L;
+            var deltaB = 3L;
+            expectedDelta += deltaA + deltaB;
+            var a = replicas[0];
+            var b = replicas[1];
+            tasks.Add(Task.Run(() => a.IncrementAsync(fixture.HelperId, deltaA, CancellationToken.None)));
+            tasks.Add(Task.Run(() => b.IncrementAsync(fixture.HelperId, deltaB, CancellationToken.None)));
         }
+
+        await Task.WhenAll(tasks);
+
+        var persisted = await fixture.ReadCounterAsync();
+        persisted.Should().Be(expectedDelta,
+            "interleaved increments from two replicas must compose to the exact total of " +
+            "all deltas — proving the persisted apply is an atomic add, not a " +
+            "read-then-write of an absolute value.");
     }
 
     [Fact]
@@ -114,22 +86,13 @@ public sealed class HelperServiceTests
             configJson: "{}");
 
         var replica = fixture.CreateReplicas(1).Single();
-        try
-        {
-            const int count = 100;
-            for (var i = 0; i < count; i++)
-            {
-                await replica.IncrementAsync(fixture.HelperId, 1, CancellationToken.None);
-                await replica.FlushCoalescerAsync();
-            }
 
-            (await fixture.ReadCounterAsync()).Should().Be(count,
-                "sequential single-replica increments must total exactly");
-        }
-        finally
-        {
-            await replica.DisposeAsync();
-        }
+        const int count = 100;
+        for (var i = 0; i < count; i++)
+            await replica.IncrementAsync(fixture.HelperId, 1, CancellationToken.None);
+
+        (await fixture.ReadCounterAsync()).Should().Be(count,
+            "sequential single-replica increments must total exactly");
     }
 
     [Fact]
@@ -140,28 +103,18 @@ public sealed class HelperServiceTests
             configJson: "{\"min\":0,\"max\":10}");
 
         var replicas = fixture.CreateReplicas(2);
-        try
-        {
-            var workers = replicas.Select(replica => Task.Run(async () =>
-            {
-                for (var i = 0; i < 20; i++)
-                    await replica.IncrementAsync(fixture.HelperId, 1, CancellationToken.None);
-                await replica.FlushCoalescerAsync();
-            })).ToArray();
 
-            await Task.WhenAll(workers);
-            foreach (var replica in replicas)
-                await replica.FlushCoalescerAsync();
-
-            (await fixture.ReadCounterAsync()).Should().Be(10,
-                "the atomic SQL add must clamp at the maximum — " +
-                "the value settles at the ceiling, never above it.");
-        }
-        finally
+        var workers = replicas.Select(replica => Task.Run(async () =>
         {
-            foreach (var replica in replicas)
-                await replica.DisposeAsync();
-        }
+            for (var i = 0; i < 20; i++)
+                await replica.IncrementAsync(fixture.HelperId, 1, CancellationToken.None);
+        })).ToArray();
+
+        await Task.WhenAll(workers);
+
+        (await fixture.ReadCounterAsync()).Should().Be(10,
+            "the atomic SQL add must clamp at the maximum — " +
+            "the value settles at the ceiling, never above it.");
     }
 
     [Fact]
@@ -172,22 +125,73 @@ public sealed class HelperServiceTests
             configJson: "{\"min\":0,\"max\":4,\"wrapAround\":true}");
 
         var replica = fixture.CreateReplicas(1).Single();
-        try
-        {
-            for (var i = 0; i < 7; i++)
-            {
-                await replica.IncrementAsync(fixture.HelperId, 1, CancellationToken.None);
-                await replica.FlushCoalescerAsync();
-            }
 
-            (await fixture.ReadCounterAsync()).Should().Be(2,
-                "wrap-around over [0,4] after 7 increments must yield (0+7) mod 5 = 2 — " +
-                "the modular math must behave identically in SQL.");
-        }
-        finally
+        for (var i = 0; i < 7; i++)
+            await replica.IncrementAsync(fixture.HelperId, 1, CancellationToken.None);
+
+        (await fixture.ReadCounterAsync()).Should().Be(2,
+            "wrap-around over [0,4] after 7 increments must yield (0+7) mod 5 = 2 — " +
+            "the modular math must behave identically in SQL.");
+    }
+
+    [Fact]
+    public async Task An_increment_answers_with_the_value_it_stored()
+    {
+        await using var fixture = await CounterFixture.CreateAsync(
+            nameof(An_increment_answers_with_the_value_it_stored),
+            configJson: "{}");
+        var replica = fixture.CreateReplicas(1).Single();
+
+        var first = await replica.IncrementAsync(fixture.HelperId, 5, CancellationToken.None);
+        var second = await replica.IncrementAsync(fixture.HelperId, 2, CancellationToken.None);
+
+        (first.ValueJson, second.ValueJson).Should().Be(("5", "7"));
+    }
+
+    [Fact]
+    public async Task Every_increment_emits_its_own_change()
+    {
+        await using var fixture = await CounterFixture.CreateAsync(
+            nameof(Every_increment_emits_its_own_change),
+            configJson: "{}");
+        var feed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
+        var changes = new List<(string, string)>();
+        feed.Subscribe((snapshot, _) =>
         {
-            await replica.DisposeAsync();
-        }
+            HelperEventState.TryParse(snapshot.StateJson, out var state);
+            changes.Add((state!.PreviousValue, state.NewValue));
+            return Task.CompletedTask;
+        });
+        var replica = fixture.CreateReplica(feed);
+
+        for (var i = 0; i < 3; i++)
+            await replica.IncrementAsync(fixture.HelperId, 1, CancellationToken.None);
+
+        changes.Should().Equal(("0", "1"), ("1", "2"), ("2", "3"));
+    }
+
+    [Fact]
+    public async Task A_caller_that_gives_up_after_the_commit_does_not_cancel_the_announcement()
+    {
+        await using var fixture = await CounterFixture.CreateAsync(
+            nameof(A_caller_that_gives_up_after_the_commit_does_not_cancel_the_announcement),
+            configJson: "{}");
+        using var caller = new CancellationTokenSource();
+        var feed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
+        CancellationToken? announcedUnder = null;
+        feed.Subscribe((_, token) =>
+        {
+            caller.Cancel();
+            announcedUnder = token;
+            return Task.CompletedTask;
+        });
+        var replica = fixture.CreateReplica(feed);
+
+        var answer = await replica.IncrementAsync(fixture.HelperId, 1, caller.Token);
+
+        answer.ValueJson.Should().Be("1");
+        announcedUnder.Should().NotBeNull();
+        announcedUnder!.Value.IsCancellationRequested.Should().BeFalse();
     }
 
     [Fact]
@@ -197,22 +201,15 @@ public sealed class HelperServiceTests
             nameof(Cycle_closed_by_a_second_replica_is_rejected));
 
         var replicas = fixture.CreateReplicas(2);
-        try
-        {
-            var b = await replicas[0].CreateAsync(Derived(fixture, "cycle_b", "1 > 0"), CancellationToken.None);
-            await replicas[0].CreateAsync(Derived(fixture, "cycle_a", "${helper.cycle_b} == true"), CancellationToken.None);
 
-            var act = () => replicas[1].UpdateAsync(
-                b.Id, new HelperUpdateInput("Cycle B", "{}", ExpressionBody: "${helper.cycle_a} == true"), CancellationToken.None);
+        var b = await replicas[0].CreateAsync(Derived(fixture, "cycle_b", "1 > 0"), CancellationToken.None);
+        await replicas[0].CreateAsync(Derived(fixture, "cycle_a", "${helper.cycle_b} == true"), CancellationToken.None);
 
-            await act.Should().ThrowAsync<HelperCycleDetectedException>(
-                "B -> A closes the A -> B edge that only the database knows about");
-        }
-        finally
-        {
-            foreach (var replica in replicas)
-                await replica.DisposeAsync();
-        }
+        var act = () => replicas[1].UpdateAsync(
+            b.Id, new HelperUpdateInput("Cycle B", "{}", ExpressionBody: "${helper.cycle_a} == true"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<HelperCycleDetectedException>(
+            "B -> A closes the A -> B edge that only the database knows about");
     }
 
     [Fact]
@@ -242,18 +239,12 @@ public sealed class HelperServiceTests
         }
 
         var replica = fixture.CreateReplicas(1).Single();
-        try
-        {
-            var act = () => replica.UpdateAsync(
-                helperBId, new HelperUpdateInput("Cycle B", "{}", ExpressionBody: "${helper.cycle_a} == true"), CancellationToken.None);
 
-            await act.Should().ThrowAsync<HelperCycleDetectedException>(
-                "B -> A closes the A -> B edge that only the database knows about");
-        }
-        finally
-        {
-            await replica.DisposeAsync();
-        }
+        var act = () => replica.UpdateAsync(
+            helperBId, new HelperUpdateInput("Cycle B", "{}", ExpressionBody: "${helper.cycle_a} == true"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<HelperCycleDetectedException>(
+            "B -> A closes the A -> B edge that only the database knows about");
     }
 
     private sealed class CounterFixture : IAsyncDisposable
@@ -272,7 +263,7 @@ public sealed class HelperServiceTests
             await seedContext.SeedUserAsync(userId);
 
             var seedFactory = new FreshContextScopeFactory(connectionString);
-            await using var seedService = BuildService(seedFactory);
+            var seedService = BuildService(seedFactory);
             var created = await seedService.CreateAsync(
                 new HelperCreateInput(
                     Guid.NewGuid(),
@@ -304,6 +295,9 @@ public sealed class HelperServiceTests
                 replicas[i] = BuildService(new FreshContextScopeFactory(ConnectionString));
             return replicas;
         }
+
+        public HelperService CreateReplica(InfrastructureDeviceStateFeed stateFeed) =>
+            BuildService(new FreshContextScopeFactory(ConnectionString), stateFeed);
 
         public async Task<long> ReadCounterAsync()
         {
@@ -377,10 +371,10 @@ public sealed class HelperServiceTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private static HelperService BuildService(IServiceScopeFactory scopeFactory)
+    private static HelperService BuildService(IServiceScopeFactory scopeFactory, InfrastructureDeviceStateFeed? stateFeed = null)
     {
         var clock = new TestClock(new DateTimeOffset(2026, 6, 23, 10, 0, 0, TimeSpan.Zero));
-        var stateFeed = new InfrastructureDeviceStateFeed(
+        stateFeed ??= new InfrastructureDeviceStateFeed(
             NullLogger<InfrastructureDeviceStateFeed>.Instance);
         var options = Options.Create(new HelpersOptions { MaxHelpers = 500 });
 
@@ -389,8 +383,6 @@ public sealed class HelperServiceTests
             stateFeed,
             clock,
             options,
-            NullLogger<HelperService>.Instance,
-            NullLogger<HelperCoalescer>.Instance,
             ExpressionDependencyWalker.Instance,
             new NoOpHelperEvaluationQueue(),
             new HelperTypedTreeCache(),
@@ -411,39 +403,32 @@ public sealed class HelperServiceTests
         await using var fixture = await CycleFixture.CreateAsync(
             nameof(concurrent_creates_closing_a_cycle_cannot_both_commit));
         var replicas = fixture.CreateReplicas(2);
-        try
+
+        var a = await replicas[0].CreateAsync(Derived(fixture, "race_a", "1 > 0"), CancellationToken.None);
+        var b = await replicas[1].CreateAsync(Derived(fixture, "race_b", "1 > 0"), CancellationToken.None);
+
+        await using var holder = new Npgsql.NpgsqlConnection(fixture.ConnectionString);
+        await holder.OpenAsync();
+        await using var holderTx = await holder.BeginTransactionAsync();
+        await using (var take = new Npgsql.NpgsqlCommand(
+            $"SELECT pg_advisory_xact_lock({Reeve.Infrastructure.Locks.HelperGraphAdvisoryLock.Key})",
+            holder, holderTx))
         {
-            var a = await replicas[0].CreateAsync(Derived(fixture, "race_a", "1 > 0"), CancellationToken.None);
-            var b = await replicas[1].CreateAsync(Derived(fixture, "race_b", "1 > 0"), CancellationToken.None);
-
-            await using var holder = new Npgsql.NpgsqlConnection(fixture.ConnectionString);
-            await holder.OpenAsync();
-            await using var holderTx = await holder.BeginTransactionAsync();
-            await using (var take = new Npgsql.NpgsqlCommand(
-                $"SELECT pg_advisory_xact_lock({Reeve.Infrastructure.Locks.HelperGraphAdvisoryLock.Key})",
-                holder, holderTx))
-            {
-                await take.ExecuteNonQueryAsync();
-            }
-
-            var updateA = CaptureAsync(replicas[0].UpdateAsync(
-                a.Id, new HelperUpdateInput("Race A", "{}", ExpressionBody: "${helper.race_b} == true"), CancellationToken.None));
-            var updateB = CaptureAsync(replicas[1].UpdateAsync(
-                b.Id, new HelperUpdateInput("Race B", "{}", ExpressionBody: "${helper.race_a} == true"), CancellationToken.None));
-
-            await WaitForAdvisoryWaitersAsync(fixture.ConnectionString, expected: 2);
-            await holderTx.CommitAsync();
-
-            var outcomes = await Task.WhenAll(updateA, updateB);
-            outcomes.Count(e => e is HelperCycleDetectedException).Should().Be(1,
-                "the second save to take the lock must see the first one's committed edge and refuse the cycle");
-            outcomes.Count(e => e is null).Should().Be(1);
+            await take.ExecuteNonQueryAsync();
         }
-        finally
-        {
-            foreach (var replica in replicas)
-                await replica.DisposeAsync();
-        }
+
+        var updateA = CaptureAsync(replicas[0].UpdateAsync(
+            a.Id, new HelperUpdateInput("Race A", "{}", ExpressionBody: "${helper.race_b} == true"), CancellationToken.None));
+        var updateB = CaptureAsync(replicas[1].UpdateAsync(
+            b.Id, new HelperUpdateInput("Race B", "{}", ExpressionBody: "${helper.race_a} == true"), CancellationToken.None));
+
+        await WaitForAdvisoryWaitersAsync(fixture.ConnectionString, expected: 2);
+        await holderTx.CommitAsync();
+
+        var outcomes = await Task.WhenAll(updateA, updateB);
+        outcomes.Count(e => e is HelperCycleDetectedException).Should().Be(1,
+            "the second save to take the lock must see the first one's committed edge and refuse the cycle");
+        outcomes.Count(e => e is null).Should().Be(1);
     }
 
     [Fact]
@@ -452,34 +437,28 @@ public sealed class HelperServiceTests
         await using var fixture = await CycleFixture.CreateAsync(
             nameof(expression_save_waits_on_the_helper_graph_lock));
         var replica = fixture.CreateReplicas(1).Single();
-        try
+
+        await using var holder = new Npgsql.NpgsqlConnection(fixture.ConnectionString);
+        await holder.OpenAsync();
+        await using var holderTx = await holder.BeginTransactionAsync();
+        await using (var take = new Npgsql.NpgsqlCommand(
+            $"SELECT pg_advisory_xact_lock({Reeve.Infrastructure.Locks.HelperGraphAdvisoryLock.Key})",
+            holder, holderTx))
         {
-            await using var holder = new Npgsql.NpgsqlConnection(fixture.ConnectionString);
-            await holder.OpenAsync();
-            await using var holderTx = await holder.BeginTransactionAsync();
-            await using (var take = new Npgsql.NpgsqlCommand(
-                $"SELECT pg_advisory_xact_lock({Reeve.Infrastructure.Locks.HelperGraphAdvisoryLock.Key})",
-                holder, holderTx))
-            {
-                await take.ExecuteNonQueryAsync();
-            }
-
-            var create = replica.CreateAsync(
-                new HelperCreateInput(
-                    Guid.NewGuid(), HelperType.ExpressionDerived, "waiter", "Waiter",
-                    "null", "{}", null, fixture.UserId, "1 > 0", ResultType: "Boolean"),
-                CancellationToken.None);
-
-            await WaitForAdvisoryWaitersAsync(fixture.ConnectionString, expected: 1);
-            create.IsCompleted.Should().BeFalse("the save must not commit while another holds the graph lock");
-
-            await holderTx.CommitAsync();
-            await create;
+            await take.ExecuteNonQueryAsync();
         }
-        finally
-        {
-            await replica.DisposeAsync();
-        }
+
+        var create = replica.CreateAsync(
+            new HelperCreateInput(
+                Guid.NewGuid(), HelperType.ExpressionDerived, "waiter", "Waiter",
+                "null", "{}", null, fixture.UserId, "1 > 0", ResultType: "Boolean"),
+            CancellationToken.None);
+
+        await WaitForAdvisoryWaitersAsync(fixture.ConnectionString, expected: 1);
+        create.IsCompleted.Should().BeFalse("the save must not commit while another holds the graph lock");
+
+        await holderTx.CommitAsync();
+        await create;
     }
 
     private static HelperCreateInput Derived(CycleFixture fixture, string name, string body) =>
