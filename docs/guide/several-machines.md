@@ -15,11 +15,10 @@ automations and people. They work at the same time: it does not matter which one
 - Reeve controls things that must not stop while you are on holiday, such as heating or locks.
 - You want to restart or repair a machine without the house noticing.
 
-## When not to bother
+## When one machine is enough
 
-- You have one machine. A second copy on it does not help when the machine dies.
-- You would have to learn Kubernetes only for this. A good [backup](backup.md) and a spare mini PC are much less work,
-  if your home can wait until you have restored it.
+For most homes it is. With a good [backup](backup.md) and a spare mini PC you are back after a short restore, and you do not
+need Kubernetes.
 
 ## What happens when a machine dies
 

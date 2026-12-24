@@ -1315,14 +1315,17 @@ A backend that cannot start writes the reason as the last line of its log and ex
 
 The operator status API summarises the permission-filtered cluster, plugin, workload, gateway, security, certificate and build views. A replica that does not answer is named, and the boxes show what the others report. Key-ring metadata is available to `secrets.bind` holders through the status API.
 
-## Deliberately not in the product
+## What Reeve leaves to other tools
 
-- Cloud voice fulfilment. There is no Google Home or Alexa cloud integration. The local Matter bridge reaches those ecosystems instead.
-- An in-application backup action. Use Postgres-native tooling.
-- Video storage. Recording and retention belong to the recorder.
-- A sandbox for the C# scripting block. Access control is the control.
-- Plugin quality tiers or a certification programme. A manifest declaring a quality level is rejected. The only trust signal is a signature the operator's own key list verifies.
-- iOS. The mobile companion is Android only.
+- **Voice assistants.** The local Matter bridge connects Reeve to Apple Home, Google Home and Alexa on your network.
+- **Backup.** PostgreSQL tools and the scripts in `deploy/scripts`. See [backup and
+  restore](../operations/backup-and-restore.md).
+- **Video recording.** A recorder such as Frigate keeps the video. Reeve shows the live picture and reacts to detections.
+- **Trust in plugins.** A signature that your own list of keys verifies. A manifest that declares a quality level is
+  rejected.
+
+The C# scripting block runs without a sandbox, so its permission belongs to administrators only. The mobile companion is
+for Android; other phones use the web application.
 
 ## Device model findings
 

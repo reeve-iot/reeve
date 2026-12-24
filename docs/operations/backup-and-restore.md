@@ -1,9 +1,8 @@
 # Backup and restore
 
-Backup is the infrastructure's job. Reeve has no backup button, no automatic backup and no recovery-point
-claim; it ships scripts, volume labels and this page. You own the frequency, the retention, the storage
-and, above all, proving that a restore works. Nothing in the product warns you when no backup has been
-taken.
+Reeve keeps its data in PostgreSQL, so the tools you trust for any other database work here too. Reeve adds scripts that
+back up, restore and verify, and labels on the volumes worth keeping. You choose how often a backup runs, how long it is
+kept and where. Monitor the backup job and test a restore: Reeve does not raise an alert when a backup is missing.
 
 ## What to back up
 

@@ -13,7 +13,7 @@ what the things you know are called here.
 - **Tasmota, Shelly and others** that announce themselves over MQTT. Install the **Home Assistant MQTT Discovery** plugin.
 - **Matter.** Install the **Matter** plugin.
 
-You build automations and dashboards again in Reeve. There is no importer. While you move, switch an automation off in the
+You build your automations and dashboards new in Reeve. While you move, switch an automation off in the
 old place before you switch it on in the new one. Otherwise both react and the light flickers.
 
 ## Bring devices over MQTT

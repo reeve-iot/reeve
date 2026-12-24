@@ -1,7 +1,7 @@
 {
   "name": "Reeve",
   "short_name": "Reeve",
-  "description": "Engineered home automation for serious operators.",
+  "description": "You own the home. Reeve runs it.",
   "id": "/app/dashboard",
   "start_url": "/app",
   "scope": "/",

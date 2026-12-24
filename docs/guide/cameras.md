@@ -3,8 +3,8 @@
 See your cameras in Reeve, and let an automation react when somebody stands at the door. You need cameras that offer an
 RTSP stream.
 
-Reeve shows live pictures. It does not record and it does not recognise people by itself. If you want that, run
-[Frigate](https://frigate.video) next to it. Reeve can use what Frigate sees.
+Reeve shows live pictures. For recordings and for recognising people, run [Frigate](https://frigate.video) next to it:
+your automations can react to what Frigate sees.
 
 At the bottom of the menu, switch from **Basic** to **Advanced** first.
 

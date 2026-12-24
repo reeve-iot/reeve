@@ -1,7 +1,7 @@
 # Backup and restore
 
-Reeve has no backup button and does not remind you. This page sets up a nightly backup with the scripts that come with
-Reeve, and shows how to check that it works. It takes about ten minutes.
+Set up a nightly backup with the scripts that come with Reeve, and check that it works. It takes about ten minutes. Do it
+as soon as your home runs on Reeve.
 
 ## What to back up
 
@@ -120,8 +120,8 @@ plugins that use them.
 
 ## On Kubernetes
 
-The scripts work with Docker only, and the database of the [quick installation](install-kubernetes.md) has no backup of
-its own. Either back up its volume with the tool you already use for the cluster, or run the database with
+The scripts are for Docker. On Kubernetes, set up the backup yourself: back up the volume of the database with the tool
+you already use for the cluster, or run the database with
 [CloudNativePG](../operations/deployment.md#postgresql-with-a-standby-cloudnativepg), which can make backups by itself.
 Save the secret `reeve-secrets` too.
 

@@ -75,7 +75,10 @@ its start-up just in time, raise `Hosting:StartupTimeoutSeconds` (300 s) if the 
 
 ## Sizing
 
-The Compose stack's limits are a working starting point for a typical installation:
+The minimum is 1 GB of free memory, for one replica each of the backend, the database, the frontend and the plugin pool.
+Each further replica adds its own.
+
+The limits of the Compose stack are ceilings, not what it uses:
 
 | Service | Memory limit |
 |---|---|
@@ -145,7 +148,7 @@ and its retention; see [History and retention](configuration.md#history-and-rete
 - **Web.** A current desktop or mobile browser.
 - **Android app.** Android 8.0 (API 26) or newer, with Google Play services: passkeys need its credential
   provider, and Matter and Thread onboarding use its Home and Thread network services.
-  - The Quick Settings tile prompt needs Android 13 (API 33) or newer.
+  - Quick Settings tiles work on every supported version. From Android 13 the app can also offer to add one for you.
   - Location reporting with "Allow all the time" is granted in two steps on Android 11 and newer: fine
     location first, then a separate request that opens the settings page. The app asks in that order.
   - The baby monitor needs full-screen notifications, exact alarms, exemption from battery optimisation and

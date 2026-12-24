@@ -95,10 +95,9 @@ Detail lives in [docs/architecture/security/](docs/architecture/security/): [aut
 [secrets and audit](docs/architecture/security/secrets-and-audit.md) and
 [known limitations](docs/architecture/security/known-limitations.md).
 
-## Accepted limitations
+## Design decisions to know
 
-These are deliberate design positions, not defects. Understanding them is part of operating Reeve
-safely.
+Know these to operate Reeve safely.
 
 **A plugin is trusted code.** A plugin runs in a pool, a container apart from the backend: a .NET plugin inside the
 pool's process, a native plugin as a process of its own. Its declared permissions, device-type scope and host allowlist
@@ -133,9 +132,6 @@ characters, and the initial administrator password for presence only. It has no 
 values. The Helm chart additionally refuses known placeholder strings in an inline `secrets.jwtSigningKey.value`,
 `secrets.bootstrapAdminPassword.value` and `database.password.value` at render time. The initial administrator must change the password at the first
 sign-in.
-
-**Backup is delegated to infrastructure.** There is no in-application backup action. Use the
-Postgres-native tooling described in [backup and restore](docs/operations/backup-and-restore.md).
 
 ## Operator rules
 

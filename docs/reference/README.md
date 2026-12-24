@@ -9,7 +9,6 @@ rules a change must not break see [architecture constraints](../architecture/con
 | Page | Covers |
 |---|---|
 | [requirements.md](requirements.md) | The capability surface, area by area |
-| [when-to-choose.md](when-to-choose.md) | When Reeve fits a deployment and when it does not |
 | [signalr.md](signalr.md) | Real-time hubs and the events they carry |
 | [workloads.md](workloads.md) | Workload deployments, secret parameters, references and rollouts |
 | [observability.md](observability.md) | Metrics, traces and logs the backend emits |
