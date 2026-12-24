@@ -31,10 +31,10 @@ and a length of at least 32 characters, and the initial password for presence on
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
 | `ConnectionStrings:ClusterStore` (optional) | Another database for the cluster store (the plugin pools' clusters and the backend cluster); without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
 | `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the backend cluster's membership and the workflow store. Required on every start, a single replica included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
-| An MQTT broker, if an integration needs one | Reeve ships none. Run your own (any MQTT 3.1.1 or 5 broker) and name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
+| An MQTT broker, if an integration needs one | Any MQTT 3.1.1 or 5 broker you run; name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
 
-Reeve does not check the two timeouts. A non-zero one, set at the server too, cuts a long migration or the upload of a
-large object.
+Check the two timeouts yourself before the first start, at the server too: a non-zero one cuts a long migration or the
+upload of a large object, and Reeve does not look at them.
 
 Reeve needs one writable PostgreSQL primary that every backend replica connects to. Standbys are for failover and for the
 optional read-only connection (`ConnectionStrings:ReplicaDatabase`). Multi-primary PostgreSQL is not supported, and
@@ -47,10 +47,9 @@ daemon restarts containers in no particular order, so the backend also retries P
 start, such as losing the connection while the migration advisory lock is held, ends the process; the
 container restart policy or the pod brings it back.
 
-To run more than one replica, see
-[Running multiple replicas](running-multiple-replicas.md). Tracing is off until a collector endpoint is
-configured. The Kubernetes workload provider, the Matter bridge, the camera media plane, external
-secret providers and GitOps annotations are all off.
+To run more than one replica, see [Running multiple replicas](running-multiple-replicas.md). Tracing is off until a
+collector endpoint is configured. The Kubernetes workload provider, the Matter bridge, the camera media plane, external
+secret providers and GitOps annotations are off until you turn them on.
 
 Leave the frontend's API base address empty so the single-page application calls the API on its own origin.
 
@@ -66,9 +65,9 @@ chart sets the backend Service's full name. To use your own nginx configuration,
 
 ## Docker Compose
 
-The Compose stack runs the application and its dependencies and nothing else: no identity provider, no
-TLS terminator, no metrics stack, no tracing backend. Federate to your own provider, terminate TLS at your
-own edge, and point the trace endpoint at any collector.
+The Compose stack is small: the application, its database and nothing else, so it fits in beside what you already run.
+Sign-in works out of the box with Reeve's own accounts, and you can add your identity provider, terminate TLS at your own
+reverse proxy, scrape the metrics and point the trace endpoint at any collector.
 
 ### Quick start
 
@@ -144,7 +143,7 @@ need one shared origin.
 the URLs an operator reaches after the first `docker compose up -d`, exiting non-zero if a service does not
 become healthy or any check fails. On exit it removes that project with `docker compose down -v`, deleting its
 volumes, unless `--keep` is passed. It never touches a stack started with a plain `docker compose up -d`, but
-that stack's ports must be free while it runs. No CI job runs it.
+that stack's ports must be free while it runs.
 
 | Request | Expected |
 |---|---|
@@ -197,7 +196,7 @@ Some releases change the tables of the store, and such a release is a full stop
 ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
 replicas are running refuses to change it.
 
-### Two traps on Compose
+### Database settings on Compose
 
 - **Point the database data directory at a subdirectory of the mount**, not at the mount root. The
   PostgreSQL 18 image refuses to initialise at the root and exits non-zero, while a long-lived volume
@@ -288,18 +287,18 @@ The file holds the base64 encoding of 32 random bytes. Wrapping is one-way for a
 understand the recorded decryptor; read [Secrets](secrets.md#data-protection-kek) and
 [Configuration](configuration.md#data-protection-key-encryption-key) before turning it on.
 
-Vault or OpenBao references, the OpenBao Agent variant and the optional profile credential overlays are
-in [Secrets](secrets.md).
+Vault or OpenBao references, the OpenBao Agent variant and the supported combinations of the Compose files are in
+[Secrets](secrets.md).
 
 ### Applications instead of profiles
 
-No Compose file has a profile. The Matter bridge and the camera media plane are applications Reeve deploys through its
-workload provider ([Matter bridge](matter-bridge.md#deploying-it), [media plane](media-plane.md#deploying-it)); the
-media plane needs [the Docker workloads overlay](#the-docker-socket).
+You add the Matter bridge and the camera media plane from the panel, so no Compose file has a profile for them. They are
+applications Reeve deploys through its workload provider ([Matter bridge](matter-bridge.md#deploying-it), [media
+plane](media-plane.md#deploying-it)); the media plane needs [the Docker workloads overlay](#the-docker-socket).
 
 ### The plugin pool
 
-The stack starts without a pool, and no plugin can be installed until you have deployed one in the panel ([quick
+Plugins run in a pool, a container of their own. Deploy one in the panel before you install the first plugin ([quick
 start](#quick-start)). What a pool runs with is in [plugin pools](plugin-pools.md#the-pool-of-the-compose-stack). A
 multi-replica stack deploys its pools with the Manual provider ([plugin
 pools](plugin-pools.md#with-the-manual-provider)).
@@ -350,8 +349,9 @@ kubectl -n reeve port-forward service/reeve-frontend 5173:80
 Nothing else has to be configured: the values file switches the [workload provider](#enabling-the-workload-provider) on,
 and Reeve finds the cluster it runs in and runs the pools and plugin containers in its own namespace.
 
-To reach Reeve under a host name, add an [Ingress](#ingress). The database of the quick start has one instance and no
-backup: for a standby and automatic failover use [CloudNativePG](#postgresql-with-a-standby-cloudnativepg) instead of
+To reach Reeve under a host name, add an [Ingress](#ingress). The database of the quick start is a single instance and
+nothing backs it up on its own, so [schedule a backup](backup-and-restore.md#taking-a-backup) before you rely on it. For
+a standby and automatic failover use [CloudNativePG](#postgresql-with-a-standby-cloudnativepg) instead of
 `database.yaml`. For more than one replica see [running multiple replicas](running-multiple-replicas.md).
 
 ### Installing the chart with your own values
@@ -363,10 +363,9 @@ helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.0 \
 ```
 
 `helm show values oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.0` prints every value with its default, and the
-[chart README](../../deploy/helm/reeve/README.md) builds a `values.yaml` for a production install step by step.
-Every value is described in [Helm chart values](configuration.md#helm-chart-values). The chart bundles no
-PostgreSQL: it points at a database you run. To install from a checkout instead, pass `./deploy/helm/reeve`
-in place of the OCI reference.
+[chart README](../../deploy/helm/reeve/README.md) builds a `values.yaml` for a production install step by step. Every
+value is described in [Helm chart values](configuration.md#helm-chart-values). The chart connects to a PostgreSQL you
+run. To install from a checkout instead, pass `./deploy/helm/reeve` in place of the OCI reference.
 
 The chart fails the render when a production-critical secret is missing or still holds a shipped
 placeholder. Render the chart with the real values before every upgrade; the render catches that
@@ -422,13 +421,12 @@ dataProtection:
 
 ### Enabling the workload provider
 
-Pools, and so every plugin, need the Kubernetes workload provider. It is off by default in the chart, because it is a real
-expansion of what the backend may do in the cluster; the quick start switches it on. Enabling it
-(`workloads.kubernetes.enabled: true`) renders a Role and RoleBinding for the
-backend's ServiceAccount, in the release namespace unless `workloads.kubernetes.namespace` names another.
-The chart creates no network policy; under a default-deny policy of your own the backend pods need egress to the API
-server (ports 443 and 6443 for an in-cluster one, see [Network policy](#network-policy)), or every provider call fails
-with "cannot reach API server".
+Pools, and so every plugin, need the Kubernetes workload provider. It is off by default in the chart, because it gives
+the backend more rights in the cluster, and that is yours to decide; the quick start switches it on. Enabling it
+(`workloads.kubernetes.enabled: true`) renders a Role and RoleBinding for the backend's ServiceAccount, in the release
+namespace unless `workloads.kubernetes.namespace` names another. The chart creates no network policy; under a
+default-deny policy of your own the backend pods need egress to the API server (ports 443 and 6443 for an in-cluster
+one, see [Network policy](#network-policy)), or every provider call fails with "cannot reach API server".
 
 The Role grants exactly what the provider uses:
 
@@ -489,12 +487,11 @@ Label the nodes that carry hardware, then pin the workloads that need it: `reeve
 
 ### Network policy
 
-The chart creates no NetworkPolicy. Its pods are therefore open to each other and to every destination outward
-unless you add policies of your own. The chart cannot write them for you: what a policy has to allow depends on
-the plugins you run, the cameras and devices they dial and the ports those use, and an on/off switch cannot
-express that. A policy takes effect only where the cluster's network plugin enforces NetworkPolicy; a cluster whose
-plugin does not accepts the objects and ignores them, so check enforcement on your cluster before you rely on a
-policy.
+Network policies are yours to write, because what they have to allow depends on the plugins you run, the cameras and
+devices they dial and the ports those use. The chart creates none, so until you add your own its pods are open to each
+other and to every destination outward. The table and the examples below give you a start. A policy takes effect only
+where the cluster's network plugin enforces NetworkPolicy; a cluster whose plugin does not accepts the objects and
+ignores them, so check enforcement on your cluster before you rely on a policy.
 
 Setting any `networkPolicy.*` value is refused at render, with a message that points here.
 
@@ -549,10 +546,13 @@ either end.
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
 
-The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other on 11111 and on the gateway port; both ports speak mTLS ([the pool's ports](plugin-pools.md#the-pools-ports)). The readiness probe of a pool pod on TCP 8081 comes from the kubelet of its node, which a network policy does not block, so it needs no rule. The proxy listens on every address of each backend pod and a pool dials the pod address of
-the backend replica that holds the binding, so the pool hop is to a backend pod's address on the proxy port, not to the backend
-Service, which does not carry the port. A host-network pod (the Matter bridge, a host-network adapter) egresses from the
-node's own namespace, and pod-selector rules do not cover it. The chart ships no policy and sets none.
+The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other on 11111 and on
+the gateway port; both ports speak mTLS ([the pool's ports](plugin-pools.md#the-pools-ports)). The readiness probe of a
+pool pod on TCP 8081 comes from the kubelet of its node, which a network policy does not block, so it needs no rule. The
+proxy listens on every address of each backend pod and a pool dials the pod address of the backend replica that holds
+the binding, so the pool hop is to a backend pod's address on the proxy port, not to the backend Service, which does not
+carry the port. A host-network pod (the Matter bridge, a host-network adapter) egresses from the node's own namespace,
+and pod-selector rules do not cover it.
 
 #### Examples to adapt
 
@@ -774,13 +774,14 @@ The chart sets the rules as annotations of ingress-nginx on both of its Ingress 
 | `proxy-next-upstream-timeout` | `5` |
 | `proxy-read-timeout` | `120`; `3600` for `/hubs` and `/ws/workloads` |
 
-ingress-nginx is no longer maintained, and every other controller ignores its annotations. With another controller, or a
-load balancer of your own, set the same rules in the way that product offers.
+The annotations are written for ingress-nginx. That project is no longer maintained, so choose a maintained controller
+for a new cluster. With another controller, or a load balancer of your own, set the same rules in the way that product
+offers.
 
 ### PostgreSQL with a standby (CloudNativePG)
 
-The chart ships no `Cluster` manifest; point it at a database you run, such as a CloudNativePG cluster.
-With a standby, choose one of two ways to replicate:
+Point the chart at a database you run, such as a CloudNativePG cluster; its `Cluster` manifest is yours to write. With a
+standby, choose one of two ways to replicate:
 
 - **Asynchronous**, which is CloudNativePG's default and needs no setting. A commit never waits for the standby. A
   crash of the primary may lose the last second of changes.
@@ -817,9 +818,9 @@ see [Database](configuration.md#database).
 
 ### MQTT integrations
 
-The chart deploys no MQTT broker. An MQTT integration
-connects to the broker named in its plugin instance's settings. Under a network policy of your own, the backend
-pods need egress to that broker's port; see [Network policy](#network-policy).
+An MQTT integration connects to the broker you name in its plugin instance's settings, so it works with one you already
+run; the chart does not deploy a broker. Under a network policy of your own, the backend pods need egress to that
+broker's port; see [Network policy](#network-policy).
 
 ### Argo CD
 
@@ -839,7 +840,7 @@ spec:
   source:
     repoURL: ghcr.io/reeve-iot/charts
     chart: reeve
-    targetRevision: 1.1.0
+    targetRevision: 1.6.0
     helm:
       valuesObject:
         argocd:
@@ -993,8 +994,8 @@ installation needs an extra confirmation that shows its installation id, and the
 it is acknowledged: reclaiming your own stranded containers and leaving another installation's alone are
 opposite correct actions.
 
-There is no in-place provider migration. With live instances, uninstall with retention, switch the
-provider, reinstall and restore. Adoption detects resources across the cluster, not per instance, so it is
+To switch the provider while there are live instances, uninstall with retention, change the provider, reinstall and
+restore; instances are not migrated in place. Adoption detects resources across the cluster, not per instance, so it is
 a settings-level action, and force-adopt needs `workloads.approve`.
 
 ### Network posture for a workload
@@ -1026,12 +1027,12 @@ pod failing with `FailedCreatePodSandBox` may need the switch turned off for tha
 
 ## The camera media plane
 
-An optional shared media server (MediaMTX with the go2rtc remux) that every camera publishes into and every viewer
-reads from, so a browser needs one reachable port instead of a route to each camera's workload. Neither the chart nor
-Compose runs it: Reeve deploys it as the `media-plane` application from Integrations, Media Plane, through the
-Kubernetes provider or, on Compose, the Docker workloads overlay. Deploying it, publishing port 8189, reaching it from
-outside the home and every parameter are in [Media plane](media-plane.md); how it works is in
-[the media plane reference](../reference/media-plane.md).
+An optional shared media server (MediaMTX with the go2rtc remux) that every camera publishes into and every viewer reads
+from, so a browser needs one reachable port instead of a route to each camera's workload. Reeve deploys it as the
+`media-plane` application from Integrations, Media Plane, through the Kubernetes provider or, on Compose, the Docker
+workloads overlay; it is not part of the chart or the Compose files. Deploying it, publishing port 8189, reaching it
+from outside the home and every parameter are in [Media plane](media-plane.md); how it works is in [the media plane
+reference](../reference/media-plane.md).
 
 ## The Matter bridge
 

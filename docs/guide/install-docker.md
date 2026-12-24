@@ -1,7 +1,7 @@
 # Install with Docker
 
-Four commands on a Linux machine with Docker. It takes about five minutes, and you need no root access beyond being
-allowed to use Docker.
+You need a Linux machine with Docker, four commands and about five minutes. Your usual user is fine, as long as it may
+use Docker.
 
 ## 1. Start Reeve
 
@@ -27,15 +27,15 @@ This is the first password of the user `admin`. You change it when you sign in.
 
 On the same machine, open <http://localhost:5173>.
 
-On another computer in the house, the page does not open yet: Reeve answers only on its own machine until you say
-otherwise. Add this line to `.env`, with the address of the machine:
+A fresh Reeve is private: it answers only on the machine it runs on, until you open it to the rest of the house. To do
+that, add this line to `.env`, with the address of the machine:
 
 ```bash
 FRONTEND_BIND=192.168.1.20
 ```
 
-Then run `docker compose up -d` and open `http://192.168.1.20:5173`. For use from outside, and for passkeys, see
-[reach Reeve from your phone](remote-access.md).
+Then run `docker compose up -d` and open `http://192.168.1.20:5173` on any computer or phone at home. For the Android
+app, for passkeys and for access from outside, see [reach Reeve from your phone](remote-access.md).
 
 ## What is running now
 
@@ -45,9 +45,9 @@ Then run `docker compose up -d` and open `http://192.168.1.20:5173`. For use fro
 | Backend | Reeve itself: devices, automations, people |
 | TimescaleDB | The database, with your settings and the history of your devices |
 
-Plugins run in a container of their own, which Reeve starts for you in the [first steps](first-steps.md). For that, Reeve
-may use Docker on this machine. [What that means for security](security.md#the-docker-socket) is worth two minutes of
-reading.
+Plugins, the parts that connect your devices, run in a separate container. Reeve starts it for you in the [first
+steps](first-steps.md), and for that it may use Docker on this machine. Take two minutes to read [what that means for
+security](security.md#the-docker-socket).
 
 ## If something goes wrong
 
@@ -63,4 +63,4 @@ More is in [troubleshooting](troubleshooting.md).
 ## Next
 
 - [First steps](first-steps.md): turn plugins on and add your first device
-- [Backup](backup.md): do it before you rely on Reeve
+- [Backup](backup.md): ten minutes, best done before you rely on Reeve

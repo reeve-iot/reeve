@@ -5,12 +5,12 @@ what the operator is actually deciding when they do.
 
 ## What the operator is trusting
 
-Installing a plugin means running someone else's code in a pool, as the pool's operating-system user,
-with full trust. That holds for a .NET plugin and for a [native plugin](plugins.md#nothing-sandboxes-a-plugin), a Linux
-program. There is no sandbox, and the permission grants are **consent and audit, not containment** — see
-[nothing sandboxes a plugin](plugins.md#nothing-sandboxes-a-plugin). Everything on this page therefore
-answers one question: *is this artifact the one the publisher I already decided to trust actually shipped?* It answers
-nothing about what the code does.
+Installing a plugin means running someone else's code in a pool, as the pool's operating-system user, with full trust.
+That holds for a .NET plugin and for a [native plugin](plugins.md#a-plugin-runs-with-full-trust), a Linux program. There
+is no sandbox, and the permission grants are **consent and audit, not containment** — see [a plugin runs with full
+trust](plugins.md#a-plugin-runs-with-full-trust). Everything on this page therefore answers one question: *is this
+artifact the one the publisher I already decided to trust actually shipped?* It answers nothing about what the code
+does.
 
 | Mechanism | What it proves |
 |---|---|
@@ -27,7 +27,7 @@ is verified until an operator trusts it.
 
 | Channel | Integrity anchor | Signature |
 |---|---|---|
-| **OCI artifact** (a tar layer plus the manifest in the config blob) | The config and layer digests declared in the manifest, verified against the fetched blobs; for the version an owning index lists, the manifest digest the index names | Verified and recorded when present; never a hard refusal |
+| **OCI artifact** (a tar layer plus the manifest in the config blob) | The config and layer digests declared in the manifest, verified against the fetched blobs; for the version an owning index lists, the manifest digest the index names | Verified; refused when signatures are required |
 | **GitHub release** | Manifest `sha256`, streamed and hashed in one pass | Verified; refused when signatures are required |
 | **GitLab release** (the host is part of the slug, so self-hosted works) | Manifest `sha256` | Verified; refused when signatures are required |
 
@@ -37,8 +37,8 @@ OCI is the primary channel. The digest is free, independently verifiable, never 
 self-hosted registry. The official plugins are published as OCI artifacts on `ghcr.io`.
 
 Signature status describes the artifact, not the transport. An OCI plugin whose release carries a signature and
-whose publisher key is available is recorded as verified, and an instance start re-verifies the same module. Only
-the hard refusal depends on the channel.
+whose publisher key is available is recorded as verified, and an instance start re-verifies the same module. With
+`Plugins:RequireSignature` on, an unverified install is refused whichever channel it comes from.
 
 Compiled artifacts come from a release or an OCI reference only. There is no channel that fetches them from a git
 branch.
@@ -127,8 +127,9 @@ operator has approved by name. The built-in repository host allowlist is `github
 
 ## Signing
 
-Signing is opt-in. Reeve runs no key infrastructure, and the takeover threat is handled by the update-review
-dialog.
+Each publisher decides whether to sign. Reeve checks every signature against the keys you trust, and with
+`Plugins:RequireSignature` on it refuses an install that does not verify. For an unsigned plugin, the update-review
+dialog shows you when the identity behind a release has changed.
 
 A manifest may carry a base64 ML-DSA-65 `signature` (FIPS 204, pure mode, empty context; 3309 bytes, 4412 base64 characters). Ed25519 signatures are not accepted. What it signs depends on what the artefact is, and in both cases the signature covers the manifest as well as the files:
 
@@ -272,15 +273,30 @@ Confirm the key verifies a real release first. A wrong key turns unsigned into v
 and raises a critical dropped-signature anomaly on the next update — it fails for every release and
 looks exactly like a wrong key.
 
-For a single-file artefact the signed payload is the manifest's artifact hash, not the release row's stored digest.
-Verifying against the wrong one produces the same symptom. For a build with more than its entry, build the
-payload from the build directory instead:
-`printf 'reeve-build-v1:%s' "$(cd <build-dir> && find . -type f ! -path ./reeve-plugin.json ! -path ./.artifact-sha256 -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum -- | sha256sum | cut -d' ' -f1)" > payload.bin`.
+Unpack the release's layer and run this at its top, with OpenSSL 3.5 or later and `jq`. `build` is the directory of the
+build whose signature you check:
 
 ```bash
-printf '302a300506032b6570032100' | xxd -r -p > pk.der && echo '<key-base64>' | base64 -d >> pk.der
-printf '%s' '<manifest sha256>' > payload.bin && echo '<signature-base64>' | base64 -d > sig.bin
+build=net10.0
+listing=$(cd "$build" && find . -type f ! -path ./reeve-plugin.json ! -path ./.artifact-sha256 -printf '%P\0' \
+  | LC_ALL=C sort -z | xargs -0 -r sha256sum -- | sha256sum | cut -d' ' -f1)
+manifest=$(jq -cjS --arg build "$build" '
+  .builds |= map(select((.targetFramework // .runtimeIdentifier) == $build) | del(.signature, .manifestSha256))
+  | del(.signature, .manifestSha256)' reeve-plugin.json | sha256sum | cut -d' ' -f1)
+printf 'reeve-build-v2:%s:%s' "$listing" "$manifest" > payload.bin
+
+printf '308207b2300b0609608648016503040312038207a100' | xxd -r -p > pk.der && echo '<key-base64>' | base64 -d >> pk.der
+echo '<signature-base64>' | base64 -d > sig.bin
 openssl pkeyutl -verify -rawin -pubin -inkey pk.der -sigfile sig.bin -in payload.bin
+```
+
+For a single-file artefact, whose manifest has no `builds`, the payload starts with `reeve-file-v2:` and names the
+manifest's `sha256`, not the release row's stored digest. Using the wrong one produces the same symptom as a wrong key.
+Write `payload.bin` like this and verify it with the last three lines of the block above:
+
+```bash
+manifest=$(jq -cjS 'del(.signature, .manifestSha256)' reeve-plugin.json | sha256sum | cut -d' ' -f1)
+printf 'reeve-file-v2:%s:%s' '<manifest sha256>' "$manifest" > payload.bin
 ```
 
 Setting or clearing a key revalidates that repository's installed instances immediately. Otherwise an instance
@@ -514,9 +530,9 @@ decides. The operator either
 approves, which re-runs the full verified install against the parked candidate, or rejects,
 which advances the version baseline without installing so the same version is never re-proposed.
 
-An unnoticed `PendingApproval` freezes the plugin at its old version
-indefinitely. An auto-update install failure never marks the running instance broken: it is audited,
-the old version keeps running, and the loop continues.
+Look in on parked updates from time to time: a plugin in `PendingApproval` stays at its old version until somebody
+decides. An auto-update install failure never marks the running instance broken: it is audited, the old version keeps
+running, and the loop continues.
 
 An unattended install runs as the system principal, the account platform jobs act as: an active administrator,
 the one with the lowest id when there are several, or the administrator with the lowest id when none is active. It
@@ -599,7 +615,7 @@ A repository sync has codes of its own for its answer: a manual sync answers 404
 | A plugin works on one replica only | The replicas run different builds of Reeve, and one of them refuses the installed version | Read the reason in that replica's log, and finish the rollout of the backend. See [three independent states](plugin-installs.md#three-independent-states) and [where an installed artifact lives](plugin-installs.md#where-an-installed-artifact-lives) |
 | A newly published plugin never appears | An index refresh returned "not modified", or one bad entry failed the whole materialization pass | Re-pointing an index URL keeps the old validator and can produce a false "unchanged" |
 | Every release of a repository reports verification failed | The wrong public key was pinned | Verify a real release offline against the **manifest's** hash before pinning |
-| A previously verified plugin drops to unsigned after a key change | Setting or clearing a key revalidates that repository immediately | Deliberate — a stale verified status would raise a false critical on the next update |
+| A previously verified plugin drops to unsigned after a key change | Setting or clearing a key revalidates that repository immediately | Expected. The status always follows the key that is set, so the next update raises no false critical |
 | An update stops with a conflict and a list of changes | An anomaly between the installed version and the candidate | Review each item, then re-call the install with acknowledgements |
 | An auto-updating plugin is stuck on an old version | The subscription parked on an anomaly | Approve or reject from the instance page or the marketplace |
 | A plugin refuses to load after a host upgrade | Its `minSdkVersion` is in another SDK major than this Reeve provides, or it has none (`sdk_major_mismatch`, `sdk_floor_missing`), or its manifest carries an Ed25519 signature (`signature_retired`) | For the SDK codes the audit names the SDK this Reeve provides (and the floor, when the plugin has one), and `signature_retired` says the release carries a signature Reeve no longer accepts; the publisher ships a release built on that SDK, and switching enforcement to warn does not admit it |

@@ -10,9 +10,9 @@ ecosystems as one Matter bridge node, is in [Matter bridge](matter-bridge.md).
 
 The controller side is released separately from the host and runs as a sidecar on the host
 network, as a non-root user with no Linux capabilities, no tun device and no mounted radio. It is a Matter
-controller and nothing else: a Thread border router and any Bluetooth dongle are infrastructure the
-operator runs, and nothing in Reeve writes a Thread dataset to a border router. The controller reaches a
-Thread device over plain IPv6, so the host's LAN interface must accept the border router's route
+controller and leaves the rest of the network to you: the Thread border router and any Bluetooth dongle are
+infrastructure the operator runs, and nothing in Reeve writes a Thread dataset to a border router. The controller
+reaches a Thread device over plain IPv6, so the host's LAN interface must accept the border router's route
 advertisements (`net.ipv6.conf.<interface>.accept_ra=2` and `accept_ra_rt_info_max_plen=64`); the sidecar
 only diagnoses these settings. It reaches the backend over the
 [workload session plane](adapter-microservice-pattern.md).
@@ -40,14 +40,13 @@ the normal asynchronous device sync, and the session is matched to it by the com
 ### Elements the specification does not define
 
 A commissioned node routinely advertises manufacturer clusters alongside the standard ones. The
-controller can read and subscribe to their attributes generically, and cannot invoke their commands
-at all without first modelling the cluster. When a device's ecosystem app does more than its Matter
-surface exposes, that gap and the ways across it are covered in
-[matter-vendor-clusters.md](matter-vendor-clusters.md).
+controller reads and subscribes to their attributes generically. To invoke their commands, the cluster has
+to be modelled first. When a device's own app does more than its standard clusters expose,
+[matter-vendor-clusters.md](matter-vendor-clusters.md) describes how to reach the rest.
 
 ## See also
 
 - [Matter bridge](matter-bridge.md): the other direction.
-- [matter-vendor-clusters.md](matter-vendor-clusters.md): manufacturer clusters the controller can read but not invoke.
+- [matter-vendor-clusters.md](matter-vendor-clusters.md): manufacturer clusters, what the controller does with them and how to reach more.
 - [adapter-microservice-pattern.md](adapter-microservice-pattern.md): the workload session plane the sidecar speaks.
 - [integrations.md](integrations.md): the catalogue.

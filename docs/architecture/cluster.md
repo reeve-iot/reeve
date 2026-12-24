@@ -580,7 +580,7 @@ Rules for the class:
 - `GET /api/system/background-work` (`home.manage`) answers the last success, the last error, since when the step fails
   and the next run. The box "Background work" on the Cluster tab shows it.
 
-### What is lost in a crash
+### After a crash
 
 The times and errors live only in the memory of the grain. When its replica stops, another active replica starts the
 grain, and every step runs again within the first minute. The box is empty until then, the hour before an alert starts
@@ -702,12 +702,11 @@ seconds. After two failed loads in a row it raises the alert `configuration.not_
 and serves. What needs that group is answered with 503 until the first load succeeds, a guarded outgoing request is
 refused, and background work waits.
 
-**Limits.** A replica that misses a message works with its earlier state until the sender reaches it again or leaves the
-cluster. Two changes are announced by nobody: one made directly in the database, past Reeve, and the loss of committed
-writes in a database failover. A replica reads the database's state after them with the next change of the group or at its
-restart. A replica that is cut off
-from the database keeps the last rights, plugins and settings it loaded for as long as the cut lasts. It stays in the load
-balancer, and its clients are judged by that state.
+**After a missed message.** A replica that misses a message works with its earlier state until the sender reaches it
+again or leaves the cluster. Two changes are announced by nobody: one made directly in the database, past Reeve, and the
+loss of committed writes in a database failover. A replica reads the database's state after them with the next change of
+the group or at its restart. A replica that is cut off from the database keeps the last rights, plugins and settings it
+loaded for as long as the cut lasts. It stays in the load balancer, and its clients are judged by that state.
 
 ### Groups with special rules
 

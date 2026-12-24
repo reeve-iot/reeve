@@ -10,14 +10,15 @@ What a Reeve installation needs from the machines, the network and the clients. 
 | Backend | yes | The whole application. Stateless; any number of replicas behind a balancer, see [Running multiple replicas](running-multiple-replicas.md) |
 | Frontend | yes | Static single-page application served by nginx, which also proxies `/api/` and `/hubs/` to the backend |
 | PostgreSQL 18 or newer with TimescaleDB | yes | The only persistent store |
-| MQTT broker | only for MQTT integrations | Zigbee2MQTT and the other MQTT plugins, which connect to the broker named in their configuration. Reeve ships none: run your own, any MQTT 3.1.1 or 5 broker. The host itself and sidecar workloads never use one |
+| MQTT broker | only for MQTT integrations | Zigbee2MQTT and the other MQTT plugins, which connect to the broker named in their configuration. Any MQTT 3.1.1 or 5 broker works, so you can keep the one you run. The host itself and sidecar workloads never use one |
 | Matter bridge sidecar | optional | Exposes Reeve devices to Apple, Google, Alexa and Home Assistant; see [Matter bridge](matter-bridge.md) |
 | Camera media plane (MediaMTX and go2rtc) | optional | One shared media server for cameras and viewers, deployed by Reeve as an application on Docker or Kubernetes; see [the camera media plane](media-plane.md) |
 | Workload sidecars | per plugin | Plugin-declared containers run under the Kubernetes, Docker or manual provider |
 | Plugin pool | for plugins | A container that runs plugin types apart from the backend; Reeve deploys it; see [plugin pools](plugin-pools.md) |
 
-Reeve bundles no identity provider, no TLS terminator, no metrics or tracing stack and no backup tool.
-Bring your own; see [Observability](observability.md) and [Backup and restore](backup-and-restore.md).
+Everything around these components can be what you already run: your OpenID Connect provider beside Reeve's own accounts,
+your reverse proxy for TLS, your metrics and tracing stack ([Observability](observability.md)) and your PostgreSQL backup
+([Backup and restore](backup-and-restore.md)).
 
 ## Platform
 
@@ -43,11 +44,10 @@ Bring your own; see [Observability](observability.md) and [Backup and restore](b
 
 ## Processor
 
-The backend runs on .NET 11, and the processor of the machine that runs it decides whether it starts at all
-and how fast. The backend image is published ReadyToRun: the host and the framework ship precompiled for the
-.NET 11 ReadyToRun target, and a processor below that target runs the same image by compiling that code just
-in time instead. That costs start-up time, not features; the difference is in the boot and the first
-requests, not in steady running.
+The backend runs on .NET 11, which needs a 64-bit processor: any arm64 one, or an x64 one at x86-64-v2 or above. The
+backend image is published ReadyToRun: the host and the framework ship precompiled for the .NET 11 ReadyToRun target, and
+a processor below that target runs the same image by compiling that code just in time instead. Every feature works there
+as well. Only the boot and the first requests take longer, and steady running is the same.
 
 | Processor | Runs Reeve | Start-up |
 |---|---|---|
@@ -90,21 +90,21 @@ The limits of the Compose stack are ceilings, not what it uses:
 
 The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in a
 [pool](plugin-pools.md), a workload of its own that requests 100m CPU and 256 MiB and is limited to 2 CPU and 1 GiB
-([its settings](plugin-pools.md#settings-of-the-pool)), so one backend replica and a pool of one replica request
-350m CPU and 768 MiB between them. Each replica of a pool has these requests and limits of its own; an
-install or update holds its new artifact beside what is already resident. Raise the pool's resources in its workload's settings with the number of plugins. In one measurement of a pool with 17 plugin types installed and 15 instances
-running, none of them attached to a real device, the pool process held about 160 MiB, flat over two hours, and the
-container's memory, which is what the limit counts, was between 434 and 552 MiB in the samples, about half of the
-chart's 1 GiB limit; the measured stack set no limit. Devices and their traffic add to that, and this is one
-measurement, not a guarantee. Disk use is dominated by telemetry history
-and its retention; see [History and retention](configuration.md#history-and-retention).
+([its settings](plugin-pools.md#settings-of-the-pool)), so one backend replica and a pool of one replica request 350m
+CPU and 768 MiB between them. Each replica of a pool has these requests and limits of its own; an install or update
+holds its new artifact beside what is already resident. Raise the pool's resources in its workload's settings with the
+number of plugins. In one measurement of a pool with 17 plugin types installed and 15 instances running, none of them
+attached to a real device, the pool process held about 160 MiB, flat over two hours, and the container's memory, which
+is what the limit counts, was between 434 and 552 MiB in the samples, about half of the chart's 1 GiB limit; the
+measured stack set no limit. Devices and their traffic add to that, so leave some room above these figures. Disk use is
+dominated by telemetry history and its retention; see [History and retention](configuration.md#history-and-retention).
 
 ## Database
 
 - PostgreSQL 18 or newer with the TimescaleDB extension.
-- TimescaleDB Community edition. Reeve is MIT-licensed, but it uses compression, retention policies and continuous
-  aggregates, which are Timescale License features, so the Apache-2.0-only `-oss` edition is not enough. Self-hosting
-  under the Timescale License is free, including commercially.
+- TimescaleDB Community edition, not an `-oss` image: Reeve uses compression, retention policies and continuous
+  aggregates, which come under the Timescale License. Self-hosting under that license is free, including commercially.
+  Reeve itself is MIT-licensed.
 - The application's role needs `CREATE` on its database: the backend keeps the cluster store (which replicas of the
   backend and of the plugin pools are running, and what they save for themselves) in the
   schema `cluster` of the application database, installs and replaces its tables itself, and needs no backup for it. It
@@ -156,7 +156,8 @@ and its retention; see [History and retention](configuration.md#history-and-rete
   - Matter commissioning from the phone needs the Bluetooth scan and connect permissions (and fine location
     for the scan).
   - Camera and baby-monitor pages start media only after a tap, because the Android WebView requires a user
-    gesture. A camera serves about three viewers at once.
+    gesture. By default each backend replica serves three viewers of a camera at once
+    (`Cameras:Media:MaxViewersPerCamera`).
   - The supported build for a phone is the signed Release APK attached to each GitHub Release.
 
 The mobile app is described in [Mobile](../reference/mobile.md).

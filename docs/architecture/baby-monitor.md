@@ -175,6 +175,12 @@ Holding the path open for the probe would keep the camera's encoder allocated al
 camera that is really down is reported up to 16 seconds after the probe starts, and the viewer-facing snapshot still uses one
 attempt.
 
+### A plugin call that never returns keeps that camera's picture check failing
+
+The slot of a probe call belongs to the camera and the step, not to the loaded plugin, so a call that never returns keeps
+that camera's picture check failing until the backend restarts, even across a plugin reload. The phone shows it as a
+`no-picture` status, and rings once if it lasts five minutes. Restart the backend to clear it.
+
 ### A fault is raised after 60 seconds and cleared after 30, and needs positive evidence to clear
 
 A signal is raised when it has read `Failing` for `HealthFailingSeconds` (60) and clears after `Ok` for half of
@@ -285,7 +291,7 @@ Automation notifications. They use three fixed channels, because Android freezes
 Their intents use `AddFlags` (`SetFlags` would drop `NewTask`), their ids skip the baby monitor's reserved ids, and the
 counter restarts with the process.
 
-## Gaps
+## When a replica stops or is lost
 
 - The replica that holds the room stops in an orderly way: the next call starts the room elsewhere, usually within a second.
 - The replica is lost: the cluster needs some seconds to notice, and sounds in that time are lost unless the detector repeats
@@ -293,11 +299,3 @@ counter restarts with the process.
 - Detections before the restart are not remembered, so a rule of several detections starts counting again.
 - An alarm whose state was not stored before the loss is a new episode afterwards and rings again.
 - While the database is away, a room that is running goes on and one that has to start cannot.
-
-## Known limitations
-
-### A plugin call that never returns keeps that camera's picture check failing
-
-The slot of a probe call belongs to the camera and the step, not to the loaded plugin, so a call that never returns keeps
-that camera's picture check failing until the backend restarts, even across a plugin reload. The effect is a
-`no-picture` status, and one ring if it lasts five minutes.

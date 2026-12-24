@@ -520,7 +520,7 @@ blocks](../architecture/plugins.md#an-uninstall-retires-a-plugins-blocks-once-no
 discovery matchers go at once. No new alert reaches its alert subscribers, and each is disposed once the deliveries in
 progress end, waited for at most 30 seconds.
 
-An uninstall cannot promise that the plugin's code has stopped. The backend asks the pool to release the type's load
+The plugin's code can go on running after the uninstall. The backend asks the pool to release the type's load
 context and does not wait for the answer. The pool retires the context when its last scope closes, and a plugin that
 left a static, a thread or a subscribed handler behind keeps it alive until the pool process ends. Restart the pool's
 container when a plugin has to actually stop, which also empties the directory where the pool keeps the files it

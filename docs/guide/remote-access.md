@@ -1,7 +1,7 @@
 # Reach Reeve from your phone
 
-After installation, Reeve answers only on the machine it runs on. This page opens it to the rest of the house, and then
-to you when you are away.
+Right after installation, you can open Reeve only on the machine it runs on. Let's start with the other phones and
+computers at home, and then look at how to reach it when you're out.
 
 | You want | You need |
 |---|---|
@@ -23,14 +23,14 @@ The steps are for Docker, in the folder `reeve/deploy`. On Kubernetes you use an
 2. Run `docker compose up -d`.
 3. Open `http://192.168.1.20:5173` on your phone.
 
-Give the machine a fixed address in your router, or the page is gone when the address changes. Do not forward port 5173
-to the internet: without HTTPS, passwords travel in the clear.
+Give the machine a fixed address in your router, so that the page stays where your phone expects it. Keep port 5173
+inside your home network and don't forward it to the internet: without HTTPS, passwords travel in the clear.
 
 ## HTTPS with a reverse proxy
 
-The Android app refuses an address without HTTPS, and browsers offer passkeys only over HTTPS (`localhost` is the
-exception). So you need a domain name, for example `reeve.example.com`, and a reverse proxy with a certificate. The one
-you already have for other services is fine.
+The Android app connects only over HTTPS, and browsers offer passkeys only there too (`localhost` is the exception). For
+that you need a domain name, for example `reeve.example.com`, and a reverse proxy with a certificate. If you already have
+one for other services, use it for Reeve as well.
 
 1. Point the proxy at port 5173. With [Caddy](https://caddyserver.com/) on the same machine this is the whole
    configuration:
@@ -42,7 +42,7 @@ you already have for other services is fine.
    ```
 
    If the proxy runs in a container or on another machine, use the address from `FRONTEND_BIND` instead of `127.0.0.1`.
-2. In other proxies, switch on **WebSocket** support. Without it, the panel does not update by itself.
+2. In other proxies, switch on **WebSocket** support. The panel needs it to update by itself.
 3. In `.env`, change `FORWARDEDHEADERS__FORWARDLIMIT` and add the two lines for passkeys:
 
    ```bash
@@ -56,29 +56,29 @@ you already have for other services is fine.
 The first line tells Reeve that there is one proxy in front of it. Without it, everybody seems to come from the same
 address, and one person's wrong passwords block the whole household for 15 minutes.
 
-Choose the name with care. A passkey belongs to the name it was made for. If you change the name later, everybody has to
-add their passkeys again.
+Pick a name you'll want to keep. A passkey belongs to the name it was made for, so if you change it later, everybody has
+to add their passkeys again.
 
 If you use single sign-on (OpenID Connect), also set `AUTHENTICATION__OIDC__CALLBACKBASEURL=https://reeve.example.com`.
 
 ## Away from home
 
 **With a VPN.** WireGuard or Tailscale on the phone brings you into your home network, and Reeve stays invisible to
-everybody else. This is the safer choice, and the one to take if you are not sure. The app still needs HTTPS. You can
-get a certificate without opening a port if your proxy proves the domain through DNS (the "DNS challenge").
+everybody else. This is the safer choice, and the one to take if you're not sure. The app needs HTTPS here as well, and
+you can get a certificate without opening a port if your proxy proves the domain through DNS (the "DNS challenge").
 
 **With a public address.** Forward port 443 of your router to the reverse proxy, never to Reeve itself. Anybody can then
 see the sign-in page, so first [turn on a second factor](security.md#sensible-steps) for every administrator.
 
-Reeve has no cloud service of its own, so nothing of your home passes through us.
+Either way you connect to your own Reeve. There is no Reeve cloud in between, so nothing of your home passes through us.
 
-> **Note:** For passkeys in the Android app, Android has to check a file on your address from the internet. With a
-> VPN-only address this can fail. Sign in with your password there.
+> **Note:** For passkeys in the Android app, Android has to check a file on your address from the internet. If
+> your address works only inside the VPN, sign in to the app with your password.
 
 ## A certificate of your own
 
 If your proxy uses its own certificate authority, install its root certificate on the phone. In the Android settings,
-search for "CA certificate". Without it, the app does not connect.
+search for "CA certificate". The app needs it to connect.
 
 ## Next
 

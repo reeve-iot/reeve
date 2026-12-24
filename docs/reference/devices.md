@@ -1,6 +1,6 @@
 # Devices
 
-Reeve models a device as a canonical, strongly typed entity. Plugins do all vendor translation in both directions. Nothing in the host, the API or the frontend parses a vendor key or coerces a wire value, and supporting a new vendor needs no change outside its plugin.
+Reeve models a device as a canonical, strongly typed entity, so a light looks and behaves like a light whoever made it. Plugins do all vendor translation in both directions. Nothing in the host, the API or the frontend parses a vendor key or coerces a wire value, and supporting a new vendor needs no change outside its plugin.
 
 This page covers the device model, the device API, the rules a driver follows, and the findings Reeve raises when a device changes under the things that refer to it. For the architecture behind it see [Device model](../architecture/device-model.md); for writing a driver see [Plugin authoring](../development/plugin-authoring.md).
 
@@ -321,7 +321,7 @@ When a structural change alters the endpoints Reeve exposes to Matter for a devi
 
 The endpoints follow the Matter bridge's mappers: a switch or outlet has one endpoint per declared channel, or a default endpoint 0 (never commandable) when it declares none; a scene controller has one button endpoint per declared channel; other types have a single endpoint. `Unknown` devices have none. An endpoint is commandable only while its capability and its channel both are.
 
-A re-home re-identifies every endpoint of the old device. A collapse into an exposed device raises the alert whenever exposed devices it replaced were retired, moved or lost their active source, and adds the "re-add" sentence. An unexposed device that receives the exposure appears as a new accessory. The annotation is an approximation for sensors and coordinators, whose endpoints depend on bridge configuration. A sensor that declares only capabilities the bridge ignores can raise a spurious alert.
+A re-home re-identifies every endpoint of the old device. A collapse into an exposed device raises the alert whenever exposed devices it replaced were retired, moved or lost their active source, and adds the "re-add" sentence. An unexposed device that receives the exposure appears as a new accessory. The annotation is an approximation for sensors and coordinators, whose endpoints depend on bridge configuration. A sensor that declares only capabilities the bridge ignores can raise the alert although nothing changed in the home apps.
 
 ### Re-discovery
 

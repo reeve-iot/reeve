@@ -217,8 +217,8 @@ rows.
 - `bucketInterval` names the aggregation grid in the database's own interval text (`15 minutes`); no client
   computes with it. The response carries no gap rule.
 
-Three limits are known. The newest report is per device and over every source, not the active source's
-"last seen" the pages show, so the two differ only while a source that owns a metric is dead. A measured
+Three details help when you read a chart. The newest report is per device and over every source, not the active
+source's "last seen" the pages show, so the two differ only while a source that owns a metric is dead. A measured
 series is held at its last bucket average, not its last raw value. At 30 days the buckets are six hours, so a
 step series that changed twice inside one bucket keeps only the later report.
 
@@ -245,7 +245,7 @@ evaluation prices. The SPA decides nothing.
   unheard one leave identical rows; after an outage the whole use of the silence is drawn at the reading that
   ends it, and the total stays right. A gap break at twice the bucket would break at idle and drop the use at the
   reading that ends it, often the largest of a cycle; a server "unheard" signal has nothing to derive from, because
-  the device's presence history is not stored. A real outage of a metering device is rare and is not modelled.
+  the device's presence history is not stored.
 - A boundary reading closes its period. Counter windows and buckets are end-inclusive, `(from, to]`: a
   reading stamped exactly at a boundary closes the period it ends (the meter reading at the end of a billing
   period belongs to that period) and is the baseline of the next. Adjacent windows `(a, b]` and `(b, c]` add up
@@ -269,9 +269,9 @@ evaluation prices. The SPA decides nothing.
 - A statistics `use` is null when the readings cannot state one (fewer than two), not 0. The chart's `use` and
   the statistics `use` are additive contract fields, `init` properties rather than record parameters.
 
-Limits that are not reconciled: two readings of one counter with the same timestamp are ordered by row id,
-which is a hash, so the use between them is not defined; a fall to just over half, from a real restart late in
-a counter's life, counts no use until the next rise. A utility meter follows its configured measurement kind,
+Two edge cases stay as they are. Two readings of one counter with the same timestamp are ordered by row id, which
+is a hash, so the use between them is not defined. A fall to just over half, from a real restart late in a
+counter's life, counts no use until the next rise. A utility meter follows its configured measurement kind,
 whatever the unit, while the chart and the statistics follow the unit. Chart buckets sit on the UTC epoch grid
 and utility buckets start at the request's `from`, so totals over one window agree and per-day bars need not.
 
@@ -285,7 +285,7 @@ execution tables.
 **Retention and compression intervals live in the migration.** The matching application settings
 (`Analytics:RawRetentionDays`, `Analytics:HourlyRetentionDays`) are descriptive only; nothing at runtime reads
 them to enforce retention, the database job does. Change the policy in the database and update the setting to
-match, or the configuration lies to the next operator. A retention window that the application does enforce
+match, so that the setting shows what the database does. A retention window that the application does enforce
 is range-validated at start-up ([rule](constraints.md#retention-and-destructive-steps-fail-closed)).
 
 **Audit retention is a scheduled bulk delete, not chunk dropping.** The audit trail is a regular relational
@@ -293,8 +293,8 @@ table with a composite index on timestamp and event type, queried by arbitrary f
 exported, which suits an indexed table; chunk dropping would buy little at these volumes. The maintenance step
 `audit-retention` deletes entries past the configured retention once a day and after every start, so retention cost
 shows up as write load and table bloat: reindex and vacuum after shortening it. Exports stream rows straight to the response body
-and paginate by keyset on the composite ordering pair. Erasing one subject's entries has no product surface; it
-is a database operation.
+and paginate by keyset on the composite ordering pair. Erasing one subject's entries is a
+[database operation](../operations/backup-and-restore.md#erasing-one-subject).
 
 The step `command-clean-up` (pending command timeouts and the old command-log purge) runs every minute, once in the
 home.
@@ -379,7 +379,7 @@ long.
 ([rule](constraints.md#non-rollbackable-side-effects-happen-after-the-commit)). A destructive host action requires
 an explicit confirmation field rather than defaulting to proceed.
 
-**The workflow tables are the deliberate exception.** They carry no foreign key into `auth.users`: the owner and
+**The workflow tables are the exception.** They carry no foreign key into `auth.users`: the owner and
 author columns are plain `uuid`s, because those tables belong to a library that must not know Reeve's identity schema.
 For workflows and workflow versions the pre-check in `AdministrationService` is the entire refusal, and it is
 check-then-delete, so a workflow created between the count and the commit outlives its owner. Such a row breaks no
@@ -465,7 +465,7 @@ own, smaller connection pool, and its health check is degraded-tagged and assert
 **A replica's copy of access data is one state.** Access checks read the `access` state, which a replica reloads in full
 after any access change ([rule](constraints.md#access-data-is-read-from-the-access-state)). A revoked grant is honoured at
 once on the replica that saved it and within moments on the others, once a lost message is made up for. A
-replica cut off from the database keeps its last state ([limits](cluster.md#configuration-writes)). A replica without a loaded
+replica cut off from the database keeps its last state ([configuration writes](cluster.md#configuration-writes)). A replica without a loaded
 state refuses an access check with 503. The push audience of a device is part of the same state; see
 [authorization](security/authorization.md).
 
@@ -748,7 +748,8 @@ a backstop.
 - A claim takes a share of every sink. A sink with a long queue or without an answer would otherwise fill every
   claim and hold up the others, so the claim is limited per sink and leaves out the sinks the replica is still sending to.
 - The dispatcher re-checks suppression just before sending and marks the row `Skipped`. A condition that resolved
-  before dispatch is still sent, with no damping of flapping; flapping is a known risk, not handled.
+  before dispatch is still sent, and a condition that keeps ending and coming back is sent again at each new
+  occurrence; snooze or silence it while you look for the cause.
 - A failed send is retried for a day. It is tried again after 30 seconds, 2, 10 and 30 minutes, then every 30 minutes
   until the row is 24 hours old, and is then marked `Failed`; failed rows are kept seven days, and the Delivery box shows
   the time of the last failed alert. No alert kind is raised for a delivery failure. The sinks are third-party, so an
@@ -762,8 +763,7 @@ a backstop.
   instance's name first for a plugin alert, and the message is capped before the page path is appended, so the path is
   never truncated. The selectable sinks are the known, enabled notification sinks plus those already
   selected, so a `home.manage` holder sees sink display names without holding `integrations.manage`. A change writes
-  the audit row `alerts.delivery_changed`. There is no test-send button; the plugin page has
-  "Send test".
+  the audit row `alerts.delivery_changed`. To try a sink, use "Send test" on its plugin page.
 
 ### Who sees an alert
 
@@ -810,9 +810,9 @@ exist.
 - The Version box lists versions and replica counts, never a replica name. A missing claim on a paused or
   observe-only workload needs attention, because the reconciler never recreates it. The Matter bridge has a gateway session
   but no workload row, so it is never linked.
-- The page shows what needs attention within five seconds, and nothing else about storage. It reports workload volume
-  capacity only. Database size, free disk, object storage and backups belong to the operator's monitoring layer, and a
-  per-device availability list would bury what matters.
+- The page shows what needs attention within five seconds. Of storage it reports the capacity of workload volumes;
+  database size, free disk, object storage and backups belong to the monitoring the operator already runs. It holds no
+  per-device availability list, which would bury what matters.
 - An open Critical alert shows a banner on every page for a user who may see it. In
   Advanced it carries the message and a link; in Basic it is one line, "Reeve
   needs an administrator's attention", linking to System status, so Basic stays free of technical detail while an
@@ -836,11 +836,11 @@ dropping it would empty the buffer exactly when it matters.
 
 ## Backup and moving an installation
 
-Backup and restore belong to the infrastructure, not the application
-([rule](constraints.md#backup-is-the-infrastructures-job)): the repository ships backup, restore and verification
-scripts, and the operator owns frequency, retention and storage. Moving an installation to new hardware is the same
-database backup restored on the new host; there is no whole-installation export or import. Workflows are shared by the
-per-workflow or bundle export, and automation patterns by blueprints. See
+Reeve fits into the backup you already have ([rule](constraints.md#backup-is-the-infrastructures-job)). Its data is in
+PostgreSQL, so PostgreSQL tools work, and the repository ships scripts that back up, restore and verify. You choose how
+often a backup runs, how long it is kept and where. Include the directory or bucket of a filesystem or S3 object store
+and the retained workload volumes, if you use them. To move an installation to new hardware, restore the same backup on
+the new host. Workflows are shared by the per-workflow or bundle export, and automation patterns by blueprints. See
 [backup and restore](../operations/backup-and-restore.md).
 
 ## Verifying a change to the data layer
@@ -855,7 +855,7 @@ per-workflow or bundle export, and automation patterns by blueprints. See
   transition or for a value only the operation could produce; a poll for a bare status can match the state that existed
   before it.
 
-## Behaviour that looks like a defect
+## Symptoms and what they mean
 
 | Symptom | Why |
 |---|---|

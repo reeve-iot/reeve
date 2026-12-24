@@ -1,8 +1,8 @@
 # Blueprints
 
-A blueprint is a reusable workflow published in a remote repository, verified by checksum and installed against typed
-inputs that the operator binds at install time. Administrators decide which repositories are trusted, and installing
-is a household-member action.
+A blueprint is a ready-made workflow that you install by filling in a short form: which motion sensor, which light, how
+long. It is published in a remote repository, verified by checksum and installed against typed inputs that are bound at
+install time. Administrators decide which repositories are trusted, and installing is a household-member action.
 
 After a blueprint install, rollback, update or repair commits, and after a workflow bundle import publishes a
 workflow, Reeve scans the published workflow for device references, along with the automations bound to it and the
@@ -30,7 +30,7 @@ blueprint's own `id`, `author`, `tags`, `version`, `inputs` and `changelog` besi
 name with a `400`, as `schemas/blueprints.schema.json` lists.
 
 Raw URLs resolve for the common hosted-Git layouts, or from a configured template such as
-`https://<host>/raw/{branch}/{path}`. SSH and clone-based clients are not supported.
+`https://<host>/raw/{branch}/{path}`. Reeve fetches each file by its URL and uses neither SSH nor a clone of the repository.
 
 Every sync request, and every redirect hop it follows, must go to a host on `Repositories:AllowedHosts`; the GitHub
 commit lookup on `api.github.com` is the one fixed exception. A github.com or GitLab repository URL must be on that list

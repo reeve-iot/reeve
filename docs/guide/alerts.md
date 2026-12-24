@@ -1,7 +1,7 @@
 # Alerts
 
-Reeve tells you when something in it stops working: a plugin that does not connect, or an automation that lost its
-sensor. This page shows where you see that and how to get it on your phone.
+Reeve keeps an eye on itself. When a plugin can't connect, or an automation has lost its sensor, it tells you. This page
+shows where you see that and how to get it on your phone.
 
 Alerts are about Reeve itself. For a message about the house, such as "the washing machine is done", build an
 [automation](automations.md).
@@ -18,8 +18,8 @@ Alerts are about Reeve itself. For a message about the house, such as "the washi
 | Reeve's own work | A job in the background has been failing for more than an hour |
 
 An alert is an **Info**, a **Warning**, an **Error** or **Critical**. Most of them go away by themselves once the
-problem is fixed. You see an alert only if your role lets you do something about it, so the rest of the household is not
-bothered.
+problem is fixed. You see an alert only if your role lets you do something about it, so the rest of the household is left
+in peace.
 
 ## Where you see them
 
@@ -37,8 +37,8 @@ Read the text, then choose **Fix** if the alert offers it: it opens the right pa
 
 ## Get alerts on your phone
 
-The Reeve app does not receive these alerts. Use a messaging plugin instead. The example is [ntfy](https://ntfy.sh), a
-free app for Android and iPhone.
+These alerts reach your phone through a messaging plugin, and you choose the service. The example here is
+[ntfy](https://ntfy.sh), a free app for Android and iPhone.
 
 1. Install the ntfy app on your phone and subscribe to a topic. Invent a name that nobody can guess, for example
    `reeve-k7w2-hx94`. On the public server, anybody who knows the name can read the messages.
@@ -55,16 +55,19 @@ From then on, a new alert is sent once, and again only if it gets worse. Alerts 
 ntfy cannot be reached, Reeve keeps trying for 24 hours.
 
 For email, or a webhook to another program, install the plugin **Notifications** and tick it in the same place. For
-Discord, install **Discord Webhook**. It sends every warning and error by itself and does not appear under **Delivery**.
+Discord, install **Discord Webhook**. It sends every warning and error by itself, so you won't find it under
+**Delivery**.
 
 ## What to watch from outside
 
-- **Reeve itself.** A stopped program sends nothing. Let something else check the panel's address, for
-  example Uptime Kuma on another machine.
-- **The plugin pool.** ntfy runs in the pool too, so the message arrives when the pool is
-  back.
-- **Your backup.** Reeve does not check it. [Test it](backup.md#test-it) now and then.
-- **New versions of Reeve.** Watch the [releases on GitHub](https://github.com/reeve-iot/reeve/releases).
+A monitor on another machine, such as Uptime Kuma, rounds this off. Let it check the address of the panel, and you'll
+also hear about a power cut or a machine that has stopped. It helps with the plugin pool too: ntfy runs in the pool, so
+an alert about the pool itself arrives once the pool is back.
+
+Your nightly backup is a scheduled job of the machine, outside Reeve's alerts. Look now and then whether last night's
+file is there, and [test it](backup.md#test-it).
+
+To hear about new versions of Reeve, watch the [releases on GitHub](https://github.com/reeve-iot/reeve/releases).
 
 ## Next
 

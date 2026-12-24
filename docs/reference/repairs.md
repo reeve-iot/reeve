@@ -1,7 +1,7 @@
 # Repairs and the plugin issue registry
 
-A plugin raises an **issue** to tell an operator about a problem only the operator can fix — an expired token, an
-unreachable bridge, an outdated configuration. An issue is an [alert](alerts.md) on the shared alert store: it is
+A plugin raises an **issue** when it needs a hand from the operator, for example because a token expired, a bridge cannot
+be reached or a configuration is outdated. An issue is an [alert](alerts.md) on the shared alert store: it is
 listed on the Alerts tab of System status, with an optional fix hint and an optional guided repair flow, and the operator can
 acknowledge, snooze or silence it like any other alert.
 
@@ -59,7 +59,7 @@ and across restarts of the host. A crash loop or a stall with no outage alert st
 `stuck` Error for an outage whose `Failed` spells each last under 30 seconds between `Degraded` or `Unknown` ones,
 since no outage alert opens for it. `version_skew`, `parked` and `rollback_failed` are never folded.
 
-Accepted limits:
+In two cases an outage can still send a second notification:
 
 - A stall or crash loop Warning raised before the outage alert opened has already reached the sinks whose threshold is
   Warning; the outage Error is then a severity escalation and is delivered as one.
@@ -184,6 +184,7 @@ registry, one per workload of the update, coded `workload.{workloadId}.…`.
 |---|---|---|---|
 | `workload.{id}.rollback_failed` | `Error` | The instance's latest update ended `RollbackFailed` | When a later update of the instance supersedes it |
 
-## Out of scope
+## Sending issues to people
 
-Assignees and service-level tracking. Sending an alert out by email or push is the alert delivery setting, described in [alerts](alerts.md#delivery).
+An issue can go out by email or push like any other alert, through the notification sinks that the alert delivery setting
+selects. See [alerts](alerts.md#delivery).

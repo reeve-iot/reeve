@@ -143,11 +143,12 @@ devices, settings and health show up in the home.
 > *sees and configures*. A plugin that needs no out-of-process code has no adapter; a plugin installed
 > but never configured is not yet an integration.
 
-**Plugin type** — the identity a plugin declares. Permission grants are keyed to it, and peer calls
-address it. **Plugin instance** — one configured, running copy of a type; the unit of settings, health,
-issues, views, sidecars and tokens. **Dispatch check** — the test a replica applies before handing a running plugin instance to a
-request or to background work: the replica must be eligible for work, and the instance must run in the pool its type is
-assigned to. A refusal reads as "not running".
+**Plugin type** — the identity a plugin declares. Permission grants are keyed to it, and peer calls address it. **Plugin
+instance** — one configured, running copy of a type; the unit of settings, health, issues, views, sidecars and tokens.
+
+**Dispatch check** — the test a replica applies before handing a running plugin instance to a request or to background
+work: the replica must be eligible for work, and the instance must run in the pool its type is assigned to. A refusal
+reads as "not running".
 
 **Manifest** — the plugin's declaration: entry file (an assembly or an executable), requested permissions and hosts,
 compatibility range, optional signature, discovery matchers, configuration schema, and any workload
@@ -196,9 +197,11 @@ client agree on. The host stores it encrypted for the life of the flow and never
 **Imported Thread network** — a Thread network the Matter integration did not get from its own parameters
 but read from a hub with a built-in border router, stored protected in the plugin's storage. It carries its
 origin and import date, and the operator's configured Thread source wins over it.
+
 **Sharing code** — the short-lived numeric code a hub shows under "Share Thread network credentials"
 (Thread 1.4 ePSKc). It lets Reeve read the hub's Thread network once; each entry uses one of its ten
 attempts, and the code is single-use.
+
 **Active Timestamp** — the version stamp of a Thread active dataset. The Thread status shows it for each border
 router.
 
@@ -227,9 +230,8 @@ paused at a wait block, survivable across restart.
 **Concurrency mode** — how repeated fires of one workflow interact: single, restart, queued or
 parallel, with an overflow behaviour for the excess.
 
-**Scene** — a stored set of canonical device actions applied as one unit, with its own access control.
-No graph, no branching, no state, no conditions. Application is partial by design: undispatchable
-actions are reported as skipped rather than aborting the rest.
+**Scene** — a stored set of canonical device actions applied as one unit, with its own access control. No graph, no
+branching, no state, no conditions. It applies every action it can, and reports the ones it could not send as skipped.
 
 **Blueprint** — a checksummed, repository-distributed workflow *template* with typed install-time
 inputs, substituted once at install to generate a real workflow. A **blueprint installation** is the
@@ -246,7 +248,7 @@ expressions, immutable in slug and type after creation, and its writes ride the 
 synthetic events — which is what lets ordinary state-change triggers fire on them.
 
 > Reach for a helper when automations need to remember something between runs — a mode, a threshold, a
-> count — and inventing a fake device would be a lie.
+> count — and there is no real device behind it.
 
 ## Deployment
 

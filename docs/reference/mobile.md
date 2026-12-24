@@ -1,10 +1,10 @@
 # Mobile companion app
 
-The companion app is a .NET MAUI Android app in `mobile/`. It monitors the house and sends simple commands. It is read-oriented: dashboards are display-only, and building automations is web-only. Build instructions and platform pitfalls are in [mobile development](../development/mobile.md).
+The companion app is a .NET MAUI Android app in `mobile/`. It shows the house, controls devices, runs scenes, adds new devices by pairing, runs the baby monitor and delivers automation notifications. Dashboards are there to look at, and automations are built in the web app. Build instructions and platform notes are in [mobile development](../development/mobile.md).
 
 ## Scope
 
-The phone can change only a closed list of things:
+These are the things a user can change from the phone:
 
 - a device's friendly name, room and favourite status
 - scene activation
@@ -12,9 +12,9 @@ The phone can change only a closed list of things:
 - adding a device through pairing
 - four baby monitor writes: starting and stopping a session, acknowledging an episode, and requesting a test alarm (see [Baby monitor](#baby-monitor))
 
-Everything else is read-only. A feature that needs authoring UI belongs in the web app.
+The list is closed: everything else is read-only, and a feature that needs authoring UI belongs in the web app.
 
-The app runs on Android only, with a minimum of API 26. Channel membership and metadata come from the descriptor's `Channels` declarations. The app uses each declared channel number in state keys and commands. State never creates channels. Non-controllable channels are readable but have no toggle or system control. When device access is read-only, Android publishes no channel system controls. Other supported device types keep their system control entry, which reports current state.
+The app runs on Android 8 (API 26) or newer. Channel membership and metadata come from the descriptor's `Channels` declarations. The app uses each declared channel number in state keys and commands. State never creates channels. Non-controllable channels are readable but have no toggle or system control. When device access is read-only, Android publishes no channel system controls. Other supported device types keep their system control entry, which reports current state.
 
 ## Shell and lifecycle
 
@@ -31,11 +31,12 @@ After more than 5 seconds without a connection, Home shows "Not connected. Showi
 
 Hub trouble is logged to logcat under the tag `DeviceUpdatesClient`: the first failed try of an outage, a dropped connection, a refused session and the first failed stream change of an outage.
 
-Three things keep the connection up while the app is in the background:
+Two things keep the connection up while the app is in the background:
 
 - The setting **Notify me when the app is closed** (Settings, This phone; off by default).
 - A live baby monitor session, because the monitor's messages use the same connection. While one runs, automation notifications reach the phone even with the setting off.
-- Nothing else. A signed-out app hangs up.
+
+Signing out closes the connection.
 
 Automation notifications arrive over this connection and become OS notifications whether or not the app is visible. Only a running process gets them at once.
 
@@ -161,7 +162,7 @@ The alarm is a looping `USAGE_ALARM` player with alarm vibration, capped at 60 s
 
 The settings slider has 41 positions: every percent from 0 to 25, then steps of 5 up to 100. A number field beside it takes an integer from 0 to 100, stores it as typed, and ignores anything else. It shows the stored level again on Done, on losing focus and when the page closes. A level of 0 % plays no sound, only vibration, and asks for no audio focus. The readiness volume light is amber for it. Below the stream's lowest non-zero step, where the decibel curve ends, the gain continues with amplitude proportional to the level: the target is the lowest step's decibels plus 20·log10(p / p_low), where p_low is the lowest step as a percent of the maximum.
 
-### Known effects
+### In the status bar and on the lock screen
 
 - The dead-man shows as the phone's next alarm all night. `setAlarmClock` is what fires reliably in Doze, and the system treats it as the user's alarm clock. The status-bar alarm icon stays on, and the lock screen, clock widgets and a paired watch show a time about three minutes ahead instead of the real morning alarm. A manual clock jump of three minutes or more fires it early and posts a false "not watching".
 - On Android 14 and later the alarm notification can be swiped away although it is ongoing. Its buttons go with it, but the alarm activity and the session screen still acknowledge.
@@ -179,7 +180,7 @@ About shows the app version and build, the server version, the privacy line and 
 
 - The server version is the `version` of `GET /api/system/status`, read each time Settings appears with its own 8-second deadline. It shows the number without build metadata, or "Unavailable" when the request fails or times out, never an alert.
 - The Home server row's dot and word follow the same read: Connected when the server answered with any status below 500, Not reachable when it did not, and Checking until known. It never says Not reachable before the first answer.
-- The APK includes Google Play services libraries, which are proprietary (Android Software Development Kit terms, and for Home APIs the Google Home APIs developer terms), so the APK binary is not entirely free software. The Reeve source code is MIT. The generated `assets/THIRD-PARTY-NOTICES.md` carries that statement near the top.
+- The Reeve source code is MIT. The APK also includes Google Play services libraries, which are proprietary (Android Software Development Kit terms, and for Home APIs the Google Home APIs developer terms), so the APK binary is not entirely free software. The generated `assets/THIRD-PARTY-NOTICES.md` says so near the top.
 
 ## Actuation and confirmation
 
@@ -198,7 +199,7 @@ The generic Control sheet shows every part the device declares: a dial or vessel
 
 A control shows and sends the value the device reported, verbatim. Only the control's geometry (fill fraction, needle angle) may clamp. A number with no resolved range is never shown as a percentage or any other invented scale. For a lock, "on" means locked. Locks and security devices always require authentication on the system controls panel, while lights, switches, outlets, fans, air purifiers and covers do not. Channel and gang numbers are device-reported and may start at one.
 
-Scenes can be listed and run. There is no undo and no prior-state capture. A strip reporting how many things changed fades after a few seconds.
+Scenes can be listed and run. A strip reporting how many things changed fades after a few seconds. The app keeps no record of the state before, so a run cannot be undone.
 
 ## Tiles and Basic visibility
 
@@ -335,7 +336,7 @@ The picture is the web preview (`/embed/camera/{id}`) in a WebView, and the app 
 - A colour sheet builds a hue-by-saturation surface from a seven-stop hue ramp under a white fade, and applies only on an explicit Apply.
 - Aim is read from rows, so an unreported axis shows an em dash.
 - The chart response reports a step series' mean, minimum and maximum differently from other series (the bucket's last value instead of the average). The app ignores those fields.
-- The WebView's first paint downloads a bundle of about 900 kB, which took about 23 seconds on an emulator.
+- The WebView's first paint downloads a bundle of about 900 kB.
 
 ## Retries and timeouts
 
@@ -354,11 +355,11 @@ The app ships a Device Controls provider for the power menu and lock screen, thr
 
 ## Push notifications
 
-The phone does not register for push. The app has no push SDK, no Firebase dependency and no `google-services.json`, so nothing on the phone obtains a push token.
+Automation notifications travel from your server straight to the phone, over the app's own [realtime connection](#realtime-connection), with no push service in between. The app has no push SDK, no Firebase dependency and no `google-services.json`, so nothing on the phone obtains a push token.
 
 The backend has a push-device registry (`POST` and `DELETE /api/users/me/push-devices`, a `PushDevices` table, and `IPushDeviceAccess.GetPushDevicesAsync`, which is given to any plugin holding `users.push`, marked PII). It is for plugins. A notification-sink plugin reads a user's registered devices and sends to them itself. For Reeve phones the registry is empty, because no Reeve phone writes to it.
 
-Registering from the Android app would need a Firebase SDK and a `google-services.json` built into the APK. Reeve is self-hosted from one shared APK, so that single file would point every operator's phones at the Firebase project that built it, while the sending plugin is configured per operator. The two match only if each operator builds their own APK.
+This is what lets one shared APK work with every self-hosted server. A `google-services.json` built into the APK would point every operator's phones at the Firebase project that built it, while the sending plugin is configured per operator. The two match only if each operator builds their own APK.
 
 Local Android notifications are unaffected: the automation presenter and the background service post them. They need `POST_NOTIFICATIONS` to have been requested, not only declared.
 
@@ -409,4 +410,4 @@ The Thread fulfiller (kind and capability `thread.active-operational-dataset`) r
 | "Baby monitor stopped watching — Reeve was closed" | The process was killed (low memory, swiped away, an OEM task killer). The dead-man switch fired and ended the sessions | Open Reeve and start again. Monitoring never resumes in a process with no window. Grant the battery exemption from the readiness screen. |
 | The baby monitor alarm is quieter than its level | The system alarm volume is below the phone's alarm level. The player can only lower the stream, never raise it. Readiness shows the volume light amber with the percentage reached | Raise the system alarm volume (the readiness fix does one step), or lower the level. |
 | The baby monitor cannot report a stopped app | Exact alarms are not allowed (API 31 and 32), so the dead-man switch is not armed | Allow "Alarms & reminders". Readiness shows it red. |
-| The phone receives no push notifications at all | The app has no push transport, and the push-device registry is a plugin surface that holds no Reeve phone | Nothing to fix on the phone. See [Push notifications](#push-notifications). |
+| A plugin's push message never reaches the Reeve app | The app takes its notifications over its own connection to the server, and the push-device registry holds no Reeve phone | Send it as an automation notification, and turn on **Notify me when the app is closed**. See [Push notifications](#push-notifications). |

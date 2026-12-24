@@ -3,8 +3,8 @@
 A plugin is a driver. It is the only place vendor vocabulary is allowed: it emits fully normalised
 canonical state and accepts canonical commands, encoding them to the vendor wire itself. No
 framework, API or frontend code parses a vendor key or coerces a wire value
-([constraints](constraints.md#plugins-are-drivers-the-framework-never-translates)). A driver that leaves
-a conversion to the framework does not work, because the framework has no code that would perform it.
+([constraints](constraints.md#plugins-are-drivers-the-framework-never-translates)). Do every conversion in
+the driver, because the framework has no code that would perform it.
 
 This page is the architecture view of the driver contract. The vocabulary a driver targets is in
 [device-model.md](device-model.md); the step-by-step guide is
@@ -248,7 +248,7 @@ such tokens is a `TokenSet`.
 
 ### Adding a capability to the canonical model
 
-Adding one is a mechanical four-layer wiring, and a missing layer is a silent hole:
+Adding one touches four layers. Check all four, because a missing one raises no error:
 
 1. the member on the canonical record, as an init-only property;
 2. the matching optional feature slot on the typed discovery record in the SDK;
@@ -407,14 +407,14 @@ All three are published NuGet packages; a plugin compiles against a released ver
   ([naming](device-model.md#the-logical-name-follows-the-primary-source-until-a-user-renames-it)).
 - A session plugin reports every device it knows in its snapshot on connect
   ([device-model.md](device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
-- Vendor wire-translation tests drive the **real** mapper end to end. Hand-baked payload fixtures that
-  bypass it turn a green suite into cover for a shipped protocol break.
+- Vendor wire-translation tests drive the **real** mapper end to end. Payload fixtures written by hand
+  bypass it, and the suite stays green while the protocol is broken.
 
 ## See also
 
 - [device-model.md](device-model.md): the vocabulary and its invariants.
 - [plugins.md](plugins.md): plugin pools, loading and distribution.
-- [integrations.md](integrations.md): sidecars, the session plane and protocol-level traps.
+- [integrations.md](integrations.md): sidecars, the session plane and protocol-level details.
 - [development/plugin-authoring.md](../development/plugin-authoring.md): the authoring guide, lifecycle,
   configuration and discovery matchers.
 - [The SDK's test kit](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md): testing a driver.

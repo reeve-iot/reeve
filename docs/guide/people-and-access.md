@@ -1,7 +1,7 @@
 # People and access
 
-Give everybody in the house their own account, and decide what each person may see and control. You can go down to a
-single device and to certain hours.
+Everybody in the house can have their own account, and you decide what each person sees and controls, right down to a
+single device at certain hours.
 
 At the bottom of the menu, switch from **Basic** to **Advanced** first.
 
@@ -27,10 +27,11 @@ If none of them fits, make your own on the **Roles** tab with **Create role**.
 
 1. Open **Access > Users & roles** and open the person.
 2. Under **Device access overrides**, find the device, for example the garage door.
-3. Choose **Hidden**, and the person no longer sees it. Choose **View only**, and they see it but cannot switch it.
+3. Choose **Hidden** and the device disappears for that person. With **View only** they can see it but not switch it.
    **Role default** goes back to what the role says.
 
-You cannot change your own access there.
+The page is there for other people's access. Your own can't be changed on it, and another administrator's can be changed
+only from the main administrator account.
 
 ## Allow a device only at certain times
 
@@ -40,21 +41,24 @@ A child may switch the games console between 16:00 and 19:00:
 2. Choose a day, a start and an end, and choose **Add**. Repeat for the other days.
 3. Choose **Save**.
 
-Outside these hours the person does not see the device. The times follow the time zone of your home. If the end is
+Outside these hours the console is hidden from the child. If it should also go off at 19:00, let a short
+[automation](automations.md) switch it off. The times follow the time zone of your home, and if the end is
 earlier than the start, the window runs past midnight.
 
 ## Give a guest access to one door
 
 1. Create an account with the role **Guest**.
-2. Under **Device access overrides**, set every device except the door to **Hidden**.
+2. Under **Device access overrides**, go down the list and set every device except the door to **Hidden**. The choices
+   stay with the account, so you can use the same one for the next visit.
 3. Add time windows to the door if the guest should come in only on certain days.
 
-> **Note:** A guest sees every device that you have not hidden, also one that you add next month. Hide new devices for the guest, or set the account to **Disabled** between visits.
+> **Note:** A guest sees every device that you haven't hidden, including one that you add next month. The easiest habit is
+> to set the account to **Disabled** between visits, and to go through the devices again before the next one.
 
 ## Protect an account with a second step
 
-With a second step, a stolen password alone is not enough. Everybody turns it on for their own account, under
-**Access > Security**. Administrators should.
+With a second step, a stolen password alone doesn't open your home. Everybody turns it on for their own account, under
+**Access > Security**. For administrators we strongly recommend it.
 
 **With a code from an app**, such as Aegis or Google Authenticator:
 
@@ -62,18 +66,19 @@ With a second step, a stolen password alone is not enough. Everybody turns it on
 2. Choose **Next: verify code** and enter the code.
 3. Store the ten backup codes outside your phone. Each of them works once if the phone is lost.
 
-**With a passkey or a security key**, choose **Add security key** on the **Security keys** tab. In Reeve a passkey comes
-after the password. It does not replace it.
+**With a passkey or a security key**, choose **Add security key** on the **Security keys** tab. You enter your password
+as usual, and the passkey is the second step.
 
-Passkeys work only if you open Reeve through a domain name with HTTPS, and Reeve has to know that name:
-[HTTPS with a reverse proxy](remote-access.md#https-with-a-reverse-proxy).
+Passkeys work once you open Reeve through a domain name with HTTPS, and Reeve has to know that name. [HTTPS with a
+reverse proxy](remote-access.md#https-with-a-reverse-proxy) shows how to set both up.
 
 If somebody loses both the phone and the codes, an administrator opens the account and chooses **Clear 2FA**.
 
 ## Single sign-on
 
-If you already run Authentik, Authelia or something similar, the household can sign in to Reeve with it. This is called
-single sign-on (OpenID Connect). If you do not have such a server, skip this.
+If you already run Authentik, Authelia or something similar, the household can sign in to Reeve with the accounts they
+have there. This is called single sign-on (OpenID Connect). Otherwise you can skip this part, since Reeve's own accounts
+need nothing else.
 
 1. In `.env`, set the address of your Reeve and run `docker compose up -d`:
 
@@ -89,8 +94,8 @@ single sign-on (OpenID Connect). If you do not have such a server, skip this.
 4. Switch on **Enable OIDC sign-in** and choose **Save OIDC settings**.
 5. Connect the accounts that already exist: open the person under **Users & roles** and choose **Link**.
 
-Keep the sign-in with a password until your own account works through the new way. If you use **Disable standard login**
-too early, you lock yourself out.
+Keep the sign-in with a password until you've signed in to your own account the new way. Only then use **Disable standard
+login**. If you do it earlier, you can lock yourself out.
 
 ## Next
 

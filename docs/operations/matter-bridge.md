@@ -1,14 +1,14 @@
 # Matter bridge
 
-The Matter bridge exposes Reeve's own devices as a local Matter bridge, so Apple Home, Google Home,
-Amazon Alexa and Home Assistant commission it once per ecosystem and then control the devices on the
-LAN: no Reeve cloud, no per-vendor OAuth fulfilment, no public HTTPS endpoint. It is the way Reeve
-reaches voice assistants and ecosystem apps; Reeve has no Google Home or Alexa cloud integration.
+The Matter bridge brings Reeve's devices to Apple Home, Google Home, Amazon Alexa and Home Assistant, and to
+their voice assistants when you have the [hub](#hub-requirements) they need. You commission the bridge once
+per ecosystem, and from then on the ecosystem controls the devices over your LAN. That takes no Reeve cloud, no
+OAuth fulfilment for each vendor and no public HTTPS endpoint.
 
-The bridge can expose 22 of Reeve's 25 canonical device types, all but Coordinator, EvCharger and Unknown, and an appliance only
-when it is a washer, dryer or dishwasher. Nothing
-is exported until you mark it: a device is bridged only when it is marked exported on the Devices tab,
-and a scene only when it is marked exported in the Scenes section of the same page.
+The bridge can expose 22 of Reeve's 25 canonical device types, and a Coordinator as well when you opt it in.
+EvCharger and Unknown stay in Reeve, and an appliance is exposed when it is a washer, dryer or dishwasher.
+You decide what is exported: a device is bridged only when it is marked exported on the Devices tab, and a
+scene only when it is marked exported in the Scenes section of the same page.
 
 The bridge is the controller-facing side. The inbound Matter adapter is the other direction, joining
 other people's Matter devices to Reeve; see [Matter controller](../reference/matter-controller.md). How the
@@ -66,8 +66,8 @@ The same steps are available from the API: `POST api/applications/types/matter-b
 `POST api/applications/types/matter-bridge/deploy` with the requirements fingerprint the preview returned. Its
 settings are edited with `PUT api/workloads/{id}/parameters` on its workload.
 
-The bridge commissions over IP and multicast name resolution only. There is no Bluetooth in it, so it needs no device
-mounts, but it needs an identity on the controllers' own LAN segment: multicast plus a usable IPv6 address on the
+The bridge commissions over IP and multicast name resolution, so it needs no Bluetooth adapter and no device mounts.
+What it does need is an identity on the controllers' own LAN segment: multicast plus a usable IPv6 address on the
 advertised interface. That is why it runs on the host network, or on an operator network named in `lanNetwork`.
 
 The backend fills in the gateway URL, the workload token and the spec hash; nothing has to be provisioned by hand. The
@@ -78,7 +78,7 @@ parameters are:
 | `security.runAsUser`, `security.fsGroup` | `2000` | The user the bridge runs as and the group that owns its fabric volume. Required, and yours to choose |
 | `security.readOnlyRootFilesystem` | `true` | Keeps the root filesystem read-only; `/tmp` is a 64 MiB in-memory scratch directory |
 | `lanNetwork` | unset | An operator network to attach the bridge to instead of the host network. Set `network.mode` to `operatorNetwork` and pick the network here; filled under any other network mode it is not applied, and the workload panel and the preflight report the degradation |
-| `networkInterface` | unset | The LAN interface to advertise on, on a multi-homed host. Unset, the bridge picks one, which is wrong on a multi-homed host |
+| `networkInterface` | unset | The LAN interface to advertise on. Set it on a multi-homed host; unset, the bridge picks one, which may be the wrong one there |
 | `deviceName` | `Reeve Bridge` | The name controllers show |
 | `vendorId`, `productId` | `0xFFF1`, `0x8001` | The attestation identity; see [production attestation](#production-attestation) |
 | `mediaPort` | `5541` | The UDP port of camera media |
@@ -101,10 +101,10 @@ in with the ones the bridge runs with, and then what the new version needs; **Up
 update. Reeve applies the new version, waits for the bridge to report healthy, and goes back to the previous version
 when it does not. **Watch** shows the update's progress and stays open until you close it, so the outcome of an update
 that ends meanwhile is still shown. Until the new version is committed, **Abandon update** stops the update and
-restores the previous version. Past that point there is no going back: the button is gone, and only when the update
-then stalls does **End without rollback** appear, which ends it and leaves the bridge on the new version. The bridge
-is neither stopped nor removed while the update runs. The fabric volume is kept throughout, so the controllers stay
-paired. A Reeve upgrade that ships the manifest unchanged offers no update.
+restores the previous version. Past that point the previous version cannot be restored: the button is gone, and
+only when the update then stalls does **End without rollback** appear, which ends it and leaves the bridge on the
+new version. The bridge is neither stopped nor removed while the update runs. The fabric volume is kept
+throughout, so the controllers stay paired. A Reeve upgrade that ships the manifest unchanged offers no update.
 
 From the API: `POST api/applications/{id}/update/preview`, then `POST api/applications/{id}/update` with the
 requirements fingerprint the preview returned. See [applications](../architecture/applications.md#updating) for the
@@ -133,8 +133,8 @@ the DAC private key, changed together and correctly. A partial set falls back to
 logged warning. Controllers pin a fabric's vendor identity, so changing it makes every ecosystem
 re-commission.
 
-The bridge application does not support production attestation: its parameters carry none of that material, so it
-always runs the test chain. The bridge itself reads the material from those variables, with the DAC key in
+Deployed as a Reeve application, the bridge always runs the test chain, because the application's parameters carry
+none of that material. The bridge itself reads the material from those variables, with the DAC key in
 `MATTER_DAC_KEY_FILE` or `MATTER_DAC_KEY`, never both. It waits up to 30 seconds for a missing key file and then
 refuses to start; an empty file is refused at once.
 
@@ -267,9 +267,10 @@ cluster that Home Assistant can read and the other ecosystems ignore; see
 | Coordinator | Diagnostic, opt-in per device | minimal | diagnostic |
 | Camera | Matter `camera` with WebRTC with the bridge's media module enabled (`REEVE_BACKEND_URL` set), else `snapshot-camera`; state on the raw cluster | see [Cameras](#cameras) | see [Cameras](#cameras) |
 
-Switch, Light, Outlet, Lock, Cover, Fan, Climate and Sensor work fully everywhere. MediaPlayer, Siren and
-AlarmControlPanel are fully usable only in Home Assistant; elsewhere they degrade as listed. These are known
-limitations; a mismatch from this table, such as a controller crashing on the raw cluster, is a bug.
+Switch, Light, Outlet, Lock, Cover, Fan, Climate and Sensor work in full in every ecosystem of the table.
+MediaPlayer, Siren and AlarmControlPanel offer the most in Home Assistant and the part listed above in the
+others. If a device behaves differently from this table, or a controller crashes on the raw cluster, please
+report it as a bug.
 
 ### Switches and outlets
 
@@ -351,9 +352,8 @@ A change reaches the bridge like an exposure change, and a changed name rebuilds
 vacuum's endpoint under the same endpoint number. While the vacuum is offline the bridge keeps its stored
 shape and applies new names when it is back. A label for an area the device does not report is ignored.
 
-Other Matter bridges report that Apple's Home app handles a robot vacuum endpoint badly when it shares a
-bridge with other devices. If Apple Home misbehaves after you expose a vacuum, un-expose it on the Devices
-tab.
+If Apple Home misbehaves after you expose a vacuum, un-expose the vacuum on the Devices tab. A robot vacuum
+that shares a bridge with other devices can be the cause.
 
 ### Media players
 
@@ -378,10 +378,9 @@ choice is automatic. Live video needs `REEVE_BACKEND_URL` and TCP on port 5540. 
 session when the camera stream ends, the peer or video track closes, or negotiation or ICE stays
 disconnected for 30 seconds; a brief ICE disconnect recovers without ending the session.
 
-Controller support is the practical limit. An app that does not understand a camera endpoint ignores it, so
-an exposed camera may not appear at all. Google Home has no Matter camera support and shows a bridged
-camera as a tile with no controls; SmartThings supports it. End-to-end live playback through a commercial
-controller is not verified.
+What you see depends on the controller. SmartThings supports Matter cameras; Google Home shows a bridged
+camera as a tile with no controls, and an app that does not understand a camera endpoint ignores it. Try live
+view with one camera in your own controller before you rely on it.
 
 ## Security model: one identity, every fabric
 
@@ -456,7 +455,7 @@ bad value stops the start.
 | `REEVE_APP_VERSION` | the release version the image was built with (`0.0.0-dev` in a local build) | The version the bridge reports |
 | `MATTER_BRIDGE_UNIQUE_ID` | `reeve-bridge` | Keys all node state. Changing it is a new node |
 | `MATTER_BRIDGE_DEVICE_NAME` | `Reeve Bridge` | Name ecosystems show |
-| `MATTER_BRIDGE_NETWORK_INTERFACE` | unset | Limits mDNS to one interface. Unset, the bridge picks one, which is wrong on a multi-homed host; a name that matches no interface fails the boot |
+| `MATTER_BRIDGE_NETWORK_INTERFACE` | unset | Limits mDNS to one interface. Set it on a multi-homed host; unset, the bridge picks one, which may be the wrong one there. A name that matches no interface fails the boot |
 | `MATTER_BRIDGE_PORT` | `5540` | Matter port, UDP and TCP. Alexa requires 5540 |
 | `MATTER_BRIDGE_MEDIA_PORT` | `5541` | The one UDP port all camera media is multiplexed on, announced as a single host candidate |
 | `MATTER_BRIDGE_VENDOR_ID`, `MATTER_BRIDGE_PRODUCT_ID` | `0xFFF1`, `0x8000` (the application sets `0x8001`) | Test vendor and product ids, used with test attestation. Register the product id the bridge actually runs with, `0x8001` as an application |
@@ -501,11 +500,12 @@ cannot map, and readiness, the endpoint gauge and the Devices tab stay healthy. 
 matter_bridge_devices_without_endpoints
 ```
 
-Anything above 0 is a defect, except an exported appliance the bridge does not expose: an oven, cooktop,
-microwave or refrigerator, or an appliance that declares more than one class, which also logs
-`bridge.appliance_class_not_bridged`. Turn export off for such a device. The sidecar log names the device and the
-reason in the same event, `bridge.expose_skipped_unmapped_type` or `bridge.expose_skipped_no_clusters`. A failed
-endpoint build never fails the boot.
+It should read 0. An exported appliance the bridge does not expose raises it: an oven, cooktop, microwave or
+refrigerator, or an appliance that declares more than one class, which also logs
+`bridge.appliance_class_not_bridged`. Turn export off for such a device. If another device raises it,
+please report that as a bug. The sidecar log names the device and the reason in the same event,
+`bridge.expose_skipped_unmapped_type` or `bridge.expose_skipped_no_clusters`. A failed endpoint build never
+fails the boot.
 
 **The bridge container restarts with `bridge.endpoint_build_stuck` in its log.** Building one device's endpoint
 did not finish within 60 s. The bridge drops that device from its own store and exits, so the workload restarts
@@ -529,19 +529,19 @@ More symptoms, with their cause and what to do:
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| Controllers never find the Matter bridge | No usable non-loopback IPv6 on the bridge host's LAN interface | Enable IPv6. The sidecar exits non-zero and crash-loops by design. This is the single most common cause |
+| Controllers never find the Matter bridge | No usable non-loopback IPv6 on the bridge host's LAN interface | Enable IPv6. Until then the sidecar exits non-zero and is started again. This is the single most common cause |
 | Controllers on another network segment never find the bridge | Multicast name resolution does not cross subnets | Put the bridge host and every controller hub on one layer-2 segment, or run a multicast reflector and allow the Matter port across |
 | Commissioning starts and then stalls | The node's own firewall blocks the inbound Matter or multicast ports, or wireless client isolation is on | Open both ports from the LAN, or use wired. Cluster network policy does not apply to a host-network pod |
 | The bridge announces on the wrong interface on a multi-homed host | No network interface named | Name the LAN interface or an address it holds. A value naming neither fails the boot with a configuration exit code rather than being ignored |
 | An "uncertified accessory" prompt appears | The shipped test attestation identity | Accept it once. It disappears only after certification |
 | One ecosystem refuses to commission at all | It requires the test vendor and product identifiers to be registered in a free developer project, and test identifiers are limited to a few accounts | Register them and commission with that same account |
 | A device is greyed out in the controller | Reeve considers it stale or unreachable, which maps to the reachable flag | It recovers when Reeve sees the device again. An un-exposed or deleted device is removed from the bridge entirely, not marked unreachable |
-| Every ecosystem must be re-paired after a redeploy | The fabric and credential volume was lost | Restore from a volume snapshot. There is no other recovery path |
-| Fabric slots are exhausted | Per-ecosystem limits, not the node's: one ecosystem consumes two slots, another caps at roughly fifty bridged devices | Unpair an unused fabric. The node-side cap is already off, so raising it changes nothing |
+| Every ecosystem must be re-paired after a redeploy | The fabric and credential volume was lost | Restore the volume from a snapshot or an archive, which is the only way to get the pairings back. Without one, commission each ecosystem again |
+| Fabric slots are exhausted | Per-ecosystem limits, not the node's: one ecosystem consumes two slots, another caps at roughly fifty bridged devices | Unpair an unused fabric. The node itself accepts 254 fabrics, so raising its number changes nothing |
 | A commissioning code stops working | Each pairing window mints a fresh single-use code with a bounded lifetime, and windows are closed at rest | Re-open the window or rotate the code |
 | The bridge logs `bridge.stale_peer_pruned` at start after an ecosystem was removed | The fabric volume still held a controller entry for a fabric that does not exist any more | Nothing: the bridge deletes entries for missing fabrics before it starts, logging each one at warn, so a stale entry never stops the start. Nothing needs editing on the volume |
-| The bridge log warns that a SmokeCoAlarm endpoint violates its device type, naming PowerSource | The detector reports no battery, and Matter's smoke alarm type asks for a power source | Expected: the bridge does not invent a power source it cannot read |
-| Removing the last ecosystem reset the bridge | The node decommissions and rotates its stored passcode and discriminator | Deliberate. Any previously captured code is dead |
+| The bridge log warns that a SmokeCoAlarm endpoint violates its device type, naming PowerSource | The detector reports no battery, and Matter's smoke alarm type asks for a power source | Nothing to do: the bridge reports a power source only when the detector does |
+| Removing the last ecosystem reset the bridge | The node decommissions and rotates its stored passcode and discriminator | Expected. Open a new pairing window for a fresh code; a code captured earlier does not work any more |
 | The bridge reports healthy with zero fabrics | A freshly deployed bridge is awaiting commissioning, not degraded | Only a bridge that *was* commissioned and now has zero fabrics is degraded |
 | New devices appear in one ecosystem but not another after a re-sync | Already-paired controllers pick up additions and removals automatically, but some refresh only on an explicit "look for new devices" | Trigger it in that ecosystem's own app |
-| Media controls, sirens or alarm panels work in one ecosystem and not the others | Known, accepted rendering limits of the bridged device types | A *mismatch* from the documented rendering — a controller crashing on the raw cluster — is a real defect worth reporting |
+| Media controls, sirens or alarm panels work in one ecosystem and not the others | Each ecosystem renders the bridged device types in its own way ([what each device type becomes](#what-each-device-type-becomes)) | Compare with the table. If the device behaves differently, or a controller crashes on the raw cluster, please report it |

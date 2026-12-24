@@ -1,8 +1,9 @@
 # Getting started
 
-How to build, run and test Reeve from a checkout, and what a change has to pass before it is merged. The rules a
-change must keep are in [constraints](../architecture/constraints.md), and the project layout is in
-[backend projects](backend-projects.md).
+This page takes you from a checkout to a running Reeve, and from there to a pull request that is ready to merge. The
+rules a change must keep are in [constraints](../architecture/constraints.md), and the project layout is in
+[backend projects](backend-projects.md). To write a plugin you don't have to change this repository at all: go to
+[your first plugin](plugin-contribution-kit.md).
 
 ## Prerequisites
 
@@ -33,10 +34,11 @@ version in `ReeveSdkVersion`.
 | `tools/` | Repository tooling: benchmarks, conformance generators |
 | `docs/` | Architecture, operations, reference and development documentation |
 
-`Reeve.slnx` references the backend, service, tool and test projects and the mobile core and test projects; the two Android workload projects under `mobile/` are built separately. There is no plugin source in this tree. Every
-plugin, the shared blueprints, the shared widgets and the plugin index live in their own repositories under
-[github.com/reeve-iot](https://github.com/reeve-iot) and release on their own cadence. Nothing here references them
-and nothing in the build assumes they are checked out next to this repository.
+`Reeve.slnx` references the backend, service, tool and test projects and the mobile core and test projects; the two Android workload projects under `mobile/` are built separately.
+
+Every plugin, the shared blueprints, the shared widgets and the plugin index live in their own repositories under
+[github.com/reeve-iot](https://github.com/reeve-iot) and release on their own cadence. Nothing here references them, so
+one checkout is all you need to build Reeve.
 
 ## Running the stack
 
@@ -51,9 +53,9 @@ echo "COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml:docker-compose.do
 docker compose up -d --build    # TimescaleDB, backend, frontend
 ```
 
-The stack runs no plugin pool, so no plugin runs yet. A pool is a Reeve application that the workload provider
-runs ([plugin pools](../operations/plugin-pools.md)), and it should run the backend's own build, so a development stack
-deploys a pool built from the same checkout:
+Plugins run in a plugin pool, which you add once the stack is up. A pool is a Reeve application that the workload
+provider runs ([plugin pools](../operations/plugin-pools.md)), and it should run the backend's own build, so a
+development stack deploys a pool built from the same checkout:
 
 1. Build the pool image from the checkout the backend was built from and push it to a registry your Docker daemon
    pulls from, such as a `registry:2` container on the host. Run this from the repository root, which is the build
@@ -86,9 +88,8 @@ dotnet run --project backend/src/Reeve.Api
 ```
 
 The `http` and `https` launch profiles of `Reeve.Api` listen on loopback and set the `Plugins:Pools:EgressProxy`
-section on loopback with a port the system chooses. No pool container reaches a loopback address. To run plugins
-with `dotnet run`, a pool that the Docker provider
-deploys has to reach the backend:
+section on loopback with a port the system chooses. A pool container cannot reach a loopback address, so to run plugins
+with `dotnet run`, give the backend an address that a pool deployed by the Docker provider reaches:
 
 - Run the backend without its launch profile, whose values would override the environment, and bind it to loopback
   and to an address the containers reach, such as the Docker bridge address of the host (the gateway of the provider's
@@ -106,12 +107,14 @@ deploys has to reach the backend:
 - Set the Docker provider's gateway URL to `ws://<bridge address>:5299`, then deploy the pool as above, from an image
   built from the same checkout. The web app and `reeve-plugindev watch` keep using `http://localhost:5299`.
 
-The simplest road to plugins remains the Compose stack above with the backend in its container.
+The simplest road to plugins is the Compose stack above, with the backend in its container.
 
 [Deployment](../operations/deployment.md) and [configuration](../operations/configuration.md) describe every setting.
 
-Reeve runs no MQTT broker, so an MQTT plugin needs one you start yourself; it connects with its own client to the
-address you enter, `localhost` included. A plugin's HTTP target or the core's own clients are different: an identity provider, registry mirror or webhook target on `localhost` needs its address listed.
+An MQTT plugin needs a broker, which you start yourself. The plugin connects with its own client to the address you enter,
+`localhost` included.
+A plugin's HTTP target and the core's own clients follow another rule: an identity provider, registry mirror or webhook
+target on `localhost` needs its address listed.
 The `deploy/test-broker` image is the broker fixture the test stacks use.
 
 ## Build
@@ -233,8 +236,12 @@ runs only the named areas, without the SonarQube Cloud analysis, and a wrong nam
 
 ## Writing a plugin
 
-Plugins live in their own repositories and compile against the released SDK packages, never against a local project
-reference. Start with the [plugin contribution kit](plugin-contribution-kit.md). The
-[development CLI](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md) and [test kit](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md) are documented in the SDK repository, and
-[plugin trust](../architecture/security/plugin-trust.md) explains what operators look for before they trust a
-publisher.
+With a plugin you add something of your own to Reeve, such as a device it doesn't know yet or a new block for the
+automation editor. It lives in your own repository, compiles against the released SDK packages (never against a local
+project reference) and is released whenever you decide.
+
+[Your first plugin](plugin-contribution-kit.md) starts from a template and ends with a published release. The
+[development CLI](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md) and the
+[test kit](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md) are documented in the SDK
+repository, and [plugin trust](../architecture/security/plugin-trust.md) explains what operators look for before they
+trust a publisher.

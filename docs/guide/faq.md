@@ -4,7 +4,7 @@ What people ask first.
 
 ## What does it cost?
 
-Nothing. Reeve has no subscription and no paid version.
+Nothing. Reeve is free and open source, without a subscription or a paid version.
 
 ## What is the licence?
 
@@ -17,40 +17,42 @@ No. Reeve runs on your machine, and the accounts in it are your own.
 
 ## Does it work without internet?
 
-Yes. Automations, the panel and all devices that work locally go on. You need the internet for the plugin marketplace,
-for updates and for the background of the map. Services that live on the internet, such as the public ntfy server, are
-away too.
+Yes. The panel, your automations and all devices that work locally carry on. You need the internet only for what lives
+there: the plugin marketplace, updates, maps and address search (from OpenStreetMap), the weather widget (from
+Open-Meteo) and services such as the public ntfy server.
 
-From outside your home you need a connection to it. See [reach Reeve from your phone](remote-access.md).
+To use Reeve while you're out, see [reach Reeve from your phone](remote-access.md).
 
 ## How do I move from Home Assistant?
 
-Connect the plugin, and your devices appear by themselves, without pairing them again. Automations and dashboards you build
-new in Reeve. See [coming from Home Assistant](coming-from-home-assistant.md).
+Start with the devices. Connect Zigbee2MQTT, for example, and your Zigbee devices appear by themselves, without pairing
+them again. Then build your automations and dashboards new in the panel, one at a time if you like. See [coming from Home
+Assistant](coming-from-home-assistant.md).
 
 ## Which devices work?
 
-Zigbee through Zigbee2MQTT, Matter, Bluetooth, ESPHome, cameras with an RTSP stream, and everything that announces
-itself over MQTT, as Tasmota and Shelly do. See [which plugins there are](plugins.md#which-plugins-there-are).
+Zigbee through Zigbee2MQTT, Matter, Bluetooth, ESPHome, cameras with an RTSP stream, and devices that announce
+themselves over MQTT, as Tasmota and Shelly do. See [which plugins there are](plugins.md#which-plugins-there-are).
 
 ## Can I use Z-Wave devices?
 
-Yes, when another program announces them over MQTT. See [bring devices over
+Yes, over MQTT, when another program announces them there. See [bring devices over
 MQTT](coming-from-home-assistant.md#bring-devices-over-mqtt).
 
 ## How many devices can it handle?
 
-Reeve sets no limit. What grows with many devices is mainly the database, so use an SSD.
+Reeve sets no limit. With many devices it's mainly the database that grows, so give it an SSD.
 
 ## Does it run on a Raspberry Pi?
 
-Yes, on a Raspberry Pi 4 or 5 with a 64-bit system. Reeve needs at least 1 GB of free memory. Use an SSD instead
-of a memory card. You install Docker first, and then Reeve. See [what you need](what-you-need.md).
+Yes, on a Raspberry Pi 4 or 5 with a 64-bit system and at least 1 GB of free memory. Use an SSD instead of a memory card.
+You install Docker first, and then Reeve. See [what you need](what-you-need.md).
 
 ## Does it work on my phone?
 
 Yes. The panel works in the browser of any phone, and you can put it on the home screen. That is how you use Reeve on
-an iPhone. For Android 8 and newer there is also an [app](phone-app.md). You download it from the [releases on GitHub](https://github.com/reeve-iot/reeve/releases).
+an iPhone. For Android 8 and newer there is also an [app](phone-app.md), which you download from the [releases on
+GitHub](https://github.com/reeve-iot/reeve/releases).
 
 ## Can I use my voice?
 
@@ -63,18 +65,20 @@ Messages from your automations reach the Android app. To get them while the app 
 the app is closed** in its settings. Warnings about Reeve itself go through a service such as ntfy or email: see
 [alerts](alerts.md).
 
-## Do I have to write YAML or code?
+## Do I have to write code?
 
-No. You draw automations and build dashboards in the panel.
+No. You draw automations and build dashboards in the panel. The few things that are set outside it, such as the address
+of your Reeve, are short snippets that you copy from this guide.
 
 ## Can I give a guest or a child their own access?
 
-Yes, down to a single device and certain hours of the day. See [people and access](people-and-access.md).
+Yes. Create an account for them, then choose which devices they can use and, if you like, at what times. [People and
+access](people-and-access.md) has the steps.
 
 ## Can I see my cameras?
 
-Yes, live, and automations can react to motion. Frigate or another recorder next to Reeve keeps the recordings. See
-[cameras](cameras.md).
+Yes, live, and automations can react to motion. For recordings you choose the recorder, for example Frigate, and run it
+next to Reeve. See [cameras](cameras.md).
 
 ## Do I need Kubernetes?
 
@@ -83,6 +87,6 @@ fails](several-machines.md).
 
 ## How do I back it up?
 
-With Docker, a script saves your devices, automations, people and history while Reeve keeps running, and one more line makes
-it run every night. The settings and passwords go into a second file. See [backup and
-restore](backup.md).
+With Docker, you run one script. It saves your devices, automations, people and history to a file, and Reeve keeps
+running meanwhile. One more line makes it run every night. The settings and passwords go into a second file, and your
+usual tool copies both away. See [backup and restore](backup.md).

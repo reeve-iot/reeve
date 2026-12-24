@@ -45,7 +45,7 @@ A Basic history opens on the device's main reading with the others behind "More 
 
 ### Every user-visible string is English
 
-Both clients are single-language English, whatever the browser or phone locale, and a localised surface is a defect. Numbers use the viewer's locale separators. The phone uses no native `Picker`, because its Android dialog uses the system locale.
+Both clients speak English, whatever the browser or phone locale, so write every new string in English. Numbers use the viewer's locale separators. The phone uses no native `Picker`, because its Android dialog uses the system locale.
 
 ### Colour schemes are product-owned
 

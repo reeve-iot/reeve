@@ -250,12 +250,12 @@ best-effort, as on a workload handshake, its failure never blocks the response.
 - The specific missing permission code on a denial. That goes to the server log; the client receives
   one stable generic message.
 
-### The trail is detection, not prevention
+### The trail is evidence, so protect it
 
-Audit rows carry **no append-only constraint and no hash chain**. Write access to the database can
-rewrite history undetectably. This is an accepted, documented limitation: the trail is evidence for an
-operator investigating an incident, not a tamper-proof ledger. See
-[known limitations](known-limitations.md).
+The trail is evidence for an operator investigating an incident, not a tamper-proof ledger. Audit rows carry **no
+append-only constraint and no hash chain**, and write access to the database can rewrite history undetectably. Keep
+that access to the backend and the operators ([security
+boundaries](known-limitations.md#protect-the-audit-trail-with-database-access)).
 
 The audit export writes its attachment headers before the permission check, so a denied export arrives
 as a downloadable file containing the refusal rather than as a plain error, and a mid-stream failure
@@ -270,7 +270,8 @@ must-change; the first sign-in issues a short-lived, single-purpose change token
 
 ## Backup
 
-There is no in-application backup action: it would need database credentials in the process and could not be
-atomic. Database backup is delegated to PostgreSQL-native tooling, described in [backup and restore](../../operations/backup-and-restore.md).
-A backup carries the key ring with the ciphertexts it protects, so protect it as you protect the secrets.
-Moving an installation to new hardware is the same database backup, restored on the new host.
+Reeve fits into the backup you already have for PostgreSQL. Scripts to back up, restore and verify are included, and
+any PostgreSQL tool works; [backup and restore](../../operations/backup-and-restore.md) describes both, and what to add
+when object storage lives outside the database. A backup carries the key ring with the ciphertexts it protects, so
+protect it as you protect the secrets. To move an installation to new hardware, restore that backup on the new host,
+together with any object storage and workload volumes you back up beside the database.

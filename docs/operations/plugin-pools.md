@@ -1,14 +1,15 @@
 # Plugin pools
 
-Every plugin runs in a pool: a process that runs plugin code and that every backend replica talks to. The code of a .NET
-plugin runs in that process; a native plugin, a Linux program, runs in [a process of its own beside
-it](#native-plugins-in-a-pool). A
-pool is a Reeve [application](../architecture/applications.md) of the built-in type `plugin-pool`. You deploy it in the
+Plugins run apart from the backend, in a pool: a process that runs plugin code and that every backend replica talks to.
+A plugin that crashes or runs out of memory does so in its pool, and the backend carries on. The code of a .NET
+plugin runs in the pool's process; a native plugin, a Linux program, runs in [a process of its own beside
+it](#native-plugins-in-a-pool).
+
+A pool is a Reeve [application](../architecture/applications.md) of the built-in type `plugin-pool`. You deploy it in the
 Pools tab, and Reeve runs it through its workload provider: Docker beside a Compose stack, Kubernetes for the Helm chart,
 or Manual, where you apply what Reeve renders ([where Reeve runs a pool](#where-reeve-runs-a-pool)). Reeve generates the
-pool's token, keeps it, gives it to the pool's workload and brings the pool to its own build after an upgrade. There is
-no pool you start by hand. A plugin that needs hardware of a machine asks for it as a
-[workload](../architecture/workloads.md), not through a pool.
+pool's token, keeps it, gives it to the pool's workload and brings the pool to its own build after an upgrade. A plugin
+that needs hardware of a machine asks for it as a [workload](../architecture/workloads.md).
 
 A plugin type runs in the pool it is **placed** in, and only there. An install of a plugin type places it in the pool
 the install names, or else in the pool that is the **default**; an update keeps the pool, and a pool that becomes the
@@ -19,7 +20,7 @@ trust](../architecture/security/plugin-trust.md) states what a plugin of a pool 
 plugin type a process and a container limit of its own. How the connection works inside is in [the connection of a
 pool](../architecture/plugins.md#the-connection-of-a-pool).
 
-## What a pool is, and what it is not
+## What a pool is
 
 - **Every backend replica is a client of it.** A pool is a cluster of its own, and each backend replica holds a client
   connection to its gateway, so any replica reaches the pool's instances directly and no replica hosts it. The pool shows
@@ -33,13 +34,13 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
   another reference, tag or digest ([workloads configuration](workloads-configuration.md)); point it only at an image
   built from the backend's own commit ([what the build identity covers](../architecture/plugins.md#the-build-identity)).
   After an upgrade Reeve updates every pool to the new image ([updating the pools](#updating-the-pools)).
-- **No readiness check.** Nothing in the backend's readiness reads a pool, so a pool that is away leaves the replica
-  ready. What shows is the instances' health, the alert `plugin.pool_not_connected` and the Pools tab
+- **The backend stays ready without it.** Nothing in the backend's readiness reads a pool, so a pool that is away leaves
+  the replica ready. What shows is the instances' health, the alert `plugin.pool_not_connected` and the Pools tab
   ([what "not connected" means](#what-not-connected-means)).
 - **The workload provider runs it.** The backend does not start the pool's process itself: it deploys the pool's
   workload, and the provider starts it, restarts it after every exit and tears it down when the pool is deleted. The
-  container has its own memory limit and environment. It has no init process, so a child process a .NET plugin started and
-  left behind is not reaped until the container restarts ([what a pool does not get from the backend][not-get]).
+  container has its own memory limit and environment. It has no init process, so a child process a .NET plugin started
+  and left behind is not reaped until the container restarts ([what a pool gets from its container][pool-container]).
 - **It keeps its own copy of the plugin files.** The backend does not share its file system with the pool. It lists
   a plugin's build, and the pool fetches the files from a backend replica into its files directory and loads from that
   copy.
@@ -52,20 +53,21 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
   ([plugin trust](../architecture/security/plugin-trust.md#what-separates-a-native-plugin)).
 - **A pool has one process or several.** A pool has a replica count from 1 to 20. Kubernetes and the `kubernetes` and
   `helm-values` artifacts of the Manual provider run that many processes, Docker and the Compose artifact run one
-  ([a pool's replicas](#a-pools-replicas)). The gaps a pool accepts, such as an instance that can briefly run twice
-  while a replica is replaced, are listed in [known
-  limitations](../architecture/security/known-limitations.md#pool-replicas).
+  ([a pool's replicas](#a-pools-replicas)). What can happen for a moment while a replica is replaced, such as an
+  instance that briefly runs twice, is described in [pool
+  replicas](../architecture/security/known-limitations.md#pool-replicas).
 
 ## Deploy a pool in the panel
 
-A fresh install has no pool, and no plugin can be installed or updated from a repository until one exists. After a [quick
-start](deployment.md) Reeve finds its workload provider by itself, Docker or Kubernetes, and nothing has to be set for it.
-Switch the menu to **Advanced** and open **Extensions > Plugins > Pools** (`/app/admin/plugin-pools`). The tab needs the permission `integrations.manage`. Deploying a pool needs the capability
-`PluginInstall` and the permission `workloads.approve` as well; making a pool the default and assigning a type need the
-capability `PluginInstall`; a new token, clearing the default and deleting a pool need only `integrations.manage`
-([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)). The tab lists every pool with
-whether it is connected, since when, its replica count and how many replicas are active, the plugin types it holds with
-their instances, and the state of its workload. [The pool's
+Plugins need a pool to run in, so deploy one on a fresh install before you install the first plugin from a repository.
+After a [quick start](deployment.md) Reeve finds its workload provider by itself, Docker or Kubernetes, and nothing has
+to be set for it. Switch the menu to **Advanced** and open **Extensions > Plugins > Pools** (`/app/admin/plugin-pools`).
+The tab needs the permission `integrations.manage`. Deploying a pool needs the capability `PluginInstall` and the
+permission `workloads.approve` as well; making a pool the default and assigning a type need the capability
+`PluginInstall`; a new token, clearing the default and deleting a pool need only `integrations.manage` ([what a pool
+request answers](../architecture/plugins.md#what-a-pool-request-answers)). The tab lists every pool with whether it is
+connected, since when, its replica count and how many replicas are active, the plugin types it holds with their
+instances, and the state of its workload. [The pool's
 alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert) says when its replicas cannot reach it.
 
 1. Choose Deploy pool. The id is 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a
@@ -304,7 +306,7 @@ pool use to talk to each other (`REEVE_POOL_SILO_PORT`), and the gateway port, w
 link-local) with those ports. Both ports speak TLS and require a certificate the backend issued for the pool's token:
 the gateway port accepts the pool's own replicas and the backend, the other one only the pool's own replicas.
 
-Reeve does not check reachability in advance. Make sure that:
+Whether everything reaches everything shows only once the pool connects, so make sure beforehand that:
 
 - the replicas of one pool reach each other on both ports, and the backend reaches the gateway port of
   every replica. A container network, a Kubernetes namespace or a Compose network does this by itself; a firewall or
@@ -471,6 +473,7 @@ that tops out at 30 seconds.
   its own address, because the backends trust the balancer's `X-Forwarded-For`; behind a balancer the backends do not
   trust, the balancer's address is the counted one for every pool behind it. A pool on the stack's default network can
   also reach a backend directly with a header of its own, and only plugin code written for it does so.
+
 ## Moving a type to a pool
 
 The Pools tab lists the types of each pool, and each type's row has a Move button. Choose the target pool and confirm:
@@ -532,11 +535,10 @@ pool is told the proxy's address by the backend, so the backend needs the sectio
   per-binding password admits a dial. In the chart the proxy listens on every address of the backend pod, which is
   reachable at the pod's address from every pod that can reach it, because the chart creates no network policy; it is not
   on the backend Service. One of your own can admit the pool pods only (see [Network policy](deployment.md#network-policy)).
-- **The hop between the pool and the proxy is not encrypted.** Besides the binding's credentials, every destination
-  host name and port and the whole request and answer of a plain-HTTP target cross it in clear. TLS on the gateway URL
-  does not cover this port. Keeping that network private is the operator's: a network of your own and a
-  network policy are what do it (known limitation [a plugin reaches the network through the proxy
-  only by its vended client][proxy-limit]).
+- **The hop between the pool and the proxy is not encrypted.** Besides the binding's credentials, every destination host
+  name and port and the whole request and answer of a plain-HTTP target cross it in clear. TLS on the gateway URL does
+  not cover this port. Keeping that network private is the operator's: a network of your own and a network policy are
+  what do it ([the egress proxy and a plugin's own sockets][proxy-limit]).
 - **Whose network a plugin's calls use.** The backend resolves the name and dials the target, so DNS, reach and source
   address are the backend's. Placing a pool beside a device gains nothing for calls made through the proxy.
 - **A pool that the Manual provider runs elsewhere.** The address a pool is told is the advertised host of its host
@@ -882,8 +884,8 @@ another value, which fits. A Docker pool runs one replica, so nothing moves: Doc
 container after its stop timeout, 10 s unless the container sets another, so the stop is cut there. The Manual
 provider renders no grace period; the supervisor that runs the process has to wait at least 25 s after the stop signal.
 
-The rare cases in which a move is lost, or an instance briefly runs twice or is stopped for a moment, are listed in
-[known limitations](../architecture/security/known-limitations.md#pool-replicas).
+The rare cases in which a move is lost, or an instance briefly runs twice or is stopped for a moment, are described in
+[pool replicas](../architecture/security/known-limitations.md#pool-replicas).
 
 ### When a replica dies
 
@@ -923,6 +925,6 @@ its calls, each refusal of a pool or assignment request and each text of a pool'
 | The devices of a pooled instance read Offline while the instance runs | The pool was lost everywhere and the replicas queued an outage record for its devices. When the instance started before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |
 
 [multi]: running-multiple-replicas.md#plugin-pools
-[not-get]: ../architecture/plugins.md#what-a-pool-does-not-get-from-the-backend
-[proxy-limit]: ../architecture/security/known-limitations.md
+[pool-container]: ../architecture/plugins.md#what-a-pool-gets-from-its-container
+[proxy-limit]: ../architecture/security/known-limitations.md#the-egress-proxy-and-a-plugins-own-sockets
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds

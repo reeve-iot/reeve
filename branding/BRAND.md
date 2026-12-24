@@ -16,7 +16,7 @@ typography. Match what is written here, and do not invent colours, fonts, taglin
 | --- | --- |
 | **Name** | Reeve |
 | **Tagline (verbatim)** | You own the home. Reeve runs it. |
-| **One-line story** | A reeve was the medieval estate manager — the trusted operator who actually ran a manor day-to-day. The lord owned it; the reeve made it work. Reeve plays exactly that role in your home. |
+| **One-line story** | A reeve was the medieval estate manager, the trusted person who ran a manor from day to day. The lord owned it, and the reeve made it work. Reeve plays that role in your home. |
 | **Category** | Self-hosted home-automation platform |
 | **Character** | Calm, capable, trusted. |
 
@@ -34,11 +34,10 @@ typography. Match what is written here, and do not invent colours, fonts, taglin
 
 ### The reeve
 
-A **reeve** was the medieval estate manager — the trusted operator who actually ran a manor
-day-to-day. He kept the records, enforced the rules, knew every tenant and every harvest.
-The lord owned the estate; the reeve made it *work*. Crucially, the reeve tallied — he kept
-the count of stock, yield, and obligation on wooden sticks, a practice that predates
-double-entry bookkeeping. The role is the record-keeper, the enforcer, the operator.
+A **reeve** was the medieval estate manager, the trusted person who ran a manor from day to day. He kept the records,
+looked after the rules, and knew every tenant and every harvest. The lord owned the estate, and the reeve made it *work*.
+He also tallied: he kept the count of stock, yield and obligation on wooden sticks, a practice older than double-entry
+bookkeeping.
 
 We named the product **Reeve** because that is the role it plays in your home. It keeps the records, looks after the
 rules you set, and knows every device and every person. You own the home; Reeve runs it.
@@ -55,9 +54,9 @@ Calm, capable, trusted. The defining sentence:
 
 ### Pillar 1 — Clear
 
-You draw an automation by connecting blocks, and Reeve checks every connection while you draw. Every version is kept.
-Each person has their own account, down to a single device and certain hours of the day, and a record shows who changed
-what.
+You draw an automation by connecting blocks, and Reeve checks every connection while you draw. Earlier versions are kept,
+so you can go back to one. Everybody has an account of their own, with access down to a single device and certain hours of
+the day, and a record shows who changed what.
 
 - **We say:** "Automations you can read at a glance." "The right access for everyone under your roof."
 
@@ -81,7 +80,7 @@ runs on several machines, and when one stops, the others take over.
 
 1. What life with Reeve is like: lights, heating, locks, sensors and cameras in one place.
 2. How quickly it starts: one small machine with Docker, and a demo home to look around in.
-3. What sets it apart: automations you can read, access for each person, energy in real money.
+3. What it is good at: automations you can read, access for each person, energy in real money.
 4. How far it goes: several machines, plugins of your own, Kubernetes.
 
 ---
@@ -216,18 +215,15 @@ primary call-to-action on dark surfaces. It is high-contrast, warm, and unmistak
 
 ### Avoid
 
-- **Home-automation-blue `#03A9F4`** and the whole blue zone around it. It is not a Reeve
-  colour.
-- **Generic-startup purple.** No `#6E56CF`/`#7C3AED`-style violets. They clash with
-  the palette.
+- **Bright blues**, such as `#03A9F4` and its neighbours. They pull against the forest green.
+- **Violets**, such as `#6E56CF` and `#7C3AED`. They clash with the palette.
 - Any hue outside the four locked colours and their tints/shades.
 
 ### Application theme tokens (light + dark)
 
 The four locked colours above are the **brand** palette (logo, marketing, og-image, landing).
-The Reeve **app UI ships two themes — light and dark — with dark as the default** ("operator
-console" look). Both derive from the brand palette. App colour is driven by semantic CSS
-custom properties, not raw hex. Canonical token values:
+The Reeve **app UI ships two themes, light and dark, and opens in light**. Both derive from the brand palette. App colour
+is driven by semantic CSS custom properties, not raw hex. Canonical token values:
 
 | Token | Light | Dark | Role |
 | --- | --- | --- | --- |
@@ -352,7 +348,8 @@ Lowercase and hyphenated, under `github.com/reeve-iot`. Plugins are named `reeve
 
 | Repository | Contents |
 | --- | --- |
-| `reeve` | The platform: backend, web application, mobile companion, Helm chart, SDKs |
+| `reeve` | The platform: backend, web application, mobile companion, Helm chart |
+| `reeve-sdk` | The plugin SDK: packages, the `reeve-plugindev` tool, the plugin template and the test kit |
 | `reeve-plugin-*` | One plugin each |
 | `reeve-index` | The official plugin index |
 | `reeve-blueprints` | The official blueprints |

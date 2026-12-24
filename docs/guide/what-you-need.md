@@ -1,6 +1,7 @@
 # What you need
 
-One small computer that is always on, with Docker or Kubernetes on it. That is enough for a whole house.
+Reeve needs one computer that stays on day and night. Docker is the simplest thing to run it with, and Kubernetes works
+too.
 
 ## The machine
 
@@ -13,28 +14,30 @@ One small computer that is always on, with Docker or Kubernetes on it. That is e
 | System | Linux, 64-bit. A Raspberry Pi needs the 64-bit version of its system |
 | Software | Docker with the Compose plugin, or a Kubernetes cluster |
 
-An SD card wears out quickly under a database. On a Raspberry Pi, use an SSD.
+On a Raspberry Pi, connect an SSD and keep Reeve on that. A database writes all day, and an SD card wears out quickly
+under it.
 
 ## For your devices
 
-What you need depends on what you own. If you use Home Assistant, you probably have it already.
+What you need depends on what you own. If you already run a smart home, most of it is probably there.
 
 | You have | You also need |
 |---|---|
 | Zigbee devices | A Zigbee stick with [Zigbee2MQTT](https://www.zigbee2mqtt.io/) and an MQTT broker such as Mosquitto |
+| Tasmota, Shelly and others that speak MQTT | An MQTT broker |
 | ESPHome devices | Nothing else |
 | Matter devices | IPv6 on your home network; for Matter over Thread also a Thread border router |
 | Bluetooth sensors | A Bluetooth adapter in the machine, or an ESPHome device that works as a Bluetooth proxy |
-| Cameras | Cameras with an RTSP stream |
+| Cameras | An RTSP stream, switched on in the camera |
 
-For MQTT, Reeve connects to the broker you run.
+If you already have an MQTT broker, Reeve connects to that one. One is enough for all your devices.
 
 ## For your phone
 
 - Any current browser, on any phone or computer.
-- The Android app needs Android 8 or newer.
-- To use Reeve from other devices in the house you need its address on your network, and for passkeys a domain name with
-  HTTPS. See [reach Reeve from your phone](remote-access.md).
+- For the [Android app](phone-app.md), Android 8 or newer.
+- At home, the browser needs only the address of the machine. The app and passkeys use a domain name with HTTPS. [Reach
+  Reeve from your phone](remote-access.md) shows how to set up both.
 
 ## Next
 
