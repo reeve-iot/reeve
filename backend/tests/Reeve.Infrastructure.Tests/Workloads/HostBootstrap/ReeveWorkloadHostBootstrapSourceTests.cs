@@ -107,6 +107,18 @@ public sealed class ReeveWorkloadHostBootstrapSourceTests
     }
 
     [Theory]
+    [InlineData(true, "ws://127.0.0.1:9080")]
+    [InlineData(false, "ws://reeve-backend:8080")]
+    public async Task A_Docker_workload_gets_the_gateway_address_of_its_network(bool hostNetwork, string expectedBase)
+    {
+        var request = Request(DockerProvider.Id, WorkloadBootstrapAudience.Runtime) with { HostNetwork = hostNetwork };
+
+        var answer = await Source(publishedPort: 9080).GetAsync(request);
+
+        answer.Values["gatewayUrl"].Should().Be(BootstrapValue.Literal($"{expectedBase}/ws/workloads/{InstanceId:D}"));
+    }
+
+    [Theory]
     [InlineData("""{"provider":"manual"}""")]
     [InlineData("""{"provider":"manual","providers":{"manual":{"externalGatewayUrl":"   "}}}""")]
     public async Task A_blank_manual_url_renders_a_null_gateway_at_runtime_as_the_reference_does(string row)
@@ -352,9 +364,14 @@ public sealed class ReeveWorkloadHostBootstrapSourceTests
         string row = GatewaySettingsRowData.DockerRow,
         IOptions<TlsOptions>? trustedCaCertificates = null,
         IPluginPoolWorkloads? pools = null,
-        IWorkloadInstanceRepository? instances = null)
+        IWorkloadInstanceRepository? instances = null,
+        int? publishedPort = null)
     {
-        var gateway = new GatewayBaseUrlBuilder(Options.Create(new GatewayEndpointOptions { BackendNamespace = "reeve-backend" }));
+        var gateway = new GatewayBaseUrlBuilder(Options.Create(new GatewayEndpointOptions
+        {
+            BackendNamespace = "reeve-backend",
+            BackendPublishedPort = publishedPort,
+        }));
         return new ReeveWorkloadHostBootstrapSource(
             GatewaySettingsDoubles.Json(row), gateway,
             trustedCaCertificates ?? Options.Create(new TlsOptions()),
