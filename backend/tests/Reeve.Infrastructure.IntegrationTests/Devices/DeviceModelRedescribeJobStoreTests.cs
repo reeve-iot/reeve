@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using NSubstitute;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelChanges;
@@ -13,7 +14,7 @@ public sealed class DeviceModelRedescribeJobStoreTests
     private static readonly TimeSpan Deadline = TimeSpan.FromMinutes(3);
 
     private static EfDeviceModelJobStore Store(Reeve.Infrastructure.Persistence.ReeveDbContext db) =>
-        new(db, new DeviceModelJobSignal(), TimeProvider.System);
+        new(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
 
     private static Task<DeviceModelJob> Enqueue(EfDeviceModelJobStore store, Guid sourceId) =>
         store.EnqueueRedescribeAsync(sourceId, Guid.NewGuid(), "{}", Guid.NewGuid(), Deadline, CancellationToken.None);

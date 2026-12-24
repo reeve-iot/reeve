@@ -159,6 +159,8 @@ public sealed class HelpersApiTests : IDisposable
             $"api/helpers/{dto.Id}/increment",
             new IncrementHelperRequest(5L));
         incrementResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var incremented = await incrementResponse.Content.ReadFromJsonAsync<HelperDto>();
+        incremented!.ValueJson.Should().Be("5");
 
         var getResponse = await _client.GetAsync($"api/helpers/{dto.Id}");
         getResponse.StatusCode.Should().Be(HttpStatusCode.OK);

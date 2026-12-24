@@ -203,7 +203,7 @@ public sealed class RetiredDevicePurgerTests
         }
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
 
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var real = GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
         var gate = Substitute.For<IDeviceModelGate>();
         gate.LockForModelChangeAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
@@ -211,7 +211,7 @@ public sealed class RetiredDevicePurgerTests
             {
                 await using (var other = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false))
                 {
-                    var otherSignal = new DeviceModelJobSignal();
+                    var otherSignal = Substitute.For<IDeviceModelJobSignal>();
                     await GateTestKit.Gate(other, new EfDeviceModelJobStore(other, otherSignal, TimeProvider.System), otherSignal).ApplyAsync(source.Id,
                         ModelChangeOrigin.Discovery,
                         new CapabilityAvailabilityDescriptor(Reeve.Contracts.Devices.Canonical.DeviceType.Light, [new CapabilityAvailability("light.state", CapabilityKind.Toggle, true, "l")]),
@@ -299,7 +299,7 @@ public sealed class RetiredDevicePurgerTests
     private static RetiredDevicePurger CreatePurger(ReeveDbContext db, IEnumerable<IDeviceReferenceSource> sources,
         ILogger<RetiredDevicePurger>? logger = null, Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts? alerts = null)
     {
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var gate = GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
         return new RetiredDevicePurger(db, gate, sources,
             Substitute.For<ILogicalDeviceRealtimeNotifier>(),
@@ -309,7 +309,7 @@ public sealed class RetiredDevicePurgerTests
     private static Task<int> RetiredCountAsync(ReeveDbContext db) => db.LogicalDevices.CountAsync(device => device.RetiredAtUtc != null);
 
     private static DeviceModelRetentionStep RetentionStep(ReeveDbContext db, RetiredDevicePurger purger) =>
-        new(new EfDeviceModelJobStore(db, new DeviceModelJobSignal(), TimeProvider.System), purger,
+        new(new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System), purger,
             Options.Create(new DeviceModelOptions()), TimeProvider.System, NullLogger<DeviceModelRetentionStep>.Instance);
 
     private sealed class WarningCounter : ILogger<RetiredDevicePurger>

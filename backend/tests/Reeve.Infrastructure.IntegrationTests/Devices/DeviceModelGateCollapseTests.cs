@@ -117,7 +117,7 @@ public sealed class DeviceModelGateCollapseTests
 
     private static DeviceModelGate Gate(ReeveDbContext db)
     {
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         return GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
     }
 
@@ -128,7 +128,7 @@ public sealed class DeviceModelGateCollapseTests
         var rig = await SeedAsync(name);
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
         var announcer = Substitute.For<IDeviceExposureAnnouncer>();
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
 
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Substitute.For<IDeviceRehomeAnnouncer>(), announcer)
             .ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null, CancellationToken.None);
@@ -150,7 +150,7 @@ public sealed class DeviceModelGateCollapseTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         var announcer = Substitute.For<IDeviceExposureAnnouncer>();
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
 
         await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Substitute.For<IDeviceRehomeAnnouncer>(), announcer)
             .ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null, CancellationToken.None);
@@ -179,7 +179,7 @@ public sealed class DeviceModelGateCollapseTests
 
     private static DeviceModelGate GateWith(ReeveDbContext db, IDeviceExposureAnnouncer announcer, TimeProvider? time = null)
     {
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         return GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Substitute.For<IDeviceRehomeAnnouncer>(), announcer, time: time);
     }
 
@@ -258,7 +258,7 @@ public sealed class DeviceModelGateCollapseTests
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
         await db.DeviceCloudExposures.ExecuteDeleteAsync();
         var announcer = Substitute.For<IDeviceExposureAnnouncer>();
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
 
         await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Substitute.For<IDeviceRehomeAnnouncer>(), announcer)
             .ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null, CancellationToken.None);

@@ -120,10 +120,10 @@ While an operation is open, the install, update, version and uninstall buttons o
 
 An operation belongs to the replica that began it. When that replica stops or crashes before the operation ends, the
 [plugin upkeep](#the-plugin-upkeep) closes it as failed with the code `interrupted`: "The server restarted during this
-operation. Nothing is half installed. Start it again." That takes about half a minute after the cluster drops the
-replica, or after the replica runs again. Nothing is resumed, because the version is written in one commit: either it is
-installed or the previous one still is. An update that had reached its containers is not interrupted: another replica
-goes on with it.
+operation. Nothing is half installed. Start it again." That happens within about a minute and a half after the cluster
+drops the replica, or within about half a minute after the replica runs again, whichever is sooner. Nothing is resumed,
+because the version is written in one commit: either it is installed or the previous one still is. An update that had
+reached its containers is not interrupted: another replica goes on with it.
 
 An interrupted uninstall says "If the plugin is still listed, uninstall it again." When the uninstall had already removed
 the records, the type is gone from the list and only its stored artifact can stay behind in object storage.

@@ -217,7 +217,7 @@ public sealed class SinkOwnerAfterMergeTests
                 .Returns(call => Task.FromResult(new EffectiveDeviceAccessResponse((Guid)call[1], true, true, "RolePermissions", null)));
             authorization.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { "devices.view", "devices.control", "devices.manage" }));
-            var signal = new DeviceModelJobSignal();
+            var signal = Substitute.For<IDeviceModelJobSignal>();
             var gate = GateTestKit.Gate(operatorDb, new EfDeviceModelJobStore(operatorDb, signal, TimeProvider.System), signal);
             return new LogicalDeviceService(operatorDb, gate, signal, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
                 NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,

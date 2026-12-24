@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices.ModelChanges;
@@ -108,7 +107,7 @@ public sealed class DeviceModelGateRenumberDraftTests
 
     private static DeviceModelGate Gate(ReeveDbContext db)
     {
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         return GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
     }
 
@@ -133,14 +132,14 @@ public sealed class DeviceModelGateRenumberDraftTests
     private static JsonNode ConfigOf(string definition, string nodeId) => JsonNode.Parse(definition)!["nodes"]!.AsArray()
         .Single(node => node!["id"]!.GetValue<string>() == nodeId)!["configuration"]!;
 
-    private static async Task DrainWorkerAsync(Rig rig)
+    private static async Task DrainJobsAsync(Rig rig)
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => Open(rig));
-        services.AddSingleton<IDeviceModelJobSignal>(new DeviceModelJobSignal());
+        services.AddSingleton<IDeviceModelJobSignal>(Substitute.For<IDeviceModelJobSignal>());
         services.AddScoped<IDeviceModelJobStore, EfDeviceModelJobStore>();
         services.AddScoped<IDeviceModelFindingStore, EfDeviceModelFindingStore>();
         services.AddScoped<IDeviceReferenceSource, AutomationTriggerReferenceSource>();
@@ -157,9 +156,9 @@ public sealed class DeviceModelGateRenumberDraftTests
         services.AddSingleton(Substitute.For<IDeviceModelRedescribeHandler>());
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
         await using var provider = services.BuildServiceProvider();
-        var worker = new DeviceModelJobWorker(provider.GetRequiredService<IServiceScopeFactory>(), new DeviceModelJobSignal(),
-            Options.Create(new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance);
-        for (var turn = 0; turn < 20 && await worker.RunOneAsync(CancellationToken.None); turn++) { }
+        var runner = new DeviceModelJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<DeviceModelJobRunner>.Instance);
+
+        await runner.DrainAsync([DeviceModelJobKinds.Revalidate, DeviceModelJobKinds.Settle, DeviceModelJobKinds.Collapse], CancellationToken.None);
     }
 
     [Fact]
@@ -206,7 +205,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         var before = await ReadAsync(rig, rig.Drafted);
         await using (var db = Open(rig)) await RenumberAsync(db, rig);
 
-        await DrainWorkerAsync(rig);
+        await DrainJobsAsync(rig);
 
         var after = await ReadAsync(rig, rig.Drafted);
         after.Current.Should().Be(before.Current);
@@ -554,7 +553,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         }
 
         await using (var db = Open(rig)) await RenumberAsync(db, rig);
-        await DrainWorkerAsync(rig);
+        await DrainJobsAsync(rig);
 
         await using var check = Open(rig);
         (await check.Automations.AsNoTracking().SingleAsync(item => item.Id == automationId)).InputParametersJson.Should().Be(binding);

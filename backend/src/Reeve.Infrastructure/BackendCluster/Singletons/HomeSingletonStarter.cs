@@ -1,4 +1,3 @@
-using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
@@ -9,16 +8,10 @@ namespace Reeve.Infrastructure.BackendCluster.Singletons;
 internal sealed partial class HomeSingletonStarter(
     IEnumerable<HomeSingleton> singletons,
     IBackendCluster cluster,
-    IBackendReplicas replicas,
     TimeProvider time,
     ILogger<HomeSingletonStarter> logger) : BackgroundService
 {
     public static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
-
-    private readonly IReadOnlyCollection<HomeSingleton> registered = singletons.ToList();
-
-    private readonly Channel<bool> changes = Channel.CreateBounded<bool>(
-        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -33,58 +26,24 @@ internal sealed partial class HomeSingletonStarter(
             return;
         }
 
-        replicas.Changed += OnReplicasChanged;
-        try
+        await Task.WhenAll(singletons.Select(singleton => EnsureRunningAsync(grains, singleton, stoppingToken))).ConfigureAwait(false);
+    }
+
+    private async Task EnsureRunningAsync(IGrainFactory grains, HomeSingleton singleton, CancellationToken stoppingToken)
+    {
+        while (true)
         {
-            var due = registered;
-            while (true)
+            try
             {
-                var failed = await EnsureRunningAsync(grains, due, stoppingToken).ConfigureAwait(false);
-                due = await ReplicasChangedWithinAsync(failed.Count == 0 ? Timeout.InfiniteTimeSpan : RetryDelay, stoppingToken).ConfigureAwait(false)
-                    ? registered
-                    : failed;
+                await singleton.Find(grains).EnsureRunning().WaitAsync(stoppingToken).ConfigureAwait(false);
+                return;
             }
-        }
-        finally
-        {
-            replicas.Changed -= OnReplicasChanged;
-        }
-    }
+            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+            {
+                LogNotRunning(logger, exception, singleton.Name, RetryDelay.TotalSeconds);
+            }
 
-    private void OnReplicasChanged() => changes.Writer.TryWrite(true);
-
-    private async Task<IReadOnlyCollection<HomeSingleton>> EnsureRunningAsync(
-        IGrainFactory grains, IReadOnlyCollection<HomeSingleton> due, CancellationToken stoppingToken)
-    {
-        var running = await Task.WhenAll(due.Select(singleton => EnsureRunningAsync(grains, singleton, stoppingToken))).ConfigureAwait(false);
-        return due.Where((_, index) => !running[index]).ToList();
-    }
-
-    private async Task<bool> EnsureRunningAsync(IGrainFactory grains, HomeSingleton singleton, CancellationToken stoppingToken)
-    {
-        try
-        {
-            await singleton.Find(grains).EnsureRunning().WaitAsync(stoppingToken).ConfigureAwait(false);
-            return true;
-        }
-        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
-        {
-            LogNotRunning(logger, exception, singleton.Name, RetryDelay.TotalSeconds);
-            return false;
-        }
-    }
-
-    private async Task<bool> ReplicasChangedWithinAsync(TimeSpan wait, CancellationToken stoppingToken)
-    {
-        using var elapsed = new CancellationTokenSource(wait, time);
-        using var either = CancellationTokenSource.CreateLinkedTokenSource(elapsed.Token, stoppingToken);
-        try
-        {
-            return await changes.Reader.ReadAsync(either.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
-        {
-            return false;
+            await Task.Delay(RetryDelay, time, stoppingToken).ConfigureAwait(false);
         }
     }
 

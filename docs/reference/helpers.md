@@ -95,7 +95,7 @@ A change that keeps the term (Counter and DateTime) is not held up by compile ch
 
 Nothing is rewritten when a change is applied. A value helper emits a value change when the stored text moved. An
 expression helper keeps its body, is queued for evaluation, and its stored value is reset to null and emitted as a
-value change. A value write or counter flush that loses a race to a type change is refused, and a flush is dropped.
+value change. A value write or counter increment that loses a race to a type change is refused.
 
 The check is a snapshot taken before the change commits. A version published, a run admitted or a run parked
 meanwhile is not refused by it. The version is refused at its own next compile or admission, and a run that holds values
@@ -124,13 +124,9 @@ On a helper, the automation form takes the target value by the helper's value ty
 A helper the form cannot list (it was removed, or the list could not be loaded) still shows its stored target, and the
 form says why it cannot be changed there.
 
-## Counter coalescing
+## Counters
 
-Increments coalesce in process over a short debounce window. A thousand rapid increments land as `original + 1000`
-with a bounded number of database writes and emitted events. The emitted event carries the value from before the
-window as the previous value and the final value after it, never the intermediates, so an automation does not see the
-values in between. Pending increments are held in process memory and are lost if the process restarts before the
-window closes.
+Each increment is stored and announced by itself, on any replica, and the answer carries the new value.
 
 ## Expression-derived helpers
 
@@ -226,5 +222,4 @@ with increment and decrement buttons.
 | A helper keeps following a device under its old name | The rename bypassed change tracking (bulk update or raw SQL), so no replica saw it. Route the write through the normal save path. |
 | Helper creation fails at the limit | The per-installation cap (`Helpers:MaxHelpers`). Raise it or delete unused helpers. |
 | Helpers vanish when a device is removed | Attached helpers are deleted with their logical device. References then resolve to null with one log warning. |
-| A counter's intermediate values never reach an automation | Coalescing emits only the values before and after the window. |
-| A wrap-around counter drifts to a nonsense value | Only one bound was configured. Validation does not catch it. |
+| A wrap-around counter drifts to a nonsense value | Only one bound was configured. Set both the minimum and the maximum. |

@@ -107,7 +107,8 @@ classification, deltas, origin and time. Written in the same transaction as the 
 `DeviceModel:EventRetention`, after the device is gone too.
 
 **Revalidation job** — a durable `revalidate` row in `core.device_model_jobs`, committed with the descriptor
-change it follows, that a worker drains by scanning the device's references. It is retried until it succeeds.
+change it follows. The maintenance step `device-model-jobs` runs it by scanning the device's references and retries it
+until it succeeds.
 
 **Passthrough re-declaration** — a capabilities-changed report that changes only runtime-variable fields, such
 as presence, value domain or controllability. Applied with no model event; its scan covers only the changed

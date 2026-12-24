@@ -15,7 +15,6 @@ namespace Reeve.Infrastructure.Tests.BackendCluster.Singletons;
 public sealed class HomeSingletonStarterTests : IAsyncDisposable
 {
     private readonly FakeTimeProvider time = new();
-    private readonly FakeBackendReplicas replicas = new();
     private readonly BackendClusterGate gate = new();
     private readonly CountedSingleton first = new();
     private readonly CountedSingleton second = new();
@@ -25,7 +24,6 @@ public sealed class HomeSingletonStarterTests : IAsyncDisposable
         starter = new HomeSingletonStarter(
             [new HomeSingleton("first", _ => first), new HomeSingleton("second", _ => second)],
             gate,
-            replicas,
             time,
             NullLogger<HomeSingletonStarter>.Instance);
 
@@ -44,36 +42,6 @@ public sealed class HomeSingletonStarterTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Every_singleton_is_started_again_when_the_active_replicas_change()
-    {
-        await StartAsync();
-        await Spin.UntilAsync(() => first.Calls == 1 && second.Calls == 1);
-
-        ChangeReplicas();
-
-        await Spin.UntilAsync(() => first.Calls == 2 && second.Calls == 2);
-    }
-
-    [Fact]
-    public async Task Changes_that_arrive_while_the_singletons_are_being_started_lead_to_one_more_pass()
-    {
-        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        first.Answer = () => held.Task;
-        await StartAsync();
-        await Spin.UntilAsync(() => first.Calls == 1 && second.Calls == 1);
-
-        ChangeReplicas();
-        ChangeReplicas();
-        first.Calls.Should().Be(1);
-        first.Answer = () => Task.CompletedTask;
-        held.SetResult();
-
-        await Spin.UntilAsync(() => first.Calls == 2 && second.Calls == 2);
-        ChangeReplicas();
-        await Spin.UntilAsync(() => first.Calls == 3 && second.Calls == 3);
-    }
-
-    [Fact]
     public async Task A_singleton_that_could_not_be_reached_is_tried_again_until_it_answers_and_the_others_are_left_alone()
     {
         first.Answer = () => first.Calls < 3
@@ -89,23 +57,15 @@ public sealed class HomeSingletonStarterTests : IAsyncDisposable
         });
 
         second.Calls.Should().Be(1);
-        ChangeReplicas();
-        await Spin.UntilAsync(() => second.Calls == 2);
-        first.Calls.Should().Be(4);
     }
 
     [Fact]
-    public async Task A_change_of_the_replicas_starts_an_unreachable_singleton_without_waiting_for_the_delay()
+    public async Task The_starter_ends_once_every_singleton_has_answered()
     {
-        first.Answer = () => first.Calls < 2
-            ? Task.FromException(new InvalidOperationException("its silo is gone"))
-            : Task.CompletedTask;
+        first.Answer = () => first.Calls < 2 ? Task.FromException(new InvalidOperationException("its silo is gone")) : Task.CompletedTask;
         await StartAsync();
-        await Spin.UntilAsync(() => first.Calls == 1 && second.Calls == 1);
-
-        ChangeReplicas();
-
-        await Spin.UntilAsync(() => first.Calls == 2 && second.Calls == 2);
+        await Spin.UntilAsync(() => { time.Advance(HomeSingletonStarter.RetryDelay); return starter.ExecuteTask!.IsCompleted; });
+        (first.Calls, second.Calls).Should().Be((2, 1));
     }
 
     [Fact]
@@ -136,7 +96,6 @@ public sealed class HomeSingletonStarterTests : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<TimeProvider>(time);
-        services.AddSingleton<IBackendReplicas>(replicas);
         services.AddSingleton<IBackendCluster>(gate);
         services.AddHomeSingleton<IFirstSingleton>();
         services.AddHomeSingleton<ISecondSingleton>();
@@ -158,8 +117,6 @@ public sealed class HomeSingletonStarterTests : IAsyncDisposable
         gate.Open(Substitute.For<IGrainFactory>());
         return starter.StartAsync(CancellationToken.None);
     }
-
-    private void ChangeReplicas() => replicas.Active = [replicas.Self];
 
     public interface IFirstSingleton : IHomeSingletonGrain;
 

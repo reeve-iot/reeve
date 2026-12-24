@@ -48,6 +48,7 @@ public sealed class WorkloadsEngineAcrossSilosTests : IAsyncLifetime
         await cluster.KillAsync(killed);
 
         IsHeard(killedRequests).Should().BeFalse();
+        await cluster.EnsureRunningAsync<IWorkloadsEngineGrain>();
         await Spin.UntilAsync(() => cluster.Silos.Any(Runs), Generous, "the engine does not run again after its silo was killed");
     }
 
