@@ -447,15 +447,18 @@ Expressions are parsed and size-checked at write time.
 
 ### Evaluation
 
+- Every helper has one `HelperEvaluationGrain`, keyed by the helper's id, so its evaluations run one at a time in the
+  whole installation. The grain starts on the replica that first asks for it. A request that does not reach it is logged
+  and not repeated.
 - Evaluation is trailing-edge debounced: a request inside a helper's debounce window is kept and one evaluation runs
-  when the window ends. A request during an evaluation marks the helper dirty and one more pass follows.
+  when the window ends. A request during an evaluation is kept and one more pass follows. The window is measured from
+  the start of the last pass, with the debounce that pass read.
 - Helpers that read the clock are requested by the [clock grain](#one-clock-grain-serves-every-schedule) every
-  `Helpers:TimeTickIntervalSeconds`, and evaluated on its replica. When the clock starts and when the set of replicas
+  `Helpers:TimeTickIntervalSeconds`. When the clock starts and when the set of replicas
   changes, it requests every helper with a dependency once, so a change that a dead replica had not evaluated is caught
   up.
-- Every pass takes a per-helper PostgreSQL advisory lock before it reads the helper, its inputs and its stored value,
-  because every replica runs a dispatcher and a worker. The change event is emitted after the commit, and the value is
-  written only when it changed.
+- Every pass reads the helper, its inputs and its stored value from PostgreSQL. The change event is emitted after the
+  commit, and the value is written only when it changed.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.

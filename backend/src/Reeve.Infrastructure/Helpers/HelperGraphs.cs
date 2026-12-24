@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
 using Reeve.Infrastructure.Devices.Reconciling;
@@ -10,8 +9,7 @@ namespace Reeve.Infrastructure.Helpers;
 public sealed class HelperGraphs(
     IConfigView<HelperState> helpers,
     IConfigView<DeviceState> devices,
-    IHelperEvaluationQueue queue,
-    ISystemClock clock,
+    IHelperEvaluationRequests requests,
     ILogger<HelperGraphs> logger)
 {
     private readonly Lock gate = new();
@@ -43,7 +41,7 @@ public sealed class HelperGraphs(
         }
         foreach (var released in previousCycles.SelectMany(cycle => cycle.HelperIds).Distinct()
                      .Where(id => !graph.IsCycleMember(id) && graph.ContainsHelper(id)))
-            queue.Enqueue(new HelperEvaluationRequest(released, "cycle-released", clock.UtcNow));
+            requests.Request(released);
     }
 
     private sealed record Built(HelperState Helpers, DeviceState Devices, HelperGraph Graph)

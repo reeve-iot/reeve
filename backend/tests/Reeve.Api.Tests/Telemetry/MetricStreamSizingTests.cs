@@ -262,17 +262,4 @@ public sealed class MetricStreamSizingTests
 
         points.Should().Contain(p => (string?)p.Tags.GetValueOrDefault("trigger_source") == "device");
     }
-
-    [Fact]
-    public void A_helper_evaluation_dropped_on_queue_overflow_is_exported()
-    {
-        var points = Collect(null, HelperMetrics.EvaluationDroppedTotal, factory =>
-        {
-            var queue = new HelperEvaluationQueue(factory, capacity: 1);
-            queue.Enqueue(new HelperEvaluationRequest(Guid.NewGuid(), "device", DateTimeOffset.UtcNow));
-            queue.Enqueue(new HelperEvaluationRequest(Guid.NewGuid(), "device", DateTimeOffset.UtcNow));
-        });
-
-        points.Sum(p => p.Count).Should().Be(1);
-    }
 }

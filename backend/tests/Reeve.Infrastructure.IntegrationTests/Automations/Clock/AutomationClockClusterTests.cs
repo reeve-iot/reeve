@@ -210,9 +210,8 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     {
         var connectionString = db.Database.GetConnectionString()!;
         var home = HomeConfigs.Provider(new HomeConfig("Home", 52.23, 21.01, 100, "UTC", null, null));
-        var queue = Substitute.For<IHelperEvaluationQueue>();
-        queue.When(target => target.Enqueue(Arg.Any<HelperEvaluationRequest>()))
-            .Do(call => evaluated.Enqueue(call.Arg<HelperEvaluationRequest>().HelperId));
+        var requests = Substitute.For<IHelperEvaluationRequests>();
+        requests.When(target => target.Request(Arg.Any<Guid>())).Do(call => evaluated.Enqueue(call.Arg<Guid>()));
         var openAlerts = Substitute.For<IOpenAlertReader>();
         openAlerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
 
@@ -222,9 +221,9 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         services.AddSingleton<IAutomationFires>(provider => new RecordedFires(provider.GetRequiredService<BackendSiloName>().Format(), fired));
         services.AddSingleton(home);
         services.AddSingleton<IConfigView<AutomationState>>(automations);
-        services.AddSingleton(queue);
+        services.AddSingleton(requests);
         services.AddSingleton(new HelperGraphs(
-            helpers, devices, queue, Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance));
+            helpers, devices, requests, NullLogger<HelperGraphs>.Instance));
         services.AddSingleton(Options.Create(new HelpersOptions { TimeTickIntervalSeconds = 0 }));
         services.AddSingleton(new TriggerArmAlerts(
             Substitute.For<ITriggerArmAlertFacts>(), Substitute.For<IAlertRegistry>(), openAlerts, Substitute.For<ISystemClock>(),

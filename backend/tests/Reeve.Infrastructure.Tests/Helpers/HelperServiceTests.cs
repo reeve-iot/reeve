@@ -33,7 +33,7 @@ public sealed class HelperServiceTests : IAsyncDisposable
 
     private readonly HelpersOptions _defaultOptions = new() { MaxHelpers = 500 };
 
-    private HelperService CreateService(HelpersOptions? options = null, IHelperEvaluationQueue? queue = null, HelperTypedTreeCache? treeCache = null)
+    private HelperService CreateService(HelpersOptions? options = null, IHelperEvaluationRequests? requests = null, HelperTypedTreeCache? treeCache = null)
     {
         var opts = Options.Create(options ?? _defaultOptions);
         return new HelperService(
@@ -42,7 +42,7 @@ public sealed class HelperServiceTests : IAsyncDisposable
             _clock,
             opts,
             ExpressionDependencyWalker.Instance,
-            queue ?? new NoOpHelperEvaluationQueue(),
+            requests ?? new RecordingHelperRequests(),
             treeCache ?? new HelperTypedTreeCache(),
                 HomeConfigs.Default);
     }
@@ -730,10 +730,10 @@ public sealed class HelperServiceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CreateAsync_ExpressionDerived_enqueues_initial_evaluation()
+    public async Task CreateAsync_ExpressionDerived_requests_an_initial_evaluation()
     {
-        var queue = new NoOpHelperEvaluationQueue();
-        var svc = CreateService(queue: queue);
+        var requests = new RecordingHelperRequests();
+        var svc = CreateService(requests: requests);
 
         var input = new HelperCreateInput(
             Guid.NewGuid(),
@@ -750,19 +750,19 @@ public sealed class HelperServiceTests : IAsyncDisposable
 
         var dto = await svc.CreateAsync(input, CancellationToken.None);
 
-        queue.Captured.Should().ContainSingle(r => r.HelperId == dto.Id && r.TriggerSource == "user",
-            "an ExpressionDerived helper must be queued for initial evaluation immediately after creation");
+        requests.Requested.Should().Equal([dto.Id],
+            "an ExpressionDerived helper must be evaluated immediately after creation");
     }
 
     [Fact]
-    public async Task CreateAsync_Boolean_does_not_enqueue_evaluation()
+    public async Task CreateAsync_Boolean_does_not_request_an_evaluation()
     {
-        var queue = new NoOpHelperEvaluationQueue();
-        var svc = CreateService(queue: queue);
+        var requests = new RecordingHelperRequests();
+        var svc = CreateService(requests: requests);
 
         await svc.CreateAsync(BooleanInput("flag1", "false"), CancellationToken.None);
 
-        queue.Captured.Should().BeEmpty("non-expression helpers must not be queued for evaluation");
+        requests.Requested.Should().BeEmpty("non-expression helpers are not evaluated");
     }
 
     private HelperCreateInput BooleanInput(string name, string valueJson) =>
@@ -796,17 +796,4 @@ internal static class TestHelperMetrics
                 meter.Dispose();
         }
     }
-}
-
-internal sealed class NoOpHelperEvaluationQueue : IHelperEvaluationQueue
-{
-    private readonly System.Collections.Concurrent.ConcurrentQueue<HelperEvaluationRequest> _captured = new();
-
-    public IReadOnlyCollection<HelperEvaluationRequest> Captured => _captured;
-    public int Count => _captured.Count;
-
-    public void Enqueue(HelperEvaluationRequest request) => _captured.Enqueue(request);
-
-    public ValueTask<HelperEvaluationRequest> DequeueAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(new HelperEvaluationRequest(Guid.Empty, "none", DateTimeOffset.MinValue));
 }

@@ -7,6 +7,16 @@ checked against.
 
 ## [Unreleased]
 
+Changed:
+
+- **A helper's debounce counts for all replicas together.** Every expression helper is evaluated in one place of the
+  installation, one evaluation at a time.
+
+Removed:
+
+- **The metrics `reeve_helper_evaluation_dropped_total` and `reeve_helper_evaluation_queue_depth`.** Remove them from
+  your dashboards and alerts.
+
 Fixed:
 
 - **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in

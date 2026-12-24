@@ -13,7 +13,7 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
 {
     private readonly IDeviceStateFeed _stateFeed;
     private readonly HelperGraphs _graphs;
-    private readonly IHelperEvaluationQueue _queue;
+    private readonly IHelperEvaluationRequests _requests;
     private readonly HelperMetrics _metrics;
     private readonly ISystemClock _clock;
     private readonly ILogger<HelperReevaluationDispatcher> _logger;
@@ -26,7 +26,7 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     public HelperReevaluationDispatcher(
         IDeviceStateFeed stateFeed,
         HelperGraphs graphs,
-        IHelperEvaluationQueue queue,
+        IHelperEvaluationRequests requests,
         HelperMetrics metrics,
         ISystemClock clock,
         IOptions<AutomationFreshnessOptions> freshnessOptions,
@@ -35,7 +35,7 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     {
         _stateFeed = stateFeed;
         _graphs = graphs;
-        _queue = queue;
+        _requests = requests;
         _metrics = metrics;
         _clock = clock;
         _staleTtl = freshnessOptions.Value.StaleTtl;
@@ -83,7 +83,7 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         {
             return;
         }
-        Enqueue(affectedHelpers, HelperTriggerSource.Device, graph.DeviceNameOf(snapshot.LogicalDeviceId) ?? snapshot.LogicalDeviceId.ToString());
+        Request(affectedHelpers, HelperTriggerSource.Device, graph.DeviceNameOf(snapshot.LogicalDeviceId) ?? snapshot.LogicalDeviceId.ToString());
     }
 
     private void DispatchForHelper(DeviceStateSnapshot snapshot, HelperGraph graph)
@@ -110,18 +110,17 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         if (affectedHelpers.Count == 0)
             return;
 
-        Enqueue(
+        Request(
             affectedHelpers,
             HelperTriggerSource.Helper,
             attachedKey != null ? $"{standaloneKey} | {attachedKey}" : standaloneKey);
     }
 
-    private void Enqueue(IReadOnlySet<Guid> affectedHelpers, string triggerSource, string lookupDescription)
+    private void Request(IReadOnlySet<Guid> affectedHelpers, string triggerSource, string lookupDescription)
     {
-        var now = _clock.UtcNow;
         foreach (var helperId in affectedHelpers)
         {
-            _queue.Enqueue(new HelperEvaluationRequest(helperId, triggerSource, now));
+            _requests.Request(helperId);
             _metrics.RecordEvaluationTriggered(triggerSource);
         }
 
@@ -154,7 +153,4 @@ public static class HelperTriggerSource
 {
     public const string Device = "device";
     public const string Helper = "helper";
-    public const string User = "user";
-
-    public const string Time = "time";
 }

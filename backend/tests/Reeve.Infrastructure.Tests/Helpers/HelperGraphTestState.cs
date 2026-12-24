@@ -12,7 +12,7 @@ internal sealed class HelperGraphTestState
     private readonly Dictionary<Guid, string> names = [];
     private readonly Dictionary<Guid, HashSet<string>> dependencies = [];
 
-    internal HelperGraphTestState() => Graphs = new HelperGraphs(helpers, devices, new TestQueue(), new TestClock(DateTimeOffset.UtcNow),
+    internal HelperGraphTestState() => Graphs = new HelperGraphs(helpers, devices, new RecordingHelperRequests(),
         Microsoft.Extensions.Logging.Abstractions.NullLogger<HelperGraphs>.Instance);
 
     internal HelperGraphs Graphs { get; }
@@ -35,13 +35,5 @@ internal sealed class HelperGraphTestState
         var dependencyRows = dependencies.SelectMany(pair => pair.Value.Select(key => (pair.Key, key))).ToArray();
         helpers.Publish(HelperState.Load(helperRows, dependencyRows));
         devices.Publish(DeviceState.Load(names.Select(pair => new DeviceRow(pair.Key, pair.Value, "Light", null, [])).ToArray()));
-    }
-
-    private sealed class TestQueue : Reeve.Application.Helpers.IHelperEvaluationQueue
-    {
-        public int Count => 0;
-        public void Enqueue(Reeve.Application.Helpers.HelperEvaluationRequest request) { }
-        public ValueTask<Reeve.Application.Helpers.HelperEvaluationRequest> DequeueAsync(CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
     }
 }

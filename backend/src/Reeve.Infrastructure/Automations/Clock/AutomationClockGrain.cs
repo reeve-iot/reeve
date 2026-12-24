@@ -61,7 +61,7 @@ internal sealed class AutomationClockGrain(
         Every("stale helpers", Step, RefreshStaleHelpersAsync);
         if (helpers.Interval > TimeSpan.Zero)
         {
-            Every("helpers that read the time", helpers.Interval, EnqueueClockDependentsAsync);
+            Every("helpers that read the time", helpers.Interval, RequestClockDependentsAsync);
         }
     }
 
@@ -92,9 +92,9 @@ internal sealed class AutomationClockGrain(
         return await scope.ServiceProvider.GetRequiredService<IEnabledPlugins>().AreReadyAsync(waitsForAdapters, cancellationToken);
     }
 
-    private Task EnqueueClockDependentsAsync(CancellationToken cancellationToken)
+    private Task RequestClockDependentsAsync(CancellationToken cancellationToken)
     {
-        helpers.EnqueueClockDependents();
+        helpers.RequestClockDependents();
         return Task.CompletedTask;
     }
 
@@ -106,14 +106,14 @@ internal sealed class AutomationClockGrain(
         }
 
         helpersAreStale = false;
-        var isEnqueued = false;
+        var areRequested = false;
         try
         {
-            isEnqueued = helpers.EnqueueAllWithDependencies();
+            areRequested = helpers.RequestAllWithDependencies();
         }
         finally
         {
-            if (!isEnqueued)
+            if (!areRequested)
             {
                 helpersAreStale = true;
             }

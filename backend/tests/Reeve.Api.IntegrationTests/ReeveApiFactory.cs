@@ -229,6 +229,11 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton(Notifier);
             services.AddSingleton<Reeve.Application.Abstractions.ISystemClock>(Clock);
 
+            services.RemoveAll<Reeve.Infrastructure.Helpers.IHelperEvaluator>();
+            services.AddSingleton<Reeve.Infrastructure.Helpers.HelperEvaluator>();
+            services.AddSingleton<Helpers.CountingHelperEvaluator>();
+            services.AddSingleton<Reeve.Infrastructure.Helpers.IHelperEvaluator>(sp => sp.GetRequiredService<Helpers.CountingHelperEvaluator>());
+
             services.RemoveAll<PluginPoolCheck>();
             services.AddTransient(sp => new PluginPoolCheck(
                 PoolsAcceptEveryBuild ? InertTypeVerification.Instance : sp.GetRequiredService<IPooledTypeVerification>(),
@@ -749,9 +754,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             }
 
             ResetRateLimits();
-
-            Services.GetRequiredService<Reeve.Infrastructure.Helpers.HelperEvaluationQueue>().DrainForTest();
-            Services.GetRequiredService<Reeve.Infrastructure.Helpers.HelperEvaluationWorker>().ResetDebounceStateForTest();
         }
         finally
         {

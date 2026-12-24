@@ -34,8 +34,6 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
         await _factory.ResetDatabaseAsync();
         await _factory.SeedHouseholdMemberAsync();
         _factory.Clock.Reset();
-
-        ResumeWorker();
     }
 
     // xUnit v3 calls only DisposeAsync when a class has both, so the reset in Dispose runs from here.
@@ -48,7 +46,6 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
     public void Dispose()
     {
         TestAuthHandler.UserId = _defaultUserId;
-        ResumeWorker();
     }
 
     private T GetService<T>() where T : notnull
@@ -60,14 +57,8 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
     private InfrastructureDeviceStateFeed GetStateFeed()
         => _factory.Services.GetRequiredService<InfrastructureDeviceStateFeed>();
 
-    private HelperEvaluationWorker GetWorker()
-        => _factory.Services.GetRequiredService<HelperEvaluationWorker>();
-
-    private HelperEvaluationQueue GetQueue()
-        => _factory.Services.GetRequiredService<HelperEvaluationQueue>();
-
-    private void SuspendWorker() => GetWorker().SuspendForTest();
-    private void ResumeWorker() => GetWorker().ResumeForTest();
+    private int EvaluationsOf(Guid helperId)
+        => _factory.Services.GetRequiredService<CountingHelperEvaluator>().EndedFor(helperId);
 
     private async Task<Guid> CreateDeviceWithStateAsync(
         string friendlyName,
@@ -231,19 +222,18 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
     private static string FormatStatuses(Dictionary<HttpStatusCode, int> statuses)
         => string.Join(",", statuses.Select(kv => $"{(int)kv.Key}x{kv.Value}"));
 
-    private async Task WaitForWorkerEvaluationsAsync(
-        Guid helperId, long atLeast, Guid? deviceId = null, string deviceName = "kitchen", TimeSpan? timeout = null)
+    private async Task WaitForEvaluationsAsync(
+        Guid helperId, int atLeast, Guid? deviceId = null, string deviceName = "kitchen", TimeSpan? timeout = null)
     {
-        var worker = GetWorker();
         var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(30));
-        long observed;
-        while ((observed = worker.GetEvaluationsForHelper(helperId)) < atLeast)
+        int observed;
+        while ((observed = EvaluationsOf(helperId)) < atLeast)
         {
             if (DateTime.UtcNow >= deadline)
             {
                 throw new Xunit.Sdk.XunitException(
-                    $"Timed out waiting for helper {helperId} to reach {atLeast} worker evaluation(s); "
-                    + $"the worker recorded {observed}. "
+                    $"Timed out waiting for helper {helperId} to reach {atLeast} evaluation(s); "
+                    + $"it was evaluated {observed} time(s). "
                     + await DescribePipelineStateAsync(helperId, deviceId ?? Guid.Empty, deviceName));
             }
             await Task.Delay(25);
@@ -255,16 +245,9 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
         var sb = new System.Text.StringBuilder();
         try
         {
-            var worker = GetWorker();
-            var queue = GetQueue();
-
             sb.Append("[diag] poll{").Append(_lastWaitOutcome).Append('}');
             sb.Append(" clock=").Append(_factory.Clock.UtcNow.ToString("O"));
-            sb.Append(" queueDepth=").Append(queue.Count);
-            sb.Append(" queueDropped=").Append(queue.DroppedCount);
-            sb.Append(" workerPaused=").Append(worker.PauseForTest);
-            sb.Append(" evalsForHelper=").Append(worker.GetEvaluationsForHelper(helperId));
-            sb.Append(" totalEvals=").Append(worker.TotalEvaluations);
+            sb.Append(" evalsForHelper=").Append(EvaluationsOf(helperId));
             sb.Append(" resolvedDeviceName=").Append(ReeveApiFactory.ReadDeviceName(_factory.Services, deviceId) ?? "<null>");
 
             using var scope = _factory.Services.CreateScope();
@@ -303,12 +286,12 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
             "${device.kitchen.sensor.temperature} > 22");
         createResp.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        await WaitForWorkerEvaluationsAsync(helperDto!.Id, atLeast: 1, deviceId);
+        await WaitForEvaluationsAsync(helperDto!.Id, atLeast: 1, deviceId);
         _factory.Clock.UtcNow = _factory.Clock.UtcNow.AddMilliseconds(200);
 
         await PublishDeviceSnapshotAsync(deviceId, "{\"temperature\": 20}");
 
-        await WaitForWorkerEvaluationsAsync(helperDto.Id, atLeast: 2, deviceId);
+        await WaitForEvaluationsAsync(helperDto.Id, atLeast: 2, deviceId);
 
         var afterInitial = await WaitForHelperAsync(helperDto.Id, h => h.ValueJson == "false");
         afterInitial.Should().NotBeNull(
@@ -331,7 +314,7 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
         await UpdateSensorAsync(deviceId, 23, "kitchen");
         await PublishDeviceSnapshotAsync(deviceId, "{\"temperature\": 23}");
 
-        await WaitForWorkerEvaluationsAsync(helperDto.Id, atLeast: 3, deviceId);
+        await WaitForEvaluationsAsync(helperDto.Id, atLeast: 3, deviceId);
 
         var result = await WaitForHelperAsync(helperDto.Id, h => h.ValueJson == "true");
         result.Should().NotBeNull("helper must transition to true when temperature crosses 22. "
@@ -355,18 +338,14 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
 
         var initialUpdateTime = initial!.UpdatedAtUtc;
 
-        var workerEvalsBefore = GetWorker().GetEvaluationsForHelper(helperDto!.Id);
+        var evaluationsBefore = EvaluationsOf(helperDto.Id);
 
         _factory.Clock.UtcNow = _factory.Clock.UtcNow.AddMilliseconds(200);
 
         await UpdateSensorAsync(deviceId, 20.1, "bedroom");
         await PublishDeviceSnapshotAsync(deviceId, "{\"temperature\": 20.1}");
 
-        await Task.Delay(500);
-
-        var workerEvalsAfter = GetWorker().GetEvaluationsForHelper(helperDto!.Id);
-        workerEvalsAfter.Should().BeGreaterThan(workerEvalsBefore,
-            "worker must re-evaluate when device state changes");
+        await WaitForEvaluationsAsync(helperDto.Id, evaluationsBefore + 1, deviceId, "bedroom");
 
         var helperAfter = await _client.GetFromJsonAsync<HelperDto>($"api/helpers/{helperDto.Id}");
         helperAfter!.ValueJson.Should().Be("false",
@@ -445,175 +424,41 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
         }
     }
 
-    [Fact]
-    public Task Torrent_of_device_events_debounced_to_at_most_10_evaluations() =>
-        AssertTorrentIsDebouncedAsync(
-            "sensor_f7", "torrent_helper", "jsonPath(${deviceRaw.sensor_f7}, \"$.v\", \"Int\") > 500", HelperEvaluationStatus.Ok);
-
-    [Fact]
-    public Task twin_Torrent_of_device_events_for_a_failing_helper_is_debounced_to_the_same_bound() =>
-        AssertTorrentIsDebouncedAsync(
-            "sensor_f7b", "failing_torrent_helper", "jsonPath(${deviceRaw.sensor_f7b}, \"$.missing\", \"Int\") > 500",
-            HelperEvaluationStatus.UnresolvedReference);
-
-    private async Task AssertTorrentIsDebouncedAsync(string deviceName, string helperName, string expression, HelperEvaluationStatus expectedStatus)
+    [Theory]
+    [InlineData("$.v", HelperEvaluationStatus.Ok)]
+    [InlineData("$.missing", HelperEvaluationStatus.UnresolvedReference)]
+    public async Task A_torrent_of_device_events_costs_one_evaluation_per_debounce(string path, HelperEvaluationStatus expectedStatus)
     {
-        const int debounceMs = 200;
-        const int numWindows = 5;
-        const int eventsPerWindow = 200;
+        const string deviceName = "sensor_f7";
+        const int debounceMs = 500;
+        const int events = 300;
 
         var deviceId = await CreateDeviceWithStateAsync(deviceName, "{\"v\": 0}");
         var (createResp, helperDto) = await CreateExpressionHelperAsync(
-            helperName,
-            expression,
+            "torrent_helper",
+            $"jsonPath(${{deviceRaw.{deviceName}}}, \"{path}\", \"Int\") >= {events}",
             debounceMs: debounceMs);
         createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        await WaitForEvaluationsAsync(helperDto!.Id, atLeast: 1, deviceId, deviceName);
 
-        var worker = GetWorker();
-        var queue = GetQueue();
-        (await WaitForHelperAsync(helperDto!.Id, h => h.LastEvaluationStatus == expectedStatus.ToString()))
-            .Should().NotBeNull("the creation-time evaluation must settle before the torrent starts");
-        await worker.WhenTrailingIdleForTest().WaitAsync(TorrentBound);
-        var evalsBefore = worker.GetEvaluationsForHelper(helperDto.Id);
-
-        var gate = new TrailingPassGate();
-        worker.DelayForTest = gate.DelayAsync;
-        try
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var evaluationsBefore = EvaluationsOf(helperDto.Id);
+        for (var i = 1; i <= events; i++)
         {
-            var feed = GetStateFeed();
-            for (int w = 0; w < numWindows; w++)
-            {
-                _factory.Clock.UtcNow = _factory.Clock.UtcNow.AddMilliseconds(debounceMs + 10);
-
-                for (int i = 0; i < eventsPerWindow; i++)
-                {
-                    await UpdateDeviceStateAsync(deviceId, "{\"v\":" + (w * eventsPerWindow + i) + "}", deviceName);
-                    await feed.PublishAsync(new DeviceStateSnapshot(
-                        LogicalDeviceId: deviceId,
-                        SourceId: $"sensor-f7-{w}-{i}",
-                        StateJson: "{\"v\":" + (w * eventsPerWindow + i) + "}",
-                        CapturedAtUtc: _factory.Clock.UtcNow), CancellationToken.None);
-                }
-
-                await gate.Holding.WaitAsync(TorrentBound);
-                await WaitForQueueDrainedAsync(queue);
-                gate.ReleaseHeld();
-            }
-        }
-        finally
-        {
-            gate.Open();
-            worker.DelayForTest = Task.Delay;
+            var state = "{\"v\":" + i + "}";
+            await UpdateDeviceStateAsync(deviceId, state, deviceName);
+            await PublishDeviceSnapshotAsync(deviceId, state);
         }
 
-        await WaitForQueueDrainedAsync(queue);
-        await worker.WhenTrailingIdleForTest().WaitAsync(TorrentBound);
+        var expectedValue = expectedStatus == HelperEvaluationStatus.Ok ? "true" : helperDto.ValueJson.Trim();
+        (await WaitForHelperAsync(helperDto.Id, h => h.ValueJson.Trim() == expectedValue && h.LastEvaluationStatus == expectedStatus.ToString()))
+            .Should().NotBeNull("the last evaluation reads the last state. " + await DescribePipelineStateAsync(helperDto.Id, deviceId, deviceName));
 
-        var actualEvals = worker.GetEvaluationsForHelper(helperDto.Id) - evalsBefore;
+        await WaitForEvaluationsAsync(helperDto.Id, evaluationsBefore + 1, deviceId, deviceName);
 
-        actualEvals.Should().BeInRange(numWindows, 2 * numWindows,
-            $"{eventsPerWindow} events inside one {debounceMs} ms window cost at most its leading and its trailing evaluation, " +
-            "however long the torrent takes to publish, and every window ends in a trailing evaluation");
-
-        var finalState = await _client.GetFromJsonAsync<HelperDto>($"api/helpers/{helperDto.Id}");
-        finalState!.LastEvaluationStatus.Should().Be(expectedStatus.ToString(),
-            "the helper must end in the status that makes this the success or the failure variant");
-    }
-
-    private static readonly TimeSpan TorrentBound = TimeSpan.FromSeconds(30);
-
-    private static async Task WaitForQueueDrainedAsync(HelperEvaluationQueue queue)
-    {
-        var deadline = DateTime.UtcNow + TorrentBound;
-        while (queue.Count > 0)
-        {
-            if (DateTime.UtcNow >= deadline)
-                throw new Xunit.Sdk.XunitException($"The helper evaluation queue still holds {queue.Count} request(s).");
-            await Task.Delay(25);
-        }
-    }
-
-    private sealed class TrailingPassGate
-    {
-        private readonly object _sync = new();
-        private readonly List<TaskCompletionSource> _held = [];
-        private TaskCompletionSource _holding = NewSignal();
-        private bool _open;
-
-        public Task Holding
-        {
-            get
-            {
-                lock (_sync)
-                    return _holding.Task;
-            }
-        }
-
-        public Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
-        {
-            lock (_sync)
-            {
-                if (_open)
-                    return Task.CompletedTask;
-                var pass = NewSignal();
-                _held.Add(pass);
-                _holding.TrySetResult();
-                return pass.Task.WaitAsync(cancellationToken);
-            }
-        }
-
-        public void ReleaseHeld()
-        {
-            lock (_sync)
-            {
-                foreach (var pass in _held)
-                    pass.TrySetResult();
-                _held.Clear();
-                _holding = NewSignal();
-            }
-        }
-
-        public void Open()
-        {
-            lock (_sync)
-                _open = true;
-            ReleaseHeld();
-        }
-
-        private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-    }
-
-    [Fact]
-    public async Task Queue_overflow_with_suspended_worker_drops_at_least_5000_items()
-    {
-        SuspendWorker();
-        await Task.Delay(200);
-
-        var queue = GetQueue();
-
-        var droppedBefore = queue.DroppedCount;
-
-        try
-        {
-            var helperId = Guid.NewGuid();
-            var now = _factory.Clock.UtcNow;
-
-            for (int i = 0; i < 15_000; i++)
-            {
-                queue.Enqueue(new HelperEvaluationRequest(helperId, HelperTriggerSource.Device, now));
-            }
-
-            var dropped = queue.DroppedCount - droppedBefore;
-            dropped.Should().BeGreaterThanOrEqualTo(4_990,
-                "enqueuing 15 000 items into a 10 000-capacity DropOldest queue " +
-                "must drop at least 4 990 (allowing for up to 10 worker threads that may " +
-                "have each dequeued one item before suspension took full effect)");
-        }
-        finally
-        {
-            queue.DrainForTest();
-            ResumeWorker();
-        }
+        var evaluations = EvaluationsOf(helperDto.Id) - evaluationsBefore;
+        var windows = (int)(elapsed.ElapsedMilliseconds / debounceMs) + 1;
+        evaluations.Should().BeLessThanOrEqualTo(windows + 1);
     }
 
     [Fact]

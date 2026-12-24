@@ -187,7 +187,7 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.Analytics` | Analytics query routing |
 | `Reeve.Workloads` | Managed workload instance state |
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
-| `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
+| `Reeve.Helpers` | Helper evaluation: requests triggered, dependency rows |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
 | `Microsoft.Orleans` | Microsoft Orleans, the library the backend cluster is built on: messages between the replicas, the list of running replicas, the work each one holds, saved state and scheduled wake-ups. The instruments and names are Orleans' own; in them a silo is a replica, and a grain is a piece of work that one replica holds at a time |
 | `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |
@@ -335,10 +335,8 @@ data, use `tools/sql-plan-compare`.
 | `reeve_cluster_bus_received_total` | counter | `channel`, counted once per subscriber |
 | `reeve_workload_instances` | observable gauge | `state`, read from the repository on every scrape |
 | `reeve_media_plane_viewer_negotiations_total` | counter | `result` (`connected \| fell-back \| no-fallback \| unreported`), `pair` (`lan \| public-port \| stun \| relay \| none`), `viewer_network` (`home \| outside \| unknown`), `plane_srflx`; counted by the replica that served the session, never an address, user or camera |
-| `reeve_helper_evaluations_triggered_total` | counter | `trigger_source` (`device \| helper \| user`) |
-| `reeve_helper_evaluation_dropped_total` | counter | — |
+| `reeve_helper_evaluations_triggered_total` | counter | `trigger_source` (`device \| helper`) |
 | `reeve_helper_dependencies_registered` | up-down counter | — |
-| `reeve_helper_evaluation_queue_depth` | observable gauge | — |
 | `reeve_known_secret_oversized_registrations_total` | counter | Observed secret values skipped by the masking registry for size ([secret masking](#secret-masking)) |
 | `reeve.analytics.routing` | counter | `source` (`raw \| hourly`) |
 

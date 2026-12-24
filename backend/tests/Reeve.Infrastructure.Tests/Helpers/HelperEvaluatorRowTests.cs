@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
-public sealed class HelperEvaluationWorkerGenerationTests
+public sealed class HelperEvaluatorRowTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-18T10:00:00Z");
 
@@ -25,12 +25,11 @@ public sealed class HelperEvaluationWorkerGenerationTests
     public async Task A_request_is_evaluated_and_its_value_stored()
     {
         var scopes = Services();
-        var worker = Worker(scopes.GetRequiredService<IServiceScopeFactory>(), HelperWorkerTestGraphs.Empty(new TestClock(Now), Substitute.For<IHelperEvaluationQueue>()));
+        var evaluator = Evaluator(scopes.GetRequiredService<IServiceScopeFactory>(), HelperTestGraphs.Empty());
         var id = await SeedAsync("${helper.current}");
 
-        await worker.ProcessRequestForTestAsync(new HelperEvaluationRequest(id, HelperTriggerSource.Device, Now), CancellationToken.None);
+        await evaluator.EvaluateAsync(id, CancellationToken.None);
 
-        worker.GetEvaluationsForHelper(id).Should().Be(1);
         (await ReadAsync(id)).ValueJson.Should().Be("7");
     }
 
@@ -40,11 +39,11 @@ public sealed class HelperEvaluationWorkerGenerationTests
         var resolver = new RecordingResolver();
         var services = Services(resolver);
         var id = await SeedAsync("${helper.current}");
-        var (graphs, _) = HelperWorkerTestGraphs.WithHelpers(new TestClock(Now), Substitute.For<IHelperEvaluationQueue>(),
+        var (graphs, _) = HelperTestGraphs.WithHelpers(
             (id, "derived", ["helper:older"]));
-        var worker = Worker(services.GetRequiredService<IServiceScopeFactory>(), graphs);
+        var evaluator = Evaluator(services.GetRequiredService<IServiceScopeFactory>(), graphs);
 
-        await worker.ProcessRequestForTestAsync(new HelperEvaluationRequest(id, HelperTriggerSource.Device, Now), CancellationToken.None);
+        await evaluator.EvaluateAsync(id, CancellationToken.None);
 
         resolver.ReadKeys.Should().Contain("current").And.NotContain("older");
         (await ReadAsync(id)).ValueJson.Should().Be("7");
@@ -75,8 +74,7 @@ public sealed class HelperEvaluationWorkerGenerationTests
         return await db.Helpers.AsNoTracking().SingleAsync(helper => helper.Id == id);
     }
 
-    private HelperEvaluationWorker Worker(IServiceScopeFactory scopes, HelperGraphs graphs) => new(
-        Substitute.For<IHelperEvaluationQueue>(),
+    private static HelperEvaluator Evaluator(IServiceScopeFactory scopes, HelperGraphs graphs) => new(
         scopes,
         new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
         new TestClock(Now),
@@ -84,7 +82,7 @@ public sealed class HelperEvaluationWorkerGenerationTests
         graphs,
         new HelperTypedTreeCache(),
         HomeConfigs.Default,
-        NullLogger<HelperEvaluationWorker>.Instance);
+        NullLogger<HelperEvaluator>.Instance);
 
     private sealed class RecordingResolver : IHelperResolver
     {
