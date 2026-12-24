@@ -268,6 +268,9 @@ other than `reeve_cluster_bus_*` are gone too, so import the shipped dashboard a
 upgraded with `--reuse-values` carries the old chart's block: upgrade with `--reset-values -f values.yaml`. The `/api` Ingress
 reads for 120 s; set `nginx.ingress.kubernetes.io/proxy-read-timeout` in `ingress.annotations` for another value.
 
+The first start waits about 25 seconds for the entries of the old replicas to expire, also after a full stop. On
+Kubernetes, expect the API to be away for about a minute, once.
+
 ### Declared workload settings become ordinary settings
 
 This concerns a deployment that declares `Managed:WorkloadProviders` or `Managed:WorkloadOrchestrator`. The migration drops
