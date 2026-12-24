@@ -134,6 +134,8 @@ Fixed:
   time ran out, it could stay and cover the buttons beneath it. Its time now starts again when the overlay closes.
 - **Device states no longer stand still after a node drops out of the network.** When the answer to a plugin's report was
   lost, the reports of that plugin instance could wait for up to 30 minutes.
+- **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in
+  between made the next one cost more time and memory until the run ended.
 - **The first state change after a restart starts its automation**, and a state-change trigger on one channel of a device
   sees every reported change.
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository

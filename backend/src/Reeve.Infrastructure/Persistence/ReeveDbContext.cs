@@ -708,7 +708,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.FailureReason).HasMaxLength(500);
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.HasOne(entity => entity.LogicalDevice)
-                .WithMany(entity => entity.CommandLogEntries)
+                .WithMany()
                 .HasForeignKey(entity => entity.LogicalDeviceId)
                 .OnDelete(DeleteBehavior.Cascade);
             builder.HasIndex(entity => new { entity.LogicalDeviceId, entity.CreatedAtUtc }).IsDescending(false, true);
