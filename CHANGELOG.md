@@ -477,6 +477,24 @@ Upgrading:
   ingest address, and takes it over only when that replica drains, stops or restarts at another address
   ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
 
+## [1.6.0-rc.2] - 2026-12-24
+
+A release candidate of 1.6.0, for testing and for plugin authors who rebuild a plugin before 1.6.0. It is not meant for
+production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-rc.2/CHANGELOG.md#unreleased)
+  lists. Its Upgrading part has steps to take before the upgrade, and every replica has to be stopped for it, also when
+  it comes from 1.6.0-rc.1.
+- New since 1.6.0-rc.1: the replicas have one membership, that of the backend cluster, and the chart refuses a `cluster`
+  block ([steps](docs/operations/upgrading.md#the-replicas-have-one-membership)).
+- Fixed since 1.6.0-rc.1: the history of a run shows the calls of the HTTP Request block again.
+- Fixed since 1.6.0-rc.1: a killed backend on Compose no longer waits about 50 seconds for its own former entry in the
+  cluster.
+- A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.14.1. A widget's `minBackendVersion` is
+  compared with the application version: a prerelease sorts below its release, so this build does not meet `1.6.0`. A
+  widget to be tested on this build declares `1.6.0-rc.2` or lower.
+- The images carry only the tag `1.6.0-rc.2`, and `latest` stays on 1.5.1. Use this prerelease on a test installation.
+
 ## [1.6.0-rc.1] - 2026-12-24
 
 A release candidate of 1.6.0, for testing and for plugin authors who rebuild a plugin before 1.6.0. It is not meant for
