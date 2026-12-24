@@ -285,11 +285,8 @@ public sealed class LogicalDevice
 
     public BasicTilePreferences? BasicTilePreferences { get; private set; }
 
-    public IReadOnlyCollection<DeviceCommandLog> CommandLogEntries => commandLogEntries;
-
     private readonly List<DeviceCapability> capabilities = [];
     private readonly List<DeviceChannelLabel> channelLabels = [];
-    private readonly List<DeviceCommandLog> commandLogEntries = [];
 
     internal static LogicalDevice Hydrate(Guid id, string deviceType, string friendlyName, Guid? roomId, FailoverPolicy failoverPolicy, Guid? lastActiveSourceId, IEnumerable<DeviceSource> sources, DateTimeOffset createdAtUtc, DateTimeOffset updatedAtUtc, int? freshnessTtlSecondsOverride = null)
     {

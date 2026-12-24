@@ -299,6 +299,9 @@ and paginate by keyset on the composite ordering pair. Erasing one subject's ent
 The step `command-clean-up` (pending command timeouts and the old command-log purge) runs every minute, once in the
 home.
 
+A command log leaves the change tracker when its command ends, and `LogicalDevice` holds no collection of them. A
+workflow sends every command between two waits through one context, and each save walks everything that context tracks.
+
 ## Deletion and cascade semantics
 
 Telemetry hypertables carry the logical-device identifier as a plain indexed column with no foreign key

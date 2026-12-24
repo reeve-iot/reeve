@@ -259,6 +259,10 @@ public sealed class DeviceService(
             domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
             response = CommandOutcome(logEntry);
         }
+        finally
+        {
+            dbContext.Entry(logEntry).State = EntityState.Detached;
+        }
 
         await NotifyCommandStatusAsync(device.Id, logEntry, cancellationToken);
 
@@ -577,6 +581,10 @@ public sealed class DeviceService(
             await dbContext.SaveChangesAsync(cancellationToken);
             domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
             response = CommandOutcome(logEntry);
+        }
+        finally
+        {
+            dbContext.Entry(logEntry).State = EntityState.Detached;
         }
 
         await NotifyCommandStatusAsync(device.Id, logEntry, cancellationToken);
