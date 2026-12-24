@@ -37,19 +37,18 @@ The hall light has to come on, wait, and go off. That is a workflow, and you dra
 1. Open **Home control > Workflows**, choose **New workflow**, call it `Hall light for five minutes` and choose
    **Create**. The drawing area opens.
 2. From the **Block Palette** on the left, add three blocks with a click each: **Set Property** (in the group
-   **Devices**), **Wait For Duration** (in **Control Flow**) and another **Set Property**. Reeve lists in red what is
-   still to do. The list gets shorter with every step and is gone at the end.
+   **Devices**), **Wait For Duration** (in **Control Flow**) and another **Set Property**. The red bar below the
+   drawing area counts what is still to do, and a click on it opens the list. The count goes down with every step, and
+   the bar is gone at the end.
 3. Connect them in this order: drag a line from **Workflow Input** to the first **Set Property**, from there to
    **Wait For Duration**, and from there to the second **Set Property**. Lines go from a circle on the right side of a
    block to a circle on the left side of the next one. A window called **Map Variables** opens each time. Choose
    **Cancel** for now: the line stays.
 4. Click the first **Set Property**. As **Target (device)** choose the hall light, as **Target (property)** choose
    **Is on**.
-5. Click the line that leads into this block. In the row **Value**, set **Mapping Type** to **Literal**, which means a
-   fixed value. Turn the switch on and choose **Save Mappings**.
+5. In the same panel, as **Value**, choose **On**.
 6. Click **Wait For Duration** and enter `300000` as **Duration (ms)**. That is five minutes in milliseconds.
-7. Set up the second **Set Property** like the first, but with the switch off. To choose off, turn the switch on and
-   then off again. That tells Reeve you mean off, and haven't just left the field empty.
+7. Set up the second **Set Property** like the first, but as **Value** choose **Off**.
 8. Open **Workflow parameters**, the cog in the toolbar, and go to the **Concurrency** tab. Set **Mode** to **Restart**
    and choose **Done**. If somebody walks through again, the five minutes start over. With the standard setting,
    **Single**, new motion is ignored while the light is on.

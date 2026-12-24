@@ -44,6 +44,16 @@ public sealed record DemoContentSeedStatusResponse(
     string? Detail = null,
     int DeviceCount = 0);
 
+/// <summary>What stands in the way of demo content when it is not the workload settings.</summary>
+public static class DemoContentBlockers
+{
+    /// <summary>No plugin pool exists; deploying one clears the way.</summary>
+    public const string NoPluginPool = "noPluginPool";
+
+    /// <summary>A plugin pool exists, but the demo plugin cannot start in it yet.</summary>
+    public const string PluginPoolNotReady = "pluginPoolNotReady";
+}
+
 /// <summary>Whether demo content can be deployed here. When <paramref name="Ready"/> is false, <paramref name="Reason"/>
-/// is the workload preflight's own finding, which the workload settings fix.</summary>
-public sealed record DemoContentPreflightResponse(bool Ready, string? Reason = null);
+/// says why, and <paramref name="Blocker"/> names a plugin pool as the cause; without it the workload settings fix it.</summary>
+public sealed record DemoContentPreflightResponse(bool Ready, string? Reason = null, string? Blocker = null);

@@ -77,15 +77,31 @@ public static class SecretReferenceParser
 public sealed record SecretReferenceMergeResult(string? StoredValue, bool PreserveStoredForm);
 public sealed record SecretReferenceBindingChange(string Field, string? PreviousReference, string? CurrentReference);
 
+public static class SecretMask
+{
+    public const string Value = "***";
+
+    public static void RefuseMixed(IEnumerable<KeyValuePair<string, string>> submitted, IReadOnlyCollection<string> secretFields)
+    {
+        var names = new HashSet<string>(secretFields, StringComparer.OrdinalIgnoreCase);
+        foreach (var (field, value) in submitted)
+        {
+            if (names.Contains(field) && value != Value && value?.Contains(Value, StringComparison.Ordinal) == true)
+                throw new ArgumentException(
+                    $"The field '{field}' holds '{Value}' together with other text. '{Value}' stands for the saved value, which cannot be extended: enter the whole value again, or leave the field unchanged.");
+        }
+    }
+}
+
 public static class SecretReferenceMerge
 {
     public static SecretReferenceMergeResult Merge(string? storedRaw, string? incoming, string? currentReadable = null)
     {
-        if (storedRaw is not null && (incoming == "***"
+        if (storedRaw is not null && (incoming == SecretMask.Value
             || string.Equals(incoming, storedRaw, StringComparison.Ordinal)
             || currentReadable is not null && string.Equals(incoming, currentReadable, StringComparison.Ordinal)))
             return new SecretReferenceMergeResult(storedRaw, true);
-        return incoming == "***"
+        return incoming == SecretMask.Value
             ? new SecretReferenceMergeResult(null, true)
             : new SecretReferenceMergeResult(incoming, false);
     }

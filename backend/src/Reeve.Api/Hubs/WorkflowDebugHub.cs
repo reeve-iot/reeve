@@ -52,7 +52,9 @@ public sealed class WorkflowDebugHub(IWorkflowDebugSessions debugSessions) : Hub
 
     private async Task<WorkflowDebugCommandAnswer> CommandAsync(string sessionId, WorkflowDebugSessionCommand command)
     {
-        await AuthorizeSessionAccessAsync(sessionId);
+        if (!await CallerFindsSessionAsync(sessionId))
+            return WorkflowDebugCommandAnswer.From(new WorkflowDebugSessionAnswer(WorkflowDebugAnswerOutcome.NotFound));
+
         return WorkflowDebugCommandAnswer.From(await AnswerStartingAsync(() => debugSessions.CommandAsync(
             ParseSessionId(sessionId), command, TryGetCallerUserId(), CancellationToken.None)));
     }
@@ -84,6 +86,12 @@ public sealed class WorkflowDebugHub(IWorkflowDebugSessions debugSessions) : Hub
 
     private async Task AuthorizeSessionAccessAsync(string sessionId)
     {
+        if (!await CallerFindsSessionAsync(sessionId))
+            throw NotTheOwner();
+    }
+
+    private async Task<bool> CallerFindsSessionAsync(string sessionId)
+    {
         if (Context.UserIdentifier is null)
             throw new HubException("Unauthorized.");
 
@@ -94,9 +102,14 @@ public sealed class WorkflowDebugHub(IWorkflowDebugSessions debugSessions) : Hub
             throw new HubException("Invalid sessionId.");
 
         if (Context.User?.HasClaim(AuthenticationConstants.PermissionsClaim, PermissionCodes.HomeManage) == true)
-            return;
+            return true;
 
-        if (await AnswerStartingAsync(() => debugSessions.OwnerAsync(id, CancellationToken.None)) != callerId)
-            throw new HubException("Access denied: you are not the owner of this debug session.");
+        var owner = await AnswerStartingAsync(() => debugSessions.OwnerAsync(id, CancellationToken.None));
+        if (owner is not null && owner != callerId)
+            throw NotTheOwner();
+        return owner is not null;
     }
+
+    private static HubException NotTheOwner() =>
+        new("Access denied: you are not the owner of this debug session.");
 }

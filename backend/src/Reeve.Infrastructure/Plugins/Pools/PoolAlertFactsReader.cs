@@ -14,7 +14,13 @@ internal sealed class PoolAlertFactsReader(IServiceScopeFactory scopes, IPoolMem
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var rows = await db.PluginPools.AsNoTracking()
-            .Select(pool => new { pool.Id, pool.RequiredProcesses, pool.Replicas })
+            .Select(pool => new
+            {
+                pool.Id,
+                pool.RequiredProcesses,
+                pool.Replicas,
+                Stopped = db.WorkloadApplications.Any(application => application.Id == pool.ApplicationId && !application.IsEnabled),
+            })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var starting = proxies.Starting();
         var startingIds = starting.Values.SelectMany(ids => ids).ToList();
@@ -25,8 +31,9 @@ internal sealed class PoolAlertFactsReader(IServiceScopeFactory scopes, IPoolMem
         foreach (var row in rows.OrderBy(row => row.Id, StringComparer.Ordinal))
         {
             facts.Add(new ConnectingPoolFact(row.Id, row.RequiredProcesses, row.Replicas,
-                row.RequiredProcesses > 0 ? await ActiveSilosAsync(row.Id, cancellationToken).ConfigureAwait(false) : null)
+                row.RequiredProcesses > 0 && !row.Stopped ? await ActiveSilosAsync(row.Id, cancellationToken).ConfigureAwait(false) : null)
             {
+                Stopped = row.Stopped,
                 StartingInstances = [.. starting.GetValueOrDefault(row.Id, []).Select(names.GetValueOrDefault).OfType<string>().Order(StringComparer.OrdinalIgnoreCase)],
             });
         }

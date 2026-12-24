@@ -24,6 +24,7 @@ import {
   Checkbox,
   Alert,
   Switch,
+  CircularProgress,
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import EditIcon from '@mui/icons-material/Edit'
@@ -34,6 +35,7 @@ import FileDownloadIcon from '@mui/icons-material/FileDownload'
 import FileUploadIcon from '@mui/icons-material/FileUpload'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { apiClient } from '../../lib/api'
+import { ApiError } from '../../lib/http'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { readWorkflowSaveRefusal } from './workflowSaveAnswer'
@@ -57,7 +59,6 @@ import { Timestamp } from '../../lib/Timestamp'
 
 type ViewMode =
   | { kind: 'list' }
-  | { kind: 'edit'; workflowId: string }
   | { kind: 'history'; workflow: WorkflowSummaryResponse }
 
 function disablingCascadeOf(cascade: CascadeValidationResult | null | undefined): CascadeValidationResult | null {
@@ -151,8 +152,10 @@ export function WorkflowsPage() {
   const canManage = permissions.includes('automations.manage')
 
   const [searchParams, setSearchParams] = useSearchParams()
-  const requestedWorkflowId = searchParams.get(OPEN_EDITOR_PARAM)
-  const [viewMode, setViewMode] = useState<ViewMode>(requestedWorkflowId ? { kind: 'edit', workflowId: requestedWorkflowId } : { kind: 'list' })
+  const editingWorkflowId = searchParams.get(OPEN_EDITOR_PARAM) || null
+  const openEditor = (workflowId: string) => setSearchParams({ [OPEN_EDITOR_PARAM]: workflowId })
+  const leaveEditor = () => setSearchParams({}, { replace: true })
+  const [viewMode, setViewMode] = useState<ViewMode>({ kind: 'list' })
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(null)
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [newWorkflowName, setNewWorkflowName] = useState('')
@@ -161,8 +164,6 @@ export function WorkflowsPage() {
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false)
   const [selectedWorkflowIds, setSelectedWorkflowIds] = useState<Set<string>>(new Set())
   const [deleteConfirmWorkflow, setDeleteConfirmWorkflow] = useState<WorkflowSummaryResponse | null>(null)
-
-  const editingWorkflowId = viewMode.kind === 'edit' ? viewMode.workflowId : null;
 
   const workflowsQuery = useQuery({
     queryKey: queryKeys.workflows,
@@ -219,7 +220,7 @@ export function WorkflowsPage() {
 
   function openCreatedWorkflow(workflowId: string) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
-    setViewMode({ kind: 'edit', workflowId })
+    openEditor(workflowId)
     setIsCreateDialogOpen(false)
     setNewWorkflowName('')
     setSelectedFolderId('')
@@ -316,7 +317,9 @@ export function WorkflowsPage() {
     )
   }
 
-  if (viewMode.kind === 'edit' && workflowQuery.data && blockTypesQuery.data) {
+  const openError = editingWorkflowId ? workflowQuery.error ?? blockTypesQuery.error : null
+
+  if (editingWorkflowId && workflowQuery.data && blockTypesQuery.data) {
     return (
       <Box sx={{ height: { xs: 'calc(100vh - 64px)', lg: '100vh' }, display: 'flex', flexDirection: 'column' }}>
         {cascadeResult && cascadeResult.disabledAutomations.length > 0 && (
@@ -338,16 +341,22 @@ export function WorkflowsPage() {
         )}
         <Box sx={{ flex: 1, minHeight: 0 }}>
           <WorkflowEditor
-            key={viewMode.workflowId}
+            key={editingWorkflowId}
             workflow={workflowQuery.data}
             blockTypes={blockTypesQuery.data}
-            onSave={(body) => updateMutation.mutateAsync({ id: viewMode.workflowId, ...body })}
-            onClose={() => {
-              setViewMode({ kind: 'list' })
-              if (searchParams.has(OPEN_EDITOR_PARAM)) setSearchParams({}, { replace: true })
-            }}
+            onSave={(body) => updateMutation.mutateAsync({ id: editingWorkflowId, ...body })}
+            onClose={leaveEditor}
           />
         </Box>
+      </Box>
+    )
+  }
+
+  if (editingWorkflowId && openError === null) {
+    return (
+      <Box data-testid="workflow-opening" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1.5, p: 6 }}>
+        <CircularProgress size={20} />
+        <Typography variant="body2" color="textSecondary">Opening the workflow…</Typography>
       </Box>
     )
   }
@@ -373,6 +382,13 @@ export function WorkflowsPage() {
   return (
     <Stack spacing={3} sx={{ p: 3 }}>
       <PageTabs tabs={WORKFLOW_TABS} ariaLabel="Workflows sections" />
+      {openError && (
+        <Alert severity="error" onClose={leaveEditor} data-testid="workflow-open-error">
+          {openError instanceof ApiError && openError.status === 404
+            ? 'This workflow does not exist. It may have been deleted. Pick another one below.'
+            : `The workflow could not be opened: ${openError.message}`}
+        </Alert>
+      )}
       {enabledMutation.error && (
         <Alert severity="error" onClose={() => enabledMutation.reset()} data-testid="workflow-enabled-error">
           The workflow could not be switched: {enabledMutation.error.message}
@@ -465,7 +481,7 @@ export function WorkflowsPage() {
                     workflow={workflow}
                     isSelected={selectedWorkflowIds.has(workflow.id)}
                     onSelect={() => toggleWorkflowSelection(workflow.id)}
-                    onEdit={() => setViewMode({ kind: 'edit', workflowId: workflow.id })}
+                    onEdit={() => openEditor(workflow.id)}
                     onHistory={() => setViewMode({ kind: 'history', workflow })}
                     onDelete={() => setDeleteConfirmWorkflow(workflow)}
                     onExport={() => exportMutation.mutate({ workflowId: workflow.id, workflowName: workflow.name })}
@@ -489,7 +505,7 @@ export function WorkflowsPage() {
                     workflow={workflow}
                     isSelected={selectedWorkflowIds.has(workflow.id)}
                     onSelect={() => toggleWorkflowSelection(workflow.id)}
-                    onEdit={() => setViewMode({ kind: 'edit', workflowId: workflow.id })}
+                    onEdit={() => openEditor(workflow.id)}
                     onHistory={() => setViewMode({ kind: 'history', workflow })}
                     onDelete={() => setDeleteConfirmWorkflow(workflow)}
                     onExport={() => exportMutation.mutate({ workflowId: workflow.id, workflowName: workflow.name })}
@@ -514,7 +530,7 @@ export function WorkflowsPage() {
         onClose={() => setIsImportDialogOpen(false)}
         onImported={(id) => {
           setIsImportDialogOpen(false)
-          setViewMode({ kind: 'edit', workflowId: id })
+          openEditor(id)
         }}
         folders={folders}
       />

@@ -17,7 +17,8 @@ import { isRawDevicePropertyBlock, isSubWorkflowBlock } from '../components/devi
 import { WaitBlockHints } from '../components/WaitBlockHints'
 import { PropertyTargetSection } from '../components/PropertyTargetSection'
 import { SubWorkflowPropertyArguments } from '../components/SubWorkflowPropertyArguments'
-import { isPropertyBlock } from '../../propertyTargets'
+import { PropertyValueSection } from '../components/PropertyValueSection'
+import { SET_PROPERTY_BLOCK_ID, isPropertyBlock } from '../../propertyTargets'
 import { devicesOffered, isDeviceTerm } from '../../deviceSubtypes'
 import { typedDevicesQueryOptions } from '../../../devices/typedDevicesQuery'
 
@@ -62,7 +63,7 @@ function renderDeviceField(
         value={`↳ ${pickerState.wireSourceName}`}
         data-testid="device-bound-input"
         slotProps={{ input: { readOnly: true } }}
-        helperText={field.description ?? 'Bound to a workflow input — the device is chosen when the automation runs.'}
+        helperText={field.description ?? 'The device comes from the connected block or the workflow input.'}
       />
     )
   }
@@ -104,7 +105,7 @@ function renderSubWorkflowField(context: ConfigFieldContext, label: string, opti
   )
 }
 
-export function useReeveNodeConfigCustomization(): NodeConfigCustomization {
+export function useReeveNodeConfigCustomization(contextScope: string): NodeConfigCustomization {
   const selectedNodeId = useWorkflowEditorStore((s) => s.selectedNodeId)
   const nodes = useWorkflowEditorStore((s) => s.nodes)
   const edges = useWorkflowEditorStore((s) => s.edges)
@@ -171,11 +172,12 @@ export function useReeveNodeConfigCustomization(): NodeConfigCustomization {
           />
         )}
         {isPropertyBlock(target.blockTypeId) && <PropertyTargetSection key={target.id} node={target} />}
+        {target.blockTypeId === SET_PROPERTY_BLOCK_ID && <PropertyValueSection node={target} contextScope={contextScope} />}
         {isSubWorkflowBlock(target.blockTypeId) && <SubWorkflowPropertyArguments key={target.id} node={target} />}
         <WaitBlockHints blockTypeId={target.blockTypeId} />
       </>
     ),
-    [pickerState, updateNodeConfig],
+    [pickerState, updateNodeConfig, contextScope],
   )
 
   return useMemo(

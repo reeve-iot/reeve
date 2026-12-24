@@ -160,12 +160,12 @@ run anyway. `GET /api/expressions/context-schema` requires `automations.manage` 
 for `scope=helper`, whose answer lists every standalone helper; the helper editor previews through
 `POST /api/helpers/preview-expression`, which also requires `helpers.manage`.
 
-The preview evaluates outside any run, so it refuses every `${previous.*}` and `${parameter.*}` read as
-`expression-out-of-scope`, and it reports only its first refusal. Both the workflow preview and the helper preview read the
+The preview evaluates outside any run and any input, so it refuses every `${previous.*}` and `${parameter.*}` read, and
+every scope variable (`${value}`, `${item}`), as `expression-out-of-scope`, and it reports only its first refusal. Both the workflow preview and the helper preview read the
 `now.local*` fields in the household's time zone, as a run does. It has no trigger either, so every `${trigger.*}` key
 reads as null there: a projection of one into a type that is not nullable fails with `expression-runtime-error`, and a
-nullable one previews as null. For an expression that reads `${previous.*}`, `${parameter.*}` or `${trigger.*}`, the workflow editor shows none of
-these: not the refusal, not a failed evaluation and not the value a trigger read previews as. It shows what the draft
+nullable one previews as null. For an expression that reads `${previous.*}`, `${parameter.*}`, `${trigger.*}` or a scope variable its input declares,
+the workflow editor shows none of these: not the refusal, not a failed evaluation and not the value a trigger read previews as. It shows what the draft
 analysis, which compiles the whole graph, refuses in the node's expressions. When the analysis accepts them, the
 editor says the expression reads values known only when the workflow runs. Until the analysis answers for the
 draft on screen, a `${previous.<node>.<output>}` that names no block wired before the edited one is a warning, not an
