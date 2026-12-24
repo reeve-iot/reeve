@@ -49,8 +49,7 @@ earlier than the start, the window runs past midnight.
 2. Under **Device access overrides**, set every device except the door to **Hidden**.
 3. Add time windows to the door if the guest should come in only on certain days.
 
-> **Note:** Reeve has no setting for "nothing but this door". A guest sees every device that you have not hidden, also
-> one that you add next month. Hide new devices for the guest, or set the account to **Disabled** between visits.
+> **Note:** A guest sees every device that you have not hidden, also one that you add next month. Hide new devices for the guest, or set the account to **Disabled** between visits.
 
 ## Protect an account with a second step
 

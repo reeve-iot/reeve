@@ -8,7 +8,7 @@ One small computer that is always on, with Docker or Kubernetes on it. That is e
 |---|---|
 | Computer | A mini PC, a home server, a NAS that runs Docker, or a Raspberry Pi 4 or 5 |
 | Processor | 64-bit. On a PC, anything made after about 2013 |
-| Memory | 4 GB in the machine is comfortable. Reeve with its database and plugins is limited to about 2.5 GB |
+| Memory | At least 1 GB free for Reeve and its database |
 | Disk | An SSD. The history of your devices takes most of the space |
 | System | Linux, 64-bit. A Raspberry Pi needs the 64-bit version of its system |
 | Software | Docker with the Compose plugin, or a Kubernetes cluster |
@@ -27,7 +27,7 @@ What you need depends on what you own. If you use Home Assistant, you probably h
 | Bluetooth sensors | A Bluetooth adapter in the machine, or an ESPHome device that works as a Bluetooth proxy |
 | Cameras | Cameras with an RTSP stream |
 
-Reeve does not include an MQTT broker. It connects to the one you run.
+For MQTT, Reeve connects to the broker you run.
 
 ## For your phone
 

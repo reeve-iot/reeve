@@ -14,23 +14,18 @@ You need no account with us, there is no subscription, and your home keeps worki
 - **Everybody has their own account.** A child can switch their own lamp and nothing else, and a cleaner can open the
   front door on Tuesday mornings. See [people and access](people-and-access.md).
 
-## A good match
+## What you get
 
-Reeve suits you if:
-
-- You already run a few things at home in Docker or Kubernetes.
-- Your devices speak Zigbee (through Zigbee2MQTT), Matter, Bluetooth or ESPHome, or announce themselves over MQTT, as
-  Tasmota and Shelly do.
-- Several people live in the house and should not all have the same access.
-- You want automations that you can still read next year, with a history of every change.
-- You want to know what electricity, gas and water really cost you on your own tariff.
-
-## Good to know before you start
-
-- Look at [which plugins there are](plugins.md#which-plugins-there-are) and check that your devices are covered.
-- Reeve needs a machine with Docker or Kubernetes. There is no ready-made image for a memory card.
-- Automations are drawn in the panel, not written in YAML files.
-- The app is for Android. On an iPhone you use the panel in the browser.
+- **Quick to start.** One small computer with Docker is enough. Try a demo home with simulated devices first, then connect
+  your own.
+- **Your devices together.** Zigbee, Matter, Thread, Bluetooth, ESPHome, cameras, TVs and speakers, and everything that
+  announces itself over MQTT, such as Tasmota and Shelly. See [the plugins](plugins.md#which-plugins-there-are).
+- **Automations you can still read next year,** with a history of every change.
+- **Costs, not only kilowatt-hours.** Electricity, gas and water on your own tariff. See [energy](energy.md).
+- **Your home in Apple Home, Google Home and Alexa,** over your own network. See [Apple, Google and
+  Alexa](apple-google-alexa.md).
+- **Room to grow.** The same Reeve runs on one machine, or on [several](several-machines.md), so that your home carries on
+  when one fails.
 
 ## Next
 

@@ -1,28 +1,15 @@
-# FAQ
+# Questions and fixes
 
-Known problems and recurring questions. Problems are listed by the symptom or the exact error, with the cause and
-the fix; questions have a short answer. The full symptom tables for a running installation are in
-[Troubleshooting](operations/troubleshooting.md); option names and defaults are in
-[Configuration](operations/configuration.md).
+Common questions, and what to do about a specific error. Look for the text you see on the screen or in the log. The full
+tables for a running installation are in [Troubleshooting](operations/troubleshooting.md); option names and defaults are
+in [Configuration](operations/configuration.md).
 
 ## Running Reeve
 
-### Does Reeve back itself up?
+### What does readiness tell me, and what should I alert on?
 
-No. PostgreSQL is the only persistent store and the backup surface; there is no in-app backup button and nothing
-warns you that a backup has not happened. Back the database up with your own tooling and test the restore, as in
-[Backup and restore](operations/backup-and-restore.md). An installation moves to new hardware the same way: restore
-the backup on the new host.
-
-### Does Reeve ship Prometheus, an identity provider or a TLS terminator?
-
-No. It exports metrics, traces and logs and delegates backup, identity and TLS to what you already run. See
-[Observability](operations/observability.md) and [Deployment](operations/deployment.md).
-
-### Why does readiness stay green while something is broken?
-
-Readiness says only that the replica has started and is not stopping. PostgreSQL and everything else that all replicas share are deliberately left out of it. Alert on
-`/health/details` instead; it answers in full only to an administrator's session or token. See
+Readiness says only that the replica has started and is not stopping. PostgreSQL and everything else that all replicas share are left out of it. Alert on
+`/health/details`; it answers in full only to an administrator's session or token. See
 [Observability](operations/observability.md).
 
 ### Who should hold `workloads.approve`?

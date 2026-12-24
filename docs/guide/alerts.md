@@ -57,14 +57,14 @@ ntfy cannot be reached, Reeve keeps trying for 24 hours.
 For email, or a webhook to another program, install the plugin **Notifications** and tick it in the same place. For
 Discord, install **Discord Webhook**. It sends every warning and error by itself and does not appear under **Delivery**.
 
-## What Reeve cannot tell you
+## What to watch from outside
 
-- **That Reeve itself is down.** A stopped program sends nothing. Let something else check the panel's address, for
+- **Reeve itself.** A stopped program sends nothing. Let something else check the panel's address, for
   example Uptime Kuma on another machine.
-- **That the plugin pool is down, at that moment.** ntfy runs in the pool too, so the message arrives when the pool is
+- **The plugin pool.** ntfy runs in the pool too, so the message arrives when the pool is
   back.
-- **That you have no backup.** [Set one up](backup.md).
-- **That there is a new version of Reeve.** Watch the [releases on GitHub](https://github.com/reeve-iot/reeve/releases).
+- **Your backup.** Reeve does not check it. [Test it](backup.md#test-it) now and then.
+- **New versions of Reeve.** Watch the [releases on GitHub](https://github.com/reeve-iot/reeve/releases).
 
 ## Next
 

@@ -34,15 +34,14 @@ in [Architecture](../architecture/README.md).
 | [Camera media plane](media-plane.md) | Optional shared media server for cameras and viewers, deployed by Reeve as an application | Live view through the plane, until it restarts |
 | [Plugin pool](plugin-pools.md) | Optional container that runs plugin types apart from the backend | The plugins assigned to it, until it connects again |
 
-Reeve exports observability and delegates backup; it bundles neither. There is no in-app backup button, no
-bundled Prometheus, no bundled identity provider and no bundled TLS terminator. Bring your own, or use the
-tooling you already run.
+Reeve works with the tooling you already run: Prometheus and OpenTelemetry for metrics and traces, any OpenID Connect
+provider for sign-in, your reverse proxy or Ingress for TLS, and PostgreSQL tools for backup.
 
 ## Standing operator rules
 
-- **Back up PostgreSQL yourself, and test the restore.** Nothing in the product does it for you, and nothing
-  warns you that it has not happened.
-- **Move an installation with a database backup.** There is no in-app transfer; restore the backup on the
+- **Schedule a PostgreSQL backup, monitor the job and test the restore.** Reeve does not raise an alert when a backup is
+  missing. The scripts are in [Backup and restore](backup-and-restore.md).
+- **Move an installation with a database backup.** Restore the backup on the
   new host, as in [Moving an installation to new hardware](backup-and-restore.md#moving-an-installation-to-new-hardware).
 - **Take a backup and render the chart before every upgrade**, and read [Upgrading](upgrading.md) for
   whether the release rolls or needs a full stop.

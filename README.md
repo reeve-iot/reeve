@@ -1,13 +1,12 @@
 # Reeve
 
-**Home automation built like a backend service.**
+**You own the home. Reeve runs it.**
 
-Reeve is a self-hosted platform for running a home: devices, automations, scenes, dashboards and the
-people who use them. It is built the way you would build a system at work — typed contracts, real
-access control, audited administration, multi-replica deployment, tests against real infrastructure.
+Reeve is home automation that lives on your own hardware. Every light, lock and sensor in one place, automations you can
+read at a glance, and the right access for everyone under your roof. One small machine with Docker is enough.
 
-New here? [What Reeve is](https://reeve-iot.dev) and the [guide](https://reeve-iot.dev/docs/) to setting it up at home are on
-the website.
+[See what it looks like](https://reeve-iot.dev) · [Install it](https://reeve-iot.dev/docs/guide/install-docker/) ·
+[Read the guide](https://reeve-iot.dev/docs/)
 
 A reeve was the medieval estate manager: the trusted operator who ran a manor day to day, kept the
 records and enforced the rules. That is the role this software plays — you should not notice it when
@@ -83,19 +82,17 @@ metrics, OpenTelemetry traces and importable Grafana dashboards.
 
 Full detail: [what Reeve does](docs/reference/requirements.md).
 
-## Is Reeve for you?
+## Why Reeve
 
-Reeve suits a home or small organisation that has outgrown single-box, single-admin automation: several people need
-different levels of access, automations want types and error handling, and "it broke and nobody knows why" is not
-acceptable. The investment is in architecture, access control and operations (typed
-visual workflows, a permission-based access model with per-user and per-device overrides and time windows, OIDC, TOTP
-and WebAuthn, an audit trail, a Helm chart with multi-replica backends, OpenTelemetry) and in a curated plugin set
-(Zigbee2MQTT, ESPHome, Bluetooth LE, Home Assistant MQTT discovery, Cast, the Matter bridge).
+- **Up and running quickly.** A mini PC, a home server or a Raspberry Pi 4 or 5 with Docker runs a whole house, from
+  1 GB of free memory. Look around in a demo home first, then connect your own devices.
+- **Automations you can read.** You draw them, Reeve checks them while you draw, and every version is kept.
+- **The right access for everybody.** Down to a single device and certain hours of the day.
+- **Energy in real money.** Electricity, gas, water and heat on your own tariff.
+- **Private.** No account with us, no subscription, and your home keeps working when the internet is down.
+- **It grows with you.** Run the same Reeve on one machine, or on several so that your home carries on when one fails.
 
-It fits when you run many devices, several people need different access, you already have an identity provider, you
-want automations you can read and test, and you deploy like production. One machine with Docker is enough.
-There is no automated importer from other platforms: migration is a manual rebuild, best done incrementally beside a
-parallel instance. More in [when to choose Reeve](docs/reference/when-to-choose.md).
+More in [why Reeve](docs/guide/why-reeve.md).
 
 ## Running it
 
@@ -172,9 +169,10 @@ companion is an APK attached to each [GitHub release](https://github.com/reeve-i
 
 ### Backup
 
-Backup is delegated to infrastructure: use the same PostgreSQL-native tooling as for any other production database.
-There is no in-application backup action, and moving an installation to new hardware is a database backup restored
-on the new host. See [backup and restore](docs/operations/backup-and-restore.md).
+Reeve keeps its data in PostgreSQL. With Docker Compose, the scripts in `deploy/scripts` make a backup, check that it can be
+restored, and restore it, also on new hardware. The guide sets up a [nightly
+backup](docs/guide/backup.md) in about ten minutes; every option is in [backup and
+restore](docs/operations/backup-and-restore.md).
 
 ## Writing a plugin
 
@@ -247,7 +245,7 @@ The full index is [docs/README.md](docs/README.md).
 | [Architecture](docs/architecture/README.md) | Purpose, building blocks, runtime model, rules and invariants |
 | [Reference](docs/reference/README.md) | What Reeve does, module by module |
 | [Operations](docs/operations/README.md) | Install, configuration, upgrades, backup, troubleshooting |
-| [FAQ](docs/faq.md) | Known problems and common questions |
+| [Questions and fixes](docs/faq.md) | Common questions, and what to do about a specific error |
 | [Development](docs/development/README.md) | Building, testing, plugin authoring, CLI, test kit |
 | [Security](SECURITY.md), [security architecture](docs/architecture/security/authentication.md) | Posture, trust model, reporting |
 | [Changelog](CHANGELOG.md) | Released versions |
@@ -257,9 +255,8 @@ The full index is [docs/README.md](docs/README.md).
 Official images are published for linux/amd64 and linux/arm64. The mobile
 companion is Android.
 
-Reeve is MIT-licensed but needs TimescaleDB Community edition: it uses compression, retention policies and continuous
-aggregates, which are Timescale License features, so the Apache-2.0-only `-oss` edition is not enough. Self-hosting
-under the Timescale License is free, including commercially.
+Reeve is MIT-licensed. Its database is TimescaleDB Community edition, which is free to self-host, also commercially. The
+`-oss` edition lacks features that Reeve uses.
 
 Product names and trademarks belong to their owners. Reeve is not affiliated with or certified by them.
 

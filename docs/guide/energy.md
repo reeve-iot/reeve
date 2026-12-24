@@ -42,7 +42,7 @@ A tariff plan turns use into money. This example has a price for each kWh and a 
    | Name | Kind | What to enter |
    |---|---|---|
    | `usage` | **Measured usage** | The meter `Whole house` |
-   | `price` | **Fixed value** | The price of one kWh, for example `0.30` |
+   | `price` | **Fixed value** | The price of one kWh with tax, for example `0.30` |
 
 3. On the **Configuration** tab, choose **Add component** and the type **Per unit used**. Pick `usage` and `price`.
 4. Add another component of the type **Fixed per month** for the fee.
@@ -60,12 +60,6 @@ time of day**.
 Add the **Utilities** widget to a [dashboard](dashboards.md). Choose your **Tariff plan** and, as **Display mode**,
 whether you want to see use, cost or both. It can also compare with the last period and estimate where this one will
 end.
-
-## What Reeve does not do
-
-- It does not fetch prices from your supplier, and it does not follow prices that change every hour.
-- It has no view for solar panels, a battery or electricity that you sell.
-- It does not add taxes. Enter prices with tax included.
 
 ## Next
 
