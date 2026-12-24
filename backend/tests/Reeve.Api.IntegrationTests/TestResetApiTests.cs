@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reeve.Api.IntegrationTests.ClusterAcceptance;
+using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Entities;
@@ -123,6 +124,22 @@ public sealed class TestResetApiTests
             afterWipe.Should().BeEmpty("scope=all truncates the integration substrate, instance rows included");
         }
 
+    }
+
+    [Theory]
+    [InlineData("/api/test/reset")]
+    [InlineData("/api/test/reset?scope=all")]
+    public async Task A_reset_leaves_the_official_index_disabled_so_the_periodic_sync_has_no_index_to_follow(string path)
+    {
+        using var e2eFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("E2E"));
+        using var client = e2eFactory.CreateClient();
+
+        (await client.PostAsync(path, null)).EnsureSuccessStatusCode();
+        await factory.AwaitAppliedAsync(e2eFactory.Services);
+
+        var indexes = e2eFactory.Services.GetRequiredService<IFeatureConfig<IndexesConfig>>().TryGet()!;
+        indexes.Indexes.Should().ContainSingle().Which.Url.Should().Be(SeedIds.OfficialIndexUrl);
+        indexes.EnabledByPriority().Should().BeEmpty();
     }
 
     [Fact]
