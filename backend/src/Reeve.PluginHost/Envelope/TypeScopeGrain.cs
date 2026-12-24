@@ -39,7 +39,7 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
         if (result is CallResult.Ok)
         {
             runtime.Homes.Remember(open.Binding, open.HomeReplicaId, open.HomeIncarnation);
-            CloseWhenHomeIsLost(open);
+            CloseWhenItEnds(open);
             DelayDeactivation(TimeSpan.MaxValue);
             return result;
         }
@@ -75,22 +75,22 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
         return runtime.CallScopeAsync(pluginTypeId, scope.Subject, call, cancellationToken);
     }
 
-    private void CloseWhenHomeIsLost(ScopeOpen open)
+    private void CloseWhenItEnds(ScopeOpen open)
     {
         var self = GrainFactory.GetGrain<ITypeScopeGrain>(this.GetPrimaryKeyString());
-        homeEnd = CancellationTokenSource.CreateLinkedTokenSource(runtime.Homes.LostOf(open.HomeReplicaId, open.HomeIncarnation), runtime.Homes.RefusedOf(open.Binding));
-        homeLoss = homeEnd.Token.UnsafeRegister(_ => _ = CloseLostAsync(self, open.Binding), null);
+        homeEnd = CancellationTokenSource.CreateLinkedTokenSource(runtime.Homes.LostOf(open.HomeReplicaId, open.HomeIncarnation), runtime.Homes.RefusedOf(open.Binding), runtime.Scopes.EndedOf(open.Binding));
+        homeLoss = homeEnd.Token.UnsafeRegister(_ => _ = CloseEndedAsync(self, open.Binding), null);
     }
 
-    private async Task CloseLostAsync(ITypeScopeGrain self, Guid binding)
+    private async Task CloseEndedAsync(ITypeScopeGrain self, Guid binding)
     {
         try
         {
-            await self.Close(binding).ConfigureAwait(false);
+            await self.Close(binding).ConfigureAwait(true);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            runtime.Logger.LogWarning("A scope whose home was lost could not be closed: {ExceptionType}.", exception.GetType().Name);
+            runtime.Logger.LogWarning("A scope that ended or lost its home could not be closed: {ExceptionType}.", exception.GetType().Name);
         }
     }
 

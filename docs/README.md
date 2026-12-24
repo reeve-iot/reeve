@@ -3,7 +3,8 @@
 **Setting Reeve up at home? Read the [guide](guide/what-is-reeve.md).** The other pages are the technical documentation.
 
 Reeve is a self-hosted home-automation platform: a .NET backend, a React web app, a .NET MAUI mobile companion and a
-plugin host that runs integrations as native .NET plugins, which are trusted code that runs in a pool process. The operator can require plugin
+plugin host that runs integrations as plugins, written in .NET or in a language such as Rust or C, which are trusted code
+that runs in a pool, apart from the backend. The operator can require plugin
 signatures. This tree describes the code in this repository.
 
 ## Where to start

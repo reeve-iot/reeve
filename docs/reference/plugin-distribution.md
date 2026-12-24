@@ -5,8 +5,9 @@ what the operator is actually deciding when they do.
 
 ## What the operator is trusting
 
-Installing a native plugin means running someone else's code in a pool process, as that process's operating-system user,
-with full trust. There is no sandbox, and the permission grants are **consent and audit, not containment** — see
+Installing a plugin means running someone else's code in a pool, as the pool's operating-system user,
+with full trust. That holds for a .NET plugin and for a [native plugin](plugins.md#nothing-sandboxes-a-plugin), a Linux
+program. There is no sandbox, and the permission grants are **consent and audit, not containment** — see
 [nothing sandboxes a plugin](plugins.md#nothing-sandboxes-a-plugin). Everything on this page therefore
 answers one question: *is this artifact the one the publisher I already decided to trust actually shipped?* It answers
 nothing about what the code does.
@@ -29,6 +30,8 @@ is verified until an operator trusts it.
 | **OCI artifact** (a tar layer plus the manifest in the config blob) | The config and layer digests declared in the manifest, verified against the fetched blobs; for the version an owning index lists, the manifest digest the index names | Verified and recorded when present; never a hard refusal |
 | **GitHub release** | Manifest `sha256`, streamed and hashed in one pass | Verified; refused when signatures are required |
 | **GitLab release** (the host is part of the slug, so self-hosted works) | Manifest `sha256` | Verified; refused when signatures are required |
+
+A native plugin is published through OCI only: the other two channels download one file and cannot carry its builds.
 
 OCI is the primary channel. The digest is free, independently verifiable, never expires and works on a
 self-hosted registry. The official plugins are published as OCI artifacts on `ghcr.io`.
@@ -129,10 +132,11 @@ dialog.
 
 A manifest may carry a base64 ML-DSA-65 `signature` (FIPS 204, pure mode, empty context; 3309 bytes, 4412 base64 characters). Ed25519 signatures are not accepted. What it signs depends on what the artefact is, and in both cases the signature covers the manifest as well as the files:
 
-- **A native build** is every file the load context can reach: the entry assembly, its third-party assemblies, its
-  `.deps.json` and the native libraries of every runtime identifier. The signature is over the UTF-8 bytes of
+- **A build** is every file the plugin can load from it: for a .NET plugin the entry assembly, its third-party
+  assemblies, its `.deps.json` and the native libraries of every runtime identifier; for a native plugin its program,
+  its libraries, its data files and `reeve-native.json`. The signature is over the UTF-8 bytes of
   `reeve-build-v2:`, the lowercase hex SHA-256 of the build's file listing, a colon and the manifest digest. The listing has one line per
-  regular file below the build directory (`netN.0/` in a list, the layer's top for a flat release), in the format
+  regular file below the build directory (`netN.0/` or `linux-x64/` in a list, the layer's top for a flat release), in the format
   `sha256sum` prints (`<hex>  <relative path>`, `/`-separated, each line ending in `\n`), ordered by the path's bytes.
   `reeve-plugin.json` and `.artifact-sha256` at the top are left out, because the host writes them. A build holding
   a symbolic link, a path with a backslash or a line break, or two paths with the same UTF-8 bytes cannot be listed
@@ -145,9 +149,9 @@ A manifest may carry a base64 ML-DSA-65 `signature` (FIPS 204, pure mode, empty 
   release is) is signed over the UTF-8 bytes of `reeve-file-v2:`, the lowercase hex SHA-256 of the file, a colon and the manifest digest.
 
 The manifest digest is the lowercase hex SHA-256 of the RFC 8785 canonical JSON of `reeve-plugin.json` without any
-`signature` and `manifestSha256` member and, for a native build, with `builds` reduced to that build's own entry, so a
+`signature` and `manifestSha256` member and, for a build of a list, with `builds` reduced to that build's own entry, so a
 signature covers the top-level fields, the build's own floor and hash, and nothing of the other builds. Changing a
-signed byte of the manifest after signing fails verification. A native manifest without a `builds` list is verified as
+signed byte of the manifest after signing fails verification. A plugin manifest without a `builds` list is verified as
 a single file, so its layer must be the entry assembly and nothing else (the host's own `reeve-plugin.json` and
 `.artifact-sha256` aside); a flat layer with other files reads `VerificationFailed` with the reason
 `flat_layer_not_single_file`.
@@ -269,7 +273,7 @@ and raises a critical dropped-signature anomaly on the next update — it fails 
 looks exactly like a wrong key.
 
 For a single-file artefact the signed payload is the manifest's artifact hash, not the release row's stored digest.
-Verifying against the wrong one produces the same symptom. For a native build with more than its entry, build the
+Verifying against the wrong one produces the same symptom. For a build with more than its entry, build the
 payload from the build directory instead:
 `printf 'reeve-build-v1:%s' "$(cd <build-dir> && find . -type f ! -path ./reeve-plugin.json ! -path ./.artifact-sha256 -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum -- | sha256sum | cut -d' ' -f1)" > payload.bin`.
 
@@ -307,19 +311,19 @@ anomaly set, and triggers a full re-verification. There are no blanket acknowled
 acknowledgement ever weakens an earlier check.
 
 Hardening applied on the way in: the artifact is streamed and hashed in one pass with a size cap
-enforced as it goes; a manifest over one megabyte is rejected before it is parsed; `dllAssetName` must match a strict
+enforced as it goes; a manifest over one megabyte is rejected before it is parsed; `dllAssetName` or `executable` must match a strict
 filename pattern with no path separators; tar extraction is path-containment checked and size-capped and
-skips debug symbols; and the artifact must be a genuine managed assembly (PE
-header plus CLR metadata).
+skips debug symbols; and the entry of a .NET plugin must be a genuine managed assembly (PE
+header plus CLR metadata), the one of a native plugin a program this host can start.
 
 The asset download host is checked against the provider allowlist before any request is made, and again by the
 HTTP client that performs the download.
 
-The validated manifest is stored on the installation record, and the backend resolves the entry assembly from its
-`dllAssetName`, never from a filename glob.
+The validated manifest is stored on the installation record, and the backend resolves the entry file from its
+`dllAssetName` or `executable`, never from a filename glob. A manifest names exactly one of the two.
 
-The backend builds a native type from the manifest's `declared` section and loads no assembly to do so. Before the first
-use of the type in a pool, the pool describes the assembly in its fetched copy of the build, which holds no manifest,
+The backend builds a plugin type from the manifest's `declared` section and runs no plugin code to do so. Before the first
+use of the type in a pool, the pool describes the plugin in its fetched copy of the build, which holds no manifest,
 and the backend compares the answer with the section: an assembly that exports no plugin of the manifest's type id is
 refused `type_not_found`, one that differs anywhere is refused `declaration_mismatch` naming the member path, and either
 refusal is audited as `plugin.load.rejected`. An install asks the pool before it records anything
@@ -327,7 +331,7 @@ refusal is audited as `plugin.load.rejected`. An install asks the pool before it
 
 ### One artefact, several builds
 
-A release is either flat (one entry assembly at the top of the layer, with top-level `sha256`, `signature` and
+The release of a .NET plugin is either flat (one entry assembly at the top of the layer, with top-level `sha256`, `signature` and
 `minSdkVersion`) or a list, written by `reeve-plugindev pack` (the `Reeve.PluginDev` dotnet tool, released with [the SDK](https://github.com/reeve-iot/reeve-sdk)). A list's OCI layer holds one directory per target framework plus the manifest at
 its top:
 
@@ -343,6 +347,20 @@ and the manifest declares `builds[]`, each `{targetFramework, sha256, minSdkVers
 is read as a list of one (its framework is read from the assembly), so every check below applies to
 both.
 
+The release of a native plugin is always a list, with one directory per platform:
+
+```
+linux-x64/acme-lamp      (+ the libraries and files it needs, and reeve-native.json)
+linux-arm64/acme-lamp
+reeve-plugin.json
+```
+
+Its manifest names an `executable` in the place of `dllAssetName`, and each build a `runtimeIdentifier`, `linux-x64` or
+`linux-arm64`, in the place of `targetFramework`. One platform is enough; a Reeve on another one refuses the release.
+`reeve-plugindev pack` writes `reeve-native.json` into each build ([pack for a native
+plugin](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#pack-for-a-native-plugin)). It repeats
+the type id, the version, the program's name and the declaration, and the pool describes the plugin from it.
+
 An install extracts the layer into a staging directory of its own and checks it there: the entry of every build exists and is a
 managed assembly (a flat manifest is a list of one), its `TargetFrameworkAttribute` equals the declared
 framework, its SHA-256 equals the declared `sha256`,
@@ -351,13 +369,19 @@ and its signature verifies to the same status and key as every other build. A
 in a plugin's own subtree is never a second plugin. Any mismatch refuses the whole release, and the installed version
 stays as it is.
 
+For a build of a native plugin the check of the assembly is replaced by these: `reeve-native.json` is there and agrees with the
+manifest, and the program is a dynamically linked ELF program for the platform its build names that needs
+`libreeve.so.1`. Neither it nor a library of the build may need a glibc newer than 2.43, the version of the plugin host,
+and the build must not contain a `libreeve.so` of its own. A .NET build that contains a `reeve-native.json` is refused.
+
 The stored artefact of a list is always the layer. The same-version code-change anomaly compares the
 layer digest for a list (it covers every build) and the entry hash for a flat manifest; adding or
 dropping a build between versions is not an anomaly. When the trusted keys change, each installed build's
 signature is checked again.
 
 The GitHub and GitLab channels download one assembly and cannot carry a list: a manifest from them that
-declares `builds` is skipped at sync and refused at install as `invalid_build`.
+declares `builds` is skipped at sync and refused at install as `invalid_build`. That includes every native plugin; its
+publisher pushes it to an OCI registry.
 
 Which build loads is decided each time a replica registers the type, not at install; see [which
 entry file loads](plugins.md#which-entry-file-loads). The declaration the install gate judges is the manifest's own, and
@@ -378,7 +402,7 @@ A manifest states which hosts it runs on in two places, and the host checks both
   `minSdkVersion` beside `minBackendVersion` or a `compatibility` block is refused as invalid: a plugin has no
   application version range. A list manifest carries `minSdkVersion` per build, and the host picks the build for its
   runtime: among the builds whose target framework the runtime can run, it loads the one with the highest framework
-  whose floor the host meets. If no build qualifies, the release is refused. In warn mode the highest runnable build
+  whose floor the host meets. A native plugin has one build per platform and the host takes its own. If no build qualifies, the release is refused. In warn mode the highest runnable build
   loads anyway when its only fault is `sdk_too_old`.
 - A build's floor is bounded from below by the SDK it was compiled against. When the build's signature verifies, a
   `minSdkVersion` below, or in another major than, the `Reeve.PluginAbstractions` version in its signed `deps.json`
@@ -388,7 +412,7 @@ Widgets and blueprints are not plugin manifests. A widget's `minBackendVersion` 
 version and drives the gallery's compatibility filter. A blueprint's `minPlatformVersion` is shown to the user and checked
 by nothing.
 
-Two checks on a plugin's references remain, because they depend on what the running host provides.
+Two checks on a .NET plugin's references remain, because they depend on what the running host provides.
 
 - A plugin must not reference a version of a shared SDK assembly newer than the host's. The host loads these
   assemblies once and shares them with every plugin: `Reeve.PluginAbstractions`, `ReeveWorkflow.Abstractions`,
@@ -408,8 +432,10 @@ Two checks on a plugin's references remain, because they depend on what the runn
 loaded in `Enforce` mode and the refusal is audited, naming the floor and the SDK this Reeve provides. `Warn` admits
 `sdk_too_old` only. The check runs at install, at reload and at
 cold start. Auto-update never takes a version the host cannot run, in either mode, and parks the subscription instead.
-A native plugin whose entry assembly targets a .NET major newer than the host's runtime is refused with
-`target_framework_unsupported`, in both modes.
+A plugin whose entry assembly targets a .NET major newer than the host's runtime is refused with
+`target_framework_unsupported`, and a native plugin without a build for the platform of the backend with
+`runtime_identifier_unsupported`, in both modes. The release list of a repository shows the platforms of a native plugin
+and, when the backend's is not among them, the reason in place of an install.
 
 ## Update
 
@@ -420,9 +446,10 @@ versions is the **identity of the signer**.
 | Anomaly | Condition |
 |---|---|
 | `signing_key_changed` | Both versions verified, under different keys |
-| `signature_dropped` | The previous version verified or carried a retired Ed25519 signature; the candidate does not verify (native plugins) |
+| `signature_dropped` | The previous version verified or carried a retired Ed25519 signature; the candidate does not verify (plugins) |
 | `signed_by_changed` | The publisher label changed |
 | `dll_name_changed` | The entry assembly name changed |
+| `executable_name_changed` | The name of a native plugin's program changed |
 | `plugin_type_id_changed` | The plugin type id changed — acknowledgeable, so a rebrand stays possible |
 | `capability_broadened` | The candidate declares capabilities the installed version did not |
 | `unsigned_install` | A first install, or a reinstall of the same version, with no verified signature |
@@ -568,7 +595,7 @@ A repository sync has codes of its own for its answer: a manual sync answers 404
 
 | Symptom | Cause | Do |
 |---|---|---|
-| A plugin installs and never starts | The assembly exports no plugin of the manifest's type id (`type_not_found`), does not match the manifest's `declared` section (`declaration_mismatch`), or is not a real managed assembly | Read the instance error and the `plugin.load.rejected` audit; the publisher fixes the manifest or the build |
+| A plugin installs and never starts | The plugin's code exports no plugin of the manifest's type id (`type_not_found`), does not match the manifest's `declared` section (`declaration_mismatch`), or is not a real managed assembly | Read the instance error and the `plugin.load.rejected` audit; the publisher fixes the manifest or the build |
 | A plugin works on one replica only | The replicas run different builds of Reeve, and one of them refuses the installed version | Read the reason in that replica's log, and finish the rollout of the backend. See [three independent states](plugin-installs.md#three-independent-states) and [where an installed artifact lives](plugin-installs.md#where-an-installed-artifact-lives) |
 | A newly published plugin never appears | An index refresh returned "not modified", or one bad entry failed the whole materialization pass | Re-pointing an index URL keeps the old validator and can produce a false "unchanged" |
 | Every release of a repository reports verification failed | The wrong public key was pinned | Verify a real release offline against the **manifest's** hash before pinning |

@@ -33,10 +33,10 @@ If you get it wrong, the start is the guard. A build that has to migrate does no
   released. This release [takes the plugin SDK as packages](#the-plugin-sdk-comes-from-its-own-repository): a plugin
   built before it is refused with `sdk_floor_missing` or `signature_retired` until you update it, and the upgrade is a
   full stop. Its instances read `Faulted`, its devices read Offline, and its installation record, grant and consent
-  stay; updating the plugin is the whole repair. A native plugin must also carry a declaration (a `declared` section in
+  stay; updating the plugin is the whole repair. A plugin must also carry a declaration (a `declared` section in
   its manifest, which a release built on the SDK has). One that lacks it stays installed with its type refused as
   `declaration_missing`, and an auto-update offers no release that was synced without one
-  ([troubleshooting](troubleshooting.md#a-native-plugin-type-the-backend-refuses)). An auto-update that follows patch
+  ([troubleshooting](troubleshooting.md#a-plugin-type-the-backend-refuses)). An auto-update that follows patch
   releases takes no release of a higher minor, so a plugin whose release raises the minor is updated by hand.
 - Check that the fleet is healthy: every replica is listed on the Cluster tab and answers.
 - Confirm someone holds `workloads.approve`, so a workload that asks for consent can be approved.
@@ -196,7 +196,7 @@ card says so.
 
 A pool's workload has the parameters of the `plugin-pool` manifest and nothing else: the chart's per-pool
 `hostNetwork`, `nodeSelector`, tolerations, affinity, `extraEnv` and resources are gone, and a pool cannot be pinned
-to a node or given its devices. A native plugin that needs the node's network or hardware runs that part as a
+to a node or given its devices. A plugin that needs the node's network or hardware runs that part as a
 [workload](../architecture/workloads.md) of its own.
 
 An install that ran pools of its own:
@@ -215,7 +215,7 @@ An install that ran pools of its own:
    restart.
 
 With no pool, installing and updating a plugin from a repository is refused (`no_plugin_pool`). With pools and no default, a
-native install names its pool (`install_pool_required`). A plugin type stays in the pool it was placed in whichever pool
+plugin install names its pool (`install_pool_required`). A plugin type stays in the pool it was placed in whichever pool
 is the default later ([plugin pools](plugin-pools.md#a-type-that-is-in-no-pool)). A network policy of your own has to let
 the pool workloads reach the backend and its egress proxy port ([Network policy](deployment.md#network-policy)).
 
@@ -575,7 +575,7 @@ The migration adds a nullable column to the workload instances, which a build on
 
 ### The C# Script block is a plugin
 
-The backend no longer ships the C# Script block. The block `CSharpScript` is provided by the native plugin C# Script
+The backend no longer ships the C# Script block. The block `CSharpScript` is provided by the plugin C# Script
 (`csharp-script`), which you install from the plugin catalogue. Until it is installed and the backend has registered
 its block, no workflow that holds the block runs:
 
@@ -778,8 +778,8 @@ A restore needs the backup's TimescaleDB version on the target server ([backup a
 
 Anything a replica derives from what it received, rather than reads from a shared store, can differ between builds for the length of a roll.
 
-**Plugin metrics.** The backend exports no `reeve_plugin_alc_*` instrument, so remove a dashboard or an alert built on `reeve_plugin_alc_unloading` or `reeve_plugin_alc_retained_total`. A native plugin runs in the pool; the backend exports no metric of the pool's restarts, so read them from the pool's workload.
-A native plugin's HTTP calls export no trace span and have no entry in the plugin call log, and the runtime metrics the
+**Plugin metrics.** The backend exports no `reeve_plugin_alc_*` instrument, so remove a dashboard or an alert built on `reeve_plugin_alc_unloading` or `reeve_plugin_alc_retained_total`. A plugin runs in the pool; the backend exports no metric of the pool's restarts, so read them from the pool's workload.
+A plugin's HTTP calls export no trace span and have no entry in the plugin call log, and the runtime metrics the
 backend exports do not cover plugin code ([traces](observability.md#traces)).
 
 **Matter bridge.** The scene export flag, the light, plug or switch choice and a vacuum's area labels are read by the replica the bridge is connected to and by its sidecar. As the bridge reconnects between old and new replicas, scenes can appear and disappear in the paired ecosystems. An older sidecar ignores fields it does not know until it is redeployed.
@@ -849,11 +849,11 @@ Without a migration between the two releases, start the old image; nothing has t
 
 A plugin manifest declares the minimum SDK it needs. A plugin with no floor, or one built for another SDK major, is refused in both modes. `Repositories:CompatibilityEnforcement` defaults to `Enforce`: a plugin whose floor is above the SDK this backend provides is not loaded, and the refusal is audited, naming the SDK floor and the SDK this backend provides. `Warn` loads only that case (`sdk_too_old`) anyway. The check runs at install, at reload and at cold start. A reload judges its target before it stops the instance, so a reload the check refuses leaves the running instance running and answers 409 with the reason.
 
-At install, under `Enforce`, an install refuses with `sdk_too_old`, `sdk_major_mismatch`, `sdk_floor_missing` or `target_framework_unsupported` before anything is written: no artifact is fetched, no version pin moves, and the running instance keeps serving its version. Under `Warn` the install proceeds. What an install answers when this backend cannot offer the version it installed is in [the table of an install's outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
+At install, under `Enforce`, an install refuses with `sdk_too_old`, `sdk_major_mismatch`, `sdk_floor_missing`, `target_framework_unsupported` or `runtime_identifier_unsupported` before anything is written: no artifact is fetched, no version pin moves, and the running instance keeps serving its version. Under `Warn` the install proceeds. What an install answers when this backend cannot offer the version it installed is in [the table of an install's outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
 
-Auto-update is stricter: `Warn` is an override for an operator's own install. Auto-update judges every release as `Enforce` would, in both modes. It takes the newest release this host can load, and when none newer than the baseline is loadable, it holds the subscription on the newest one. The marketplace page shows the hold as `Needs a newer Reeve backend` (or `Needs a newer .NET runtime`) with Approve disabled. Upgrading the backend releases it on the next sync, and Reject skips that version. A release no upgrade of this backend can run (no declared floor, or built for an older SDK major) is held the same way, and the page says that no upgrade helps; a newer compatible release releases it.
+Auto-update is stricter: `Warn` is an override for an operator's own install. Auto-update judges every release as `Enforce` would, in both modes. It takes the newest release this host can load, and when none newer than the baseline is loadable, it holds the subscription on the newest one. The marketplace page shows the hold as `Needs a newer Reeve backend` (or `Needs a newer .NET runtime`) with Approve disabled. Upgrading the backend releases it on the next sync, and Reject skips that version. A release no upgrade of this backend can run (no declared floor, built for an older SDK major, or a native plugin without a build for this platform) is held the same way, and the page says that no upgrade helps; a newer compatible release releases it.
 
-A native plugin instance whose version loaded only because of `Warn` and whose start then throws is faulted as `sdk_too_old`, naming the SDK floor, the SDK this backend provides and the start error. The host does not fall back to an earlier version, because the installation record pins one version and loading another would run code the cluster did not install. Run a backend the version supports, or install a release this host supports from the marketplace page.
+A plugin instance whose version loaded only because of `Warn` and whose start then throws is faulted as `sdk_too_old`, naming the SDK floor, the SDK this backend provides and the start error. The host does not fall back to an earlier version, because the installation record pins one version and loading another would run code the cluster did not install. Run a backend the version supports, or install a release this host supports from the marketplace page.
 
 A plugin's floor, `minSdkVersion`, is derived from the plugin SDK its build resolved. Bumping the SDK raises that floor silently: nothing fails at build or publish, and the plugin refuses to install on a Reeve that provides an older SDK (`sdk_too_old`). A freshly published plugin that will not install on a Reeve that ran it before is almost always this; upgrade Reeve to a release that provides the SDK.
 
@@ -944,7 +944,7 @@ The script exits 0 on success, 64 on a usage error, 65 when `helm` or `kubectl` 
 | Losing the bridge's fabric volume | The same, and there is no other recovery path |
 | Deleting a plugin instance | Every logical device whose sources all belong to that instance is hard-deleted, with its telemetry, state events, command logs, scene actions, cloud exposures and per-device overrides. A device with a second source only loses that source. This is the destructive plugin operation. Uninstalling the type is not |
 | Removing the last instance of a plugin type | The recorded consent grant is dropped, so a re-install asks again. A hijacked plugin cannot reuse an old grant |
-| Uninstalling a plugin type | Refused while any instance exists, naming them, and it cascades nothing an instance owns. It removes the installation record, the permission grant, the recorded consent, the on-disk artifact and the registry entry on every replica, so a re-install asks for consent again. Workflows that use a native plugin's blocks stop starting at once (refused with `plugin-uninstalled`: `403` on the library's execute endpoint, `409` on a debug-session start). The request waits up to 30 s (or `Cluster:ActionTimeBudget` when that is shorter) for their live runs and answers `removed`, or `kept` with the runs still going, whose blocks then stay until the restart. It answers `none` for a type without native blocks, and `ended` when a reinstall or a stop ends the wait first |
+| Uninstalling a plugin type | Refused while any instance exists, naming them, and it cascades nothing an instance owns. It removes the installation record, the permission grant, the recorded consent, the on-disk artifact and the registry entry on every replica, so a re-install asks for consent again. Workflows that use a plugin's blocks stop starting at once (refused with `plugin-uninstalled`: `403` on the library's execute endpoint, `409` on a debug-session start). The request waits up to 30 s (or `Cluster:ActionTimeBudget` when that is shorter) for their live runs and answers `removed`, or `kept` with the runs still going, whose blocks then stay until the restart. It answers `none` for a type without native blocks, and `ended` when a reinstall or a stop ends the wait first |
 | Reloading a plugin | Every device it owns is offline from stop until restart. The confirmation lists them |
 | Appending a capability-kind value | Values persist as numeric ordinals and are append-only. Inserting or reordering mis-decodes every stored capability descriptor and scene action |
 | Changing a Switch gang's Matter export type | The gang changes Matter device type at the bridge. Google Home keeps the type it knows until the device is recreated (Expose off, Resync, Expose on, Resync, then set it up again, which loses its room, name and routines). See [the Matter bridge](matter-bridge.md) |

@@ -100,12 +100,12 @@ Detail lives in [docs/architecture/security/](docs/architecture/security/): [aut
 These are deliberate design positions, not defects. Understanding them is part of operating Reeve
 safely.
 
-**A native plugin is trusted code.** A native plugin is a .NET assembly loaded into the backend
-process. Its declared permissions, device-type scope and host allowlist are **consent and an audit
-trail, not containment**: in-process code can reach the process's database connection, cache and
-data-protection key ring by ordinary reflection, and can bypass the egress guard by constructing its
-own HTTP client. The isolated load context exists for hot-reload, not isolation. Install a native
-plugin only from a publisher you would trust to run any other program on your server.
+**A plugin is trusted code.** A plugin runs in a pool, a container apart from the backend: a .NET plugin inside the
+pool's process, a native plugin as a process of its own. Its declared permissions, device-type scope and host allowlist
+are **consent and an audit trail, not containment**: a .NET plugin can reach the pool's token and every other plugin of
+its pool by ordinary reflection, and any plugin can bypass the egress guard by constructing its own HTTP client. The
+load context of a .NET plugin exists for reload, not isolation, and the process of a native plugin limits accidents, not
+its network. Install a plugin only from a publisher you would trust to run any other program on your server.
 
 **Workflow C# scripting is unsandboxed on purpose.** The scripting block compiles and executes
 arbitrary C# in-process with full host privileges. Reflection defeats any in-process allowlist, so a
@@ -124,7 +124,7 @@ hash chain. Write access to the database can rewrite history undetectably. Treat
 evidence for an operator, not as tamper-proof.
 
 **Egress control ends at the process boundary.** The guard and the block log cover the guarded framework
-clients, the vended plugin client and the workflow script client. A native plugin that constructs a raw HTTP
+clients, the vended plugin client and the workflow script client. A plugin that constructs a raw HTTP
 client is neither blocked nor recorded. Containing that is an infrastructure concern, such as a network
 policy or an egress firewall, and is deliberately not attempted in the application layer.
 

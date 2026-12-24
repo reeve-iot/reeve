@@ -36,6 +36,8 @@ E2E_POOL_IMAGE_DIGEST="$("${SCRIPT_DIR}/push-pool-image.sh")"
 export E2E_POOL_IMAGE_DIGEST
 if [[ -n "${GITHUB_ENV:-}" ]]; then echo "E2E_POOL_IMAGE_DIGEST=${E2E_POOL_IMAGE_DIGEST}" >> "${GITHUB_ENV}"; fi
 
+"${SCRIPT_DIR}/push-native-plugin.sh"
+
 echo "==> docker compose up, without the default pool until its row exists"
 mapfile -t STACK_SERVICES < <(docker compose config --services | grep -vx default-pool)
 docker compose up -d "${COMPOSE_BUILD_ARGS[@]}" "${STACK_SERVICES[@]}"

@@ -357,8 +357,8 @@ trigger.fire                              one span per fire that was queued for 
 
 A run has no span of its own, and neither has a block.
 
-The pool process exports no traces and no metrics of its own runtime. The HTTP client spans and the runtime metrics
-describe the backend process, so a native plugin's HTTP calls, threads and allocations are in neither, and the pool's
+The pool process exports no traces and no metrics of its own runtime, and neither does the process of a native plugin. The HTTP client spans and the runtime metrics
+describe the backend process, so a plugin's HTTP calls, threads and allocations are in neither, and the pool's
 memory is visible only as the container's. A plugin's own meters are collected ([plugin meters](#plugin-meters)); an
 `Activity` a plugin starts goes nowhere.
 
@@ -368,7 +368,7 @@ keeps the parameter names and redacts every value.
 **Spans carry no secrets.** Workflow input and output values, authentication tokens and signing keys, and broker
 passwords or connection strings are omitted. An outbound HTTP span made through the plugin or workflow egress pipeline
 carries no path text in `url.full`: the route template the plugin names, or a keyed fingerprint, stands in for it,
-because a plugin's path can carry a token. A native plugin's calls run in the pool process, which exports no span.
+because a plugin's path can carry a token. A plugin's calls run in the pool process, which exports no span.
 Anything added to a span is checked against that list.
 
 ## Logs
@@ -387,7 +387,7 @@ Two application-level logs are read through the interface rather than through lo
   "(reported by the plugin process)". Bodies, headers and the query string are never captured, nor is the path's text, since plugins carry
   credentials there (a webhook token, a bridge key): the log shows the route template the plugin names for the request,
   or `/<redacted:1a2b3c4d>`, a fingerprint that is equal for equal paths within the process that wrote the line (the
-  backend, or for a native plugin the pool process, whose key changes when it restarts) and shows nothing of the path.
+  backend, or for a plugin the pool process, whose key changes when it restarts) and shows nothing of the path.
   The HTTP Request block of a workflow keeps the path in the run log, which only those who can view the workflow's runs
   read.
 

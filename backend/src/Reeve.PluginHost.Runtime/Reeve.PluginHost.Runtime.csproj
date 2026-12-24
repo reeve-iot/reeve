@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
+    <RootNamespace>Reeve.PluginHost</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reeve.PluginHost.Protocol\Reeve.PluginHost.Protocol.csproj" />
+    <ProjectReference Include="..\Reeve.Egress\Reeve.Egress.csproj" />
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.PluginPackaging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.PluginHost" />
+    <InternalsVisibleTo Include="reeve" />
+    <InternalsVisibleTo Include="Reeve.PluginHost.Tests" />
+    <InternalsVisibleTo Include="Reeve.PluginHost.Native.Tests" />
+    <InternalsVisibleTo Include="Reeve.Api.IntegrationTests" />
+    <InternalsVisibleTo Include="Reeve.Infrastructure.Tests" />
+  </ItemGroup>
+
+</Project>

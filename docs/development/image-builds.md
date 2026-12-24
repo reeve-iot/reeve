@@ -1,11 +1,12 @@
 # Image builds
 
-Reeve ships three container images: the backend, the frontend and the Matter bridge sidecar. Each has one
-Dockerfile that builds everything from source in stages, so a checkout and Docker are all a build needs.
+Reeve ships five container images: the backend, the plugin pool, the frontend, the Matter bridge sidecar and the media
+plane. The backend and the plugin pool are two targets of one Dockerfile, and each other image has its own. They build everything from source in stages, so a checkout and Docker are all a build needs.
 
 | Image | Dockerfile | Build context |
 | --- | --- | --- |
 | `ghcr.io/reeve-iot/reeve-backend` | `backend/Dockerfile` | the repository root |
+| `ghcr.io/reeve-iot/reeve-plugin-pool` | `backend/Dockerfile`, target `plugin-pool` | the repository root |
 | `ghcr.io/reeve-iot/reeve-frontend` | `frontend/Dockerfile` | `frontend/`, plus the repository root as the named context `repo` |
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | `services/matter-bridge/Dockerfile` | the repository root |
 | `ghcr.io/reeve-iot/reeve-media-plane` | `services/media-plane/Dockerfile` | the repository root |
@@ -18,6 +19,7 @@ From the repository root:
 
 ```bash
 docker build -f backend/Dockerfile -t reeve-backend:local .
+docker build -f backend/Dockerfile --target plugin-pool -t reeve-plugin-pool:local .
 docker build -f frontend/Dockerfile --build-context repo=. -t reeve-frontend:local frontend
 docker build -f services/matter-bridge/Dockerfile -t reeve-matter-bridge:local .
 docker build -f services/media-plane/Dockerfile -t reeve-media-plane:local .
@@ -29,7 +31,7 @@ is why it needs the `repo` named context. `deploy/docker-compose.build.yml` buil
 
 ## Releases
 
-A version tag (`vX.Y.Z` or `vX.Y.Z-rc.N`) starts the release workflow (`.github/workflows/release.yml`). It builds the three images and pushes them
+A version tag (`vX.Y.Z` or `vX.Y.Z-rc.N`) starts the release workflow (`.github/workflows/release.yml`). It builds the images and pushes them
 to `ghcr.io/reeve-iot/` with the tags `1.0.0`, `1.0`, `1` and `latest`, packages the Helm chart and pushes it to
 `oci://ghcr.io/reeve-iot/charts/reeve`, publishes the NuGet packages and the npm client, and attaches the Android APK
 to the GitHub Release. The tag sets the version of the images, packages, chart and APK. The chart's `version` and `appVersion` are set to
@@ -48,8 +50,12 @@ multi-architecture manifest list carries the tags, so the registry holds no per-
 
 | Stage | Contains |
 | --- | --- |
-| `build` | The .NET SDK image. Restores, then publishes `Reeve.Api` |
+| `sources` | The .NET SDK image with the NativeAOT toolchain. Restores and holds the sources of both builds |
+| `build` | `sources`, with `Reeve.Api` published |
+| `native-build` | `sources`, with the library of native plugins (`libreeve.so.1`) and their launcher (`reeve-launch`) built |
+| `native-symbols` | The debug symbols of the library only. A release uploads them as the artifact `libreeve-symbols-<arch>`, kept for 90 days |
 | `final` | The `aspnet` runtime image, `libgssapi-krb5-2`, the published output and the empty plugin directory |
+| `plugin-pool` | `final` plus the library and the launcher in `/app/native`, with the pool process as entry point. The build starts a program through the launcher with the library loaded and fails when that prints an error |
 | `production` | `final` as it is. This is the default target |
 | `e2e` | `final` plus `Reeve.Api.E2E.dll`. Only the end-to-end suite builds it, see [end-to-end testing](e2e-testing.md#running-the-end-to-end-suite) |
 
@@ -59,7 +65,7 @@ Build arguments:
 | --- | --- | --- |
 | `VERSION` | the version in `backend/Directory.Build.props` | Stamped into every assembly, the adapter protocol libraries included, which import that file. A `+` suffix becomes the informational version only |
 | `FILE_VERSION` | derived from the version | The assembly file version |
-| `DOTNET_ASPNET_IMAGE`, `DOTNET_SDK_IMAGE` | pinned in the Dockerfile | The runtime and SDK base images |
+| `DOTNET_ASPNET_IMAGE`, `DOTNET_SDK_IMAGE` | pinned in the Dockerfile | The runtime and SDK base images. Both are Ubuntu 26.04, because the library runs with the glibc it was built with or a newer one |
 
 ### The runtime image
 
@@ -71,7 +77,7 @@ user, and the build fails if the library is missing from the finished image.
 ### One .NET release per image
 
 `DOTNET_ASPNET_IMAGE` and `DOTNET_SDK_IMAGE` pin one .NET release each, as an exact version and a multi-architecture
-digest, for example `aspnet:11.0.0@sha256:…` beside `sdk:11.0.100@sha256:…`. Renovate moves the two in one pull
+digest, for example `aspnet:11.0.0@sha256:…` beside `sdk:11.0.100-resolute-aot@sha256:…`. Renovate moves the two in one pull
 request. A floating tag such as `aspnet:11.0` is not used, because it resolves to whatever the registry holds when
 the build runs, so the runtime and the compiler could come from different releases.
 

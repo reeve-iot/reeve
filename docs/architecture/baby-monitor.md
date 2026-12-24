@@ -150,7 +150,7 @@ the camera changed its source meanwhile.
 
 ### The probe asks the replica that holds the room
 
-The probe asks the plugin and media path of that replica; for a native plugin the question goes to the instance in its pool.
+The probe asks the plugin and media path of that replica; for a plugin the question goes to the instance in its pool.
 A false answer from `CanNegotiateAsync`, a throw or a timeout is no observation: a camera without a snapshot is healthy when
 `CanNegotiateAsync` answers true, and a WebRTC-only camera never raises `no-picture` and is judged by its availability alone.
 A WebRTC-only camera whose stream died while it still reports itself online goes unnoticed until it reports offline. Treating

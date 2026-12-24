@@ -83,6 +83,7 @@
     <Compile Include="..\Shared\TestMatchGate.cs" Link="Shared\TestMatchGate.cs" />
     <Compile Include="..\Shared\TestWorkflowEnabledGate.cs" Link="Shared\TestWorkflowEnabledGate.cs" />
     <Compile Include="..\Shared\TestPluginArtifactStore.cs" Link="Shared\TestPluginArtifactStore.cs" />
+    <Compile Include="..\Shared\NativePackage.cs" Link="Shared\NativePackage.cs" />
     <Compile Include="..\Shared\PluginFixtureEntry.cs" Link="Shared\PluginFixtureEntry.cs" />
     <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
     <Compile Include="..\Shared\HotPathComparison.cs" Link="Shared\HotPathComparison.cs" />

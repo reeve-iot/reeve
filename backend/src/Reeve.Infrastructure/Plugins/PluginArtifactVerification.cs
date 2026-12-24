@@ -9,7 +9,7 @@ internal static class PluginArtifactVerification
         ManifestDocument manifest, string manifestJson, string stagingDirectory, string stagedPath,
         IReadOnlyList<SigningKeyCandidate> candidates)
     {
-        return PluginBuildVerifier.Verify(manifestJson, stagingDirectory, manifest.DllAssetName!, manifest.SignedBy, candidates);
+        return PluginBuildVerifier.Verify(manifestJson, stagingDirectory, manifest.EntryAssetName!, manifest.SignedBy, candidates);
     }
 
     internal static (SignatureVerificationResult Result, bool Blocks) ResolveInstallSignature(

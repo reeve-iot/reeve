@@ -26,12 +26,17 @@ internal sealed record ManifestDocument(
 
     Reeve.PluginPackaging.Declarations.PluginDeclaration? Declared = null,
 
-    string? DeclaredProblem = null);
+    string? DeclaredProblem = null,
+
+    string? Executable = null)
+{
+    public bool IsExecutable => Executable is not null;
+
+    public string? EntryAssetName => Executable ?? DllAssetName;
+}
 
 internal static partial class PluginReleaseManifest
 {
-    internal const string NativeProgramCode = "native_plugin_unsupported";
-
     [GeneratedRegex(@"^[A-Za-z0-9._-]+\.dll$")]
     internal static partial Regex DllAssetNameRegex { get; }
 
@@ -46,6 +51,7 @@ internal static partial class PluginReleaseManifest
     {
         Reeve.Application.Versioning.PluginEntryRefusal.TargetFrameworkUnsupported =>
             $"Plugin requires .NET {refusal.RequiredRuntimeMajor}; this host runs on .NET {hostRuntime.Major}. Upgrade the backend before installing this version.",
+        Reeve.Application.Versioning.PluginEntryRefusal.RuntimeIdentifierUnsupported => refusal.PlatformMessage!,
         Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible => refusal.Verdict?.Message ?? "The plugin declares an SDK floor this host cannot judge.",
         Reeve.Application.Versioning.PluginEntryRefusal.SignatureRetired => Reeve.Application.Versioning.PluginManifestEra.SignatureRetiredMessage,
         _ => "The plugin manifest cannot be resolved.",
@@ -56,11 +62,13 @@ internal static partial class PluginReleaseManifest
         Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime, bool unattended)
     {
         var judgedBy = unattended && hostRuntime.WarnOnFloor
-            ? new Reeve.Application.Versioning.HostRuntimeVersion(hostRuntime.Major, hostRuntime.HostVersion) { SdkVersion = hostRuntime.SdkVersion }
+            ? new Reeve.Application.Versioning.HostRuntimeVersion(hostRuntime.Major, hostRuntime.HostVersion) { SdkVersion = hostRuntime.SdkVersion, RuntimeIdentifier = hostRuntime.RuntimeIdentifier }
             : hostRuntime;
         var entry = Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, judgedBy).Entry;
         return entry is Reeve.Application.Versioning.PluginEntry.Refused refusal
-            && (refusal.Code == Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible || refusal.UpgradeHostCures)
+            && (refusal.Code is Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible
+                    or Reeve.Application.Versioning.PluginEntryRefusal.RuntimeIdentifierUnsupported
+                || refusal.UpgradeHostCures)
                 ? (refusal.Reason, $"Plugin '{pluginTypeId}' v{version}: {DescribeEntryRefusal(refusal, hostRuntime)}", refusal.UpgradeHostCures)
                 : null;
     }
@@ -106,8 +114,12 @@ internal static partial class PluginReleaseManifest
             .ToList();
     }
 
+    internal static string? PlatformRefusal(string? manifestJson, Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime) =>
+        (Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, hostRuntime).Entry
+            as Reeve.Application.Versioning.PluginEntry.Refused)?.PlatformMessage;
+
     internal static List<string>? BuildEntries(ManifestDocument manifest) =>
-        manifest.Builds?.Select(build => $"{build.TargetFramework}/{manifest.DllAssetName}").ToList();
+        manifest.Builds?.Select(build => $"{build.Target}/{manifest.EntryAssetName}").ToList();
 
     internal static string AnomalyDigest(ManifestDocument manifest, string layerDigest) =>
         manifest.Builds is null
@@ -117,7 +129,9 @@ internal static partial class PluginReleaseManifest
     internal static void RefuseBuildsOutsideOci(ManifestDocument manifest, PluginRepositoryProvider provider)
     {
         if (manifest.Builds is not null && provider != PluginRepositoryProvider.Oci)
-            throw new PluginInstallFailedException("invalid_build", $"A {provider} release downloads one DLL and cannot declare 'builds'.");
+            throw new PluginInstallFailedException("invalid_build", manifest.IsExecutable
+                ? $"A {provider} release downloads one file and cannot carry the builds of an executable. Publish the plugin to an OCI registry."
+                : $"A {provider} release downloads one DLL and cannot declare 'builds'.");
     }
 
     internal static void RefuseDeclarationProblem(ManifestDocument manifest)
@@ -153,12 +167,6 @@ internal static partial class PluginReleaseManifest
             throw new PluginInstallFailedException(ex.Reason, ex.Message, ex.InnerException);
         }
 
-        if (document.Executable is not null)
-            throw new PluginInstallFailedException(
-                NativeProgramCode,
-                $"Plugin '{document.PluginTypeId}' v{document.Version} is a native program (manifest field 'executable'), "
-                + "which this Reeve does not run. Install a release that ships a .NET assembly.");
-
         return new ManifestDocument(
             document.PluginTypeId,
             document.Version,
@@ -174,7 +182,8 @@ internal static partial class PluginReleaseManifest
             document.PluginTypeIdWasPadded,
             document.Builds,
             document.Declared,
-            document.DeclaredProblem);
+            document.DeclaredProblem,
+            document.Executable);
     }
 
     internal static void RefuseSignatureRetired(string? manifestJson)

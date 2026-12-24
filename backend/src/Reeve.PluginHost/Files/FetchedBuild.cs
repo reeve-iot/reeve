@@ -22,6 +22,8 @@ internal sealed class FetchedBuild
         byPath = files.ToDictionary(file => file.Path, StringComparer.Ordinal);
     }
 
+    public string Location => directory;
+
     public string PathOf(string entryPath) =>
         byPath.ContainsKey(entryPath) ? FullPathOf(entryPath) : throw Refused(PoolFileFailures.EntryNotListed(pluginTypeId));
 

@@ -82,6 +82,54 @@ public sealed class PoolFileDirectoryTests
     }
 
     [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void What_a_plugin_has_locked_is_deleted_all_the_same()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "a locked directory is made with POSIX modes");
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "a privileged process writes to any directory");
+        using var root = new FilesTestDirectory();
+        var directory = PoolFileDirectory.Resolve("garage", root.Root);
+        var kept = root.Combine("kept");
+        Directory.CreateDirectory(kept);
+        File.SetUnixFileMode(kept, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        foreach (var left in new[] { Path.Combine(directory.PluginHomes, "old"), Path.Combine(directory.Path, "build") })
+        {
+            Directory.CreateDirectory(Path.Combine(left, "deep", "deeper"));
+            File.WriteAllText(Path.Combine(left, "deep", "deeper", "file"), "left");
+            Directory.CreateSymbolicLink(Path.Combine(left, "link"), kept);
+            File.SetUnixFileMode(Path.Combine(left, "deep", "deeper"), UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            File.SetUnixFileMode(Path.Combine(left, "deep"), UnixFileMode.None);
+        }
+
+        directory.Prepare().Should().BeNull();
+
+        Directory.EnumerateFileSystemEntries(directory.PluginHomes).Should().BeEmpty();
+        Directory.EnumerateFileSystemEntries(directory.Path).Should().BeEmpty();
+        File.GetUnixFileMode(kept).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserExecute);
+    }
+
+    [Fact]
+    public void Plugin_directories_that_cannot_be_emptied_are_named_and_left_for_fresh_ones()
+    {
+        using var root = new FilesTestDirectory();
+        var directory = PoolFileDirectory.Resolve("garage", root.Root);
+        var homes = directory.PluginHomes;
+        File.WriteAllText(homes, "a file where the directory belongs");
+        try
+        {
+            var left = directory.Prepare();
+
+            left.Should().Contain(homes);
+            directory.PluginHomes.Should().NotBe(homes);
+            Directory.EnumerateFileSystemEntries(directory.PluginHomes).Should().BeEmpty();
+        }
+        finally
+        {
+            File.Delete(homes);
+        }
+    }
+
+    [Fact]
     public void A_directory_that_is_a_link_is_refused_and_its_target_is_kept()
     {
         using var root = new FilesTestDirectory();

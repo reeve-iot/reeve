@@ -1,4 +1,5 @@
 using Orleans;
+using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -6,9 +7,23 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Envelope;
 
-internal interface IPoolObservations
+internal interface IPoolObservations : IPoolOutputs
 {
     Task<PoolObserved> ObserveAsync(CancellationToken cancellationToken);
+
+    async Task<IReadOnlyList<PoolOutput>> IPoolOutputs.ListAsync(string pluginTypeId, CancellationToken cancellationToken)
+    {
+        var observed = await ObserveAsync(cancellationToken).ConfigureAwait(false);
+        return
+        [
+            .. from instance in observed.Instances
+               let running = instance.State as InstanceState.Running
+               where running is not null
+                   && string.Equals(running.LoadedBuild.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase)
+                   && running.Contracts.Contains(InstanceContracts.Output)
+               select new PoolOutput(instance.InstanceId, running.Contracts.Contains(InstanceContracts.NotificationSink), PoolInstanceHealth.ReportOf(running.Health)),
+        ];
+    }
 }
 
 internal sealed class GrainPoolObservations(IGrainFactory grains, string poolId, TimeProvider clock) : IPoolObservations

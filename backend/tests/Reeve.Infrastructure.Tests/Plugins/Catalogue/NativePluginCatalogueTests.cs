@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Versioning;
@@ -105,4 +106,30 @@ public sealed class NativePluginCatalogueTests
 
     private static NativePluginRefusal Refusal(NativeEntryReading reading) =>
         reading.Should().BeOfType<NativeEntryReading.Refused>().Subject.Refusal;
+
+    [Fact]
+    public void An_installed_executable_is_an_entry_on_the_build_of_the_platform_of_the_host()
+    {
+        var package = new NativePackage().Built();
+
+        var entry = Catalogue().Judge(Row(package.Manifest(), NativePackage.TypeId))
+            .Should().BeOfType<NativeEntryReading.Found>().Subject.Entry;
+
+        var build = entry.Build.Should().BeOfType<PluginBuildRef.Artifact>().Subject;
+        build.EntryRelativePath.Should().Be($"{HostRuntimeVersion.Current.RuntimeIdentifier}/{NativePackage.Executable}");
+        build.AssemblySha256.Should().Be(NativePackage.Hash(NativePackage.Elf(HostRuntimeVersion.Current.RuntimeIdentifier!)));
+    }
+
+    [Fact]
+    public void An_installed_executable_without_a_build_for_the_host_is_refused_naming_the_platforms()
+    {
+        var other = HostRuntimeVersion.Current.RuntimeIdentifier == NativePackage.X64 ? NativePackage.Arm64 : NativePackage.X64;
+        var package = new NativePackage { RuntimeIdentifiers = [other] }.Built();
+
+        var refusal = Refusal(Catalogue().Judge(Row(package.Manifest(), NativePackage.TypeId)));
+
+        refusal.Code.Should().Be("runtime_identifier_unsupported");
+        refusal.Problem.Should().Contain(other).And.Contain(HostRuntimeVersion.Current.RuntimeIdentifier!);
+        refusal.UpgradeHostCures.Should().BeFalse();
+    }
 }

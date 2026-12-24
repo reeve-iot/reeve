@@ -195,7 +195,10 @@ internal sealed class PluginArtifactStaging(
             sigResult.VerifyingPublicKeyMlDsa65,
             manifest.Capabilities,
             manifest.Version,
-            PluginReleaseManifest.AnomalyDigest(manifest, release.Sha256));
+            PluginReleaseManifest.AnomalyDigest(manifest, release.Sha256))
+        {
+            IsExecutable = manifest.IsExecutable,
+        };
 
         var previousSnapshot = await snapshots.BuildPreviousSnapshotAsync(manifest.PluginTypeId, cancellationToken);
         var anomalies = PluginUpdateAnomalyDetector.Detect(previousSnapshot, candidateSnapshot)

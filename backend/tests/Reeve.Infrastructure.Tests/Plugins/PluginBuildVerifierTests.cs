@@ -7,6 +7,7 @@ using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginPackaging;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -263,6 +264,31 @@ public sealed class PluginBuildVerifierTests : IDisposable
 
         File.WriteAllText(Path.Combine(_layer, "runtimes", "reeve-plugin.json"), "{}");
         Verify_Throws(json).Message.Should().Contain("reeve-plugin.json");
+    }
+
+    [Fact]
+    public void A_signed_dotnet_build_that_holds_the_file_the_pool_starts_programs_by_is_refused()
+    {
+        var build = WriteBuild(11, _key);
+        File.WriteAllBytes(Path.Combine(_layer, "net11.0", NativePluginFile.FileName), NativePackage.PluginFile("p", "1.0.0", "program"));
+
+        var refusal = Verify_Throws(Manifest(build), _key);
+
+        refusal.Reason.Should().Be("invalid_build");
+        refusal.Message.Should().Contain("net11.0").And.Contain(NativePluginFile.FileName);
+    }
+
+    [Fact]
+    public void A_flat_dotnet_layer_that_holds_the_file_the_pool_starts_programs_by_is_refused()
+    {
+        var bytes = Assembly("Flat", ".NETCoreApp,Version=v11.0");
+        File.WriteAllBytes(Path.Combine(_layer, Entry), bytes);
+        File.WriteAllBytes(Path.Combine(_layer, NativePluginFile.FileName), NativePackage.PluginFile("p", "1.0.0", "program"));
+
+        var refusal = Verify_Throws($"{{\"dllAssetName\":\"{Entry}\",\"sha256\":\"{Hash(bytes)}\"}}");
+
+        refusal.Reason.Should().Be("invalid_build");
+        refusal.Message.Should().Contain(NativePluginFile.FileName);
     }
 
     private SignatureVerificationResult Revalidate(string manifest, params MlDsaTestKey[] keys) =>
