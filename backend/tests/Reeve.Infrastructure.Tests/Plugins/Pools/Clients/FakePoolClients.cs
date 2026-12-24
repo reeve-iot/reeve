@@ -93,6 +93,8 @@ internal sealed class FakePoolClientFactory(TimeProvider clock) : IPoolClientFac
 
     public Action<FakePoolClient>? WhenStatusIsFirstRead { get; set; }
 
+    public Action<FakePoolClient>? WhenCreated { get; set; }
+
     public Task<IPoolClient> CreateAsync(string poolId, string tokenFingerprint, CancellationToken cancellationToken)
     {
         if (Refusal(poolId) is { } refusal)
@@ -101,6 +103,7 @@ internal sealed class FakePoolClientFactory(TimeProvider clock) : IPoolClientFac
         }
 
         var client = new FakePoolClient(poolId, tokenFingerprint, clock.GetUtcNow(), WhenStatusIsFirstRead);
+        WhenCreated?.Invoke(client);
         lock (created)
         {
             created.Add(client);
