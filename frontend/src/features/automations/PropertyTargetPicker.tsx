@@ -7,7 +7,7 @@ import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
 import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { UNLISTED_CAPABILITY_NOTE } from '../devices/controls/capabilityRendering'
-import { propertyChoices, type ChannelAtom, type PropertyChoice } from './propertyTargets'
+import { argumentInWords, propertyChoices, type ChannelAtom, type PropertyChoice } from './propertyTargets'
 
 export interface PropertyTargetPickerProps {
   devices: readonly TypedDeviceSummary[]
@@ -42,7 +42,7 @@ interface PickerHelpInputs {
 
 function noChoicesHelp(channel: ChannelAtom | null, argument: string | null): string {
   if (channel !== null) return `This device has no ${channel.deviceType} channel.`
-  return argument === null ? 'This device has no property a workflow can target.' : `This device has no property of type ${argument}.`
+  return argument === null ? 'This device has no property a workflow can target.' : `This device has no property that holds ${argumentInWords(argument)}.`
 }
 
 function pickerHelp(inputs: PickerHelpInputs): string {
@@ -50,7 +50,7 @@ function pickerHelp(inputs: PickerHelpInputs): string {
   if (inputs.deviceMissing) {
     return inputs.deviceRemoved ? 'Removed device. Pick a current one.' : 'This device is not in the device list.'
   }
-  if (inputs.deviceFound && !inputs.declaresProperties) return 'This device declares no canonical properties.'
+  if (inputs.deviceFound && !inputs.declaresProperties) return 'Reeve knows no properties of this device.'
   if (inputs.unlisted) return UNLISTED_CAPABILITY_NOTE
   if (inputs.deviceFound && !inputs.hasChoices) return noChoicesHelp(inputs.channel, inputs.argument)
   return inputs.propertyKey !== '' ? inputs.propertyKey : ' '

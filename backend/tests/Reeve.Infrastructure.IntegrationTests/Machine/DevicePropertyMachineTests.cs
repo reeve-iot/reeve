@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Model;
@@ -92,6 +93,28 @@ public sealed class DevicePropertyMachineTests
         reference.CanonicalCommandCount.Should().Be(1);
         ReeveMachineChecks.OutputOf(run, "set", "Status").GetString().Should().Be("Completed");
         worlds.Should().OnlyContain(effects => effects.CanonicalCommandCount == 1);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_property_write_sends_the_value_its_node_configuration_holds()
+    {
+        var owner = ReeveMachinePostgresWorlds.SeedOwner(nameof(A_property_write_sends_the_value_its_node_configuration_holds));
+        var device = ReeveMachinePostgresWorlds.SeedLight(owner.DatabaseName, brightness: 50);
+        var graph = MachineGraphs.Chain(new GraphStep("set", "SetProperty")
+        {
+            Literals = Target(device),
+            Config = new Dictionary<string, object?> { ["Value"] = 80d },
+            TypeArguments = Number,
+        });
+        var effects = new ReeveMachineEffects();
+
+        var run = await new MachineReferenceDriver(ReeveMachinePostgresWorlds.Build(owner, graph, effects)).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        await effects.Devices.Received(1).SendCanonicalCommandAsync(
+            Arg.Any<Guid>(), device,
+            Arg.Is<CanonicalDeviceCommandRequest>(request => request.Values.Single() == DeviceCommandValue.Number(Key, 80)),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]

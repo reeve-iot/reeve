@@ -64,8 +64,6 @@ export async function addSetPropertyTurningOn(page: Page, deviceFriendlyName: st
 
   const setNode = canvas.getByTestId('workflow-node-SetProperty')
   await expect(setNode).toBeVisible({ timeout: 5_000 })
-  const setNodeId = await setNode.getAttribute('data-node-id')
-  expect(setNodeId, 'the SetProperty node must have a node id').toBeTruthy()
 
   await connectFromWorkflowStart(page, 'workflow-node-SetProperty')
 
@@ -80,29 +78,9 @@ export async function addSetPropertyTurningOn(page: Page, deviceFriendlyName: st
   await target.getByRole('combobox', { name: /Target \(property\)/ }).click()
   await page.getByRole('listbox').getByRole('option', { name: 'Is on', exact: true }).click()
 
+  await configPanel.getByRole('combobox', { name: 'Value', exact: true }).click()
+  await page.getByRole('listbox').getByRole('option', { name: 'On', exact: true }).click()
   await expect(page.locator('.MuiMenu-root')).toHaveCount(0)
-  const edge = canvas.getByTestId(`workflow-edge-__workflow_input__-${setNodeId}`)
-  const edgePoint = await edge.evaluate((group) => {
-    const path = group.querySelector('path') as SVGPathElement
-    const matrix = path.getScreenCTM()
-    if (!matrix) throw new Error('Workflow connection has no screen transform')
-    const length = path.getTotalLength()
-    for (let step = 0; step <= 96; step++) {
-      const offset = step % 2 === 0 ? step / 2 : -(step + 1) / 2
-      const at = path.getPointAtLength(length * (0.5 + offset / 100))
-      const point = new DOMPoint(at.x, at.y).matrixTransform(matrix)
-      if (document.elementFromPoint(point.x, point.y)?.closest('g') === group) return { x: point.x, y: point.y }
-    }
-    throw new Error('No point of the workflow connection is uncovered')
-  })
-  await page.mouse.click(edgePoint.x, edgePoint.y)
-  const mappingDialog = page.getByRole('dialog', { name: /Map Variables/i })
-  await expect(mappingDialog).toBeVisible()
-  await mappingDialog.getByRole('combobox', { name: 'Value mapping type' }).click()
-  await page.getByRole('listbox').getByRole('option', { name: 'Literal', exact: true }).click()
-  await mappingDialog.getByRole('switch', { name: 'Value literal' }).check()
-  await mappingDialog.getByRole('button', { name: /Save Mappings/i }).click()
-  await expect(mappingDialog).toBeHidden()
 }
 
 export const WORKFLOW_INPUT_NODE_ID = '__workflow_input__'

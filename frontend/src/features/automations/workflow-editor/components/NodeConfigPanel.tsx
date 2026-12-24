@@ -13,15 +13,13 @@ export interface NodeConfigPanelProps {
 }
 
 function Panel({ workflowId }: NodeConfigPanelProps) {
-  const reeveCustomization = useReeveNodeConfigCustomization()
+  const contextScope = workflowId ? `workflow:${workflowId}` : 'global'
+  const reeveCustomization = useReeveNodeConfigCustomization(contextScope)
   const customization = useMemo(
     () => ({ ...reeveCustomization, renderProjectionControl: renderConfigProjectionControl }),
     [reeveCustomization],
   )
-  const seams = useMemo(
-    () => portValueEditorSeams(workflowId ? `workflow:${workflowId}` : 'global'),
-    [workflowId],
-  )
+  const seams = useMemo(() => portValueEditorSeams(contextScope), [contextScope])
   return (
     <NodeConfigCustomizationContext.Provider value={customization}>
       <LibraryNodeConfigPanel portValueEditor={seams} showWireLiterals describeUnavailableBlock={describeUnavailableScriptBlock} />
