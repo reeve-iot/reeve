@@ -189,7 +189,7 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
-| `Microsoft.Orleans` | The Orleans silo of the backend: messages, membership, grains, storage and reminders. The instruments and names are Orleans' own |
+| `Microsoft.Orleans` | Microsoft Orleans, the library the backend cluster is built on: messages between the replicas, the list of running replicas, the work each one holds, saved state and scheduled wake-ups. The instruments and names are Orleans' own; in them a silo is a replica, and a grain is a piece of work that one replica holds at a time |
 | `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |
 
 ### Plugin meters
@@ -200,22 +200,21 @@ backend records it on meters of the same names, instruments and tags, which the 
 reaches the exporters up to five seconds after the plugin records it.
 
 - **Every series carries the label `pool_process`, and the Prometheus endpoint writes it twice.** It names the pool
-  process that reported the series, the silo's address with its generation (`192.0.2.10:11111@123456789`), so a pool
-  with several processes gives one series per process. The label is also a tag of the meter's scope, which keeps the
-  processes' streams apart in the SDK, and the Prometheus exporter writes the scope tags as `otel_scope_*` labels, so
-  each series carries both `pool_process` and `otel_scope_pool_process` with the same value. A plugin's total is
-  `sum without (pool_process, otel_scope_pool_process)`. A plugin tag of that name is refused: the pool leaves the
+  process that reported the series, its address and a number that is new at every start (`192.0.2.10:11111@123456789`),
+  so a pool with several processes gives one series per process. The label is also a tag of the meter's scope, which
+  keeps the processes' streams apart in the SDK, and the Prometheus exporter writes the scope tags as `otel_scope_*`
+  labels, so each series carries both `pool_process` and `otel_scope_pool_process` with the same value. A plugin's total
+  is `sum without (pool_process, otel_scope_pool_process)`. A plugin tag of that name is refused: the pool leaves the
   instrument that carries it out of its report and logs the instrument with the reason in its own log, and drops a
-  measurement that carries it and counts it in the dropped warning below. A pool process that restarts has a new
-  generation, so its series are new and a counter starts from zero. The series of a process stop within 15 s after
-  its silo is dead or gone from the pool's membership, and those of a pool that has ended stop the same way. A
-  silo that is stopping keeps reporting until it ends, so its series stay until then. A backend replica holds the
+  measurement that carries it and counts it in the dropped warning below. A pool process that restarts has a new number,
+  so its series are new and a counter starts from zero. The series of a process stop within 15 s after it is declared
+  dead or gone from the list of the pool's replicas, and those of a pool that has ended stop the same way. A process
+  that is stopping keeps reporting until it ends, so its series stay until then. A backend replica holds the
   series of at most 20 processes of one pool, and refuses the reports of a further process with `busy` (the pool logs
   `busy` as the reason a report was not delivered); the backend logs one warning naming the pool and the cap, and again
   only after the pool has dropped below the cap, and a process that left the pool is released at the next sweep. While
-  the backend holds the series of at least one process of a pool, it reads the pool's membership every 15 s, and a membership table that is readable and lists no silo of the pool drops every
-  mirror of it, so a pool with no silos in membership does not keep its series. A membership that cannot be read
-  leaves them as they are.
+  the backend holds the series of at least one process of a pool, it reads the list of the pool's replicas every 15 s,
+  and drops all series of the pool when the list holds none. A list that cannot be read leaves them as they are.
 - **What grows with the processes.** The SDK keeps one stream per instrument, meter scope and reader, and every pool
   process is its own scope, so the streams of a plugin are its instruments times its pool processes times the readers
   (the Prometheus endpoint and the OTLP exporter are two). The SDK allows 1000 streams per reader by default, and
@@ -225,7 +224,7 @@ reaches the exporters up to five seconds after the plugin records it.
 - **A restart of the pool resets the plugin's counters**, as a restart of the backend does.
 - **Spans and runtime metrics of code in the pool are not exported.** See [Traces](#traces).
 - **The measurements of the last seconds before a pool stops are lost.** The pool sends no final report: it tears down
-  after its silo has stopped.
+  after it has left the pool.
 - **A pool collects at most 256 meters and 1024 instruments** of the namespace, with bounded names, tags and series per
   instrument (the limits are listed in
   [plugin authoring](../development/plugin-authoring.md#user-interface-diagnostics-and-telemetry)). What is over a

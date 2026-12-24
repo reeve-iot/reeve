@@ -217,8 +217,7 @@ was raised. A sink that is not running keeps its alerts waiting for the same 24 
 the replica fails before recording the send.
 
 Every 30 seconds Reeve asks each active replica for its status and raises `plugin.load_fault`,
-`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy` and `secrets.references_unresolved` from
-the answers and the pools' membership, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when every active replica has answered and none shows the condition, except `plugin.pool_degraded`, which clears when the pool's membership shows every replica active.
+`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy` and `secrets.references_unresolved` from the answers and the lists of the pools' running replicas, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when every active replica has answered and none shows the condition, except `plugin.pool_degraded`, which clears when every replica of the pool is listed as active.
 
 A release with a migration needs every replica stopped. A release without one may replace the replicas one at a time; see
 [upgrading](../operations/upgrading.md#which-releases-need-every-replica-stopped). The chart stops every backend pod

@@ -155,13 +155,13 @@ instead of pulling them.
 
 ### The cluster store
 
-The backend keeps the state of its Orleans clusters in the PostgreSQL schema `cluster`: each plugin pool's membership and
-grain state, and the membership and reminders of the backend cluster, whose silos are the backend replicas themselves
-([the backend cluster](../architecture/cluster.md#the-backend-cluster)). By default that schema is in the application database, beside the application's own tables, and
-`ConnectionStrings:ClusterStore` is not set. The backend creates the schema if it is missing and installs everything the store
-needs into it (the tables and functions of Microsoft.Orleans' PostgreSQL scripts and one version table) by itself at
-boot under the boot lock, so the store needs no migration. The application's role needs `CREATE` on the database; in
-the default layout it owns the database, which is enough.
+The cluster store is the PostgreSQL schema `cluster`. The backend keeps in it which backend replicas and which replicas
+of each plugin pool are running, the state the pools save and the scheduled wake-ups of its own work ([the backend
+cluster](../architecture/cluster.md#the-backend-cluster)). By default that schema is in the application database, beside
+the application's own tables, and `ConnectionStrings:ClusterStore` is not set. The backend creates the schema if it is
+missing and installs everything the store needs into it (the tables and functions of Microsoft Orleans, the library the
+cluster is built on, and one version table) by itself at boot under the boot lock, so the store needs no migration. The
+application's role needs `CREATE` on the database; in the default layout it owns the database, which is enough.
 
 Set `ConnectionStrings:ClusterStore` to keep the store in another database, on this server or another one. The schema is
 still `cluster`. The role in that string needs `CREATE` on that database, and it has a password of
@@ -185,13 +185,13 @@ backend installs it again at its start ([after a restore](backup-and-restore.md#
 The Compose stacks use the default layout and set nothing for the store. On Helm the default is the same; a database of
 its own is `postgresql.clusterStore.database` ([the cluster store on Helm](helm-values.md#the-cluster-store)).
 
-Every replica is a silo and listens on `BackendCluster:SiloPort` (11111), which the replicas must reach on each other. The
-Compose stacks need nothing, because the replicas share a network and each advertises its container address; the chart sets the
-pod address and `backend.silo.port`. Set `BackendCluster:AdvertisedAddress` to an IP address (never a host name) when a replica has
-more than one non-loopback address and the first is not the one its peers reach.
+The replicas talk to each other on the port `BackendCluster:SiloPort` (11111), which every replica must reach on every
+other. The Compose stacks need nothing, because the replicas share a network and each advertises its container address;
+the chart sets the pod address and `backend.silo.port`. Set `BackendCluster:AdvertisedAddress` to an IP address (never a
+host name) when a replica has more than one non-loopback address and the first is not the one its peers reach.
 
-A change of Microsoft.Orleans' PostgreSQL scripts or of Reeve's store revision changes the store, and the release that carries it is a
-full stop ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
+Some releases change the tables of the store, and such a release is a full stop
+([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
 replicas are running refuses to change it.
 
 ### Two traps on Compose
@@ -526,7 +526,7 @@ either end.
 | Matter bridge | Backend pods | TCP 8080 (the bridge dials the backend; it runs on the host network, so the traffic leaves from the node and pod-selector rules do not match it) | The bridge application is deployed |
 | Matter bridge | Cluster DNS | UDP and TCP 53 | The bridge application is deployed |
 | Prometheus | Backend pods | TCP 8080, path `/metrics` | `prometheus.enabled` and `prometheus.serviceMonitor.enabled` |
-| Backend pods | Other backend pods | TCP 11111 (`backend.silo.port`): the backend cluster's silo, mutual TLS, dialled by every replica to every other, to the pod address | Always |
+| Backend pods | Other backend pods | TCP 11111 (`backend.silo.port`): the port the replicas use to talk to each other, mutual TLS, dialled by every replica to every other, to the pod address | Always |
 | Backend pods | PostgreSQL | The port in the CNPG Secret with `useCnpgSecret`, else `postgresql.external.port` (default TCP 5432) | Always |
 | Backend pods | MQTT broker the integrations name | TCP 1883 and 8883 (a broker on another port needs its own rule) | An MQTT integration |
 | Backend pods | Cluster DNS (the `kube-system` namespace) | UDP and TCP 53 | Always |
@@ -540,13 +540,13 @@ either end.
 | Viewers and cameras | Media plane workload pod | 8189, UDP and TCP, from any source | The media plane application is deployed and published |
 | Media plane workload pod | Cameras and STUN servers | Addresses and ports your plugins and the plane's `stunUrls` choose; STUN queries are UDP egress and the answers return on 8189 | The media plane application is deployed |
 | Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend replica that holds the binding | A pool is deployed |
-| Backend pods | Pool workload pods | TCP 30000, the pool's Orleans gateway port | A pool is deployed |
-| Pool workload pods | Pool workload pods of the same pool | TCP 11111, the silo port, and TCP 30000, the gateway port | A pool is deployed |
+| Backend pods | Pool workload pods | TCP 30000, the pool's gateway port, which the backend connects to | A pool is deployed |
+| Pool workload pods | Pool workload pods of the same pool | TCP 11111, the port the pool's replicas use to talk to each other, and TCP 30000, the gateway port | A pool is deployed |
 | Pool workload pods | Cluster DNS | UDP and TCP 53 | A pool is deployed |
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
 
-The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other's silo and gateway ports; both ports speak mTLS ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)). The readiness probe of a pool pod on TCP 8081 comes from the kubelet of its node, which a network policy does not block, so it needs no rule. The proxy listens on every address of each backend pod and a pool dials the pod address of
+The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other on 11111 and on the gateway port; both ports speak mTLS ([the pool's ports](plugin-pools.md#the-pools-ports)). The readiness probe of a pool pod on TCP 8081 comes from the kubelet of its node, which a network policy does not block, so it needs no rule. The proxy listens on every address of each backend pod and a pool dials the pod address of
 the backend replica that holds the binding, so the pool hop is to a backend pod's address on the proxy port, not to the backend
 Service, which does not carry the port. A host-network pod (the Matter bridge, a host-network adapter) egresses from the
 node's own namespace, and pod-selector rules do not cover it. The chart ships no policy and sets none.
@@ -602,7 +602,7 @@ spec:
 
 Select the pool alone and give it the traffic it needs. A pool dials the backend pods' port and the backend's egress
 proxy (`backend.poolEgressProxy.port`, 1080 by default) on the pod address of the backend replica that holds the
-binding, cluster DNS, the silo and gateway ports of the other pool pods, and every device and MQTT broker its plugins
+binding, cluster DNS, ports 11111 and 30000 of the other pool pods, and every device and MQTT broker its plugins
 talk to directly, so a default-deny installation adds a rule for each of them: the example opens the MQTT ports to a
 broker address and leaves the plugins' device ports to you. It accepts the backend pods on the gateway port and the
 other pool pods on both ports; the pool's certificates keep the pods of another pool out.

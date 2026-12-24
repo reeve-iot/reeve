@@ -5,10 +5,10 @@ Read this page before scaling the backend out. It covers what you configure, wha
 The backend always runs as a cluster, whether it has one replica or many. No setting declares it, and nothing is switched off for a single replica. What the cluster needs runs at every replica count:
 
 - the Matter bridge's state and button-press messages between replicas
-- the membership reads behind the status page
+- the list of running replicas behind the status page
 - [requests between replicas](#requests-between-replicas) and [how configuration reaches every replica](#how-configuration-reaches-every-replica)
 
-Every replica is a silo of the backend cluster ([the backend cluster](../architecture/cluster.md#the-backend-cluster)): the replicas reach each other's TCP port `BackendCluster:SiloPort` (11111) over mutual TLS and the silo's membership is kept in the cluster store. A replica whose silo cannot start or is declared dead ends its process, and the container runtime starts it again. Scaling out needs no change for it; the chart sets the address and port ([Network policy](deployment.md#network-policy)).
+The replicas talk to each other over mutual TLS on the TCP port `BackendCluster:SiloPort` (11111), and together they form the backend cluster ([how it works](../architecture/cluster.md#the-backend-cluster)). The list of running replicas is kept in the [cluster store](deployment.md#the-cluster-store). A replica that cannot join the others, or that they declare dead, ends its process, and the container runtime starts it again. Scaling out needs no change for it; the chart sets the address and port ([Network policy](deployment.md#network-policy)).
 
 ## Scaling out
 
@@ -169,7 +169,7 @@ The workload library's reconciler, watch plane, retained-volume scan and repairs
 itself. That leadership makes a node the leader of nothing else: the node that leads plugin communication does not have
 to lead the workloads. The orphan sweep is a [background step](#background-steps).
 
-The leadership follows a home singleton grain of the backend cluster. The replica on which the grain is active runs the engine, and the engine starts there within 5 s. When that replica stops, the grain leaves it, the engine stops its units and another replica takes over. After a crash the grain activates elsewhere once Orleans has declared the replica dead: seconds after a crashed process, about a minute after a node that lost power. Running containers are not affected in between. For seconds after a network split two engines may run; their steps are journaled and a workload row refuses a lost update.
+The backend cluster chooses the replica that runs the engine, and the engine starts there within 5 s. When that replica stops, the engine stops its units and another replica takes over. After a crash another replica takes over once the crashed one has been declared dead: seconds after a crashed process, about a minute after a node that lost power. Running containers are not affected in between. For seconds after a network split two engines may run; their steps are journaled and a workload row refuses a lost update.
 
 ### The lock of the workflow sweeps
 
@@ -177,8 +177,8 @@ The two workflow retention sweeps (execution history and superseded versions) ta
 each runs on one replica at a time. The lock of a replica that crashed is free at once, and that of a machine that lost
 its power about 30 seconds later. The next pass goes on.
 
-A workflow run takes no lock: it is one [run grain](../architecture/cluster.md#the-workflow-run-grain) and its commits
-are conditioned on its stored row.
+A workflow run takes no lock: [one replica holds it at a time](../architecture/cluster.md#the-workflow-run-grain), and
+its commits are conditioned on its stored row.
 
 ### Database session settings
 
@@ -215,7 +215,7 @@ With a synchronous PostgreSQL standby a commit waits for the standby before the 
 | Area | Behaviour |
 |---|---|
 | Plugins | Every replica reads every plugin's manifest. A plugin has one copy, which runs in its pool. A plugin holding a long-lived connection must take a connection-ownership lease before connecting and self-fence when it loses it, because a frozen pool process that was replaced can still run a copy. A follower is healthy with a follower annotation, not degraded. |
-| Device commands | The command goes from the replica that received it to the instance's grain in the pool ([plugins](../architecture/plugins.md#every-replica-runs-the-instances-of-a-pool)). A command to a workload whose session another replica holds is sent there once, as one request. It fails when that replica stops before it answers, and the adapter may still have carried it out. The holder of a plugin's connection lease is its own instance ([plugins](../reference/plugins.md)). |
+| Device commands | The command goes from the replica that received it to the plugin instance in the pool ([plugins](../architecture/plugins.md#every-replica-runs-the-instances-of-a-pool)). A command to a workload whose session another replica holds is sent there once, as one request. It fails when that replica stops before it answers, and the adapter may still have carried it out. The holder of a plugin's connection lease is its own instance ([plugins](../reference/plugins.md)). |
 | Plugin updates | An update commits the new version in the database, and every replica then loads it by itself ([below](#a-plugin-update-reaches-every-replica-from-the-database)). |
 | Plugin code | Every replica registers the installed plugin types from the installation records: at boot, after a change of a record, and before it answers a request for a type it does not know. No file is copied between replicas. The install markers (*Rejected*, *Backend too old*) are per replica; the reload of an instance in a pool runs in the pool's supervisor, reached from the replica that took the call. The replica that served the install writes *Rejected*; *Backend too old* can be written by any replica that refuses a start ([the outcome table](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered)). Instance create, delete, enable, disable and edit reach every replica as a change of the plugin configuration. The pool's supervisor stops an instance whose row is disabled or gone and reloads one whose row an operator's edit has moved on. A plugin's own writes to its settings row advance no revision and restart nothing. |
 | Plugin workflow blocks per replica | Each replica swaps or retires a native plugin's blocks itself and logs what it did. An uninstall answers with the outcome of the replica that served it. *Runs that use this plugin* opens the executions list filtered to the plugin's live runs, where each can be cancelled. Once none is left, a replica that kept the blocks still needs its restart to drop them. |
@@ -252,11 +252,11 @@ An instance that another operation (a permission-grant reload, a configuration r
 
 ## Replica identity and status
 
-**Every process needs a replica id**: `REPLICA_ID`, else `Workflow:Engine:ReplicaId`. The host refuses to start without one, or when `backend/<build>/<replica id>` is longer than 150 characters. The same id serves cluster membership and the plugins' `ReplicaId`. A process also draws a process id at start, so a restarted pod that reuses its replica id is a different process. Nothing detects two live processes with one id. The Cluster tab then lists the id twice; give each process its own. The chart sets `REPLICA_ID` to the pod name.
+**Every process needs a replica id**: `REPLICA_ID`, else `Workflow:Engine:ReplicaId`. The host refuses to start without one, or when `backend/<build>/<replica id>` is longer than 150 characters. The same id serves the list of running replicas and the plugins' `ReplicaId`. A process also draws a process id at start, so a restarted pod that reuses its replica id is a different process. Nothing detects two live processes with one id. The Cluster tab then lists the id twice; give each process its own. The chart sets `REPLICA_ID` to the pod name.
 
 **MQTT.** The host has no MQTT client. A plugin that talks to a broker opens its own connection and derives its client id from `ReplicaId`, so ids are distinct per replica; the broker disconnects the older of two connections that share an id, so a fixed id across replicas is a permanent reconnect storm. A plugin that has one copy sees the id of the replica that answered the instance's spec at its start, which can change when the instance starts again, and only one connection carries it at a time.
 
-**Status reports.** System status asks every active replica of the backend cluster for its report when the page is read, and waits at most 4 s. The answering replica's own report is read in memory. A replica that does not answer stays on the Cluster tab as "Did not answer". A replica that stopped leaves the list at once, and one that crashed leaves it about 30 seconds later, when Orleans declares it dead. Nothing is stored, so there is no history and nothing to remove. A container that does not start is shown by the container platform, not by Reeve.
+**Status reports.** System status asks every active replica of the backend cluster for its report when the page is read, and waits at most 4 s. The answering replica's own report is read in memory. A replica that does not answer stays on the Cluster tab as "Did not answer". A replica that stopped leaves the list at once, and one that crashed leaves it about 30 seconds later, when the other replicas declare it dead. Nothing is stored, so there is no history and nothing to remove. A container that does not start is shown by the container platform, not by Reeve.
 
 The [health pass](../reference/alerts.md#the-health-pass) asks the same question every 30 s and raises the plugin-fault, secret-provider and unresolved-reference alerts while a report shows the condition. An alert clears only while every active replica has answered and none reports the condition. A replica that has left the list holds no alert open. A replica that has just restarted reports what it does not know yet as unknown, which keeps the alert as it is. The details are in [alerts](../reference/alerts.md#replica-status-reports).
 
@@ -291,10 +291,10 @@ plugin](#the-state-feed-of-a-pooled-plugin).
 
 ### Adapter frames of a plugin with one copy
 
-A pooled plugin has one copy, an instance grain in its pool, which every backend replica calls. An adapter session that terminates on any replica reaches it directly: each snapshot entry, state, discovery and data frame is one call on the instance's grain, awaited before the next frame of the session is read, so the order within one session holds. What this costs and where it stops:
+A pooled plugin has one copy, the instance in its pool, which every backend replica calls. An adapter session that terminates on any replica reaches it directly: each snapshot entry, state, discovery and data frame is one call to the instance, awaited before the next frame of the session is read, so the order within one session holds. What this costs and where it stops:
 
 - Order is not kept across two sessions of one workload. When the adapter reconnects to another replica while frames are in flight, the two sessions' frames can interleave, and the new session's snapshot re-asserts the state.
-- A snapshot of k entries is k calls on the instance's grain, one after the other.
+- A snapshot of k entries is k calls to the instance, one after the other.
 - A call is bounded by its own 30 s. The gateway closes a session whose dispatch stalls only after at least 270 s. One hanging call delays the session without closing it, but a snapshot is one dispatch: when a hanging pool makes its entries each wait their 30 s, the gateway closes the session after the stall bound and the reconnect sends the snapshot again.
 - A frame whose call fails is dropped and the session stays open. The sink logs one line per plugin instance every 10 minutes: at Warning when the pool is not connected, at Error for any other failure.
 - A frame for an instance that is reloading or restarting is dropped. The replica that holds the session asks the adapter to reconnect when the pool's observation first shows the instance running again, so the snapshot follows the start.
@@ -310,7 +310,7 @@ feeds of `IDeviceReadAccess` of a pooled instance therefore carry the states eve
 installation of one backend carries what that backend ingests.
 
 - **Sending.** Each backend reads the pools' observations it already applies for the instances that run, and sends every
-  plain and typed state it ingests to the grain of each running pooled instance whose type the backend's own grant lets
+  plain and typed state it ingests to each running pooled instance whose type the backend's own grant lets
   read the device: `devices.read` with a device type scope that admits it, or the instance's own device. The pool drops
   what no handler of the instance wants, so the instance publishes nothing and a handler subscribed at any time gets the
   next state. The call is one-way: a backend does not wait for the pool, and a state it cannot send is dropped. Nothing
@@ -355,7 +355,7 @@ Budget PostgreSQL `max_connections` for every replica's pools, at their caps:
 |---|---|
 | Application | `Database__Pool__MaxSize` |
 | Configuration loads | 4 |
-| Cluster store | two pools, the backend cluster's silo and the plugin pools' clusters, capped at 10 each when the store is in the application's database; a `ConnectionStrings__ClusterStore` you write keeps its own `Maximum Pool Size` (100 unless it names one) |
+| Cluster store | two pools, one for the backend replicas and one for the plugin pools, capped at 10 each when the store is in the application's database; a `ConnectionStrings__ClusterStore` you write keeps its own `Maximum Pool Size` (100 unless it names one) |
 
 Real use is a handful of connections, but a burst can reach the caps.
 

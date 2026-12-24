@@ -48,6 +48,7 @@ mobile/**/Platforms/Android/.gradle/
 
 # Containers / local infra
 .env
+deploy/backups/
 .env.local
 .deploy-cache/
 postgres-data/

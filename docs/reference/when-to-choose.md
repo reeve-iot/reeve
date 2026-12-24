@@ -8,9 +8,9 @@ This page describes where Reeve fits and where it does not. Reeve goes deep on a
 
 ## Scope
 
-Reeve goes deep, not wide. It invests in architecture, access control and operations (typed workflows, RBAC, OIDC, audit, Kubernetes-native deployment) rather than integration count. It ships a focused plugin set (Zigbee2MQTT, ESPHome, BLE, Home Assistant MQTT Discovery, the Matter bridge and the virtual-device harness), not thousands of integrations.
+Reeve invests in architecture, access control and operations (typed workflows, RBAC, OIDC, audit, Kubernetes-native deployment). It ships a focused plugin set (Zigbee2MQTT, ESPHome, BLE, Home Assistant MQTT Discovery, the Matter bridge and the virtual-device harness).
 
-If breadth of device support is your most important need, Reeve may not be the right tool.
+Check that the [plugins](../guide/plugins.md#which-plugins-there-are) cover your devices before you start.
 
 ---
 
@@ -26,7 +26,7 @@ If breadth of device support is your most important need, Reeve may not be the r
 
 5. **You need an audit trail.** Every state change, automation, and admin action is logged with retention and CSV export.
 
-6. **You deploy like production.** Kubernetes-native: a Helm chart, multi-replica backend on Orleans, OpenTelemetry metrics and traces, pre-built Grafana dashboards, GitOps-friendly.
+6. **You deploy like production.** One machine with Docker is enough, and there is a Helm chart for a backend with several replicas, OpenTelemetry metrics and traces, pre-built Grafana dashboards, GitOps-friendly.
 
 7. **You want integrated energy/utility tracking.** Real-time consumption with advanced tariff modelling (formulas, scheduled coefficients, fixed vs variable cost split) for electricity, gas, water, sewage, and heat.
 
@@ -34,11 +34,9 @@ If breadth of device support is your most important need, Reeve may not be the r
 
 ## Reeve is *not* for you if
 
-1. **You run a single box and want the simplest possible setup.** Reeve expects more resources and is designed for multi-machine and Kubernetes topologies.
+1. **A device you depend on has no plugin yet, and you would rather not write one or wait for it.** Reeve ships a curated plugin set.
 
-2. **Raw integration breadth is your number-one criterion.** Reeve ships a curated plugin set; if you need a specific device working tomorrow and would rather not write or wait for a plugin, a breadth-first platform is the better choice.
-
-3. **You prefer a YAML-only configuration model with no UI.** Reeve is UI-first with visual, typed workflows.
+2. **You prefer a YAML-only configuration model with no UI.** Reeve is UI-first with visual, typed workflows.
 
 ---
 
