@@ -87,9 +87,9 @@ internal sealed class AutomationClockGrain(
 
     private async Task<bool> ArePluginsReadyAsync(CancellationToken cancellationToken)
     {
+        var waitsForAdapters = PluginStartWait.IncludesAdapters(replicas, time.GetUtcNow());
         await using var scope = scopes.Open();
-        return await scope.ServiceProvider.GetRequiredService<IEnabledPlugins>()
-            .AreReadyAsync(PluginStartWait.IncludesAdapters(replicas, time.GetUtcNow()), cancellationToken);
+        return await scope.ServiceProvider.GetRequiredService<IEnabledPlugins>().AreReadyAsync(waitsForAdapters, cancellationToken);
     }
 
     private Task EnqueueClockDependentsAsync(CancellationToken cancellationToken)
