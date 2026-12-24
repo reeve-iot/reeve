@@ -86,6 +86,8 @@ Changed:
 - **Automations no longer depend on one replica that holds the triggers.** Reports, phone locations and webhook calls are
   evaluated on the replica that receives them, and one clock runs the schedules and moves to another replica when its own
   stops ([when a replica dies](docs/operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
+- **Schedules go on within a minute when the replica that runs them stops while others stay.** An occurrence that falls
+  due in between runs late.
 - **The minimum interval of a camera trigger holds across a restart.** It is stored in PostgreSQL.
 - **A saved setting takes effect at once on the replica that took it, and on the others within moments.** A save no
   longer waits for the other replicas and is no longer refused because one of them is behind.

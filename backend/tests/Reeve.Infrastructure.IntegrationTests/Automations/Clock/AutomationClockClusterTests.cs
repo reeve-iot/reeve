@@ -68,6 +68,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         await StartSilosAsync();
         var holder = await HolderAsync();
         await cluster.StopAsync(holder);
+        await cluster.EnsureRunningAsync<IAutomationClock>();
 
         time.Advance(TimeSpan.FromMinutes(6));
         await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "no silo started the automation");
@@ -93,6 +94,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         fired.Should().BeEmpty("a stopping replica starts no runs");
 
         await cluster.StopAsync(holder);
+        await cluster.EnsureRunningAsync<IAutomationClock>();
         await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "no silo started the automation");
         fired.Should().ContainSingle().Which.Silo.Should().NotBe(holder.Name);
     }

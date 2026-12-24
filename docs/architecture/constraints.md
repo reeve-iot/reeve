@@ -840,9 +840,9 @@ Work that must run once in the home, whatever the number of replicas, lives in a
 from `HomeSingletonGrain`. A new one needs three things: a grain interface of its own that extends
 `IHomeSingletonGrain`, a class that names its work in `Configure()` with `Every(name, period, work)`, and one
 `AddHomeSingleton<TGrain>()` with that interface where the feature registers its services. Every replica then makes
-sure the grain runs, at its start and whenever the set of active replicas changes, and a reminder wakes it every
-minute besides. A grain whose replica is stopping refuses that call, and the caller asks again after 5 s until the grain
-runs elsewhere. No feature adds a lease, an ownership row or an election of its own.
+sure at its start that the grain runs, and asks again every 5 s until it has answered once. A reminder wakes the grain
+every minute, which is also what starts it elsewhere after its replica has left. No feature adds a lease, an ownership
+row or an election of its own.
 
 Periodic work of the home needs no singleton of its own. It is a
 [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which the one maintenance grain runs. A new home
