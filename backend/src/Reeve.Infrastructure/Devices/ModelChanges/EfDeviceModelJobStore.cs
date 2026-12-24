@@ -167,8 +167,7 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
 
     public Task<int> FailExpiredRedescribeAsync(CancellationToken cancellationToken)
         => db.DeviceModelJobs
-            .Where(j => j.Kind == DeviceModelJobKinds.Redescribe
-                && (j.State == DeviceModelJobStates.Queued || j.State == DeviceModelJobStates.Running)
+            .Where(j => j.Kind == DeviceModelJobKinds.Redescribe && j.State == DeviceModelJobStates.Queued
                 && j.Attempts > 0 && j.ResultReason != null && j.DeadlineUtc < DateTimeOffset.UtcNow)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(j => j.State, DeviceModelJobStates.Failed)

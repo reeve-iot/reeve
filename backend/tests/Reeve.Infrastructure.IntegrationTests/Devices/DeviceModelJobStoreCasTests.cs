@@ -160,28 +160,27 @@ public sealed class DeviceModelJobStoreCasTests
     }
 
     [Fact]
-    public async Task Deadline_sweep_fails_only_open_redescribes_with_a_reason_after_an_attempt()
+    public async Task Deadline_sweep_fails_only_queued_redescribes_with_a_reason_after_an_attempt()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var running = await SeedAsync(db, kind: DeviceModelJobKinds.Redescribe, reason: "timeout", deadlineSeconds: -5);
-        var otherKind = await SeedAsync(db, kind: DeviceModelJobKinds.Collapse, reason: "timeout", deadlineSeconds: -5);
+        var otherKind = await SeedAsync(db, state: DeviceModelJobStates.Queued, kind: DeviceModelJobKinds.Collapse, reason: "timeout", deadlineSeconds: -5);
         var closed = await SeedAsync(db, state: DeviceModelJobStates.Done, kind: DeviceModelJobKinds.Redescribe, reason: "timeout", deadlineSeconds: -5);
-        var notDue = await SeedAsync(db, kind: DeviceModelJobKinds.Redescribe, reason: "timeout", deadlineSeconds: 300);
-        var noReason = await SeedAsync(db, kind: DeviceModelJobKinds.Redescribe, deadlineSeconds: -5);
+        var notDue = await SeedAsync(db, state: DeviceModelJobStates.Queued, kind: DeviceModelJobKinds.Redescribe, reason: "timeout", deadlineSeconds: 300);
+        var noReason = await SeedAsync(db, state: DeviceModelJobStates.Queued, kind: DeviceModelJobKinds.Redescribe, deadlineSeconds: -5);
         var neverTried = await SeedAsync(db, state: DeviceModelJobStates.Queued, kind: DeviceModelJobKinds.Redescribe, attempts: 0, reason: "timeout", deadlineSeconds: -5);
         var otherKindBefore = await ReadAsync(db, otherKind);
         var closedBefore = await ReadAsync(db, closed);
         var queued = await SeedAsync(db, state: DeviceModelJobStates.Queued, kind: DeviceModelJobKinds.Redescribe, reason: "relay", deadlineSeconds: -5);
-        var kept = new[] { notDue, noReason, neverTried };
+        var kept = new[] { running, notDue, noReason, neverTried };
         var keptBefore = new List<DeviceModelJob>();
         foreach (var id in kept) keptBefore.Add(await ReadAsync(db, id));
 
-        (await Store(db).FailExpiredRedescribeAsync(CancellationToken.None)).Should().Be(2);
+        (await Store(db).FailExpiredRedescribeAsync(CancellationToken.None)).Should().Be(1);
 
-        (await ReadAsync(db, queued)).State.Should().Be(DeviceModelJobStates.Failed);
-        var failed = await ReadAsync(db, running);
+        var failed = await ReadAsync(db, queued);
         failed.State.Should().Be(DeviceModelJobStates.Failed);
-        failed.ResultReason.Should().Be("timeout");
+        failed.ResultReason.Should().Be("relay");
         (await ReadAsync(db, otherKind)).Should().BeEquivalentTo(otherKindBefore);
         (await ReadAsync(db, closed)).Should().BeEquivalentTo(closedBefore);
         for (var i = 0; i < kept.Length; i++) (await ReadAsync(db, kept[i])).Should().BeEquivalentTo(keptBefore[i]);

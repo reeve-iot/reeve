@@ -87,7 +87,8 @@ Changed:
   evaluated on the replica that receives them, and one clock runs the schedules and moves to another replica when its own
   stops ([when a replica dies](docs/operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
 - **Schedules go on within a minute when the replica that runs them stops while others stay.** An occurrence that falls
-  due in between runs late.
+  due in between runs late. Periodic clean-ups and refreshes, the work on containers and the closing of an interrupted
+  plugin install can wait up to a minute then, too.
 - **The minimum interval of a camera trigger holds across a restart.** It is stored in PostgreSQL.
 - **A saved setting takes effect at once on the replica that took it, and on the others within moments.** A save no
   longer waits for the other replicas and is no longer refused because one of them is behind.
