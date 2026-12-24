@@ -44,7 +44,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
     private sealed record Evidence(
         IReadOnlyList<ReplicaStatusReport> Reports, IReadOnlyList<string> Silent,
-        IReadOnlySet<string> RequiredPoolIds, IReadOnlyDictionary<string, PoolReplicaWatch> Watches,
+        IReadOnlySet<string> RequiredPoolIds, IReadOnlySet<string> StoppedPoolIds, IReadOnlyDictionary<string, PoolReplicaWatch> Watches,
         IReadOnlyDictionary<string, string> StartingTexts)
     {
         public ReplicaStatusReport? LatestReferenceScan { get; } = Reports.Where(report => report.UnresolvedSecretReferences is not null)
@@ -130,14 +130,15 @@ public sealed partial class ReplicaStatusAlertReconciler(
             var facts = await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false);
             var required = facts.ConnectingPools.Where(pool => pool.RequiredProcesses > 0).ToList();
             var now = clock.UtcNow;
-            watches = required.ToDictionary(pool => pool.PoolId,
+            watches = required.Where(pool => !pool.Stopped).ToDictionary(pool => pool.PoolId,
                 pool => PoolReplicaWatch.Of(pool.Silos ?? throw new InvalidOperationException($"The pool {pool.PoolId} needs a process and has no silo reading."), pool.Replicas, watches.GetValueOrDefault(pool.PoolId) ?? new PoolReplicaWatch.Unobserved(), now),
                 StringComparer.Ordinal);
             if (fleet.Silent.Count > 0)
                 LogClearsHeld(logger, fleet.Silent);
             return new Evidence(fleet.Replicas.Select(replica => replica.Report).OfType<ReplicaStatusReport>().ToList(), fleet.Silent,
-                required.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal), watches,
-                required.Where(pool => pool.StartingInstances.Count > 0).ToDictionary(
+                required.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal),
+                required.Where(pool => pool.Stopped).Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal), watches,
+                required.Where(pool => !pool.Stopped && pool.StartingInstances.Count > 0).ToDictionary(
                     pool => pool.PoolId, pool => $" Last seen starting there: {string.Join(", ", pool.StartingInstances)}.", StringComparer.Ordinal));
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -219,7 +220,9 @@ public sealed partial class ReplicaStatusAlertReconciler(
         foreach (var group in AgedClientFaults(evidence, now).GroupBy(item => item.Fault.PoolId, StringComparer.Ordinal))
         {
             var replicas = group.Select(item => item.ReplicaId).Distinct(StringComparer.Ordinal).ToArray();
-            var text = string.Join(" ", group.SelectMany(item => PoolClientFaultText.Sentences(item.ReplicaId, item.Fault)).Distinct(StringComparer.Ordinal));
+            var text = evidence.StoppedPoolIds.Contains(group.Key)
+                ? $"The pool '{group.Key}' is stopped, so its plugins do not run and their devices do not answer. Start it in Extensions > Plugins > Pools."
+                : string.Join(" ", group.SelectMany(item => PoolClientFaultText.Sentences(item.ReplicaId, item.Fault)).Distinct(StringComparer.Ordinal));
             Add(desired, PoolNotConnected, new() { ["poolId"] = group.Key },
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string> { [ReasonParameter] = text }) + evidence.StartingTexts.GetValueOrDefault(group.Key),
                 new PoolAlertMetadata(replicas, group.Key, everywhere.Contains(group.Key)), ApplicationJsonContext.Default.PoolAlertMetadata);
