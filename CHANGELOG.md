@@ -7,6 +7,8 @@ checked against.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-24
+
 Added:
 
 - **A shorter installation.** `deploy/scripts/setup.sh` prepares a Compose install, rootless Docker included, and
@@ -169,8 +171,11 @@ Fixed:
 - **"Previous container" no longer reports a restart that never happened.** Without a previous container the page says
   that the lines are the log of the current one, and a long current log no longer hides the previous one.
 
-Upgrading:
+Upgrading from 1.5.x:
 
+- **A full stop.** No older build serves beside this release: stop every replica and start the fleet on this release
+  ([the full stop](docs/operations/upgrading.md#the-full-stop)). Do the same when you come from a 1.6.0 prerelease.
+- The images carry the tags `1.6.0`, `1.6` and `1`, and `latest` moves to 1.6.0.
 - **The Compose stack runs the published images.** `docker compose build` no longer builds a release: check the release out
   and run `docker compose pull` ([Compose](docs/operations/upgrading.md#compose)).
 - **If you declare `Managed:WorkloadProviders` or `Managed:WorkloadOrchestrator`, act before this upgrade**
