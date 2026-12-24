@@ -61,7 +61,7 @@ plugins in pool processes, sidecar workloads it deploys and supervises, and the 
 |---|---|---|
 | Clients | the web SPA, the Android companion, and any Matter controller paired with the bridge | presentation and local UI state; nothing another client could disagree about ([clients](clients.md)) |
 | Backend | one ASP.NET Core application, N interchangeable replicas | identity and access, the device model, automations, persistence, real time, the estate's lifecycle |
-| Estate | plugins in pool processes (every pool is a cluster of processes of its own, the workload of a Reeve application the workload provider runs, that every backend replica connects to; a native plugin has one copy, in its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
+| Estate | plugins in pool processes (every pool is a cluster of processes of its own, the workload of a Reeve application the workload provider runs, that every backend replica connects to; a plugin has one copy, in its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
 
 The backend is layered, with one-way dependencies
 ([layering and dependencies](constraints.md#layering-and-dependencies)):
@@ -118,13 +118,13 @@ priority (the lowest priority number, ties broken by source id), whichever sourc
 
 A plugin is a driver plus whatever it chooses to contribute: devices, workflow blocks, discovery
 matchers, configuration flows and server-driven views. It is installed from an OCI registry behind the publisher index,
-verified by content, and run as a .NET assembly in a collectible load context of a pool process. What it declares
+verified by content, and run in a pool: a .NET assembly in a collectible load context of the pool process, or a native program in a process of its own. What it declares
 it needs is a set of permission codes the operator grants. A plugin contributes no code to either client. Detail: [plugins](plugins.md), [plugin
 trust](security/plugin-trust.md).
 
 ### Where workloads attach
 
-A plugin that needs code outside the backend process declares a `deployment` section in its manifest: a
+A .NET plugin that needs code outside the backend and its pool declares a `deployment` section in its manifest: a
 closed, versioned schema of managed workloads, each pinned by image digest. A reconciler renders it for the
 installation's provider (Kubernetes, a local Docker daemon, or manual, where the operator applies rendered
 artefacts) and checks on every pass that the desired spec stays inside the profile the operator consented

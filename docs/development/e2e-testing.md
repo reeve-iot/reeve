@@ -128,18 +128,19 @@ npm run e2e:ui                # interactive
 npm run e2e:debug             # step-through
 ```
 
-`up.sh` exists because three things must happen before compose starts. The virtual-devices plugin artifact and its
+`up.sh` exists because four things must happen before compose starts. The virtual-devices plugin artifact and its
 simulator image are mirrored into a local registry, and that mirror is the tier's device source. The remaining
 bind-mounted plugin binary is fetched. The plugin pool image is built from the checkout (unless `--no-build` is given,
 when `E2E_POOL_IMAGE` names an image built already), pushed to the mirror, and its digest exported as
 `E2E_POOL_IMAGE_DIGEST`, which the backend takes as the digest of the product image `plugin-pool`, so a pool the specs
-deploy runs the backend's own build. Skipping any of them leaves a stack that reports every container healthy and fails
+deploy runs the backend's own build. Then `push-native-plugin.sh` builds a small native plugin in C against the library in
+that pool image, packs and signs it in two versions, and pushes both to the mirror. Skipping any of them leaves a stack that reports every container healthy and fails
 every device-bound or pool spec in setup. `up.sh` then starts every service but `default-pool`, waits for
 `/api/auth/login-options` to answer, seeds the row of the pool `default` through the test-only
 endpoint `POST /api/test/plugins/pools/default` (the row holds the hash of the stack's pool token, is the default pool
-and holds every native type the backend loaded), starts `default-pool`, and waits for its healthcheck, which
+and holds every plugin type the backend loaded), starts `default-pool`, and waits for its healthcheck, which
 asks the pool's health endpoint and passes while its Orleans silo is active. The pool starts only after its row
-exists, as a pool Reeve deploys does: a pool whose token no row holds ends with exit code 5. Every native plugin type runs in that pool, and a start
+exists, as a pool Reeve deploys does: a pool whose token no row holds ends with exit code 5. Every plugin type runs in that pool, and a start
 fails at once while it is away. A reset of the database keeps the pool rows and their placements, the applications
 (`core.workload_applications` and `core.workload_application_releases`) and the workload rows they own, and
 `resetDatabase` of the specs calls the seed endpoint after every reset. A reset of every table (`scope=all`) keeps the
@@ -202,6 +203,13 @@ the provider pulls the pool image from the mirror. No token is read: Reeve hands
 switches off the trace, the screenshot and the video, and each test sets its own timeout. A pool a test leaves is
 deleted after it and before the next one, which tears its workload down.
 
+### The native plugin spec
+
+`frontend/e2e/native-plugin.spec.ts` installs the native plugin `e2e/native-lamp` from the mirror as an operator does:
+it trusts the key of the run, installs version 1.0.0, drives the lamp, runs its block and its camera, crashes the program and sees the instance come
+back, updates to 1.1.0 and uninstalls it. The source of the plugin is
+`deploy/e2e/native-plugin/`.
+
 ### In GitHub Actions
 
 `.github/workflows/e2e.yml` runs the same steps. CI calls it every night, and on a pull request or a push to `main` or a
@@ -210,7 +218,7 @@ started by hand from the Actions tab (`workflow_dispatch`). It pulls the
 virtual-devices simulator image, runs `deploy/e2e/up.sh`, which builds the images, starts the stack and waits for
 `/api/auth/login-options`, installs the frontend and a Chromium build, and runs the Playwright suite.
 
-Every native plugin type runs in the pool process, so the suite runs the `virtual-devices` and `notifications` plugin
+Every plugin type runs in the pool process, so the suite runs the `virtual-devices` and `notifications` plugin
 types there. See the CI section of [deploy/e2e/README.md](../../deploy/e2e/README.md#running-in-ci).
 
 ### The Kubernetes job

@@ -3,13 +3,15 @@ using Reeve.PluginHost.Grains;
 
 namespace Reeve.PluginHost.Envelope;
 
-internal sealed class BindingHomes
+internal sealed class BindingHomes : IBindingHomes
 {
     private readonly ConcurrentDictionary<Guid, HomeKey> homes = new();
     private readonly ConcurrentDictionary<HomeKey, CancellationTokenSource> losses = new();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> refusals = new();
     private readonly Dictionary<Guid, Lent> lent = [];
     private readonly object lentGate = new();
+
+    public int TrackedHomes => losses.Count;
 
     public void Remember(Guid bindingId, string homeReplicaId, string? incarnation = null)
     {
@@ -59,6 +61,9 @@ internal sealed class BindingHomes
     public (string ReplicaId, string? Incarnation)? HomeKeyOf(Guid bindingId) =>
         KeyOf(bindingId) is { } key ? (key.ReplicaId, key.Incarnation) : null;
 
+    public Task<BindingHome?> HomeAsync(Guid bindingId, CancellationToken cancellationToken) =>
+        Task.FromResult(KeyOf(bindingId) is { } key ? new BindingHome(key.ReplicaId, key.Incarnation) : null);
+
     public string? HomeOf(Guid bindingId) => KeyOf(bindingId)?.ReplicaId;
 
     public CancellationToken LostOf(string home, string? incarnation = null) =>
@@ -70,7 +75,8 @@ internal sealed class BindingHomes
     public void Settle(LiveReplicas read)
     {
         var live = read.Replicas.ToDictionary(replica => replica.ReplicaId, replica => replica.Incarnation, StringComparer.Ordinal);
-        foreach (var key in homes.Values.Concat(LentKeys()).Distinct())
+        var used = homes.Values.Concat(LentKeys()).ToHashSet();
+        foreach (var key in used)
         {
             losses.GetOrAdd(key, _ => new CancellationTokenSource());
         }
@@ -82,6 +88,9 @@ internal sealed class BindingHomes
             {
                 case (false, false) when read.Complete:
                     source.Cancel();
+                    break;
+                case (false, true) when read.Complete && !used.Contains(key):
+                    losses.TryRemove(new KeyValuePair<HomeKey, CancellationTokenSource>(key, source));
                     break;
                 case (true, true):
                     losses.TryUpdate(key, new CancellationTokenSource(), source);

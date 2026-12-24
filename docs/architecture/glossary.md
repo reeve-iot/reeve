@@ -129,8 +129,9 @@ rule by which a plugin claims candidates and prefills its install form.
 ## Extension
 
 **Plugin** — the distributed driver package: a manifest plus an artifact, released and versioned on its
-own cadence, that translates one vendor system to and from the canonical model. Runs as a .NET
-assembly in a pool process, trusted code.
+own cadence, that translates one vendor system to and from the canonical model. Trusted code that runs in a pool: a
+**.NET plugin** is an assembly in the pool process, a **native plugin** is a Linux program in a process of its own beside
+it.
 
 **Adapter** — the out-of-process half of a plugin: a sidecar workload speaking the adapter protocol
 over the session plane to a paired thin **adapter client plugin**. Exists because of
@@ -149,7 +150,7 @@ issues, views, sidecars and tokens. **Dispatch check** — the test a replica ap
 request or to background work: the replica must be eligible for work, and the instance must run in the pool its type is
 assigned to. A refusal reads as "not running".
 
-**Manifest** — the plugin's declaration: entry assembly, requested permissions and hosts,
+**Manifest** — the plugin's declaration: entry file (an assembly or an executable), requested permissions and hosts,
 compatibility range, optional signature, discovery matchers, configuration schema, and any workload
 deployment section.
 
@@ -217,7 +218,7 @@ no assignment, no reflection, no I/O, and no extensibility hook.
 **Trigger** — an event source bound to a workflow. **Automation** — a trigger bound to a published
 workflow together with its parameter bindings; the operator-facing "when this, do that".
 
-**Block retirement** — what an uninstall does to a native plugin's workflow blocks on each replica: new starts that
+**Block retirement** — what an uninstall does to a plugin's workflow blocks on each replica: new starts that
 use them are refused at once, and the blocks are removed when no live run uses them within 30 s, otherwise at the
 restart.
 

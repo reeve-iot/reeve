@@ -44,7 +44,7 @@ type, the identifier and the suggested plugin type.
 ## Matchers
 
 A matcher declares an optional provider `Type`, a required non-empty `Criteria` map, and an optional `Prefill` map.
-The index is built at plugin-load time and replaced, never mutated, when a native plugin is installed, updated or
+The index is built at plugin-load time and replaced, never mutated, when a plugin is installed, updated or
 uninstalled without a restart: the plugin's matchers are swapped for the new version's or dropped, and other plugins'
 matchers stay, and the updated plugin keeps its place in the order. A stored candidate keeps its suggestion until
 the next pass that sees it, which stores the match from the index at that time, or none. The index is per

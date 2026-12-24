@@ -316,7 +316,7 @@ The blocked-egress rows and the `egress.denied` alerts of a pooled plugin come f
 `host.egress.admit` answer, the proxy's grant check and the guard. An alert is cleared by the next successful connect
 to that host and port through the proxy, once the success reply has been written.
 
-The plugin process reports the rest. The binding's log, written in the pool's own log, holds a line per request that completed or failed, none for one
+The plugin process reports the rest for a .NET plugin. The binding's log, written in the pool's own log, holds a line per request that completed or failed, none for one
 that the plugin's own timeout or cancellation ended, and every such line ends with "(reported by the plugin process)":
 the backend does not check them, and a plugin process that lies can write any of them. Nothing of the proxy's accounting
 depends on them. A request that completed is written as `Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms
@@ -334,6 +334,16 @@ timeout, and the line cannot say which side did not answer. The line is written 
 (`SsrfGuard:ConnectTimeout`, 10 s by default) ends the request: a plugin whose own request timeout, such as
 `HttpClient.Timeout`, is not longer than the connect timeout leaves no line in the binding's log at all, only its own
 timeout, and a request the plugin cancels itself leaves none either.
+
+### A native plugin brings its own client
+
+The host vends no HTTP client to a [native plugin](../plugins.md#a-native-plugin-runs-in-a-process-of-its-own). It gives
+the plugin what its own client needs: the address of the proxy with the user name and password of the binding
+(`egress.proxy`) and the operator's listed roots (`tls.trust`). The proxy enforces the grant and the address rule on
+these requests as on any other, and it records what it refuses. The request lines above, the question before a dial and
+the verdicts on certificates come from the vended client, so for a native plugin they exist only as far as the plugin
+logs and reports them. As with a .NET plugin, nothing makes it use the proxy: a socket it opens directly reaches any
+address and any port the pool's container reaches.
 
 ### Admission before a dial
 
@@ -511,7 +521,7 @@ and the clients the host builds also turn resumption off in their own options
 validated against the leaf cached in the session, not the one the server currently serves, and the
 process-wide ticket cache passes it on, so a server that reloads a short-lived leaf at each renewal (such as
 OpenBao) would be refused with `NotTimeValid` once the cached leaf expired. The runtime switch also covers
-plugins that open their own TLS, an MQTT client among them, and library clients. Each new connection costs a full handshake,
+.NET plugins that open their own TLS, an MQTT client among them, and library clients. Each new connection costs a full handshake,
 and inbound resumption in Kestrel is lost too, which matters little behind an ingress. A plugin workload
 container or a test host is a different process and is not covered.
 
@@ -540,9 +550,10 @@ another's rejection. A pooled plugin's reports have a subsystem of their own, de
 
 ## Limits, stated plainly
 
-**A native plugin that constructs its own HTTP client bypasses the guard and the block log entirely.** Such a call is
+**A plugin that constructs its own HTTP client bypasses the guard and the block log entirely.** Such a call is
 neither blocked nor recorded. Containing it is an infrastructure concern (a Kubernetes network policy or an egress
-firewall; a plugin in a pool is no exception, because its own sockets do not pass the proxy), and
+firewall; a plugin in a pool is no exception, .NET or native, because its own sockets do not pass the proxy and no
+address or port is closed to them), and
 interception in the application layer is deliberately not attempted, because a half-scoped version would create false
 confidence. See [plugin trust](plugin-trust.md) and
 [the constraint](../constraints.md#only-the-vended-http-client-is-gated).

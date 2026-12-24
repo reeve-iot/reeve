@@ -2,7 +2,7 @@
 
 `System.Text.Json` can bind a type in two ways. Reflection inspects the type the first time it is serialized,
 at runtime. A source-generated `JsonSerializerContext` produces the same metadata at compile time. The seams
-below, where Reeve serializes a plugin's or an adapter's own type, accept generated metadata as a `JsonTypeInfo<T>`.
+below, where Reeve serializes a .NET plugin's or an adapter's own type, accept generated metadata as a `JsonTypeInfo<T>`.
 
 What you get from it:
 
@@ -11,7 +11,7 @@ What you get from it:
 - **NativeAOT and trimming.** An out-of-process adapter or workload written in .NET can publish with
   `PublishAot`. Reflection-bound serialization does not work there at all.
 - **Cheaper first call and serialization.** Generated metadata skips the reflection warm-up for each type.
-- **Nothing to release when a native plugin unloads.** Generated metadata lives in your assembly. Reflection
+- **Nothing to release when a plugin unloads.** Generated metadata lives in your assembly. Reflection
   metadata is cached in the pool process and keeps your load context loaded until the pool clears it
   ([serializing your own types](plugin-authoring.md#serializing-your-own-types)).
 
@@ -50,7 +50,7 @@ from you.
 
 ## Making the analyzer enforce it
 
-**A native plugin** always runs JIT-compiled inside a pool process. Turn on the analyzers only, so
+**A plugin** always runs JIT-compiled inside a pool process. Turn on the analyzers only, so
 every call to a reflection overload becomes a build error:
 
 ```xml

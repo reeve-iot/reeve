@@ -34,7 +34,10 @@ runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` i
    `reeve-iot/reeve-plugin-pool:e2e`. Its digest is exported as `E2E_POOL_IMAGE_DIGEST` (and written to `GITHUB_ENV`
    in CI), and the backend takes it as the digest of the product image `plugin-pool`, so a pool the specs deploy through
    the Docker provider runs the backend's own build from the mirror.
-4. `docker compose up -d --build` (`--no-build` skips the build), then waits for the backend to answer on
+4. `push-native-plugin.sh`, which builds the plugin in `native-plugin/`, a small C program, against the library in the
+   pool image, packs and signs it in two versions with a key made for this run, and pushes both to the mirror as
+   `e2e/native-lamp`. The public key is an annotation of the artifact, where `native-plugin.spec.ts` reads it.
+5. `docker compose up -d --build` (`--no-build` skips the build), then waits for the backend to answer on
    `127.0.0.1:${BACKEND_PORT:-5000}`, then seeds the row of the pool `default` through the test-only endpoint `POST /api/test/plugins/pools/default`
    (the row holds the hash of the stack's pool token, is the default pool and holds every native type the backend
    loaded), then waits for the `default-pool` service to be healthy. `E2E_UP_TIMEOUT_S` (default 600)
@@ -105,8 +108,8 @@ on exit, never on the command line.
 image, runs `deploy/e2e/up.sh`, and sets `E2E_COMPOSE_NETWORK` and `E2E_WORKLOAD_GATEWAY_URL` so the orchestrator
 places workloads on the stack's network.
 
-Every native plugin type runs in the pool `default`, the service `default-pool` that runs `Reeve.PluginHost` from the
-published e2e image and connects to the backend with a development token written in the compose file (the stack is
+Every native plugin type runs in the pool `default`, the service `default-pool` that runs the plugin pool image
+`up.sh` built and connects to the backend with a development token written in the compose file (the stack is
 throwaway). The backend reads the same token as `E2E__PoolToken`, only the test-only seed endpoint uses it, and the
 pool row it writes survives a reset of the database. The pool restarts on every exit (`restart: unless-stopped`), which a spec that restarts the backend needs,
 and the backend depends on it. The one suite

@@ -12,7 +12,7 @@ on:
     inputs:
       areas:
         description: >-
-          "all", or a comma-separated list of build, backend, integration, mobile, protocol, frontend, matter-bridge,
+          "all", or a comma-separated list of build, backend, native, integration, mobile, protocol, frontend, matter-bridge,
           media-plane, e2e, kubernetes, contracts, helm, compose, failure
         type: string
         default: all
@@ -97,7 +97,7 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          mapfile -t projects < <(find backend/tests tools -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
+          mapfile -t projects < <(find backend/tests tools -name '*.Tests.csproj' ! -name '*IntegrationTests*' ! -name 'Reeve.PluginHost.Native.Tests.csproj' | sort)
           dotnet new sln -n unit-tests --format slnx
           dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
           dotnet build unit-tests.slnx --verbosity=minimal
@@ -163,6 +163,32 @@ jobs:
         run: |
           sudo dmesg -T | grep -iE 'out of memory|killed process' || true
           free -m
+
+  native-plugins:
+    name: Native plugin tests (${{ matrix.arch }})
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.changes.outputs.architectures) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Publish the library
+        run: dotnet publish backend/src/Reeve.PluginHost.Native/Reeve.PluginHost.Native.csproj -c Release --use-current-runtime -o "$RUNNER_TEMP/libreeve"
+      - name: Behaviour suite
+        env:
+          REEVE_LIBRARY_DIR: ${{ runner.temp }}/libreeve
+        run: dotnet test backend/tests/Reeve.PluginHost.Native.Tests/Reeve.PluginHost.Native.Tests.csproj --verbosity=minimal --blame-hang-timeout 300s --blame-hang-dump-type none
+      - name: Launcher in the pool image
+        run: |
+          dotnet build backend/tests/Reeve.PluginHost.Tests/Reeve.PluginHost.Tests.csproj -o "$RUNNER_TEMP/pool-tests"
+          sh backend/native/launch/test-in-pool-image.sh "$RUNNER_TEMP/pool-tests"
 
   mobile-unit:
     name: Mobile unit tests
@@ -593,6 +619,7 @@ jobs:
       sonar: ${{ env.SONAR == 'true' && (env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.sonar == 'true') }}
       build: ${{ env.ALL == 'true' || steps.chosen.outputs.build == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.build == 'true' || (env.SONAR == 'true' && steps.filter.outputs.sonar == 'true') }}
       backend: ${{ env.ALL == 'true' || steps.chosen.outputs.backend == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.backend == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      native: ${{ env.ALL == 'true' || steps.chosen.outputs.native == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.native == 'true' }}
       integration: ${{ env.ALL == 'true' || steps.chosen.outputs.integration == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.integration == 'true' }}
       mobile: ${{ env.ALL == 'true' || steps.chosen.outputs.mobile == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.mobile == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
       protocol: ${{ env.ALL == 'true' || steps.chosen.outputs.protocol == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.protocol == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
@@ -611,7 +638,7 @@ jobs:
           AREAS: ${{ inputs.areas }}
         run: |
           set -euo pipefail
-          valid="build backend integration mobile protocol frontend matter-bridge media-plane e2e kubernetes contracts helm compose failure"
+          valid="build backend native integration mobile protocol frontend matter-bridge media-plane e2e kubernetes contracts helm compose failure"
           read -ra areas <<< "${AREAS//,/ }"
           for area in "${areas[@]:-}"; do
             if [ -z "$area" ] || [[ " $valid " != *" $area "* ]]; then
@@ -677,6 +704,17 @@ jobs:
               - 'tools/**'
               - 'schemas/**'
               - 'frontend/public/.well-known/assetlinks.json'
+            native:
+              - *workflows
+              - *dotnet
+              - 'backend/Dockerfile'
+              - 'backend/Directory.Build.*'
+              - 'backend/native/**'
+              - 'backend/src/**'
+              - 'backend/tests/Fixtures/**'
+              - 'backend/tests/Reeve.PluginHost.Native.Tests/**'
+              - 'backend/tests/Reeve.PluginHost.Tests/**'
+              - 'backend/tests/Shared/**'
             integration:
               - *workflows
               - *dotnet

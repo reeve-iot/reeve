@@ -51,7 +51,7 @@ tooling you already run.
 - **Know what the Docker socket grants.** On Compose the backend holds the machine's Docker socket, so Reeve can run
   plugins. Whoever controls the backend controls that Docker. Use rootless Docker, or the Manual provider, where that is
   too much. See [The Docker socket](deployment.md#the-docker-socket).
-- **Install a native plugin only from a publisher you would trust to run any program on the host.** Nothing
-  sandboxes a native plugin; network policy and an egress firewall are the only containment. See
+- **Install a plugin only from a publisher you would trust to run any program on the host.** Nothing
+  sandboxes a plugin; network policy and an egress firewall are the only containment. See
   [Plugin trust](../architecture/security/plugin-trust.md).
 - **Alert on `/health/details`, not on readiness.** Readiness says that the replica has started and serves; PostgreSQL and the read replica never fail it.
