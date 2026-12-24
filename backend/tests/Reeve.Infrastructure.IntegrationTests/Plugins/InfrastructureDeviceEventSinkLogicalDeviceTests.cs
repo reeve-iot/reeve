@@ -345,10 +345,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         await sink.DeviceDiscoveredAsync(
             new DiscoveredLightDevice("0xquiet", "Quiet Light", "quiet_light", new DiscoveredToggleFeature("state", "State", true)),
             CancellationToken.None);
-        var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        sink.ProcessedStateUpdateObserver = (_, _, _) => processed.TrySetResult();
-        await sink.DeviceStateChangedAsync("quiet_light", "{}", CancellationToken.None);
-        await processed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await ReportStateAsync(sink, "quiet_light");
 
         clock.UtcNow = reportedAt.AddHours(5);
         await sink.DeviceAvailabilityChangedAsync("quiet_light", false, CancellationToken.None);
@@ -357,8 +354,6 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var source = await db.DeviceSources.SingleAsync();
         source.Health.Should().Be(Reeve.Domain.Entities.SourceHealth.Offline);
-        await WaitUntilAsync(provider, scoped =>
-            scoped.DeviceCurrentStates.AnyAsync(state => state.DeviceSourceId == source.Id));
         (await db.DeviceCurrentStates.AsNoTracking().SingleAsync(state => state.DeviceSourceId == source.Id)).LastSeenAtUtc
             .Should().Be(reportedAt, "going offline is not a report, so the last report keeps its time");
     }
