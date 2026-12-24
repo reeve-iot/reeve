@@ -49,7 +49,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var gate = GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
         var applied = await gate.ApplyAsync(sourceId, ModelChangeOrigin.Discovery, incoming, CancellationToken.None);
 
@@ -107,7 +107,7 @@ public sealed class DeviceModelGateRehomeTests
             await seed.SaveChangesAsync();
         }
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(changed.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -136,7 +136,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var applied = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(source.Id, ModelChangeOrigin.CapabilitiesChanged, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -169,7 +169,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var applied = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(changed.Id, ModelChangeOrigin.CapabilitiesChanged, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -210,7 +210,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var applied = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(source.Id, ModelChangeOrigin.CapabilitiesChanged, descriptor, CancellationToken.None);
 
@@ -246,7 +246,7 @@ public sealed class DeviceModelGateRehomeTests
             await seed.SaveChangesAsync();
         }
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Light, "light.state"), CancellationToken.None);
 
@@ -283,7 +283,7 @@ public sealed class DeviceModelGateRehomeTests
         await using (var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false))
         {
             await db.LogicalDevices.Where(device => device.Id == firstId).ExecuteDeleteAsync();
-            var signal = new DeviceModelJobSignal();
+            var signal = Substitute.For<IDeviceModelJobSignal>();
             var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
                 .ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Light, "light.state"), CancellationToken.None);
             result.Rehome!.TargetCreated.Should().BeTrue();
@@ -312,7 +312,7 @@ public sealed class DeviceModelGateRehomeTests
             await seed.SaveChangesAsync();
         }
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var gate = GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
         var second = await gate.ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
         var third = await gate.ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Sensor, "sensor.state"), CancellationToken.None);
@@ -365,7 +365,7 @@ public sealed class DeviceModelGateRehomeTests
 
         await using (var failing = TestDbContextFactory.Create(name, false, false, [new FailCommit()]))
         {
-            var signal = new DeviceModelJobSignal();
+            var signal = Substitute.For<IDeviceModelJobSignal>();
             var gate = GateTestKit.Gate(failing, new EfDeviceModelJobStore(failing, signal, TimeProvider.System), signal);
             var act = () => gate.ApplyAsync(source.Id, ModelChangeOrigin.Discovery,
                 Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
@@ -390,12 +390,12 @@ public sealed class DeviceModelGateRehomeTests
         _ = await db.LogicalDevices.Include(d => d.Sources).ThenInclude(x => x.CurrentState).SingleAsync(d => d.Id == ownerId);
         await using (var peer = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false))
         {
-            var peerSignal = new DeviceModelJobSignal();
+            var peerSignal = Substitute.For<IDeviceModelJobSignal>();
             await GateTestKit.Gate(peer, new EfDeviceModelJobStore(peer, peerSignal, TimeProvider.System), peerSignal)
                 .ApplyAsync(t, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
         }
 
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(s, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -417,7 +417,7 @@ public sealed class DeviceModelGateRehomeTests
         await using (var peer = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false))
             await peer.DeviceSources.Where(x => x.Id == t).ExecuteDeleteAsync();
 
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(s, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -453,7 +453,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(s.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Light, "light.state"), CancellationToken.None);
 
@@ -481,7 +481,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -513,7 +513,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Light, "light.state"), CancellationToken.None);
 
@@ -539,7 +539,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -572,7 +572,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(s.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -605,7 +605,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyRedescribeAsync(source.Id, Descriptor(DeviceType.Switch, "switch.state"), jobId, CancellationToken.None);
 
@@ -625,7 +625,7 @@ public sealed class DeviceModelGateRehomeTests
             await edit.LogicalDevices.Where(row => row.Id == retired).ExecuteUpdateAsync(update => update.SetProperty(row => row.DeviceType, "light"));
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(s, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Light, "light.state"), CancellationToken.None);
 
@@ -641,7 +641,7 @@ public sealed class DeviceModelGateRehomeTests
         var (_, retired, s) = await SeedSwitchWithRetiredLightAsync(name, rehomedBySource: false);
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(s, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Light, "light.state"), CancellationToken.None);
 
@@ -673,7 +673,7 @@ public sealed class DeviceModelGateRehomeTests
         var changes = Substitute.For<IConfigChanges>();
 
         await using var db = WatchedDbContext.Create(name, changes, ensureFresh: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Announcer(alerts), Substitute.For<IDeviceExposureAnnouncer>())
             .ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -707,7 +707,7 @@ public sealed class DeviceModelGateRehomeTests
             });
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -734,7 +734,7 @@ public sealed class DeviceModelGateRehomeTests
         var changes = Substitute.For<IConfigChanges>();
 
         await using var db = WatchedDbContext.Create(name, changes, ensureFresh: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Announcer(alerts), Substitute.For<IDeviceExposureAnnouncer>())
             .ApplyAsync(changed.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
 
@@ -763,7 +763,7 @@ public sealed class DeviceModelGateRehomeTests
 
         var alerts = Substitute.For<IDeviceModelAlerts>();
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var gate = GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal, Announcer(alerts));
         var away = await gate.ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
         var back = await gate.ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Outlet, "outlet.state"), CancellationToken.None);
@@ -800,7 +800,7 @@ public sealed class DeviceModelGateRehomeTests
         }
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var result = await GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal)
             .ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Outlet, "outlet.state"), CancellationToken.None);
 
@@ -829,7 +829,7 @@ public sealed class DeviceModelGateRehomeTests
             });
 
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
-        var signal = new DeviceModelJobSignal();
+        var signal = Substitute.For<IDeviceModelJobSignal>();
         var gate = GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
         var away = await gate.ApplyAsync(source.Id, ModelChangeOrigin.Discovery, Descriptor(DeviceType.Switch, "switch.state"), CancellationToken.None);
         db.Helpers.Add(new Helper(clashingId, HelperType.Boolean, "kettle_on", "Kettle on", "true", "{}", firstId, userId, DateTimeOffset.UtcNow));

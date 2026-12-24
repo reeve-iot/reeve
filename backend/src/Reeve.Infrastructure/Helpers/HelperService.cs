@@ -4,7 +4,6 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
@@ -31,7 +30,7 @@ public static class HelperEventConstants
     public static string BuildSourceId(Guid helperId) => SourceIdPrefix + helperId.ToString("D");
 }
 
-public sealed partial class HelperService : IHelperService, IAsyncDisposable
+public sealed partial class HelperService : IHelperService
 {
     private static readonly Regex HelperNameRegex = HelperNameValidationRegex();
 
@@ -42,8 +41,6 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
     private readonly InfrastructureDeviceStateFeed stateFeed;
     private readonly ISystemClock clock;
     private readonly IOptions<HelpersOptions> options;
-    private readonly ILogger<HelperService> logger;
-    private readonly HelperCoalescer _coalescer;
     private readonly IExpressionDependencyWalker _dependencyWalker;
     private readonly IHelperEvaluationQueue _evaluationQueue;
     private readonly HelperTypedTreeCache _treeCache;
@@ -54,8 +51,6 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
         InfrastructureDeviceStateFeed stateFeed,
         ISystemClock clock,
         IOptions<HelpersOptions> options,
-        ILogger<HelperService> logger,
-        ILogger<HelperCoalescer> coalescerLogger,
         IExpressionDependencyWalker dependencyWalker,
         IHelperEvaluationQueue evaluationQueue,
         HelperTypedTreeCache treeCache,
@@ -65,16 +60,11 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
         this.stateFeed = stateFeed;
         this.clock = clock;
         this.options = options;
-        this.logger = logger;
         _dependencyWalker = dependencyWalker;
         _evaluationQueue = evaluationQueue;
         _treeCache = treeCache;
         _homeConfig = homeConfig;
-        _coalescer = new HelperCoalescer((id, delta, ct) => FlushCounterAsync(id, delta, ct), coalescerLogger);
     }
-
-    internal Task FlushCoalescerAsync(CancellationToken cancellationToken = default)
-        => _coalescer.FlushAllAsync(cancellationToken);
 
     public async Task<HelperDto> CreateAsync(HelperCreateInput input, CancellationToken cancellationToken)
     {
@@ -543,48 +533,14 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
 
     public async Task<HelperDto> IncrementAsync(Guid id, long delta, CancellationToken cancellationToken)
     {
-        using (var scope = scopeFactory.CreateScope())
-        {
-            var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var probe = await dbContext.Helpers
-                .AsNoTracking()
-                .SingleOrDefaultAsync(h => h.Id == id, cancellationToken)
-                .ConfigureAwait(false)
-                ?? throw new HelperNotFoundDomainException($"Helper '{id}' not found.");
-            if (probe.Type != HelperType.Counter)
-                throw new HelperNotACounterDomainException(
-                    $"Helper '{probe.Name}' is not a counter (type={probe.Type}).");
-        }
+        using var scope = scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
 
-        await _coalescer.EnqueueAsync(id, delta, cancellationToken).ConfigureAwait(false);
+        var entity = HelperDependencyGraph.IsRelational(dbContext)
+            ? await IncrementRelationalAsync(dbContext, id, delta, cancellationToken).ConfigureAwait(false)
+            : await IncrementInMemoryAsync(dbContext, id, delta, cancellationToken).ConfigureAwait(false);
 
-        var current = await GetAsync(id, cancellationToken).ConfigureAwait(false)
-            ?? throw new HelperNotFoundDomainException($"Helper '{id}' not found.");
-        return current;
-    }
-
-    private async Task FlushCounterAsync(Guid helperId, long delta, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var scope = scopeFactory.CreateScope();
-            var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-
-            if (HelperDependencyGraph.IsRelational(dbContext))
-            {
-                await FlushCounterRelationalAsync(dbContext, helperId, delta, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            else
-            {
-                await FlushCounterInMemoryAsync(dbContext, helperId, delta, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Failed to flush coalesced counter increment for helper {HelperId}.", helperId);
-        }
+        return ToDto(entity);
     }
 
     private static async Task<IDbContextTransaction?> BeginDependencyWriteTransactionAsync(
@@ -624,7 +580,7 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
         }
     }
 
-    private async Task FlushCounterRelationalAsync(
+    private async Task<Helper> IncrementRelationalAsync(
         ReeveDbContext dbContext,
         Guid helperId,
         long delta,
@@ -638,26 +594,9 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
             .AdvisoryXactLockAsync(AdvisoryLockKey.FromHashedText(helperId.ToString("N")), cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
-        var entity = await dbContext.Helpers
-            .SingleOrDefaultAsync(h => h.Id == helperId, cancellationToken)
-            .ConfigureAwait(false);
-        if (entity == null)
-        {
-            logger.LogWarning("Coalesced flush dropped: helper {HelperId} no longer exists.", helperId);
-            return;
-        }
-
-        if (entity.Type != HelperType.Counter)
-        {
-            logger.LogWarning("Coalesced flush dropped: helper {HelperId} is no longer a counter.", helperId);
-            return;
-        }
-
+        var entity = await LoadCounterAsync(dbContext, helperId, cancellationToken).ConfigureAwait(false);
         var previousValue = entity.ValueJson;
-        var currentRaw = ParseCounterValue(entity.ValueJson);
-        var config = ParseCounterConfig(entity.ConfigJson);
-        var newRaw = ApplyCounterDelta(currentRaw, delta, config);
-        var newValue = newRaw.ToString(CultureInfo.InvariantCulture);
+        var newValue = IncrementedValue(entity, delta);
 
         var now = clock.UtcNow;
         var written = await dbContext.Helpers.Where(h => h.Id == helperId && h.Type == HelperType.Counter)
@@ -665,51 +604,55 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
             .ConfigureAwait(false);
         if (written == 0)
         {
-            logger.LogWarning("Coalesced flush dropped: helper {HelperId} is no longer a counter.", helperId);
-            return;
+            throw await dbContext.Helpers.AsNoTracking().AnyAsync(h => h.Id == helperId, cancellationToken).ConfigureAwait(false)
+                ? new HelperNotACounterDomainException($"Helper '{entity.Name}' is not a counter.")
+                : new HelperNotFoundDomainException($"Helper '{helperId}' not found.");
         }
 
         entity.SetValue(newValue, now);
-        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await tx.CommitAsync(CancellationToken.None).ConfigureAwait(false);
 
-        if (previousValue != newValue)
-        {
-            await EmitChangeAsync(entity, previousValue, newValue, cancellationToken).ConfigureAwait(false);
-        }
+        await AnnounceIncrementAsync(entity, previousValue).ConfigureAwait(false);
+        return entity;
     }
 
-    private async Task FlushCounterInMemoryAsync(
+    private async Task<Helper> IncrementInMemoryAsync(
         ReeveDbContext dbContext,
         Guid helperId,
         long delta,
         CancellationToken cancellationToken)
     {
-        var entity = await dbContext.Helpers
-            .SingleOrDefaultAsync(h => h.Id == helperId, cancellationToken)
-            .ConfigureAwait(false);
-        if (entity == null)
-        {
-            logger.LogWarning("Coalesced flush dropped: helper {HelperId} no longer exists.", helperId);
-            return;
-        }
-
-        if (entity.Type != HelperType.Counter)
-        {
-            logger.LogWarning("Coalesced flush dropped: helper {HelperId} is no longer a counter.", helperId);
-            return;
-        }
-
+        var entity = await LoadCounterAsync(dbContext, helperId, cancellationToken).ConfigureAwait(false);
         var previousValue = entity.ValueJson;
-        var currentRaw = ParseCounterValue(entity.ValueJson);
-        var config = ParseCounterConfig(entity.ConfigJson);
-        var newRaw = ApplyCounterDelta(currentRaw, delta, config);
-        var newValue = newRaw.ToString(CultureInfo.InvariantCulture);
 
-        entity.SetValue(newValue, clock.UtcNow);
+        entity.SetValue(IncrementedValue(entity, delta), clock.UtcNow);
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        await EmitChangeAsync(entity, previousValue, newValue, cancellationToken).ConfigureAwait(false);
+        await AnnounceIncrementAsync(entity, previousValue).ConfigureAwait(false);
+        return entity;
     }
+
+    private static async Task<Helper> LoadCounterAsync(
+        ReeveDbContext dbContext, Guid helperId, CancellationToken cancellationToken)
+    {
+        var entity = await dbContext.Helpers
+            .SingleOrDefaultAsync(h => h.Id == helperId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new HelperNotFoundDomainException($"Helper '{helperId}' not found.");
+        if (entity.Type != HelperType.Counter)
+            throw new HelperNotACounterDomainException(
+                $"Helper '{entity.Name}' is not a counter (type={entity.Type}).");
+        return entity;
+    }
+
+    private static string IncrementedValue(Helper entity, long delta) =>
+        ApplyCounterDelta(ParseCounterValue(entity.ValueJson), delta, ParseCounterConfig(entity.ConfigJson))
+            .ToString(CultureInfo.InvariantCulture);
+
+    private Task AnnounceIncrementAsync(Helper entity, string previousValue) =>
+        previousValue == entity.ValueJson
+            ? Task.CompletedTask
+            : EmitChangeAsync(entity, previousValue, entity.ValueJson, CancellationToken.None);
 
     private Task EmitChangeAsync(Helper entity, string previousValue, string newValue, CancellationToken cancellationToken)
         => HelperEventState.EmitChangeAsync(
@@ -1064,11 +1007,6 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
         LastEvaluationDetail: h.LastEvaluationDetail,
         LastEvaluationStatusChangedAtUtc: h.LastEvaluationStatusChangedAtUtc,
         ResultType: h.ResultType);
-
-    public async ValueTask DisposeAsync()
-    {
-        await _coalescer.DisposeAsync().ConfigureAwait(false);
-    }
 
     private readonly record struct NumberConfig(double? Min, double? Max);
 

@@ -69,7 +69,7 @@ public sealed class CollapseStuckFactsTests
         var sourceGone = Collapse(Guid.NewGuid());
         db.DeviceModelJobs.AddRange(queued, running, done, sourceGone);
         await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlAsync($"UPDATE core.device_model_jobs SET state = 'running', lease_until = now() - interval '1 minute' WHERE id = {running.Id}");
+        await db.Database.ExecuteSqlAsync($"UPDATE core.device_model_jobs SET state = 'running' WHERE id = {running.Id}");
         await db.Database.ExecuteSqlAsync($"UPDATE core.device_model_jobs SET state = 'done' WHERE id = {done.Id}");
 
         var live = await new EfCollapseStuckFacts(db).ReadLiveJobIdsAsync([queued.Id, running.Id, done.Id, sourceGone.Id], CancellationToken.None);
@@ -78,7 +78,7 @@ public sealed class CollapseStuckFactsTests
     }
 
     [Fact]
-    public async Task A_stuck_row_has_the_attempts_and_no_worker_running_it()
+    public async Task A_stuck_row_has_the_attempts_and_waits_for_the_next_one()
     {
         var pluginId = Guid.NewGuid();
         await using var db = await TestDbContextFactory.CreateAsync();
@@ -86,20 +86,18 @@ public sealed class CollapseStuckFactsTests
         var source = new DeviceSource(pluginId, "strip", "Light", null, DateTimeOffset.UtcNow);
         db.LogicalDevices.Add(new LogicalDevice(Guid.NewGuid(), "Light", "Strip", null, source, DateTimeOffset.UtcNow));
         var waiting = Collapse(source.Id);
-        var expired = Collapse(source.Id);
-        var held = Collapse(source.Id);
+        var running = Collapse(source.Id);
         var fewAttempts = Collapse(source.Id);
         var sourceGone = Collapse(Guid.NewGuid());
-        db.DeviceModelJobs.AddRange(waiting, expired, held, fewAttempts, sourceGone);
+        db.DeviceModelJobs.AddRange(waiting, running, fewAttempts, sourceGone);
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync(
-            $"UPDATE core.device_model_jobs SET attempts = 5 WHERE id IN ({waiting.Id}, {expired.Id}, {held.Id}, {sourceGone.Id})");
-        await db.Database.ExecuteSqlAsync($"UPDATE core.device_model_jobs SET state = 'running', lease_until = now() - interval '1 minute' WHERE id = {expired.Id}");
-        await db.Database.ExecuteSqlAsync($"UPDATE core.device_model_jobs SET state = 'running', lease_until = now() + interval '1 minute' WHERE id = {held.Id}");
+            $"UPDATE core.device_model_jobs SET attempts = 5 WHERE id IN ({waiting.Id}, {running.Id}, {sourceGone.Id})");
+        await db.Database.ExecuteSqlAsync($"UPDATE core.device_model_jobs SET state = 'running' WHERE id = {running.Id}");
 
-        var stuck = await new EfCollapseStuckFacts(db).ReadStuckJobsAsync(5, DateTimeOffset.UtcNow, CancellationToken.None);
+        var stuck = await new EfCollapseStuckFacts(db).ReadStuckJobsAsync(5, CancellationToken.None);
 
-        stuck.Select(job => job.Id).Should().BeEquivalentTo([waiting.Id, expired.Id]);
+        stuck.Select(job => job.Id).Should().BeEquivalentTo([waiting.Id]);
     }
 
     private static DeviceModelJob Collapse(Guid sourceId)

@@ -561,9 +561,11 @@ Rules for the class:
   moment while a replica is dying, may run twice. An effect that must not happen twice claims it with a conditional
   `UPDATE` first.
 - **It throws on failure.** It does not catch an error to log it. A step that works through a list finishes the other
-  items first and then throws one error that names the ones that failed.
+  items first and then throws one error that names the ones that failed. A failed device-model job is the exception: it
+  is stored in its own row and does not fail the step.
 - **It passes `stop` on.** The token fires at the time limit and when the replica stops.
-- **It limits one run.** A long backlog is worked off in parts with `MoreToDo`.
+- **It limits one run.** A long backlog is worked off in parts with `MoreToDo`. `device-model-jobs` and
+  `device-redescribe` are the exception: a person waits for their jobs, so a run ends only when no job is due.
 - **It keeps nothing on its own.** Its instance ends with the run. What has to survive goes into the database. What may
   be lost with the replica can stay in a singleton, as the retry times of `catalogue` do.
 
@@ -573,8 +575,8 @@ Rules for the class:
 - After the grain has started, the first runs of all steps are spread over one minute.
 - "Run now" is a call to `IMaintenanceGrain`. `RunNowAsync(name)` waits for the run and answers `Completed`, `Failed` with
   the error, or `UnknownStep`. `StartNowAsync(name)` does not wait. A call that comes while the step runs waits for that
-  run and then for one more, which all such calls share. The network scan, the refresh of secrets and the storage switch
-  are started this way.
+  run and then for one more, which all such calls share. The network scan, the refresh of secrets, the storage switch and
+  the two device-model steps are started this way.
 - A step that has failed for one hour without a success raises the alert `background.step_failing`. The next success
   clears it.
 - `GET /api/system/background-work` (`home.manage`) answers the last success, the last error, since when the step fails
@@ -801,12 +803,13 @@ A run is driven by its [run grain](#the-workflow-run-grain), on the silo that ho
 the start. Which pools its blocks are in does not choose that silo. The run opens a scope grain of each pool it needs and
 calls it from there ([the block](plugins.md#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow)).
 
-### Redescribe runs on the replica that has the job
+### Redescribe is a background step
 
-The replica that claims a manual redescribe job runs it: it asks the plugin instance in its pool and applies the answer
-through the instance's event sink, which every replica can build. No other replica is asked. The job stays durable in the
-device-model job store. Its lease is at least `DeviceModel:RedescribeCallTimeout` (120 s) and is renewed while the job
-runs.
+A manual redescribe is a durable job in the device-model job store. The [step](#background-work) `device-redescribe` runs
+it: it asks the plugin instance in its pool and applies the answer through the instance's event sink, which every replica
+can build. No other replica is asked. The step runs every 30 s, and a new job starts it at once. The other model jobs run
+in `device-model-jobs`, so a plugin that answers slowly does not hold them up
+([model jobs](device-model.md#model-jobs-and-retention)).
 
 ### Logs and restart ask one named replica
 

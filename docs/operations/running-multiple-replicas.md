@@ -43,8 +43,8 @@ A replica is **running** while its silo is active. One that stopped, or that Orl
 
 A request through the `/api` proxies has 120 s to answer. A polling step's single submit may run for up to `ConfigFlow:PollingSubmitTimeoutMs` (180 s), but the `/api` proxies (the frontend image, the Compose balancer and the chart's ingress) cut the request at 120 s. The step then gets a 504 with no error code from the proxy, which the web application does not retry. A plugin keeps each poll short by running a long operation in the background and answering the poll at once.
 
-**Manual device redescribe** runs on the replica that claims the job, and that replica asks the plugin instance in its
-pool. An instance that is not running produces `failed/plugin-not-running`. While the pool is not connected, the job is
+**Manual device redescribe** runs in the [background step](#background-steps) `device-redescribe`, which asks the plugin
+instance in its pool. An instance that is not running produces `failed/plugin-not-running`. While the pool is not connected, the job is
 tried again until its deadline, and then fails with the same reason.
 
 ## Load balancing without session affinity
@@ -130,7 +130,7 @@ The Matter bridge link runs on the replica the bridge is connected to. How its c
 
 ### Background steps
 
-Periodic clean-up and refresh work is a list of steps. One replica runs them all for the whole home, and another one takes over when it stops. After such a move, and after a restart, every step runs once within the first minute. That is safe, because every step can be repeated.
+Periodic clean-up and refresh work is a list of steps. One replica runs them all for the whole home. Another one takes over within a minute after that replica stopped or was declared dead by Orleans; after a power cut that is about 75 seconds in all. After such a move, and after a restart, every step runs once within the first minute. That is safe, because every step can be repeated.
 
 System status, tab Cluster, box "Background work" shows each step with its last success, its next run and its last error. The times start again when the work moves to another replica. A step that keeps failing is tried again after five minutes at the latest, and after an hour without a success it raises the alert `background.step_failing` ([alerts](../reference/alerts.md)). How the steps work inside is in [the cluster architecture](../architecture/cluster.md#background-work).
 
@@ -143,6 +143,8 @@ System status, tab Cluster, box "Background work" shows each step with its last 
 | `command-clean-up` | Close and delete old device commands | 1 minute | A device command without an outcome after 5 minutes reads as timed out. Commands older than 90 days are deleted. |
 | `onboarding-sessions` | Close expired device setups | 1 minute | A device setup that nobody finished ends as expired or failed. Old ones are deleted. |
 | `device-follow-ups` | Follow up on changed devices | 1 minute | Alerts about devices are raised and cleared, and automations that use a removed device stop. |
+| `device-model-jobs` | Apply changes of device models | 30 seconds, and at once when there is work | After a device changed, the automations, scenes and workflows that use it are checked, and devices that replace others take over from them. |
+| `device-redescribe` | Read devices again on request | 30 seconds, and at once when there is work | A device is read again after you press Rediscover. |
 | `device-model-retention` | Delete retired devices | 1 hour | Old model events and retired devices are deleted. |
 | `device-history-orphans` | Delete the history of removed devices | 10 minutes, 1 minute while there is more | The history of removed devices is deleted. |
 | `media-paths` | Remove unused camera streams | 5 minutes, 1 minute while a path is in use | Camera paths that no camera needs any more leave the media plane. |
@@ -171,7 +173,7 @@ The workload library's reconciler, watch plane, retained-volume scan and repairs
 itself. That leadership makes a node the leader of nothing else: the node that leads plugin communication does not have
 to lead the workloads. The orphan sweep is a [background step](#background-steps).
 
-The backend cluster chooses the replica that runs the engine, and the engine starts there within 5 s. When that replica stops, the engine stops its units and another replica takes over. After a crash another replica takes over once the crashed one has been declared dead: seconds after a crashed process, about a minute after a node that lost power. Running containers are not affected in between. For seconds after a network split two engines may run; their steps are journaled and a workload row refuses a lost update.
+The backend cluster chooses the replica that runs the engine, and the engine starts there within 5 s. When that replica stops, the engine stops its units. Another replica takes over within a minute after that replica stopped or was declared dead; after a power cut that is about 75 seconds in all. Running containers are not affected in between. For seconds after a network split two engines may run; their steps are journaled and a workload row refuses a lost update.
 
 ### The lock of the workflow sweeps
 
@@ -224,7 +226,7 @@ With a synchronous PostgreSQL standby a commit waits for the standby before the 
 | A replica that missed an uninstall | It reads the installation records as soon as it learns that it missed a message, and withdraws a type that has none. A file of the type left on its disk is never loaded. |
 | An uninstall interrupted midway | The records of the type are removed in one commit. Before it the type is still installed; after it every replica withdraws the type, and a second uninstall answers 404. The stored artifact can stay behind, because object storage has no sweep. |
 | Plugin artifacts | The cluster keeps one copy of each installed artifact in object storage, and a replica reads it when it needs a file of the plugin. When the copy is missing, the replica downloads the recorded release again and puts it back. When neither has the files, the plugin's instances cannot start; the backend boots all the same ([where an installed artifact lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)). |
-| An install, update or uninstall whose replica went away | The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) ends it as `interrupted` within about half a minute after the cluster drops the replica, and the type can be installed again. |
+| An install, update or uninstall whose replica went away | The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) ends it as `interrupted` within about a minute and a half after the cluster drops the replica, and the type can be installed again. |
 | Config, options, action and repair flows | A step runs on the replica it reaches. The flow ends when the replica that holds it stops ([config and repair flows](#config-and-repair-flows-across-replicas)). |
 | Automations | Every event is evaluated once, on the replica that receives it: device and helper changes, location reports and webhook calls. Schedule and sun triggers are started by one clock for the installation, which moves to another replica when its own stops ([what happens when a replica dies](#automations-when-a-replica-dies)). |
 | Egress allowlist | Every replica reloads the allowlist after a committed edit. |
@@ -269,7 +271,7 @@ No trigger belongs to a replica, so nothing has to be moved or registered again.
 | Trigger | What happens |
 |---|---|
 | Device, helper and camera triggers | The reports go to another replica, which holds the same triggers in memory. A change that happened in between is seen at the next report, because the previous value is the state stored in PostgreSQL. |
-| Schedules and sun triggers | The clock starts on another replica: within seconds to about a minute after a crash, and about 70 seconds after a power cut. It runs what was due in between once, if it is at most 10 minutes old. An older occurrence is not run and raises `automation.schedule_missed` ([schedules](../reference/automation-and-workflows.md#schedules-and-missed-occurrences)). |
+| Schedules and sun triggers | The clock starts on another replica within a minute after its replica stopped or was declared dead by Orleans; after a power cut that is about 75 seconds in all. It runs what was due in between once, if it is at most 10 minutes old. An older occurrence is not run and raises `automation.schedule_missed` ([schedules](../reference/automation-and-workflows.md#schedules-and-missed-occurrences)). |
 | Geofences | The phone sends its next report to another replica. The zone a phone was in is stored, so a crossing that was not stored yet is seen then. |
 | Webhooks | A call whose connection breaks got no 202 and has to be repeated by its caller. Any replica answers it. A stored call without a run can remain in the history. |
 

@@ -12,7 +12,7 @@ namespace Reeve.Infrastructure.Tests.Devices.ModelChanges;
 public sealed class DeviceModelJobStoreTransactionTests
 {
     [Fact]
-    public async Task Transactional_event_enqueue_stages_the_row_without_waking_worker_before_commit()
+    public async Task Transactional_event_enqueue_stages_the_row_without_asking_for_a_run_before_commit()
     {
         var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseNpgsql("Host=unused;Database=unused;Username=unused;Password=unused").Options);

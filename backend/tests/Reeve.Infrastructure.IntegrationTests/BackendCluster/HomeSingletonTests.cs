@@ -1,9 +1,11 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Orleans;
 using Orleans.Hosting;
+using Orleans.Reminders;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Singletons;
@@ -18,7 +20,7 @@ public sealed class HomeSingletonTests : IAsyncLifetime
     private static readonly TimeSpan Generous = TimeSpan.FromMinutes(2);
 
     private readonly HomeSingletonRecorder recorder = new();
-    private readonly FakeTimeProvider applicationTime = new(new DateTimeOffset(2031, 5, 4, 3, 2, 1, TimeSpan.Zero));
+    private readonly FakeTimeProvider applicationTime = new(DateTimeOffset.UtcNow);
 
     private BackendTestCluster cluster = null!;
 
@@ -32,7 +34,7 @@ public sealed class HomeSingletonTests : IAsyncLifetime
                 services.AddBackendSiloService<HomeSingletonRecorder>();
                 services.AddHomeSingleton<IHomeSingletonProbeGrain>();
             },
-            Silo = WithoutReminderDelivery,
+            Silo = RemindOnApplicationTime,
         });
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
@@ -49,7 +51,7 @@ public sealed class HomeSingletonTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task After_a_graceful_stop_of_its_silo_a_singleton_has_ended_its_work_and_runs_on_another_one_without_a_reminder()
+    public async Task After_a_graceful_stop_of_its_silo_a_singleton_has_ended_its_work_and_runs_on_another_one_by_its_reminder()
     {
         var before = await RunningAsync();
         var silo = SiloOf(before);
@@ -62,7 +64,7 @@ public sealed class HomeSingletonTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task After_the_death_of_its_silo_a_singleton_runs_on_another_one_without_a_reminder()
+    public async Task After_the_death_of_its_silo_a_singleton_runs_on_another_one_by_its_reminder()
     {
         var before = await RunningAsync();
         var silo = SiloOf(before);
@@ -76,7 +78,7 @@ public sealed class HomeSingletonTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_singleton_moves_to_the_last_silo_without_a_reminder_although_the_leaving_one_still_answers(bool graceful)
+    public async Task A_singleton_moves_to_the_last_silo_by_its_reminder_although_the_leaving_one_still_answers(bool graceful)
     {
         var before = await RunningAsync();
         var holder = SiloOf(before);
@@ -153,9 +155,11 @@ public sealed class HomeSingletonTests : IAsyncLifetime
         (await Singleton(silo).WhereAsync()).Should().Be(running);
     }
 
-    private static void WithoutReminderDelivery(ISiloBuilder silo) =>
-        silo.AddOutgoingGrainCallFilter(call =>
-            call.MethodName == nameof(IRemindable.ReceiveReminder) ? Task.CompletedTask : call.Invoke());
+    private void RemindOnApplicationTime(ISiloBuilder silo)
+    {
+        silo.Services.AddKeyedSingleton<TimeProvider>(ReminderTimeProviderNames.Reminders, applicationTime);
+        silo.Configure<ReminderOptions>(options => options.ReminderLoadingWindow = TimeSpan.FromDays(366));
+    }
 
     private static IHomeSingletonProbeGrain Singleton(ClusterSilo silo) => silo.Grains.GetGrain<IHomeSingletonProbeGrain>(0);
 
@@ -172,12 +176,16 @@ public sealed class HomeSingletonTests : IAsyncLifetime
                 running = recorder.Activations.LastOrDefault(activation => activation != except);
                 return running is not null
                     && recorder.Count(running, HomeSingletonStep.Quick) > 0
-                    && recorder.Count(running, HomeSingletonStep.EndlessBegan) > 0;
+                    && recorder.Count(running, HomeSingletonStep.EndlessBegan) > 0
+                    && cluster.Silos.All(StarterHasEnded);
             },
             Generous,
-            "no silo runs the singleton");
+            "no silo runs the singleton, or a starter has not ended");
         return running!;
     }
+
+    private static bool StarterHasEnded(ClusterSilo silo) =>
+        silo.Main.GetServices<IHostedService>().OfType<HomeSingletonStarter>().Single().ExecuteTask is { IsCompleted: true };
 
     private ClusterSilo SiloOf(LocalProbeAnswer activation) => cluster.Silos.Single(silo => silo.Name == activation.Silo);
 
