@@ -70,6 +70,8 @@ internal sealed record WorkflowRunWorldSettings
     public bool Debugging { get; init; }
 
     public IReadOnlyList<IWorkflowBlockFactory> ExtraBlocks { get; init; } = [];
+
+    public Action<IServiceCollection>? Services { get; init; }
 }
 
 internal sealed class OffsetClock : TimeProvider
@@ -290,7 +292,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         }
     }
 
-    public async Task<Guid> AdmitAsync(bool reconcile = true)
+    public async Task<Guid> AdmitAsync(bool reconcile = true, bool recordsLogEntries = true, WorkflowRetryPolicy? retry = null)
     {
         await using var provider = BuildMain("admission");
         var store = provider.GetRequiredService<IMachineRunStore>();
@@ -303,10 +305,10 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                 await StoredRootAsync(provider), MachineLinkGates.AllowAll, checks, CancellationToken.None)
             : await compiled.LinkStartAsync(MachineLinkGates.AllowAll, checks, CancellationToken.None);
         var id = Guid.NewGuid();
-        var begin = new MachineRunStart(id, Owner, new Dictionary<string, object?>(), null, null, [], null, null);
+        var begin = new MachineRunStart(id, Owner, new Dictionary<string, object?>(), null, null, [], null, retry);
         var started = MachineCore.Start(linked, runner.PolicyFor(linked.Program), begin, Clock.GetUtcNow());
         await MachineRunAdmissions.AdmitAsync(
-            store, started, new MachineRunColumns(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true), CancellationToken.None);
+            store, started, new MachineRunColumns(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, recordsLogEntries), CancellationToken.None);
         if (reconcile)
         {
             await new MachineWorkflowKernel(WorkflowId, new MachineWorkflowKernelServices(store, Clock)).ReconcileAsync(CancellationToken.None);
@@ -463,6 +465,14 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await using var scope = provider.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionLogEntries.AsNoTracking()
             .Where(entry => entry.ExecutionLogId == executionLogId).Select(entry => (string?)entry.Message).ToListAsync();
+    }
+
+    public async Task<IReadOnlyList<WorkflowExecutionLogEntry>> EntriesAsync(Guid executionLogId)
+    {
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionLogEntries.AsNoTracking()
+            .Where(entry => entry.ExecutionLogId == executionLogId).OrderBy(entry => entry.Timestamp).ToListAsync();
     }
 
     public Task RewriteVersionAsync(Guid workflowId, IReadOnlyList<(string Id, string BlockTypeId)> nodes) =>
@@ -734,6 +744,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             services.AddSingleton<IWorkflowRunKernels>(provider =>
                 new TracedKernels(provider.GetRequiredService<WorkflowRunKernels>(), Trace));
         }
+
+        settings.Services?.Invoke(services);
     }
 
     private IWorkflowBlockFactory[] Blocks(string silo) =>

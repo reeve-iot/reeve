@@ -206,11 +206,11 @@ internal sealed class PoolHostArrangement
             $"replica {index} connects its client to the silo of {pool.Id}",
             PoolHostBounds.Admission)));
 
-    public Task WaitConnectedAtFactoryHostAsync() =>
-        Waits.UntilAsync(
-            () => pools.All(poolId => factory.Services.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == poolId)),
-            "the factory host connects its client to the silo of the pool",
-            PoolHostBounds.Admission);
+    public Task WaitConnectedAtEveryHostAsync() =>
+        Task.WhenAll(factory.Hosts.Select((host, index) => Waits.UntilAsync(
+            () => pools.All(poolId => host.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == poolId)),
+            $"live host {index} connects its client to the silo of the pool",
+            PoolHostBounds.Admission)));
 
     public async Task AddSiloAsync(HostedPool pool) => addedSilos.Add(await StartSiloAsync(pool));
 
@@ -359,7 +359,7 @@ internal sealed class PoolHostArrangement
 
     public async Task WaitPlacedEverywhereAsync(HostedPool pool, string typeId)
     {
-        await Task.WhenAll(new[] { factory.Services, B.Services, C.Services }.Select(host => Waits.UntilAsync(
+        await Task.WhenAll(factory.Hosts.Select(host => Waits.UntilAsync(
             () => host.GetRequiredService<IPoolAssignments>().PoolOf(typeId) == pool.Id,
             $"a replica reads the type {typeId} as placed in {pool.Id}",
             PoolHostBounds.Convergence)));
@@ -367,7 +367,7 @@ internal sealed class PoolHostArrangement
 
     public async Task WaitAssignedEverywhereAsync(HostedPool pool, string typeId = PluginTypeId)
     {
-        await Task.WhenAll(new[] { factory.Services, B.Services, C.Services }.Select(host => Waits.UntilAsync(
+        await Task.WhenAll(factory.Hosts.Select(host => Waits.UntilAsync(
             () => host.GetRequiredService<PluginRegistry>().Find(typeId) is PooledPluginFactory pooled && pooled.AssignedPool == pool.Id,
             $"a replica reads the type {typeId} as assigned to {pool.Id}",
             PoolHostBounds.Convergence)));

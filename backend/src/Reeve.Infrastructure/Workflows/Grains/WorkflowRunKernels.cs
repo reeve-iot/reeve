@@ -93,12 +93,13 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
     public IWorkflowRunKernel Open(Guid executionId, IMachineWakeScheduler schedule, TimeSpan retryInterval)
     {
         var execution = new WorkflowRunExecutionCount(metrics);
-        var observer = new WorkflowRunObserver(imageWarningBytes, execution, metrics, notifier, observerLogger);
-        var leaves = new WorkflowRunLeafHost(runner, scopes, scripting, execution, hold);
+        var httpCalls = new WorkflowRunHttpCalls(executionId);
+        var observer = new WorkflowRunObserver(imageWarningBytes, execution, metrics, notifier, observerLogger, httpCalls);
+        var leaves = new WorkflowRunLeafHost(runner, scopes, scripting, execution, hold, httpCalls);
         var kernel = new MachineRunKernel(
             executionId,
             new MachineRunKernelServices(
-                store, runner, leaves, schedule, eligibility, programs, observer,
+                httpCalls.Storing(store), runner, leaves, schedule, eligibility, programs, observer,
                 new MachineKernelOptions { RetryInterval = retryInterval, BlockUnavailableGiveUp = giveUp }));
         return new WorkflowRunKernel(kernel, observer, leaves, execution, debugging);
     }

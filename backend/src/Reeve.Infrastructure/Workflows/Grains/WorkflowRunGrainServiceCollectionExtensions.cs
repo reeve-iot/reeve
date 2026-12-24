@@ -7,6 +7,7 @@ using Orleans.Hosting;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
@@ -25,6 +26,7 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
         services.AddSingleton<WorkflowRunEligibility>();
         services.AddSingleton<WorkflowRunScripting>();
         services.AddSingleton<WorkflowPrograms>();
+        services.AddScoped<IWorkflowHttpCallRecorder, WorkflowHttpCallRecorder>();
         services.AddSingleton(LeafRunner);
         services.TryAddSingleton<IWorkflowRunMetrics, WorkflowRunMetrics>();
         services.AddSingleton<IMachineProgramSource>(provider => new WorkflowRunProgramSource(

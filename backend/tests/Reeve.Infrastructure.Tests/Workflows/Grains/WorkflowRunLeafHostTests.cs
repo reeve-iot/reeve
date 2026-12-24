@@ -65,7 +65,7 @@ public sealed class WorkflowRunLeafHostTests
         var (runner, program, image) = await ParkedOnAFalseCheckAsync();
         await using var provider = Provider();
         var scopes = new CountingScopes(provider.GetRequiredService<IServiceScopeFactory>());
-        await using var host = new WorkflowRunLeafHost(runner, scopes, Permitting(), Uncounted(), Unheld());
+        await using var host = new WorkflowRunLeafHost(runner, scopes, Permitting(), Uncounted(), Unheld(), NoCalls());
 
         var answer = await host.DeliverAsync(program, image, new MachineWakeDelivery("k", null, null), CancellationToken.None);
 
@@ -82,7 +82,7 @@ public sealed class WorkflowRunLeafHostTests
         var (runner, program, image) = await ParkedOnAFalseCheckAsync();
         await using var provider = Provider();
         var scopes = new CountingScopes(provider.GetRequiredService<IServiceScopeFactory>());
-        await using var host = new WorkflowRunLeafHost(runner, scopes, Permitting(), Uncounted(), Unheld());
+        await using var host = new WorkflowRunLeafHost(runner, scopes, Permitting(), Uncounted(), Unheld(), NoCalls());
 
         Func<Task> wake = resume
             ? () => host.ResumeAsync(program, image, MachineDue.TimedOut, CancellationToken.None)
@@ -101,7 +101,7 @@ public sealed class WorkflowRunLeafHostTests
         var (runner, program, image) = await ParkedOnAFalseCheckAsync();
         await using var provider = Provider();
         var scopes = new CountingScopes(provider.GetRequiredService<IServiceScopeFactory>());
-        await using var host = new WorkflowRunLeafHost(runner, scopes, Denying(image), Uncounted(), Unheld());
+        await using var host = new WorkflowRunLeafHost(runner, scopes, Denying(image), Uncounted(), Unheld(), NoCalls());
         _ = host.Services;
 
         Func<Task> wake = resume
@@ -120,7 +120,7 @@ public sealed class WorkflowRunLeafHostTests
         var (runner, program, image) = await ParkedOnAFalseCheckAsync();
         await using var provider = Provider();
         await using var host = new WorkflowRunLeafHost(
-            runner, provider.GetRequiredService<IServiceScopeFactory>(), Scripted(image, permitted).Scripting, Uncounted(), Unheld());
+            runner, provider.GetRequiredService<IServiceScopeFactory>(), Scripted(image, permitted).Scripting, Uncounted(), Unheld(), NoCalls());
 
         Func<Task> end = () => host.BeforeSleepEndsAsync(program, image, CancellationToken.None);
 
@@ -141,7 +141,7 @@ public sealed class WorkflowRunLeafHostTests
         await using var provider = Provider();
         var (scripting, scope) = Scripted(image, permitted: true);
         await using var host = new WorkflowRunLeafHost(
-            runner, provider.GetRequiredService<IServiceScopeFactory>(), scripting, Uncounted(), Unheld());
+            runner, provider.GetRequiredService<IServiceScopeFactory>(), scripting, Uncounted(), Unheld(), NoCalls());
         var delivery = new MachineWakeDelivery("k", null, null);
         await host.DeliverAsync(program, image, delivery, CancellationToken.None);
         await host.DeliverAsync(program, image, delivery, CancellationToken.None);
@@ -214,7 +214,10 @@ public sealed class WorkflowRunLeafHostTests
         provider.GetRequiredService<IServiceScopeFactory>(),
         Permitting(),
         Uncounted(),
-        Unheld());
+        Unheld(),
+        NoCalls());
+
+    private static WorkflowRunHttpCalls NoCalls() => new(Guid.NewGuid());
 
     private static InterruptedRunHold Unheld()
     {
