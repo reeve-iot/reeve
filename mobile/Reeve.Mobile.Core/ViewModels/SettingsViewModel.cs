@@ -426,6 +426,12 @@ public partial class SettingsViewModel : ObservableObject
     {
         OnboardingDefaults.Clear();
 
+        if (!MobilePermissions.MayAddDevices(sessionService?.CurrentUser))
+        {
+            HasOnboardingDefaults = false;
+            return;
+        }
+
         var offers = await onboardingApiClient.GetOffersAsync(cancellationToken);
         var groups = offers
             .GroupBy(offer => offer.Kind, StringComparer.OrdinalIgnoreCase)

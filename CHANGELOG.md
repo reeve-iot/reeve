@@ -19,6 +19,8 @@ Fixed:
 
 - **The Android app reaches a server on the home network on Android 17.** It asks for the "Nearby devices" permission
   that Android 17 requires, and the sign-in names the permission when it is missing.
+- **Settings in the Android app open without an error for everyone.** A user who may not add devices got "You do not have
+  permission to perform this action".
 - **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in
   between made the next one cost more time and memory until the run ended.
 - **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's

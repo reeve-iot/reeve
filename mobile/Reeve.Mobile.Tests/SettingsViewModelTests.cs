@@ -41,10 +41,6 @@ public sealed class SettingsViewModelTests
             IsPolling = false;
             reporter.ClearPending();
         }
-
-        public void RequestBackgroundAccess()
-        {
-        }
     }
 
     private const string ReporterLimitDetail = "This account already has 10 location reporters.";
@@ -169,6 +165,28 @@ public sealed class SettingsViewModelTests
         sut.IsBiometricAvailable.Should().BeTrue("biometric availability must load despite the home fetch failing");
         sut.BiometricUnlockEnabled.Should().BeTrue("the persisted biometric-unlock flag must load despite the home fetch failing");
         sut.OnboardingDefaults.Should().NotBeEmpty("the onboarding-default picker must load despite the home fetch failing");
+    }
+
+    [Fact]
+    public async Task A_user_who_may_not_add_devices_opens_settings_without_an_error()
+    {
+        var dialog = new FakeDialogService();
+        var onboarding = new FakeOnboardingApiClient
+        {
+            OffersHandler = _ => throw new ApiException(403, "You do not have permission to perform this action."),
+        };
+        var session = new FakeSessionService
+        {
+            CurrentUser = new CurrentUserResponse(Guid.NewGuid(), "casey", "Casey", "casey@example.test", false, [], []),
+        };
+        var sut = new SettingsViewModel(new FakeReeveApiClient(), dialog, new FakeGeolocationService(), new FakeSettingsService(),
+            new FakeBiometricAuthenticator(), onboarding, new FakeAppVersionProvider(), new RecordingBabyMonitorSessions(),
+            sessionService: session);
+
+        await sut.InitializeAsync();
+
+        dialog.Alerts.Should().BeEmpty();
+        sut.HasOnboardingDefaults.Should().BeFalse();
     }
 
     [Fact]
