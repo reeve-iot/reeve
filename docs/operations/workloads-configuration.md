@@ -66,7 +66,8 @@ change and every return of a live credential fails.
 | `Workloads:GatewayEndpoint:BackendServiceName` | `reeve-backend` | The backend Service a Kubernetes adapter pod dials when the Kubernetes gateway URL is blank: `ws://<name>.<namespace>.svc.cluster.local`, port 80. The Helm chart sets it to its own Service (`<fullname>-backend`). Set it yourself only outside the chart. On Docker it is the backend's container hostname |
 | `Workloads:GatewayEndpoint:BackendNamespace` | unset | Pins the namespace in that URL. Unset, the backend reads its own pod's namespace. Adapters in a remote cluster cannot resolve in-cluster DNS, so they need a gateway URL |
 | `Workloads:GatewayEndpoint:DefaultNamespace` | `reeve` | Used only when the pod's namespace cannot be read and the Kubernetes settings name none |
-| `Workloads:GatewayEndpoint:BackendPort` | `8080` | Docker only: `ws://<BackendServiceName>:<port>` |
+| `Workloads:GatewayEndpoint:BackendPort` | `8080` | Docker only: `ws://<BackendServiceName>:<port>`, the address of a workload on the Docker network |
+| `Workloads:GatewayEndpoint:BackendPublishedPort` | unset | Docker only: the port the backend is published on, on the machine's loopback. A workload on the host network dials `ws://127.0.0.1:<port>`. The overlay `docker-compose.docker-workloads.yml` sets it to `BACKEND_PORT`. Unset, such a workload gets the same address as the others |
 | `Workloads:GatewayEndpoint:BackendServicePort` | `80` | Kubernetes only: the Service port in that URL. The URL carries `:<port>` only when it is not 80. The chart does not set it, so a chart `service.backend.port` other than 80 needs this key or a gateway URL |
 
 This section is validated on first use, not at start.
@@ -130,6 +131,9 @@ A value is stored as written and the save validates nothing. An address that can
 - The install preflight of a Docker or Manual workload reports it as a failed check.
 - The provider form's connection test reports it in its result.
 - Rendering a Manual workload's artifacts answers `400`.
+
+A Docker gateway URL applies to every Docker workload, those on the host network included. Leave it blank and each gets
+the address that works on its network ([the gateway endpoint](#the-gateway-endpoint)).
 
 The Kubernetes entry is used as written. See [workloads](../architecture/workloads.md).
 

@@ -103,6 +103,10 @@ Changed:
 
 Fixed:
 
+- **Workloads on the host network connect on a Compose install.** The Matter bridge and the adapters of the Matter and
+  Bluetooth plugins were given an address that exists only inside the Docker network. With the Docker gateway URL blank
+  they now dial the backend's published port. An install that keeps its own copy of `docker-compose.docker-workloads.yml`
+  has to add `Workloads__GatewayEndpoint__BackendPublishedPort: ${BACKEND_PORT:-8080}` to the backend's environment.
 - **The history of a run shows the calls of the HTTP Request block again**, which 1.6.0-rc.1 left out: one log entry for
   each call, now also for a call that timed out or was cancelled
   ([the detail of a run](docs/reference/automation-and-workflows.md)).
@@ -471,7 +475,7 @@ Upgrading:
   `reset_carbon_filter`. The web application shows its fan controls, readings and filters with a reset for each filter,
   and the mobile companion shows its power and air quality on the tile. A scene does not capture the verbs. The Matter
   bridge exposes it as a Matter Air Purifier with filter monitoring and a sensor endpoint for its readings.
-- **Workloads library 1.14.1: providers degrade instead of refusing.** Docker mounts a disk scratch directory without a
+- **Workloads library 1.15.0: providers degrade instead of refusing.** Docker mounts a disk scratch directory without a
   size bound and runs a `scan-per-node` workload as one run-once container per scan; Kubernetes applies a pod without an
   `unsupportedPodPatch` the installation does not allow or that would grant more than the spec, and fills small CPU and
   memory defaults a namespace `ResourceQuota` requires. Each is reported as a degradation, not a refusal. The workload
@@ -481,7 +485,7 @@ Upgrading:
   provider also reads `limitranges` in the workload namespace: the Helm chart's workloads Role grants `get` and `list`
   on it, and an installation that manages the Role itself adds it
   ([enabling the workload provider](docs/operations/deployment.md#enabling-the-workload-provider),
-  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1141)).
+  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1150)).
 - **A camera the plane pulls from the backend keeps one path across replicas.** Each replica registered the path at
   its own pod address, so a viewer whose requests reached two replicas made them delete and re-add it in turn, closing
   the live source each time, and a Matter camera's image never settled. A replica now leaves the path on the running

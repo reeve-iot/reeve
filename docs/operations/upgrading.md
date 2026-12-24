@@ -474,7 +474,7 @@ from its revealed artifact, which carries the variable.
 `REEVE_POOL_READY_FILE` is gone. A pool no longer writes the file, and a variable of that name is ignored. A healthcheck
 that tests for the file asks the health endpoint instead.
 
-### The workloads library is 1.14.1
+### The workloads library is 1.15.0
 
 Release 1.6.0 carries it and is [a full stop](#the-full-stop) already for [the change of the plugin
 pools](#each-plugin-pool-is-a-cluster-of-its-own), so the one-time applies below happen while the fleet restarts on it.
@@ -493,6 +493,9 @@ also adds replica spread, so some workloads are applied once after the upgrade:
   path and writable by any user, which a short-lived helper container sets up before the workload starts. The daemon
   needs the helper image or must be able to pull it; otherwise the apply is refused and names the image, so load it or
   allow pulling. Removing a workload container now removes its anonymous volumes.
+- **The host network on Docker.** A workload on the host network, such as the Matter bridge, dials the backend's published
+  port when the Docker gateway URL is blank, so it is applied once more. A gateway URL set to work around this can be
+  cleared.
 - **Scans on Docker.** A `scan-per-node` workload and an operator-triggered scan now run once on Docker, as one
   run-once container on the Docker host, which counts as every node. A run that exits non-zero, dies or outlives five
   minutes records the host as a node that contributed no results.

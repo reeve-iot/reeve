@@ -17,6 +17,7 @@ public sealed class GatewayEndpointOptionsTests
             ["Workloads:GatewayEndpoint:BackendServiceName"] = "reeve",
             ["Workloads:GatewayEndpoint:DefaultNamespace"] = "home",
             ["Workloads:GatewayEndpoint:BackendPort"] = "9090",
+            ["Workloads:GatewayEndpoint:BackendPublishedPort"] = "9080",
             ["Workloads:GatewayEndpoint:BackendServicePort"] = "8443",
             ["Workloads:GatewayEndpoint:BackendNamespace"] = "backend-ns",
         }).Build();
@@ -30,6 +31,7 @@ public sealed class GatewayEndpointOptionsTests
             BackendServiceName = "reeve",
             DefaultNamespace = "home",
             BackendPort = 9090,
+            BackendPublishedPort = 9080,
             BackendServicePort = 8443,
             BackendNamespace = "backend-ns",
         });

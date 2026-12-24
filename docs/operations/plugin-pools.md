@@ -176,7 +176,7 @@ A Compose stack runs pools through the Docker workload provider, which needs the
 `docker-compose.docker-workloads.yml` ([the Docker socket](deployment.md#the-docker-socket)). The overlay mounts the
 Docker socket, joins the backend to the network `reeve-workloads` under the alias `reeve-backend`, and advertises the
 backend's egress proxy there as `reeve-backend` ([network egress](#network-egress-of-a-pool)). The provider needs no
-settings: a blank network is `reeve-workloads`, and a blank gateway URL is `ws://reeve-backend:8080`. The pool's container is on `reeve-workloads` and not on the stack's default network, so it reaches the
+settings: a blank network is `reeve-workloads`, and a blank gateway URL is `ws://reeve-backend:8080` for a pool. The pool's container is on `reeve-workloads` and not on the stack's default network, so it reaches the
 backend and its egress proxy and not the database.
 
 Only the backend that mounts the Docker socket drives the Docker provider ([running multiple
