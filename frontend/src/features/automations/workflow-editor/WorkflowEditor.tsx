@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, type ComponentProps, type Dispatch, type SetStateAction } from 'react'
+import React, { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import {
   Box,
   Paper,
@@ -46,9 +46,9 @@ import { MappingDialog } from './components/MappingDialog'
 import { ParameterDeclarationDialog } from './components/ParameterDeclarationDialog'
 import type { ConcurrencySectionValue } from './ConcurrencySection'
 import type { WorkflowParameter } from './types/workflow'
-import { buildValidationSummary, validationMessage } from './utils/validationSummary'
-import { CompileProblemPanel } from './components/CompileProblemPanel'
-import type { CompileProblem } from './components/CompileProblemPanel'
+import { buildValidationSummary } from './utils/validationSummary'
+import { FindingsPanel } from './components/FindingsPanel'
+import type { CompileProblem, FindingsPanelProps } from './components/FindingsPanel'
 import { describeNodePort, describeWorkflowParameter } from './utils/problemPortLabel'
 import { LoadedDocumentFaultNotice } from './components/LoadedDocumentFaultNotice'
 import {
@@ -276,161 +276,56 @@ function EditorToolbar(ctx: EditorToolbarProps) {
   )
 }
 
-interface RenderFindingsOverlayContext {
-  workflow: WorkflowResponse | undefined
-  setProblemsOpen: Dispatch<SetStateAction<boolean>>
-  validationSummary: ReturnType<typeof buildValidationSummary>
-  problemCount: number
-  checkFailure: string | null
-  modelFindingGroups: ReturnType<typeof groupModelFindingsByBlock>
-  compileProblems: ComponentProps<typeof CompileProblemPanel>['compile']
-  savedProblems: ComponentProps<typeof CompileProblemPanel>['saved']
-  checking: boolean
-  problemsOpen: boolean
-  labelProblemOnCanvas: ComponentProps<typeof CompileProblemPanel>['labelProblem']
-  focusFinding: ComponentProps<typeof CompileProblemPanel>['onFocus']
+interface ModelFindingsListProps {
+  draftShown: boolean
+  groups: ReturnType<typeof groupModelFindingsByBlock>
+  focusFinding: FindingsPanelProps['onFocus']
   labelOnCanvas: (nodeId: string | null, canvasPath: readonly CanvasPathSegment[]) => string
   absentBlockLabel: (blockId: string) => string
 }
 
-function renderFindingsOverlay(ctx: RenderFindingsOverlayContext) {
-  const { workflow, setProblemsOpen, validationSummary, problemCount, checkFailure, modelFindingGroups, compileProblems, savedProblems, checking, problemsOpen, labelProblemOnCanvas, focusFinding, labelOnCanvas, absentBlockLabel } = ctx
+function ModelFindingsList({ draftShown, groups, focusFinding, labelOnCanvas, absentBlockLabel }: ModelFindingsListProps) {
+  if (groups.length === 0) return null
   return (
-      <Box
-        sx={{
-          position: 'absolute',
-          bottom: 16,
-          right: 16,
-          maxWidth: 'min(480px, calc(100% - 32px))',
-          maxHeight: 'calc(100% - 32px)',
-          overflowY: 'auto',
-          zIndex: 10,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 1
-        }}
-      >
-        {(problemCount > 0 || checkFailure !== null) && (
-          <CompileProblemPanel
-            compile={compileProblems}
-            saved={savedProblems}
-            checking={checking}
-            checkFailure={checkFailure}
-            open={problemsOpen}
-            onToggle={() => setProblemsOpen((open) => !open)}
-            labelProblem={labelProblemOnCanvas}
-            onFocus={focusFinding}
-          />
-        )}
-
-        {modelFindingGroups.length > 0 && (
-          <Box data-testid="workflow-model-findings" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            {workflow?.draftVersionId && (
-              <Alert severity="info" variant="outlined" data-testid="workflow-model-findings-draft-note" sx={{ boxShadow: 1 }}>
-                These findings were raised on the published version. The canvas shows an unpublished draft, so a block
-                a finding names may have moved or be gone.
-              </Alert>
-            )}
-            {modelFindingGroups.map((group) => {
-              const clickable = group.blockId !== null && group.canvasPath !== null
-              return (
-                <Alert
-                  key={group.blockId ?? 'general'}
-                  severity={group.findings.some((finding) => finding.severity === 'Error') ? 'error' : 'warning'}
-                  variant="outlined"
-                  onClick={clickable ? () => focusFinding(group.blockId, group.canvasPath ?? ROOT_CANVAS) : undefined}
-                  sx={{ boxShadow: 1, cursor: clickable ? 'pointer' : 'default' }}
+    <Box data-testid="workflow-model-findings" sx={{ display: 'flex', flexDirection: 'column', gap: 1, p: 1.5 }}>
+      {draftShown && (
+        <Alert severity="info" variant="outlined" data-testid="workflow-model-findings-draft-note">
+          These findings were raised on the published version. The canvas shows an unpublished draft, so a block
+          a finding names may have moved or be gone.
+        </Alert>
+      )}
+      {groups.map((group) => {
+        const clickable = group.blockId !== null && group.canvasPath !== null
+        return (
+          <Alert
+            key={group.blockId ?? 'general'}
+            severity={group.findings.some((finding) => finding.severity === 'Error') ? 'error' : 'warning'}
+            variant="outlined"
+            onClick={clickable ? () => focusFinding(group.blockId, group.canvasPath ?? ROOT_CANVAS) : undefined}
+            sx={{ cursor: clickable ? 'pointer' : 'default' }}
+          >
+            {group.blockId === null || !clickable
+              ? <strong>{group.blockId === null ? 'Device model' : `${absentBlockLabel(group.blockId)} (not on the canvas)`}</strong>
+              : (
+                <Link
+                  component="button"
+                  type="button"
+                  underline="always"
+                  sx={{ fontWeight: 700 }}
+                  onClick={(event: React.MouseEvent) => { event.stopPropagation(); focusFinding(group.blockId, group.canvasPath ?? ROOT_CANVAS) }}
                 >
-                  {group.blockId === null || !clickable
-                    ? <strong>{group.blockId === null ? 'Device model' : `${absentBlockLabel(group.blockId)} (not on the canvas)`}</strong>
-                    : (
-                      <Link
-                        component="button"
-                        type="button"
-                        underline="always"
-                        sx={{ fontWeight: 700 }}
-                        onClick={(event: React.MouseEvent) => { event.stopPropagation(); focusFinding(group.blockId, group.canvasPath ?? ROOT_CANVAS) }}
-                      >
-                        {labelOnCanvas(group.blockId, group.canvasPath ?? ROOT_CANVAS)}
-                      </Link>
-                    )}
-                  <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
-                    {group.findings.map((finding) => (
-                      <Typography key={finding.id} component="li" variant="body2">{finding.message}</Typography>
-                    ))}
-                  </Box>
-                </Alert>
-              )
-            })}
-          </Box>
-        )}
-
-        {validationSummary.uniqueWarningCount > 0 && (
-          <>
-            <Alert severity="warning" variant="filled" sx={{ boxShadow: 2 }}>
-              {validationSummary.uniqueWarningCount} output warning(s) — save is still allowed
-            </Alert>
-
-            {validationSummary.groupedWarningsByNode.slice(0, 5).map((group) => (
-              <Alert
-                key={findingKey(group.nodeId, group.canvasPath)}
-                severity="warning"
-                variant="outlined"
-                onClick={() => focusFinding(group.nodeId, group.canvasPath)}
-                sx={{ boxShadow: 1, cursor: group.nodeId ? 'pointer' : 'default' }}
-              >
-                <strong>{group.nodeLabel}</strong>
-                <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
-                  {group.findings.map((finding, i) => (
-                    <Typography key={i} component="li" variant="body2">
-                      {validationMessage(finding)}
-                    </Typography>
-                  ))}
-                </Box>
-              </Alert>
-            ))}
-
-            {validationSummary.groupedWarningsByNode.length > 5 && (
-              <Alert severity="warning" variant="outlined" sx={{ boxShadow: 1 }}>
-                +{validationSummary.groupedWarningsByNode.length - 5} more group(s)
-              </Alert>
-            )}
-          </>
-        )}
-
-        {validationSummary.uniqueErrorCount > 0 && (
-          <>
-            <Alert severity="error" variant="filled" sx={{ boxShadow: 2 }}>
-              {validationSummary.totalErrorCount} validation issue(s), {validationSummary.uniqueErrorCount} unique
-            </Alert>
-
-            {validationSummary.groupedByNode.slice(0, 5).map((group) => (
-              <Alert
-                key={findingKey(group.nodeId, group.canvasPath)}
-                severity="error"
-                variant="outlined"
-                onClick={() => focusFinding(group.nodeId, group.canvasPath)}
-                sx={{ boxShadow: 1, cursor: group.nodeId ? 'pointer' : 'default' }}
-              >
-                <strong>{group.nodeLabel}</strong>
-                <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
-                  {group.findings.map((finding, i) => (
-                    <Typography key={i} component="li" variant="body2">
-                      {validationMessage(finding)}
-                    </Typography>
-                  ))}
-                </Box>
-              </Alert>
-            ))}
-
-            {validationSummary.groupedByNode.length > 5 && (
-              <Alert severity="error" variant="outlined" sx={{ boxShadow: 1 }}>
-                +{validationSummary.groupedByNode.length - 5} more group(s)
-              </Alert>
-            )}
-          </>
-        )}
-      </Box>
+                  {labelOnCanvas(group.blockId, group.canvasPath ?? ROOT_CANVAS)}
+                </Link>
+              )}
+            <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+              {group.findings.map((finding) => (
+                <Typography key={finding.id} component="li" variant="body2">{finding.message}</Typography>
+              ))}
+            </Box>
+          </Alert>
+        )
+      })}
+    </Box>
   )
 }
 
@@ -513,7 +408,7 @@ function SaveWarningDialog(ctx: SaveWarningDialogProps) {
 
 interface RenderStructuralBlockDialogContext {
   setIsStructuralBlockOpen: (value: boolean) => void
-  focusFinding: ComponentProps<typeof CompileProblemPanel>['onFocus']
+  focusFinding: FindingsPanelProps['onFocus']
   structuralFindings: ReturnType<typeof useWorkflowEditorFindings>['structure']
   removeEdge: ReturnType<typeof useWorkflowEditorStore.getState>['removeEdge']
   isStructuralBlockOpen: boolean
@@ -711,8 +606,8 @@ function lastSaveKeeping(previous: LastSave, answered: CompilationDiagnosticResp
   return { diagnostics: [...kept, ...answered], validatorFindings: answers || previous.validatorFindings }
 }
 
-function isSameFinding(left: CompilationDiagnosticResponse, right: CompilationDiagnosticResponse): boolean {
-  return left.ruleId === right.ruleId && left.portName === right.portName
+function isSameFinding(left: CompileProblem, right: CompileProblem): boolean {
+  return left.ruleId === right.ruleId && (left.portName ?? null) === (right.portName ?? null)
     && findingKey(left.nodeId, left.canvasPath) === findingKey(right.nodeId, right.canvasPath)
 }
 
@@ -1359,8 +1254,8 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
   }
   const reportedByClientCheck = (problem: ClientCheckedProblem) => isReportedByClientCheck(validationErrorFindings, problem)
   const compileProblems = compileProblemsOf(liveAnswer, liveKnown, reportedByClientCheck)
-  const savedProblems = savedProblemsOf(lastSave, liveKnown)
-  const problemCount = compileProblems.length + savedProblems.length
+  const savedProblems = savedProblemsOf(lastSave, liveKnown).filter((problem) =>
+    !reportedByClientCheck(problem) && !compileProblems.some((live) => isSameFinding(live, problem)))
   const checkFailure = checkFailureMessage(analysisError)
   const [navigationNotice, setNavigationNotice] = useState<string | null>(null)
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1558,23 +1453,42 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
       <Box sx={{ display: 'flex', flexGrow: 1, overflow: 'hidden', position: 'relative' }}>
         {graphIsThisWorkflows && <BlockPalette />}
 
-        <Box sx={{ flexGrow: 1, position: 'relative', bgcolor: 'background.default', overflow: 'hidden', minWidth: 0 }}>
-          {graphIsThisWorkflows ? (
-            <WorkflowCanvas
-              onCanvasClick={handleCanvasClick}
-              describeUnavailableBlock={describeUnavailableScriptBlock}
-              debugBreakpoints={shownBreakpoints}
-              onToggleBreakpoint={(nodeId) => void toggleBreakpoint(nodeId)}
-              debugPausedNodeId={isDebugPanelOpen ? debugSession.currentPauseNodeId : undefined}
+        <Box sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          <Box sx={{ flexGrow: 1, position: 'relative', bgcolor: 'background.default', overflow: 'hidden', minHeight: 0 }}>
+            {graphIsThisWorkflows ? (
+              <WorkflowCanvas
+                onCanvasClick={handleCanvasClick}
+                describeUnavailableBlock={describeUnavailableScriptBlock}
+                debugBreakpoints={shownBreakpoints}
+                onToggleBreakpoint={(nodeId) => void toggleBreakpoint(nodeId)}
+                debugPausedNodeId={isDebugPanelOpen ? debugSession.currentPauseNodeId : undefined}
+              />
+            ) : (
+              <DraftReadState failed={draftVersionQuery.isError && !draftVersionQuery.isFetching} onRetry={() => void draftVersionQuery.refetch()} />
+            )}
+
+            <EditorToolbar workflow={workflow} graphIsThisWorkflows={graphIsThisWorkflows} savable={savable} isSaving={isSaving} isDirty={isDirty} isInSubCanvas={isInSubCanvas} loadedDocumentFault={loadedDocumentFault} handleSave={handleSave} setIsHistoryOpen={setIsHistoryOpen} setIsParamsDialogOpen={setIsParamsDialogOpen} setIsCloseConfirmOpen={setIsCloseConfirmOpen} setIsDebugStartDialogOpen={setIsDebugStartDialogOpen} onClose={onClose} isDebugPanelOpen={isDebugPanelOpen} isDebugLoading={isDebugLoading} debugSession={debugSession} handleDebugStart={handleDebugStart} handleDebugStop={handleDebugStop} />
+          </Box>
+
+          {graphIsThisWorkflows && (
+            <FindingsPanel
+              summary={validationSummary}
+              compile={compileProblems}
+              saved={savedProblems}
+              modelFindingCount={modelFindings.data?.length ?? 0}
+              modelFindings={(
+                <ModelFindingsList
+                  draftShown={!!workflow?.draftVersionId} groups={modelFindingGroups} focusFinding={focusFinding}
+                  labelOnCanvas={labelOnCanvas} absentBlockLabel={absentBlockLabel}
+                />
+              )}
+              checking={checking}
+              checkFailure={checkFailure}
+              open={problemsOpen}
+              onToggle={() => setProblemsOpen((open) => !open)}
+              labelProblem={labelProblemOnCanvas}
+              onFocus={focusFinding}
             />
-          ) : (
-            <DraftReadState failed={draftVersionQuery.isError && !draftVersionQuery.isFetching} onRetry={() => void draftVersionQuery.refetch()} />
-          )}
-
-          <EditorToolbar workflow={workflow} graphIsThisWorkflows={graphIsThisWorkflows} savable={savable} isSaving={isSaving} isDirty={isDirty} isInSubCanvas={isInSubCanvas} loadedDocumentFault={loadedDocumentFault} handleSave={handleSave} setIsHistoryOpen={setIsHistoryOpen} setIsParamsDialogOpen={setIsParamsDialogOpen} setIsCloseConfirmOpen={setIsCloseConfirmOpen} setIsDebugStartDialogOpen={setIsDebugStartDialogOpen} onClose={onClose} isDebugPanelOpen={isDebugPanelOpen} isDebugLoading={isDebugLoading} debugSession={debugSession} handleDebugStart={handleDebugStart} handleDebugStop={handleDebugStop} />
-
-          {graphIsThisWorkflows && (validationSummary.uniqueErrorCount > 0 || validationSummary.uniqueWarningCount > 0 || problemCount > 0 || checkFailure !== null || modelFindingGroups.length > 0) && (
-            renderFindingsOverlay({ workflow, setProblemsOpen, validationSummary, problemCount, checkFailure, modelFindingGroups, compileProblems, savedProblems, checking, problemsOpen, labelProblemOnCanvas, focusFinding, labelOnCanvas, absentBlockLabel })
           )}
         </Box>
 
