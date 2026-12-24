@@ -87,7 +87,7 @@ The values shown are the defaults. `InventoryTtlMinutes` is how long a hardware-
 `MaxCandidates` is a hard cap; the oldest rows are evicted when it is exceeded. Setting `Mdns.ServiceTypes` to `[]`
 disables multicast discovery entirely.
 
-## Traps
+## Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|

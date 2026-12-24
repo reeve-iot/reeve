@@ -26,15 +26,15 @@ docker build -f services/media-plane/Dockerfile -t reeve-media-plane:local .
 ```
 
 The frontend image takes the licence file and the operating-system package notices from the repository root, which
-is why it needs the `repo` named context. `deploy/docker-compose.build.yml` builds the same images for
-[the stack](getting-started.md#running-the-stack).
+is why it needs the `repo` named context. `deploy/docker-compose.build.yml` builds the backend and the frontend
+image for [the stack](getting-started.md#running-the-stack).
 
 ## Releases
 
 A version tag (`vX.Y.Z` or `vX.Y.Z-rc.N`) starts the release workflow (`.github/workflows/release.yml`). It builds the images and pushes them
-to `ghcr.io/reeve-iot/` with the tags `1.0.0`, `1.0`, `1` and `latest`, packages the Helm chart and pushes it to
-`oci://ghcr.io/reeve-iot/charts/reeve`, publishes the NuGet packages and the npm client, and attaches the Android APK
-to the GitHub Release. The tag sets the version of the images, packages, chart and APK. The chart's `version` and `appVersion` are set to
+to `ghcr.io/reeve-iot/` with the tags `1.0.0`, `1.0`, `1` and `latest` (a prerelease image gets only its own tag),
+packages the Helm chart and pushes it to `oci://ghcr.io/reeve-iot/charts/reeve`, and attaches the Android APK
+to the GitHub Release. The tag sets the version of the images, chart and APK. The chart's `version` and `appVersion` are set to
 the tag, and the chart's default image tags follow it.
 
 A release is built from the tagged commit, not promoted from an earlier build, because the version is compiled into

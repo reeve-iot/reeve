@@ -86,8 +86,8 @@ A widget repository ships through exactly one of two channels.
 | `Oci` | Bundle files as a tar layer; the manifest lives in the registry config blob. Reference is `<registry>/<repo>:<tag>`. | The layer digest. No separate signature. |
 | `Release` | A hosted-Git release whose assets include a tar bundle plus the manifest asset `reeve-widget.json` (the file name the sync requires). The newest release syncs. | The asset checksum. |
 
-Widgets come only from repositories. There is no URL-paste import and no in-app widget authoring. A custom widget on
-a dashboard always points at an installation, and a stored widget that names none renders as not set up.
+Widgets come only from repositories, so each one has a known source and version. A custom widget on a dashboard always
+points at an installation, and a stored widget that names none renders as not set up.
 
 A repository may reference a stored credential for a private source. The token is encrypted at rest, never returned by
 any API, attachable only to a repository on the credential's own host and port (the GitHub hosts count as one), and sent only to requests that belong to that

@@ -53,7 +53,7 @@ The SDK declares no kinds. A kind is documented here, and the plugin and the cli
 | --- | --- | --- |
 | `thread.active-operational-dataset` | The hex TLV of a Thread network's active operational dataset. Hints: `extendedPanIds`, the extended PAN id of each mesh the plugin sees as comma separated hex, and `networkNames`, their names in the same order (optional). | `thread.active-operational-dataset` |
 
-## What a client that meets a step it cannot run does
+## When a client cannot run a step
 
 A client that does not support a step mode stops with a message to update the app and submits nothing. The web
 application shows that a `ClientValue` step needs the Reeve app and sends nothing.

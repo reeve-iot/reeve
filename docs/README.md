@@ -1,11 +1,12 @@
 # Reeve documentation
 
-**Setting Reeve up at home? Read the [guide](guide/what-is-reeve.md).** The other pages are the technical documentation.
+**Setting Reeve up at home? Read the [guide](guide/what-is-reeve.md).** The other pages are the technical documentation, for
+administrators and developers.
 
-Reeve is a self-hosted home-automation platform: a .NET backend, a React web app, a .NET MAUI mobile companion and a
-plugin host that runs integrations as plugins, written in .NET or in a language such as Rust or C, which are trusted code
-that runs in a pool, apart from the backend. The operator can require plugin
-signatures. This tree describes the code in this repository.
+Reeve is a self-hosted home-automation platform: a .NET backend, a React web app and an Android app built with .NET MAUI.
+Integrations are plugins, written in .NET or in a compiled language such as Rust or C. They are trusted code, they run in a
+pool apart from the backend, and the operator can require them to be signed. These pages describe the code in this
+repository.
 
 ## Where to start
 
@@ -27,7 +28,7 @@ signatures. This tree describes the code in this repository.
 - [guide/](guide/what-is-reeve.md): installing and using Reeve at home.
 - [architecture/](architecture/README.md): how the system is put together, the constraints every change keeps,
   and [security](architecture/security/authentication.md) (authentication, authorization, plugin trust,
-  network egress, secrets and audit, known limitations).
+  network egress, secrets and audit, security boundaries).
 - [operations/](operations/README.md): requirements, deployment, configuration, upgrading, backup and restore,
   secrets, observability, running more than one replica, the Matter bridge, the camera media plane and
   troubleshooting.

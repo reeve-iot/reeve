@@ -19,9 +19,9 @@ keyed by the node and the entity.
 | `ExportUnknownDevices` | `false` | Import entities ESPHome cannot classify as devices. They stay visible in the *Observed devices* view either way. |
 
 mDNS only works from a process on the same layer-2 segment as the nodes. In a cluster without host networking or
-multicast, discovery finds nothing and nodes have to be listed in `StaticHosts`. See
-[discovery traps](integrations.md#discovery-traps). An unreachable static host is retried in the background and
-does not stop the instance.
+multicast, list the nodes in `StaticHosts`, because discovery finds none there. See
+[discovery across networks](integrations.md#discovery-across-networks). An unreachable static host is retried in the
+background and does not stop the instance.
 
 ## Connection behaviour
 

@@ -1,6 +1,7 @@
 # Protocol integrations
 
-An integration is a plugin. Where it runs is a **topology** decision, not a trust decision.
+An integration is a plugin. Some bring a sidecar as well, a container that runs where the radio or the heavy runtime is.
+Which of the two shapes an integration takes is a **topology** decision, not a trust decision.
 
 | Shape | When | Example |
 |---|---|---|
@@ -48,10 +49,10 @@ frame carrying instance id, application version, spec hash and protocol version,
 string that must parse and be retained verbatim when unrecognized**, so a read loop survives a newer
 or hostile peer. Discriminating by name rather than ordinal makes a member reorder harmless.
 
-Presence is **server-owned**: a socket close or missed heartbeats mark the instance offline. This
-removes the whole class of ghost-presence bugs that last-will and retained-birth machinery produces,
-removes broker access control for sidecars, and gives one transport instead of two with precise
-per-attempt diagnostics. A manual operator exposes nothing beyond the backend URL they already expose.
+Presence is **server-owned**: a socket close or missed heartbeats mark the instance offline. There is no last
+will or retained birth message that could leave a ghost behind, sidecars need no broker accounts, and with a
+single transport every connection attempt has precise diagnostics. An operator who runs a sidecar by hand exposes
+nothing beyond the backend URL they already expose.
 
 When a plugin instance starts, each of its workload sessions whose socket this replica holds is asked to reconnect for
 a fresh snapshot. A session a peer replica holds is left to that replica.
@@ -80,12 +81,12 @@ service. Referencing broker bootstrap keys from an adapter-session workload is a
 
 ## The host needs no broker
 
-The host needs no MQTT broker and has no MQTT client, and Reeve ships no broker: nothing in device state, automations,
-the cluster or start-up goes through one. A broker the operator runs serves only MQTT plugins, such as the Zigbee2MQTT
-plugin, which connect to it with their own client. Any MQTT 3.1.1 or 5 broker works. It is not an adapter control
-plane and not an inter-replica bus. Adapters on the session plane need no broker credentials and must not be given
-any. The backend-terminated session means no broker user per workload and no externally exposed broker for manual
-deployments.
+Reeve itself needs no MQTT broker: nothing in device state, automations, the cluster or start-up goes
+through one, and the host has no MQTT client. For a home with MQTT devices, any MQTT 3.1.1 or 5 broker works. MQTT
+plugins, such as the Zigbee2MQTT plugin, connect to it with their own client, and nothing else uses it: it is not an
+adapter control plane and not an inter-replica bus. Adapters on the session plane need no broker credentials and must not
+be given any. Because the backend terminates their sessions, no workload needs a broker user and a manual deployment
+exposes no broker.
 
 The host has no broker settings and hands no broker or credentials to a plugin or a workload. There is no MQTT
 permission code, and a manifest that requests `mqtt.outbound` is refused as an unknown code. A plugin's broker
@@ -152,35 +153,33 @@ it for a while:
 
 ## Discovery topology
 
-**Protocol discovery runs where the protocol lives.** Multicast DNS is browsed by the backend
-itself, because it only works from a process sharing the devices' layer-2 segment. The other
-network-level providers (service discovery over UDP, USB, Bluetooth, address leases) run in a per-node
-discovery workload that scans **on demand, once, to completion** and then leaves nothing running,
-forwarding candidates back over the session plane. A permanently resident privileged scanner on every
-node is a standing cost and a standing attack surface for a function operators invoke rarely. A
-running plugin instance can also contribute its own discovery source with no core change.
+**Protocol discovery runs where the protocol lives.** Multicast DNS is browsed by the backend itself, because it only
+works from a process sharing the devices' layer-2 segment. The other network-level providers (service discovery over
+UDP, USB, Bluetooth, address leases) run in a per-node discovery workload that scans **on demand, once, to completion**
+and then leaves nothing running, forwarding candidates back over the session plane. Because a scan runs only when
+somebody asks for it, no privileged scanner stays resident on every node, with the standing cost and attack surface of
+one. A running plugin instance can also contribute its own discovery source with no core change.
 
 A candidate's source label is data, not a matcher type: core holds no per-vendor discovery code, and
 candidates are ephemeral and time-limited.
 
-**mDNS multicast does not traverse a pod-network overlay, and mDNS-typed candidates are not accepted
-from a remote forwarder**: the forwarded-candidate validator accepts only the non-multicast types.
-Where multicast does not propagate, protocol discovery silently finds nothing; on a
-multi-replica deployment discovery either uses the per-node workload or the operator configures instances by hand.
-Plugins for such protocols carry a static host-and-port list as the escape hatch, and a
-controller-backed discovery source is the other way to seed candidates.
+**mDNS multicast does not traverse a pod-network overlay, and mDNS-typed candidates are not accepted from a remote
+forwarder**: the forwarded-candidate validator accepts only the non-multicast types. Where multicast does not reach the
+backend, mDNS discovery finds nothing and reports no error, so plugins for such protocols also carry a static
+host-and-port list, and a controller-backed discovery source is another way to seed candidates. On a multi-replica
+deployment discovery either uses the per-node workload or the operator configures instances by hand.
 
 Candidate semantics (ephemerality, the metadata allowlist, matcher rules) are in
 [device-model.md](device-model.md) and the [discovery reference](../reference/discovery.md).
 
 ## Bluetooth
 
-**The server never does Bluetooth for Matter.** The Matter bridge advertises and commissions
-over IP and multicast DNS only, with no Bluetooth transport linked in. A new Matter device is
-commissioned by the phone's own platform commissioner, which does the Bluetooth pairing exchange and
-network provisioning; the operating system reopens the commissioning window and hands back an
-address, a passcode and a descriptor, and the app relays those over its authenticated session so the
-adapter joins the device as a second administrator **by address, over IP**.
+**The phone does the Bluetooth part of Matter pairing, so the server needs no Bluetooth radio for it.** The Matter
+bridge advertises and commissions over IP and multicast DNS only, with no Bluetooth transport linked in. A new Matter
+device is commissioned by the phone's own platform commissioner, which does the Bluetooth pairing exchange and network
+provisioning; the operating system reopens the commissioning window and hands back an address, a passcode and a
+descriptor, and the app relays those over its authenticated session so the adapter joins the device as a second
+administrator **by address, over IP**.
 
 The onboarding seam is generic: any plugin can register an onboarding provider, and the app keys
 handlers by an onboarding-kind wire string, never by plugin identity, so a replacement plugin needs no
@@ -250,14 +249,14 @@ is in [authentication](security/authentication.md).
 
 The Matter bridge is a sidecar in `services/matter-bridge` (TypeScript on matter.js) that exposes Reeve's own
 devices as one local Matter bridge node, which Apple Home, Google Home, Amazon Alexa, Home Assistant and any other
-controller commission once per ecosystem and then drive over the LAN. Cloud voice fulfilment is not part of the
-product. How the bridge works is in [Matter bridge](../reference/matter-bridge.md); running it is in
-[the operator guide](../operations/matter-bridge.md).
+controller commission once per ecosystem and then drive over the LAN. Voice assistants reach Reeve's devices the same
+way, through their own ecosystem. How the bridge works is in [Matter bridge](../reference/matter-bridge.md); running it
+is in [the operator guide](../operations/matter-bridge.md).
 
 Its backend half, the bridge link, runs on the replica that holds the bridge's session. The other replicas publish the
 state changes and button presses they see to it, and ask it to run a pairing action.
 
-## Other protocol traps
+## Notes on single protocols
 
 - **Unicast discovery to a device's own address crosses subnet boundaries; broadcast discovery does
   not.** Where a vendor protocol offers both, addressing the device directly is what makes it work
@@ -268,16 +267,15 @@ state changes and button presses they see to it, and ask it to run a pairing act
 - Vendor device identifiers can exceed 32-bit range: carry them as text, not integers. Some device
   identities are re-keyed on rediscovery, orphaning every reference; prefer the stable protocol
   identifier the vendor supplies over anything derived from a name.
-- Cast devices present self-signed certificates, so the transport accepts any certificate and there
-  is no pinning knob; the threat model assumes a trusted LAN. Serialise writes to the socket: the TLS
-  stream is not write-thread-safe.
+- Keep Cast devices on a LAN you trust. They present self-signed certificates, so the transport accepts any certificate,
+  without pinning. Serialise writes to the socket: the TLS stream is not write-thread-safe.
 - The Home Assistant discovery envelope is per-component, not per-device. Each component carries
   its own state and command topic pair, an optional availability topic, and a shared device block.
   Command payload tokens come from the discovery document's declared payloads; publishing a canonical
   token instead of the device's own payload is a silent wire break that looks like a working command.
 - Zigbee2MQTT sends availability either as a bare string or as an object with a `state` field. Parse both.
 
-## Failure modes
+## Troubleshooting
 
 | Symptom | Cause |
 |---|---|

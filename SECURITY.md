@@ -18,9 +18,10 @@ it once a fixed release is out, crediting you unless you ask not to be. Please d
 
 | Version | Supported |
 |---|---|
-| 1.0.x | Yes |
+| The newest release | Yes |
+| Older releases | Update to the newest release |
 
-Security fixes go into the newest 1.0.x release. Upgrade to it before reporting a problem you found on an older build.
+Security fixes go into the newest release. Update to it before you report a problem that you found on an older one.
 
 ## Scope
 
@@ -30,10 +31,10 @@ Security fixes go into the newest 1.0.x release. Upgrade to it before reporting 
 | Broken access control, including cross-user data access | Missing hardening on a development profile |
 | Injection of any kind | Social engineering and physical access |
 | Data exposure at rest or in transit | Anything requiring an already-compromised host or database |
-| Cryptographic weakness | Behaviour documented below as an accepted limitation |
+| Cryptographic weakness | Behaviour documented under [design decisions to know](#design-decisions-to-know) or in [security boundaries](docs/architecture/security/known-limitations.md) |
 | Server-side request forgery and egress bypass | Denial of service by ordinary resource exhaustion |
 
-There is no bug bounty programme.
+Reeve pays no bounty for a report; the credit in the advisory is yours if you want it.
 
 ## The security model in one page
 
@@ -88,12 +89,12 @@ the administration API, issuing and revoking personal access tokens, and adding 
 factor write theirs in the same transaction as the change; other audit writes are a separate
 best-effort save after the change.
 
-Detail lives in [docs/architecture/security/](docs/architecture/security/): [authentication](docs/architecture/security/authentication.md),
-[authorization](docs/architecture/security/authorization.md),
-[plugin trust](docs/architecture/security/plugin-trust.md),
-[network egress](docs/architecture/security/network-egress.md),
-[secrets and audit](docs/architecture/security/secrets-and-audit.md) and
-[known limitations](docs/architecture/security/known-limitations.md).
+Detail lives in [docs/architecture/security/](docs/architecture/security/):
+[authentication](docs/architecture/security/authentication.md),
+[authorization](docs/architecture/security/authorization.md), [plugin
+trust](docs/architecture/security/plugin-trust.md), [network egress](docs/architecture/security/network-egress.md),
+[secrets and audit](docs/architecture/security/secrets-and-audit.md) and [security
+boundaries](docs/architecture/security/known-limitations.md).
 
 ## Design decisions to know
 
@@ -106,26 +107,26 @@ its pool by ordinary reflection, and any plugin can bypass the egress guard by c
 load context of a .NET plugin exists for reload, not isolation, and the process of a native plugin limits accidents, not
 its network. Install a plugin only from a publisher you would trust to run any other program on your server.
 
-**Workflow C# scripting is unsandboxed on purpose.** The scripting block compiles and executes
-arbitrary C# in-process with full host privileges. Reflection defeats any in-process allowlist, so a
-sandbox would be theatre; access control is the control instead. Treat the scripting permission as
-equivalent to deploy access on the host, grant it to administrators only, and never evaluate
-untrusted input, such as a webhook body or a device payload, inside a script block.
+**The permission is the control for workflow C# scripting.** The scripting block compiles and runs arbitrary C# in its
+plugin's pool, with the pool's privileges and the access of the workflow's owner, and without a sandbox, because
+reflection defeats any in-process allowlist. Treat the scripting permission as equivalent to deploy access on the host,
+grant it to administrators only, and never evaluate untrusted input, such as a webhook body or a device payload, inside
+a script block.
 
-**A privileged workload's image digest is not a consent axis.** Whether a plugin update escalates
-privilege is decided server-side by comparing the consented profile against the profile derived from
-the new release and the submitted parameters. The container image digest is deliberately excluded, so
-a new build of an already-consented privileged workload applies without a fresh acknowledgement. The
-change is visible afterwards in the informational note and the audit trail, but nothing withholds it.
+**Consent to a privileged workload covers its profile and not its image digest.** Whether a plugin update escalates
+privilege is decided server-side by comparing the consented profile against the profile derived from the new release
+and the submitted parameters. The container image digest is not part of the comparison, so a new build of an
+already-consented privileged workload applies without a fresh acknowledgement. The change is visible afterwards in the
+informational note and the audit trail, but nothing withholds it. Approve such a workload only from a publisher you
+trust with later releases too.
 
-**The audit log is detection, not prevention.** Audit rows carry no append-only constraint and no
-hash chain. Write access to the database can rewrite history undetectably. Treat the audit trail as
-evidence for an operator, not as tamper-proof.
+**The audit log is evidence for an operator.** Keep write access to the database to the backend and the people who run
+it: audit rows carry no append-only constraint and no hash chain, so that access can rewrite history undetectably. Do
+not treat the trail as tamper-proof.
 
-**Egress control ends at the process boundary.** The guard and the block log cover the guarded framework
-clients, the vended plugin client and the workflow script client. A plugin that constructs a raw HTTP
-client is neither blocked nor recorded. Containing that is an infrastructure concern, such as a network
-policy or an egress firewall, and is deliberately not attempted in the application layer.
+**A network policy completes the egress control.** The guard and the block log cover the guarded framework clients, the
+vended plugin client and the workflow script client. A plugin that constructs a raw HTTP client is neither blocked nor
+recorded; contain that in your infrastructure, with a network policy or an egress firewall.
 
 **Bootstrap values must be strong.** The backend checks the signing keys for presence and a minimum length of 32
 characters, and the initial administrator password for presence only. It has no weak-value blocklist, so choose strong

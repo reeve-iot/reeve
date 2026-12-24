@@ -5,7 +5,7 @@ into the Reeve build: the manifest is embedded in the backend and parsed with th
 extension rules as a plugin's ([workloads](workloads.md#the-manifest)). The types are the Matter bridge, the
 plugin pool and the media plane.
 
-Applications and plugins do not mix. An application has its own table (`core.workload_applications`), its own
+An application stands on its own beside the plugins. It has its own table (`core.workload_applications`), its own
 consent, its own enforcement and its own API. A plugin never owns an application's workloads. The one application
 that runs plugin code is a plugin pool, whose process runs the plugin types placed in it; it is still deployed,
 consented and updated as an application, and no plugin owns it.

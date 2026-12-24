@@ -1,7 +1,7 @@
 # Install on Kubernetes
 
-For people who already run a cluster at home. If you do not, [Docker](install-docker.md) is the shorter way and does
-everything that Reeve can do on one machine.
+If you already run a cluster at home, Reeve fits right in. On a single machine, [Docker](install-docker.md) is the
+shorter way, and you get the same Reeve.
 
 You need Kubernetes 1.30 or newer with a default StorageClass (somewhere to keep the database), and Helm 3.8 or newer.
 
@@ -36,10 +36,13 @@ panel available at <http://localhost:5173> for as long as it runs.
 
 ## 3. Make it yours
 
+You can start using Reeve now. Set up the backup soon, and add the rest when you feel like it:
+
 - **A real address.** Add an Ingress with your domain and certificate:
   [Ingress](../operations/deployment.md#ingress) in the technical docs.
-- **A database that survives a broken machine.** The one above is a single copy without a backup. For a second copy that
-  takes over, use [CloudNativePG](../operations/deployment.md#postgresql-with-a-standby-cloudnativepg).
+- **A backup, and a database that survives a broken machine.** The quick installation runs one copy of the database, so
+  [set up a backup](backup.md#on-kubernetes) before you rely on it. For a second copy that takes over, use
+  [CloudNativePG](../operations/deployment.md#postgresql-with-a-standby-cloudnativepg).
 - **Several copies of Reeve.** See [run Reeve on several machines](several-machines.md).
 - **GitOps.** There is an [example for Argo CD](../operations/deployment.md#argo-cd).
 

@@ -48,8 +48,8 @@ this SignalR sanitizer. There is no server-sent-event route for workflow node da
 Every client opens the hub WebSocket directly, skipping the `/negotiate` round trip. A negotiated connection id
 exists only in the memory of the replica that issued it, and a balancer without session affinity sends the
 transport request that follows to another replica, which answers 404. A direct socket is a single request, so
-it works behind plain round-robin. The cost is the fallback: a route that drops WebSocket upgrades gets no
-realtime at all, because the hubs offer the WebSocket transport only.
+it works behind plain round-robin. The route to Reeve has to let WebSocket upgrades through: one that drops them
+gets no realtime at all, because the hubs offer the WebSocket transport only.
 
 In the web application every hub connection is built by `hubConnectionBuilder` in `frontend/src/lib/hubConnection.ts`.
 The Android app's `SignalRDeviceHubConnectionFactory` sets the same two options (WebSockets only, negotiation skipped).
@@ -113,11 +113,12 @@ See [frontend.md](../development/frontend.md#real-time-updates) for how the web 
 
 See [operations: observability](../operations/observability.md) for the full instrument catalog.
 
-## Deliberate limits
+## What the device hub sends
 
-- **No per-device or per-room subscriptions.** A connection cannot narrow what it receives below what its user
-  may see; a client that renders a few devices drops the rest of the pushes itself.
-- **No scene, workflow or helper events** on this hub — those live on other hubs.
+- **Everything its user may see.** A connection takes no per-device or per-room subscription, so a client that
+  renders a few devices drops the rest of the pushes itself.
+- **Device events, in-app notifications and baby monitor messages.** Workflow events travel on the two workflow hubs, and
+  scenes and helpers are read over REST.
 
 ## Delivery mechanics
 

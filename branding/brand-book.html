@@ -314,14 +314,14 @@
       <h1>Reeve</h1>
       <div class="sub">You own the home. Reeve runs it.</div>
     </div>
-    <div class="doc-tag">Brand Book · Internal Reference</div>
+    <div class="doc-tag">Brand Book · Reference</div>
   </div>
 </header>
 
 <section id="logo">
   <div class="wrap">
     <div class="sec-head"><span class="sec-num">01</span><h2>Logo &amp; mark</h2></div>
-    <p class="sec-intro">The mark is a tally — four verticals plus a crossing diagonal, the medieval count-of-five. It ties to the reeve's record-keeping: reeves tallied on wooden sticks before double-entry bookkeeping existed. The verticals are primary (forest, or cream on dark); the diagonal is the brass accent. No gradients, no shadows in the base mark.</p>
+    <p class="sec-intro">The mark is a tally: four verticals and a diagonal that crosses them, the old way to count to five. It comes from the reeve's record-keeping, as reeves tallied on wooden sticks before double-entry bookkeeping existed. The verticals are primary (forest, or cream on dark); the diagonal is the brass accent. No gradients, no shadows in the base mark.</p>
 
     <div class="logo-grid">
       <div class="panel">
@@ -400,7 +400,7 @@
 <section id="colour">
   <div class="wrap">
     <div class="sec-head"><span class="sec-num">02</span><h2>Colour — Heritage Tech</h2></div>
-    <p class="sec-intro">Four locked hues. No new colours, no HA-blue, no startup-purple. Permitted derived tints/shades for hovers and borders only.</p>
+    <p class="sec-intro">Four locked hues. No new colours, and no bright blues or violets. Tints and shades of the four are fine for hovers, borders and disabled states.</p>
 
     <div class="swatches">
       <div class="swatch">
@@ -454,7 +454,7 @@
 <section id="type">
   <div class="wrap">
     <div class="sec-head"><span class="sec-num">03</span><h2>Typography</h2></div>
-    <p class="sec-intro">Spectral for display and the wordmark. Inter for body and UI. JetBrains Mono for code and terminal. All MIT-safe, all from Google Fonts.</p>
+    <p class="sec-intro">Spectral for display and the wordmark. Inter for body and UI. JetBrains Mono for code and terminal. All three are open fonts from Google Fonts.</p>
 
     <h3>Display — Spectral</h3>
     <div class="type-row">
@@ -485,11 +485,10 @@
     </div>
 
     <h3 style="margin-top:36px;">Mono — JetBrains Mono</h3>
-    <div class="mono-sample"><span class="c-cmt"># reeve helm values — three replicas</span>
-<span class="c-key">backend</span>:
-  <span class="c-key">replicas</span>: <span class="c-str">3</span>
-<span class="c-key">telemetry</span>:
-  <span class="c-key">exporter</span>: <span class="c-str">otlp</span>   <span class="c-cmt"># OpenTelemetry</span></div>
+    <div class="mono-sample"><span class="c-cmt"># Helm values: three replicas</span>
+<span class="c-key">replicaCount</span>: <span class="c-str">3</span>
+<span class="c-key">frontend</span>:
+  <span class="c-key">replicaCount</span>: <span class="c-str">2</span>   <span class="c-cmt"># the web application</span></div>
 
     <h3 style="margin-top:36px;">Wordmark spec</h3>
     <div class="wordmark-spec">
@@ -524,8 +523,8 @@
           <div class="icon">
             <svg width="22" height="22" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="5" stroke-linecap="round"/></svg>
           </div>
-          <h4>Native .NET plugins</h4>
-          <p>Native .NET plugins are trusted code that runs in plugin pools, with permissions declared in the manifest.</p>
+          <h4>Plugins for your devices</h4>
+          <p>Plugins run apart from the backend, and each one shows the permissions it asks for before you install it.</p>
         </div>
 
         <h3 style="margin-top:8px;">Alert / callout</h3>
@@ -547,16 +546,16 @@
             <span class="dot" style="background:#5aa06f;"></span>
             <span class="title">operator@reeve ~</span>
           </div>
-          <div class="scr"><span class="prompt">$</span> <span class="cmd-bin">reeve</span> <span class="cmd-arg">plugin install shelly</span>
-<span class="out">→ resolving shelly from registry…</span>
-<span class="out">→ verifying signature · loading plugin</span>
-<span class="out">→ registering 4 device drivers</span>
-<span class="ok">✓ shelly installed · restart to activate</span>
+          <div class="scr"><span class="prompt">$</span> <span class="cmd-bin">docker</span> <span class="cmd-arg">compose up -d --wait</span>
+<span class="out">→ timescaledb healthy</span>
+<span class="out">→ backend healthy</span>
+<span class="out">→ frontend healthy</span>
+<span class="ok">✓ ready to set up · http://localhost:5173</span>
 <span class="prompt">$</span> <span style="opacity:.7;">▍</span></div>
         </div>
 
         <h3 style="margin-top:8px;">Inline code</h3>
-        <p style="font-size:15px;margin:0;">Reference commands inline like <code style="font-family:var(--font-mono);font-size:13px;color:var(--forest);background:#efe8da;padding:1px 6px;border-radius:4px;">reeve plugin list</code> — never in prose without the mono face.</p>
+        <p style="font-size:15px;margin:0;">Write a command in a sentence like this: <code style="font-family:var(--font-mono);font-size:13px;color:var(--forest);background:#efe8da;padding:1px 6px;border-radius:4px;">docker compose ps</code>, always in the mono face.</p>
       </div>
     </div>
   </div>

@@ -1,15 +1,15 @@
 # Energy
 
 See what the house uses at this moment, which devices use the most, and what it costs. If you have plugs that measure
-power, the first part works without any setup.
+power, you already have the first part.
 
 ## What you get without setup
 
 Open **Energy**. You see **Current draw**, **Used today** and **Top consumers**. The numbers come from every device that
 reports power or energy, such as measuring plugs.
 
-These are only the devices that measure. For the whole house you need a sensor at the main meter or in the fuse box that
-is connected to Reeve, for example through ESPHome or Zigbee2MQTT.
+To see the whole house, connect a sensor at the main meter or in the fuse box, for example through ESPHome or
+Zigbee2MQTT.
 
 ## Add your main meter
 
@@ -23,17 +23,18 @@ A meter in Reeve gives a name and a purpose to one reading of a device.
 
 ## Put the plugs behind it
 
-If the washing machine has a measuring plug, the main meter counts its electricity too. Tell Reeve, or it is counted
-twice:
+If the washing machine has a measuring plug, the main meter counts its electricity as well. Tell Reeve which is behind
+which, so that nothing is counted twice:
 
 1. Add a meter for the plug.
 2. As **Parent meter** choose `Whole house`, and save.
 
-Reeve then knows the total and what is behind it. What is left over is everything without a meter of its own.
+Reeve then knows the total and the share of the washing machine. Whatever is left over comes from everything without a
+meter of its own.
 
 ## See what it costs
 
-A tariff plan turns use into money. This example has a price for each kWh and a monthly fee.
+A tariff plan turns kilowatt-hours into money. This example has a price for each kWh and a monthly fee.
 
 1. Open **Energy > Tariff plans** and choose **Create plan**. Enter a name, **Electricity**, your currency and the day
    on which your billing month starts. As calculation mode, keep **Simple components**.
@@ -46,7 +47,8 @@ A tariff plan turns use into money. This example has a price for each kWh and a 
 
 3. On the **Configuration** tab, choose **Add component** and the type **Per unit used**. Pick `usage` and `price`.
 4. Add another component of the type **Fixed per month** for the fee.
-5. Go to **Preview & test**, choose a period and then **Calculate from recorded usage**. Compare the result with a bill.
+5. Go to **Preview & test**, choose a period and then **Calculate from recorded usage**. Compare the result with one of
+   your bills.
 
 ### A cheaper price at night
 

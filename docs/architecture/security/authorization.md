@@ -257,16 +257,15 @@ is reloaded after the report has committed, so until that load is done a new pre
 audience: reads and the push of a second report reach every active holder of `devices.view` or `devices.control`.
 Only the push of the report that creates the device is suppressed.
 
-Geofences are household data with no per-creator filter: `geofences.view` lists every geofence and
-`geofences.manage` changes or deletes any of them. Whoever may view geofences sees each one's centre and
-radius, which often reveals where the home is even when the home's own coordinates are hidden from callers
-without `locations.view` or `home.manage`; an operator who does not want that removes `geofences.view` from the
-role in the role editor (see [known limitations](known-limitations.md#viewing-geofences-shows-their-centres)).
-The geofence keeps its creator. A member's reported
-location is evaluated against every geofence, and the enter or leave latch is kept per member and zone, so
-one crossing is announced once for the member who made it. A geofence trigger with no zone fires for its
-owner's crossing of any household zone. Deleting a user deletes the geofences they created, with their
-latches; an automation that named one never fires again.
+Geofences are household data with no per-creator filter: `geofences.view` lists every geofence and `geofences.manage`
+changes or deletes any of them. Whoever may view geofences sees each one's centre and radius, which often reveals where
+the home is even when the home's own coordinates are hidden from callers without `locations.view` or `home.manage`; an
+operator who does not want that removes `geofences.view` from the role in the role editor (see [security
+boundaries](known-limitations.md#viewing-geofences-shows-their-centres)). The geofence keeps its creator. A member's
+reported location is evaluated against every geofence, and the enter or leave latch is kept per member and zone, so one
+crossing is announced once for the member who made it. A geofence trigger with no zone fires for its owner's crossing
+of any household zone. Deleting a user deletes the geofences they created, with their latches; an automation that named
+one never fires again.
 
 ### The `access` state
 
@@ -361,7 +360,7 @@ token cannot end its owner's sessions. `GET /api/auth/me` answers any authentica
 The CIDR allowlist handles dual-stack clients (`::ffff:x.y.z.w` matches `x.y.z.0/24`), an empty list never
 matches, and creating a token rejects the first malformed entry, so the 400 names the row.
 
-Scope validation is deliberately asymmetric: a permission code unknown to the catalogue, or above the
+Scope validation is asymmetric: a permission code unknown to the catalogue, or above the
 ceiling, is an error, while a known code the issuing user does not currently hold is only a warning, so a
 token can be pre-issued ahead of a role change. `GET /api/users/me/tokens/permissions` lists the codes the
 caller may put in a scope: their own permissions clamped to the ceiling.
@@ -462,7 +461,7 @@ Minimal-API endpoints and real-time hubs are not covered by the automated contro
 - A namespace check matches a whole root segment, so `ReeveWorkflow.*` counts as first-party and
   `Contoso.Reeve.X` does not.
 
-## Rules that are easy to get wrong
+## Rules to keep in mind
 
 - A workflow that runs another workflow re-checks ownership. The target id is node configuration, so the
   sub-workflow block resolves the child against the owner of the workflow running it, and a run started

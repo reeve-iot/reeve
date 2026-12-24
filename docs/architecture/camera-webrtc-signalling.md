@@ -1,6 +1,6 @@
 # Camera WebRTC signalling: what the host relays, and what it never touches
 
-Some cameras cannot be proxied. A Matter 1.5 camera speaks WebRTC and nothing else: its
+Some cameras speak WebRTC and nothing else. A Matter 1.5 camera is one of them: its
 `WebRtcTransportProvider` cluster carries SDP strings and candidate lists, and there is no HTTP origin
 to dial. For those, `ICameraMediaSource` has nothing to return, and the picture is only reachable if
 the viewer and the camera become peers, or if the shared media plane pulls the camera and becomes the
@@ -312,13 +312,13 @@ A viewer can falsify its own outcome, so the figures are operator statistics and
 decision. Viewers on networks STUN cannot cross keep fMP4, and a camera with no fMP4 rung has no picture
 there.
 
-## No relay, and no disclosure policy
+## The media plane takes the place of a relay
 
 A viewer that cannot route to a camera reaches the media plane, which answers with its own addresses and
-keeps the camera off the wire, without a component to operate, a shared secret to hold or a credential
-to mint per viewer. The host originates the `ice-servers` message only as the go-ahead a client waits for
-before building anything. Without viewer STUN it is a literal: an empty list and `all`. The viewer STUN
-setting can fill the list with `stun:` servers, and nothing else.
+keeps the camera off the wire. There is no separate relay server to operate, no shared secret to hold and
+no credential to mint per viewer. The host originates the `ice-servers` message only as the go-ahead a
+client waits for before building anything. Without viewer STUN it is a literal: an empty list and `all`.
+The viewer STUN setting can fill the list with `stun:` servers, and nothing else.
 
 ## What the viewer builds and reports
 
@@ -440,7 +440,7 @@ not a reason to retry a failed transport. With nothing below it, the negotiation
 transport's own backoff and settles a verdict only once that is spent; its recovery probe is then the
 still route, which cannot say whether a viewer slot came free, but not healing at all is worse.
 
-## What this does not change
+## What stays the same
 
 - The backend carries no media. `CameraSignal` holds SDP and candidate strings; there is no byte
   channel and no URL a plugin could hand back for the host to read frames from. A plugin that must
@@ -458,8 +458,8 @@ still route, which cannot say whether a viewer slot came free, but not healing a
 
 Implement `ICameraWebRtcSource` on the plugin instance. `OpenWebRtcSessionAsync` answers with a
 `CameraWebRtcOpening`: a session the host pushes viewer signals into, `NotSupported` when the device has
-no WebRTC, or `Refused(reason, detail)` when it has one and cannot give it now. The refusal is not
-decoration: the reference Matter camera reports one encoder, so "busy" is the ordinary answer, and the
+no WebRTC, or `Refused(reason, detail)` when it has one and cannot give it now. Expect to use the
+refusal: the reference Matter camera reports one encoder, so "busy" is the ordinary answer, and the
 detail is what the viewer is shown. Name the camera, not the gate.
 
 `CanNegotiateAsync` is the side-effect-free half. It defaults to true, and a plugin that owns every camera it publishes
@@ -490,13 +490,13 @@ A plugin that implements `ICameraPlaneIngestSource` as well owes one more thing:
 is dialled by the plane, not by the host, so it has to be one the plane can reach and it must carry the
 camera's own credentials rather than a viewer's.
 
-## What the host does and does not enforce
+## The peers choose the media path
 
-Nothing about the media path. The host forwards candidates in both directions without choosing among
-them, and reads them only where a configured plane session needs a viewer's address or type, so what each
-peer discloses is what its own stack chose to gather. The only lever is which of the two the viewer
-negotiates with, the camera or the plane. On a home network both peers are already on the LAN, so in a
-camera-direct session each learns the other's address.
+The host forwards candidates in both directions without choosing among them, and reads them only where a
+configured plane session needs a viewer's address or type, so what each peer discloses is what its own
+stack chose to gather. The only lever is which of the two the viewer negotiates with, the camera or the
+plane. On a home network both peers are already on the LAN, so in a camera-direct session each learns the
+other's address.
 
 Where the plane carries the camera, the camera is not a peer at all: the plane pulls it over RTSP or from
 this backend, and the viewer learns the plane's addresses instead, which belong to a server the operator

@@ -139,7 +139,7 @@ The backend refuses to start while any of these is set, with one message naming 
 because Reeve deploys the plane and finds its address, password and settings itself. Remove them, start again and
 deploy the media plane in Integrations, Media Plane.
 
-| Setting | Now |
+| Setting | Where it comes from |
 |---|---|
 | `Enabled` | The plane is used while its application is deployed and enabled |
 | `ControlAddress`, `SignallingAddress`, `RemuxAddress`, `RtspAddress` | Derived from the workload's name and the fixed ports |
@@ -259,9 +259,9 @@ stop together.
 
 The remux reads anonymously and its source carries no credential. The plane authenticates RTSP against the same
 account as its control API, and go2rtc keeps every registered source verbatim in a stream table its API serves back,
-so giving the remux the plane's password would publish it. The plane instead has one anonymous reader limited to
-`127.0.0.1/32` and to `read`, which only a process in its own container can be, and the entrypoint starts go2rtc with
-the password removed from its environment.
+so a source that named the plane's password would show it there. The plane instead has one anonymous reader limited to
+`127.0.0.1/32` and to `read`, which only a process in its own container can be. go2rtc holds the password only to guard
+its own API, and `/api/config`, which would return it, is not among the routes it serves.
 
 ### Passing through or re-encoding
 
@@ -306,9 +306,10 @@ What follows holds for the go2rtc in the image.
   and the backend registers one per camera when a viewer asks.
 - Seeding `streams` as an empty flow mapping breaks its YAML writer, and every write then fails with
   `yaml: line N: did not find expected key`. The configuration carries no such key.
-- It enforces `api.username` and `api.password` for callers outside loopback, but the plane configures none and the
-  backend has no setting for one, and its API dials any address a caller names. Reachability is the whole of its
-  access control ([known limitations](../architecture/security/known-limitations.md#the-remux-api-takes-no-credential)).
+- It asks callers outside loopback for `api.username` and `api.password`, and loopback callers too once
+  `api.local_auth` is on. The entrypoint sets all three, so every caller presents the plane's account. The API dials any
+  address an authenticated caller names, so keep its port on the provider's own network as well
+  ([access and topology](#access-and-topology)).
 
 A deleted camera leaves its remux stream behind. The plane path sweep does not reach the remux's table. The leftover
 entry has an idle producer that dials nothing and is cleared by a restart, because the configuration lives in a

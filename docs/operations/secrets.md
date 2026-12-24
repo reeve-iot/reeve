@@ -117,10 +117,10 @@ Rotation and recovery are in [Configuration](configuration.md#data-protection-ke
 
 ## Credentials Reeve generates
 
-The Compose stack holds no file for an optional component. Reeve generates and keeps the credentials of what it
-deploys as an application, protected with the Data Protection key ring: a plugin pool's token
-([plugin pools](plugin-pools.md#the-token-and-its-rotation)) and the media plane's password and ingest secret
-([media plane](media-plane.md#credentials)). Back up the key ring with the database.
+Optional components need no secret file of yours. Reeve generates and keeps the credentials of what it deploys as an
+application, protected with the Data Protection key ring: a plugin pool's token ([plugin
+pools](plugin-pools.md#the-token-and-its-rotation)) and the media plane's password and ingest secret ([media
+plane](media-plane.md#credentials)). Back up the key ring with the database.
 
 ## Supported Compose file combinations
 

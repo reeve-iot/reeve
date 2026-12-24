@@ -111,8 +111,8 @@ of its sources sets the name to the reported name of its primary source. The pri
 active one, because the active source moves with health and a name must not flap on every failover. A promote, reorder or
 detach takes effect at the next discovery.
 
-- A user rename pins the name for good. Resubmitting the current name pins nothing. There is no way to unpin short of the
-  database.
+- A user rename pins the name for good. Resubmitting the current name pins nothing. Only a change in the database
+  unpins it.
 - A stand-in name used when a plugin sends none is not recorded as the reported name. Neither is a name that only repeats
   the source's identifier. A name equal to the source's key is a real name, because an integration may key its devices by
   name.
@@ -641,7 +641,7 @@ one query per request and name a replacement only if the caller can view it.
 - A client's cache key travels with the command target. A control that commands a source but invalidates the logical
   device's entry refreshes nothing while appearing to succeed.
 
-## Behaviour that looks like a defect
+## Symptoms and what they mean
 
 | Symptom | Why |
 |---|---|

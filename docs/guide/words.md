@@ -1,10 +1,10 @@
 # Words used in Reeve
 
-Short explanations of the words you meet in the panel and in this guide, in alphabetical order. Where Home Assistant has
-its own word for the same thing, it is given too.
+The words you meet in the panel and in this guide, from A to Z. If you know a thing by its Home Assistant name, you'll
+find that here too.
 
-**Advanced and Basic**: the two menus of the panel, switched at the bottom of the menu. Basic is for every day, Advanced
-shows everything.
+**Advanced and Basic**: the two menus of the panel. You switch between them at the bottom of the menu. Basic holds what a
+household needs every day, Advanced shows everything.
 
 **Alert**: something Reeve wants you to look at, such as a plugin that does not start. See [alerts](alerts.md).
 
@@ -27,7 +27,8 @@ template.
 **Matter bridge**: the part that shows Reeve's devices to Apple Home, Google Home, Alexa and Home Assistant. See
 [Apple, Google and Alexa](apple-google-alexa.md).
 
-**Media plane**: an optional helper container that brings camera pictures to the browser faster. See [cameras](cameras.md).
+**Media plane**: a helper container that fetches the live picture of a camera and passes it on to everybody who watches.
+See [cameras](cameras.md).
 
 **Permission**: something an account or a plugin is allowed to do.
 
@@ -36,7 +37,7 @@ template.
 **Plugin instance**: one configured use of a plugin, for example Zigbee2MQTT with the broker on the ground floor.
 
 **Plugin pool**: the container that your plugins run in, apart from the rest of Reeve. You create one in the
-[first steps](first-steps.md), and one is enough.
+[first steps](first-steps.md), and one is enough for most homes.
 
 **Replica**: one running copy of Reeve or of a plugin pool. With several copies on several machines, your home keeps
 running when one fails. See [several machines](several-machines.md).

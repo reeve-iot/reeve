@@ -1,9 +1,10 @@
 # Network egress
 
-Everything the platform sends outbound (webhooks, integration calls, plugin HTTP, workflow script
-requests, repository fetches) passes through one shared guard. This page states what it blocks, what it
-cannot block, and how an operator opens a hole deliberately. The contributor rule is
-[every outbound client is guarded](../constraints.md#every-outbound-client-is-guarded).
+The platform's outbound requests (webhooks, integration calls, plugin HTTP, workflow script requests, repository
+fetches) pass through one shared guard, and the [few clients that connect directly](#clients-that-do-not-use-the-guard)
+are listed below. This page explains what the guard refuses, how an operator opens an address on purpose, and where a
+network policy takes over. The contributor rule is [every outbound client is
+guarded](../constraints.md#every-outbound-client-is-guarded).
 
 ## What the guard refuses
 
@@ -206,8 +207,8 @@ before anything stops ([a move reports](../plugins.md#a-move-reports)).
 A password crosses the pools' network in clear, as SOCKS5 username and password authentication does, and so do every
 destination host name and port and the whole request and answer of a plain-HTTP target (TLS on the pool's gateway URL
 does not cover this port); it protects one instance or scope and its allowlist, not the backend, and the port is to be
-reachable from the pools' network only ([known
-limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client)).
+reachable from the pools' network only ([security
+boundaries](known-limitations.md#the-egress-proxy-and-a-plugins-own-sockets)).
 
 The section has three keys, which are set together or not at all: `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port` and `Plugins:Pools:EgressProxy:AdvertisedHost`. `ListenAddress` is an IP address
@@ -272,11 +273,11 @@ closed without a reply, as for any other protocol error.
   both sides have closed (a close by one side is passed on as a half-close), when either side resets, when the binding
   is unbound, and when the host stops.
 - The per-binding limits apply to each binding, and nothing counts bindings per type. An instance, a workflow run that
-  executed a block of the type, the alert subscriber and a flow step in flight each hold a binding of
-  their own, so a type with many of them can hold as many connections and dials as its bindings allow together. Nothing
-  limits how many bindings a type holds at once, so N workflow runs that executed one of its blocks hold up to N × 256
-  connections together; what bounds them all is the backend process's limit on open files, because every relay holds two
-  sockets of the backend ([known limitations](known-limitations.md)).
+  executed a block of the type, the alert subscriber and a flow step in flight each hold a binding of their own, so a
+  type with many of them can hold as many connections and dials as its bindings allow together. Nothing limits how many
+  bindings a type holds at once, so N workflow runs that executed one of its blocks hold up to N × 256 connections
+  together; what bounds them all is the backend process's limit on open files, because every relay holds two sockets of
+  the backend ([security boundaries](known-limitations.md#the-egress-proxy-and-a-plugins-own-sockets)).
 
 A client sees these replies: `NotAllowed` for a host outside the grant and for a blocked address, `GeneralFailure` for a
 binding that is unbound or at its limit, `HostUnreachable` for a name that does not resolve, a connect timeout and any
@@ -403,13 +404,13 @@ does not; it only opens the connect-time private-address block.
 
 ## Clients that do not use the guard
 
-The camera proxy client and the media-plane control, WHEP and remux clients are built **without** the
-guard. The guard blocks RFC 1918 addresses at connect, and a Kubernetes ClusterIP is one; these clients
-exist to reach a plugin's workload or the media plane's workload, both on the provider's own network. The camera proxy's origin
-is named by the owning plugin; the media plane's address is derived from the workload Reeve deployed for it. Each client
-disables redirects, so the request goes only to the origin as named, and each has a bounded connect timeout.
-The residual risk, a plugin that controls its camera origin reaching internal addresses, is in
-[known limitations](known-limitations.md).
+The camera proxy client and the media-plane control, WHEP and remux clients are built **without** the guard. The guard
+blocks RFC 1918 addresses at connect, and a Kubernetes ClusterIP is one; these clients exist to reach a plugin's
+workload or the media plane's workload, both on the provider's own network. The camera proxy's origin is named by the
+owning plugin; the media plane's address is derived from the workload Reeve deployed for it. Each client disables
+redirects, so the request goes only to the origin as named, and each has a bounded connect timeout. A plugin that
+controls its camera origin can reach internal addresses this way, so [choose with care who may install a camera
+plugin](known-limitations.md#camera-and-media-clients-reach-internal-addresses).
 
 Some clients reach an address only an administrator sets and are not guarded, because that address is usually
 on the LAN or in the cluster: the S3 object-storage endpoint (from configuration or the storage administration
@@ -548,22 +549,22 @@ leaf, a new intermediate), after which the old rejection describes nothing that 
 another's rejection. A pooled plugin's reports have a subsystem of their own, described under
 [TLS in the pool](#tls-in-the-pool).
 
-## Limits, stated plainly
+## Containing a plugin's own connections
 
-**A plugin that constructs its own HTTP client bypasses the guard and the block log entirely.** Such a call is
-neither blocked nor recorded. Containing it is an infrastructure concern (a Kubernetes network policy or an egress
-firewall; a plugin in a pool is no exception, .NET or native, because its own sockets do not pass the proxy and no
-address or port is closed to them), and
-interception in the application layer is deliberately not attempted, because a half-scoped version would create false
-confidence. See [plugin trust](plugin-trust.md) and
-[the constraint](../constraints.md#only-the-vended-http-client-is-gated).
+**Put a Kubernetes network policy or an egress firewall around the pools to limit the connections a plugin opens
+itself.** The guard and the block log cover the client Reeve gives a plugin. A plugin that constructs its own HTTP
+client bypasses both entirely: such a call is neither blocked nor recorded. A plugin in a pool is no exception, .NET or
+native, because its own sockets do not pass the proxy and no address or port is closed to them. Reeve leaves this to
+the network layer, where every connection can be seen; intercepting only some of them in the application would create
+false confidence. See [plugin trust](plugin-trust.md) and [the
+constraint](../constraints.md#only-the-vended-http-client-is-gated).
 
 ## Rules for contributors
 
-- **Register every new outbound HTTP client with the shared guarded handler.** A bare client
-  registration silently opts out of every egress control and out of the block log. A client that must
-  reach in-cluster addresses, as the camera and media-plane clients do, disables redirects and is listed
-  in [known limitations](known-limitations.md).
+- **Register every new outbound HTTP client with the shared guarded handler.** A bare client registration silently opts
+  out of every egress control and out of the block log. A client that must reach in-cluster addresses, as the camera
+  and media-plane clients do, disables redirects and is listed in [security
+  boundaries](known-limitations.md#camera-and-media-clients-reach-internal-addresses).
 - Do not add a redirect-following handler of your own; use the safe wrapper.
 - Do not relax the connect-time check to make a test pass. Point the test at a documentation-range
   address or use the allowlist the same way an operator would.

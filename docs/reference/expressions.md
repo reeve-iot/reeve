@@ -1,9 +1,9 @@
 # Expressions
 
-A small infix language available on workflow block input ports. It replaces the three-block "fetch, compare,
-branch" chain and is not a scripting language. It is small enough to audit by hand and has no reflection or eval
-surface. The language is closed: there is no hook to register a function, and an unknown name is refused when the
-expression is typed.
+Expressions let you write a calculation or a comparison straight into the input of a workflow block, where you would
+otherwise chain three blocks to fetch, compare and branch. The language is a small infix one, small enough to audit by
+hand, with no reflection or eval surface. It is also closed: there is no hook to register a function, and an unknown name
+is refused when the expression is typed.
 
 ## The `expr:` opt-in
 
@@ -62,7 +62,7 @@ calls and variable resolution.
 | `now` (local) | `${now.localyear}`, `${now.localhour}`, `${now.localdayofweek}`, `${now.localiso}`, … | Household time zone. Both sets derive from one captured instant, so they never skew. The editor's autocomplete offers both sets, `iso` and `localiso` as `String` and every other field as `Int`. |
 | `parameter` | `${parameter.<name>}` | Workflow input parameters. |
 | `previous` | `${previous.<nodeId>.<output>}` | Outputs of nodes that run before this one on the same canvas. The node is named by its id, never its display name; the editor's *Insert value* writes the reference at the cursor (replacing any selection) and leaves the cursor in the field right after it. |
-| `helper` | `${helper.<name>}` or `${helper.<device>.<helper>}` | Resolves live against [helpers](helpers.md). One segment names a helper attached to no device; two name a helper of the live (not retired) device with that friendly name. A path that matches no helper, or more than one, is refused when the expression is checked and reads as absent in a run. Boolean answers as `Boolean`, Number as `Number`, Counter as `Int`, and DateTime as `Int`, its whole Unix seconds (the term of `${now.epoch}`); an expression-derived helper answers the result type it declared (required at create, declared once, never changed), and one that declares none is refused. |
+| `helper` | `${helper.<name>}` or `${helper.<device>.<helper>}` | Resolves live against [helpers](helpers.md). One segment names a helper attached to no device; two name a helper of the live (not retired) device with that friendly name. A path that matches no helper, or more than one, is refused when the expression is checked and reads as absent in a run. Boolean answers as `Boolean`, Number as `Number`, Counter as `Int`, and DateTime as `Int`, its whole Unix seconds (the term of `${now.epoch}`); an expression-derived helper answers the result type it declared (required at create, changed only through a [type change](helpers.md#type-change)), and one that declares none is refused. |
 
 ### What the trigger namespace holds
 
@@ -139,8 +139,7 @@ takes over. There is no lenient mode in which such a failure reads as null.
 ## Deferred evaluation
 
 Expression inputs are pre-evaluated before a block runs. The exception is the wait-for-expression block, which needs
-the literal string so the resumption service can re-run it on every helper-change event or poll tick while the run is
-suspended.
+the literal string so that it can be evaluated again at each poll tick while the run is suspended.
 
 A block factory opts an input out of pre-evaluation through its raw-expression input set, which is empty by default. A
 block that stores the expression and re-evaluates it later under its own scheduler must declare its raw-expression
@@ -149,7 +148,7 @@ input names. A block that only consumes an evaluated result needs to do nothing.
 ## Preview endpoint
 
 `POST /api/expressions/preview` takes `{ "expression": "expr:1 + 1", "contextScope": "global" }` and answers `{ "ok":
-true, "value": 2, "type": "Number", "error": null, "elapsedMicroseconds": 312 }`. A failure returns `ok: false` with
+true, "value": 2, "type": "Int", "error": null, "elapsedMicroseconds": 312 }`. A failure returns `ok: false` with
 `error: { message, position, suggestion, ruleId }`; a syntax error, a depth or node-count breach among them, answers `200`
 this way. A request the endpoint cannot take answers `400` before anything is parsed: a missing or malformed body, no
 expression, an expression over 4096 characters, a body that names `contextScope` more than once, or a context scope

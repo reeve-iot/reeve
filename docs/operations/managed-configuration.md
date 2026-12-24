@@ -1,8 +1,9 @@
 # Managed configuration
 
-An installation can take the settings of some features from its deployment instead of the admin panel. You put
-the settings in JSON files, point `Managed:Directory` at the directory that holds them, and the feature becomes
-read-only in the panel. The Helm chart does this with `managed.files` or `managed.existingConfigMap`.
+If you keep your deployment in Git, you can keep Reeve's settings there too. Put the settings of a feature in a JSON
+file, point `Managed:Directory` at the directory that holds it, and Reeve takes that feature from the file and shows it
+read-only in the admin panel. The features you don't declare stay editable in the panel, so you can start with just one.
+The Helm chart does this with `managed.files` or `managed.existingConfigMap`.
 
 This page covers how it works and the settings of every managed feature. Workload settings have their own page,
 [workloads configuration](workloads-configuration.md). The rest of the configuration is in
@@ -80,8 +81,8 @@ feature read at start only (see below).
 A change to a section read at start only is not read while the backend runs: the replica raises `configuration.pending`
 and the change applies at the next restart.
 
-**Plugin pools are not a managed feature.** A pool is a Reeve application deployed in the Pools tab ([plugin
-pools](plugin-pools.md)), and the backend refuses to start while a `Managed:Pools` section is present, with a message
+**Plugin pools are deployed in the panel.** A pool is a Reeve application that you deploy in the Pools tab ([plugin
+pools](plugin-pools.md)). The backend refuses to start while a `Managed:Pools` section is present, with a message
 that says to remove it and deploy the pools in Extensions > Plugins > Pools.
 
 A section that needs the database to be judged, such as the object storage list, is checked once the database is readable.
@@ -453,10 +454,10 @@ providers that were stored before the section was declared. A secret declared in
   "Managed": {
     "TrustedKeys": {
       "Trusted": [
-        { "Key": "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=", "Signer": "reeve", "Note": "confirmed on the release page" }
+        { "Key": "<2604 base64 characters>", "Signer": "reeve", "Note": "confirmed on the release page" }
       ],
       "Revoked": [
-        { "Key": "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=" }
+        { "Key": "<2604 base64 characters>" }
       ]
     }
   }

@@ -1,7 +1,8 @@
 # Automation and workflows
 
-A workflow is a JSON graph of typed nodes executed by topological sort. An automation binds a workflow to one or more
-triggers. This page covers the graph model, blocks, triggers, execution, waits, webhooks and the debugger.
+In Reeve you draw what should happen as a workflow, and an automation says when it runs. The workflow is a graph of typed
+blocks, stored as JSON and executed by topological sort, and the automation binds it to one or more triggers. This page
+covers the graph model, blocks, triggers, execution, waits, webhooks and the debugger.
 
 Related: [expressions](expressions.md) · [helpers](helpers.md) · [blueprints](blueprints.md).
 
@@ -466,7 +467,7 @@ after the owner may view the device again.
 
 A report between the first read and the park, a snapshot dropped under pressure, a report of a source that is not
 active, and a report without a value for the key wake nothing. The timeout bounds the wait. A predicate that fails at
-run time fails the node. Like the other waits it must sit on the root canvas.
+run time fails the node. Like the other waits it may sit inside a loop, a branch or a try/catch.
 
 **Checks.** Checks for `Property<T>`, subtype and channel inputs read static facts only. Device existence,
 retirement, whether a source declares the key and whether it is controllable are device-model facts, judged by the
@@ -524,7 +525,7 @@ channel input except another channel of its list.
 | Looping blocks enforce a maximum-iteration cap and **throw** on reaching it | Warn-and-continue is not offered. Under the default policy the throw fails the run. The outcome is configurable per node. |
 | A block computing a target set from an input **fails closed** when the input is present but unresolvable | Silently dropping an unrecognised room or device-type filter returns, and can actuate, **every device in the home**. |
 | Guard for strings before iterating a collection | A string is enumerable. Wiring one iterates its characters. |
-| Do not reflect case-sensitively over item properties | The collection filter does this, so dictionary-shaped items (every JSON-derived collection) match nothing and return empty with no error. |
+| Do not reflect case-sensitively over item properties | An object in a JSON-derived collection is a dictionary and has no such properties, so the block matches nothing and returns empty with no error. The `Filter` block reads no properties itself: it evaluates its `Predicate` expression with each item as `${item}`, and a predicate that fails fails the node. |
 | Parse operator-typed numbers with float-only styles | Permissive styles read a decimal comma as a thousands separator, inflating the value a hundred-fold. |
 | Read blocks name the device port `Device`, write blocks `DeviceId` | Pick one for a new block and keep the other as an alias. Existing graphs persist their mappings. |
 | Accept both `connections` and `edges`, case-insensitively | A definition's edge list may be spelled either way. Anything that diffs, scans, imports or migrates must handle both. |
@@ -606,9 +607,9 @@ The looping blocks take a maximum as configuration (`WhileLoop` defaults to 100 
 `IterateOver` to 10000 items), and reaching it throws. `IfElse` and `TryCatch` do not loop, so what is unbounded there
 is how long their branch takes.
 
-**No budget per run.** Nothing limits a run's total nodes, iterations or CPU. The loop maximums are the only bound,
-the author sets each with no host ceiling, and nested loops multiply: a `ForLoop` at its default inside another runs
-its body up to a hundred million times.
+**The size of a run.** The loop maximums are what bounds a run's nodes, iterations and CPU. The author sets each one, the
+host adds no ceiling of its own, and nested loops multiply: a `ForLoop` at its default inside another runs its body up to
+a hundred million times. Lower the maximums when you nest loops.
 
 **Retry.** A node's own word is `retryEnabled` (the editor's Resiliency section writes it as On or Off), and it wins
 over everything below. A `retryCount` or `retryBackoffSeconds` stored without it is ignored. With the node silent,
@@ -814,8 +815,8 @@ wait. `PollIntervalSecondsOverride` is not read. Every parked template is looked
 which can only make a wait resolve sooner than the override asked for.
 
 To control polling cadence system-wide, wrap the raw reference in a helper that carries the condition, give the
-helper a sensible cadence, and write the wait against the helper. A generic "watch any expression" trigger is not
-offered because it would bypass this.
+helper a sensible cadence, and write the wait against the helper. The same helper can start an automation, through an
+ordinary `StateChange` trigger on it.
 
 A delivery that a stopping replica did not hand over is logged with a warning and counted there; that run waits to its
 timeout and takes the timeout branch.
@@ -904,11 +905,11 @@ holds the id belongs to another user. When an id that no trigger holds is claime
 automation or the account), the history recorded under it is deleted first, so the next owner never sees the previous
 owner's calls.
 
-There is no body-signature scheme. The header secret is the whole auth model, and **an unconfigured secret leaves that
-id open to anyone who can reach the endpoint.** An unknown id, an inactive trigger and a wrong secret all return the
-same not-found response so ids cannot be enumerated. A missing or wrong secret is written to the backend log with the
-id and source address, and nothing of the call is stored. Replay sends a stored invocation down the same path, answers
-once its start is decided and does not re-check the secret.
+Give every webhook a secret. The header secret is the only credential the endpoint checks, the body carries no
+signature, and **an unconfigured secret leaves that id open to anyone who can reach the endpoint.** An unknown id, an
+inactive trigger and a wrong secret all return the same not-found response so ids cannot be enumerated. A missing or
+wrong secret is written to the backend log with the id and source address, and nothing of the call is stored. Replay
+sends a stored invocation down the same path, answers once its start is decided and does not re-check the secret.
 
 ## Debugger
 
@@ -983,7 +984,7 @@ Scene access is checked per user and per scene, with optional hidden overrides a
 the household time zone. A scene the user cannot see returns **not found**, so its existence is not disclosed. A
 visible scene outside its window is forbidden.
 
-**Scene activation is partial by design.** An undispatchable action (device removed, access denied, typed commands
+**A scene does as much as it can.** An undispatchable action (device removed, access denied, typed commands
 unsupported, value unparseable, descriptor rejected) is reported in a **skipped list** and does not abort the rest.
 Dispatched plus skipped always equals the stored action count. Devices are dispatched in parallel, at most 8 at a
 time. A fault outside the per-device skips, or a caller cancellation, aborts the whole activation.
@@ -1022,16 +1023,16 @@ The one-minute maintenance pass reconciles one Condition alert per automation, s
 missing reference (see [alerts](alerts.md#device-and-automation-alerts)). The demo seeder rebuilds demo scenes,
 dashboards and automations that have a missing reference, replacing the user's edits to them.
 
-## Traps
+## Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
 | The automation runs, the log says success, nothing happened | It was saved as a **draft**, and the automation ran the older published version. Publish, and read the banner. |
 | An automation switched itself off after a workflow was saved | The publish changed a declared input its values no longer fit (see [publishing](#publishing-and-versioning)). Fix its inputs, then re-enable it. |
 | A workflow input value silently becomes empty | An edge maps a source output that no longer exists. The dangling wire is skipped. Fix or delete the mapping. |
-| An expression referencing device state previews correctly but is **always null at run time** | The device namespace is **not populated during execution**. Read state with a device-property block and reference that node's output (see [expressions](expressions.md#device-state-in-a-workflow)). |
+| A workflow does not compile and reports `expression-unknown-namespace` on `${device.…}` or `${deviceRaw.…}` | Only a helper expression reads a device directly. Read state with a device-property block and reference that node's output (see [expressions](expressions.md#device-state-in-a-workflow)). |
 | Inside a branch, a reference to an earlier top-level node resolves to nothing | The sub-canvas is seeded only with the branching node's inputs. Carry the value in on the parent node: ticking its name in that node's **passthrough** list gives the parent the input port to wire it into. See [crossing the sub-canvas boundary](#crossing-the-sub-canvas-boundary). |
-| A suspended run never resumes and never times out | For a trigger wait, the referenced trigger belongs to a disabled automation or has a type that does not exist. For a helper-only expression wait, the named helper does not exist, so the expression stays null. |
+| A waiting run ends only with its timeout | For a trigger wait, the referenced trigger belongs to a disabled automation or has a type that does not exist. For a helper-only expression wait, the named helper does not exist, so the expression stays null. |
 | An automation never fires and System status shows `automation.trigger_unarmed` | A trigger can never fire: its type does not exist, or its schedule or configuration is invalid. The message names the type and the reason. Correct the trigger or choose another type. |
 | A scheduled automation did not run and System status shows `automation.schedule_missed` | No replica could start it within 10 minutes of its due time. Start it by hand if it still matters (see [schedules](#schedules-and-missed-occurrences)). |
 | A sun-triggered automation never fires | The home has no location. There is no execution record and the debugger shows nothing. System status carries `home.location_missing`. |
@@ -1039,23 +1040,19 @@ dashboards and automations that have a missing reference, replacing the user's e
 | A camera media link answers "the camera workload answered unexpectedly" | The plugin's retention has expired the file, and the upstream 404 is restated as a gateway error. The same wording covers a genuinely broken workload, so the age of the link tells them apart. |
 | A camera plate trigger blocks every save of its automation, including a rename | Its watched-plate list is longer than 100 entries. The cap is enforced in the editor only, so a list written through the API runs fine but cannot be saved from the editor, which re-validates every trigger on submit. Trim the list through the API. |
 
-## Not supported
+## What to use for common needs
 
-- Connection-level transforms or conditionals. Use typed ports and explicit conversion blocks.
-- A generic "watch any expression" trigger or a dedicated helper trigger type. Helpers carry the cadence lever, and
-  helper writes ride the device event sink.
-- Trigger types from plugins, and a configurable limit for a late schedule.
-- Falling back to the current version when a pinned version is missing, auto-connecting orphan roots, and
-  warn-and-continue for loop caps.
-- A per-run execution budget, sandboxing the scripting block, and a separate execution status for skipped runs.
-- Per-trigger concurrency budgets, adaptive concurrency, and a cooldown parameter on the workflow. A trigger type may
-  expose its own minimum interval (the camera triggers do), which is not a budget over runs.
-- Debugger rewind, conditional breakpoints, editing variables at a breakpoint, multi-user debugging, and breakpoints
-  persisted across sessions.
-- Pluggable execution-state backends, sub-second delays, cron-style waits and a
-  "wait until workflow X finishes" block.
-- An in-app backup button (see [backup and restore](../operations/backup-and-restore.md)) and a built-in workflow
-  marketplace (use file exchange and [checksummed blueprint repositories](blueprints.md)).
+| You want to | Use |
+|---|---|
+| Convert or test a value between two blocks | An explicit conversion or condition block. Ports are typed, and a connection only carries the value. |
+| Start an automation when a condition over several values changes | An expression-derived [helper](helpers.md) that holds the condition, and a `StateChange` trigger on it |
+| Start an automation from something a plugin reports | A `StateChange` or `DeviceEvent` trigger on the plugin's device |
+| Hold back a trigger that fires often | The minimum interval of the camera triggers, or the workflow's [run mode](#concurrency), which skips or queues a fire that comes while a run is in progress |
+| Continue when another workflow has finished | A `SubWorkflow` block, which runs the other workflow inside the caller's run |
+| Continue at a certain time, or hours later | A helper that holds the moment, and a second workflow on a `Cron` trigger ([example](#modelling-a-process-that-takes-hours-or-days)) |
+| Look at what a run holds halfway through | A breakpoint in the [debugger](#debugger), which shows the variables in scope |
+| Share a workflow | An exported file, or a [blueprint repository](blueprints.md) with checksums |
+| Back up the whole installation | A backup of the database, with your own PostgreSQL tools or the scripts that come with Reeve ([backup and restore](../operations/backup-and-restore.md)) |
 
 ## Device model disable and re-enable
 

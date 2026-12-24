@@ -1,19 +1,19 @@
 # Update Reeve
 
-An update takes a few minutes. Reeve is away for that time, and your settings and history stay. Always do it in this
-order: read, back up, update, check.
+An update takes a few minutes, and your settings and history stay as they are. Reeve is down for that time, so pick a
+moment when nobody needs it. Always go in this order: read, back up, update, check.
 
 ## 1. Read what changes
 
 Open [what is new](https://reeve-iot.dev/changelog/) and read every version between yours and the new one. The line
-**When you upgrade** names what you have to do yourself; the steps are in the
-[upgrade notes](../operations/upgrading.md). **System > System status** shows the version you run (switch the menu to **Advanced** to
-find it).
+**When you upgrade** names what you have to do yourself; the steps are in the [upgrade
+notes](../operations/upgrading.md). **System > System status** shows the version you run (switch the menu to
+**Advanced** to find it).
 
 ## 2. Back up
 
-Make a [backup](backup.md) and copy it to another machine. This is your only way back: an older Reeve does not start
-with a database that a newer one has changed.
+Make a [backup](backup.md) and copy it to another machine. With it you can return to the version you had. It is the only
+way back, because an older Reeve does not start with a database that a newer one has changed.
 
 ## 3. Update
 
@@ -31,7 +31,8 @@ docker compose up -d --wait
 The last command returns when Reeve is ready. Your `.env` and your passwords are not touched. If your `.env` has a line
 `REEVE_VERSION`, delete it, or you stay on that version.
 
-Do not use Watchtower or a similar tool for Reeve. It would skip the changelog and the backup.
+If Watchtower or a similar tool updates your containers, leave Reeve out of it. It would skip the changelog and the
+backup.
 
 ### Kubernetes
 
@@ -74,7 +75,7 @@ To go back to the old version with Docker:
 3. `docker compose up -d --wait timescaledb`
 4. [Restore the backup](backup.md#restore-on-the-same-machine) that you made in step 2.
 
-You lose what happened since that backup.
+That takes Reeve back to the moment of the backup, and anything that happened after it is lost.
 
 ## Next
 

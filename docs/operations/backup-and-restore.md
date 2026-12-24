@@ -1,12 +1,14 @@
 # Backup and restore
 
-Reeve keeps its data in PostgreSQL, so the tools you trust for any other database work here too. Reeve adds scripts that
-back up, restore and verify, and labels on the volumes worth keeping. You choose how often a backup runs, how long it is
-kept and where. Monitor the backup job and test a restore: Reeve does not raise an alert when a backup is missing.
+Reeve fits into the backup you already have. Its data is in PostgreSQL, so the tools you trust for any other database
+work here too, and scripts that back up, restore and verify are included. The volumes worth keeping carry labels that a
+backup tool can select. How often a backup runs, how long it is kept and where it goes are up to you. Set an alert for a
+failed or missing backup in the scheduler or the monitoring you already run, because Reeve does not watch that job, and
+test a restore now and then.
 
 ## What to back up
 
-| Thing | Verdict | Note |
+| Thing | Back it up | Note |
 |---|---|---|
 | PostgreSQL with the TimescaleDB extension | **Required** | Holds everything: devices, telemetry and history, automations, scenes, dashboards, accounts, roles and sign-in sessions, integration metadata, the Data Protection key ring and the audit trail. While object storage stays on the built-in `db` provider, a database backup is a complete backup |
 | Object storage on a filesystem or S3 provider | **Required if the active provider is one** | After a switch, plugin artifacts, plugin-owned objects, installed blueprints and widgets and debug blobs live under the provider's root path or in its bucket, and the database only names that provider as active. Back up the directory or bucket together with the database and restore both: a database restored alone points at objects that are gone. On Compose, a filesystem provider's root path is a volume you add and mount into every backend; the shipped file declares none |
@@ -36,12 +38,12 @@ The three scripts find the database container of the Compose project named by `C
 environment or the environment file, `deploy` by default), so a stack started with `-p <name>` needs
 `COMPOSE_PROJECT_NAME=<name>` in its environment file. `TIMESCALEDB_CONTAINER` names the container directly.
 
-On Kubernetes, prefer a PostgreSQL operator with an object-store backend: automated backups, point-in-time
-recovery, atomic snapshots without locking live connections, fast parallel recovery. A general
-cluster-backup tool works too, at the cost of a filesystem copy rather than native streaming. On a single
-machine, a cron job around the backup script is enough. The three scripts ask for a missing value only on a
-terminal; run without one, as under cron, the backup and verification scripts stop with an error that names the
-missing value, so a scheduled backup never waits on a prompt (`%` is escaped in a crontab):
+On Kubernetes, prefer a PostgreSQL operator with an object-store backend: automated backups, point-in-time recovery,
+atomic snapshots without locking live connections, fast parallel recovery. A general cluster-backup tool works too; it
+copies the file system instead of streaming from the database. On a single machine, a cron job around the backup script
+is enough. The three scripts ask for a missing value only on a terminal; run without one, as under cron, the backup and
+verification scripts stop with an error that names the missing value, so a scheduled backup never waits on a prompt (`%`
+is escaped in a crontab):
 
 ```
 0 3 * * * cd /opt/reeve && ./deploy/scripts/backup-db.sh --output deploy/backups/reeve-$(date +\%Y\%m\%d).sql.gz
@@ -56,7 +58,7 @@ every upgrade**, and before any significant change to automations.
 
 ## Verifying a backup
 
-Do not find out that a backup is corrupt when you need it.
+Check a backup before the day you need it. The script restores it beside your live database and leaves that untouched.
 
 ```bash
 ./deploy/scripts/verify-backup.sh --input deploy/backups/<file>.sql.gz [--env-file PATH]
@@ -128,14 +130,14 @@ The backup is taken without owners and privileges, so every restored object belo
 restore. **Restore as the application's own role**, or reassign ownership afterwards; an object recreated
 as a superuser can break exactly one query path and leave the rest working.
 
-A backup older than the running binary's schema is brought forward by the boot migration. A backup newer
-than the binary does not restore into it: there are no downgrade shims.
+A backup older than the running binary's schema is brought forward by the boot migration. A backup newer than the binary
+does not restore into it: run the release the backup was taken on, or a later one.
 
 ### Total loss
 
 1. Provision new infrastructure and generate **new** secrets: signing key and initial administrator
    password.
-2. Start the database, cache and broker only. Leave the backend down.
+2. Start the database only. Leave the backend down.
 3. Wait for the database to report ready.
 4. Restore the archive. If the active object-storage provider is a filesystem or S3 provider, restore its directory or
    bucket to the location the provider names too.
@@ -144,13 +146,13 @@ than the binary does not restore into it: there are no downgrade shims.
 
 ### Moving an installation to new hardware
 
-There is no in-app transfer. Move an installation the way you recover from total loss: take a backup,
-provision the new host and restore it there, with the directory or bucket of a filesystem or S3 object-storage
-provider at the location the provider names. Restore the Data Protection key table and keep the application
-discriminator (see [Encrypted values and the key ring](#encrypted-values-and-the-key-ring)), or every stored
-secret becomes unreadable. Carry retained workload volumes over as a snapshot or archive, or adopt them on
-the new host as in [Workload volumes survived, the database did not](#workload-volumes-survived-the-database-did-not).
-Passkeys keep working only when the new host serves the same relying-party identifier, the same domain.
+Moving works the way a recovery from total loss does: take a backup, provision the new host and restore it there, with
+the directory or bucket of a filesystem or S3 object-storage provider at the location the provider names. Restore the
+Data Protection key table and keep the application discriminator (see [Encrypted values and the key
+ring](#encrypted-values-and-the-key-ring)), or every stored secret becomes unreadable. Carry retained workload volumes
+over as a snapshot or archive, or adopt them on the new host as in [Workload volumes survived, the database did
+not](#workload-volumes-survived-the-database-did-not). Passkeys keep working only when the new host serves the same
+relying-party identifier, the same domain.
 
 ### Workload volumes survived, the database did not
 
@@ -176,11 +178,11 @@ specification. Both need `workloads.approve`.
 
 ### Fabric and credential volumes
 
-The Matter bridge's fabric storage lives on its own volume, keyed by a deployment-stable node identifier.
-There is no in-app export: recovery is a volume snapshot or a volume archive, and losing the volume means
-re-commissioning every ecosystem. Credential writes are flushed synchronously when commissioning completes,
-so a hard kill immediately afterwards still leaves the fabric intact. At start the bridge deletes controller
-entries left for a fabric that no longer exists and logs each one.
+The Matter bridge's fabric storage lives on its own volume, keyed by a deployment-stable node identifier. Back it up
+with a volume snapshot or a volume archive, which is the only way to recover it: losing the volume without one means
+re-commissioning every ecosystem. Credential writes are flushed synchronously when commissioning completes, so a hard
+kill immediately afterwards still leaves the fabric intact. At start the bridge deletes controller entries left for a
+fabric that no longer exists and logs each one.
 
 ## Encrypted values and the key ring
 
@@ -224,14 +226,14 @@ key and restore the original one, reverse the index rename, reverse the table re
 foreign key. Before any of it: scale the backend to zero, take a fresh backup, confirm the extension is present,
 confirm nothing is in flight.
 
-**Leave the migration ledger alone during such surgery.** It holds the rows that describe the schema;
-deleting them makes the next boot rebuild every table from scratch. The database stays knowingly out of step
-with the model until the object is converted back; that is the intended state, not a fault. If a step fails
-partway, do not run single steps again from a partial state: restore from the pre-flight backup.
+**Leave the migration ledger alone during such surgery.** It holds the rows that describe the schema; deleting them
+makes the next boot rebuild every table from scratch. The database stays out of step with the model until the object is
+converted back, and that is expected. If a step fails partway, do not run single steps again from a partial state:
+restore from the pre-flight backup.
 
 ## Erasing one subject
 
-Audit entries have no erasure surface in the product: export the subject's rows, then delete by user
-identifier in the database. Retention is a bulk delete on a regular indexed table, so it shows up as write
-load and table bloat rather than an instant chunk drop: reindex and vacuum afterwards, and shorten retention
-to what you need ([History and retention](configuration.md#history-and-retention)).
+To erase one person's audit entries, export the subject's rows, then delete them by user identifier in the database.
+Retention is a bulk delete on a regular indexed table, so it shows up as write load and table bloat rather than an
+instant chunk drop: reindex and vacuum afterwards, and shorten retention to what you need ([History and
+retention](configuration.md#history-and-retention)).

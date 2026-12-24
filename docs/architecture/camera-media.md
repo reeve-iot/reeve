@@ -26,9 +26,8 @@ the media plane and relays the viewer's negotiation with it. Reeve core stores n
 A camera workload is never exposed to the browser, the LAN or the internet: clients know only Reeve's own
 routes under the device, and the backend dials the workload in-process. Access control then applies to every
 frame, including per-user device overrides, and the operator configures nothing. Any new transport must
-survive HTTP or a WebSocket; a client that "just needs the stream URL" is asking for something that does not
-exist. Breaking this produces a working-looking system with no error: a picture that bypasses every access
-check.
+survive HTTP or a WebSocket, and every client uses Reeve's route, including one that "just needs the stream
+URL". Breaking this raises no error and still shows a picture, one that bypasses every access check.
 
 ### A plugin-supplied media path stays inside its declared origin
 
@@ -110,8 +109,8 @@ The live transports are not gated the same way. Fragmented MP4, the WebSocket st
 the Matter bridge's stream open whatever the privacy state says, and rely on the camera honouring its own
 privacy mode: a camera switched to privacy stops its media, and the viewer treats the drop as an outage
 ([camera WebRTC signalling](camera-webrtc-signalling.md)). A camera that keeps streaming while it reports
-privacy on is shown; that residual risk is in
-[known limitations](security/known-limitations.md#live-camera-streams-are-not-withheld-for-privacy).
+privacy on is shown, so check a camera's privacy mode before you rely on it; see
+[security boundaries](security/known-limitations.md#camera-privacy-and-live-streams).
 
 ### A compact tile takes the still, never a session
 
@@ -185,7 +184,7 @@ A replica admits three viewers per camera by default (`Cameras:Media:MaxViewersP
 memory. A slot is an open response of that process, so it needs no renewal and no expiry: a crashed replica's
 viewers are gone with it, and the count starts at zero after a restart. Replicas do not know each other's viewers, so
 three replicas together admit three times the limit. The limit protects a camera and the household network from an
-accidental pile-up of open pages; it is not an exact quota, and that is not worth a database write per viewer.
+accidental pile-up of open pages. It is a guard rather than an exact quota, so a viewer costs no database write.
 
 ### Event media has a budget of its own
 
@@ -235,21 +234,21 @@ would be the identity function, since every accepted character is unreserved. A 
 event-id placeholder ahead of any fragment, or a plugin could declare the configuration document as its
 event-snapshot template.
 
-### A detection link works in a signed-in client, and nowhere else
+### A detection link opens in a signed-in client
 
-The cookie-only filter excludes exactly one thing: a request carrying `Authorization: Bearer`. The phone is not
-excluded: the mobile app authenticates with the shared session cookies and sends no Authorization header, so it
-reads event media as a browser does; the app's only camera surface is the live embed. A bare link pasted into a
-mail or opened where nobody signed in does not work. Making that work would need a scoped, short-lived media
-token, the one design that puts a credential in a URL, and it is deliberately not built. Dropping the cookie-only
-filter is not that design either: it would open every camera route to any personal access token carrying the
-device scope.
+The link carries no credential. Wherever it was pasted, only a client that is signed in to Reeve and may view the
+camera gets the picture. Keep it that way: a link that opens for everyone would need a token in the URL, and dropping
+the cookie-only filter would open every camera route to any personal access token carrying the device scope.
+
+The filter excludes exactly one thing, a request carrying `Authorization: Bearer`. The mobile app authenticates with
+the shared session cookies and sends no Authorization header, so it reads event media as a browser does; the app's
+only camera surface is the live embed.
 
 ### A link outlives its media
 
 The files live on the plugin's own retention, so a link opened a week later fetches a 404 from the workload,
-restated as a gateway error in the shared media wording. The workload behaved correctly and the message blames
-it; this is accepted.
+restated as a gateway error in the shared media wording. For an old link that usually means the plugin's retention
+period has passed.
 
 ## The plugin decides how narrow its own surface is
 
@@ -370,7 +369,7 @@ handler described in [Every outbound client is guarded](constraints.md#every-out
 guard refuses private ranges, and a workload's ClusterIP or the plane's workload address is exactly that. The
 origin is the owning plugin's or the operator's to name, confined by the origin rules above, with redirects
 disabled. What this exposes, and why it is accepted, is on [network egress](security/network-egress.md) and
-[known limitations](security/known-limitations.md).
+[security boundaries](security/known-limitations.md).
 
 ## Motion
 
@@ -596,7 +595,7 @@ reads as a fault.
   recorder's motion returns to false roughly 30 seconds after movement stops, on its own off-delay; camera motion
   through the gate ends about 4 to 6 seconds after a reporter's off-delay.
 
-## Behaviour that looks like a defect
+## Symptoms and what they mean
 
 Operator-facing symptoms are in [troubleshooting](../operations/troubleshooting.md#cameras). These are the ones a
 contributor meets:

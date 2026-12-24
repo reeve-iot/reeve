@@ -1,5 +1,10 @@
 # Contributing to Reeve
 
+Thank you for wanting to make Reeve better. Bug reports with clear steps, corrections to the docs and changes to the core
+are all welcome, and this page tells you how to get a change merged. If what you have in mind is support for another
+device or service, that is a plugin: it lives in your own repository, and
+[your first plugin](docs/development/plugin-contribution-kit.md) shows how to write one.
+
 ## Setting up
 
 Install the .NET 11 SDK, Node.js 26, Docker with Compose, and `openssl`. A dev container is included. From the
@@ -13,9 +18,8 @@ echo "COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml:docker-compose.do
 docker compose up -d --build         # TimescaleDB, backend and frontend, built from the checkout
 ```
 
-The stack starts no plugin pool; plugins need one that Reeve deploys through a workload provider
-([getting started](docs/development/getting-started.md)). Reeve ships no
-MQTT broker. An MQTT plugin connects to one you run.
+To run plugins, add a plugin pool, which Reeve deploys through a workload provider
+([getting started](docs/development/getting-started.md)). An MQTT plugin connects to the broker you run.
 
 Build the code:
 
@@ -81,7 +85,7 @@ Helm values and templates, and licence headers of vendored files.
 
 ## Testing
 
-Run what your change touches, and do not open a pull request that leaves any of these red.
+Run what your change touches, and open the pull request once all of it is green.
 
 Backend, from the repository root:
 
@@ -222,10 +226,10 @@ No credential, token or private address may appear in the diff.
 ## Writing a plugin
 
 Plugins live in their own repositories and compile against the released SDK packages, not against a
-local project reference. Start with [docs/development/](docs/development/README.md) — the contribution kit
-walks from template to published release. The SDK itself, the `reeve-plugindev` tool, the template and the test kit
-are built and released from [the SDK repository](https://github.com/reeve-iot/reeve-sdk); to change one of them, open
-a pull request there, following its [CONTRIBUTING.md](https://github.com/reeve-iot/reeve-sdk/blob/main/CONTRIBUTING.md).
+local project reference. [Your first plugin](docs/development/plugin-contribution-kit.md) walks from the template to a
+published release, and [docs/development/](docs/development/README.md) lists the other guides. The SDK itself, the
+`reeve-plugindev` tool, the template and the test kit are built and released from
+[the SDK repository](https://github.com/reeve-iot/reeve-sdk); to change one of them, open a pull request there, following its [CONTRIBUTING.md](https://github.com/reeve-iot/reeve-sdk/blob/main/CONTRIBUTING.md).
 
 Before you publish, read [docs/architecture/security/plugin-trust.md](docs/architecture/security/plugin-trust.md).
 Operators decide whether to trust you; make that decision easy by signing releases and requesting the
@@ -257,12 +261,12 @@ security fix or a fix of a significant defect; features and other fixes wait for
 a pull request against the release branch that cherry-picks the change from `main` and adds its entry to the CHANGELOG
 section of the next tag of that line. A fix whose code no longer exists on `main` goes to the release branch directly.
 
-`release.yml` first builds everything: the three images, the Helm chart, the Android APK and the release notes. Only when
+`release.yml` first builds everything: the five images, the Helm chart, the Android APK and the release notes. Only when
 every build has passed does it push the images to ghcr.io (tags `X.Y.Z`, `X.Y`, `X` and `latest`; a prerelease image
 gets only `X.Y.Z-rc.N`) and the chart to `oci://ghcr.io/reeve-iot/charts/reeve`. The GitHub Release, with the CHANGELOG
 section as notes and the APK attached, is created last. A tag with a hyphen (`v1.1.0-rc.1`) makes a prerelease with no
-`latest` image. The platform publishes no NuGet or npm package: the plugin SDK, its packages, the `reeve-plugindev` tool
-are released from [the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/CONTRIBUTING.md#releasing),
+`latest` image. The platform publishes no NuGet or npm package: the plugin SDK, its packages, the template and the
+`reeve-plugindev` tool are released from [the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/CONTRIBUTING.md#releasing),
 and a platform release that adopts a new SDK raises `ReeveSdkVersion` in `Directory.Packages.props` first.
 
 `latest` moves to the stable tag pushed last. Releasing a patch for an older line moves `latest` to that patch.

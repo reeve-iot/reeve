@@ -8,9 +8,8 @@ read at a glance, and the right access for everyone under your roof. One small m
 [See what it looks like](https://reeve-iot.dev) · [Install it](https://reeve-iot.dev/docs/guide/install-docker/) ·
 [Read the guide](https://reeve-iot.dev/docs/)
 
-A reeve was the medieval estate manager: the trusted operator who ran a manor day to day, kept the
-records and enforced the rules. That is the role this software plays — you should not notice it when
-it is working.
+A reeve was the medieval estate manager: the trusted operator who ran a manor day to day, kept the records and looked
+after the rules. This Reeve does the same for your home, quietly enough that most days you'll forget it's there.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-1B4332.svg)](LICENSE)
 [![.NET 11](https://img.shields.io/badge/.NET-11-1B4332.svg)](https://dotnet.microsoft.com/)
@@ -25,74 +24,85 @@ it is working.
 <td><img src="./docs/assets/screenshots/02-workflow-editor.png" alt="Workflow editor with the block palette and a graph of typed blocks ending in an If / Else block" width="100%"/></td>
 </tr>
 <tr>
-<td><strong>Dashboard</strong> — rooms with live climate, safety and health summaries, device controls and scene shortcuts.</td>
-<td><strong>Workflow editor</strong> — typed node graph; an If / Else block opens its branches as sub-canvases.</td>
+<td><strong>Dashboard</strong>: every room with its climate, safety and health at a glance, device controls and scene shortcuts.</td>
+<td><strong>Workflow editor</strong>: an automation is a drawing. An If / Else block opens each branch on a canvas of its own.</td>
 </tr>
 <tr>
 <td valign="top"><img src="./docs/assets/screenshots/04-energy-tracking.png" alt="Energy page showing the current draw and the top consumers" width="100%"/></td>
 <td align="center" valign="top"><img src="./docs/assets/screenshots/03-mobile-app.png" alt="Android companion app home screen: a summary of lights, inside temperature, power and doors, scene shortcuts and favourite devices with their state" width="50%"/></td>
 </tr>
 <tr>
-<td><strong>Energy</strong> — what the home draws now and which devices draw the most.</td>
-<td><strong>Mobile companion</strong> — the Android app's home screen: a home summary, scenes and favourite devices.</td>
+<td><strong>Energy</strong>: what the home draws at the moment, and which devices draw the most.</td>
+<td><strong>Android app</strong>: the state of the home, your scenes and your favourite devices on the first screen.</td>
 </tr>
 </table>
 
-## What it does
-
-**Devices.** Twenty-five canonical device types with a closed capability vocabulary. One physical
-device can be reported by several integrations at once as a single logical device, with configurable
-failover between sources and per-source health. Every integration translates its vendor vocabulary
-into the canonical model — no vendor field name reaches core code.
-
-**Automation.** A node-based visual editor with typed ports, sub-canvases, versioning and diff, an
-expression language on block inputs, per-node error policies and try/catch/finally, four concurrency
-modes, durable wait blocks, and a C# scripting block for administrators. Triggers cover state change,
-schedule, sun, device events, inbound webhooks and geofences.
-
-**Scenes, helpers and blueprints.** Scenes apply a set of device states as one unit. Helpers hold
-persistent automation state — booleans, numbers, counters, derived expressions — without pretending to
-be devices. Blueprints are shareable workflow templates with typed install-time inputs.
-
-**Access and identity.** Role-based permissions over a closed catalogue of codes, per-user hidden or
-view-only device overrides, and per-device time windows in the household time zone. Local passwords,
-OpenID Connect across multiple providers, TOTP and WebAuthn second factors, and revocable access
-tokens bounded by a ceiling, a scope and their owner's permissions.
-
-**Cameras.** First-class devices. Video reaches the browser through the backend under the same access
-control as everything else, or for WebRTC through the optional media plane Reeve deploys from its panel, so a camera is never
-exposed to the browser. Managed and external recorder postures both work; Reeve itself stores no video.
-
-**Exposing your home.** A local Matter bridge publishes Reeve devices to Apple Home, Google Home,
-Alexa, Home Assistant and any other Matter controller over the LAN — no cloud account, no vendor
-partnership.
-
-**Protocols.** Zigbee, Matter, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT
-discovery, Cast, DLNA, UniFi and notification services (webhook, email and push) — all through plugins.
-
-**Energy.** Consumption and cost for electricity, gas, water, sewage and heat, with formula-driven
-tariffs, scheduled coefficients and a fixed-versus-variable cost split.
-
-**Mobile.** An Android companion with Device Controls, Quick Settings scene tiles, home-screen widgets,
-push notifications and consent-gated presence reporting.
-
-**Operations.** Helm chart with multi-replica backends, plugin workloads that can run as DaemonSets for
-hardware-bound adapters, work that moves to another replica when one stops, real-time fan-out to every replica, Prometheus
-metrics, OpenTelemetry traces and importable Grafana dashboards.
-
-Full detail: [what Reeve does](docs/reference/requirements.md).
-
 ## Why Reeve
 
-- **Up and running quickly.** A mini PC, a home server or a Raspberry Pi 4 or 5 with Docker runs a whole house, from
-  1 GB of free memory. Look around in a demo home first, then connect your own devices.
-- **Automations you can read.** You draw them, Reeve checks them while you draw, and every version is kept.
-- **The right access for everybody.** Down to a single device and certain hours of the day.
-- **Energy in real money.** Electricity, gas, water and heat on your own tariff.
-- **Private.** No account with us, no subscription, and your home keeps working when the internet is down.
-- **It grows with you.** Run the same Reeve on one machine, or on several so that your home carries on when one fails.
+A mini PC, a home server or a Raspberry Pi 4 or 5 with Docker runs a whole house, from 1 GB of free memory. A few
+commands install Reeve and the rest happens in the browser, where you can look around in a demo home before you connect
+anything of your own.
+
+- You build an automation by joining blocks with lines. Reeve checks it as you go and keeps the earlier versions, in case
+  you want to go back.
+- Everybody signs in with their own account and sees what you've given them, down to one device at certain hours of the
+  day.
+- Zigbee, Matter, Thread, Bluetooth, ESPHome, cameras, TVs and speakers work together. Tasmota, Shelly and other devices
+  that use Home Assistant's MQTT discovery join them.
+- Put in the prices from your contract, and Reeve shows what you spend on electricity, gas, water and heat.
+
+Reeve is free and open source, and there's nothing to sign up for. It runs at home, so it keeps going when the internet
+is down. If you have a few machines in a Kubernetes cluster, run it on several of them, and one can fail without taking
+the automations with it.
 
 More in [why Reeve](docs/guide/why-reeve.md).
+
+## What it does
+
+A closer look, in technical terms.
+
+**Devices.** There are 25 canonical device types with a closed vocabulary of capabilities, and every integration
+translates its vendor's names into it, so a lamp is a lamp wherever it comes from. When several integrations report the
+same physical device, Reeve can treat them as one logical device, watch the health of each source and fail over between
+them.
+
+**Automation.** The visual editor has typed ports, sub-canvases, versioning with a diff, an expression language on block
+inputs, error policies per node with try/catch/finally, four concurrency modes, waits that survive a restart, and a C#
+scripting block for administrators. A run can start from a state change, a schedule, the sun, a device event, an inbound
+webhook, a geofence or something a camera saw.
+
+**Scenes, helpers and blueprints.** A scene sets several devices at once. A helper is a value of your own that
+automations can use: a boolean, a number, a counter, a date or a derived expression. A blueprint is a workflow template
+to share, with typed inputs that are filled in at installation.
+
+**Access and identity.** Role-based permissions come from a closed catalogue of codes. On top of them you can hide a
+device from one person, make it view-only, or allow it at certain times in the household's time zone. People sign in
+with a local password or through one or more OpenID Connect providers, with TOTP or WebAuthn as the second factor.
+Access tokens can be revoked, and never reach further than their ceiling, their scope and their owner's permissions.
+
+**Cameras.** A camera is a device like any other, under the same access control. Its video reaches the browser through
+the backend, or over WebRTC through the optional media plane that Reeve deploys from its panel, and the camera itself is
+never exposed to the browser. Recordings are made and kept by the recorder you choose; Reeve passes the picture on and
+stores no video.
+
+**Your home in other apps.** A local Matter bridge shows Reeve's devices to Apple Home, Google Home, Alexa, Home
+Assistant and any other Matter controller over your own network, with no cloud account to create for Reeve.
+
+**Protocols.** Zigbee, Matter, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast, DLNA, UniFi
+and notification services (webhook, email and push) are all connected by plugins.
+
+**Energy.** Consumption and cost for electricity, gas, water, sewage and heat, with tariffs written as formulas, prices
+that follow the time of day, and fixed costs apart from variable ones.
+
+**Mobile.** The Android app brings Device Controls, Quick Settings tiles for scenes, home-screen widgets, push
+notifications and presence, which each person switches on for themselves.
+
+**Operations.** The Helm chart runs any number of backend replicas. They share the work, updates reach every client in
+real time whichever replica it is connected to, and when a replica stops, another takes over its part. Plugin workloads
+can run as DaemonSets next to the hardware they need. Prometheus metrics, OpenTelemetry traces and Grafana dashboards
+are ready for the monitoring you already run.
+
+Full detail: [what Reeve does](docs/reference/requirements.md).
 
 ## Running it
 
@@ -116,8 +126,9 @@ docker compose up -d --wait
 3. Choose **Make default** on the pool.
 4. Install plugins from the **Marketplace** tab on the same page. It fills within a few minutes of the first start.
 
-Reeve runs plugins as containers on the machine's own Docker, and `setup.sh` gives it the Docker socket for that. It works
-with rootless Docker too, and then nothing on the machine has root. See [the Docker
+Reeve runs plugins as containers on the machine's own Docker, and `setup.sh` gives it the Docker socket for that. That
+access is powerful: whoever controls Reeve can control the machine, so give administrator rights only to people you
+trust. With rootless Docker, neither Reeve nor its plugins have root on the machine. See [the Docker
 socket](docs/operations/deployment.md#the-docker-socket), and [reaching Reeve from other
 devices](docs/operations/deployment.md#reaching-it-from-other-devices).
 
@@ -164,35 +175,40 @@ GitOps, see the [Argo CD `Application` template](docs/operations/deployment.md#a
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | The optional Matter bridge |
 | `ghcr.io/reeve-iot/reeve-media-plane` | The optional camera media plane: MediaMTX and the go2rtc remux |
 
-Tags are `1.6.0`, `1.6`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.6.0-rc.1`. Images are published for linux/amd64 and linux/arm64. The Android
-companion is an APK attached to each [GitHub release](https://github.com/reeve-iot/reeve/releases).
+Tags are `1.6.0`, `1.6`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.6.0-rc.1`. Images are
+published for linux/amd64 and linux/arm64. The Android companion is an APK attached to each [GitHub
+release](https://github.com/reeve-iot/reeve/releases).
 
 ### Backup
 
-Reeve keeps its data in PostgreSQL. With Docker Compose, the scripts in `deploy/scripts` make a backup, check that it can be
-restored, and restore it, also on new hardware. The guide sets up a [nightly
-backup](docs/guide/backup.md) in about ten minutes; every option is in [backup and
-restore](docs/operations/backup-and-restore.md).
+Reeve fits into the backup you already have: its data is in PostgreSQL, so you can keep the PostgreSQL tools you know,
+and [backup and restore](docs/operations/backup-and-restore.md#restoring) has the steps for a restore with them. For
+Docker Compose, the scripts in `deploy/scripts` make a backup, check that it can be restored, and restore it, also on
+new hardware. The guide sets up a [nightly backup](docs/guide/backup.md) in about ten minutes and lists what to save
+beside the database: the settings, the secrets and the pairings of Matter and Bluetooth devices. Every option is in
+[backup and restore](docs/operations/backup-and-restore.md).
 
 ## Writing a plugin
 
-Every integration is a plugin, and every plugin lives in a repository outside this one, compiled against the SDK packages on
-[nuget.org](https://www.nuget.org/packages/Reeve.PluginAbstractions). There is no plugin source in this tree. The
-[contribution kit](docs/development/plugin-contribution-kit.md) walks from template to published release. The SDK
-repository, [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk), holds the packages, the `reeve-plugindev`
-tool, the template, the test kit and a minimal example plugin, and documents the
-[tool](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md) and the
-[test kit](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md). A plugin names the SDK it was
-built on (`minSdkVersion`), and the backend refuses one built on an SDK it does not provide
-([the declaration](docs/development/plugin-authoring.md#the-declaration) and
+Every integration is a plugin, and you can write one for whatever Reeve should talk to next. The [contribution
+kit](docs/development/plugin-contribution-kit.md) takes you from the template to a published release.
+
+Each plugin lives in a repository of its own, outside this one, and is compiled against the SDK packages on
+[nuget.org](https://www.nuget.org/packages/Reeve.PluginAbstractions). The SDK repository,
+[reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk), holds the packages, the `reeve-plugindev` tool, the
+template, the test kit and a minimal example plugin, and documents the
+[tool](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md) and the [test
+kit](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md). A plugin names the SDK it was built on
+(`minSdkVersion`), and the backend refuses one built on an SDK it does not provide ([the
+declaration](docs/development/plugin-authoring.md#the-declaration) and
 [compatibility](docs/development/plugin-authoring.md#compatibility-is-enforced)). The official plugins are the
 `reeve-iot/reeve-plugin-*` repositories and the plugins in
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins), and the official plugin index is
 [reeve-iot/reeve-index](https://github.com/reeve-iot/reeve-index).
 
-A plugin declares what it needs (permissions, device types, outbound hosts) and the operator grants it. Before
-publishing, read [plugin trust](docs/architecture/security/plugin-trust.md): a plugin is trusted code that
-runs in its pool without a sandbox, and operators are entitled to know what they are consenting to.
+A plugin declares what it needs (permissions, device types, outbound hosts) and the operator grants it. Read [plugin
+trust](docs/architecture/security/plugin-trust.md) before you publish: a plugin is trusted code that runs in its pool
+without a sandbox, so tell the people who install yours exactly what it does.
 
 ## How it is built
 
@@ -212,10 +228,10 @@ flowchart LR
   Infra <-. session plane .-> Sidecars[Adapter + bridge sidecars]
 ```
 
-Dependencies flow inwards. Nothing vendor-specific reaches the core, workflow data flow is strongly typed, and
-real-time updates go over SignalR. Reeve ships no MQTT broker: MQTT integrations connect to one you run. The backend is
-clustered, so replicas scale horizontally. See the
-[architecture](docs/architecture/README.md) and its [constraints](docs/architecture/constraints.md).
+Dependencies flow inwards. Vendor-specific names stay in the plugins, the data flow of a workflow is strongly typed, and
+real-time updates go over SignalR. MQTT integrations connect to the broker you already run. The backend is clustered, so
+you scale it by adding replicas. See the [architecture](docs/architecture/README.md) and its
+[constraints](docs/architecture/constraints.md).
 
 ## Developing
 
@@ -255,8 +271,8 @@ The full index is [docs/README.md](docs/README.md).
 Official images are published for linux/amd64 and linux/arm64. The mobile
 companion is Android.
 
-Reeve is MIT-licensed. Its database is TimescaleDB Community edition, which is free to self-host, also commercially. The
-`-oss` edition lacks features that Reeve uses.
+Reeve is MIT-licensed. Its database is TimescaleDB Community edition, which is free to self-host, also commercially. Use
+that edition and not `-oss`: Reeve relies on its compression, retention policies and continuous aggregates.
 
 Product names and trademarks belong to their owners. Reeve is not affiliated with or certified by them.
 

@@ -52,11 +52,13 @@ Inspecting a remote cluster degrades per read. A `403` means the identity is RBA
 
 ### The Docker provider drives the one daemon its backend reaches
 
-Reeve registers Docker's auto-detect probe on every backend, so Automatic resolves to Docker where the socket is
-reachable, and accepts a settings save that selects Docker. Docker has no replicas, and Reeve writes no rule of its own
-about it. Only the leader applies container workloads, and a leader that moves to a machine with another daemon cannot
-adopt the previous host's containers or volumes. Either every backend replica
-reaches the same Docker socket, or only one replica runs.
+One machine with Docker is enough for this provider: all it needs is a daemon socket that the backend can reach. Reeve
+registers Docker's auto-detect probe on every backend, so Automatic resolves to Docker where the socket is reachable, and
+accepts a settings save that selects Docker. Docker has no replicas.
+
+With more than one backend replica, let every replica reach the same Docker socket; otherwise run only one replica.
+Reeve does not check this. Only the leader applies container workloads, and a leader that moves to a machine with
+another daemon cannot adopt the previous host's containers or volumes.
 
 ## The manifest
 
@@ -79,7 +81,7 @@ and is tolerant at load.
 | `env[]`, `parameters[]` | value sources and install-time parameters |
 
 A new top-level manifest key must be added to the strict parser, the release manifest passthrough and
-every DTO allowlist. Miss one and the key is silently dropped.
+every DTO allowlist. A key that one of them does not know is dropped without an error.
 
 A `per-node` workload may not declare volumes, since a read-write-once claim cannot be shared across
 nodes. It uses node-local state.
@@ -168,7 +170,7 @@ being absent from the map, so an edit path must not merge unknown keys.
 - On write, a posted mask literal means "keep the stored value" for every parameter name.
 
 The halves must stay inverses, because the install wizard prefills from the read projection and posts it
-back. Otherwise the mask would be persisted as a literal. The cost is that no parameter can be set to the
+back. Otherwise the mask would be persisted as a literal. It follows that no parameter can be set to the
 literal mask string.
 
 #### Sections and switches are presentation
@@ -858,7 +860,7 @@ Rules a change to this sequence must keep:
 - A live container at the target spec hash but with a stale restart nonce counts as old, so an
   operator-triggered restart causes exactly one recreate.
 
-## Failure modes
+## Troubleshooting
 
 | Symptom | Cause |
 |---|---|
@@ -867,7 +869,7 @@ Rules a change to this sequence must keep:
 | A Docker workload's session never opens though the preflight passed | The gateway URL is well-formed but the Docker workload network cannot route to it. |
 | An update is refused with two protocol versions in the message | The candidate sidecar's protocol floor exceeds this backend's version. Upgrade the backend first. |
 | An attachment stops working after a node rebuild | Hand-installed network plugin binaries are lost, and the attachment definition must live in the workload's namespace. A deleted network keeps working for a running pod and fails at the next apply. |
-| Workloads run after a database rebuild but the product does not know them | The fresh install has a new installation id while the volumes carry the old one. Use the previous-installation adoption path. |
+| Workloads run after a database rebuild but Reeve does not list them | The fresh install has a new installation id while the volumes carry the old one. Use the previous-installation adoption path. |
 
 ## See also
 

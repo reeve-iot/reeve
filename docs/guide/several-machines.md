@@ -1,7 +1,8 @@
 # Run Reeve on several machines
 
-Reeve can run more than once at the same time. If one machine dies, the others carry on, and the lights still react at
-night. This page helps you decide whether that is worth it for your home.
+Reeve can run on several machines at once. They share the work, and if one of them dies, the others carry on with your
+automations. On Kubernetes you choose how many copies run. Most homes do well with a single machine, so come back to
+this page when you want more than that.
 
 ## What a replica is
 
@@ -12,13 +13,13 @@ automations and people. They work at the same time: it does not matter which one
 ## When you might want it
 
 - You already run a Kubernetes cluster at home with two or more machines.
-- Reeve controls things that must not stop while you are on holiday, such as heating or locks.
+- Reeve looks after things that should keep going while you're on holiday, such as the heating or the locks.
 - You want to restart or repair a machine without the house noticing.
 
 ## When one machine is enough
 
-For most homes it is. With a good [backup](backup.md) and a spare mini PC you are back after a short restore, and you do not
-need Kubernetes.
+With one machine, Docker is all you need. A good [backup](backup.md) and a spare mini PC bring you back after a short
+restore.
 
 ## What happens when a machine dies
 
@@ -32,8 +33,8 @@ need Kubernetes.
 
 ## What it needs
 
-Reeve is only as safe as the weakest part behind it. For a home that really survives a dead machine, you need more than
-one of each of these:
+Extra copies of Reeve are the first step, but Reeve relies on a few other parts as well. For the house to carry on
+without one machine, you need more than one of each:
 
 - **Machines**, in one Kubernetes cluster. Three is the usual minimum for the cluster itself to survive.
 - **The database.** The one from the [quick installation](install-kubernetes.md) runs once. If its machine dies, Reeve
@@ -44,8 +45,8 @@ one of each of these:
   Kubernetes has to start the pool again elsewhere, which can take several minutes.
 - **The way in.** Your phone needs an address that still works when one machine is gone.
 
-Some things stay single whatever you do. A Zigbee stick is plugged into one machine, and Zigbee2MQTT runs once. The same
-is true for most MQTT brokers at home. If that machine dies, the Zigbee lamps wait for it.
+Give some thought to where Zigbee lives. The stick is plugged into one machine, Zigbee2MQTT runs once, and so do most
+MQTT brokers at home. Put them on the machine you trust most, because the Zigbee lamps wait for it if it goes down.
 
 ## How to turn it on
 
@@ -70,9 +71,9 @@ are at home, and use the house for ten minutes.
 
 ## Docker Compose or Kubernetes
 
-Docker Compose runs everything on one machine, so it cannot survive the loss of that machine. The file
-`docker-compose.multi.yml` starts three copies on one machine, but it is a test setup for developers. For several
-machines, use Kubernetes. For one machine, stay with Compose: it does everything else just as well.
+Several machines means Kubernetes, and on one machine Compose gives you the same Reeve. The file
+`docker-compose.multi.yml` that you may find in the folder starts three copies on the same machine and is a test setup
+for developers.
 
 ## Next
 

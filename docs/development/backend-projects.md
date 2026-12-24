@@ -21,7 +21,7 @@ builds.
 
 | Project | Owns | May reference | Notable contents |
 | --- | --- | --- | --- |
-| `Reeve.Api.Contracts` | The remaining DTOs on the wire between the backend and the SPA or the mobile app: REST request and response shapes, realtime event payloads, the workload and plugin-repository DTOs, serializer options. Same namespaces as the SDK's `Reeve.Contracts`. Not published. | the SDK `Reeve.Contracts` package (packages `ReeveWorkflow.Abstractions`, `Reeve.Workloads.Abstractions`) | `Devices/`, `Cameras/`, `Automations/`, `Workloads/`, `Serialization/`, `Validation/` |
+| `Reeve.Api.Contracts` | The DTOs on the wire between the backend and the SPA or the mobile app: REST request and response shapes, realtime event payloads, the workload and plugin-repository DTOs, serializer options. Same namespaces as the SDK's `Reeve.Contracts`. Not published. | the SDK `Reeve.Contracts` package (packages `ReeveWorkflow.Abstractions`, `Reeve.Workloads.Abstractions`) | `Devices/`, `Cameras/`, `Automations/`, `Workloads/`, `Serialization/`, `Validation/` |
 | `Reeve.Domain` | Entities, aggregate invariants, the permission catalog, the authorization policy evaluator. | the SDK `Reeve.Contracts` package, Api.Contracts | `Entities/`, `Authorization/`, `Permissions/`, `Alerts/`, `Workloads/`, `Serialization/` |
 | `Reeve.Application` | Use cases: service interfaces, command and query objects, validation, per-feature exceptions, the audit-writer abstraction. | Domain, the SDK packages, Api.Contracts | one folder per feature area, for example `Devices/`, `Automations/`, `Plugins/`, `Workloads/`, `Security/`, and `Serialization/` for the generated JSON contexts |
 | `Reeve.Infrastructure` | Every implementation: EF Core persistence and migrations, identity, the plugin host (including the pool clients and the registry that connect the replicas to the pool clusters, the endpoints that answer a pool's host calls, the SOCKS5 proxy that carries a pooled plugin's HTTP egress, and the proxies that stand in for plugins running in a pool), the silo of the backend cluster and its bridge to the application's services (`BackendCluster/`; see [the backend cluster](../architecture/cluster.md#the-backend-cluster)), the workflow engine integration, object storage, cluster locks, health checks, telemetry writes. | Application, Domain, Api.Contracts, PluginHost.Protocol, PluginHost.Grains, Egress, the SDK packages | `Persistence/`, `Migrations/`, `Plugins/`, `BackendCluster/`, `Automations/`, `Cluster/`, `Locks/`, `ObjectStorage/`, `HealthChecks/` |
@@ -86,9 +86,9 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 `Reeve.Infrastructure` and `Reeve.Api` set `EnableConfigurationBindingGenerator`, so every call that binds
 configuration (`Bind`, `Get<T>`, `GetValue<T>`, `Configure<T>`) is compiled into generated code rather than resolved by
 reflection. The host is prepared for NativeAOT this way, and a configuration value reaches an options type the same
-way on both runtimes. `Reeve.Api` cannot be published as NativeAOT while it hosts the silo of the backend cluster,
-because Orleans does not support NativeAOT; the preparation is kept for the code that does not depend on Orleans and is
-not worked around. Rules that keep it that way:
+way on both runtimes. `Reeve.Api` is published for the JIT runtime, because it hosts the silo of the backend cluster and
+Orleans does not support NativeAOT; the code that does not depend on Orleans stays ready for it. Rules that keep it that
+way:
 
 - An options type has settable properties (`{ get; set; }`). The generator skips an `init`-only property without a
   diagnostic, which leaves it at its default whatever the configuration says. A property whose accessor validates the
