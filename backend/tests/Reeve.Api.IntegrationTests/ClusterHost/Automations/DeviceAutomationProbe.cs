@@ -55,9 +55,6 @@ internal static class DeviceAutomationProbe
         return await RunsAsync(hosts.First(), trigger);
     }
 
-    public static Task StopFiringAsync(IServiceProvider host) =>
-        ((IHostedService)host.GetRequiredService<IAutomationFires>()).StopAsync(CancellationToken.None).WaitAsync(Waits.Deferred);
-
     private static Task PublishAsync(IServiceProvider host, DeviceEventSnapshot snapshot) =>
         host.GetRequiredService<InfrastructureDeviceEventFeed>().PublishAsync(snapshot, CancellationToken.None);
 

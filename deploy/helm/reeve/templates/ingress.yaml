@@ -3,14 +3,10 @@
        `/ws/workloads`) stay open for hours. The operator's ingress.annotations win on both; see
        docs/operations/helm-values.md. */}}
 {{- $readKey := "nginx.ingress.kubernetes.io/proxy-read-timeout" }}
-{{- $proxy := include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int }}
 {{- $upstream := dict "nginx.ingress.kubernetes.io/proxy-connect-timeout" "2" "nginx.ingress.kubernetes.io/proxy-next-upstream" "error timeout http_503" "nginx.ingress.kubernetes.io/proxy-next-upstream-tries" "3" "nginx.ingress.kubernetes.io/proxy-next-upstream-timeout" "5" }}
-{{- $ordinary := dict $readKey (toString $proxy) }}
+{{- $ordinary := dict $readKey "120" }}
 {{- $long := dict $readKey "3600" "nginx.ingress.kubernetes.io/proxy-send-timeout" "3600" }}
 {{- $user := .Values.ingress.annotations | default dict }}
-{{- if and (hasKey $user $readKey) (lt (int (toString (get $user $readKey))) $proxy) }}
-{{- fail (printf "ingress.annotations %s (%v) must be a whole number of seconds of at least cluster.proxyReadTimeoutSeconds (%d): the cluster library sizes its budgets inside that read timeout. Raise the annotation, or lower cluster.proxyReadTimeoutSeconds to the real shortest hop." $readKey (get $user $readKey) $proxy) }}
-{{- end }}
 {{- range $isLong := list false true }}
 {{- $count := dict "n" 0 }}
 {{- range $.Values.ingress.hosts }}

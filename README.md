@@ -77,7 +77,7 @@ tariffs, scheduled coefficients and a fixed-versus-variable cost split.
 push notifications and consent-gated presence reporting.
 
 **Operations.** Helm chart with multi-replica backends, plugin workloads that can run as DaemonSets for
-hardware-bound adapters, lease-based unit ownership in PostgreSQL, real-time fan-out to every replica, Prometheus
+hardware-bound adapters, work that moves to another replica when one stops, real-time fan-out to every replica, Prometheus
 metrics, OpenTelemetry traces and importable Grafana dashboards.
 
 Full detail: [what Reeve does](docs/reference/requirements.md).

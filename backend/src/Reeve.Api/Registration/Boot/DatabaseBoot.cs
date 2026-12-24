@@ -1,4 +1,3 @@
-using Reeve.Cluster;
 using Reeve.Infrastructure.Locks;
 using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Persistence;
@@ -10,7 +9,7 @@ internal static class DatabaseBoot
 {
     public static Task PrepareAsync(WebApplication app, bool installsStore = true) =>
         BootLockGate.RunAsync(
-            app.Services.GetRequiredService<IBootLockProvider>(),
+            app.Services.GetRequiredService<ISessionLocks>(),
             "ReeveDbInitializer_Leader",
             () => CheckAndMigrateAsync(app.Services, installsStore),
             app.Services.GetRequiredService<ILogger<Program>>(),
@@ -21,7 +20,6 @@ internal static class DatabaseBoot
         var store = services.GetRequiredService<OrleansStoreInstaller>();
         await store.CheckReachableAsync();
         await services.GetRequiredService<SchemaCheck>().EnsureMayMigrateAsync();
-        await services.GetRequiredService<IClusterMigrationRunner>().MigrateAsync();
         await using (var scope = services.CreateAsyncScope())
         {
             await scope.ServiceProvider.GetRequiredService<ReeveDatabaseInitializer>().InitializeAsync();

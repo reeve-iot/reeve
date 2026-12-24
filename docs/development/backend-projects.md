@@ -6,8 +6,8 @@ NuGet packages at the one version in `ReeveSdkVersion`. MSBuild targets in
 `backend/Directory.Build.targets` enforce the layering: a project reference a layer has not declared fails that
 project's build.
 
-The workflow engine (`ReeveWorkflow.*`), the workload engine (`Reeve.Workloads.*`) and the cluster and locking
-libraries (`Reeve.Cluster.*`, `Reeve.EntityFrameworkCore.AdvisoryLocks`) are NuGet packages built in their own
+The workflow engine (`ReeveWorkflow.*`), the workload engine (`Reeve.Workloads.*`) and the locking
+library (`Reeve.EntityFrameworkCore.AdvisoryLocks`) are NuGet packages built in their own
 repositories. They are listed in `Directory.Packages.props` and are never referenced as projects.
 
 ## The projects
@@ -233,7 +233,7 @@ installed again at the full stop, and a package bump that leaves the scripts as 
 `ServiceId` `backend`, and the plugin pools' clusters use `pool:{pool id}`. A test fails when the Orleans assembly of the build is not the tag the scripts come from (`OrleansStoreScripts.Tag`), so a package bump stays red
 until the scripts are replaced, and Renovate leaves `Microsoft.Orleans.*` to a manual pull request. The installer
 recreates only while `LiveBackends` finds no other replica: no other silo of the backend cluster with a heartbeat of the last
-30 seconds and no other unexpired lease in `reeve_cluster.member`. Changing the scripts or `StoreVersion.Revision` therefore
+30 seconds, and on a database that a release before 1.6.0 still uses no other unexpired lease in `reeve_cluster.member`. Changing the scripts or `StoreVersion.Revision` therefore
 makes the release a full stop. The test reset of the integration suites leaves the
 schema `cluster` out of its truncation (`TestResetTablePolicy`).
 

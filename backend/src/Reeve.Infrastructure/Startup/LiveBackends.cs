@@ -17,17 +17,22 @@ public sealed class LiveBackends(IOptions<OrleansDatabaseOptions> store, IConfig
 
     private const string FreshSilos = $"""
         SELECT siloname
-        FROM {OrleansDatabaseOptions.SchemaName}.orleansmembershiptable
+        FROM {SiloTable}
         WHERE deploymentid = @cluster AND status <> @dead AND greatest(starttime, iamalivetime) > clock_timestamp() - @staleAfter
         """;
 
-    private const string LeasedMembers = "SELECT replica_id, version FROM reeve_cluster.member WHERE lease_expires_at > clock_timestamp()";
+    private const string SiloTable = $"{OrleansDatabaseOptions.SchemaName}.orleansmembershiptable";
+
+    private const string MemberTable = "reeve_cluster.member";
+
+    private const string LeasedMembers = $"SELECT replica_id, version FROM {MemberTable} WHERE lease_expires_at > clock_timestamp()";
 
     public async Task<IReadOnlyList<LiveBackend>> ReadOthersAsync(CancellationToken cancellationToken = default)
     {
         var own = ReplicaIdResolver.Require(configuration);
         var silos = await ReadAsync(
             store.Value.ConnectionString,
+            SiloTable,
             new NpgsqlCommand(FreshSilos)
             {
                 Parameters =
@@ -41,6 +46,7 @@ public sealed class LiveBackends(IOptions<OrleansDatabaseOptions> store, IConfig
             cancellationToken).ConfigureAwait(false);
         var members = await ReadAsync(
             configuration.GetConnectionString(OrleansDatabaseOptions.PrimaryConnectionStringName),
+            MemberTable,
             new NpgsqlCommand(LeasedMembers),
             row => new LiveBackend(row.GetString(0), row.GetString(1)),
             cancellationToken).ConfigureAwait(false);
@@ -54,29 +60,33 @@ public sealed class LiveBackends(IOptions<OrleansDatabaseOptions> store, IConfig
     }
 
     private static async Task<IReadOnlyList<LiveBackend>> ReadAsync(
-        string? connectionString, NpgsqlCommand query, Func<NpgsqlDataReader, LiveBackend?> read, CancellationToken cancellationToken)
+        string? connectionString, string table, NpgsqlCommand query, Func<NpgsqlDataReader, LiveBackend?> read, CancellationToken cancellationToken)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await using var command = query;
         command.Connection = connection;
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-        try
+        var found = new List<LiveBackend>();
+        if (!await ExistsAsync(connection, table, cancellationToken).ConfigureAwait(false))
         {
-            var found = new List<LiveBackend>();
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                if (read(reader) is { } backend)
-                {
-                    found.Add(backend);
-                }
-            }
-
             return found;
         }
-        catch (PostgresException missing) when (missing.SqlState is PostgresErrorCodes.UndefinedTable)
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            return [];
+            if (read(reader) is { } backend)
+            {
+                found.Add(backend);
+            }
         }
+
+        return found;
+    }
+
+    private static async Task<bool> ExistsAsync(NpgsqlConnection connection, string table, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("SELECT to_regclass(@table) IS NOT NULL", connection) { Parameters = { new("table", table) } };
+        return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is true;
     }
 }

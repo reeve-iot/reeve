@@ -4,7 +4,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Cluster;
@@ -30,7 +29,6 @@ public sealed class PoolReconcilerTests : IAsyncLifetime
     {
         await factory.ResetDatabaseAsync();
         host = PoolClusterRig.WithPermits(factory, PoolClusterRig.RoomyPermits, services => services.AddSingleton<IPoolObservationSink>(observations), reconcile: true);
-        await host.Services.WaitUntilServingAsync();
     }
 
     public ValueTask DisposeAsync() => host.DisposeAsync();

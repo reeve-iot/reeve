@@ -61,8 +61,9 @@ public sealed class StartOrExitTests : IAsyncLifetime
         await ExecuteAsync(
             """
             DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = (SELECT max("MigrationId") FROM "__EFMigrationsHistory");
-            INSERT INTO reeve_cluster.member (replica_id, epoch, state, lease_expires_at, version, protocol, process_id)
-            VALUES ('still-running', 1, 'active', clock_timestamp() + interval '1 day', '1.5.9', 1, gen_random_uuid());
+            CREATE SCHEMA reeve_cluster;
+            CREATE TABLE reeve_cluster.member (replica_id text PRIMARY KEY, version text NOT NULL, lease_expires_at timestamptz NOT NULL);
+            INSERT INTO reeve_cluster.member VALUES ('still-running', '1.5.9', clock_timestamp() + interval '1 day');
             """);
 
         using var refused = ChildHost.Start(ServingEnvironment("start-beside-another", out _), []);
@@ -76,9 +77,6 @@ public sealed class StartOrExitTests : IAsyncLifetime
         await using var link = new DatabaseLink(fixture.PostgresConnectionString);
         var environment = ServingEnvironment("ready-without-database", out var port);
         environment["ConnectionStrings__PrimaryDatabase"] = link.ConnectionString;
-        environment["Cluster__LeaseTtl"] = "01:00:00";
-        environment["Cluster__CommandPendingTtl"] = "03:00:00";
-        environment["Cluster__ProxyReadTimeout"] = "03:00:00";
         using var serving = ChildHost.Start(environment, []);
         (await serving.WaitUntilReadyAsync(port, ProcessTimeout)).Should().BeTrue(serving.Log);
         using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
@@ -131,5 +129,5 @@ public sealed class StartOrExitTests : IAsyncLifetime
     }
 
     private Dictionary<string, string> ServingEnvironment(string replicaId, out int port) =>
-        ChildHostEnvironment.Serving(fixture, $"{replicaId}-{Guid.NewGuid():N}", "00:00:30", out port);
+        ChildHostEnvironment.Serving(fixture, $"{replicaId}-{Guid.NewGuid():N}", out port);
 }

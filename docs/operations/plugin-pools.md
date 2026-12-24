@@ -290,15 +290,15 @@ token was revoked ends with exit code 5 once, whichever call found out, and logs
 
 ### What the backend does with a pool's gateways
 
-Every replica of the backend holds one Orleans client per pool, built from the pool rows, never from a count
-you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A fence closes
-none. The client reads the pool's gateways from the pool's membership rows, connects
-with the backend's certificate and accepts only a silo whose certificate carries the pool row's current token. A
-rotated token rebuilds the client at once, and a pool whose silo is started with the new token is reachable again
-without a restart of the backend. The backend's certificate is valid for a year and a client is rebuilt with a new one
-30 days before it ends. A pool whose silo is replaced, such as a pool process restarted on the same address, is
-connected again within about 10 seconds of the new silo becoming active, and its instances start on the new silo. The
-replica writes one Warning when a pool's fault changes and one Information line when the pool connects again.
+Every replica of the backend holds one client per pool, built from the pool rows, never from a count
+you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). The client reads the
+addresses to connect to from the list of the pool's running replicas, connects with the backend's certificate and
+accepts only a pool replica whose certificate carries the pool row's current token. A rotated token rebuilds the client
+at once, and a pool that is started with the new token is reachable again without a restart of the backend. The
+backend's certificate is valid for a year and a client is rebuilt with a new one 30 days before it ends. A pool whose
+replica is replaced, such as a pool process restarted on the same address, is connected again within about 10 seconds of
+the new replica becoming active, and its instances start on the new replica. The replica writes one Warning when a
+pool's fault changes and one Information line when the pool connects again.
 
 An instance belongs to no backend replica. Its calls go to a replica the pool can reach, always the same one while it is
 there, and to another when it is not, so an instance keeps running when a backend replica stops, dies or is replaced,

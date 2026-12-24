@@ -1,7 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 
-namespace Reeve.Infrastructure.Tests.Cluster.Units;
+namespace Reeve.Infrastructure.Tests;
 
 internal sealed class CountingTime : TimeProvider
 {

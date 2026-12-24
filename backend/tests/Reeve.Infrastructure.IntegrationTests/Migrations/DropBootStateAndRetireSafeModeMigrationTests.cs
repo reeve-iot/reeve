@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Cluster;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
@@ -42,21 +41,6 @@ public sealed class DropBootStateAndRetireSafeModeMigrationTests
         rows[kept.Id].Active.Should().BeTrue();
     }
 
-    [Theory]
-    [InlineData(null, "1.6.0-0")]
-    [InlineData("1.5.0-0", "1.6.0-0")]
-    [InlineData("1.6.2", "1.6.2")]
-    public async Task The_version_floor_of_the_cluster_ends_in_this_release_line(string? before, string after)
-    {
-        await using var db = await DatabaseBeforeAsync($"{nameof(The_version_floor_of_the_cluster_ends_in_this_release_line)}_{before}");
-        await MigrateClusterSchemaAsync(db.Database.GetConnectionString()!);
-        await db.Database.ExecuteSqlAsync($"UPDATE reeve_cluster.cluster SET version_floor = {before}");
-
-        await db.Database.MigrateAsync();
-
-        (await TextAsync(db, "SELECT version_floor AS \"Value\" FROM reeve_cluster.cluster")).Should().Be(after);
-    }
-
     [Fact]
     public async Task A_database_without_the_cluster_schema_and_the_table_per_replica_migrates()
     {
@@ -74,14 +58,6 @@ public sealed class DropBootStateAndRetireSafeModeMigrationTests
         await TestDbContextFactory.MigrateWorkflowSchemaAsync(db.Database.GetConnectionString()!);
         await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync(BeforeMigration);
         return db;
-    }
-
-    private static async Task MigrateClusterSchemaAsync(string connectionString)
-    {
-        var services = new ServiceCollection();
-        services.AddReeveClusterMigrations(options => options.ConnectionString = connectionString);
-        await using var provider = services.BuildServiceProvider();
-        await provider.GetRequiredService<IClusterMigrationRunner>().MigrateAsync();
     }
 
     private static Task<string?> TextAsync(ReeveDbContext db, string sql) =>

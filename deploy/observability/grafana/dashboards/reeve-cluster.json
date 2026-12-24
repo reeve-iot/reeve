@@ -7,14 +7,14 @@
     { "type": "panel", "id": "stat", "name": "Stat", "version": "" }
   ],
   "annotations": { "list": [] },
-  "description": "Reeve cluster health when running several replicas: membership, ownership and mutexes, and the replica bus. Shows nothing on a single-node install.",
+  "description": "The backend replicas, the grains each of them runs, and the replica bus.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
   "links": [],
   "panels": [
-    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0}, "id": 1, "title": "Health (last hour)", "type": "row" },
+    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0}, "id": 1, "title": "Replicas", "type": "row" },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "fieldConfig": {
@@ -25,260 +25,44 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
+      "gridPos": { "h": 8, "w": 6, "x": 0, "y": 1 },
       "id": 2,
       "options": { "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "colorMode": "background", "graphMode": "none" },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(reeve_cluster_replica_phase{phase=\"serving\"})",
+          "expr": "count(count by (instance) (reeve_workload_instances)) or vector(0)",
           "legendFormat": "",
           "refId": "A"
         }
       ],
-      "title": "Serving replicas",
+      "title": "Reporting replicas",
       "type": "stat",
-      "description": "Replicas in the serving phase. Compare with the replica count you run."
+      "description": "Replicas whose metrics are scraped. Compare with the replica count you run."
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}] }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
+      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
+      "gridPos": { "h": 8, "w": 18, "x": 6, "y": 1 },
       "id": 3,
-      "options": { "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "colorMode": "background", "graphMode": "none" },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(increase(reeve_cluster_fences_total{trigger!=\"fence_start\"}[1h]))",
-          "legendFormat": "",
-          "refId": "A"
-        }
-      ],
-      "title": "Fences",
-      "type": "stat",
-      "description": "Fences not caused by a graceful stop. A deploy adds none."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}] }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
-      "id": 4,
-      "options": { "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "colorMode": "background", "graphMode": "none" },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(increase(reeve_cluster_rejoins_total[1h]))",
-          "legendFormat": "",
-          "refId": "A"
-        }
-      ],
-      "title": "Rejoins",
-      "type": "stat",
-      "description": "Replicas that left the fenced phase."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 1}] }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
-      "id": 8,
-      "options": { "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "colorMode": "background", "graphMode": "none" },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "max(reeve_cluster_owned_release_overdue) or vector(0)",
-          "legendFormat": "",
-          "refId": "A"
-        }
-      ],
-      "title": "Overdue releases",
-      "type": "stat",
-      "description": "Release requests past their grace period."
-    },
-    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 5}, "id": 10, "title": "Membership", "type": "row" },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
-      "id": 11,
       "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Phase per replica",
+      "title": "Grains per replica",
       "type": "timeseries",
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (instance, phase) (reeve_cluster_replica_phase == 1)",
-          "legendFormat": "{{instance}} {{phase}}",
+          "expr": "sum by (instance) (orleans_catalog_activations)",
+          "legendFormat": "{{instance}}",
           "refId": "A"
         }
       ],
-      "description": "The phase each replica reports. Anything other than serving is a start, a drain or a fault."
+      "description": "Grains that are active on each replica. When a replica stops, its grains start on the others."
     },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
-      "id": 12,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Fences and rejoins",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (instance, trigger) (increase(reeve_cluster_fences_total[$__rate_interval]))",
-          "legendFormat": "fence {{instance}} {{trigger}}",
-          "refId": "A"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (instance, decision) (increase(reeve_cluster_rejoins_total[$__rate_interval]))",
-          "legendFormat": "rejoin {{instance}} {{decision}}",
-          "refId": "B"
-        }
-      ],
-      "description": "One fence_start per pod is a graceful stop during a deploy; every other trigger, and every rejoin, is a fault."
-    },
-    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 14}, "id": 18, "title": "Ownership and mutexes", "type": "row" },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 15 },
-      "id": 19,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Takeovers by kind",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (kind) (increase(reeve_cluster_owned_takeover_duration_seconds_count[$__rate_interval]))",
-          "legendFormat": "{{kind}}",
-          "refId": "A"
-        }
-      ],
-      "description": "Owned work changing owner. Every deploy moves each kind once; none otherwise."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 15 },
-      "id": 20,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Slot results",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (store, result) (increase(reeve_cluster_slot_renewals_total[$__rate_interval]))",
-          "legendFormat": "renew {{store}} {{result}}",
-          "refId": "A"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (store, result) (increase(reeve_cluster_slot_acquires_total[$__rate_interval]))",
-          "legendFormat": "acquire {{store}} {{result}}",
-          "refId": "B"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (store) (reeve_cluster_slot_held)",
-          "legendFormat": "held {{store}}",
-          "refId": "C"
-        }
-      ],
-      "description": "Mutex renewals and acquires by result. A renewal that is not renewed is a lost mutex; acquire full is contention."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 1}, {"color": "red", "value": 3}] }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
-      "id": 21,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Lease renewal latency",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "histogram_quantile(0.5, sum by (instance, le) (rate(reeve_cluster_lease_renewal_duration_seconds_bucket{outcome=\"renewed\"}[$__rate_interval])))",
-          "legendFormat": "p50 {{instance}}",
-          "refId": "A"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "histogram_quantile(0.99, sum by (instance, le) (rate(reeve_cluster_lease_renewal_duration_seconds_bucket{outcome=\"renewed\"}[$__rate_interval])))",
-          "legendFormat": "p99 {{instance}}",
-          "refId": "B"
-        }
-      ],
-      "description": "Lease renewal round trips. The lease lasts 30 s and a renewal is given 3 s."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 },
-      "id": 22,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Renewals by outcome",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (instance, outcome) (increase(reeve_cluster_lease_renewal_duration_seconds_count[$__rate_interval]))",
-          "legendFormat": "{{instance}} {{outcome}}",
-          "refId": "A"
-        }
-      ],
-      "description": "renewed is the normal outcome; unknown and not_mine are faults."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 31 },
-      "id": 26,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Runners per kind",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (kind) (reeve_cluster_owned_running)",
-          "legendFormat": "{{kind}}",
-          "refId": "A"
-        }
-      ],
-      "description": "Tenures each kind runs, summed over the replicas: 1 for a placed unit kind, 0 while it is ownerless; a keyed kind counts its keys. Replicas are scraped apart, so a handover can show 0 or 2 for one scrape."
-    },
-    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 39}, "id": 23, "title": "Bus", "type": "row" },
+    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 9}, "id": 23, "title": "Bus", "type": "row" },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "fieldConfig": { "defaults": {"unit": "ops"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 40 },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 10 },
       "id": 24,
       "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
       "title": "Bus published against received",

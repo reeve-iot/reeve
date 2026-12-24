@@ -11,7 +11,6 @@ using Reeve.Api.IntegrationTests.Bootstrap;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Application.Abstractions;
 using Reeve.Application.ReplicaStatus;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster;
@@ -23,14 +22,7 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 [Collection("ClusterAcceptance")]
 public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDisposable
 {
-    private static readonly TimeSpan RowsBound = TimeSpan.FromMinutes(3);
-
     private static readonly TimeSpan PagePoll = TimeSpan.FromMilliseconds(500);
-
-    private static readonly IReadOnlyDictionary<string, string> LongRejoinBackoff = new Dictionary<string, string>
-    {
-        ["Cluster:RejoinBackoff"] = "00:10:00",
-    };
 
     private readonly HttpClient onA = factory.CreateClient();
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
@@ -53,7 +45,7 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
             var absent = await factory.CreatePluginInstanceAsync($"acc-absent-{Guid.NewGuid():N}", "Absent plugin");
             instance = absent;
             await factory.PublishPluginInstancesAsync();
-            var self = FenceSteps.ReplicaIdOf(factory.Services);
+            var self = factory.Services.GetRequiredService<IReplicaIdentity>().ReplicaId;
             var shown = await PageWhenAsync(page => FaultsOf(page, absent).Contains(self), "A reports the instance's fault");
 
             ReplicasOf(shown)[self].GetProperty("answered").GetBoolean().Should().BeTrue();
@@ -75,30 +67,28 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
     }
 
     [Fact]
-    public async Task a_fenced_replica_shows_the_status_page_returns_its_logs_and_restarts_when_asked()
+    public async Task a_replica_shows_the_status_page_returns_its_logs_and_restarts_when_asked()
     {
-        await PrepareAsync("status-fenced");
+        await PrepareAsync("status-restart");
         await factory.PeersAsync();
-        FencedReplica? fenced = null;
+        ReplicaHost? asked = null;
         Exception? failure = null;
         try
         {
-            fenced = await factory.StartReplicaAsync("st-fenced", settings: LongRejoinBackoff);
-            var stopping = fenced.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
-            await ClusterAcceptanceFactory.FenceAsync(fenced.Services);
-            await ReplicaPhases.WaitForPhaseAsync(fenced.Services, ReplicaPhase.Fenced, RowsBound);
+            asked = await factory.StartReplicaAsync("st-restart");
+            var stopping = asked.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
 
-            var page = await ReadPageAsync(fenced.Client);
-            ReplicasOf(page)[fenced.ReplicaId].GetProperty("answered").GetBoolean().Should().BeTrue();
+            var page = await ReadPageAsync(asked.Client);
+            ReplicasOf(page)[asked.ReplicaId].GetProperty("answered").GetBoolean().Should().BeTrue();
 
-            var logs = await fenced.Client.GetFromJsonAsync<SystemReplicaLogsResponse>($"/api/system/replicas/{fenced.ReplicaId}/logs");
-            logs!.ReplicaId.Should().Be(fenced.ReplicaId);
+            var logs = await asked.Client.GetFromJsonAsync<SystemReplicaLogsResponse>($"/api/system/replicas/{asked.ReplicaId}/logs");
+            logs!.ReplicaId.Should().Be(asked.ReplicaId);
             logs.Lines.Should().NotBeEmpty();
 
-            using var restart = await fenced.Client.PostAsJsonAsync(
-                $"/api/system/replicas/{fenced.ReplicaId}/restart", new SystemReplicaRestartRequest(true));
+            using var restart = await asked.Client.PostAsJsonAsync(
+                $"/api/system/replicas/{asked.ReplicaId}/restart", new SystemReplicaRestartRequest(true));
             restart.StatusCode.Should().Be(HttpStatusCode.Accepted, await restart.Content.ReadAsStringAsync());
-            await Waits.UntilAsync(() => stopping.IsCancellationRequested, "the fenced replica stops its host");
+            await Waits.UntilAsync(() => stopping.IsCancellationRequested, "the replica stops its host");
         }
         catch (Exception exception)
         {
@@ -107,53 +97,9 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
         }
         finally
         {
-            await StopAllAsync(failure, fenced);
+            await StopAllAsync(failure, asked);
         }
     }
-
-    [Fact]
-    public async Task the_status_endpoint_refuses_an_anonymous_caller_and_serves_home_manage_also_from_a_fenced_replica()
-    {
-        var admin = await PrepareAsync("status-endpoint");
-        var (b, c) = await factory.PeersAsync();
-        FencedReplica? fenced = null;
-        Exception? failure = null;
-        try
-        {
-            fenced = await factory.StartReplicaAsync("st-endpoint", settings: LongRejoinBackoff);
-            var fleet = new[] { FenceSteps.ReplicaIdOf(factory.Services), b.ReplicaId, c.ReplicaId, fenced.ReplicaId };
-            (await ClusterMembersAsync(onA)).Keys.Should().Contain(fleet);
-            AcceptanceIdentity.Set(Guid.Empty);
-            using (var anonymous = await onA.GetAsync(ClusterStatusRoute))
-            {
-                anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-            }
-
-            AcceptanceIdentity.Set(admin);
-            await ClusterAcceptanceFactory.FenceAsync(fenced.Services);
-            await ReplicaPhases.WaitForPhaseAsync(fenced.Services, ReplicaPhase.Fenced, RowsBound);
-            var seenByFenced = await ClusterMembersAsync(fenced.Client);
-            seenByFenced.Keys.Should().Contain(fleet, "the fenced replica still reads the whole registry");
-            seenByFenced[fenced.ReplicaId].Should().Be("fenced");
-            AcceptanceIdentity.Set(Guid.Empty);
-            using (var anonymous = await fenced.Client.GetAsync(ClusterStatusRoute))
-            {
-                anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the fence exemption adds no anonymous access");
-            }
-        }
-        catch (Exception exception)
-        {
-            failure = exception;
-            throw;
-        }
-        finally
-        {
-            AcceptanceIdentity.Set(admin);
-            await StopAllAsync(failure, fenced);
-        }
-    }
-
-    private const string ClusterStatusRoute = "/api/admin/cluster/status";
 
     private async Task<Guid> PrepareAsync(string name)
     {
@@ -161,7 +107,7 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
         return await AcceptanceSupport.AdministratorAsync(factory, name);
     }
 
-    private async Task StopAllAsync(Exception? failure, params FencedReplica?[] replicas)
+    private async Task StopAllAsync(Exception? failure, params ReplicaHost?[] replicas)
     {
         try
         {
@@ -170,11 +116,6 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
                 if (replica is not null)
                 {
                     await factory.StopReplicaAsync(replica);
-                    if (await AcceptanceSupport.MemberStateAsync(factory, replica.ReplicaId) == "fenced")
-                    {
-                        await AcceptanceSupport.ScalarAsync<object>(
-                            factory, "DELETE FROM reeve_cluster.member WHERE replica_id = @id", ("id", replica.ReplicaId));
-                    }
                 }
             }
         }
@@ -268,15 +209,4 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
 
     private static string[] IncompleteOf(JsonElement page) =>
         [.. page.GetProperty("incomplete").EnumerateArray().Select(id => id.GetString()!)];
-
-    private static async Task<Dictionary<string, string>> ClusterMembersAsync(HttpClient client)
-    {
-        using var response = await client.GetAsync(ClusterStatusRoute);
-        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        return body.GetProperty("members").EnumerateArray().ToDictionary(
-            member => member.GetProperty("replicaId").GetString()!, member => member.GetProperty("state").GetString()!, StringComparer.Ordinal);
-    }
-
-
 }

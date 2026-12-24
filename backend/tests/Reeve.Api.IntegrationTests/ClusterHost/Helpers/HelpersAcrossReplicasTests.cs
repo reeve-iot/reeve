@@ -78,23 +78,6 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
         await EventuallyAsync(async () => await ValueOfAsync(helper) == "2");
     }
 
-    [Fact]
-    public async Task A_device_report_on_a_fenced_replica_reevaluates_the_helper()
-    {
-        await PrepareAsync();
-        var kitchen = await CreateDeviceAsync("kitchen");
-        await using var replica = await StartReplicaAsync(null);
-        var helper = await CreateHelperAsync("warm", "kitchen");
-        await EventuallyAsync(async () => await ValueOfAsync(helper) == "1");
-        await factory.AwaitAppliedAsync(replica.Services);
-
-        await replica.FenceAsync();
-        await SetStateAsync(kitchen, 2);
-        await PublishAsync(replica, kitchen);
-
-        await EventuallyAsync(async () => await ValueOfAsync(helper) == "2");
-    }
-
     private async Task PrepareAsync()
     {
         await factory.ResetDatabaseAsync();
@@ -103,8 +86,8 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
         factory.Clock.Reset();
     }
 
-    private Task<FencedReplica> StartReplicaAsync(RecordingHelperQueue? recorder) =>
-        FencedReplica.StartServingAsync(factory, recorder is null ? null : services => services.AddSingleton<IHelperEvaluationQueue>(recorder));
+    private Task<ReplicaHost> StartReplicaAsync(RecordingHelperQueue? recorder) =>
+        ReplicaHost.StartServingAsync(factory, recorder is null ? null : services => services.AddSingleton<IHelperEvaluationQueue>(recorder));
 
     internal static string Body(string device) => $$"""jsonPath(${deviceRaw.{{device}}}, "$.v", "Int")""";
 
@@ -152,14 +135,14 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
     private async Task<string?> ValueOfAsync(Guid helper) =>
         (await client.GetFromJsonAsync<HelperDto>($"api/helpers/{helper}"))?.ValueJson.Trim();
 
-    internal static async Task PublishAsync(FencedReplica replica, Guid deviceId)
+    internal static async Task PublishAsync(ReplicaHost replica, Guid deviceId)
     {
         var snapshot = new DeviceStateSnapshot(deviceId, "device-" + deviceId.ToString("N"), """{"v":2}""",
             replica.Services.GetRequiredService<ISystemClock>().UtcNow);
         await replica.Services.GetRequiredService<InfrastructureDeviceStateFeed>().PublishAsync(snapshot, CancellationToken.None);
     }
 
-    internal static async Task<Guid[]> ReportAsync(ReeveApiFactory factory, FencedReplica replica, RecordingHelperQueue recorder, Guid deviceId)
+    internal static async Task<Guid[]> ReportAsync(ReeveApiFactory factory, ReplicaHost replica, RecordingHelperQueue recorder, Guid deviceId)
     {
         await factory.AwaitAppliedAsync(replica.Services);
         recorder.TakeAll();
@@ -169,7 +152,7 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
 
     private static async Task EventuallyAsync(Func<Task<bool>> condition)
     {
-        using var bound = new CancellationTokenSource(FencedReplica.Wait);
+        using var bound = new CancellationTokenSource(ReplicaHost.Wait);
         while (!await condition())
         {
             await Task.Delay(TimeSpan.FromMilliseconds(50), bound.Token);
