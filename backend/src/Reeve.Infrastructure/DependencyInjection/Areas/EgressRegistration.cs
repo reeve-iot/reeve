@@ -55,11 +55,6 @@ public static partial class ServiceCollectionExtensions
                 var opts = sp.GetRequiredService<IOptions<SsrfGuardOptions>>().Value;
                 client.Timeout = opts.RequestTimeout;
             });
-
-        services.AddScoped<Reeve.Infrastructure.Plugins.IWorkflowHttpCallRecorder,
-            Reeve.Infrastructure.Plugins.WorkflowHttpCallRecorder>();
-        services.AddScoped<ReeveWorkflow.Core.Hosting.IWorkflowRunLogContributor>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.IWorkflowHttpCallRecorder>());
     }
 
     private static void RegisterTlsOptions(IServiceCollection services)

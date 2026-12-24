@@ -77,7 +77,7 @@ public sealed class WorkflowRunObserverTests
         observer.WorkflowId.Should().Be(committed.Row.WorkflowId);
     }
 
-    private WorkflowRunObserver Observer() => new(100, new WorkflowRunExecutionCount(metrics), metrics, notifier, logger);
+    private WorkflowRunObserver Observer() => new(100, new WorkflowRunExecutionCount(metrics), metrics, notifier, logger, new WorkflowRunHttpCalls(Guid.NewGuid()));
 
     [Fact]
     public async Task The_blocks_of_a_called_workflow_and_of_one_it_calls_are_not_published_and_the_call_block_is()

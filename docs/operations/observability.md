@@ -421,7 +421,7 @@ Two application-level logs are read through the interface rather than through lo
   credentials there (a webhook token, a bridge key): the log shows the route template the plugin names for the request,
   or `/<redacted:1a2b3c4d>`, a fingerprint that is equal for equal paths within the process that wrote the line (the
   backend, or for a native plugin the pool process, whose key changes when it restarts) and shows nothing of the path.
-  Workflow HTTP blocks and scripts keep the path in the run log, which only those who can view the workflow's runs
+  The HTTP Request block of a workflow keeps the path in the run log, which only those who can view the workflow's runs
   read.
 
 Permission denials are logged with the exact missing code; the client sees a generic message.
