@@ -1,0 +1,69 @@
+# Dashboards
+
+A dashboard is a page that you arrange yourself, for example for the tablet in the kitchen. You may not need one:
+**Start** already shows every room and device without any work.
+
+## Start or a dashboard?
+
+| | Start | Dashboard |
+|---|---|---|
+| Who builds it | Reeve, from your rooms | You |
+| What it shows | Rooms, devices and scenes | What you choose, also charts, weather, a map and cameras |
+| Good for | Everyday use | A wall tablet, one topic, an overview for yourself |
+
+To change what appears on Start, see [devices and rooms](devices-and-rooms.md#choose-what-people-see-on-start).
+
+## Make your first dashboard
+
+Switch the menu to **Advanced**. In Basic you can look at dashboards and use them, but not change them.
+
+1. Open **Dashboard**.
+2. If you have none yet, choose **Create a dashboard from my rooms**. Reeve fills it with your rooms, and you change it
+   from there. To begin with an empty page, choose the plus sign, enter a name and choose **Create**.
+3. Choose **Edit dashboard**.
+4. The page consists of boxes. Divide one with **Split vertically** or **Split horizontally** until the layout fits.
+5. In an empty box, choose **Add widget** and pick what goes there.
+6. Choose **Save**, then **Exit**.
+
+If you have several dashboards, each one is a tab at the top. Drag the tabs into the order you want.
+
+## What you can put on it
+
+| Widget | Shows |
+|---|---|
+| Device widgets | One device with its controls |
+| Room summary | The most important things in one room |
+| Scene | A button that runs a scene |
+| Camera | The picture of a camera |
+| Historical chart | How a value changed over time |
+| Utilities | Use and cost of electricity, gas or water, see [energy](energy.md) |
+| Helper | A switch or number of your own, see [helpers](scenes-and-helpers.md#helpers) |
+| Weather, Clock, Map | What the name says |
+| Text, Image, Link | A note for the family, a picture, a way to another page |
+
+More widgets are under **Extensions > Widgets**, on the **Gallery** tab, such as **Light group**, **Covers & blinds**
+and **Safety board**. After you install one, you choose which devices it gets. It can reach only those.
+
+## Share a dashboard with the household
+
+A new dashboard belongs to you alone. To share it, open it, choose **Edit dashboard** and then **Publish**. The others
+find it under **Browse shared dashboards** and choose **Pin to my tabs**.
+
+- Sharing a dashboard gives nobody new rights. Everybody sees and controls only the devices they have
+  [access](people-and-access.md) to.
+- If two people edit the same dashboard at the same time, the one who saves last wins.
+
+## A tablet on the wall
+
+1. Create an account for the tablet, so that it does not run with your administrator rights. See
+   [people and access](people-and-access.md#add-somebody).
+2. Share your dashboard, sign in on the tablet with that account and pin the dashboard.
+3. Leave the menu in **Basic**, so that nobody changes the layout by accident.
+
+Think about what the account may control. Everybody who walks past the tablet can do the same. A lock or an alarm may be
+better left out.
+
+## Next
+
+- [Scenes and helpers](scenes-and-helpers.md)
+- [Energy](energy.md)
