@@ -201,6 +201,31 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
+    public async Task A_stop_that_is_in_flight_during_a_sweep_and_then_fails_is_asked_again_once_without_another_sweep()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        await core.ResumeAsync(new SupervisorState());
+        control.Answer(id, () => Running(1));
+        await core.EnsureAsync(Set((id, 1)));
+        await Operate(core, id, new InstanceOperation.Start());
+        var calls = 0;
+        control.Answer(id, () => ++calls == 1 ? throw new InvalidOperationException("The silo died.") : Running(1));
+        control.FailOnce(id, "stop");
+        control.Hold(id, "stop");
+        await core.SweepAsync();
+        await control.Calls(3);
+        await core.SweepAsync();
+
+        control.Let(id, "stop");
+        await control.Calls(5);
+        await Operate(core, id, new InstanceOperation.Start());
+
+        control.Log.Should().Equal($"start:{id}", $"start:{id}", $"stop:{id}", $"stop:{id}", $"start:{id}");
+        core.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Running>();
+    }
+
+    [Fact]
     public async Task A_start_that_keeps_failing_unconfirmed_is_tried_again_once_at_once_and_then_waits_for_its_back_off_to_be_due()
     {
         var id = Guid.NewGuid();
@@ -907,6 +932,7 @@ public sealed class SupervisorCoreTests
         private readonly Dictionary<Guid, Func<InstanceState>> answers = [];
         private readonly Dictionary<(Guid, string), TaskCompletionSource> holds = [];
         private readonly HashSet<(Guid, string)> overruns = [];
+        private readonly HashSet<(Guid, string)> failures = [];
         private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
 
         public IReadOnlyList<string> Log
@@ -935,6 +961,14 @@ public sealed class SupervisorCoreTests
             lock (gate)
             {
                 overruns.Add((id, step));
+            }
+        }
+
+        public void FailOnce(Guid id, string step)
+        {
+            lock (gate)
+            {
+                failures.Add((id, step));
             }
         }
 
@@ -1002,6 +1036,11 @@ public sealed class SupervisorCoreTests
 
             lock (gate)
             {
+                if (failures.Remove((instanceId, step)))
+                {
+                    throw new InvalidOperationException("The silo died.");
+                }
+
                 return overruns.Contains((instanceId, step))
                     ? throw new TimeoutException("The call overran.")
                     : step == "stop" ? new InstanceState.Stopped() : answers[instanceId]();

@@ -86,6 +86,13 @@ public sealed class InstanceMachineTests
         new("a sweep starts a due back-off", Entry(Want.Wanted, V1, BackingOff(2, T0, V1)), new InstanceEvent.Sweep(), Entry(Want.Wanted, V1, Starting(2)), Start(V1)),
         new("a sweep keeps a back-off that is not due", Entry(Want.Wanted, V1, BackingOff(2, T0 + Unit, V1)), new InstanceEvent.Sweep(), Entry(Want.Wanted, V1, BackingOff(2, T0 + Unit, V1))),
         new("a sweep retries a stop that failed", Entry(Want.Unwanted, V1, Unknown(Transient)), new InstanceEvent.Sweep(), Entry(Want.Unwanted, V1, Stopping()), new InstanceEffect.Stop()),
+        new("a sweep during a stop is kept for the end of the stop", Entry(Want.Wanted, V1, Stopping()), new InstanceEvent.Sweep(), Entry(Want.Wanted, V1, Stopping()) with { SweepKept = true }),
+        new("a sweep during a confirmation is kept for the end of the confirmation", Entry(Want.Wanted, V1, Confirming(V1)), new InstanceEvent.Sweep(), Entry(Want.Wanted, V1, Confirming(V1)) with { SweepKept = true }),
+        new("a stop that fails after a sweep is asked again once", Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0, V1, Unconfirmed))) with { SweepKept = true }, new InstanceEvent.StopSettled(Transient), Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0, V1, Unconfirmed))), new InstanceEffect.Stop()),
+        new("a dismissed instance whose stop fails after a sweep is stopped again once", Entry(Want.Unwanted, V1, Stopping()) with { SweepKept = true }, new InstanceEvent.StopSettled(Transient), Entry(Want.Unwanted, V1, Stopping()), new InstanceEffect.Stop()),
+        new("a confirmation that is not confirmed after a sweep keeps the sweep for the stop", Entry(Want.Wanted, V1, Confirming(V1)) with { SweepKept = true }, new InstanceEvent.StartSettled(Failed(Unconfirmed)), Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0, V1, Unconfirmed))) with { SweepKept = true }, new InstanceEffect.Stop()),
+        new("a confirmation that succeeds after a sweep needs no other", Entry(Want.Wanted, V1, Confirming(V1)) with { SweepKept = true }, new InstanceEvent.StartSettled(RunningState(V1)), Entry(Want.Wanted, V1, Running(V1))),
+        new("a start after a swept stop begins without the sweep", Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0, V1, Unconfirmed))) with { SweepKept = true }, new InstanceEvent.StopSettled(null), Entry(Want.Wanted, V1, Starting(1)), Start(V1)),
         new("a sweep reloads a running instance of another build", Entry(Want.Wanted, V2, Running(V1)), new InstanceEvent.Sweep(), Entry(Want.Wanted, V2, Reloading(V2)), Reload(V2)),
         new("a sweep of an unknown instance does nothing", null, new InstanceEvent.Sweep(), null),
 
