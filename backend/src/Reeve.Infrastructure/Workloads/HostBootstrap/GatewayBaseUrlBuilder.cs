@@ -27,7 +27,7 @@ public sealed class GatewayBaseUrlBuilder
         backendNamespace = this.options.BackendNamespace ?? readPodNamespace();
     }
 
-    public string? BaseUrlFor(WorkloadProviderId provider, GatewaySettingsRow row)
+    public string? BaseUrlFor(WorkloadProviderId provider, GatewaySettingsRow row, bool hostNetwork = false)
     {
         ArgumentNullException.ThrowIfNull(row);
         if (provider == KubernetesProvider.Id)
@@ -37,12 +37,16 @@ public sealed class GatewayBaseUrlBuilder
 
         if (provider == DockerProvider.Id)
         {
-            return FirstNonBlank(row.DockerGatewayUrl, row.ManualExternalGatewayUrl)
-                ?? $"ws://{options.BackendServiceName}:{options.BackendPort}";
+            return FirstNonBlank(row.DockerGatewayUrl, row.ManualExternalGatewayUrl) ?? Docker(hostNetwork);
         }
 
         return provider == ManualProvider.Id ? FirstNonBlank(row.ManualExternalGatewayUrl) : null;
     }
+
+    private string Docker(bool hostNetwork)
+        => hostNetwork && options.BackendPublishedPort is { } published
+            ? $"ws://127.0.0.1:{published}"
+            : $"ws://{options.BackendServiceName}:{options.BackendPort}";
 
     private string Kubernetes(GatewaySettingsRow row)
     {
