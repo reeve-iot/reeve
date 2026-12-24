@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
@@ -19,7 +18,6 @@ using Reeve.PluginAbstractions;
 using AwesomeAssertions;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using CanonicalDeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
@@ -34,8 +32,7 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        await using var lockProvider = new SharedMutexes(Guid.NewGuid().ToString("N"));
-        await using var provider = CreateProvider(db, clock, notifier, lockProvider);
+        await using var provider = CreateProvider(db, clock, notifier);
 
         var instanceA = Guid.NewGuid();
         var instanceB = Guid.NewGuid();
@@ -82,8 +79,8 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         var clockA = new TestClock(At);
         var clockB = new TestClock(At.AddMilliseconds(1_700));
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        await using var replicaAServices = CreateProvider(db, clockA, notifier, lockProvider: null);
-        await using var replicaBServices = CreateProvider(db, clockB, notifier, lockProvider: null);
+        await using var replicaAServices = CreateProvider(db, clockA, notifier);
+        await using var replicaBServices = CreateProvider(db, clockB, notifier);
         var (instanceId, deviceId) = SeedSensor(db, "sensor-twice", clockA);
         var observed = At.AddSeconds(-3);
 
@@ -111,8 +108,8 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         var clockA = new TestClock(At);
         var clockB = new TestClock(At.AddMilliseconds(900));
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        await using var replicaAServices = CreateProvider(db, clockA, notifier, lockProvider: null);
-        await using var replicaBServices = CreateProvider(db, clockB, notifier, lockProvider: null);
+        await using var replicaAServices = CreateProvider(db, clockA, notifier);
+        await using var replicaBServices = CreateProvider(db, clockB, notifier);
         var (instanceId, deviceId) = SeedSensor(db, "sensor-raw-twice", clockA);
         var observed = At.AddSeconds(-2);
 
@@ -142,8 +139,8 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         var clockA = new TestClock(At);
         var clockB = new TestClock(At.AddMilliseconds(400));
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        await using var replicaAServices = CreateProvider(db, clockA, notifier, lockProvider: null);
-        await using var replicaBServices = CreateProvider(db, clockB, notifier, lockProvider: null);
+        await using var replicaAServices = CreateProvider(db, clockA, notifier);
+        await using var replicaBServices = CreateProvider(db, clockB, notifier);
         var (instanceId, deviceId) = SeedSensor(db, "sensor-two-values", clockA);
         var observed = At.AddSeconds(-1);
 
@@ -171,7 +168,7 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        await using var services = CreateProvider(db, clock, notifier, lockProvider: null);
+        await using var services = CreateProvider(db, clock, notifier);
         var (instanceId, deviceId) = SeedSensor(db, "sensor-skewed", clock);
 
         await using (var sink = CreateSink(services, instanceId, clock, notifier))
@@ -194,8 +191,8 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         var clockA = new TestClock(At);
         var clockB = new TestClock(At.AddSeconds(1));
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        await using var replicaAServices = CreateProvider(db, clockA, notifier, lockProvider: null);
-        await using var replicaBServices = CreateProvider(db, clockB, notifier, lockProvider: null);
+        await using var replicaAServices = CreateProvider(db, clockA, notifier);
+        await using var replicaBServices = CreateProvider(db, clockB, notifier);
         var (instanceId, deviceId) = SeedSensor(db, "meter-delta", clockA);
         (double Value, DateTimeOffset Observed)[] readings = [(5, At.AddSeconds(-30)), (7, At.AddSeconds(-20)), (3, At.AddSeconds(-10))];
 
@@ -227,7 +224,7 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        var provider = CreateProvider(db, clock, notifier, lockProvider: null);
+        var provider = CreateProvider(db, clock, notifier);
 
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
@@ -297,8 +294,7 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
     private static ServiceProvider CreateProvider(
         ReeveDbContext dbContext,
         TestClock clock,
-        IDeviceRealtimeNotifier notifier,
-        IClusterMutexProvider? lockProvider)
+        IDeviceRealtimeNotifier notifier)
     {
         var connectionString = dbContext.Database.GetConnectionString();
         var services = new ServiceCollection();
@@ -313,10 +309,6 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
-        if (lockProvider is not null)
-        {
-            services.AddSingleton(lockProvider);
-        }
         services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }

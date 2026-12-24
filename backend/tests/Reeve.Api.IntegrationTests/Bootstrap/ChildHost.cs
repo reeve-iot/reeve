@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using Npgsql;
 
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 
@@ -15,7 +14,7 @@ internal interface IClusterTestServices
 internal static class ChildHostEnvironment
 {
     public static Dictionary<string, string> Serving(
-        IClusterTestServices services, string? replicaId, string leaseTtl, out int port)
+        IClusterTestServices services, string? replicaId, out int port)
     {
         port = FreePort();
         var environment = new Dictionary<string, string>
@@ -37,8 +36,6 @@ internal static class ChildHostEnvironment
         environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
         environment["BackendCluster__AdvertisedAddress"] = "127.0.0.1";
         environment["BackendCluster__SiloPort"] = SiloPorts.NextSetting();
-        environment["Cluster__LeaseTtl"] = leaseTtl;
-        environment["Cluster__ProxyReadTimeout"] = "00:10:00";
         environment["Authentication__Jwt__SigningKey"] = "ClusterStartupJwtSigningKeyMustBeAtLeast32CharsLong0123";
         environment["Authentication__Oidc__StateSigningKey"] = "ClusterStartupOidcStateSigningKeyMustBeAtLeast32CharsLong";
         return environment;
@@ -46,19 +43,11 @@ internal static class ChildHostEnvironment
 
     public static async Task MigrateAsync(IClusterTestServices services, TimeSpan timeout)
     {
-        using (var host = ChildHost.Start(Serving(services, $"migrates-{Guid.NewGuid():N}", "00:00:30", out var port), []))
+        using var host = ChildHost.Start(Serving(services, $"migrates-{Guid.NewGuid():N}", out var port), []);
+        if (!await host.WaitUntilReadyAsync(port, timeout))
         {
-            if (!await host.WaitUntilReadyAsync(port, timeout))
-            {
-                throw new TimeoutException($"The host that migrates the database did not become ready.\n{host.Log}");
-            }
+            throw new TimeoutException($"The host that migrates the database did not become ready.\n{host.Log}");
         }
-
-        await using var connection = new NpgsqlConnection(services.PostgresConnectionString);
-        await connection.OpenAsync();
-        await using var gone = new NpgsqlCommand(
-            "UPDATE reeve_cluster.member SET lease_expires_at = clock_timestamp() - interval '1 day'", connection);
-        await gone.ExecuteNonQueryAsync();
     }
 
     private static int FreePort()

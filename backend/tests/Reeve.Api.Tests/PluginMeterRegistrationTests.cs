@@ -3,7 +3,6 @@ using AwesomeAssertions;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using Reeve.Api.Telemetry;
-using Reeve.Cluster;
 using Xunit;
 
 namespace Reeve.Api.Tests;
@@ -53,23 +52,4 @@ public sealed class PluginMeterRegistrationTests
             "the wildcard must be scoped to the plugin namespace, not everything");
     }
 
-    [Fact]
-    public void MeterProvider_collects_cluster_diagnostics_measurements()
-    {
-        var exporter = new CapturingMetricExporter();
-        using var provider = Sdk.CreateMeterProviderBuilder()
-            .AddReeveMetricStreams(configuredCardinalityLimit: null)
-            .AddReader(new PeriodicExportingMetricReader(
-                exporter, exportIntervalMilliseconds: Timeout.Infinite))
-            .Build();
-
-        using var clusterMeter = new Meter(ClusterDiagnostics.Name);
-        clusterMeter.CreateCounter<long>("cluster_meter_registration_probe").Add(1);
-
-        provider!.ForceFlush(5000);
-
-        exporter.ExportedMeterNames.Should().Contain(ClusterDiagnostics.Name,
-            "cluster diagnostics measurements must be exported by the host");
-        exporter.ExportedMetricNames.Should().Contain("cluster_meter_registration_probe");
-    }
 }

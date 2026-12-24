@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Automations;
-using Reeve.Infrastructure.Tests.Cluster.Units;
 using Reeve.Infrastructure.Tests.ObjectStorage;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;

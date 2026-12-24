@@ -38,7 +38,6 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
         this.factory = factory;
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
         rig = new PoolClusterRig(factory, host);
-        rig.Host.Services.WaitUntilServingAsync().GetAwaiter().GetResult();
     }
 
     private IPoolClients Clients => rig.Host.Services.GetRequiredService<IPoolClients>();
@@ -146,7 +145,6 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
             GatewayRefresh = TimeSpan.FromMilliseconds(1),
             ResponseTimeout = TimeSpan.FromSeconds(2),
         }));
-        await host.Services.WaitUntilServingAsync();
         var polling = new PoolClusterRig(factory, () => host);
         var clients = host.Services.GetRequiredService<IPoolClients>();
         var pool = await polling.DeployAsync();
@@ -173,7 +171,6 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
     public async Task A_replica_that_falls_silent_is_voted_out_and_the_calls_of_the_client_move_to_the_other_one()
     {
         await using var host = PoolClusterRig.WithPermits(factory, PoolClusterRig.RoomyPermits, services => services.AddSingleton(PoolClientSettings.Default));
-        await host.Services.WaitUntilServingAsync();
         var clients = host.Services.GetRequiredService<IPoolClients>();
         var production = new PoolClusterRig(factory, () => host);
         var pool = await production.DeployAsync();

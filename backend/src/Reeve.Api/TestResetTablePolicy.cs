@@ -14,6 +14,6 @@ internal static class TestResetTablePolicy
     private static string BuildExclusionPredicate()
     {
         var qualifiedNames = PreservedTables.Select(table => $"'{table.Schema}.{table.Table}'");
-        return $"format('%I.%I', schemaname, tablename) NOT IN ({string.Join(", ", qualifiedNames)}) AND schemaname NOT IN ('reeve_cluster', '{OrleansDatabaseOptions.SchemaName}')";
+        return $"format('%I.%I', schemaname, tablename) NOT IN ({string.Join(", ", qualifiedNames)}) AND schemaname <> '{OrleansDatabaseOptions.SchemaName}'";
     }
 }

@@ -167,14 +167,14 @@ public sealed class WorkflowRunWakingTests : IAsyncLifetime
         var id = await ParkAsync([("w", Wait), ("l", Late)], new WorkflowRunWorldSettings { StoredPrograms = true });
         var parked = await world.RowAsync(id);
         world.RemoveLateBlock();
-        world.FenceAll();
+        world.AnnounceStopOfAll();
 
         await world.Grain(world.Cluster.Silos[0], id).Deliver(
             new WorkflowRunDelivery(Trigger.ToString("D"), parked.WaitSequence, null, null));
         await MissedAsync(id, 2);
         (await world.RowAsync(id)).State.Should().Be(MachineRunState.Parked);
         world.RestoreLateBlock();
-        world.ReadmitAll();
+        world.TakeBackStopOfAll();
 
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         world.Board.CountOf("l").Should().Be(1);

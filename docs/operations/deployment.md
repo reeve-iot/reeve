@@ -30,14 +30,11 @@ and a length of at least 32 characters, and the initial password for presence on
 | `BootstrapAdmin:InitialPassword` | The first administrator. Flagged must-change, so the first sign-in issues a password-change token rather than a session |
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
 | `ConnectionStrings:ClusterStore` (optional) | Another database for the cluster store (the plugin pools' clusters and the backend cluster); without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
-| `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership and the workflow store. Required on every start, a single replica included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
+| `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the backend cluster's membership and the workflow store. Required on every start, a single replica included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
 | An MQTT broker, if an integration needs one | Reeve ships none. Run your own (any MQTT 3.1.1 or 5 broker) and name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
 
-The cluster library checks every database connection it opens and refuses a non-zero
-`transaction_timeout` or `statement_timeout` with `TransactionTimeoutNotZero` or
-`StatementTimeoutNotZero`. That fails the boot migration, and a replica that does not migrate never
-joins. A server-level value counts too, and the application role is held to `statement_timeout` as
-well: its fenced and claim transactions refuse at begin.
+Reeve does not check the two timeouts. A non-zero one, set at the server too, cuts a long migration or the upload of a
+large object.
 
 Reeve needs one writable PostgreSQL primary that every backend replica connects to. Standbys are for failover and for the
 optional read-only connection (`ConnectionStrings:ReplicaDatabase`). Multi-primary PostgreSQL is not supported, and
@@ -188,10 +185,10 @@ backend installs it again at its start ([after a restore](backup-and-restore.md#
 The Compose stacks use the default layout and set nothing for the store. On Helm the default is the same; a database of
 its own is `postgresql.clusterStore.database` ([the cluster store on Helm](helm-values.md#the-cluster-store)).
 
-Every replica is a silo and listens on `BackendCluster:SiloPort` (11111), which the replicas must reach on each other. The
-Compose stacks need nothing, because the replicas share a network and each advertises its container address; the chart sets the
-pod address and `backend.silo.port`. Set `BackendCluster:AdvertisedAddress` to an IP address (never a host name) when a replica has
-more than one non-loopback address and the first is not the one its peers reach.
+The replicas talk to each other on the port `BackendCluster:SiloPort` (11111), which every replica must reach on every
+other. The Compose stacks need nothing, because the replicas share a network and each advertises its container address;
+the chart sets the pod address and `backend.silo.port`. Set `BackendCluster:AdvertisedAddress` to an IP address (never a
+host name) when a replica has more than one non-loopback address and the lowest is not the one its peers reach.
 
 A change of Microsoft.Orleans' PostgreSQL scripts or of Reeve's store revision changes the store, and the release that carries it is a
 full stop ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
@@ -309,14 +306,6 @@ pools](plugin-pools.md#with-the-manual-provider)).
 The backend stops within 45 s (`Hosting:ShutdownTimeoutSeconds`), and its `stop_grace_period` is 55 s. Docker's default of
 10 s is shorter than the host's stop window, so a stack without it is killed part-way through stopping. Set both on a
 backend you add or in a Compose file you write.
-
-### Single-replica coordination costs
-
-A single-replica installation runs as a cluster like any other. The
-cluster library's lease, its unit kinds and its held mutexes run at every replica count: a single node
-starts its unit kinds one placement pass after it serves, grants no mutex before it serves or while it is
-fenced, and a PostgreSQL outage long enough to fence it stops its unit kinds. Read
-[Running multiple replicas](running-multiple-replicas.md) before scaling out.
 
 ## Kubernetes and Helm
 
@@ -767,7 +756,7 @@ everything else to the frontend. Your `ingress.annotations` win on both.
 | Give a backend about 2 s to accept a connection | A backend on a machine that lost its power refuses nothing, it only stays silent. Common defaults wait 5 to 60 s |
 | Send the request to another backend when the connection failed, or when the answer is a 503 and the method is idempotent (a GET) | In both cases nothing was done yet: the request never arrived, or the backend refused it. Three tries are enough |
 | Never send a request again after a few seconds (the shipped files use 5 s), and never after a read timeout | A slow request may still be running, and one that timed out may have been carried out. Sent again, it happens twice |
-| Wait for an answer on `/api` for at least `cluster.proxyReadTimeoutSeconds` (120 s), and keep `/hubs` and `/ws/workloads` open for an hour | A shorter wait cuts off a change that was saved |
+| Wait for an answer on `/api` for at least 120 s, and keep `/hubs` and `/ws/workloads` open for an hour | A shorter wait cuts off a change that was saved |
 
 The balancer of the multi-replica Compose overlay (`deploy/balancer/nginx.conf`) follows these rules. The nginx of the
 frontend has a single backend address, so it has the 2 s and nothing to send a request to again.
@@ -780,7 +769,7 @@ The chart sets the rules as annotations of ingress-nginx on both of its Ingress 
 | `proxy-next-upstream` | `error timeout http_503` |
 | `proxy-next-upstream-tries` | `3` |
 | `proxy-next-upstream-timeout` | `5` |
-| `proxy-read-timeout` | `cluster.proxyReadTimeoutSeconds`; `3600` for `/hubs` and `/ws/workloads` |
+| `proxy-read-timeout` | `120`; `3600` for `/hubs` and `/ws/workloads` |
 
 ingress-nginx is no longer maintained, and every other controller ignores its annotations. With another controller, or a
 load balancer of your own, set the same rules in the way that product offers.
@@ -813,14 +802,8 @@ unavailable, including CloudNativePG's own restart of it during an operator upgr
 
 - **`wal_receiver_status_interval: "1s"`** belongs to synchronous replication. With PostgreSQL's default of 10 seconds
   a synchronous commit stalls for about that long, and every write waits behind it.
-- **The replication warning.** With asynchronous replication every replica logs a warning and shows it in its
-  `replication` status section, because `synchronous_standby_names` is empty. It changes nothing else, readiness
-  included. Set `cluster.checkSynchronousReplication: false` to turn it off.
-- **No extra role for the application.** The library's synchronous-replication check reads only what every
-  role may read; the application role needs no `pg_read_all_stats` and should not hold it.
-- **A failover is a short pause.** The library detects the promotion within about the renewal interval
-  plus its timeout, 6 s with the defaults, then fences and rejoins; the pause lasts until
-  it has rejoined.
+- **A failover is a short pause.** Requests that need the database fail until the standby is promoted, and succeed again
+  after that.
 - **A network split can lose more than a crash.** When the primary's node is cut off from the other nodes but clients
   still reach it, changes confirmed in about the first 10 seconds after the cut may be lost when the standby takes
   over. This holds for asynchronous replication and for `dataDurability: preferred`, because the cut-off primary has

@@ -47,7 +47,6 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
     private async Task RunAsync(string name, Func<Arrangement, Task> history)
     {
         await factory.ResetDatabaseAsync();
-        await factory.AssertAllServingAsync(Waits.Deferred);
         await factory.PeersAsync();
         await AcceptanceSupport.AdministratorAsync(factory, name);
         await using var workload = await FakeCameraWorkload.StartAsync();
@@ -55,7 +54,7 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
         var added = factory.Services.GetRequiredService<AddedRemotePlugins>();
         var skipping = factory.Hosts.ToList();
         Guid? instanceId = null;
-        FencedReplica? b = null;
+        ReplicaHost? b = null;
         Exception? failure = null;
         try
         {

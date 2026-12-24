@@ -3,7 +3,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Locks;
-using Reeve.Infrastructure.Tests.Cluster.Units;
 using Spin = Reeve.Infrastructure.Tests.Plugins.Spin;
 using Xunit;
 
@@ -102,7 +101,7 @@ public sealed class BootLockGateTests
         }
     }
 
-    private sealed class SharedBootLocks : IBootLockProvider
+    private sealed class SharedBootLocks : ISessionLocks
     {
         private readonly object gate = new();
         private readonly HashSet<string> held = [];

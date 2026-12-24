@@ -22,7 +22,7 @@ public sealed class PooledCameraAcrossReplicasTests(ClusterAcceptanceFactory fac
         });
     }
 
-    private static async Task ExchangeSignalsAsync(FencedReplica replica, Guid deviceId)
+    private static async Task ExchangeSignalsAsync(ReplicaHost replica, Guid deviceId)
     {
         var bound = PoolHostBounds.Rest;
         using var socket = await PoolHostArrangement.Within(PoolHostViewerSocket.ConnectAsync(replica, deviceId, bound), bound, "the signalling socket opens");

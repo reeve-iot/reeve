@@ -332,8 +332,7 @@ subscriber, but in another load context, and an object that forwards only the ca
 it runs on another silo of the pool (an instance that has stopped since the pool last saw it fails at the call): use them inside the delivery that located them and do not keep them, and
 cross to them only through SDK interfaces such as `INotificationSink`, never by casting to a type of your own assembly.
 An instance pinned to another version of the type is returned too; to pick instances by class, compare
-`GetType().FullName`. The locator does not check whether the replica is eligible, so on
-a fenced replica it still returns the instances that run in its pool. An operator can move a plugin type to another pool
+`GetType().FullName`. An operator can move a plugin type to another pool
 while it runs, and each instance moves on its own lane, so until every instance has moved the locator of an instance in
 one pool does not return the instances of the type that are still in the other; a plugin that needs every output of its
 type reads the locator again at its next delivery.

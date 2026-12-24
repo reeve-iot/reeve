@@ -128,7 +128,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", PostgresConnectionString);
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-{Guid.NewGuid():N}");
-        builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
         builder.UseSetting("OpenTelemetry:TracesEndpoint", string.Empty);
         builder.UseSetting("Metrics:PrometheusEnabled", "true");
         builder.UseSetting("OpenTelemetry:MetricsEndpoint", string.Empty);
@@ -390,7 +389,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 "PostgreSQL CI service did not become ready.");
         }
         await ResetDatabaseAsync();
-        await Services.WaitUntilServingAsync();
     }
 
     public new async ValueTask DisposeAsync()
@@ -426,30 +424,11 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
     }
 
-    protected virtual bool WaitsUntilServingOnStart => true;
-
     protected override IHost CreateHost(IHostBuilder builder)
     {
         ReleaseDisposedDerivedFactories();
         ReleaseDisposedHostsFromEfCache();
-        var host = base.CreateHost(builder);
-        if (!WaitsUntilServingOnStart)
-        {
-            return host;
-        }
-
-        try
-        {
-            Task.Run(host.Services.WaitUntilServingAsync).GetAwaiter().GetResult();
-        }
-        catch
-        {
-            host.StopAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
-            host.Dispose();
-            throw;
-        }
-
-        return host;
+        return base.CreateHost(builder);
     }
 
     private void ReleaseDisposedDerivedFactories()

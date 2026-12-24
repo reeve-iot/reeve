@@ -6,9 +6,9 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Locks;
 
 [Collection("InfrastructureIntegration")]
-public sealed class BootLockTests
+public sealed class SessionLocksTests
 {
-    private static BootLock Lock() => new(new ConfigurationBuilder()
+    private static SessionLocks Lock() => new(new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:PrimaryDatabase"] =
