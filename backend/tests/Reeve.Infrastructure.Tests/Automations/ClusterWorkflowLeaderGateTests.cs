@@ -1,10 +1,7 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Reeve.Cluster;
+using NSubstitute;
 using Reeve.Infrastructure.Automations.Seams;
-using Reeve.Infrastructure.Cluster.Mutex;
-using Reeve.Infrastructure.Tests.Cluster.Mutex;
+using Reeve.Infrastructure.Locks;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Automations;
@@ -13,138 +10,50 @@ public sealed class ClusterWorkflowLeaderGateTests
 {
     private const string Key = "WorkflowVersionRetention_Leader";
 
+    private readonly ISessionLocks locks = Substitute.For<ISessionLocks>();
+    private readonly IAsyncDisposable held = Substitute.For<IAsyncDisposable>();
+
     [Fact]
-    public async Task The_work_runs_under_the_mutex_which_is_released_afterwards()
+    public async Task The_work_runs_under_the_lock_which_is_released_afterwards()
     {
-        await using var rig = new MutexRig();
-        var heldDuringWork = false;
+        locks.TryAcquireAsync(Key, Arg.Any<CancellationToken>()).Returns(held);
+        var releasedDuringWork = 1;
 
-        await Run(Gate(rig), _ =>
+        await Gate.RunUnderLeaderAsync(Key, _ =>
         {
-            heldDuringWork = rig.Slots.Acquires.Count == 1 && rig.Slots.Releases.Count == 0;
+            releasedDuringWork = held.ReceivedCalls().Count();
             return Task.CompletedTask;
-        });
+        }, CancellationToken.None);
 
-        heldDuringWork.Should().BeTrue();
-        rig.Slots.Acquires.Should().ContainSingle().Which.Key.Should().Be(Key);
-        rig.Slots.Releases.Should().ContainSingle();
+        releasedDuringWork.Should().Be(0);
+        await held.Received(1).DisposeAsync();
     }
 
     [Fact]
-    public async Task Work_that_throws_releases_the_mutex_and_the_next_take_runs()
+    public async Task Work_that_throws_releases_the_lock()
     {
-        await using var rig = new MutexRig();
-        var gate = Gate(rig);
-        var next = false;
+        locks.TryAcquireAsync(Key, Arg.Any<CancellationToken>()).Returns(held);
 
-        await FluentActions.Awaiting(() => Run(gate, _ => throw new InvalidOperationException("the sweep failed")))
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("the sweep failed");
-        await Run(gate, _ =>
-        {
-            next = true;
-            return Task.CompletedTask;
-        });
+        var run = () => Gate.RunUnderLeaderAsync(Key, _ => throw new InvalidOperationException("the sweep failed"), CancellationToken.None);
 
-        next.Should().BeTrue();
-        rig.Slots.Releases.Should().HaveCount(2);
+        await run.Should().ThrowAsync<InvalidOperationException>().WithMessage("the sweep failed");
+        await held.Received(1).DisposeAsync();
     }
 
-    [Theory]
-    [InlineData(ReplicaPhase.Fenced)]
-    [InlineData(ReplicaPhase.Draining)]
-    public async Task No_mutex_skips_the_work(ReplicaPhase phase)
+    [Fact]
+    public async Task A_lock_held_elsewhere_skips_the_work()
     {
-        await using var rig = new MutexRig(phase: phase);
+        locks.TryAcquireAsync(Key, Arg.Any<CancellationToken>()).Returns((IAsyncDisposable?)null);
         var ran = false;
 
-        await Run(Gate(rig), _ =>
+        await Gate.RunUnderLeaderAsync(Key, _ =>
         {
             ran = true;
             return Task.CompletedTask;
-        });
+        }, CancellationToken.None);
 
         ran.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Another_replica_skips_the_work_while_the_key_is_held()
-    {
-        await using var rig = new MutexRig();
-        var peer = new ClusterWorkflowLeaderGate(new ClusterMutexProvider(
-            rig.Slots, new FakePhase(ReplicaPhase.Serving), rig.Clock, Options.Create(new ClusterOptions()),
-            Options.Create(rig.Options), NullLogger<ClusterMutex>.Instance));
-        var ranOnPeer = false;
-
-        await Run(Gate(rig), _ => Run(peer, _ =>
-        {
-            ranOnPeer = true;
-            return Task.CompletedTask;
-        }));
-
-        ranOnPeer.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_second_take_of_a_running_key_in_one_process_returns_without_work()
-    {
-        await using var rig = new MutexRig();
-        var gate = Gate(rig);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var first = Run(gate, async _ =>
-        {
-            entered.SetResult();
-            await release.Task;
-        });
-        await entered.Task.WaitAsync(MutexRig.Bound);
-        var second = false;
-
-        await Run(gate, _ =>
-        {
-            second = true;
-            return Task.CompletedTask;
-        });
-        release.SetResult();
-        await first;
-
-        second.Should().BeFalse();
-        rig.Slots.Acquires.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task A_mutex_lost_during_the_work_ends_it_as_lost_leadership_and_not_as_a_cancellation()
-    {
-        await using var rig = new MutexRig();
-
-        var run = () => Run(Gate(rig), async token =>
-        {
-            rig.Phase.Set(ReplicaPhase.Fencing);
-            await Task.Delay(Timeout.InfiniteTimeSpan, token).WaitAsync(MutexRig.Bound, CancellationToken.None);
-        });
-
-        var thrown = await run.Should().ThrowAsync<WorkflowSweepLeadershipLostException>();
-        thrown.Which.Should().NotBeAssignableTo<OperationCanceledException>();
-        thrown.Which.Message.Should().Contain(Key);
-    }
-
-    [Fact]
-    public async Task A_cancelled_caller_stays_a_cancellation()
-    {
-        await using var rig = new MutexRig();
-        using var caller = new CancellationTokenSource();
-
-        var run = () => Gate(rig).RunUnderLeaderAsync(Key, async token =>
-        {
-            await caller.CancelAsync();
-            token.ThrowIfCancellationRequested();
-        }, caller.Token).WaitAsync(MutexRig.Bound);
-
-        await run.Should().ThrowAsync<OperationCanceledException>();
-        rig.Slots.Releases.Should().ContainSingle();
-    }
-
-    private static ClusterWorkflowLeaderGate Gate(MutexRig rig) => new(rig.Provider);
-
-    private static Task Run(ClusterWorkflowLeaderGate gate, Func<CancellationToken, Task> work) =>
-        gate.RunUnderLeaderAsync(Key, work, CancellationToken.None).WaitAsync(MutexRig.Bound);
+    private ClusterWorkflowLeaderGate Gate => new(locks);
 }

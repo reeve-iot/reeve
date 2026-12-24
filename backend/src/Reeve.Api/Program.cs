@@ -1,5 +1,4 @@
 using Reeve.Api;
-using Reeve.Api.ClusterHost;
 using Reeve.Api.Configuration;
 using Reeve.Api.Diagnostics;
 using Reeve.Api.Hubs;
@@ -68,7 +67,7 @@ E2ESurface.AddWhenDeclared(builder.Services, builder.Environment, AppContext.Bas
 builder.Services.AddOrleansStore();
 builder.Services.AddPoolClusterStore();
 
-builder.Services.AddReeveClusterHost(builder.Configuration);
+builder.Services.AddReeveFeatureConfigs(builder.Configuration);
 builder.Services.AddBackendSilo(builder.Configuration);
 builder.Services.AddHubCredentialTracking();
 builder.Services.AddScoped<Reeve.Api.Controllers.ISystemStatusWorkloadVolumeStatusReader,

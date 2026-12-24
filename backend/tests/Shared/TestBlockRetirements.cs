@@ -18,14 +18,13 @@ internal static class TestBlockRetirements
         PluginRuntimeRecords records,
         ILiveRunsUsingBlocks liveRuns,
         TimeProvider? time = null,
-        PluginTypeApplyGate? gate = null,
-        TimeSpan? actionTimeBudget = null)
+        PluginTypeApplyGate? gate = null)
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         return new NativeBlockRetirements(
             registry, records, gate ?? new PluginTypeApplyGate(), liveRuns,
-            time ?? TimeProvider.System, lifetime, NullLogger<NativeBlockRetirements>.Instance, actionTimeBudget);
+            time ?? TimeProvider.System, lifetime, NullLogger<NativeBlockRetirements>.Instance);
     }
 
     internal static WorkflowBlockRegistry RegistryOwning(string owner, params string[] blockTypeIds) =>
@@ -40,7 +39,7 @@ internal static class TestBlockRetirements
         private int _reads;
 
         public override DateTimeOffset GetUtcNow() =>
-            Interlocked.Increment(ref _reads) == 1 ? _start : _start + NativeBlockRetirements.MaximumWaitBudget;
+            Interlocked.Increment(ref _reads) == 1 ? _start : _start + NativeBlockRetirements.WaitBudget;
     }
 
     internal sealed class ScriptedLiveRuns(params IReadOnlyList<LiveBlockRun>[] answers) : ILiveRunsUsingBlocks

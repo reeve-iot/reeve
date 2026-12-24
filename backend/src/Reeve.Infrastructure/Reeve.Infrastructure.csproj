@@ -35,8 +35,6 @@
     <PackageReference Include="Microsoft.Orleans.Server" />
     <ProjectReference Include="..\..\..\services\adapter-protocol\Reeve.MatterBridge.Protocol\Reeve.MatterBridge.Protocol.csproj" />
     <PackageReference Include="Reeve.EntityFrameworkCore.AdvisoryLocks" />
-    <PackageReference Include="Reeve.Cluster" />
-    <PackageReference Include="Reeve.Cluster.EntityFrameworkCore" />
     <PackageReference Include="Reeve.Workloads.Abstractions" />
     <PackageReference Include="Reeve.Workloads.Manifest" />
     <PackageReference Include="Reeve.Workloads.Core" />

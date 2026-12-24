@@ -15,7 +15,7 @@ internal sealed class PoolHostGatewaySession : IDisposable
 
     private PoolHostGatewaySession(WebSocket socket) => this.socket = socket;
 
-    public static async Task<PoolHostGatewaySession> ConnectAsync(FencedReplica at, Guid workloadInstanceId, TimeSpan bound)
+    public static async Task<PoolHostGatewaySession> ConnectAsync(ReplicaHost at, Guid workloadInstanceId, TimeSpan bound)
     {
         string token;
         await using (var scope = at.Services.CreateAsyncScope())

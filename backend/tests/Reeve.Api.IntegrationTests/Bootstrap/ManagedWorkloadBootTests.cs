@@ -22,7 +22,6 @@ public sealed class ManagedWorkloadBootTests(ReeveApiFactory factory)
             await using (var replica = factory.WithWebHostBuilder(Declaring))
             {
                 using var client = replica.CreateClient();
-                await replica.Services.WaitUntilServingAsync();
 
                 (await client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.OK);
                 await replica.Services.GetRequiredService<DeclaredWorkloadSettingsWriter>().ApplyAsync(CancellationToken.None);

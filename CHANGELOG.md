@@ -98,6 +98,9 @@ Fixed:
 - **The history of a run shows the calls of the HTTP Request block again**, which 1.6.0-rc.1 left out: one log entry for
   each call, now also for a call that timed out or was cancelled
   ([the detail of a run](docs/reference/automation-and-workflows.md)).
+- **A killed backend is back sooner on Compose.** A container in two networks advertised one or the other address after a
+  restart, and with the other one it waited about 50 seconds for its own former entry in the cluster. It now always
+  advertises the lowest of its IPv4 addresses.
 - **A plugin moved to another pool no longer runs twice for a moment.** A replica whose view of the old pool was
   missing or old could start the plugin in the new pool while the old copy still ran.
 - **A restart or an update no longer cuts off a plugin block that is about to finish.** A replica that stops waits up to
@@ -116,9 +119,8 @@ Fixed:
   skip a backend that does not accept a connection in that time. The Compose balancer sends a GET once more when its
   replica left while the request waited.
 - **`docker compose up --wait` waits for the backend.** The Compose backend has a health check.
-- **A replica that lost its database lease keeps working with plugins and helpers.** It still sends commands and
-  notifications to plugins, and an expression helper no longer keeps an old value afterwards. Only automations pause on
-  it ([what a fenced replica does](docs/operations/running-multiple-replicas.md#what-a-fenced-replica-does)).
+- **A replica that lost the database for a while keeps working.** It still sends commands and notifications to plugins, an
+  expression helper no longer keeps an old value afterwards, and automations go on once the database answers.
 - **A database outage no longer disconnects open clients.**
 - **One failing device no longer stops a scene.** Commands, scenes and location reports finish even if the client
   disconnects, and answer 504 after 30 seconds.
@@ -188,6 +190,12 @@ Upgrading:
 - **Reeve needs no Redis.** PostgreSQL is the only service it needs. Remove the `redis` and `cluster.ask` blocks from your
   Helm values before the upgrade, because the chart refuses them. Under Compose, start once with `--remove-orphans`
   ([what to remove and what you may delete](docs/operations/upgrading.md#reeve-needs-no-redis)).
+- **The replicas have one membership, that of the backend cluster.** The settings `Cluster:*` and `ClusterMutex:*` are no
+  longer read, and the route `/api/admin/cluster/status`, the metrics `reeve_cluster_*` other than `reeve_cluster_bus_*`
+  and the alerts on them are gone. Remove the `cluster` block from your Helm values before the upgrade, because the chart
+  refuses it, and import the shipped dashboard and alert rules again
+  ([steps](docs/operations/upgrading.md#the-replicas-have-one-membership)). Reeve no longer checks `statement_timeout`,
+  `transaction_timeout` and the replication settings of PostgreSQL.
 - **The cache of plugins moves from Redis to PostgreSQL.** Plugins start with an empty cache once. The values are stored
   unencrypted and are part of a database backup. A key longer than about 2,500 bytes is refused.
 - **The cache of plugins is empty after a database crash, a power cut or a failover.** Redis kept it on disk. A plugin

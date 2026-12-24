@@ -14,7 +14,7 @@ public sealed class AutomationsAcrossReplicasTests(ReeveApiFactory factory)
     public async Task An_automation_created_on_one_replica_runs_for_an_event_another_replica_sees()
     {
         await PrepareAsync();
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         var (device, automation) = await CreateAsync();
 
         await DeviceAutomationProbe.ClickAsync(replica.Services, device, "after-create");
@@ -28,7 +28,7 @@ public sealed class AutomationsAcrossReplicasTests(ReeveApiFactory factory)
     public async Task An_automation_disabled_on_one_replica_no_longer_runs_for_an_event_another_replica_sees()
     {
         await PrepareAsync();
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         var (device, automation) = await CreateAsync();
         var trigger = automation.Triggers.Single().Id;
         IServiceProvider[] hosts = [factory.Services, replica.Services];

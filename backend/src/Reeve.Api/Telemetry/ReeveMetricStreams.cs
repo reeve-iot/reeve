@@ -2,7 +2,6 @@ using System.Collections.Frozen;
 using System.Diagnostics.Metrics;
 using OpenTelemetry.Metrics;
 using Reeve.Application.Telemetry;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Helpers;
 
 namespace Reeve.Api.Telemetry;
@@ -47,7 +46,6 @@ public static class ReeveMetricStreams
             .AddMeter(MediaPlaneMetrics.MeterName)
             .AddMeter(HelperMetrics.MeterName)
             .AddMeter(Reeve.Infrastructure.Observability.KnownSecretRegistry.MeterName)
-            .AddMeter(ClusterDiagnostics.Name)
             .AddMeter(PluginTelemetry.MeterNameWildcard);
     }
 

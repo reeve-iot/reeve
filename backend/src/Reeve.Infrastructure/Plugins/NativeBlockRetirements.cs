@@ -12,7 +12,7 @@ public sealed partial class NativeBlockRetirements
 {
     public const string RefusedStartCode = "plugin-uninstalled";
 
-    public static readonly TimeSpan MaximumWaitBudget = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan WaitBudget = TimeSpan.FromSeconds(30);
 
     internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
 
@@ -47,8 +47,7 @@ public sealed partial class NativeBlockRetirements
         ILiveRunsUsingBlocks liveRuns,
         TimeProvider time,
         IHostApplicationLifetime lifetime,
-        ILogger<NativeBlockRetirements> logger,
-        TimeSpan? actionTimeBudget = null)
+        ILogger<NativeBlockRetirements> logger)
     {
         _registry = registry;
         _records = records;
@@ -57,10 +56,7 @@ public sealed partial class NativeBlockRetirements
         _time = time;
         _stopping = lifetime.ApplicationStopping;
         _logger = logger;
-        WaitBudget = actionTimeBudget is { } action && action < MaximumWaitBudget ? action : MaximumWaitBudget;
     }
-
-    public TimeSpan WaitBudget { get; }
 
     public bool AnyRetiring => _retiringOwners.Count > 0;
 

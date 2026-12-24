@@ -291,8 +291,7 @@ that says so.
 ### What the backend does with a pool's gateways
 
 Every replica of the backend holds one client per pool, built from the pool rows, never from a count
-you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A fenced replica, one that has lost
-contact with the others or the database and stops taking work until it is back, keeps them. The client reads the
+you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). The client reads the
 addresses to connect to from the list of the pool's running replicas, connects with the backend's certificate and
 accepts only a pool replica whose certificate carries the pool row's current token. A rotated token rebuilds the client
 at once, and a pool that is started with the new token is reachable again without a restart of the backend. The

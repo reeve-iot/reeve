@@ -4,7 +4,6 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Locks;
 using Reeve.Infrastructure.Persistence;
@@ -134,7 +133,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.IDemoContentSeedRuns, Reeve.Infrastructure.Plugins.DemoContentSeedRuns>();
         services.AddScoped<Reeve.Infrastructure.Plugins.DemoContent.DemoContentRunner>();
         services.AddHostedService<Reeve.Infrastructure.Plugins.DemoModeContentHostedService>();
-        services.AddSingleton<IBootLockProvider, BootLock>();
+        services.AddSingleton<ISessionLocks, SessionLocks>();
     }
 
     private const string CommandTimeoutConfigKey = "Database:CommandTimeoutSeconds";

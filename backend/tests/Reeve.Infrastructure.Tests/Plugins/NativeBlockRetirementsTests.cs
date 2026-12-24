@@ -57,7 +57,7 @@ public sealed class NativeBlockRetirementsTests
 
         var settled = retirements.Begin(Plugin)!;
         await _time.TimerCreated.WaitAsync(Guard);
-        _time.Advance(retirements.WaitBudget);
+        _time.Advance(NativeBlockRetirements.WaitBudget);
         var outcome = await settled.WaitAsync(Guard);
 
         outcome.Result.Should().Be(BlockRetirementResult.Kept);
@@ -92,7 +92,7 @@ public sealed class NativeBlockRetirementsTests
 
         var settled = retirements.Begin(Plugin)!;
         await _time.TimerCreated.WaitAsync(Guard);
-        _time.Advance(retirements.WaitBudget);
+        _time.Advance(NativeBlockRetirements.WaitBudget);
         var outcome = await settled.WaitAsync(Guard);
 
         outcome.Result.Should().Be(BlockRetirementResult.Kept);
@@ -108,7 +108,7 @@ public sealed class NativeBlockRetirementsTests
         var retirements = Create(registry, records, new ScriptedLiveRuns([Run("Morning")]), _time);
         var settled = retirements.Begin(Plugin)!;
         await _time.TimerCreated.WaitAsync(Guard);
-        _time.Advance(retirements.WaitBudget);
+        _time.Advance(NativeBlockRetirements.WaitBudget);
         await settled.WaitAsync(Guard);
 
         retirements.End(Plugin);
@@ -165,7 +165,7 @@ public sealed class NativeBlockRetirementsTests
         await _time.TimerCreated.WaitAsync(Guard);
 
         var second = retirements.Begin(Plugin)!;
-        _time.Advance(retirements.WaitBudget);
+        _time.Advance(NativeBlockRetirements.WaitBudget);
 
         var outcomes = await Task.WhenAll(first, second).WaitAsync(Guard);
         outcomes.Should().NotBeEmpty().And.AllSatisfy(outcome =>
@@ -188,7 +188,7 @@ public sealed class NativeBlockRetirementsTests
             if (deadlineReached)
                 return;
             deadlineReached = true;
-            _time.Advance(retirements.WaitBudget);
+            _time.Advance(NativeBlockRetirements.WaitBudget);
         };
 
         retirements.End(Plugin);
@@ -208,21 +208,6 @@ public sealed class NativeBlockRetirementsTests
         retirements.End(Plugin);
 
         records.Read(Plugin).Retirement.Should().BeNull("the uninstall's outcome no longer describes an installed type");
-    }
-
-    [Fact]
-    public async Task A_shorter_action_time_budget_shortens_the_wait()
-    {
-        var actionTimeBudget = TimeSpan.FromSeconds(12);
-        var retirements = Create(RegistryOwning(Plugin, Block), TestPluginRuntimeRecords.Create(), new ScriptedLiveRuns([Run("Morning")]), _time,
-            actionTimeBudget: actionTimeBudget);
-        var settled = retirements.Begin(Plugin)!;
-        await _time.TimerCreated.WaitAsync(Guard);
-
-        _time.Advance(actionTimeBudget);
-
-        (await settled.WaitAsync(Guard)).Result.Should().Be(BlockRetirementResult.Kept,
-            "the uninstall request is a writing handler, which is declared to end within the action time budget");
     }
 
     [Fact]
