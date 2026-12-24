@@ -145,6 +145,21 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_clock_that_moved_waits_for_the_adapters_only_until_a_replica_has_run_for_two_minutes()
+    {
+        plugins.AreAdaptersConnected = false;
+        await ClockSeed.CronAsync(db, "* * * * *");
+        time.SetUtcNow(TimeProvider.System.GetUtcNow().AddSeconds(90));
+        await StartSilosAsync();
+        await TickedAsync();
+        fired.Should().BeEmpty("every replica has just started");
+
+        time.Advance(AutomationClockGrain.LongestWaitForPlugins - TimeSpan.FromSeconds(10));
+
+        await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "the clock counts the two minutes from its own start");
+    }
+
+    [Fact]
     public async Task A_plugin_that_never_runs_holds_the_schedules_up_for_two_minutes_at_most()
     {
         plugins.AreReady = false;

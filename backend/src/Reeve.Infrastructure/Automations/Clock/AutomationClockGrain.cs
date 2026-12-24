@@ -29,7 +29,6 @@ internal sealed class AutomationClockGrain(
     private IBackendReplicas replicas = null!;
     private DateTimeOffset startsWithoutPluginsAt;
     private bool waitsForPlugins = true;
-    private bool waitsForAdapters;
     private CancellationToken hostStopping;
     private IReadOnlyList<ClockTrigger> triggers = [];
     private DateTimeOffset nextTick = DateTimeOffset.MinValue;
@@ -44,7 +43,6 @@ internal sealed class AutomationClockGrain(
         automations = scope.ServiceProvider.GetRequiredService<IConfigView<AutomationState>>();
         replicas = scope.ServiceProvider.GetRequiredService<IBackendReplicas>();
         startsWithoutPluginsAt = time.GetUtcNow() + LongestWaitForPlugins;
-        waitsForAdapters = PluginStartWait.IncludesAdapters(replicas, time.GetUtcNow());
         hostStopping = scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
         automations.Changed += OnAutomationsChanged;
         replicas.Changed += OnReplicasChanged;
@@ -90,7 +88,8 @@ internal sealed class AutomationClockGrain(
     private async Task<bool> ArePluginsReadyAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.Open();
-        return await scope.ServiceProvider.GetRequiredService<IEnabledPlugins>().AreReadyAsync(waitsForAdapters, cancellationToken);
+        return await scope.ServiceProvider.GetRequiredService<IEnabledPlugins>()
+            .AreReadyAsync(PluginStartWait.IncludesAdapters(replicas, time.GetUtcNow()), cancellationToken);
     }
 
     private Task EnqueueClockDependentsAsync(CancellationToken cancellationToken)

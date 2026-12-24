@@ -158,7 +158,7 @@ public sealed class HelperServiceTests
         var changes = new List<(string, string)>();
         feed.Subscribe((snapshot, _) =>
         {
-            HelperEventState.TryParse(snapshot.StateJson, out var state);
+            HelperEventState.TryParse(snapshot.StateJson, out var state).Should().BeTrue();
             changes.Add((state!.PreviousValue, state.NewValue));
             return Task.CompletedTask;
         });
