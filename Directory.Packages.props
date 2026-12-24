@@ -6,7 +6,7 @@
   <ItemGroup>
     <PackageVersion Include="Appium.WebDriver" Version="9.1.0" />
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
-    <PackageVersion Include="AWSSDK.Core" Version="4.1.100.2" />
+    <PackageVersion Include="AWSSDK.Core" Version="4.1.100.3" />
     <PackageVersion Include="AWSSDK.S3" Version="4.1.100.2" />
     <PackageVersion Include="CmdScale.EntityFrameworkCore.TimescaleDB" Version="10.6.1" />
     <PackageVersion Include="CmdScale.EntityFrameworkCore.TimescaleDB.Design" Version="10.6.1" />
