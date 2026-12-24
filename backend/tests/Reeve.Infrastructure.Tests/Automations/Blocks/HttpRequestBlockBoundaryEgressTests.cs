@@ -27,6 +27,7 @@ public sealed class HttpRequestBlockBoundaryEgressTests
                 guard.CreateGuardedHandler(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), allowAutoRedirect: false));
         services.AddSingleton(guard);
         services.AddSingleton<IBlockedEgressRecorder>(recorder);
+        services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IWorkflowHttpCallRecorder, WorkflowHttpCallRecorder>();
         services.AddSingleton<OpenEgressAlerts>();
         return (services.BuildServiceProvider(), recorder);

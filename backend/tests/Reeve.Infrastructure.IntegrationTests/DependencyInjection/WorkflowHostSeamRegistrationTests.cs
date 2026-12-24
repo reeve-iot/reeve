@@ -142,16 +142,19 @@ public sealed class WorkflowHostSeamRegistrationTests
     }
 
     [Fact]
-    public void The_run_log_contributor_is_the_same_object_the_blocks_write_into()
+    public void Each_scope_has_its_own_http_call_recorder_and_the_library_drains_no_contributor()
     {
         using var provider = Container();
         using var scope = provider.CreateScope();
+        using var other = provider.CreateScope();
 
-        var recorder = scope.ServiceProvider
-            .GetRequiredService<Reeve.Infrastructure.Plugins.IWorkflowHttpCallRecorder>();
+        var recorder = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.IWorkflowHttpCallRecorder>();
 
-        scope.ServiceProvider.GetServices<IWorkflowRunLogContributor>()
-            .Should().ContainSingle().Which.Should().BeSameAs(recorder);
+        scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.IWorkflowHttpCallRecorder>()
+            .Should().BeSameAs(recorder);
+        other.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.IWorkflowHttpCallRecorder>()
+            .Should().NotBeSameAs(recorder);
+        scope.ServiceProvider.GetServices<IWorkflowRunLogContributor>().Should().BeEmpty();
     }
 
     [Fact]
