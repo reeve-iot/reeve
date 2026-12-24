@@ -27,7 +27,9 @@ using Reeve.Application.Generations;
 using Reeve.Application.Versioning;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -233,6 +235,9 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 sp.GetRequiredService<IHostRuntimeVersion>(),
                 sp.GetRequiredService<ILogger<PluginPoolCheck>>()));
 
+            services.RemoveAll<PluginPoolFollower>();
+            services.AddSingleton(sp => ActivatorUtilities.CreateInstance<PluginPoolFollower>(sp, ReplicasOfTwoBuilds()));
+
             services.AddSingleton(InstallFaultInjector);
             services.AddSingleton<IInterceptor>(sp => sp.GetRequiredService<BlueprintInstallFaultInjector>());
 
@@ -336,6 +341,13 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddHttpClient("DiscordWebhook")
                 .ConfigurePrimaryHttpMessageHandler(() => new DiscordWebhookTestHttpMessageHandler(this));
         });
+    }
+
+    private static FakeBackendReplicas ReplicasOfTwoBuilds()
+    {
+        var replicas = new FakeBackendReplicas();
+        replicas.Active = [replicas.Self, new ReplicaInfo("replica-2", "another build", "127.0.0.2", DateTimeOffset.UnixEpoch)];
+        return replicas;
     }
 
     private static void AddTestPlugins(IServiceCollection services)
