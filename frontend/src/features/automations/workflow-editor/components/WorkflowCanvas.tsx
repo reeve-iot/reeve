@@ -9,6 +9,7 @@ interface WorkflowCanvasProps {
   diffHighlights?: Record<string, 'added' | 'removed' | 'modified'>
   readOnly?: boolean
   debugBreakpoints?: string[]
+  onToggleBreakpoint?: (nodeId: string) => void
   debugPausedNodeId?: string | null
   describeUnavailableBlock?: DescribeUnavailableBlock
 }
@@ -19,6 +20,7 @@ export const WorkflowCanvas = ({
   diffHighlights,
   readOnly,
   debugBreakpoints,
+  onToggleBreakpoint,
   debugPausedNodeId,
   describeUnavailableBlock,
 }: WorkflowCanvasProps) => (
@@ -30,6 +32,7 @@ export const WorkflowCanvas = ({
         diffHighlights={diffHighlights}
         readOnly={readOnly}
         breakpointNodeIds={debugBreakpoints}
+        onToggleBreakpoint={onToggleBreakpoint}
         pausedNodeId={debugPausedNodeId}
         describeUnavailableBlock={describeUnavailableBlock}
       />

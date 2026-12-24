@@ -12,7 +12,6 @@ using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Model;
 
 using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Debug;
 using Reeve.Tests.Shared;
 namespace Reeve.Api.IntegrationTests.Automations;
 
@@ -129,7 +128,7 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
             $"/api/workflows/{workflowId}/debug-sessions",
             new CreateDebugSessionRequest(BreakpointNodeIds: breakpointNodeIds));
         createResp.EnsureSuccessStatusCode();
-        var session = await createResp.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+        var session = await createResp.Content.ReadFromJsonAsync<WorkflowDebugSessionView>();
 
         await client.PostAsync($"/api/workflows/debug-sessions/{session!.Id}/execute", null);
 
@@ -138,7 +137,7 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
         {
             await Task.Delay(200);
             var pollResp = await client.GetAsync($"/api/workflows/debug-sessions/{session.Id}");
-            var s = await pollResp.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+            var s = await pollResp.Content.ReadFromJsonAsync<WorkflowDebugSessionView>();
             if (s?.Status == "Paused") break;
         }
 
@@ -167,25 +166,25 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
                 .Outcome.Should().Be(WorkflowDebugAnswerOutcome.Applied);
     }
 
-    private async Task<WorkflowDebugSessionResponse?> PollUntilAsync(
+    private async Task<WorkflowDebugSessionView?> PollUntilAsync(
         Guid sessionId,
-        Func<WorkflowDebugSessionResponse, bool> isSettled,
+        Func<WorkflowDebugSessionView, bool> isSettled,
         int timeoutSeconds = 15)
     {
         var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
-        WorkflowDebugSessionResponse? last = null;
+        WorkflowDebugSessionView? last = null;
         while (DateTime.UtcNow < deadline)
         {
             await Task.Delay(200);
             var pollResp = await client.GetAsync($"/api/workflows/debug-sessions/{sessionId}");
             if (!pollResp.IsSuccessStatusCode) break;
-            last = await pollResp.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+            last = await pollResp.Content.ReadFromJsonAsync<WorkflowDebugSessionView>();
             if (last is not null && isSettled(last)) break;
         }
         return last;
     }
 
-    private async Task<WorkflowDebugSessionResponse?> PollUntilStatusAsync(
+    private async Task<WorkflowDebugSessionView?> PollUntilStatusAsync(
         Guid sessionId,
         string expectedStatus,
         int timeoutSeconds = 15)
@@ -198,7 +197,7 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
         var sessionId = await LaunchAndWaitForPausedAsync(workflowId, ["n1"]);
 
         var s = await client.GetAsync($"/api/workflows/debug-sessions/{sessionId}");
-        var sessionState = await s.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+        var sessionState = await s.Content.ReadFromJsonAsync<WorkflowDebugSessionView>();
 
         sessionState!.Status.Should().Be("Paused",
             "the session transitions " +
@@ -215,7 +214,7 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
         var sessionId = await LaunchAndWaitForPausedAsync(workflowId, ["n1"]);
 
         var beforeStepResp = await client.GetAsync($"/api/workflows/debug-sessions/{sessionId}");
-        var beforeStep = await beforeStepResp.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+        var beforeStep = await beforeStepResp.Content.ReadFromJsonAsync<WorkflowDebugSessionView>();
         beforeStep!.CurrentPauseNodeId.Should().Be("n1",
             "session must be paused at n1 before sending Step");
 
@@ -233,7 +232,7 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
             "Step from n1 must pause at n2");
 
         var snapshotsResp = await client.GetAsync($"/api/workflows/debug-sessions/{sessionId}/snapshots");
-        var snapshots = await snapshotsResp.Content.ReadFromJsonAsync<List<WorkflowDebugSnapshotResponse>>();
+        var snapshots = await snapshotsResp.Content.ReadFromJsonAsync<List<WorkflowDebugSnapshotView>>();
 
         snapshots!.Count.Should().BeGreaterThanOrEqualTo(2,
             "Step must capture a snapshot at n1 (on first pause) and at n2 (after step)");
@@ -292,7 +291,7 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
 
         var sessionBeforeResume = await (await client.GetAsync(
             $"/api/workflows/debug-sessions/{sessionId}")).Content
-            .ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+            .ReadFromJsonAsync<WorkflowDebugSessionView>();
         var executionLogId = sessionBeforeResume!.WorkflowExecutionLogId;
         executionLogId.Should().NotBeNull("execution must be bound before Resume");
 
@@ -359,7 +358,7 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
 
         var sessionState = await (await client.GetAsync(
             $"/api/workflows/debug-sessions/{sessionId}")).Content
-            .ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+            .ReadFromJsonAsync<WorkflowDebugSessionView>();
         var execLogId = sessionState!.WorkflowExecutionLogId;
         execLogId.Should().NotBeNull("Kill requires a bound execution log");
 
@@ -443,7 +442,7 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
 
         var sessionWhilePaused = await (await client.GetAsync(
             $"/api/workflows/debug-sessions/{sessionId}")).Content
-            .ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+            .ReadFromJsonAsync<WorkflowDebugSessionView>();
         var parentExecLogId = sessionWhilePaused!.WorkflowExecutionLogId;
         parentExecLogId.Should().NotBeNull("Kill requires a bound execution log");
 
@@ -535,7 +534,7 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
         var sessionId = await LaunchAndWaitForPausedAsync(workflowId, ["pause1"]);
 
         var pausedResp = await client.GetAsync($"/api/workflows/debug-sessions/{sessionId}");
-        var pausedState = await pausedResp.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+        var pausedState = await pausedResp.Content.ReadFromJsonAsync<WorkflowDebugSessionView>();
         pausedState!.Status.Should().Be("Paused",
             "precondition: session must be Paused before triggering supersession");
 

@@ -70,7 +70,7 @@
     <Compile Include="..\Shared\HostModuleStore.cs" Link="Shared\HostModuleStore.cs" />
     <Compile Include="..\Shared\TrustedKeysTestDoubles.cs" Link="Shared\TrustedKeysTestDoubles.cs" />
     <Compile Include="..\Shared\EngineComposition.cs" Link="Shared\EngineComposition.cs" />
-    <Compile Include="..\Shared\TestWorkflowEngine.cs" Link="Shared\TestWorkflowEngine.cs" />
+    <Compile Include="..\Shared\TestWorkflowCompiler.cs" Link="Shared\TestWorkflowCompiler.cs" />
     <Compile Include="..\Shared\TestTypeRegistry.cs" Link="Shared\TestTypeRegistry.cs" />
     <Compile Include="..\Shared\MachineGraphs.cs" Link="Shared\MachineGraphs.cs" />
     <Compile Include="..\Shared\ReeveMachineChecks.cs" Link="Shared\ReeveMachineChecks.cs" />
@@ -80,7 +80,6 @@
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Spin.cs" Link="Shared\Spin.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\DemoContent\ScriptedSeeder.cs" Link="Shared\ScriptedSeeder.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
-    <Compile Include="..\Shared\TestWakeSource.cs" Link="Shared\TestWakeSource.cs" />
     <Compile Include="..\Shared\TestMatchGate.cs" Link="Shared\TestMatchGate.cs" />
     <Compile Include="..\Shared\TestWorkflowEnabledGate.cs" Link="Shared\TestWorkflowEnabledGate.cs" />
     <Compile Include="..\Shared\TestPluginArtifactStore.cs" Link="Shared\TestPluginArtifactStore.cs" />

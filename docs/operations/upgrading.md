@@ -121,14 +121,14 @@ accepts and what it stores:
   The members `BasicTilePreferences` (devices), `Icon` and `Color` (scenes), and `Icon` and `SortOrder` (rooms) do not
   exist on the records. Anything else in a record keeps its name.
 
-### Plugin pools are Orleans clusters
+### Each plugin pool is a cluster of its own
 
 Release 1.6.0 changes how the backend reaches a pool, and it is a full stop: no 1.5 build serves beside it, so stop
-every replica and start the fleet on this release ([the full stop](#the-full-stop)). Each pool is an Orleans cluster of
-its own: a pool process is a silo, a plugin instance is a grain, and every backend replica is a client of every pool's
-cluster. No replica hosts a pool, a pool holds no connection to one replica, and nothing is forwarded between replicas.
+every replica and start the fleet on this release ([the full stop](#the-full-stop)). Each pool is a cluster of its own:
+its processes are its replicas, a plugin instance runs on one of them, and every backend replica connects to every pool.
+No replica hosts a pool, a pool holds no connection to one replica, and nothing is forwarded between replicas.
 The route `/ws/pools/{pool id}`, the pool's handshake, heartbeat and grace period, the pool host and the pool forwards
-are gone. A pool presents its token on every call to `/api/pool-cluster/`, and its silo and gateway ports speak mTLS
+are gone. A pool presents its token on every call to `/api/pool-cluster/`, and its two ports speak mTLS
 with certificates the backend issues.
 
 Before you stop the old release:
@@ -140,9 +140,9 @@ Before you stop the old release:
    instead, set `ConnectionStrings:ClusterStore` to a string for that database, with a role that has `CREATE`
    there and a password of its own (`ClusterStore:Password` takes the password from `ClusterStore__Password`, `_FILE` or `_REF`);
    the schema is still `cluster`. Everything in the schema is disposable and needs no backup; the first
-   start installs the tables. A later release that changes
-   Microsoft.Orleans' PostgreSQL scripts or the store revision drops the schema `cluster` and installs it again, with whatever was
-   made to depend on it (views, foreign keys), and is a full stop as well ([the cluster store](deployment.md#the-cluster-store)). A restore of the application
+   start installs the tables. A later release that changes the tables of the store drops the schema `cluster` and
+   installs it again, with whatever was made to depend on it (views, foreign keys), and is a full stop as well ([the
+   cluster store](deployment.md#the-cluster-store)). A restore of the application
    database needs the store emptied ([backup and restore](backup-and-restore.md#restoring)).
    - **Compose.** Nothing to do: the stacks use the application database, whose role is the PostgreSQL superuser of the
      container.
@@ -150,7 +150,8 @@ Before you stop the old release:
      `owner` of the `initdb` database). A database of its own is `postgresql.clusterStore.database`, with
      `postgresql.clusterStore.username` and the password sources of `postgresql.clusterStore.password`
      ([the cluster store on Helm](helm-values.md#the-cluster-store)).
-2. **Open the pool ports.** A pool's workload listens on TCP 11111 (the silo) and 30000 (the gateway) and exposes both,
+2. **Open the pool ports.** A pool's workload listens on TCP 11111 (where the replicas of the pool talk to each other)
+   and 30000 (the gateway port, which the backend connects to) and exposes both,
    so a pool that Reeve deploys needs nothing set. Every backend replica has to reach the gateway port of every pool
    process, and the processes of one pool each other's two ports; a firewall or a network policy of your own has to let
    them through ([network policy](deployment.md#network-policy)). The backend checks nothing in advance: it connects, and
@@ -160,7 +161,7 @@ Before you stop the old release:
    its container that is neither loopback nor link-local. A pool you run yourself, with the Manual provider, on another
    machine or behind a published port sets `REEVE_POOL_ADVERTISED_ADDRESS` to the address the backend and the other
    replicas reach it at, and `REEVE_POOL_ADVERTISED_SILO_PORT` and `REEVE_POOL_ADVERTISED_GATEWAY_PORT` when a port is
-   published as another one ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)).
+   published as another one ([the pool's ports](plugin-pools.md#the-pools-ports)).
 4. **Remove what the release no longer reads.** The backend refuses to start while `Plugins:Pools:HeartbeatSeconds`
    (or `Plugins__Pools__HeartbeatSeconds`) is set. Remove `/ws/pools` from an Ingress or a proxy of your own, and drop a
    dashboard or a rule of your own that reads `reeve_pool_restarts_total` or the alert `PluginPoolRestarting`: the
@@ -169,19 +170,19 @@ Before you stop the old release:
 After the start:
 
 - Each pool moves to the image of the new build when the new build applies its workload. A pool of the previous release
-  has no silo and only dials `/ws/pools`, which this release no longer serves, so until the pool runs the new image the
-  clients find no gateway of it, the types in it are unavailable and the alert reads "finds no active gateway of pool"
+  only dials `/ws/pools`, which this release no longer serves, so until the pool runs the new image the backend cannot
+  connect to it, the types in it are unavailable and the alert reads "finds no active gateway of pool"
   once it has lasted two minutes ([the pools during a roll](#the-pools-during-a-roll)). A
   pool on the Manual provider connects again once you reveal its artifact again and apply it: the new artifact carries
   `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT`, and a pool without them ends with exit code 2.
 - The instances of every pool start again once in the new pool process, and the pooled plugins' log lines are in the
   pool's own log, in the workload's log of the UI, and not in the backend's.
 - A pool that an operator rotates to a new token: the backend answers the old token with 401 and the old process ends
-  with exit code 5; deleting a pool refuses first (a pool that holds types, a pool that is busy), then revokes the token, marks its
-  membership dead, withdraws the clients on every replica, deletes the membership rows, purges the stored state, tears
-  the workload down and removes the row ([plugin pools](plugin-pools.md)).
-- The accepted limits of the pool model, such as a frozen membership while the backend is away, are in [known
-  limitations](../architecture/security/known-limitations.md#pool-replicas).
+  with exit code 5; deleting a pool refuses first (a pool that holds types, a pool that is busy), then revokes the
+  token, marks its replicas as gone, withdraws the connections of every backend replica, deletes the list of the pool's
+  replicas, purges the stored state, tears the workload down and removes the row ([plugin pools](plugin-pools.md)).
+- The accepted limits of the pool model, such as a list of running replicas that stands still while the backend is away,
+  are in [known limitations](../architecture/security/known-limitations.md#pool-replicas).
 
 ### Plugin pools are Reeve applications
 
@@ -423,12 +424,12 @@ pool is deployed or on its card ([a pool's replicas](plugin-pools.md#a-pools-rep
 renders one replica.
 
 The `plugin-pool` workload now sets `REEVE_POOL_HEALTH_PORT` (8081) and exposes the port, and the pool process requires
-it: the health endpoint answers 200 while the silo is active ([the health endpoint](plugin-pools.md#the-pools-health-endpoint)).
-The workload's health is `http` on `/healthz` of that port as a readiness probe only, which Kubernetes and the
-`kubernetes` and `helm-values` artifacts of the Manual provider use, and Docker shows as a degradation that leaves the
-pool judged by its container. A pool that waits for the backend is shown as Degraded in Reeve ("Health signal lost
-while running") and as NotReady by Kubernetes, and is not restarted. The variable comes with the new manifest, which
-every pool is updated to as a cohort.
+it: the health endpoint answers 200 while the process is an active replica of the pool ([the health
+endpoint](plugin-pools.md#the-pools-health-endpoint)). The workload's health is `http` on `/healthz` of that port as a
+readiness probe only, which Kubernetes and the `kubernetes` and `helm-values` artifacts of the Manual provider use, and
+Docker shows as a degradation that leaves the pool judged by its container. A pool that waits for the backend is shown
+as Degraded in Reeve ("Health signal lost while running") and as NotReady by Kubernetes, and is not restarted. The
+variable comes with the new manifest, which every pool is updated to as a cohort.
 
 The new manifest also drops the pool's `files` volume. The pool's plugin files now live in a disk scratch directory at
 `/var/lib/reeve`, which starts empty with each pod, so a pool needs no persistent volume to run several replicas. The
@@ -461,8 +462,8 @@ that tests for the file asks the health endpoint instead.
 
 ### The workloads library is 1.14.1
 
-Release 1.6.0 carries it and is [a full stop](#the-full-stop) already for the Orleans pools, so
-the one-time applies below happen while the fleet restarts on it.
+Release 1.6.0 carries it and is [a full stop](#the-full-stop) already for [the change of the plugin
+pools](#each-plugin-pool-is-a-cluster-of-its-own), so the one-time applies below happen while the fleet restarts on it.
 
 A provider that lacks what a workload asks for now degrades the workload instead of refusing it, and the workload shows
 what changed ([three providers, one manifest](../architecture/workloads.md#three-providers-one-manifest)). The library
@@ -589,9 +590,50 @@ installed.
 
 ### Runs in progress at the upgrade
 
-A run that was in progress under the previous release does not go on: nothing resumes, wakes or recovers it. One that its
-stopping replica did not end stays unfinished, listed among the workflow's active runs. Cancel it there: an unfinished
-run keeps its workflow from being deleted, and counts for the plugin uninstall and helper type-change checks.
+Release 1.6.0 has one workflow engine. The engine of 1.5 and of the 1.6.0 alphas before `1.6.0-alpha.7` is removed, with
+its tables, and there is no way back but the backup. Do the upgrade in this order:
+
+1. Let the runs of old waits finish first, or cancel them, if their end matters to you. A run of the old engine does not
+   go on after the upgrade. A workflow's active runs show what waits.
+2. Stop every replica.
+3. [Back up the database](backup-and-restore.md), so nothing is written between the backup and the upgrade.
+4. Start one replica on the new release. It migrates. Then start the others.
+
+The migration locks the workflow tables in one transaction, so it only makes the start longer. With 200,000 runs in the
+history and up to a hundred unfinished runs of the old engine it takes well under a second; with 2 million runs and
+5,000 unfinished ones it took 42 seconds on a workstation. Hundreds of unfinished runs over a history of a few hundred
+thousand can take minutes, which is one more reason for step 1. Do not stop the replica while it migrates: the
+transaction would start again from the beginning.
+
+What happens to runs:
+
+- **Unfinished runs of the old engine end `Cancelled`** with the failure reason `cancelled-by-upgrade` and a warning in
+  their log. No audit event is written. This query lists them, until the history retention removes them:
+
+  ```sql
+  SELECT id AS execution_id, workflow_id, completed_at_utc
+  FROM automation.workflow_execution_logs
+  WHERE failure_reason = 'cancelled-by-upgrade'
+  ORDER BY completed_at_utc;
+  ```
+
+- **Finished runs of the old engine** stay in the history of their workflow. They leave the administrators' run list,
+  and a saved link to one of them there answers 404.
+- **A run parked by an earlier 1.6.0 alpha** goes on, unless its program holds a map value: a map that a node of the
+  workflow, or of one it calls, fixes in its configuration or in the default outputs of an error policy. Such a run ends
+  with `run_image_program_mismatch`. Start the workflow again.
+
+What else changes:
+
+- **Debug snapshots of the old debugger** stay in object storage, under the subsystem `workflow-debug`. Nothing reads
+  them, and you may delete them. On the database backend they are the rows of `core.object_storage` whose `namespace` is
+  `core:workflow-debug`, on the filesystem backend the directory `core:workflow-debug` under the storage root, and on S3
+  the objects under `core%3Aworkflow-debug/`, after the configured prefix.
+- **Reload open browser tabs.** A tab opened before the upgrade cannot save a workflow until it is reloaded.
+- **Checkpoint policies are deleted.** Exported workflows, bundles and blueprints that carry `checkpointPolicyJson` still
+  import.
+- **A plugin whose block uses `ISubCanvasExecutor` is refused** at load with `preflight_host_type_missing`, which names
+  the type. Update the plugin.
 
 ### Workflows that call a workflow with its own run policy
 
@@ -625,8 +667,10 @@ A database outside the recognised schema states of the cluster library is refuse
 A non-zero `statement_timeout` is refused with `StatementTimeoutNotZero`, on the cluster library's connections at start and on the application's fenced, claim and slot transactions. Check it with `SHOW statement_timeout;` as that role, and clear it with `ALTER ROLE <role> RESET statement_timeout;` and `ALTER DATABASE <db> RESET statement_timeout;`.
 
 `Workflow:Engine:ResumeIntervalSeconds`, `ResumeMaxBatch`, `CancellationPollSeconds`, `AuditTransitions`,
-`DurableSleepParkWhenAtLeastSeconds` and `Debug:SnapshotRetentionDays` have no effect. A configured install starts with
-them.
+`DurableSleepParkWhenAtLeastSeconds`, `Workflow:JournalReconcileIntervalSeconds`, `JournalReconcileGraceMinutes`,
+`JournalReconcileMaxBatch` and `Debug:SnapshotRetentionDays` are no longer read. A configured install starts with them;
+remove them when convenient. The chart refuses `automations.durableSleep`, so remove that block from your values before
+the upgrade.
 
 Deployment-managed sections (`Managed:*`, see [managed configuration](managed-configuration.md)) that a release introduces are ignored by a replica of the previous build. Declare a new section only after every replica runs the build that knows it, because during a roll an older replica keeps reading and writing the stored settings the section replaces. A set `Managed:Directory` that is missing or unreadable refuses the boot.
 
@@ -760,9 +804,10 @@ new ones start, and the first new one migrates. The same holds for a sync from A
 only the image behind an unchanged tag is new, no pod template changes: run
 `kubectl rollout restart deployment/<fullname>-backend`, which follows the same strategy.
 
-**Pools.** A pool of the previous release exits when the stop ends its session with the backend, and its image has no silo
-for the clients to reach. The first reconcile of the new build applies each pool's workload with the image of that build,
-and the clients connect to its silo once that image runs ([updating the pools](plugin-pools.md#updating-the-pools)).
+**Pools.** A pool of the previous release exits when the stop ends its session with the backend, and its image offers no
+port for the backend to connect to. The first reconcile of the new build applies each pool's workload with the image of
+that build, and the backend connects to the pool once that image runs ([updating the
+pools](plugin-pools.md#updating-the-pools)).
 
 **Compose.** Pass every command the `-f` files the stack runs with.
 1. Build and pull the release's images (`docker compose -f … build`, then `docker compose -f … pull --ignore-buildable`). The multi-replica peers run the image `backend` builds and are never pulled.

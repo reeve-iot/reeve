@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.Application.Automations;
+using Reeve.Application.Workflows;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -13,7 +14,6 @@ using Reeve.Infrastructure.Automations;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
-using ReeveWorkflow.Debug;
 using Reeve.Tests.Shared;
 namespace Reeve.Api.IntegrationTests;
 
@@ -80,13 +80,13 @@ public sealed class WorkflowDebuggerApiTests : IDisposable
         return wf.Id;
     }
 
-    private async Task<WorkflowDebugSessionResponse> CreateDebugSessionAsync(Guid workflowId)
+    private async Task<WorkflowDebugSessionView> CreateDebugSessionAsync(Guid workflowId)
     {
         var resp = await client.PostAsJsonAsync(
             $"/api/workflows/{workflowId}/debug-sessions",
             new CreateDebugSessionRequest());
         resp.StatusCode.Should().Be(HttpStatusCode.Created, "create debug session must return 201");
-        var session = await resp.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+        var session = await resp.Content.ReadFromJsonAsync<WorkflowDebugSessionView>();
         session.Should().NotBeNull();
         return session!;
     }
@@ -125,7 +125,7 @@ public sealed class WorkflowDebuggerApiTests : IDisposable
 
         var getResp = await client.GetAsync($"/api/workflows/debug-sessions/{created.Id}");
         getResp.StatusCode.Should().Be(HttpStatusCode.OK);
-        var fetched = await getResp.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+        var fetched = await getResp.Content.ReadFromJsonAsync<WorkflowDebugSessionView>();
 
         fetched.Should().NotBeNull();
         fetched!.Id.Should().Be(created.Id);
@@ -142,7 +142,7 @@ public sealed class WorkflowDebuggerApiTests : IDisposable
             $"/api/workflows/debug-sessions/{session.Id}/snapshots");
         snapshotsResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var snapshots = await snapshotsResp.Content.ReadFromJsonAsync<List<WorkflowDebugSnapshotResponse>>();
+        var snapshots = await snapshotsResp.Content.ReadFromJsonAsync<List<WorkflowDebugSnapshotView>>();
         snapshots.Should().NotBeNull();
         snapshots!.Should().BeEmpty();
     }
@@ -187,21 +187,21 @@ public sealed class WorkflowDebuggerApiTests : IDisposable
             $"/api/workflows/{workflowId}/debug-sessions",
             new CreateDebugSessionRequest(BreakpointNodeIds: ["math-1"]));
         createResp.StatusCode.Should().Be(HttpStatusCode.Created);
-        var session = (await createResp.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>())!;
+        var session = (await createResp.Content.ReadFromJsonAsync<WorkflowDebugSessionView>())!;
 
         var execResp = await client.PostAsync($"/api/workflows/debug-sessions/{session.Id}/execute", content: null);
         execResp.StatusCode.Should().Be(HttpStatusCode.Accepted);
 
         var deadline = DateTime.UtcNow.AddSeconds(10);
-        List<WorkflowDebugSnapshotResponse>? snapshots = null;
-        WorkflowDebugSessionResponse? observed = null;
+        List<WorkflowDebugSnapshotView>? snapshots = null;
+        WorkflowDebugSessionView? observed = null;
         while (DateTime.UtcNow < deadline)
         {
             await Task.Delay(200);
             snapshots = await (await client.GetAsync($"/api/workflows/debug-sessions/{session.Id}/snapshots"))
-                .Content.ReadFromJsonAsync<List<WorkflowDebugSnapshotResponse>>();
+                .Content.ReadFromJsonAsync<List<WorkflowDebugSnapshotView>>();
             observed = await (await client.GetAsync($"/api/workflows/debug-sessions/{session.Id}"))
-                .Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>();
+                .Content.ReadFromJsonAsync<WorkflowDebugSessionView>();
             if (snapshots?.Count >= 1 && observed?.Status == "Paused")
                 break;
         }
@@ -272,7 +272,7 @@ public sealed class WorkflowDebuggerApiTests : IDisposable
     {
         var resp = await client.GetAsync($"/api/workflows/debug-sessions/{sessionId}");
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
-        return (await resp.Content.ReadFromJsonAsync<WorkflowDebugSessionResponse>())!.Status;
+        return (await resp.Content.ReadFromJsonAsync<WorkflowDebugSessionView>())!.Status;
     }
 
     private static string DefinitionOver(string blockTypeId) => JsonSerializer.Serialize(new

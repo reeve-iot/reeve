@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -47,17 +46,16 @@ public sealed class WaitLeafAnswerRefusalTests
 
     [Theory]
     [MemberData(nameof(TriggerRefusals))]
-    public async Task A_trigger_wait_answered_as_a_leaf_is_refused_with_the_text_of_the_parking_entry_point_and_never_reads_the_clock(
+    public async Task A_trigger_wait_is_refused_with_its_text_and_never_reads_the_clock(
         string triggerIds, object? timeout, string expected)
     {
         var clock = new CountingClock();
         var block = new WaitForTriggerBlock(clock);
         var inputs = new Dictionary<string, object?> { ["TriggerIds"] = triggerIds, ["TimeoutSeconds"] = timeout };
 
-        var asLeaf = await RefusalOf(() => block.ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None));
-        var parking = await RefusalOf(() => block.ExecuteAsync(inputs, Context(), CancellationToken.None));
+        var refused = await RefusalOf(() => block.ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None));
 
-        asLeaf.Should().Be(expected).And.Be(parking);
+        refused.Should().Be(expected);
         clock.Reads.Should().Be(0);
     }
 
@@ -70,14 +68,13 @@ public sealed class WaitLeafAnswerRefusalTests
     }
 
     [Fact]
-    public async Task A_property_wait_answered_as_a_leaf_is_refused_for_a_zero_timeout_with_the_text_of_the_parking_entry_point()
+    public async Task A_property_wait_is_refused_for_a_zero_timeout()
     {
         var inputs = new Dictionary<string, object?>(Target(Guid.NewGuid(), "light.brightness")) { ["TimeoutSeconds"] = 0L };
         var block = new WaitForPropertyBlock(TimeProvider.System);
 
-        var asLeaf = await RefusalOf(() => block.ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None));
-        var parking = await RefusalOf(() => block.ExecuteAsync(inputs, Context(), CancellationToken.None));
+        var refused = await RefusalOf(() => block.ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None));
 
-        asLeaf.Should().Be("'TimeoutSeconds' must be > 0.").And.Be(parking);
+        refused.Should().Be("'TimeoutSeconds' must be > 0.");
     }
 }

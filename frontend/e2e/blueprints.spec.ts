@@ -3,7 +3,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { RUN_ID } from './support/env'
-import { expectStatus, json, newApiContext, normalizeWorkflowDefinition } from './support/api'
+import { expectStatus, HARMLESS_BLOCK, json, newApiContext, normalizeWorkflowDefinition } from './support/api'
 import { loginThroughUi, openBlueprintDetails, switchToAdvancedView } from './support/ui'
 import { resetDatabase } from './support/seed'
 import { skipWithoutAdminPassword } from './support/prerequisites'
@@ -157,7 +157,7 @@ test.describe('Blueprints', () => {
         'install v1 blueprint',
       )
 
-      server.setBlueprint(workflowExport(`Update Blueprint ${suffix}`, [], '2'), { version: '2.0.0' })
+      server.setBlueprint(workflowExport(`Update Blueprint ${suffix}`, undefined, '2'), { version: '2.0.0' })
       await expect(await api.post(`/api/blueprints/repositories/${repo.id}/sync`), 'sync v2 blueprint').toBeOK()
 
       const updates = await json<Array<{ blueprintId: string; latestVersion: string; installedVersion: string }>>(
@@ -312,7 +312,7 @@ function buildManifestEntry(suffix: string, blueprintJson: string, overrides: Pa
   }
 }
 
-function workflowExport(name: string, nodes: Array<Record<string, unknown>> = [], contentRevision = '1') {
+function workflowExport(name: string, nodes: Array<Record<string, unknown>> = [HARMLESS_BLOCK], contentRevision = '1') {
   return {
     schemaVersion: '1',
     exportedAtUtc: '2026-05-13T00:00:00Z',

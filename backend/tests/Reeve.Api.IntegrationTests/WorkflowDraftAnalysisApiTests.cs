@@ -118,14 +118,14 @@ public sealed class WorkflowDraftAnalysisApiTests : IDisposable
         var ownerId = await factory.CreateUserAsync($"analysis_owner_{Guid.NewGuid():N}", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         TestAuthHandler.UserId = ownerId;
         var created = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest(
-            Name: $"zzAnalysis_{Guid.NewGuid():N}", Description: null, DefinitionJson: SeededWorkflow.StartOnly,
+            Name: $"zzAnalysis_{Guid.NewGuid():N}", Description: null, DefinitionJson: SeededWorkflow.OneBlock,
             InputParametersJson: null, OutputParametersJson: null));
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var workflowId = (await created.Content.ReadCreatedWorkflowAsync()).Id;
 
         TestAuthHandler.UserId = defaultUserId;
         var response = await client.PostAsJsonAsync(
-            "api/workflows/analysis", new DraftAnalysisRequest(workflowId, 1, SeededWorkflow.StartOnly));
+            "api/workflows/analysis", new DraftAnalysisRequest(workflowId, 1, SeededWorkflow.OneBlock));
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound, "the workflow exists, and it is not the caller's");
     }

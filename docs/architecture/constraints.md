@@ -925,7 +925,7 @@ What a user may see or do is decided from the `access` state the replica holds, 
 
 ### Exclusive work is placed by the cluster library
 
-Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Exclusive work that is bound to the tenure of a serving replica (the workflow journal reconcile) is a unit kind registered with the library, which places it on one serving replica. New periodic work is not a unit kind but a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step). Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
+Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Exclusive work that is bound to the tenure of a serving replica is a unit kind registered with the library, which places it on one serving replica. New periodic work is not a unit kind but a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step). Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
 
 The tenures, the leases and the wait set of a configuration write follow the library's members. What a person sees of the replicas, their builds included, comes from the membership of the backend cluster through [the fleet reader](cluster.md#replica-status-and-alerting). Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`, never on the library's epoch, which also changes on an in-process fence and rejoin.
 
@@ -985,7 +985,7 @@ The camera motion gate keeps the motion stretch and the pan-tilt-zoom quiet wind
 
 The app always runs as a cluster, with one replica or many: the Matter bridge's state messages run at every replica count, and no setting declares a single replica. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
-Rate limits are not a cluster primitive. The named policies, the failed-login gate and the workload handshake limiter count in the memory of each replica. The workflow engine library is told it has peers at every replica count, so a host that leaves one of its cluster seams unfilled refuses to start.
+Rate limits are not a cluster primitive. The named policies, the failed-login gate and the workload handshake limiter count in the memory of each replica. The workflow library's retention sweeps ask the host which replica runs them, and Reeve answers with a held mutex (`IWorkflowLeaderGate`), because the library's default lets every replica sweep.
 
 ### A request to another replica goes through a port
 

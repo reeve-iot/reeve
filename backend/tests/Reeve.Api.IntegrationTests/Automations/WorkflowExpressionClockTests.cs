@@ -1,10 +1,8 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Tests.Shared;
-using ReeveWorkflow.Abstractions;
 using Xunit;
 
 namespace Reeve.Api.IntegrationTests.Automations;
@@ -32,10 +30,11 @@ public sealed class WorkflowExpressionClockTests : IDisposable
         var workflowId = await CreateWorkflowAsync(client);
         factory.Clock.UtcNow = HostInstant;
 
-        var outputs = await factory.Services.GetRequiredService<IWorkflowEngine>()
-            .ExecuteAsync(workflowId, fire: null, inputParameters: null);
+        var response = await client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { });
 
-        outputs["epoch"].Should().Be(HostInstant.ToUnixTimeSeconds(),
+        response.EnsureSuccessStatusCode();
+        using var outputs = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        outputs.RootElement.GetProperty("epoch").GetInt64().Should().Be(HostInstant.ToUnixTimeSeconds(),
             "an expression reads the clock the rest of the backend reads, which a test or the e2e stack can set");
     }
 

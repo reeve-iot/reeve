@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Tests.Shared;

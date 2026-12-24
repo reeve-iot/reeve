@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using Microsoft.Extensions.Hosting;
 using Reeve.Application.Workflows;
 using ReeveWorkflow.Core.Execution;

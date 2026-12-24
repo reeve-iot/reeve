@@ -53,8 +53,7 @@ public sealed class WorkflowDraftRewriter(ReeveDbContext hostDb, WorkflowDbConte
                 using var unchangedFolder = Automations.AutomationFolderLock.ExemptWorkflowWrite();
                 await editor.UpdateAsync(workflow.CreatedByUserId, workflow.Id, new Editor.UpdateWorkflowRequest(
                     workflow.Name, workflow.Description, definition, draft.InputParametersJson, draft.OutputParametersJson,
-                    workflow.HostMetadata, workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson, null, false, null, null, null, null,
-                    workflow.CheckpointPolicyJson), cancellationToken).ConfigureAwait(false);
+                    workflow.HostMetadata, workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson, null, false, null, null, null, null), cancellationToken).ConfigureAwait(false);
                 await transaction.ReleaseSavepointAsync(savepoint, cancellationToken).ConfigureAwait(false);
                 rewritten.Add(workflow.Id);
                 changes.AddRange(keyChanges.Select(change => new WorkflowDraftKeyChange(workflow.Id, change.OldReference, change.NewReference)));

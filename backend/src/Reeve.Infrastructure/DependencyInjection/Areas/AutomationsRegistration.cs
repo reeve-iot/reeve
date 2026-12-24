@@ -5,10 +5,8 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Scripting;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Scenes;
-using Reeve.Infrastructure.Workflows.Reconciling;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Blocks;
 using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
@@ -23,7 +21,6 @@ public static partial class ServiceCollectionExtensions
             .AddOptions<WorkflowOptions>()
             .Bind(configuration.GetSection(WorkflowOptions.SectionName))
             .ValidateAnnotations<WorkflowOptions, WorkflowOptionsAnnotationsValidator>(WorkflowOptions.SectionName)
-            .Validate(options => options.MaxPayloadValueBytes > 0, "MaxPayloadValueBytes must be greater than 0")
             .ValidateOnStart();
 
         services
@@ -47,12 +44,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.PluginAbstractions.Automations.ISceneService>(sp => sp.GetRequiredService<Reeve.Application.Scenes.ISceneService>() as SceneService ?? throw new InvalidOperationException("SceneService not registered."));
         services.AddScoped<IAutomationService, AutomationService>();
         services.AddScoped<Reeve.Application.Automations.IPropertyTargetDeviceTypes, Automations.PropertyTargetDeviceTypes>();
-        services.AddSingleton(sp => (ReeveWorkflow.Core.Execution.WorkflowEngine)sp.GetRequiredService<IWorkflowEngine>());
-        services.AddSingleton<Automations.IWorkflowDeleteAudit>(sp => new Automations.WorkflowDeleteAudit(
-            sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<ILogger<Automations.WorkflowDeleteAudit>>()));
-        services.AddSingleton<IWorkflowCoordinators>(sp =>
-            new EngineWorkflowCoordinators(sp.GetRequiredService<ReeveWorkflow.Core.Execution.WorkflowEngine>()));
-        services.AddSingleton<WorkflowDeletionConvergence>();
         services.AddTriggerCatalogue();
         services.AddTriggerMarks();
         services.AddScoped<Plugins.IEnabledPlugins, Plugins.EnabledPlugins>();
@@ -60,18 +51,9 @@ public static partial class ServiceCollectionExtensions
         services.AddWebhooks();
         services.AddLocations();
 
-        services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore>();
-        services.AddSingleton<Reeve.Application.Workflows.IWorkflowExecutionStateStore>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore>());
-
-        services.AddSingleton<Reeve.Application.Workflows.IStrandedJournalEntryStore,
-            Reeve.Infrastructure.Workflows.StrandedJournalEntryStore>();
-        services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowJournalReconciler>();
         services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowRunCanceller>();
         services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowExecutionRuns>();
         services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowActiveRuns>();
-        services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.WorkflowJournalReconcileOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.WorkflowJournalReconcileOwnedUnit.Key);
     }
 
     private static void RegisterAutomationPlugins(IServiceCollection services)

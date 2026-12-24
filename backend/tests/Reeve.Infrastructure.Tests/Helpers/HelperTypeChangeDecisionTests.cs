@@ -16,11 +16,10 @@ public sealed class HelperTypeChangeDecisionTests
         string[]? diagnostics = null,
         bool unanswered = false,
         int runs = 0,
-        int suspensions = 0,
         bool increments = false,
         bool waits = false) =>
         new(Guid.NewGuid(), Guid.NewGuid(), workflow, 3, current, draft, reads, writes,
-            diagnostics ?? [], unanswered, runs, suspensions, increments, waits);
+            diagnostics ?? [], unanswered, runs, increments, waits);
 
     private static IReadOnlyList<HelperTypeChangeBlocker> Decide(
         IEnumerable<DependentVersionFacts> versions, IEnumerable<ReadingHelperFacts>? readers = null,
@@ -41,7 +40,7 @@ public sealed class HelperTypeChangeDecisionTests
     [Fact]
     public void A_version_that_neither_reads_nor_writes_the_helper_never_blocks_it()
     {
-        var decision = Decide([Version(reads: false, writes: false, diagnostics: ["node-ports-unresolved"], runs: 4, suspensions: 2)]);
+        var decision = Decide([Version(reads: false, writes: false, diagnostics: ["node-ports-unresolved"], runs: 4)]);
 
         decision.Should().BeEmpty();
     }
@@ -79,14 +78,6 @@ public sealed class HelperTypeChangeDecisionTests
     }
 
     [Fact]
-    public void A_parked_suspension_of_a_dependent_version_blocks_the_change_though_the_version_compiles()
-    {
-        var decision = Decide([Version("Heating", suspensions: 1)]);
-
-        decision.Should().ContainSingle().Which.Code.Should().Be(HelperTypeChangeBlocker.ParkedSuspension);
-    }
-
-    [Fact]
     public void A_version_only_a_run_still_names_blocks_the_change_by_its_run_and_not_by_its_compile()
     {
         var decision = Decide([Version(current: false, draft: false, diagnostics: ["node-ports-unresolved"], runs: 1)]);
@@ -107,13 +98,12 @@ public sealed class HelperTypeChangeDecisionTests
     [Fact]
     public void Every_reason_is_listed_once_per_version_so_the_author_sees_all_of_them()
     {
-        var decision = Decide([Version("Heating", writes: true, diagnostics: ["rule"], runs: 2, suspensions: 1)]);
+        var decision = Decide([Version("Heating", writes: true, diagnostics: ["rule"], runs: 2)]);
 
         decision.Select(b => b.Code).Should().BeEquivalentTo(
         [
             HelperTypeChangeBlocker.VersionDoesNotCompile,
             HelperTypeChangeBlocker.UnfinishedRun,
-            HelperTypeChangeBlocker.ParkedSuspension,
             HelperTypeChangeBlocker.SetHelperValueNode,
         ]);
     }
@@ -149,7 +139,7 @@ public sealed class HelperTypeChangeDecisionTests
     public void A_change_that_keeps_the_term_is_not_held_up_by_a_compile_or_a_reading_helper()
     {
         var decision = Decide(
-            [Version("Heating", writes: true, increments: true, diagnostics: ["rule"], runs: 2, suspensions: 1), Version("Watching", runs: 1)],
+            [Version("Heating", writes: true, increments: true, diagnostics: ["rule"], runs: 2), Version("Watching", runs: 1)],
             [new ReadingHelperFacts("comfort", "mismatch"), new ReadingHelperFacts("bare", null, Untyped: true)],
             termChanges: false,
             unreadable: ["run 1"]);
@@ -158,7 +148,7 @@ public sealed class HelperTypeChangeDecisionTests
         [
             HelperTypeChangeBlocker.SetHelperValueNode, HelperTypeChangeBlocker.IncrementHelperNode,
             HelperTypeChangeBlocker.UnfinishedRun, HelperTypeChangeBlocker.UnfinishedRun,
-            HelperTypeChangeBlocker.ParkedSuspension, HelperTypeChangeBlocker.UnreadableRunRow,
+            HelperTypeChangeBlocker.UnreadableRunRow,
         ]);
     }
 
@@ -175,10 +165,10 @@ public sealed class HelperTypeChangeDecisionTests
     [Fact]
     public void A_row_whose_manifest_cannot_be_read_blocks_the_change_by_name()
     {
-        var decision = Decide([], unreadable: ["run 7", "suspension 9"]);
+        var decision = Decide([], unreadable: ["run 7", "run 9"]);
 
         decision.Should().HaveCount(2).And.OnlyContain(b => b.Code == HelperTypeChangeBlocker.UnreadableRunRow);
-        decision.Select(b => b.Subject).Should().Equal("run 7", "suspension 9");
+        decision.Select(b => b.Subject).Should().Equal("run 7", "run 9");
     }
 
     [Theory]

@@ -76,29 +76,6 @@ public sealed class WorkflowExecutionHistoryRetentionTests
         candidates.Should().Equal(oldest, middle);
     }
 
-    [Fact]
-    public async Task Only_terminal_execution_state_rows_are_candidates()
-    {
-        var completed = Guid.NewGuid();
-        var suspended = Guid.NewGuid();
-        var sleeping = Guid.NewGuid();
-        var aged = Cutoff.AddDays(-5);
-
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var workflow = await SeedWorkflowAsync(db);
-        var workflowId = workflow.Id;
-        db.WorkflowStore().WorkflowExecutionStates.AddRange(
-            new WorkflowExecutionState(completed, workflowId, 1, "Completed", "{}", "manual", null, aged),
-            new WorkflowExecutionState(suspended, workflowId, 1, "Suspended", "{}", "manual", null, aged),
-            new WorkflowExecutionState(sleeping, workflowId, 1, "Sleeping", "{}", "manual", null, aged));
-        await db.SaveBothAsync();
-
-        var candidates = await WorkflowExecutionHistoryRetentionService
-            .SelectExpiredExecutionStateIdsAsync(WorkflowContextForTests.SharingStoreWith(db), Cutoff, 100, CancellationToken.None);
-
-        candidates.Should().ContainSingle().Which.Should().Be(completed);
-    }
-
     private static async Task<Workflow> SeedWorkflowAsync(ReeveDbContext db)
     {
         var ownerId = Guid.NewGuid();

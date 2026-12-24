@@ -174,7 +174,7 @@ public sealed class WorkflowVersionRetentionTests
             .Select(v => v.CreatedByUserId)
             .FirstAsync();
         db.WorkflowStore().WorkflowVersions.Add(new WorkflowVersion(
-            id, workflowId, versionNumber, SeededWorkflow.StartOnly, null, null,
+            id, workflowId, versionNumber, SeededWorkflow.OneBlock, null, null,
             creator, createdAt, "seeded", isPublished: true, publishedAtUtc: createdAt));
         await db.SaveBothAsync();
         return id;

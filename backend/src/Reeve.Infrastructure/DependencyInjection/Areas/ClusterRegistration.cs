@@ -27,15 +27,14 @@ public static partial class ServiceCollectionExtensions
 
     internal static void RefuseAReplicaIdNoColumnHolds(string replicaId)
     {
-        const int width = ReeveWorkflow.EntityFrameworkCore.WorkflowHostDefaultsOptions.ReplicaIdColumnWidth;
+        const int width = Reeve.Domain.Entities.PluginOperation.ReplicaIdLength;
         if (replicaId.Length <= width)
             return;
 
         throw new InvalidOperationException(
-            $"The workflow engine's replica id is {replicaId.Length} characters long, and the workflow store's "
-            + $"owned_by_replica_id column holds {width}: shorten {ReplicaIdResolver.EnvironmentKey}, or "
-            + $"{ReplicaIdResolver.WorkflowKey} when {ReplicaIdResolver.EnvironmentKey} is unset. "
-            + "A longer one fails every one of those writes once a run is under way.");
+            $"The replica id is {replicaId.Length} characters long, and the database holds {width}: shorten "
+            + $"{ReplicaIdResolver.EnvironmentKey}, or {ReplicaIdResolver.WorkflowKey} when "
+            + $"{ReplicaIdResolver.EnvironmentKey} is unset.");
     }
 
     internal static IServiceCollection AddClusterBus(this IServiceCollection services)

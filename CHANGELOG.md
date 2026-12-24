@@ -25,6 +25,9 @@ Added:
   `reeve-plugindev pack` builds a release for `linux-x64` and `linux-arm64`
   ([native plugins](docs/development/plugin-authoring.md#native-plugins)).
 - **Reeve SDK 1.14.1.** The host provides SDK 1.14.1, so a plugin whose manifest requires it installs.
+- **Breakpoints in the workflow editor.** Right-click a block, before a debug run or during one
+  ([debugger](docs/reference/automation-and-workflows.md#debugger)).
+- **The page of a run shows its end** without a reload.
 - **A page for one plugin pool.** The name of a pool on the Pools tab opens its page: its replicas and their state, which
   instances run on each with their health and fault, how often a start failed and when the next try is due, the pool's
   open alerts, its actions, its deployment and its log, which for a pool with several replicas is that of the replica
@@ -69,6 +72,11 @@ Changed:
 - **A start is refused as a whole** when a workflow it calls is switched off, has unresolved import references, has its
   own execution timeout or retry policy, or its owner may not script. A workflow without blocks is refused too (`400` on
   the execute endpoint).
+- **A workflow without a block is not published.** Publish and rollback answer 400, and a save, create or import keeps it
+  as a draft with the finding `workflow-has-no-blocks`.
+- **Finished runs from before the new run driver leave the administrators' run list** and stay in the history of their
+  workflow.
+- **The checkpoint policy of a workflow is gone.** Files that carry it still import.
 - **Time in the queue counts toward a workflow's execution timeout.**
 - **A stopping replica starts no further block.** Its runs move to another replica or wait for the next start. A run that
   a restart interrupted waits up to 2 minutes for the plugins before its next block.
@@ -80,8 +88,9 @@ Changed:
   whose replica stops goes on without its debugger, past its breakpoints, and commands devices. Any replica answers a
   command, and a second execute of a session is refused with `409`.
 - **A failed run is logged**, with its node and error; a cancelled or timed-out one too, at Information.
-- **The alert `ClusterWorkflowWakesLost` is gone**, and the metrics `reeve_workflow_suspensions_total` and
-  `reeve_workflow_suspension_duration_seconds` have no measurements.
+- **The alert `ClusterWorkflowWakesLost` is gone**, and so are the metrics `reeve_workflow_suspensions_total`,
+  `reeve_workflow_suspension_duration_seconds`, `reeve_workflow_suspension_wakes_total`,
+  `reeve_workflow_recovery_claimed_rows` and `reeve_workflow_recovery_endings_total`.
 - **Automations no longer depend on one replica that holds the triggers.** Reports, phone locations and webhook calls are
   evaluated on the replica that receives them, and one clock runs the schedules and moves to another replica when its own
   stops ([when a replica dies](docs/operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
@@ -199,10 +208,16 @@ Upgrading:
   call to a workflow that has them, is refused with `subworkflow-callee-run-policy`. A workflow already in this state no
   longer starts; the alert `workflow.called_run_policy` names it
   ([steps](docs/operations/upgrading.md#workflows-that-call-a-workflow-with-its-own-run-policy)).
-- **Runs in progress do not go on.** A run that the previous release left unfinished is not resumed; cancel it in the
-  workflow's active runs ([runs in progress](docs/operations/upgrading.md#runs-in-progress-at-the-upgrade)).
-- **Settings without effect:** `Debug:SnapshotRetentionDays` and `Workflow:Engine:ResumeIntervalSeconds`,
-  `ResumeMaxBatch`, `CancellationPollSeconds`, `AuditTransitions` and `DurableSleepParkWhenAtLeastSeconds`.
+- **Runs of the old engine do not go on.** Stop every replica, back up, then start one; there is no way back but the
+  backup. A run left unfinished ends `Cancelled` with `cancelled-by-upgrade`, so let the runs of old waits finish first
+  ([runs in progress](docs/operations/upgrading.md#runs-in-progress-at-the-upgrade)).
+- **Reload open browser tabs** after the upgrade: an older tab cannot save a workflow.
+- **Settings that are no longer read:** `Debug:SnapshotRetentionDays`, `Workflow:Engine:ResumeIntervalSeconds`,
+  `ResumeMaxBatch`, `CancellationPollSeconds`, `AuditTransitions`, `DurableSleepParkWhenAtLeastSeconds`, and
+  `Workflow:JournalReconcileIntervalSeconds`, `JournalReconcileGraceMinutes` and `JournalReconcileMaxBatch`. The chart
+  refuses `automations.durableSleep`: remove that block from your values.
+- **Plugins.** A plugin whose block uses `ISubCanvasExecutor` is refused at load with `preflight_host_type_missing`,
+  which names the type.
 - **A `WaitForTrigger` or `WaitTemplate` with a timeout of zero or less no longer compiles.** Such a workflow, which used
   to fail when the node ran, is refused at publish and at start with `wait-bound-required`. Write a
   timeout above zero on the node, then publish and start the workflow again
@@ -336,7 +351,7 @@ Upgrading:
   beside it, and a pool of the previous build has no silo, so the clients find no gateway of it ("finds no active
   gateway of pool") until its workload runs the new image
   ([the full stop](docs/operations/upgrading.md#the-full-stop),
-  [plugin pools on Orleans](docs/operations/upgrading.md#plugin-pools-are-orleans-clusters)).
+  [plugin pools on Orleans](docs/operations/upgrading.md#each-plugin-pool-is-a-cluster-of-its-own)).
   - **The pools' cluster store is the schema `cluster`.** The backend creates the schema in the application database
     and installs the store into it when it starts, so a default install sets nothing and
     needs no second database; the application's role needs `CREATE` on the database, which its owner
@@ -367,7 +382,7 @@ Upgrading:
     other's two ports. A Manual pool is applied again from its revealed artifact, and a pool that runs outside the
     backend's network sets `REEVE_POOL_ADVERTISED_ADDRESS` (and, for a published port,
     `REEVE_POOL_ADVERTISED_SILO_PORT` and `REEVE_POOL_ADVERTISED_GATEWAY_PORT`)
-    ([the pool's silo and its ports](docs/operations/plugin-pools.md#the-pools-silo-and-its-ports)).
+    ([the pool's silo and its ports](docs/operations/plugin-pools.md#the-pools-ports)).
   - **A pool holds no session with a replica.** `/ws/pools/{pool id}`, its handshake, heartbeat and grace period, the
     pool host and the forwards between replicas (`plugin.pool-forward`, `plugin.pool-type-forward`,
     `plugin.pool-callback`) are gone, and so are `Plugins:Pools:HeartbeatSeconds`, the metric
@@ -457,6 +472,23 @@ Upgrading:
   replica that registered it, known from a new `media-plane` cluster status section that advertises each replica's
   ingest address, and takes it over only when that replica drains, stops or restarts at another address
   ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
+
+## [1.6.0-rc.1] - 2026-12-24
+
+A release candidate of 1.6.0, for testing and for plugin authors who rebuild a plugin before 1.6.0. It is not meant for
+production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-rc.1/CHANGELOG.md#unreleased)
+  lists. Its Upgrading part has steps to take before the upgrade, and every replica has to be stopped for it.
+- New since 1.6.0-alpha.7: Reeve runs on ReeveWorkflow 2.0.0, and the previous workflow engine is gone. The upgrade ends
+  the runs that engine left unfinished ([upgrading](docs/operations/upgrading.md#runs-in-progress-at-the-upgrade)).
+- New since 1.6.0-alpha.7: Reeve needs no Redis, and the chart refuses a `redis` block.
+- Fixed since 1.6.0-alpha.7: a replica that stops lets its running blocks finish for up to 20 seconds, so a planned
+  restart no longer fails a run inside a plugin's block.
+- A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.14.1. A widget's `minBackendVersion` is
+  compared with the application version: a prerelease sorts below its release, so this build does not meet `1.6.0`. A
+  widget to be tested on this build declares `1.6.0-rc.1` or lower.
+- The images carry only the tag `1.6.0-rc.1`, and `latest` stays on 1.5.1. Use this prerelease on a test installation.
 
 ## [1.6.0-alpha.7] - 2026-12-23
 

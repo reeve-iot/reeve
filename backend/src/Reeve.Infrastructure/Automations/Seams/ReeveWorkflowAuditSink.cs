@@ -19,8 +19,6 @@ public sealed class ReeveWorkflowAuditSink(
         [RefusedAtStart] = ("automation.run.refused_at_start", WorkflowEntityType),
         [WorkflowAuditEventKinds.RunCancelledByUpgrade] = ("automation.run.cancelled_by_upgrade", "WorkflowExecution"),
         [WorkflowAuditEventKinds.ScriptingDenied] = ("workflow.scripting.denied", WorkflowEntityType),
-        [WorkflowAuditEventKinds.ExecutionTransitioned] = ("workflow.execution.transitioned", "WorkflowExecution"),
-        [WorkflowAuditEventKinds.EndedByRecovery] = ("workflow.execution.ended_by_recovery", "WorkflowExecution"),
         [WorkflowAuditEventKinds.DebugSessionStarted] = ("workflow.debug.session_started", WorkflowEntityType),
         [WorkflowAuditEventKinds.DebugBreakpointSet] = ("workflow.debug.breakpoint_set", WorkflowDebugSessionEntityType),
         [WorkflowAuditEventKinds.DebugStep] = ("workflow.debug.step", WorkflowDebugSessionEntityType),
@@ -34,15 +32,12 @@ public sealed class ReeveWorkflowAuditSink(
         WorkflowAuditEventKinds.RunSkipped,
         WorkflowAuditEventKinds.RunRestarted,
         WorkflowAuditEventKinds.RunQueued,
-        WorkflowAuditEventKinds.ReenteredByRecovery,
-        WorkflowAuditEventKinds.ClaimedByRecovery,
         WorkflowAuditEventKinds.ResumedByTrigger,
         WorkflowAuditEventKinds.ResumedByTimeout,
         WorkflowAuditEventKinds.ResumedByPoll,
         WorkflowAuditEventKinds.ResumedByHelperChange,
         WorkflowAuditEventKinds.ResumedBySleep,
         WorkflowAuditEventKinds.ResumedBySubWorkflow,
-        WorkflowAuditEventKinds.RetakenByWaker,
     };
 
     public static IReadOnlyDictionary<string, (string Action, string EntityType)> KnownKinds => Vocabulary;

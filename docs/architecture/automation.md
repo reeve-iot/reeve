@@ -243,7 +243,7 @@ record to say why.
 ### The fire payload
 
 A trigger type declares the leaves it populates. Each fire carries them into the run as `${trigger.<field>}`, into a
-wait-for-trigger block's trigger data and into the stored suspension, and a declared field is always present (null when
+wait-for-trigger block's trigger data and into the stored run, and a declared field is always present (null when
 the device reported nothing).
 
 - `id` and `firedAt` are written last by the host. `id` is the trigger's own
@@ -263,8 +263,8 @@ upsert takes the interval, so it holds across replicas and restarts. It is taken
 released, so a run the gate or the concurrency mode drops still spends it.
 
 A watched plate list holds registration numbers only, with no names and no mapping to a person. A plate that fires a workflow is written raw into the trigger envelope, execution variables, debug snapshots, audit
-metadata, device-event history and the realtime push, bounded by retention (ninety days for event history and terminal
-execution state, a year for audit by default, 24 hours after a debug session's last use for its snapshots). A plate is a claim by whatever published
+metadata, device-event history and the realtime push, bounded by retention (ninety days for event history and finished
+runs, a year for audit by default, 24 hours after a debug session's last use for its snapshots). A plate is a claim by whatever published
 to the camera's broker, so a wrong firing on a gate automation can open the gate. See [camera media](camera-media.md) and
 [a camera event's source](constraints.md#a-camera-events-source-does-not-matter).
 

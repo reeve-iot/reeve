@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Reeve.Domain.Entities;
 using Reeve.Tests.Shared;
@@ -74,5 +73,60 @@ public sealed class HelperMachineTests
         var untouched = ReeveMachineChecks.WorldsWithoutEffect(cut);
         values.Count(value => value == "0").Should().Be(untouched);
         values.Count(value => value == "3").Should().Be(values.Count - untouched);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_helper_set_and_incremented_in_one_run_ends_with_the_sum()
+    {
+        var owner = ReeveMachinePostgresWorlds.SeedOwner(nameof(A_helper_set_and_incremented_in_one_run_ends_with_the_sum));
+        var helperId = ReeveMachinePostgresWorlds.SeedHelper(owner.DatabaseName, HelperType.Counter, "0", owner.UserId);
+        var helpers = new ReeveMachineHelpers(owner.DatabaseName, helperId, "0");
+        var graph = MachineGraphs.Chain(
+            new GraphStep("set", "SetHelperValue")
+            {
+                Config = new Dictionary<string, object?> { ["HelperId"] = helperId.ToString("D") },
+                Literals = new Dictionary<string, object?> { ["Value"] = 5 },
+                TypeArguments = new Dictionary<string, string> { ["T"] = "Int" },
+            },
+            new GraphStep("inc", "IncrementHelper")
+            {
+                Config = new Dictionary<string, object?> { ["HelperId"] = helperId.ToString("D") },
+                Literals = new Dictionary<string, object?> { ["Delta"] = 3 },
+            },
+            new GraphStep("after", "recording"));
+        var scenario = new MachineScenario("helper set and increment", () =>
+        {
+            helpers.BeginWorld();
+            return ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects(), new ReeveMachineWorldOptions { Configure = helpers.Register });
+        });
+
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+        helpers.CloseWorld();
+        var cut = await MachineHarness.CutAnywhereAsync(scenario);
+
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        helpers.Finished[0].Should().Be("8");
+        cut.Cuts.Should().BeGreaterThan(0);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_template_on_a_stored_helper_that_is_already_true_is_satisfied_at_the_first_instant()
+    {
+        var owner = ReeveMachinePostgresWorlds.SeedOwner(nameof(A_template_on_a_stored_helper_that_is_already_true_is_satisfied_at_the_first_instant));
+        var helperId = ReeveMachinePostgresWorlds.SeedHelper(owner.DatabaseName, HelperType.Boolean, "true", owner.UserId);
+        var graph = MachineGraphs.Chain(
+            new GraphStep("w", "WaitTemplate")
+            {
+                Config = new Dictionary<string, object?> { ["Expression"] = $"expr:${{helper.h{helperId:N}}}", ["TimeoutSeconds"] = 20 },
+            },
+            new GraphStep("after", "recording"));
+        var options = new ReeveMachineWorldOptions { Helpers = ReeveMachinePostgresWorlds.HelpersOver(owner) };
+        var compiled = await ReeveMachinePostgresWorlds.CompileAsync(owner, graph, options);
+
+        var run = await new MachineReferenceDriver(ReeveMachinePostgresWorlds.Build(owner, compiled, new ReeveMachineEffects(), options))
+            .RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At.Should().Be(ReeveMachineWorlds.T0);
     }
 }

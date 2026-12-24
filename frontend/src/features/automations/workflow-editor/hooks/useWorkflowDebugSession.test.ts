@@ -102,59 +102,6 @@ describe('useWorkflowDebugSession', () => {
     expect(result.current.isPaused).toBe(false)
     expect(result.current.currentPauseNodeId).toBeNull()
     expect(result.current.latestSnapshot).toBeNull()
-    expect(result.current.breakpoints).toHaveLength(0)
-  })
-
-  it('parses breakpoints from session breakpointsJson', async () => {
-    server.use(
-      http.get('/api/workflows/debug-sessions/:id', () =>
-        HttpResponse.json(buildSession({ breakpointsJson: '["n1","n3","n5"]' })),
-      ),
-      http.get('/api/workflows/debug-sessions/:id/snapshots', () =>
-        HttpResponse.json([]),
-      ),
-    )
-
-    const { result } = renderHook(
-      () =>
-        useWorkflowDebugSession({
-          workflowId: WORKFLOW_ID,
-          sessionId: SESSION_ID,
-        }),
-      { wrapper },
-    )
-
-    await waitFor(() => {
-      expect(result.current.session).not.toBeNull()
-    })
-
-    expect(result.current.breakpoints).toEqual(['n1', 'n3', 'n5'])
-  })
-
-  it('returns empty breakpoints when breakpointsJson is invalid', async () => {
-    server.use(
-      http.get('/api/workflows/debug-sessions/:id', () =>
-        HttpResponse.json(buildSession({ breakpointsJson: 'not-valid-json' })),
-      ),
-      http.get('/api/workflows/debug-sessions/:id/snapshots', () =>
-        HttpResponse.json([]),
-      ),
-    )
-
-    const { result } = renderHook(
-      () =>
-        useWorkflowDebugSession({
-          workflowId: WORKFLOW_ID,
-          sessionId: SESSION_ID,
-        }),
-      { wrapper },
-    )
-
-    await waitFor(() => {
-      expect(result.current.session).not.toBeNull()
-    })
-
-    expect(result.current.breakpoints).toEqual([])
   })
 
   it('loads session data from API', async () => {
@@ -262,6 +209,41 @@ describe('useWorkflowDebugSession', () => {
     expect(typeof result.current.createSession).toBe('function')
     expect(typeof result.current.startExecution).toBe('function')
     expect(typeof result.current.deleteSession).toBe('function')
+  })
+
+  it.each([
+    { breakpoints: ['n1', 'n2'], sent: { breakpointNodeIds: ['n1', 'n2'] } },
+    { breakpoints: [], sent: {} },
+  ])('creates the session with the breakpoints $breakpoints', async ({ breakpoints, sent }) => {
+    let body: unknown
+    server.use(
+      http.post('/api/workflows/:id/debug-sessions', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(buildSession())
+      }),
+    )
+    const { result } = renderHook(() => useWorkflowDebugSession({ workflowId: WORKFLOW_ID, sessionId: null }), { wrapper })
+
+    await act(async () => { await result.current.createSession(breakpoints) })
+
+    expect(body).toEqual(sent)
+  })
+
+  it('reports breakpoints the hub refuses, and fails the call', async () => {
+    server.use(
+      http.get('/api/workflows/debug-sessions/:id', () => HttpResponse.json(buildSession())),
+      http.get('/api/workflows/debug-sessions/:id/snapshots', () => HttpResponse.json([])),
+    )
+    const { result } = renderHook(
+      () => useWorkflowDebugSession({ workflowId: WORKFLOW_ID, sessionId: SESSION_ID }),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.isConnected).toBe(true))
+    mockConnection.invoke.mockRejectedValueOnce(new Error('The host is starting.'))
+
+    await act(async () => { await expect(result.current.setBreakpoints(['n1'])).rejects.toThrow('The host is starting.') })
+
+    await waitFor(() => expect(result.current.commandError).toBe('The breakpoints were not changed: The host is starting.'))
   })
 
   it('sends the input parameters with the execute', async () => {

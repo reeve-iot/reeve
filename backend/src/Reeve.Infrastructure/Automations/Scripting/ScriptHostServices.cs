@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Collections.Immutable;
 using System.Net.Http;
 using System.Text.Json;

@@ -61,7 +61,6 @@ public sealed class WaitForPropertyEndToEndTests : IDisposable
         (await MachineRunProbe.FinishedAsync(factory.Services, workflowId)).Outcome.Should().Be("Completed");
         (await MachineRunProbe.HistoryAsync(factory.Services, parked.ExecutionId)).OutputsJson
             .Should().Contain("satisfied");
-        (await MachineRunProbe.EngineRowsAsync(factory.Services, workflowId)).Should().Be(0);
     }
 
     private async Task<Guid> CreateAsync(Guid deviceId)

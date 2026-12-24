@@ -14,7 +14,6 @@ internal sealed record DependentVersionFacts(
     IReadOnlyList<string> CompileDiagnostics,
     bool CompileUnanswered,
     int UnfinishedRuns,
-    int ParkedSuspensions,
     bool IncrementsHelper = false,
     bool WaitsOnComparingTrigger = false);
 
@@ -57,9 +56,6 @@ internal static class HelperTypeChangeDecision
         if (version.UnfinishedRuns > 0)
             blockers.Add(new(HelperTypeChangeBlocker.UnfinishedRun, subject,
                 $"{version.UnfinishedRuns} unfinished run(s) were started under this version and hold values stored under the old type."));
-        if (version.ParkedSuspensions > 0)
-            blockers.Add(new(HelperTypeChangeBlocker.ParkedSuspension, subject,
-                $"{version.ParkedSuspensions} parked suspension(s) of this version hold values stored under the old type."));
         if (version.WritesHelper)
             blockers.Add(new(HelperTypeChangeBlocker.SetHelperValueNode, subject,
                 "A SetHelperValue node names the helper, and the value it writes is meant for the old type."));

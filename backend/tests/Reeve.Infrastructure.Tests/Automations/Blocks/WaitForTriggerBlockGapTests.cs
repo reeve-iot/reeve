@@ -23,7 +23,7 @@ public sealed class WaitForTriggerBlockGapTests
     };
 
     private static Func<Task> Run(Dictionary<string, object?> inputs) =>
-        () => new WaitForTriggerBlock(TimeProvider.System).ExecuteAsync(inputs, Ctx(), CancellationToken.None);
+        () => new WaitForTriggerBlock(TimeProvider.System).ExecuteOrWaitAsync(inputs, Ctx(), CancellationToken.None);
 
     [Fact]
     public async Task Missing_triggerIds_requires_at_least_one()
@@ -51,12 +51,5 @@ public sealed class WaitForTriggerBlockGapTests
     {
         await Run(new Dictionary<string, object?> { ["TriggerIds"] = "t1", ["TimeoutSeconds"] = null })
             .Should().ThrowAsync<ArgumentException>().WithMessage("*'TimeoutSeconds' is required*");
-    }
-
-    [Fact]
-    public void SuspendException_rejects_null_result()
-    {
-        var act = () => new WorkflowSuspendException(null!);
-        act.Should().Throw<ArgumentNullException>();
     }
 }

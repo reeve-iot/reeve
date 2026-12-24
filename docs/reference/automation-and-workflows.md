@@ -67,7 +67,7 @@ automations actually run. Parameters declared in a draft do not reach the automa
 
 A workflow with a draft opens on that draft. Until it has been read the editor shows no canvas and offers no Save,
 Save as draft or banner Publish. A failed read says so and offers Retry. The editor asks before closing when the canvas
-or any workflow setting (name, description, folder, parameters, concurrency, timeout, retry and checkpoint policy)
+or any workflow setting (name, description, folder, parameters, concurrency, timeout and retry policy)
 differs from what was last loaded or saved.
 
 **A save that does not compile is stored, and does not run.** Every write answers with one of seven outcomes. The
@@ -87,6 +87,11 @@ diagnostics say why it cannot run, and automations keep running the version alre
 `PublishDeferred` is a **503** carrying the stored draft and a `Retry-After`. Resubmitting would create a second
 workflow, so the retry is the publish alone. The simple automation wizard waits out the `Retry-After` and then
 publishes. Closing it during the wait publishes nothing and removes the stored draft.
+
+**A workflow with no block is not published.** Workflow Input and Workflow Output do not count. A publish or a rollback
+of one answers 400. A save that publishes, a create or an import stores it as a draft with the finding
+`workflow-has-no-blocks`. A refused rollback leaves the copy of the old version as the draft, in place of the previous
+draft.
 
 Rollback creates a *new* version based on the target, so history is kept, and needs its own permission on top of
 ownership. Diff lists added, removed and modified nodes, added and removed edges, and parameter changes. A background
@@ -126,8 +131,8 @@ with Cancel.
 when there are several, the steps stand under a heading for each attempt and the log entries name theirs. The steps of a called workflow stand under the call block they
 ran in, with the name of that workflow, and the replay on the canvas shows only the blocks of the run's own workflow. A
 run that waited for its place says so, and since when it has been running. The live view follows the opened run only,
-also while other runs of the same workflow are under way. Attempts, called steps and the wait are recorded for the runs
-of the run store; a run of the workflow library's engine shows one flat list.
+also while other runs of the same workflow are under way. The page of a running run refreshes until
+the run ends.
 
 ### A called workflow has no run policy of its own
 
@@ -444,8 +449,7 @@ property blocks with `device.not-found`. The code leads the node's error message
 none of whose sources is online fails the read blocks (including both raw device-property blocks) with
 `device.offline`, even though its last readings are stored: a run does not act on stale state. A triggered run that
 fails on an offline device, or on an `ActivateScene` whose every action was skipped as offline or timed out, is logged
-as a warning naming the node, without a stack trace. When the failing property block sits inside a container, such as a
-loop or a branch, the run is logged as an error with the block's message.
+as a warning naming the node, without a stack trace. That holds inside a loop, a branch or a called workflow too.
 
 **The predicate wait.** `WaitForProperty` parks with kind `Predicate`. `TimeoutSeconds` defaults to 300 and must be
 above zero. Each report on the device's **active source**, after the batch committed, wakes the runs parked on that
@@ -621,9 +625,9 @@ policy. The codes `plugin-block-input-too-large` and `plugin-block-input-not-car
 the inputs do not fit into one pool call of 1 MiB, the second that an input holds a value that cannot be written as
 JSON.
 
-Retries are exhausted **first**. The node's error policy applies only afterwards. Three failures escape the policy and
-fail the run whatever it says: a definition the engine cannot read, a wait below the root canvas, and a state row a
-peer has reclaimed. The error object exposed downstream is normalized. Raw exceptions and stack traces never reach a
+Retries are exhausted **first**. The node's error policy applies only afterwards. Some failures escape the policy and
+fail the run whatever it says, such as a definition the engine cannot read, a denied scripting permission or a run that
+cannot be linked again. The error object exposed downstream is normalized. Raw exceptions and stack traces never reach a
 downstream handler or a plugin:
 
 ```json
@@ -632,7 +636,8 @@ downstream handler or a plugin:
 ```
 
 `type` and `exceptionType` are the short name of the exception, and `code` is the code the exception carries, or
-`block-failed` when it carries none. A block of a pooled plugin adds these codes: `plugin-pool-lost` when its pool was
+`block-failed` when it carries none. A failure that passes a loop, a branch, a container or a called workflow keeps the
+code of its cause. A block of a pooled plugin adds these codes: `plugin-pool-lost` when its pool was
 lost while it ran, `plugin-block-input-too-large` and `plugin-block-input-not-carried` when its inputs cannot cross to
 the pool, and `block-output-too-large` and `block-output-type-mismatch` when its outputs cannot cross back or do not
 read as the port type. A failure of such a block that carries no code, is not an `HttpRequestException` and is not a
@@ -741,8 +746,7 @@ does not start a run immediately (skipped, restarted, queued, dropped) writes no
 | The wait for the outcome was lost, or the start was stored and not yet decided | `504` | Problem details with `code: "child_outcome_lost"` or `"workflow_start_undecided"`, the workflow's and the run's id |
 | The run was refused or removed before it started | `409` | Problem details with `code: "workflow_run_gone"` |
 
-**Deleting a workflow** removes finished execution state and suspensions first, then the workflow, in one
-transaction. A workflow with an unfinished run refuses deletion, and so does a blueprint-installed workflow
+**Deleting a workflow** is refused while it has an unfinished run, and so is deleting a blueprint-installed workflow
 while its installation record exists.
 
 **Cancelling a run.** The workflow's owner lists its non-terminal runs (Pending, Running, Sleeping, Waiting,
@@ -763,7 +767,7 @@ seconds to finish: its runs move to another replica, or on the only one wait for
 lost is brought back. A block that was cut off, by a loss or after the 20 seconds, runs again only if it is idempotent;
 otherwise it fails, and its error policy applies. A run that a restart interrupted waits for the plugins, and after a
 restart of every backend also for the adapters, at most 2 minutes, before its next block; a new run does not wait
-([the run grain](../architecture/cluster.md#the-workflow-run-grain)).
+([how a run is driven](../architecture/cluster.md#the-workflow-run-grain)).
 
 ## Wait blocks
 
@@ -850,8 +854,7 @@ door that should close before the alarm is armed.
 
 A `WaitForDuration` of any length parks the run until its wake time. It ends no earlier than its duration and possibly
 later. The sleeping run holds its place in the run mode: a `Single` fire is skipped while it sleeps, with the reason
-`single_mode_parked_sleep`, and a `Restart` fire cancels it. `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` has no
-effect.
+`single_mode_parked_sleep`, and a `Restart` fire cancels it.
 
 **Suspension metrics.** `reeve_workflow_active_suspensions` is read from the database at each collection and reports
 every kind, 0 included. It is the same cluster-wide number on every replica, so take one replica's value or the max,
@@ -907,6 +910,10 @@ once its start is decided and does not re-check the secret.
 A step-through debugger pauses a run before each node carrying a breakpoint, captures a snapshot of the variables in
 scope, and waits for a command. The commands are **step, step-into, step-over, resume and kill**. Variable
 mutation is rejected because an injected value can land in the wrong type slot.
+
+**Set a breakpoint** by right-clicking a block in the editor, before a debug run or during one. Breakpoints are not saved
+with the workflow. A debug run uses the published version, so a breakpoint on a block that is only in the draft does not
+hold.
 
 > **Warning:** a debugged run whose replica stops or is lost, a deploy included, goes on **without its debugger**, past
 > its breakpoints, and really commands devices. So does a retried attempt after the first.

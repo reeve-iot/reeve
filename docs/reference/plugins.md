@@ -103,9 +103,9 @@ until the pool process ends, which costs one context per reload of such a plugin
 
 ### Instance operations
 
-An instance runs in its pool, where its grain runs one lifecycle step at a time and the pool's supervisor decides which step
-is next ([who drives the supervisor](../architecture/plugins.md#who-drives-the-supervisor)). Different instances run in
-parallel, so a slow `StartAsync` delays only the next step of its own instance.
+An instance runs in its pool, which runs one lifecycle step of it at a time, and the pool's supervisor decides which
+step is next ([who drives the supervisor](../architecture/plugins.md#who-drives-the-supervisor)). Different instances
+run in parallel, so a slow `StartAsync` delays only the next step of its own instance.
 
 - Each lifecycle call is bounded at 30 seconds. An overrun start faults the instance with the reason.
 - A failed start is retried by the supervisor with back-off. An operator's start or reload ends the back-off.
@@ -171,8 +171,8 @@ The services a plugin sees are scoped to it:
 ## Workflow blocks
 
 A plugin block is an action block: input and output ports, a configuration schema and one execution from inputs
-to outputs with the grant-built facade as `context.HostServices`. Its `context.Services` resolves nothing, it gets no
-sub-canvas executor, and its expression evaluator throws. A block that declares sub-canvases
+to outputs with the grant-built facade as `context.HostServices`. Its `context.Services` resolves nothing and its
+expression evaluator throws. A block that declares sub-canvases
 (`SubCanvasNames`, `OnlyDrivesItsSubCanvases`), declared outputs (`SupportsDeclaredOutputs`,
 `DeclaredOutputsCollect`), generic ports (`TypeParameters`), dynamic ports (`HasDynamicPorts`) outside a plugin, ports resolved elsewhere
 (`PortsAreResolvedElsewhere`, `RunsWorkflowFrom`), suspension (`CanSuspend`) or an `Expression<T>` or scope-variable

@@ -217,8 +217,7 @@ was raised. A sink that is not running keeps its alerts waiting for the same 24 
 the replica fails before recording the send.
 
 Every 30 seconds Reeve asks each active replica for its status and raises `plugin.load_fault`,
-`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy` and `secrets.references_unresolved` from
-the answers and the pools' membership, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when every active replica has answered and none shows the condition, except `plugin.pool_degraded`, which clears when the pool's membership shows every replica active.
+`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy` and `secrets.references_unresolved` from the answers and the lists of the pools' running replicas, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when every active replica has answered and none shows the condition, except `plugin.pool_degraded`, which clears when every replica of the pool is listed as active.
 
 A release with a migration needs every replica stopped. A release without one may replace the replicas one at a time; see
 [upgrading](../operations/upgrading.md#which-releases-need-every-replica-stopped). The chart stops every backend pod
@@ -1280,7 +1279,7 @@ Migrations apply at boot behind a boot lock, followed by reference seeds and the
 
 ### A replica that is not serving
 
-A replica that is starting or stopping fails `/health/ready`, so a load balancer that follows readiness sends it no requests. A fenced one stays ready, keeps its open connections and answers requests.
+A replica that is starting or stopping fails `/health/ready`, so a load balancer that follows readiness sends it no requests. A fenced one (it has lost contact with the others or the database and stops taking work until it is back) stays ready, keeps its open connections and answers requests.
 
 A fenced replica runs no unit kind and starts no automation run, so an automation fired by an event that only this replica receives does not run. Plugins, helpers and device-model jobs go on. The replica resumes once the cluster reports it serving again.
 

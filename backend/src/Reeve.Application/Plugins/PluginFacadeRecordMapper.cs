@@ -398,10 +398,7 @@ public static class PluginFacadeRecordMapper
         workflow.Mode,
         workflow.MaxConcurrentRuns,
         workflow.MaxQueuedRuns,
-        workflow.OverflowBehavior)
-    {
-        CheckpointPolicyJson = workflow.CheckpointPolicyJson,
-    };
+        workflow.OverflowBehavior);
 
     public static UpdateWorkflowRequest ToDto(WorkflowUpdate workflow) => new(
         workflow.Name,
@@ -419,7 +416,6 @@ public static class PluginFacadeRecordMapper
         workflow.MaxQueuedRuns,
         workflow.OverflowBehavior)
     {
-        CheckpointPolicyJson = workflow.CheckpointPolicyJson,
         ExpectedRevision = workflow.ExpectedRevision,
     };
 

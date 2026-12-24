@@ -6,7 +6,7 @@ production stack, because operators already run those. Dashboards and alert rule
 
 | File | Content |
 |---|---|
-| `deploy/observability/grafana/dashboards/*.json` | Dashboards for Grafana 10.0 or later, including `reeve-cluster.json` (membership, ownership and mutexes, the replica bus). They expect a Prometheus data source and tell replicas apart by the scrape target's `instance` label |
+| `deploy/observability/grafana/dashboards/*.json` | Dashboards for Grafana 10.0 or later, including `reeve-cluster.json` (which replicas run, ownership and mutexes, the replica bus). They expect a Prometheus data source and tell replicas apart by the scrape target's `instance` label |
 | `deploy/observability/prometheus/alerts.yml` | Alert rules: group `reeve` for every installation, group `reeve-cluster` for the cluster library's series (several of its rules need more than one replica to fire). Check them with `promtool check rules deploy/observability/prometheus/alerts.yml` |
 
 The Helm chart can also bundle the dashboards as a ConfigMap and render a ServiceMonitor ([Kubernetes](#kubernetes)).
@@ -53,7 +53,7 @@ scrape_configs:
 | Endpoint | Contract | Purpose |
 |---|---|---|
 | `GET /health/live` | `200` `text/plain` `Healthy` | Liveness: healthy whenever the process runs |
-| `GET /health/ready` | `200` when every `ready`-tagged check passes, else `503` | Readiness: this replica has started and is not stopping. A fence or a PostgreSQL outage does not change it |
+| `GET /health/ready` | `200` when every `ready`-tagged check passes, else `503` | Readiness: this replica has started and is not stopping. A fenced replica (one that has lost contact with the others or the database and stops taking work until it is back) stays ready, and a PostgreSQL outage does not change readiness either |
 | `GET /health/details` | `200` `application/json`. Anonymous: `{ status, checks[{ name, status }] }`. With `home.manage`: also `duration`, `unresolvedSecretReferenceCount`, `unresolvedSecretReferencesAsOf` and each check's `description` and `duration` | Report for monitors and dashboards, including checks that do not affect readiness. A caller without `home.manage` gets the anonymous form, never a 401 or 403. It answers 503 when a check is unhealthy. The secret count is per replica; `null` means that replica's scan failed or has not completed |
 
 Unmatched routes, a bare `/health` included, return an RFC 7807 `application/problem+json` document carrying a trace
@@ -202,8 +202,8 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
-| `Reeve.Cluster` | The cluster library (membership, ownership, fencing), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
-| `Microsoft.Orleans` | The Orleans silo of the backend: messages, membership, grains, storage and reminders. The instruments and names are Orleans' own |
+| `Reeve.Cluster` | The cluster library (which replicas run, who owns which work, fencing), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
+| `Microsoft.Orleans` | Microsoft Orleans, the library the backend cluster is built on: messages between the replicas, the list of running replicas, the work each one holds, saved state and scheduled wake-ups. The instruments and names are Orleans' own; in them a silo is a replica, and a grain is a piece of work that one replica holds at a time |
 | `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |
 
 ### Plugin meters
@@ -214,22 +214,21 @@ backend records it on meters of the same names, instruments and tags, which the 
 reaches the exporters up to five seconds after the plugin records it.
 
 - **Every series carries the label `pool_process`, and the Prometheus endpoint writes it twice.** It names the pool
-  process that reported the series, the silo's address with its generation (`192.0.2.10:11111@123456789`), so a pool
-  with several processes gives one series per process. The label is also a tag of the meter's scope, which keeps the
-  processes' streams apart in the SDK, and the Prometheus exporter writes the scope tags as `otel_scope_*` labels, so
-  each series carries both `pool_process` and `otel_scope_pool_process` with the same value. A plugin's total is
-  `sum without (pool_process, otel_scope_pool_process)`. A plugin tag of that name is refused: the pool leaves the
+  process that reported the series, its address and a number that is new at every start (`192.0.2.10:11111@123456789`),
+  so a pool with several processes gives one series per process. The label is also a tag of the meter's scope, which
+  keeps the processes' streams apart in the SDK, and the Prometheus exporter writes the scope tags as `otel_scope_*`
+  labels, so each series carries both `pool_process` and `otel_scope_pool_process` with the same value. A plugin's total
+  is `sum without (pool_process, otel_scope_pool_process)`. A plugin tag of that name is refused: the pool leaves the
   instrument that carries it out of its report and logs the instrument with the reason in its own log, and drops a
-  measurement that carries it and counts it in the dropped warning below. A pool process that restarts has a new
-  generation, so its series are new and a counter starts from zero. The series of a process stop within 15 s after
-  its silo is dead or gone from the pool's membership, and those of a pool that has ended stop the same way. A
-  silo that is stopping keeps reporting until it ends, so its series stay until then. A backend replica holds the
+  measurement that carries it and counts it in the dropped warning below. A pool process that restarts has a new number,
+  so its series are new and a counter starts from zero. The series of a process stop within 15 s after it is declared
+  dead or gone from the list of the pool's replicas, and those of a pool that has ended stop the same way. A process
+  that is stopping keeps reporting until it ends, so its series stay until then. A backend replica holds the
   series of at most 20 processes of one pool, and refuses the reports of a further process with `busy` (the pool logs
   `busy` as the reason a report was not delivered); the backend logs one warning naming the pool and the cap, and again
   only after the pool has dropped below the cap, and a process that left the pool is released at the next sweep. While
-  the backend holds the series of at least one process of a pool, it reads the pool's membership every 15 s, and a membership table that is readable and lists no silo of the pool drops every
-  mirror of it, so a pool with no silos in membership does not keep its series. A membership that cannot be read
-  leaves them as they are.
+  the backend holds the series of at least one process of a pool, it reads the list of the pool's replicas every 15 s,
+  and drops all series of the pool when the list holds none. A list that cannot be read leaves them as they are.
 - **What grows with the processes.** The SDK keeps one stream per instrument, meter scope and reader, and every pool
   process is its own scope, so the streams of a plugin are its instruments times its pool processes times the readers
   (the Prometheus endpoint and the OTLP exporter are two). The SDK allows 1000 streams per reader by default, and
@@ -239,7 +238,7 @@ reaches the exporters up to five seconds after the plugin records it.
 - **A restart of the pool resets the plugin's counters**, as a restart of the backend does.
 - **Spans and runtime metrics of code in the pool are not exported.** See [Traces](#traces).
 - **The measurements of the last seconds before a pool stops are lost.** The pool sends no final report: it tears down
-  after its silo has stopped.
+  after it has left the pool.
 - **A pool collects at most 256 meters and 1024 instruments** of the namespace, with bounded names, tags and series per
   instrument (the limits are listed in
   [plugin authoring](../development/plugin-authoring.md#user-interface-diagnostics-and-telemetry)). What is over a
@@ -335,9 +334,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_workflow_supersession_total` | counter | `workflow_id`, `mode`, `outcome` |
 | `reeve_workflow_debug_sessions_total` | counter | `outcome` (`completed \| failed \| cancelled \| killed \| abandoned`) |
 | `reeve_workflow_debug_pause_duration_seconds` | histogram | — |
-| `reeve_workflow_suspensions_total` | counter | `kind`, `outcome`. Has no measurements |
-| `reeve_workflow_suspension_duration_seconds` | histogram | `kind`. Has no measurements |
-| `reeve_workflow_active_suspensions` | observable gauge | `kind` (`trigger \| template \| sleep \| sub_workflow \| property`). Parked runs, read from the store once per collection and per reader: `trigger` includes a wait on a device property, `template` is a wait that is rechecked, and a run waiting to retry is not counted. `sub_workflow` and `property` count only rows of the workflow library's engine. Every replica reports the same cluster-wide number |
+| `reeve_workflow_active_suspensions` | observable gauge | `kind` (`trigger \| template \| sleep`). Parked runs, read from the store once per collection and per reader: `trigger` includes a wait on a device property, `template` is a wait that is rechecked, and a run waiting to retry is not counted. Every replica reports the same cluster-wide number |
 | `reeve_trigger_runs_dropped_total` | counter | `reason` (`queue_full \| shutting_down`) |
 | `reeve_device_commands_total` | counter | `plugin`, `result` |
 | `reeve_device_ingest_queue_dropped_total` | counter | `sink_kind`, `reason`: device ingest items dropped |
@@ -363,7 +360,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_cluster_fence_step_overruns_total` | counter | `step` (`4`, `5`, `6`): fence steps not awaited past `StopBudget` |
 | `reeve_cluster_lease_renewal_duration_seconds` | histogram | `outcome` (`renewed`, `other_timeline`, `not_mine`, `unknown`): renewal round trips, the commit's wait for the standby included. `unknown` got no answer within `RenewTimeout` (3 s) or got an error |
 | `reeve_cluster_rejoins_total` | counter | `decision` (`rejoin`, `higher_epoch`) |
-| `reeve_cluster_rejoin_duration_seconds` | histogram | Time out of service a rejoin ended; with the defaults it includes `RejoinBackoff` (60 s) after a short epoch |
+| `reeve_cluster_rejoin_duration_seconds` | histogram | Time out of service a rejoin ended; with the defaults it includes `RejoinBackoff` (60 s) when the replica had joined only a short time before |
 | `reeve_cluster_drain_duration_seconds` | histogram | `outcome` (`drained`, `unanswered`, `taken_over`). `unanswered`: the `draining` write got no answer, so writers wait for the lease to expire as after a crash |
 | `reeve_cluster_activation_refusals_total` | counter | `reason` (`activation.protocol-floor`, `activation.version-floor`): one per `RenewInterval` while refused |
 | `reeve_cluster_commit_duration_seconds` | histogram | `transaction` (`library`, `fenced`); `outcome` (`committed`, `unknown`, `failed`). With synchronous replication, the wait for the standby plus the primary's flush and one round trip |
@@ -386,17 +383,12 @@ EF Core and Npgsql spans.
 **`Reeve.Infrastructure.Automations.WorkflowEngine`**:
 
 ```text
-workflow.execute                          one span per execution
-  workflow.id, automation.id, trigger.id, workflow.result
-  ├── workflow.block.execute              one span per node executed
-  │     workflow.id, workflow.execution.id, workflow.node.id,
-  │     workflow.node.block_type_id, workflow.block.display_name,
-  │     workflow.depth, workflow.outputs.count
-  │     [on error] status=Error, workflow.node.error_policy, workflow.node.error_caught
-  └── (EF Core, HTTP, Npgsql spans from auto-instrumentation)
+trigger.fire                              one span per fire that was queued for its start
+  └── trigger.run                         automation.id, trigger.id
+        └── (EF Core, HTTP, Npgsql spans from auto-instrumentation)
 ```
 
-The parent span is set to error status and tagged with `workflow.result` on non-success paths.
+A run has no span of its own, and neither has a block.
 
 The pool process exports no traces and no metrics of its own runtime, and neither does the process of a native plugin. The HTTP client spans and the runtime metrics
 describe the backend process, so a plugin's HTTP calls, threads and allocations are in neither, and the pool's

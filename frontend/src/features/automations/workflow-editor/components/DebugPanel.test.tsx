@@ -237,6 +237,13 @@ describe('DebugPanel', () => {
     expect(onFocusNode).toHaveBeenCalledWith('node-clicked')
   })
 
+  it('says that a draft breakpoint does not hold only while the draft differs', () => {
+    const { rerender } = render(<DebugPanel {...defaultProps} draftDiffers />)
+    expect(screen.getByText(/uses the published version/i)).toBeInTheDocument()
+    rerender(<DebugPanel {...defaultProps} draftDiffers={false} />)
+    expect(screen.queryByText(/uses the published version/i)).not.toBeInTheDocument()
+  })
+
   it('shows empty breakpoints message when none set', () => {
     render(<DebugPanel {...defaultProps} breakpoints={[]} />)
     fireEvent.click(screen.getByText(/Breakpoints \(0\)/i))

@@ -37,6 +37,7 @@ interface DebugPanelProps {
   isPaused: boolean
   currentPauseNodeId: string | null
   breakpoints: string[]
+  draftDiffers?: boolean
   isConnected: boolean
   commandError?: string | null
   commandPending?: boolean
@@ -60,6 +61,7 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
   isPaused,
   currentPauseNodeId,
   breakpoints,
+  draftDiffers = false,
   isConnected,
   commandError,
   commandPending = false,
@@ -214,6 +216,14 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
             onClick={() => onFocusNode?.(currentPauseNodeId)}
           >
             {currentPauseNodeId}
+          </Typography>
+        </Box>
+      )}
+
+      {draftDiffers && (
+        <Box sx={{ px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+          <Typography variant="caption" color="textSecondary">
+            A debug run uses the published version, so a breakpoint on a block that is only in the draft does not hold.
           </Typography>
         </Box>
       )}

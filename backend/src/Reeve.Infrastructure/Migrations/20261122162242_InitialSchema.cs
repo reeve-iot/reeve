@@ -4101,11 +4101,6 @@ public partial class InitialSchema : Migration
         migrationBuilder.Sql(
             "CREATE INDEX IF NOT EXISTS ix_workflow_execution_logs_open "
             + "ON automation.workflow_execution_logs (started_at_utc) WHERE status = 0;");
-
-        migrationBuilder.Sql(
-            "CREATE INDEX IF NOT EXISTS ix_workflow_executions_state_journal_entry "
-            + "ON automation.workflow_executions_state ((variables_json ->> 'JournalExecutionId')) "
-            + "WHERE variables_json ->> 'JournalExecutionId' IS NOT NULL;");
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)

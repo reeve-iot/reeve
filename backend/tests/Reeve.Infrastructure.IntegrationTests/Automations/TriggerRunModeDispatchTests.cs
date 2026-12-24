@@ -43,9 +43,10 @@ public sealed class TriggerRunModeDispatchTests : IAsyncLifetime
         (await _fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.NotStarted);
         hold.Release();
 
-        (await _machine.FinishedRunsAsync(_machine.World.WorkflowId)).Should()
-            .ContainSingle("Single skips a fire that arrives while its run is in progress")
-            .Which.Status.Should().Be(WorkflowExecutionStatus.Succeeded, "the run in progress goes on");
+        var run = (await _machine.FinishedRunsAsync(_machine.World.WorkflowId)).Should()
+            .ContainSingle("Single skips a fire that arrives while its run is in progress").Which;
+        run.Status.Should().Be(WorkflowExecutionStatus.Succeeded, "the run in progress goes on");
+        (run.AutomationId, run.TriggerId).Should().Be((fire.AutomationId, fire.TriggerId), "the stored run says what fired it");
     }
 
     [Fact]

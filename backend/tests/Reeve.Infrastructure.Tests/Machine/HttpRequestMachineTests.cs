@@ -1,4 +1,3 @@
-#pragma warning disable RWMACHINE001
 using System.Net;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -90,5 +89,30 @@ public sealed class HttpRequestMachineTests
         effects.HttpRequests.Should().BeEmpty();
         ReeveMachineChecks.OutputOf(run, "h", "Success").GetBoolean().Should().BeFalse();
         blocked.Signals.Should().ContainSingle().Which.Host.Should().Be("evil.example.com");
+    }
+
+    [Theory(Timeout = HangGuardMilliseconds)]
+    [InlineData($"http://{AdmittedHost}/ok", 1, 0)]
+    [InlineData("https://evil.example.com/x", 0, 1)]
+    public async Task A_request_inside_a_try_is_sent_or_blocked_and_the_try_ends_the_run_completed(string url, int sent, int blockedSignals)
+    {
+        var graph = MachineGraphs.Chain(MachineGraphs.TryCatch(
+            "tc",
+            MachineGraphs.Body(new GraphStep("h", "HttpRequest") { Config = new Dictionary<string, object?> { ["Url"] = url, ["Method"] = "GET" } }),
+            MachineGraphs.Body(new GraphStep("caught", "recording")),
+            MachineGraphs.Body(new GraphStep("fin", "recording"))));
+        var blocked = new RecordingBlocked();
+
+        var run = await ReeveMachineChecks.RecordAsync("http request in a try", effects => ReeveMachineWorlds.Build(graph, effects, Options(blocked)));
+        var cut = await MachineHarness.CutAnywhereAsync(new MachineScenario(
+            "http request in a try", () => ReeveMachineWorlds.Build(graph, new ReeveMachineEffects(), Options(new RecordingBlocked()))));
+
+        cut.Cuts.Should().BeGreaterThan(0);
+        run.Record.Outcome.Should().StartWith("completed:");
+        run.Record.Steps.Should().ContainSingle(step => step.Contains("h|HttpRequest|", StringComparison.Ordinal))
+            .Which.Should().Contain(sent == 1 ? "\"Success\":true" : "\"Success\":false");
+        run.Record.Steps.Should().Contain(step => step.StartsWith("attempt 1: fin|", StringComparison.Ordinal));
+        run.Effects.HttpRequests.Should().HaveCount(sent);
+        blocked.Signals.Should().HaveCount(blockedSignals);
     }
 }

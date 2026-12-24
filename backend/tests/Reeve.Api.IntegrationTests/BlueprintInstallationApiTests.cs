@@ -380,7 +380,7 @@ public sealed class BlueprintInstallationApiTests : IDisposable
             $"/api/blueprints/{repoId}/update-retain-bp/install-with-inputs", installReq);
         installResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var installed = await installResp.Content.ReadFromJsonAsync<InstallBlueprintResponse>();
-        installed!.VersionPublished.Should().BeTrue("the empty graph compiles, so the install publishes it after its commit");
+        installed!.VersionPublished.Should().BeTrue("the graph compiles, so the install publishes it after its commit");
         installed.PublishDeferred.Should().BeFalse();
         installed.Diagnostics.Should().BeEmpty();
 
@@ -615,7 +615,7 @@ public sealed class BlueprintInstallationApiTests : IDisposable
           "exportedAtUtc": "2026-04-28T10:00:00+00:00",
           "name": "Oversize Blueprint",
           "description": "{{padding}}",
-          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"}],\"edges\":[]}",
+          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"},{\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"},\"position\":{\"x\":100,\"y\":0},\"id\":\"math\",\"blockTypeId\":\"Math\"}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"__workflow_input__\",\"targetNodeId\":\"math\",\"mappings\":{} }]}",
           "inputParametersJson": null,
           "outputParametersJson": null
         }
@@ -677,7 +677,7 @@ public sealed class BlueprintInstallationApiTests : IDisposable
           "exportedAtUtc": "2026-04-28T10:00:00+00:00",
           "name": "{{blueprintId}}",
           "description": null,
-          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"}],\"edges\":[]}",
+          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"},{\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"},\"position\":{\"x\":100,\"y\":0},\"id\":\"math\",\"blockTypeId\":\"Math\"}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"__workflow_input__\",\"targetNodeId\":\"math\",\"mappings\":{} }]}",
           "inputParametersJson": null,
           "outputParametersJson": null,
           "inputs": [
@@ -777,7 +777,7 @@ public sealed class BlueprintInstallationApiTests : IDisposable
           "exportedAtUtc": "2026-04-28T10:00:00+00:00",
           "name": "{{name}}",
           "description": null,
-          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"}],\"edges\":[]}",
+          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"},{\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"},\"position\":{\"x\":100,\"y\":0},\"id\":\"math\",\"blockTypeId\":\"Math\"}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"__workflow_input__\",\"targetNodeId\":\"math\",\"mappings\":{} }]}",
           "inputParametersJson": null,
           "outputParametersJson": null,
           "inputs": [
@@ -801,7 +801,7 @@ public sealed class BlueprintInstallationApiTests : IDisposable
           "exportedAtUtc": "2026-04-28T10:00:00+00:00",
           "name": "Blueprint with new input",
           "description": null,
-          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"}],\"edges\":[]}",
+          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"},{\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"},\"position\":{\"x\":100,\"y\":0},\"id\":\"math\",\"blockTypeId\":\"Math\"}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"__workflow_input__\",\"targetNodeId\":\"math\",\"mappings\":{} }]}",
           "inputParametersJson": null,
           "outputParametersJson": null,
           "inputs": [
@@ -901,7 +901,7 @@ public sealed class BlueprintInstallationApiTests : IDisposable
     private static string BuildMinimalWorkflowJson(string name)
     {
         var dto = new WorkflowExportDto("1.0", new DateTimeOffset(2026, 4, 28, 10, 0, 0, TimeSpan.Zero),
-            name, null, SeededWorkflow.StartOnly, null, null);
+            name, null, SeededWorkflow.OneBlock, null, null);
         return JsonSerializer.Serialize(dto);
     }
 
@@ -913,7 +913,7 @@ public sealed class BlueprintInstallationApiTests : IDisposable
           "exportedAtUtc": "2026-04-28T10:00:00+00:00",
           "name": "Blueprint with Device Input",
           "description": null,
-          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"}],\"edges\":[]}",
+          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"},{\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"},\"position\":{\"x\":100,\"y\":0},\"id\":\"math\",\"blockTypeId\":\"Math\"}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"__workflow_input__\",\"targetNodeId\":\"math\",\"mappings\":{} }]}",
           "inputParametersJson": null,
           "outputParametersJson": null,
           "inputs": [
@@ -937,7 +937,7 @@ public sealed class BlueprintInstallationApiTests : IDisposable
           "exportedAtUtc": "2026-04-28T10:00:00+00:00",
           "name": "Blueprint with Room Input",
           "description": null,
-          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"}],\"edges\":[]}",
+          "definitionJson": "{\"nodes\":[{\"configuration\":{},\"position\":{\"x\":0,\"y\":0},\"id\":\"__workflow_input__\",\"blockTypeId\":\"WorkflowInput\"},{\"configuration\":{\"A\":1,\"B\":2,\"Op\":\"Add\"},\"position\":{\"x\":100,\"y\":0},\"id\":\"math\",\"blockTypeId\":\"Math\"}],\"edges\":[{\"id\":\"e0\",\"sourceNodeId\":\"__workflow_input__\",\"targetNodeId\":\"math\",\"mappings\":{} }]}",
           "inputParametersJson": null,
           "outputParametersJson": null,
           "inputs": [

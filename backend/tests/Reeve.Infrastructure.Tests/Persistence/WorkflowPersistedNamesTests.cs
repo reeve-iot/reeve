@@ -37,7 +37,7 @@ public sealed class WorkflowPersistedNamesTests
     }
 
     [Fact]
-    public void Two_of_the_eleven_tables_are_deliberately_not_snake_case()
+    public void Two_of_the_library_s_tables_are_deliberately_not_snake_case()
     {
         var actual = DescribeMapping();
         actual.Should().Contain("column BlockTypeId").And.Contain("column DurationMs");
@@ -46,8 +46,43 @@ public sealed class WorkflowPersistedNamesTests
 
     private const string ExpectedMapping =
         """
+        automation.machine_run_budgets <- MachineRunBudgetEntity
+            column workflow_id
+        automation.machine_runs <- MachineRunEntity
+            column admission_order
+            column admitted_at
+            column automation_id
+            column execution_id
+            column finished_at
+            column granted_at
+            column history_cursor
+            column image
+            column outcome
+            column owner_user_id
+            column parked_kind
+            column record_log_entries
+            column revision
+            column root_version_id
+            column start_kind
+            column state
+            column trace_mode
+            column updated_at
+            column wait_sequence
+            column workflow_id
+            check ck_machine_runs_outcome = outcome IN ('Completed', 'Failed', 'Cancelled', 'TimedOut')
+            check ck_machine_runs_outcome_matches_state = (state = 'Finished') = (outcome IS NOT NULL)
+            check ck_machine_runs_parked_kind = parked_kind IN ('Sleep', 'Trigger', 'Recheck')
+            check ck_machine_runs_parked_kind_matches_state = (state = 'Parked') = (parked_kind IS NOT NULL)
+            check ck_machine_runs_state = state IN ('Admitted', 'Queued', 'RestartPending', 'Running', 'Parked', 'Finished')
+        automation.machine_run_pins <- MachineRunPinEntity
+            column execution_id
+            column version_id
+            column workflow_id
+        automation.machine_run_waits <- MachineRunWaitEntity
+            column execution_id
+            column key
+            column wait_sequence
         automation.workflows <- Workflow
-            column checkpoint_policy_json
             column created_at_utc
             column created_by_user_id
             column current_version_id
@@ -67,19 +102,15 @@ public sealed class WorkflowPersistedNamesTests
             column revision
             column updated_at_utc
             column wait_poll_interval_seconds
-        automation.workflow_debug_sessions <- WorkflowDebugSession
-            column created_at_utc
-            column id
-            column last_activity_utc
-            column owner_user_id
-            column status
-            column workflow_execution_log_id
-            column workflow_id
-        automation.workflow_debug_snapshots <- WorkflowDebugSnapshot
-            column captured_at_utc
-            column debug_session_id
-            column id
-            column node_id
+        automation.workflow_compilations <- WorkflowCompilation
+            column block_sources_json
+            column compiled_at_utc
+            column compiler_version
+            column definition_digest
+            column dependency_hash
+            column diagnostics_json
+            column is_valid
+            column workflow_version_id
         automation.workflow_execution_logs <- WorkflowExecutionLog
             column attempt_number
             column automation_id
@@ -89,7 +120,6 @@ public sealed class WorkflowPersistedNamesTests
             column id
             column outputs_json
             column owner_user_id
-            column result_outputs_json
             column start_chain
             column start_kind
             column started_at_utc
@@ -109,25 +139,6 @@ public sealed class WorkflowPersistedNamesTests
             column Message
             column NodeId
             column Timestamp
-        automation.workflow_executions_state <- WorkflowExecutionState
-            column completed_at_utc
-            column current_block_path
-            column execution_id
-            column failure_reason
-            column last_transition_utc
-            column owned_by_replica_id
-            column parent_execution_id
-            column pinned_versions_json
-            column started_at_utc
-            column status
-            column trigger_source
-            column variables_json
-            column version
-            column wait_for_event_key
-            column wait_until_utc
-            column workflow_id
-            column workflow_version
-            check CK_workflow_executions_state_status = status IN ('Pending','Running','Sleeping','Waiting','Completed','Failed','Cancelled','Suspended')
         automation.execution_node_log <- WorkflowExecutionStep
             column AttemptNumber
             column CallStackJson
@@ -145,28 +156,6 @@ public sealed class WorkflowPersistedNamesTests
             column SortOrder
             column StartedAt
             column Status
-        automation.workflow_restart_generations <- WorkflowRestartGeneration
-            column issued
-            column started
-            column workflow_id
-        automation.workflow_restart_waiters <- WorkflowRestartWaiter
-            column generation
-            column live_until_unix_ms
-            column workflow_id
-        automation.workflow_suspensions <- WorkflowSuspension
-            column block_id
-            column config_json
-            column execution_log_id
-            column id
-            column kind
-            column outcome_json
-            column resolved_at_utc
-            column state_payload_json
-            column status
-            column suspended_at_utc
-            column take_count
-            column timeout_at_utc
-            column workflow_id
         automation.workflow_versions <- WorkflowVersion
             column change_message
             column created_at_utc
