@@ -31,7 +31,7 @@ public sealed class PooledInstanceMoveAcrossPoolsTests(ClusterAcceptanceFactory 
         {
             var from = await rig.CreatePoolAsync();
             var to = await rig.CreatePoolAsync();
-            await rig.WaitConnectedAtFactoryHostAsync();
+            await rig.WaitConnectedAtEveryHostAsync();
             await rig.InstallAsync();
             await rig.AssignAsync(rig.B, from);
             await rig.WaitAssignedEverywhereAsync(from);
