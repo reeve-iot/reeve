@@ -6,7 +6,7 @@ import type { WorkflowEdge, WorkflowNode } from '@reeve-iot/workflow-core'
 import { useWorkflowEditorStore } from '../store/workflowEditorStore'
 import { typedDevicesQueryOptions } from '../../../devices/typedDevicesQuery'
 import { PropertyTargetPicker } from '../../PropertyTargetPicker'
-import { SET_PROPERTY_BLOCK_ID, readPropertyRef, type ChannelAtom, type PropertyArgument } from '../../propertyTargets'
+import { SET_PROPERTY_BLOCK_ID, argumentInWords, readPropertyRef, type ChannelAtom, type PropertyArgument } from '../../propertyTargets'
 
 const TARGET_INPUT = 'Target'
 const TYPE_PARAMETER = 'T'
@@ -81,17 +81,17 @@ export function PropertyLiteralInput({
           fullWidth size="small" label={label}
           value={`↳ ${wiredRead.source}`}
           slotProps={{ input: { readOnly: true }, htmlInput: { 'data-testid': `${testIdPrefix}-bound` } }}
-          helperText="Bound to a wire: the property is chosen where that value comes from."
+          helperText="The connected block decides the property, so choose it there."
         />
       ) : host === undefined ? (
         <Alert severity="info" data-testid={`${testIdPrefix}-needs-wire`}>
-          Connect this block to the flow first: its target is stored on an incoming wire.
+          Connect this block to the one before it first. Then choose the device here.
         </Alert>
       ) : (
         <>
           {storedValue !== undefined && stored === null && (
             <Alert severity="warning" data-testid={`${testIdPrefix}-unreadable`}>
-              The stored target is not a device and property pair. Pick a property to replace it.
+              The saved target cannot be read. Choose a device and a property to replace it.
             </Alert>
           )}
           <PropertyTargetPicker
@@ -119,20 +119,20 @@ export function PropertyLiteralInput({
           />
           {boundArgument !== undefined && (
             <Typography variant="caption" color="textSecondary" data-testid={`${testIdPrefix}-type`}>
-              {`T is ${boundArgument}, so only properties of that type are offered. Clear the target to pick another type.`}
+              {`Only properties that hold ${argumentInWords(boundArgument)} are listed. To pick another kind, clear the target first.`}
             </Typography>
           )}
         </>
       )}
       {wiredRead !== undefined && boundArgument !== undefined && (
         <Typography variant="caption" color="textSecondary" data-testid={`${testIdPrefix}-type`}>
-          {`T is still ${boundArgument} from an earlier target; the wire gives T, so clear it if they differ.`}
+          {`This block still expects ${argumentInWords(boundArgument)} from the property chosen here before. Forget that choice if the connected block gives something else.`}
         </Typography>
       )}
       {(literalEdge !== undefined || boundArgument !== undefined) && (
         <Box>
           <Button size="small" onClick={clear} data-testid={`${testIdPrefix}-clear`}>
-            {wiredRead === undefined ? 'Clear target' : 'Clear T'}
+            {wiredRead === undefined ? 'Clear target' : 'Forget the earlier choice'}
           </Button>
         </Box>
       )}
