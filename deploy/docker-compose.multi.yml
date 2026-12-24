@@ -108,7 +108,7 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
-    image: ghcr.io/reeve-iot/reeve-backend:${REEVE_VERSION:-1.6.0}
+    image: ghcr.io/reeve-iot/reeve-backend:${REEVE_VERSION:-1.6.1}
   backend3:
     secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key]
     restart: unless-stopped
@@ -161,4 +161,4 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
-    image: ghcr.io/reeve-iot/reeve-backend:${REEVE_VERSION:-1.6.0}
+    image: ghcr.io/reeve-iot/reeve-backend:${REEVE_VERSION:-1.6.1}
