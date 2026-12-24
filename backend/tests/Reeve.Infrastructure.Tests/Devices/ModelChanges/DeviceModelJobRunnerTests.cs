@@ -6,6 +6,7 @@ using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelChanges;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Tests.Plugins;
 using Xunit;
 
@@ -195,6 +196,36 @@ public sealed class DeviceModelJobRunnerTests
 
         await revalidator.Received(1).RevalidateDeviceAsync(job.DeviceId, RevalidationMode.Passthrough, null,
             Arg.Is<IReadOnlySet<string>?>(keys => keys != null && keys.SetEquals(new[] { "light.isOn" })), ModelScanKind.JobTableRow, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_passthrough_row_without_changed_keys_scans_every_key()
+    {
+        var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Revalidate, null, Guid.NewGuid(), "{}", null, null,
+            null, DateTimeOffset.UtcNow);
+        Due(job);
+
+        await DrainAsync();
+
+        await revalidator.Received(1).RevalidateDeviceAsync(job.DeviceId, RevalidationMode.Passthrough, null, null,
+            ModelScanKind.JobTableRow, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_two_steps_take_every_kind_of_job_between_them_and_a_redescribe_has_its_own()
+    {
+        var claimed = new List<IReadOnlyCollection<string>>();
+        store.TryClaimAsync(Arg.Do<IReadOnlyCollection<string>>(claimed.Add), Arg.Any<CancellationToken>())
+            .Returns((DeviceModelJob?)null);
+
+        var jobs = await new DeviceModelJobsStep(Runner()).RunAsync(CancellationToken.None);
+        var redescribes = await new DeviceRedescribeStep(Runner()).RunAsync(CancellationToken.None);
+
+        jobs.Should().BeOfType<StepOutcome.Done>();
+        redescribes.Should().BeOfType<StepOutcome.Done>();
+        claimed.Should().HaveCount(2);
+        claimed[0].Should().BeEquivalentTo(DeviceModelJobKinds.Revalidate, DeviceModelJobKinds.Settle, DeviceModelJobKinds.Collapse);
+        claimed[1].Should().BeEquivalentTo(DeviceModelJobKinds.Redescribe);
     }
 
     [Fact]

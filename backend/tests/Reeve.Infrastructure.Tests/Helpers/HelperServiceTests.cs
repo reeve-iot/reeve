@@ -590,6 +590,14 @@ public sealed class HelperServiceTests : IAsyncDisposable
         await act.Should().ThrowAsync<HelperNotACounterDomainException>();
     }
 
+    [Fact]
+    public async Task IncrementAsync_on_a_missing_helper_throws_not_found()
+    {
+        var act = async () => await CreateService().IncrementAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        await act.Should().ThrowAsync<HelperNotFoundDomainException>();
+    }
+
     [Theory]
     [InlineData("valid_name")]
     [InlineData("a")]
