@@ -27,6 +27,14 @@ Fixed:
 - **An open workflow has its own address**, so a reload keeps it open and the browser's Back leaves the editor.
 - **The question about unsaved changes no longer flickers or loses its buttons** while the workflow editor redraws.
 - **`${value}` and `${item}` are no longer shown as an error** in an expression of a block that provides them.
+- **The value of Set Property is chosen in the block's own panel.** It was hidden in the window behind the connection
+  line. Workflows you already have keep working.
+- **The predicate of Wait For Property and Filter opens in Expression mode**, the only one in which it can be valid.
+- **Searching for a block opens the groups with matches.**
+- **The settings panel of a block is wide enough** for its "Connection" tab and no longer scrolls sideways.
+- **The workflow editor lists each problem once and no longer covers the blocks with them.** A bar below the drawing area
+  counts the problems, and a click opens the list.
+- **Plain words when you choose a property** instead of texts such as "T is Number".
 
 ## [1.6.0] - 2026-12-24
 
