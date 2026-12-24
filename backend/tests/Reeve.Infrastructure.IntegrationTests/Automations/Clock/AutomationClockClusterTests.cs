@@ -212,8 +212,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     {
         reachesHelpers = false;
         PublishHelper();
-        await StartSilosAsync();
-        await TickedAsync();
+        await cluster.AddSiloAsync();
         await Spin.UntilAsync(() => !evaluated.IsEmpty, Generous, "the start did not ask for the helper");
         var asked = evaluated.Count;
         reachesHelpers = true;

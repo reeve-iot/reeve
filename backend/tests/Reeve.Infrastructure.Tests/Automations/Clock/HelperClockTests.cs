@@ -18,7 +18,7 @@ public sealed class HelperClockTests
         var hourly = Helper("now:hour");
         var daily = Helper("now:dayofweek", "helper:vacation_mode");
 
-        (await Clock().RequestClockDependentsAsync()).Should().BeTrue();
+        (await Clock().RequestClockDependentsAsync(CancellationToken.None)).Should().BeTrue();
 
         _requests.Requested.Should().BeEquivalentTo([hourly, daily]);
     }
@@ -33,7 +33,7 @@ public sealed class HelperClockTests
     {
         Helper(key);
 
-        await Clock().RequestClockDependentsAsync();
+        await Clock().RequestClockDependentsAsync(CancellationToken.None);
 
         _requests.Requested.Should().BeEmpty();
     }
@@ -44,7 +44,7 @@ public sealed class HelperClockTests
         var onDevice = Helper("device:kitchen:temperature");
         var onTime = Helper("now:minute");
 
-        (await Clock().RequestAllWithDependenciesAsync()).Should().BeTrue();
+        (await Clock().RequestAllWithDependenciesAsync(CancellationToken.None)).Should().BeTrue();
 
         _requests.Requested.Should().BeEquivalentTo([onDevice, onTime]);
     }
@@ -52,8 +52,8 @@ public sealed class HelperClockTests
     [Fact]
     public async Task Helpers_that_are_not_loaded_are_reported_as_not_asked_for()
     {
-        (await Clock().RequestClockDependentsAsync()).Should().BeFalse();
-        (await Clock().RequestAllWithDependenciesAsync()).Should().BeFalse();
+        (await Clock().RequestClockDependentsAsync(CancellationToken.None)).Should().BeFalse();
+        (await Clock().RequestAllWithDependenciesAsync(CancellationToken.None)).Should().BeFalse();
 
         _requests.Requested.Should().BeEmpty();
     }
@@ -64,7 +64,7 @@ public sealed class HelperClockTests
         Helper("now:minute");
         _requests.AreReached = false;
 
-        (await Clock().RequestAllWithDependenciesAsync()).Should().BeFalse();
+        (await Clock().RequestAllWithDependenciesAsync(CancellationToken.None)).Should().BeFalse();
     }
 
     private Guid Helper(params string[] keys)

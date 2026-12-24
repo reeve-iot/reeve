@@ -98,7 +98,7 @@ internal sealed class AutomationClockGrain(
     }
 
     private Task RequestClockDependentsAsync(CancellationToken cancellationToken) =>
-        hostStarted.IsCancellationRequested ? helpers.RequestClockDependentsAsync() : Task.CompletedTask;
+        hostStarted.IsCancellationRequested ? helpers.RequestClockDependentsAsync(cancellationToken) : Task.CompletedTask;
 
     private async Task RefreshStaleHelpersAsync(CancellationToken cancellationToken)
     {
@@ -111,7 +111,7 @@ internal sealed class AutomationClockGrain(
         var areRequested = false;
         try
         {
-            areRequested = await helpers.RequestAllWithDependenciesAsync();
+            areRequested = await helpers.RequestAllWithDependenciesAsync(cancellationToken);
         }
         finally
         {

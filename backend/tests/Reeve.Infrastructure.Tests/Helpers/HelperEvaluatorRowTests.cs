@@ -20,6 +20,7 @@ public sealed class HelperEvaluatorRowTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-18T10:00:00Z");
 
+    private readonly InfrastructureDeviceStateFeed _feed = new(NullLogger<InfrastructureDeviceStateFeed>.Instance);
     private readonly string _databaseName = Guid.NewGuid().ToString("N");
 
     [Fact]
@@ -56,9 +57,16 @@ public sealed class HelperEvaluatorRowTests
         var id = await SeedAsync("${helper.current}");
         var services = Services(new RecordingResolver { Reading = () => DeleteAsync(id) });
         var evaluator = Evaluator(services.GetRequiredService<IServiceScopeFactory>(), HelperTestGraphs.Empty());
+        var announced = 0;
+        _feed.Subscribe((_, _) =>
+        {
+            announced++;
+            return Task.CompletedTask;
+        });
 
         await evaluator.EvaluateAsync(id, CancellationToken.None);
 
+        announced.Should().Be(0);
         await using var db = Open();
         (await db.Helpers.AnyAsync(helper => helper.Id == id)).Should().BeFalse();
     }
@@ -122,9 +130,9 @@ public sealed class HelperEvaluatorRowTests
         return await db.Helpers.AsNoTracking().SingleAsync(helper => helper.Id == id);
     }
 
-    private static HelperEvaluator Evaluator(IServiceScopeFactory scopes, HelperGraphs graphs, HelpersOptions? options = null) => new(
+    private HelperEvaluator Evaluator(IServiceScopeFactory scopes, HelperGraphs graphs, HelpersOptions? options = null) => new(
         scopes,
-        new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
+        _feed,
         new TestClock(Now),
         Options.Create(options ?? new HelpersOptions()),
         graphs,
