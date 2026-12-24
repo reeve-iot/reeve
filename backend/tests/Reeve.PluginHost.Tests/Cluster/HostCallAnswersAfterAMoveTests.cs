@@ -54,7 +54,9 @@ public sealed class HostCallAnswersAfterAMoveTests
         var id = Guid.NewGuid();
         var onFormer = former.Grains.GetGrain<IPluginInstanceGrain>(id);
         var first = await Guarded.For(InstanceMoveSilos.PlacedAsync(former, () => onFormer.Start(Build)), "the start on the first silo");
+        var gone = former.WhenDeactivatedAsync(onFormer);
         await Guarded.For(onFormer.Stop(), "the stop on the first silo");
+        await Guarded.For(gone, "the end of the activation on the first silo");
 
         var second = await Guarded.For(InstanceMoveSilos.PlacedAsync(third, () => third.Grains.GetGrain<IPluginInstanceGrain>(id).Start(Build)), "the start on another silo");
 

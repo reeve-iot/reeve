@@ -13,6 +13,7 @@ using Orleans.Runtime;
 using Orleans.Runtime.Hosting;
 using Orleans.Runtime.Placement;
 using Reeve.PluginHost.Envelope;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Lifecycle;
@@ -50,6 +51,9 @@ internal sealed class FlowStepSilo : IAsyncDisposable
     public IGrainFactory Grains => host.Services.GetRequiredService<IGrainFactory>();
 
     public SiloAddress Address => host.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
+
+    public Task WhenDeactivatedAsync(IPluginInstanceGrain running) =>
+        host.Services.GetRequiredService<LocalMigrants>().Snapshot().Single(context => context.GrainId == running.GetGrainId()).Deactivated;
 
     public static async Task<(FlowStepSilo Scope, FlowStepSilo Instance)> StartPairAsync(
         Action<PoolRig, BindingHomes>? beforeInstanceRigStarts = null,
