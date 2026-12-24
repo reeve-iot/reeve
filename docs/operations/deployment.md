@@ -130,6 +130,9 @@ need one shared origin.
 - Behind a reverse proxy set `FORWARDEDHEADERS__FORWARDLIMIT=2` in `.env` (`3` with the multi-replica overlay), or the
   per-address sign-in lock counts every client as the proxy, and narrow `TRUST_SUBNETS` to the frontend's network and
   your proxy; see [forwarded headers](configuration.md#forwarded-headers-and-the-counted-client-address).
+- An HTTPS proxy must send `X-Forwarded-Proto: https`, or cookies are not marked `Secure`. Caddy and Traefik send it; in
+  nginx set `proxy_set_header X-Forwarded-Proto $scheme;`. A browser that signed in over HTTPS cannot sign in over plain
+  HTTP on the same host name, because it keeps the `Secure` cookie.
 - Browsers offer passkeys only over HTTPS, apart from `localhost`. For passkeys on your host name, set
   `AUTHENTICATION__WEBAUTHN__RPID` and `AUTHENTICATION__WEBAUTHN__ORIGIN` as well; see
   [Authentication](configuration.md#authentication).

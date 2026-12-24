@@ -113,6 +113,9 @@ Fixed:
   skip a backend that does not accept a connection in that time. The Compose balancer sends a GET once more when its
   replica left while the request waited.
 - **`docker compose up --wait` waits for the backend.** The Compose backend has a health check.
+- **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's
+  `X-Forwarded-Proto` with `http`. Afterwards a browser that signed in over HTTPS cannot sign in over plain HTTP on the
+  same host name; use the HTTPS address, or the IP address on the local network.
 - **A replica that lost its database lease keeps working with plugins and helpers.** It still sends commands and
   notifications to plugins, and an expression helper no longer keeps an old value afterwards. Only automations pause on
   it ([what a fenced replica does](docs/operations/running-multiple-replicas.md#what-a-fenced-replica-does)).
