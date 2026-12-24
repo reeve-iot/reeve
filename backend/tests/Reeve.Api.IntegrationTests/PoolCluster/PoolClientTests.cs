@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Runtime;
+using Reeve.Api.IntegrationTests.Support;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -130,7 +131,7 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
         await EventuallyAsync(() => Clients.For(pool.Id) is not PoolClientResult.Connected);
         await using var second = await StartSiloAsync(pool, PoolBuild.Current, ports);
 
-        await EventuallyAsync(() => Clients.For(pool.Id) is PoolClientResult.Connected, RedialGuard);
+        await EventuallyAsync(() => Clients.For(pool.Id) is PoolClientResult.Connected { Client: var client } && client.KnowsSiloOn(ports.Silo), RedialGuard);
         var connected = (PoolClientResult.Connected)Clients.For(pool.Id);
         (await connected.Client.GetGrain<IPoolSiloProbeGrain>("probe").Answer("replaced").WaitAsync(HangGuard)).Should().Be("answered replaced");
     }
