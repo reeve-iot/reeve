@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
@@ -613,6 +613,60 @@ describe('WorkflowsPage — publish cascade', () => {
     await user.click(screen.getByTestId('mock-close'))
     expect(await screen.findByText('Alpha Flow')).toBeInTheDocument()
     expect(screen.queryByTestId('mock-workflow-editor')).not.toBeInTheDocument()
+  })
+
+  it('gives the open editor an address, which back leaves and forward opens again', async () => {
+    const user = setupUser()
+    mockEditorEnvironment()
+    const { router } = await renderApp({ path: '/app/workflows' })
+
+    await user.click(await screen.findByLabelText(/edit alpha flow/i))
+    await waitFor(() => expect(screen.getByTestId('editor-workflow-id')).toHaveTextContent(summaryA.id))
+    expect(router.state.location.search).toBe(`?edit=${summaryA.id}`)
+
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText('Beta Flow')).toBeInTheDocument()
+    expect(screen.queryByTestId('mock-workflow-editor')).not.toBeInTheDocument()
+
+    await act(() => router.navigate(1))
+    await waitFor(() => expect(screen.getByTestId('editor-workflow-id')).toHaveTextContent(summaryA.id))
+  })
+
+  it('takes the workflow out of the address when the editor closes', async () => {
+    const user = setupUser()
+    mockEditorEnvironment()
+    const { router } = await renderApp({ path: '/app/workflows' })
+
+    await user.click(await screen.findByLabelText(/edit alpha flow/i))
+    await user.click(await screen.findByTestId('mock-close'))
+
+    expect(await screen.findByText('Beta Flow')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('says that a workflow at an unknown address does not exist, above the list', async () => {
+    const user = setupUser()
+    mockEditorEnvironment()
+    vi.spyOn(apiClient.workflows, 'get').mockRejectedValue(new ApiError('Not Found', 404))
+
+    const { router } = await renderApp({ path: '/app/workflows?edit=cccccccc-cccc-cccc-cccc-cccccccccccc' })
+
+    const notice = await screen.findByTestId('workflow-open-error', {}, { timeout: 4_000 })
+    expect(notice).toHaveTextContent('This workflow does not exist')
+    expect(await screen.findByText('Alpha Flow')).toBeInTheDocument()
+    await user.click(within(notice).getByRole('button', { name: /close/i }))
+    expect(screen.queryByTestId('workflow-open-error')).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('says why a workflow could not be opened when the server fails', async () => {
+    mockEditorEnvironment()
+    vi.spyOn(apiClient.workflows, 'get').mockRejectedValue(new ApiError('The database is away.', 503))
+
+    await renderApp({ path: `/app/workflows?edit=${summaryA.id}` })
+
+    expect(await screen.findByTestId('workflow-open-error', {}, { timeout: 4_000 }))
+      .toHaveTextContent('The workflow could not be opened: The database is away.')
   })
 
   it('does not carry one workflow\'s cascade alert into another workflow\'s editor', async () => {

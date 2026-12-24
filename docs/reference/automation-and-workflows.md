@@ -29,6 +29,10 @@ outputs ("Get Property → Value") and inserts `${previous.<id>.<output>}` at th
 under `previous`. A node whose id an expression cannot read (a UUID, a blueprint's `light-on`) is listed disabled with
 "add the block again".
 
+An open workflow has the address `/app/workflows?edit=<workflow id>`, so a reload or a bookmark opens it again and the
+browser's Back leaves the editor. Leaving with unsaved changes asks first. An address of a workflow that does not exist
+shows the list with a message.
+
 ## Graph rules that hard-block a save
 
 The rules are enforced on import and again before execution, not only in the editor.
@@ -925,6 +929,8 @@ hold.
 > its breakpoints, and really commands devices. So does a retried attempt after the first.
 
 Sessions and their newest 50 snapshots live in memory for 24 hours after the last use and are lost with their replica.
+When the session is gone, the panel says that it was lost and that the run goes on without the debugger. It notices
+when its connection comes back, on its regular read of the session, or when a command answers `NotFound`.
 Any replica answers a command. A pause nobody answers within 300 seconds (`Debug:OrphanedSessionTimeoutSeconds`) cancels
 the run, because an unattended half-stepped workflow can leave devices and external services mid-state. A second
 `execute` of a session answers 409.

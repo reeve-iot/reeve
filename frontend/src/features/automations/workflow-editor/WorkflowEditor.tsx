@@ -1137,7 +1137,7 @@ async function stopDebugSession(
   targets: Pick<DebugStartTargets, 'setDebugSessionId' | 'setDebugStartRefusal' | 'setIsDebugPanelOpen'>,
 ) {
   try {
-    await debugSession.kill()
+    if (await debugSession.kill() === 'sessionLost') return
     await debugSession.deleteSession()
   } catch {
   }
@@ -1282,7 +1282,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     loadedDocumentFault,
   })
 
-  const { ConfirmDialog } = useUnsavedChanges(isDirty, { context: 'workflow' })
+  const { confirmDialog } = useUnsavedChanges(isDirty, { context: 'workflow' })
   const closeOnceClean = useRef(false)
   useEffect(() => {
     closeWhenClean(closeOnceClean, isDirty, onClose)
@@ -1629,6 +1629,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
         draftDiffers={!!workflow?.draftVersionId || isDirty}
         isConnected={debugSession.isConnected}
         commandError={debugSession.commandError}
+        sessionLost={debugSession.isSessionLost}
         commandPending={debugSession.isCommandPending}
         startRefusal={debugStartRefusal}
         onStep={debugSession.step}
@@ -1649,7 +1650,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
         />
       )}
 
-      <ConfirmDialog />
+      {confirmDialog}
 
       <RollbackConfirm workflow={workflow} savable={savable} submit={submit} setRollbackConfirm={setRollbackConfirm} readDocument={readDocument} rollbackConfirm={rollbackConfirm} />
     </Box>

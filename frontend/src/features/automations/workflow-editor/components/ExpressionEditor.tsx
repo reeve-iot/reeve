@@ -21,6 +21,7 @@ export interface ExpressionEditorProps {
   debounceMs?: number
   upstream?: readonly UpstreamNode[]
   compileFindings?: readonly string[]
+  scopeVariables?: readonly string[]
 }
 
 export interface PreviewOutcome {
@@ -39,11 +40,16 @@ const OUT_OF_SCOPE = 'expression-out-of-scope'
 const RUNTIME_ERROR = 'expression-runtime-error'
 const RUN_VALUE_READ = /\$\{\s*(previous|parameter|trigger)[.[]/
 const TRIGGER_READ = /\$\{trigger\.([^}]+)\}/g
+const READ_ROOT = /\$\{\s*([^\s.[\]}]+)/g
+const NO_SCOPE_VARIABLES: readonly string[] = []
 
 const triggerReads = (body: string) => [...new Set([...body.matchAll(TRIGGER_READ)].map(([, key = '']) => `trigger.${key}`))]
 
-function previewStandsInForRunValue(body: string, preview: PreviewOutcome): boolean {
-  if (!RUN_VALUE_READ.test(body)) return false
+const scopeVariableReads = (body: string, declared: readonly string[]) =>
+  [...new Set([...body.matchAll(READ_ROOT)].map(([, root = '']) => root))].filter((root) => declared.includes(root))
+
+function previewStandsInForRunValue(body: string, preview: PreviewOutcome, scopeVariables: readonly string[]): boolean {
+  if (!RUN_VALUE_READ.test(body) && scopeVariableReads(body, scopeVariables).length === 0) return false
   if (preview.ok) return triggerReads(body).length > 0
   const rule = preview.error?.ruleId
   return rule === OUT_OF_SCOPE || rule === RUNTIME_ERROR
@@ -133,6 +139,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
   debounceMs = 250,
   upstream,
   compileFindings,
+  scopeVariables = NO_SCOPE_VARIABLES,
 }) => {
   const [preview, setPreview] = useState<PreviewOutcome | null>(null)
   const [pending, setPending] = useState(false)
@@ -143,7 +150,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
 
   const effectiveSchema = useMemo(() => withUpstream(schema, upstream), [schema, upstream])
   const suggestions = useMemo(() => resolveSuggestions(value, effectiveSchema), [value, effectiveSchema])
-  const runOnly = upstream !== undefined && preview !== null && previewStandsInForRunValue(value, preview)
+  const runOnly = upstream !== undefined && preview !== null && previewStandsInForRunValue(value, preview, scopeVariables)
   const runHint = runOnly ? previousReadProblem(value, upstream) : null
   const placeholder = useMemo(() => expressionPlaceholder(upstream), [upstream])
 
@@ -317,7 +324,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
           </Typography>
         ) : runOnly ? (
           <RunOnlyOutcome
-            note={runValueNote(value, upstream)}
+            note={runValueNote(value, upstream, scopeVariables)}
             hint={runHint}
             findings={compileFindings}
           />
@@ -360,8 +367,8 @@ const RunOnlyOutcome: React.FC<{ note: string; hint: string | null; findings: re
   )
 }
 
-function runValueNote(body: string, upstream: readonly UpstreamNode[]): string {
-  const reads = [...describePreviousReads(body, upstream), ...triggerReads(body)]
+function runValueNote(body: string, upstream: readonly UpstreamNode[], scopeVariables: readonly string[]): string {
+  const reads = [...scopeVariableReads(body, scopeVariables), ...describePreviousReads(body, upstream), ...triggerReads(body)]
   return reads.length > 0
     ? `reads ${reads.join(', ')}: known only when the workflow runs`
     : 'reads values known only when the workflow runs'
