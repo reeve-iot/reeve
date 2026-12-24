@@ -11,7 +11,7 @@ internal sealed class PoolHostViewerSocket : IDisposable
 
     private PoolHostViewerSocket(WebSocket socket) => this.socket = socket;
 
-    public static async Task<PoolHostViewerSocket> ConnectAsync(FencedReplica at, Guid deviceId, TimeSpan bound)
+    public static async Task<PoolHostViewerSocket> ConnectAsync(ReplicaHost at, Guid deviceId, TimeSpan bound)
     {
         using var cancellation = new CancellationTokenSource(bound);
         var client = at.Server.CreateWebSocketClient();

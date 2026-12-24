@@ -21,7 +21,7 @@ public sealed class UtilityMetersAcrossReplicasTests(ReeveApiFactory factory) : 
     public async Task A_delta_usage_meter_created_on_the_host_reaches_the_replicas_index()
     {
         var device = await PrepareAsync();
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
 
         await CreateMeterAsync(device, "CumulativeCounter", "total");
         await CreateMeterAsync(device, "DeltaUsage");
@@ -35,7 +35,7 @@ public sealed class UtilityMetersAcrossReplicasTests(ReeveApiFactory factory) : 
     {
         var device = await PrepareAsync();
         var meter = await CreateMeterAsync(device, "DeltaUsage");
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         await EventuallyAsync(replica, series => series.Contains((device, Property)));
 
         var response = await client.PutAsJsonAsync($"api/utility/meters/{meter}", new UpdateUtilityMeterRequest(
@@ -50,7 +50,7 @@ public sealed class UtilityMetersAcrossReplicasTests(ReeveApiFactory factory) : 
     {
         var device = await PrepareAsync();
         var meter = await CreateMeterAsync(device, "DeltaUsage");
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         await EventuallyAsync(replica, series => series.Contains((device, Property)));
 
         (await client.DeleteAsync($"api/utility/meters/{meter}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -75,10 +75,10 @@ public sealed class UtilityMetersAcrossReplicasTests(ReeveApiFactory factory) : 
         return (await response.Content.ReadFromJsonAsync<UtilityMeterResponse>())!.Id;
     }
 
-    private static async Task EventuallyAsync(FencedReplica replica, Func<IReadOnlySet<(Guid, string)>, bool> condition)
+    private static async Task EventuallyAsync(ReplicaHost replica, Func<IReadOnlySet<(Guid, string)>, bool> condition)
     {
         var index = replica.Services.GetRequiredService<DeltaUsageMeterIndex>();
-        using var bound = new CancellationTokenSource(FencedReplica.Wait);
+        using var bound = new CancellationTokenSource(ReplicaHost.Wait);
         while (!condition(index.Series))
         {
             await Task.Delay(TimeSpan.FromMilliseconds(25), bound.Token);

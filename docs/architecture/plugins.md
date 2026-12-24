@@ -12,16 +12,25 @@ cross-cutting plugin rules live in [constraints](constraints.md#plugins) and are
 
 ## A plugin is trusted code
 
-A plugin is a .NET assembly in a collectible assembly load context in the pool process of its type (the pool the type is
-placed in, a process that connects to the backend). There is no boundary: it has full trust, as the pool process's
-operating-system user, its operator's. That suits arbitrary .NET libraries, native SDKs and raw sockets.
+A plugin is one of two things, and both run in the pool its type is placed in, a process that connects to the backend:
 
-The backend loads no plugin assembly: it builds a plugin's types, blocks and alert subscribers from
-the `declared` section of the plugin's manifest, and the pool process runs the code
+- A **.NET plugin** is an assembly in a collectible assembly load context in the pool process. Its manifest names a
+  `dllAssetName`.
+- A **native plugin** is a Linux program in Rust, C or another compiled language. It runs in a process of its own beside
+  the pool process, and its manifest names an `executable` ([a native plugin runs in a process of its
+  own](#a-native-plugin-runs-in-a-process-of-its-own)).
+
+Install, consent, grants, placement in a pool, instances, health and updates are the same for both. Neither is a
+boundary against a hostile plugin: a .NET plugin has full trust as the pool process's operating-system user, its
+operator's, and a native plugin runs as the same user and reaches the same network. That suits arbitrary libraries,
+native SDKs and raw sockets.
+
+The backend runs no plugin code: it builds a plugin's types, blocks and alert subscribers from
+the `declared` section of the plugin's manifest, and the pool runs the code
 ([constraints](constraints.md#the-backend-loads-no-plugin-assembly-and-the-manifests-section-is-the-only-source)). The
-load context of a plugin keeps plugin and host from coupling by accident and lets a plugin
+load context of a .NET plugin keeps plugin and host from coupling by accident and lets a plugin
 unload; it is not a security boundary, and the grant facades only prevent accidents
-([constraints](constraints.md#a-native-plugin-is-trusted-code-not-a-sandbox)). Network-level controls are the
+([constraints](constraints.md#a-plugin-is-trusted-code-not-a-sandbox)). Network-level controls are the
 only real containment for a plugin.
 
 ## Type, installation and instance
@@ -127,10 +136,11 @@ The install order (hash, then signature, then anomaly acknowledgement) is fixed
 
 ### Artifact identity is verified by content, not by name
 
-The backend resolves an installed plugin's entry assembly from the manifest persisted into the install
-directory, never from a filename pattern, so authors keep their own artifact names. The artifact must be a
-genuine managed assembly and the fetched bytes must match the declared hash; the backend builds the type from the
-manifest's declaration and loads no plugin assembly. An assembly that
+The backend resolves an installed plugin's entry file from the manifest persisted into the install
+directory, never from a filename pattern, so authors keep their own artifact names. The entry of a .NET plugin must be a
+genuine managed assembly, the one of a native plugin a program the plugin host can start ([one artefact, several
+builds](../reference/plugin-distribution.md#one-artefact-several-builds)), and the fetched bytes must match the declared
+hash; the backend builds the type from the manifest's declaration and runs no plugin code. An assembly that
 declares factories but no registration is refused at install instead of installing and contributing nothing.
 Artifacts are streamed, hashed and extracted under path-containment and size caps. Every entry path, hash,
 signature and floor is read through one resolver
@@ -149,7 +159,7 @@ Revocation is soft, so who admitted a key stays answerable.
 ### An anomalous update stops and asks; a routine one does not
 
 Before any bytes are written, the candidate is compared with the installed version for a signing-key change,
-a dropped signature, a changed signer, a changed entry assembly, a changed plugin type id, broadened
+a dropped signature, a changed signer, a changed entry file name, a changed plugin type id, broadened
 capabilities, or a first install with no verified signature. Any of these makes the install return a conflict
 listing them; the operator re-calls with acknowledgements bound to that exact release, and the server
 re-verifies from scratch. The invariant compared is the signer's identity, never the signature bytes, which
@@ -228,17 +238,21 @@ host's `Directory.Build.props`, so a build without `-p:Version` stamps it with t
 build metadata away, but a prerelease label sorts below the bound, so a release candidate of `X.Y.Z` does not meet a
 range that starts at `X.Y.Z`. The parser refuses a fourth dotted part.
 
-### One artefact carries one build per target framework, and the host picks at load
+### One artefact carries one build per target, and the host picks at load
 
-An OCI manifest lists its builds in `builds`, one per target framework, each with its own entry hash,
-signature and minimum SDK version; a build's files are the `<tfm>/` directory of the layer. What belongs
-to the plugin (identity, entry DLL name, signer, permissions) stays top-level. Each time a replica reads the installation
-it picks the highest framework not above its own runtime major whose floor it meets, and refuses the plugin, at install
-and at every such read, when no build fits; a manifest without `builds` is read as a list of one. Every build is
+An OCI manifest lists its builds in `builds`, one per target, each with its own entry hash,
+signature and minimum SDK version. The target of a .NET build is its `targetFramework`, the one of a native build its
+`runtimeIdentifier`, `linux-x64` or `linux-arm64`, and a build's files are the directory of the layer with that name. What belongs
+to the plugin (identity, entry file name, signer, permissions) stays top-level. Each time a replica reads the installation
+it picks among the .NET builds the highest framework not above its own runtime major whose floor it meets, and among the
+native builds the one for its own platform. It refuses the plugin, at install
+and at every such read, when no build fits; a manifest without `builds` is read as a list of one, which only a .NET
+plugin may have. The backend compares a native build with the platform it runs on itself, so native plugins need
+the backend and its pools on one architecture. Every build is
 signed separately by the same key. No plugin is found by the name of a file: an installed one comes from its installation
 record, a development build from the manifest that owns it.
 
-### `pack` holds a build to the versions its framework provides
+### `pack` holds a .NET build to the versions its framework provides
 
 `reeve-plugindev pack` ([the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md))
 refuses a build that references a host-shared framework assembly at a higher version than that framework's targeting
@@ -298,15 +312,14 @@ An uninstall deletes the record. Each replica withdraws the type with its next r
 carries the delete, so a peer can still answer for the type for a moment after the uninstall was acknowledged. An absent
 record is enough evidence, because the refresh deletes no file.
 
-### An uninstall retires a native plugin's blocks once no live run uses them
+### An uninstall retires a plugin's blocks once no live run uses them
 
 Each replica retires the workflow blocks of an uninstalled type, and those of a type whose record it refuses, when it
 withdraws the type: the serving replica inside the request, a peer in its refresh. From that moment the replica's start admission
 refuses a `Manual` or `Trigger` start whose version, or a workflow it calls, holds one of the blocks (code
 `plugin-uninstalled`, the message naming the plugin; `403` on the library's execute endpoint, `409` on a debug-session
 start); a sub-workflow start is admitted, because its root run was admitted earlier.
-The replica then waits up to 30 s, or `Cluster:ActionTimeBudget` when that is shorter (the request is a writing
-handler), for the live runs that use the blocks: unfinished runs, waiting for a place, running or parked, whose own version, or any
+The replica then waits up to 30 s for the live runs that use the blocks: unfinished runs, waiting for a place, running or parked, whose own version, or any
 version their pins name, holds a block id; a run whose pins cannot be read counts as using them
 (`ILiveRunsUsingBlocks`). The
 count is read from the database, so every
@@ -383,7 +396,7 @@ of a dropped one, so an alert reaches the old or the new subscriber and never ne
 or activated leaves all the plugin's slots as they were (`alert subscribers not swapped: <reason>`), and the next refresh
 tries again. A replaced or withdrawn subscriber's facade is disposed once the deliveries in progress on its slot
 end, waited for at most 30 seconds. An uninstall withdraws the plugin's slots on every replica.
-The subscribers of a native type are slots built from the manifest's declaration, and a retired slot's scope in the pool
+The subscribers of a plugin type are slots built from the manifest's declaration, and a retired slot's scope in the pool
 is closed before its facade is disposed ([the backend delivers an alert to a pooled subscriber through its
 slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)).
 
@@ -403,7 +416,7 @@ moves.
 | The request | The caller lacks the permission `integrations.manage` | The refusal of the permission | Nothing is written and nothing stops |
 | The request | The type was uninstalled, or has neither a state entry nor a registration | The type is not found, 404 | Nothing is written and nothing stops |
 | The request | The type is installed, and this replica does not hold it registered at the installed version | `type_not_offered`, 409; the text names the installed version and sends the operator to the type's registration record and its instances; the route does not read the cause | Nothing is written and nothing stops |
-| The request | The type is not a native type that runs in a pool | `type_not_pooled`, 409 | Nothing is written and nothing stops |
+| The request | The type is not a plugin type that runs in a pool | `type_not_pooled`, 409 | Nothing is written and nothing stops |
 | The request | The pool has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
 | The request | The assignment already names the pool | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops. A type with no row is assigned like any other: the pool verifies it and the save writes the row, which starts the type's waiting instances on every replica |
 | The request | The host has no egress proxy address (`Plugins:Pools:EgressProxy` is not set), and the type's effective grant holds `http.outbound`: the type's requested permissions limited by the stored grant, resolved without building host services | `egress_proxy_not_configured`, 409; the text names the type and the pool and tells the operator to set the section, restart the backend and try again | Nothing is written and nothing stops; the pool's connection is not looked at |
@@ -472,9 +485,9 @@ id is reserved, its type is not assigned to a pool, or its build needs another b
 the plugin configuration has these refusals judged again on every replica, and
 a refusal ends when its row is disabled or gone or when a pool takes the instance over.
 
-### The pool releases the JSON serializer's type caches when native plugin code ends
+### The pool releases the JSON serializer's type caches when plugin code ends
 
-A native plugin's code runs in the pool, which retires a context through `PluginLoadContext.Retire` and so releases
+A .NET plugin's code runs in the pool, which retires a context through `PluginLoadContext.Retire` and so releases
 the caches as described here. The backend loads no plugin assembly and releases nothing.
 
 `System.Text.Json` keeps the metadata it builds for a type by reflection in a cache per `JsonSerializerOptions`
@@ -604,7 +617,7 @@ backend log at Information.
 Every pool is a Reeve application of the type `plugin-pool` whose workload runs an Orleans silo of its own ([the pool
 cluster's store and certificates](#the-pool-clusters-store-and-certificates), [the operator's
 guide](../operations/plugin-pools.md), [applications](applications.md#plugin-pools)): Reeve deploys it through the
-workload provider from the Pools tab. A native plugin type runs in a pool only when a row places it there ([pools and the
+workload provider from the Pools tab. A plugin type runs in a pool only when a row places it there ([pools and the
 assignment of a type](#pools-and-the-assignment-of-a-type)); `default` is an ordinary pool id, and its pool has a row like
 every other. The backend loads no plugin assembly. Every backend replica is a client of every pool's cluster, so any
 replica reaches a pool directly and no replica hosts a pool. A pool is connected for a replica while its client holds a
@@ -621,8 +634,8 @@ application clock moves neither.
 
 The messages between the two sides are grain calls carrying the envelope records of the protocol library. They are private
 to the two sides: they are not a plugin contract and carry no version negotiation. The pool process runs in a container of
-its own, so its memory is bounded by that container and a pooled plugin that leaks memory ends the pool and not a backend
-replica. The program takes no argument and reads its settings from the environment ([the pool's
+its own, so its memory is bounded by that container and a .NET plugin that leaks memory ends the pool and not a backend
+replica; a native plugin has [a limit of its own](#a-native-plugin-runs-in-a-process-of-its-own). The program takes no argument and reads its settings from the environment ([the pool's
 settings](../operations/plugin-pools.md#settings-of-the-pool)); the image build starts the published pool executable once
 without settings and fails unless it exits with 2.
 
@@ -1554,13 +1567,13 @@ at most 2,000 reports per instance and drops the oldest beyond that with a warni
 plugin gets the error. A report the backend refuses is not repeated. When the instance stops, the kept reports are tried
 once more; when the pool process ends without stopping, they are lost.
 
-### The manifest holds the declaration of a native plugin's code
+### The manifest holds the declaration of a plugin's code
 
-A native plugin's `reeve-plugin.json` carries a top-level member `declared`, which a native plugin needs: the persisted
+A plugin's `reeve-plugin.json` carries a top-level member `declared`, which a plugin needs: the persisted
 form of the type descriptor, the factory section and the parts section the pool describes, under
 `declared.schemaVersion` (1; this build reads 1 and later). Its records are a published contract that grows only by
 members a reader can do without; a member a reader requires raises `PluginDeclarationSchema.Minimum`. The backend builds
-the factory, the discovery matchers and the parts of a native type from the section and loads no plugin assembly to do so. A native manifest without `declared`, or with a
+the factory, the discovery matchers and the parts of a plugin type from the section and runs no plugin code to do so. A plugin manifest without `declared`, or with a
 `DeclaredProblem`, is still read, but the type is refused where the backend builds it (`declaration_missing` or
 `invalid_declaration`, with a problem text that says to update the plugin) and where a release is admitted; its
 instances fault with that text and its registration occurrence carries it.
@@ -1577,7 +1590,7 @@ read the manifest whatever `DeclaredProblem` says.
 
 The points that admit code refuse on a missing declaration and on a problem. The install and update gate, which every
 manual, marketplace and automatic update goes through, checks the declaration first, before consent, download and
-signature. It refuses a native release without `declared` with `declaration_missing` and one with a problem with
+signature. It refuses a plugin release without `declared` with `declaration_missing` and one with a problem with
 `invalid_declaration`, with the problem text; it audits the refusal as `plugin.install.failed` (an automatic update as
 `plugin.autoupdate.applied` with `success=false`) and writes nothing. After the signature and the update confirmation it
 judges what the section declares and loads no assembly: a section with no factory, no block and no alert subscriber is
@@ -1589,7 +1602,7 @@ naming the check that failed; a `config:` host token that names no declared text
 approval parked on a release without a declaration is refused the same way when it is approved. The GitHub and GitLab
 sync and the OCI walk skip such a release as they skip any release they cannot use: it is logged and never recorded in
 the repository's last sync error, an OCI tag is rejected, and a row synced earlier stays as it was. The auto-update pick
-drops a native release without a usable `declared` before it picks, so a row synced before the upgrade is neither picked
+drops a plugin release without a usable `declared` before it picks, so a row synced before the upgrade is neither picked
 nor refused again on every pass, and it is not a host hold. An installed
 version without a usable declaration is refused where the backend builds its type.
 
@@ -1654,8 +1667,11 @@ is created again.
 
 ### The pool verifies a type before its first use
 
-The manifest's `declared` section is a claim about the assembly beside it, and the pool is the only place that can read
-the assembly. `IPooledTypeVerification` checks the claim before the first use of a type on a pool process:
+The manifest's `declared` section is a claim about the entry file beside it, and the pool is the only place that runs
+that file. What this section says about the assembly of a .NET plugin holds for the program of a native one, with one
+difference: the pool describes a .NET plugin by loading its assembly, and a native plugin by starting its process and
+reading the declaration from `reeve-native.json` in the build. The program is refused at its start when the operations
+it answers do not fit that declaration, and it is not refused when it fits but behaves otherwise. `IPooledTypeVerification` checks the claim before the first use of a type on a pool process:
 `PooledPlugin` before `plugin.create` and `PooledScopes` before `plugin.scope.open`, so nothing creates an instance or
 opens a type scope from an assembly that was not described. Both pass the type, its version, the assembly path, the
 SHA-256 of the file and the declaration the backend built the type from. The check lists the build
@@ -1720,7 +1736,64 @@ forget the type's verdicts and its refusal. A text that an assembly builds from 
 packed declaration on some hosts and is refused at its first use with `declaration_mismatch`, so a plugin builds its
 declared texts from constants ([the declaration](../development/plugin-authoring.md#the-declaration)).
 
+### A native plugin runs in a process of its own
+
+A build with the file `reeve-native.json` at its top is a native plugin. `reeve-plugindev pack` adds the file, and the
+install refuses an `executable` build without it and a .NET build with it. The pool fetches such a build like any other
+([plugin files in a pool](#plugin-files-in-a-pool)), starts its program and talks to it over a Unix socket. The program
+links `libreeve.so.1`, which the pool image provides: the same facades, feeds and flows the pool process
+gives to a .NET plugin, compiled to a native library with a C interface. The interface is documented with
+[the SDK](https://github.com/reeve-iot/reeve-sdk/blob/main/native/README.md). The backend does not see the difference:
+its calls and the plugin's `host.*` calls are the same envelope, and the pool passes them on.
+
+**One process per build.** All instances and type scopes of one build of a type on one pool replica share a process. It starts with
+the first use and has 15 s to get ready. It ends 30 s after the last use, or at once when the type is released. An
+update starts a second process for the new build, and the old one ends with its last instance.
+
+**What the process may do.** The pool starts it through a small launcher, `reeve-launch`, which sets the limits and then
+becomes the program:
+
+| | |
+|---|---|
+| Files | With Landlock in the kernel: its build, `/usr`, `/bin`, `/lib`, `/lib64`, `/etc` and `/sys` to read, a few entries of `/proc` and `/dev`, and one private directory to write, which is its working directory, `HOME` and `TMPDIR` and is deleted when the process ends |
+| Environment | `HOME`, `TMPDIR`, `LD_LIBRARY_PATH`, `REEVE_SOCKET`, `TZ` and `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`. Nothing of the pool's environment, so not the pool's token |
+| Memory | 512 MiB of data, or the value of [`REEVE_POOL_NATIVE_MEMORY_LIMIT_MB`](../operations/plugin-pools.md#settings-of-the-pool). The limit counts each process by itself and its data only. When the container runs out of memory, the kernel prefers a native plugin to the pool where it ends single processes; on Kubernetes it may end the whole container |
+| Processes | A process group of its own, which no program of it can leave: `setsid`, `setpgid` and every system call of another architecture, such as a 32-bit program makes, fail with `EPERM`, except on a kernel without seccomp filters. What it started ends with it, and it ends with the pool. No core dump, no new privileges, a lower CPU priority than the pool |
+| Signals | With Landlock 6 or later (Linux 6.12) it cannot signal the pool or another plugin |
+| Network | **Not limited.** A socket it opens itself reaches whatever the pool's container reaches, on any port, like a .NET plugin's |
+
+On a kernel without Landlock native plugins start all the same. They can then read each other's files and the pool's, and
+the pool's environment with its token, and the pool logs one Warning that says so.
+
+**What it may ask the host.** The pool passes on a `host.*` call only when it names an instance or a scope that runs in
+the process the call came from; it refuses any other with `handler_failed`. One exception is a notification to another
+instance of its own type. A call also counts for the instance it names or for the plugin's own type, never for another
+owner, and gets the home replica only of a binding the process works for at that time. At most four calls of a process
+use the lane for urgent calls at once; further ones take the normal lane. This is stricter than for .NET plugins, which
+share the pool's process ([below](#the-pool-process-is-the-unit-of-isolation)).
+
+**What the pool asks it.** While the plugin owes the answer for its health or its menu, the pool does not ask for the same
+again, and a state of a device waits until the one before it is answered. An instance is stopped once, after its start
+has ended, and not at all when the start failed.
+
+**When it ends by itself.** A crash, a kill or an exit ends that process only: the pool, the .NET plugins and the other
+native plugins go on. Calls that wait for it fail, its scopes close, and each of its instances fails with
+`instance_process_ended` and a text with the exit code or the signal and the last lines the program wrote to its standard
+error. The supervisor starts the instances again with the growing delay of a failed start ([the pool
+supervisor](#the-pool-supervisor-and-the-instance-lifecycle)). A program that does not answer a dispose or the close of a
+scope in time is killed, with every instance in it.
+
+**A stop** asks the program to end, sends SIGTERM when 5 s have passed and SIGKILL when it stays.
+
+What the program prints goes to the pool's log at Information, at most 20 lines in 10 s. At most 4096 calls or 64 MiB
+wait in the connection to one process at a time.
+
+A native plugin **cannot deploy workloads**: a manifest with both an `executable` and a `deployment` is refused. A plugin
+that needs a sidecar is a .NET plugin.
+
 ### The pool process is the unit of isolation
+
+This section is about .NET plugins; what holds for a native one is [above](#a-native-plugin-runs-in-a-process-of-its-own).
 
 The backend authenticates the pool process, not the instance or the scope. A host call carries a subject id (an instance
 id or the subject id of a scope) and its binding id, and the backend checks both against the bindings of the replica the
@@ -1731,13 +1804,14 @@ using its egress grant. The checks the
 pool makes before such a call protect against
 mistakes and are not a boundary.
 
-The pool holds the proxy credentials of each binding in memory, so other plugin code in the same pool can read them.
+The pool holds the proxy credentials of each binding in memory, so other .NET plugin code in the same pool can read them.
+A native plugin's process holds the credentials of its own bindings only.
 They cross the network between the pool and the proxy in clear (on the pod network for a pool on Kubernetes, which dials
 the backend pod's address) and protect one binding and its allowlist, not the backend. That hop carries in clear,
 besides the credentials, every destination host name and port and the whole request and answer of a plain-HTTP target,
 and TLS on the pool's gateway URL (`REEVE_POOL_URL`) does not cover its port. A type runs in the pool it is assigned to ([pools and the
-assignment of a type][pool-assignment]), and every type of one pool shares that process and its boundary; no
-configuration separates two pooled types of one pool from each other. See [known limitations][pool-egress-limits] for
+assignment of a type][pool-assignment]), and every .NET type of one pool shares that process and its boundary; no
+configuration separates two .NET types of one pool from each other. See [known limitations][pool-egress-limits] for
 the consequences for egress.
 
 [pool-egress-limits]: security/known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client
@@ -1761,7 +1835,7 @@ which a foreign key keeps (a pool with an assignment cannot be deleted). A type 
 only in that pool. A type with no row is **unplaced** and does not run: `IPoolAssignments.PoolOf` answers `null` for it,
 and answers `null` for every type before the plugin configuration has loaded. The pool's start path refuses an unplaced type
 with `plugin_type_unplaced`, whose text the instance's health shows (`Faulted`), and the start failure records no
-back-off, as for a missing pool. An install of a native type with no row writes the row in the save that records the
+back-off, as for a missing pool. An install of a plugin type with no row writes the row in the save that records the
 installation, into the pool the request names or else the default pool, and refuses with `install_pool_required` when
 it names none and no pool is the default; an update of a placed type writes nothing, so a type keeps its pool whatever the
 default becomes. With no pool row at all every install and update from a repository is refused with `no_plugin_pool`.
@@ -1806,7 +1880,7 @@ file list of a build](#the-file-list-of-a-build)). After the move the first scop
 pool opens for the type checks the whole fetched build under the type host's lock, which delays the opens of other types
 for the time of one hash. The check covers every listed file and every file present in the build's directory ([plugin
 files in a pool](#plugin-files-in-a-pool); [known
-limitations](security/known-limitations.md#a-native-plugin-is-not-contained)).
+limitations](security/known-limitations.md#a-plugin-is-not-contained)).
 
 Two requests that meet are arbitrated by the database, with no lock and no retry. The row's primary key catches two
 first assignments of one type, and the row's pool id is its concurrency token, so a request that updates or removes a
@@ -1823,7 +1897,7 @@ type is uninstalled between the request's check and its save leaves a row for a 
 pool, because the deletion of the pool removes it. The assignment of a type that is not installed, and the uninstall,
 answer not found.
 
-A native type that declares workflow blocks or alert subscribers and no factory has no instance and is
+A plugin type that declares workflow blocks or alert subscribers and no factory has no instance and is
 placed like any other: the assignment verifies its build in the pool, the list of unplaced types names it with no
 instances, and its parts stop answering `plugin_type_unplaced` once the row is applied.
 
@@ -2133,10 +2207,10 @@ binding; `NoSession`, `Unknown` and `NoTarget` are what the sender says.
 
 ### The workflow blocks of a pooled type are registered from the manifest
 
-The backend builds no block registration of a native plugin from the assembly. A refresh of the plugin types reads the
+The backend builds no block registration of a plugin from the assembly. A refresh of the plugin types reads the
 `declared` section of each stored manifest, which holds the blocks and alert subscribers the plugin
 contributes, and builds one `PooledPartsOwner` for the type: the type id, the reference of its build, the version, the
-permissions the manifest requests and the declaration. A native type's parts take effect without a restart.
+permissions the manifest requests and the declaration. A plugin type's parts take effect without a restart.
 
 `PooledPartsRegistrar` registers the parts of a pooled owner from its declaration, without a call to the pool:
 
@@ -2175,8 +2249,8 @@ backend sends no release for an update: the first open of the new build, another
 path, supersedes the old context, which retires when its last scope has closed, and until the parts swap the old
 owner's scopes keep opening on the old build under [the rule of the type
 scope](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance). An uninstall retires the blocks through the
-retirement of native blocks ([an uninstall retires a native plugin's
-blocks](#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)), which starts only for a type with
+retirement of a plugin's blocks ([an uninstall retires a plugin's
+blocks](#an-uninstall-retires-a-plugins-blocks-once-no-live-run-uses-them)), which starts only for a type with
 registered blocks, and releases the type's context in the pool for every pooled type, whether or not it has blocks:
 `IPooledTypeRelease` forgets the type's owner, starts the release in every connected pool (`IPoolSupervisorGrain.ReleaseType`) and does not wait for it, and a release that
 fails is logged as a warning naming the type, so the context then stays loaded until the pool restarts. The supervisor
@@ -2221,7 +2295,7 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
   under a token of the run's facade scope, so an execution that is cancelled while it waits leaves the open to the
   others, and an open that failed is not kept: the next execution opens again. An execution waits for the open under its
   own token, and for the replica as the open does: the open does not wait for a pool that is away, as [the paragraph
-  that begins "A scope open waits for no replica"](#the-manifest-holds-the-declaration-of-a-native-plugins-code)
+  that begins "A scope open waits for no replica"](#the-manifest-holds-the-declaration-of-a-plugins-code)
   describes. A scope that has ended, or whose
   replica is no longer published, is closed in the background and replaced at the next execution.
 - The open is made from the assembly the backend chose for the plugin type. The proxy does not choose a path. A block
@@ -2400,7 +2474,7 @@ plaintext crosses only inside the host call of the pool cluster's mutually authe
 
 ### A script block of a pooled type reaches the host as the run's owner
 
-The C# script block `CSharpScript` is provided by a native plugin of type `csharp-script`; the host ships none. The
+The C# script block `CSharpScript` is provided by a plugin of type `csharp-script`; the host ships none. The
 registry gives that id only to a block of the plugin type `csharp-script` (compared exactly) that declares itself
 privileged, and only while `Managed:Capabilities:CSharpScripting` is on. Every other plugin owner is refused the id, and
 a host block that claims it stops the start.
@@ -3345,7 +3419,7 @@ or `Unknown` (no pool of that id is live on this replica). No result is a refusa
 wants a client per pool, with the fingerprint of the pool row's current token hash. Before the configuration is loaded it
 does nothing, and an install without pools holds no client. It applies the set again at every wake-up and every
 30 seconds, which retries a client that could not be created. The clients are closed when the host stops, after the
-reconciler and the observer registration have ended. A fence closes none. `PoolClientPlan` turns the
+reconciler and the observer registration have ended. `PoolClientPlan` turns the
 wanted and the held pools into steps: `Remove` for a pool that is gone, and `Create` for a pool with no usable client,
 a client of another fingerprint, or a client whose certificate ends within 30 days and before the authority does. A client whose start ended stays as it is, with its fault, until a rotation or a restart. A certificate that already ends with the authority is not renewed, and the replica logs one Warning per client that the authority ends and how to issue a new one.
 `PoolClients` runs them one at a time, and `Create` over a held client builds the new one first and disposes the old one
@@ -3814,7 +3888,7 @@ entry; the flag ends the same. A change whose target or previous default is dele
 naming the pool that is gone. `DELETE api/plugins/pools/{id}/default` clears the flag and writes
 `plugin.pool.default-cleared`. Setting needs the capability `PluginInstall` and the permission, clearing the permission
 only; both answer `pool_unknown` as 404.
-`GET api/plugins/pools/unplaced` answers the native types this host offers that have no assignment row, each with its
+`GET api/plugins/pools/unplaced` answers the plugin types this host offers that have no assignment row, each with its
 instances (`PluginPoolTypeResponse`); it needs the permission only.
 
 The assignment of a type, `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, has no body and no contract record and is
@@ -3901,7 +3975,7 @@ function: a count at or above `replicas` is `Full`; a lower one keeps the `since
 one at `now` after `Full` or `Unobserved`, and is `Degraded` once more than 2 minutes have passed; an unreadable
 membership keeps the previous state and keeps it ageing. The states live in the memory of the reconciler, which only the
 replica that runs the replica status alert job holds. The job empties them when its ownership starts (`ResetOwnership`),
-so every new tenure, on a replica that restarted or not, starts every pool `Unobserved` and restarts the 2 minutes.
+so every new start of it, on a replica that restarted or not, starts every pool `Unobserved` and restarts the 2 minutes.
 
 The alert is raised for `Degraded` and, as for the other kinds, cleared by the pass that no longer
 wants it, with its own rule: it clears when the pool's state is `Full` or the pool is not judged any more (deleted, or
@@ -4053,7 +4127,7 @@ build. The three loads of the pool process read the fetched copy, and a request 
   lock, an open whose build has no context, because its grant names another build, loads that build and checks the copy
   under the lock, as the load itself runs under it, so the check of a large build delays the opens of other types for
   the time of one hash. The check covers every listed file and every file present in the build's directory when the pool
-  loads the build ([known limitations](security/known-limitations.md#a-native-plugin-is-not-contained)).
+  loads the build ([known limitations](security/known-limitations.md#a-plugin-is-not-contained)).
 
 A failed fetch, a path that is not listed and a failed check each fail the call with `plugin_files_unavailable`. The
 type host's lock is never held while a fetch is awaited.
@@ -4217,7 +4291,7 @@ at most 32 of the pool's 48 places. The calls on an instance carry the instance'
 `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of the orchestrator's bound
 for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10 s), so that the
 orchestrator's own timeout answers first. A scope open waits for no replica ([the paragraph that begins "A
-scope open waits for no replica"](#the-manifest-holds-the-declaration-of-a-native-plugins-code)), but the flows still
+scope open waits for no replica"](#the-manifest-holds-the-declaration-of-a-plugins-code)), but the flows still
 run the open under a token that is also cancelled at the member's deadline, and the call that follows carries the same
 deadline. When that token fires during the open and the caller's own has not, a start or an ended call fails with the
 pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's token cancels the open and the

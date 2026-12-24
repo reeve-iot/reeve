@@ -118,14 +118,14 @@ public sealed class AdvisoryLockKeyEquivalenceTests
         for (var round = 0; round < 100; round++)
         {
             var name = $"key-boot-{Guid.NewGuid():N}";
-            await using (var held = await new BootLock(configuration).TryAcquireAsync(name))
+            await using (var held = await new SessionLocks(configuration).TryAcquireAsync(name))
             {
                 held.Should().NotBeNull();
                 (await TryOldStatementAsync(oldSession, name)).Should().BeFalse();
             }
 
             (await TryOldStatementAsync(oldSession, name)).Should().BeTrue("disposing the boot lock released the key");
-            (await new BootLock(configuration).TryAcquireAsync(name)).Should().BeNull("the old statement's session holds the key now");
+            (await new SessionLocks(configuration).TryAcquireAsync(name)).Should().BeNull("the old statement's session holds the key now");
             await UnlockOldStatementAsync(oldSession, name);
         }
     }
@@ -134,7 +134,7 @@ public sealed class AdvisoryLockKeyEquivalenceTests
     {
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT pg_advisory_unlock(@key)";
-        command.Parameters.AddWithValue("key", BootLock.KeyOf(name));
+        command.Parameters.AddWithValue("key", SessionLocks.KeyOf(name));
         await command.ExecuteScalarAsync();
     }
 
@@ -142,7 +142,7 @@ public sealed class AdvisoryLockKeyEquivalenceTests
     {
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT pg_try_advisory_lock(@key)";
-        command.Parameters.AddWithValue("key", BootLock.KeyOf(name));
+        command.Parameters.AddWithValue("key", SessionLocks.KeyOf(name));
         return await command.ExecuteScalarAsync() is true;
     }
 }

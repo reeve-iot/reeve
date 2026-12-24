@@ -13,7 +13,7 @@ echo "COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml:docker-compose.do
 docker compose up -d --build         # TimescaleDB, backend and frontend, built from the checkout
 ```
 
-The stack starts no plugin pool; native plugins need one that Reeve deploys through a workload provider
+The stack starts no plugin pool; plugins need one that Reeve deploys through a workload provider
 ([getting started](docs/development/getting-started.md)). Reeve ships no
 MQTT broker. An MQTT plugin connects to one you run.
 

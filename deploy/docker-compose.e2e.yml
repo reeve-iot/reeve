@@ -105,10 +105,9 @@ services:
         condition: service_started
 
   default-pool:
-    image: ${E2E_BACKEND_IMAGE:-reeve-e2e-backend:local}
+    image: ${E2E_POOL_IMAGE:-reeve-e2e-plugin-pool:local}
     pull_policy: never
     container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-default-pool
-    entrypoint: ["dotnet", "/app/Reeve.PluginHost.dll"]
     init: true
     restart: unless-stopped
     stop_grace_period: 30s

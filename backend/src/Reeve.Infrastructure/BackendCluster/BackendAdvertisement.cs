@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -25,7 +26,7 @@ internal static class BackendAdvertisement
     public static BackendAdvertisementChoice Choose(IPAddress? configured, IEnumerable<IPAddress> hostAddresses) =>
         configured is not null
             ? new BackendAdvertisementChoice.Advertised(configured)
-            : hostAddresses.FirstOrDefault(IsUsable) is { } found
+            : hostAddresses.Where(IsUsable).MinBy(AsNumber) is { } found
                 ? new BackendAdvertisementChoice.Advertised(found)
                 : new BackendAdvertisementChoice.NoAddress();
 
@@ -35,6 +36,8 @@ internal static class BackendAdvertisement
             .SelectMany(network => network.GetIPProperties().UnicastAddresses)
             .Select(unicast => unicast.Address)
             .ToList();
+
+    private static uint AsNumber(IPAddress address) => BinaryPrimitives.ReadUInt32BigEndian(address.GetAddressBytes());
 
     private static bool IsUsable(IPAddress address) =>
         address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(address) && !IsLinkLocal(address);

@@ -78,7 +78,7 @@ tariffs, scheduled coefficients and a fixed-versus-variable cost split.
 push notifications and consent-gated presence reporting.
 
 **Operations.** Helm chart with multi-replica backends, plugin workloads that can run as DaemonSets for
-hardware-bound adapters, lease-based unit ownership in PostgreSQL, real-time fan-out to every replica, Prometheus
+hardware-bound adapters, work that moves to another replica when one stops, real-time fan-out to every replica, Prometheus
 metrics, OpenTelemetry traces and importable Grafana dashboards.
 
 Full detail: [what Reeve does](docs/reference/requirements.md).
@@ -163,7 +163,7 @@ GitOps, see the [Argo CD `Application` template](docs/operations/deployment.md#a
 |---|---|
 | `ghcr.io/reeve-iot/reeve-backend` | The backend |
 | `ghcr.io/reeve-iot/reeve-frontend` | The web application behind nginx |
-| `ghcr.io/reeve-iot/reeve-plugin-pool` | The plugin pool, the process that runs native plugins |
+| `ghcr.io/reeve-iot/reeve-plugin-pool` | The plugin pool, the process that runs plugins |
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | The optional Matter bridge |
 | `ghcr.io/reeve-iot/reeve-media-plane` | The optional camera media plane: MediaMTX and the go2rtc remux |
 
@@ -188,12 +188,12 @@ tool, the template, the test kit and a minimal example plugin, and documents the
 built on (`minSdkVersion`), and the backend refuses one built on an SDK it does not provide
 ([the declaration](docs/development/plugin-authoring.md#the-declaration) and
 [compatibility](docs/development/plugin-authoring.md#compatibility-is-enforced)). The official plugins are the
-`reeve-iot/reeve-plugin-*` repositories and the native plugins in
+`reeve-iot/reeve-plugin-*` repositories and the plugins in
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins), and the official plugin index is
 [reeve-iot/reeve-index](https://github.com/reeve-iot/reeve-index).
 
 A plugin declares what it needs (permissions, device types, outbound hosts) and the operator grants it. Before
-publishing, read [plugin trust](docs/architecture/security/plugin-trust.md): a native plugin is trusted code that
+publishing, read [plugin trust](docs/architecture/security/plugin-trust.md): a plugin is trusted code that
 runs in its pool without a sandbox, and operators are entitled to know what they are consenting to.
 
 ## How it is built

@@ -16,6 +16,14 @@ Added:
 - **Administrators can keep password sign-in while single sign-on is in use.**
   `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start. Under Compose set
   `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
+- **Plugins in Rust, C and other compiled languages.** A plugin can be a Linux program instead of a .NET assembly. You
+  install, update and configure it like any other. It runs in a process of its own in the pool, so a crash ends that
+  plugin only, and Reeve starts it again and shows why it ended. The version list shows the platforms it is built for and
+  offers no install when yours is missing. It cannot deploy workloads, and the ports it opens are not limited, the same
+  as for a .NET plugin ([native plugins in a pool](docs/operations/plugin-pools.md#native-plugins-in-a-pool)).
+- **For plugin authors: a C interface and a Rust crate.** `reeve.h` and the crate `reeve-plugin` come with the SDK, and
+  `reeve-plugindev pack` builds a release for `linux-x64` and `linux-arm64`
+  ([native plugins](docs/development/plugin-authoring.md#native-plugins)).
 - **Reeve SDK 1.14.1.** The host provides SDK 1.14.1, so a plugin whose manifest requires it installs.
 - **Breakpoints in the workflow editor.** Right-click a block, before a debug run or during one
   ([debugger](docs/reference/automation-and-workflows.md#debugger)).
@@ -110,6 +118,9 @@ Fixed:
 - **The history of a run shows the calls of the HTTP Request block again**, which 1.6.0-rc.1 left out: one log entry for
   each call, now also for a call that timed out or was cancelled
   ([the detail of a run](docs/reference/automation-and-workflows.md)).
+- **A killed backend is back sooner on Compose.** A container in two networks advertised one or the other address after a
+  restart, and with the other one it waited about 50 seconds for its own former entry in the cluster. It now always
+  advertises the lowest of its IPv4 addresses.
 - **A plugin moved to another pool no longer runs twice for a moment.** A replica whose view of the old pool was
   missing or old could start the plugin in the new pool while the old copy still ran.
 - **A restart or an update no longer cuts off a plugin block that is about to finish.** A replica that stops waits up to
@@ -128,9 +139,11 @@ Fixed:
   skip a backend that does not accept a connection in that time. The Compose balancer sends a GET once more when its
   replica left while the request waited.
 - **`docker compose up --wait` waits for the backend.** The Compose backend has a health check.
-- **A replica that lost its database lease keeps working with plugins and helpers.** It still sends commands and
-  notifications to plugins, and an expression helper no longer keeps an old value afterwards. Only automations pause on
-  it ([what a fenced replica does](docs/operations/running-multiple-replicas.md#what-a-fenced-replica-does)).
+- **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's
+  `X-Forwarded-Proto` with `http`. Afterwards a browser that signed in over HTTPS cannot sign in over plain HTTP on the
+  same host name; use the HTTPS address, or the IP address on the local network.
+- **A replica that lost the database for a while keeps working.** It still sends commands and notifications to plugins, an
+  expression helper no longer keeps an old value afterwards, and automations go on once the database answers.
 - **A database outage no longer disconnects open clients.**
 - **One failing device no longer stops a scene.** Commands, scenes and location reports finish even if the client
   disconnects, and answer 504 after 30 seconds.
@@ -200,6 +213,12 @@ Upgrading:
 - **Reeve needs no Redis.** PostgreSQL is the only service it needs. Remove the `redis` and `cluster.ask` blocks from your
   Helm values before the upgrade, because the chart refuses them. Under Compose, start once with `--remove-orphans`
   ([what to remove and what you may delete](docs/operations/upgrading.md#reeve-needs-no-redis)).
+- **The replicas have one membership, that of the backend cluster.** The settings `Cluster:*` and `ClusterMutex:*` are no
+  longer read, and the route `/api/admin/cluster/status`, the metrics `reeve_cluster_*` other than `reeve_cluster_bus_*`
+  and the alerts on them are gone. Remove the `cluster` block from your Helm values before the upgrade, because the chart
+  refuses it, and import the shipped dashboard and alert rules again
+  ([steps](docs/operations/upgrading.md#the-replicas-have-one-membership)). Reeve no longer checks `statement_timeout`,
+  `transaction_timeout` and the replication settings of PostgreSQL.
 - **The cache of plugins moves from Redis to PostgreSQL.** Plugins start with an empty cache once. The values are stored
   unencrypted and are part of a database backup. A key longer than about 2,500 bytes is refused.
 - **The cache of plugins is empty after a database crash, a power cut or a failover.** Redis kept it on disk. A plugin
@@ -224,8 +243,7 @@ Upgrading:
   `Workflow:JournalReconcileIntervalSeconds`, `JournalReconcileGraceMinutes` and `JournalReconcileMaxBatch`. The chart
   refuses `automations.durableSleep`: remove that block from your values.
 - **Plugins.** A plugin whose block uses `ISubCanvasExecutor` is refused at load with `preflight_host_type_missing`,
-  which names the type. A release that ships a native program (manifest member `executable`) is refused as
-  `native_plugin_unsupported`.
+  which names the type.
 - **A `WaitForTrigger` or `WaitTemplate` with a timeout of zero or less no longer compiles.** Such a workflow, which used
   to fail when the node ran, is refused at publish and at start with `wait-bound-required`. Write a
   timeout above zero on the node, then publish and start the workflow again
@@ -1576,7 +1594,7 @@ Upgrading from 1.2.0:
   `plugin.load.rejected` with the reason `manifest_missing`. See
   [the declaration](docs/development/plugin-authoring.md#the-declaration),
   [upgrading](docs/operations/upgrading.md#before-you-start) and
-  [troubleshooting](docs/operations/troubleshooting.md#a-native-plugin-type-the-backend-refuses).
+  [troubleshooting](docs/operations/troubleshooting.md#a-plugin-type-the-backend-refuses).
 - **Breaking:** a native plugin runs only in a pool process, a child of the backend. The backend loads no plugin
   assembly, holds no load context and waits for no unload, and a plugin's code shares nothing with the backend's
   process: its static state is shared with the other plugins of its pool and never with the backend, its working
@@ -1602,7 +1620,7 @@ Upgrading from 1.2.0:
   is refused as `block_declaration_refused`; the code is 1.2.0's, and the block is now judged from the manifest's
   declaration, which also refuses a block with a port that is both an input and an output. `reeve-plugindev pack` runs
   none of these checks, so a release packed with it can be refused here. See
-  [troubleshooting](docs/operations/troubleshooting.md#a-native-plugin-type-the-backend-refuses).
+  [troubleshooting](docs/operations/troubleshooting.md#a-plugin-type-the-backend-refuses).
 - **Breaking:** a native plugin's host services cross the process boundary to the pool, with these limits:
   - The host facades its grant holds: device read, control and event contribution, scenes, settings, OAuth tokens and
     refresh context, the distributed cache, push devices, workload commands, observation and endpoint resolution, and

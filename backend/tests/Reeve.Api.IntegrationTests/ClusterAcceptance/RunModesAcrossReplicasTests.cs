@@ -9,8 +9,6 @@ public sealed class RunModesAcrossReplicasTests(ClusterAcceptanceFactory factory
 {
     private const int Limit = 2;
 
-    private static readonly TimeSpan ServingBound = TimeSpan.FromSeconds(60);
-
     private static readonly TimeSpan RunBound = TimeSpan.FromSeconds(30);
 
     private static readonly TimeSpan Overrun = TimeSpan.FromSeconds(30);
@@ -25,7 +23,6 @@ public sealed class RunModesAcrossReplicasTests(ClusterAcceptanceFactory factory
     {
         await factory.ResetDatabaseAsync();
         await factory.PeersAsync();
-        await factory.AssertAllServingAsync(ServingBound);
         await AcceptanceSupport.AdministratorAsync(factory, "single-once");
         var held = await HeldWorkflow.CreateAsync(factory);
         Exception? failure = null;
@@ -150,7 +147,6 @@ public sealed class RunModesAcrossReplicasTests(ClusterAcceptanceFactory factory
     {
         await factory.ResetDatabaseAsync();
         await factory.PeersAsync();
-        await factory.AssertAllServingAsync(ServingBound);
         await AcceptanceSupport.AdministratorAsync(factory, name);
     }
 

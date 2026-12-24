@@ -10,10 +10,20 @@ above a plugin parses vendor keys or coerces wire values.
 
 ## Nothing sandboxes a plugin
 
-A plugin is a .NET assembly in a collectible assembly load context in a pool process. It runs with the full trust of
-that process's operating-system user, so it may use arbitrary .NET libraries, native SDKs and raw sockets. The permission
-model is consent, least privilege and an audit trail, not containment. A plugin can reach past its grants by
-reflection, and bypasses the vended HTTP client entirely by constructing its own client or opening a raw socket.
+A plugin comes in one of two forms:
+
+- A **.NET plugin** is an assembly in a collectible assembly load context in a pool process.
+- A **native plugin** is a Linux program in Rust, C or another compiled language, in a process of its own beside the pool
+  process. A crash ends that process only ([a native plugin runs in a process of its
+  own](../architecture/plugins.md#a-native-plugin-runs-in-a-process-of-its-own)).
+
+Both offer the same: devices, workflow blocks, alert subscribers, configuration flows, cameras and views. Two things
+differ for a native plugin. It cannot deploy workloads, so it has no sidecar, and it is published to an OCI registry only.
+
+Either form runs with the full trust of the pool's operating-system user, so it may use arbitrary libraries, native SDKs
+and raw sockets. The permission
+model is consent, least privilege and an audit trail, not containment. A .NET plugin can reach past its grants by
+reflection, and either form bypasses the egress proxy entirely by constructing its own client or opening a raw socket.
 
 Install a plugin only from a publisher you would trust to run any program on the host.
 Installation is not a security boundary, and the sidecar/companion split is not one either — that
@@ -22,6 +32,9 @@ egress firewall) are the only real containment for a plugin, and they need a net
 that actually implements network policy.
 
 ## What a plugin may reference
+
+This section is about .NET plugins. A native plugin links `libreeve.so.1`, which the pool provides, and any library it
+ships in its build; the SDK describes [its interface](https://github.com/reeve-iot/reeve-sdk/blob/main/native/README.md).
 
 | May reference | Must never reference |
 |---|---|
@@ -76,9 +89,13 @@ the host and tells a crash from "not started yet", so a plugin never returns it 
 and native handles in the load context's unloading handler: a static reference blocks unload, and an unload can
 otherwise orphan a connection.
 
-### Native load contexts
+A native plugin has the same lifecycle. The host calls the functions `create`, `start`, `stop` and `destroy` of its
+program ([the life of an instance](https://github.com/reeve-iot/reeve-sdk/blob/main/native/README.md#the-life-of-an-instance)). All its instances share one process, and when that process ends by itself each of them fails with the
+exit code or the signal in its health and is started again with a growing delay.
 
-A native plugin runs in a collectible assembly load context of the pool process, one for each instance. The pool
+### Load contexts of .NET plugins
+
+A .NET plugin runs in a collectible assembly load context of the pool process, one for each instance. The pool
 retires the context when its instance ends: it unloads the context and releases `System.Text.Json`'s type caches
 ([the constraint](../architecture/constraints.md#a-pool-retires-a-load-context-it-never-only-unloads-it)). A plugin
 whose own static field reaches its factory or registration (a singleton `Instance`, for example) keeps its old context
@@ -157,7 +174,7 @@ A plugin block is an action block: input and output ports, a configuration schem
 to outputs with the grant-built facade as `context.HostServices`. Its `context.Services` resolves nothing and its
 expression evaluator throws. A block that declares sub-canvases
 (`SubCanvasNames`, `OnlyDrivesItsSubCanvases`), declared outputs (`SupportsDeclaredOutputs`,
-`DeclaredOutputsCollect`), generic ports (`TypeParameters`), dynamic ports (`HasDynamicPorts`) outside a native plugin, ports resolved elsewhere
+`DeclaredOutputsCollect`), generic ports (`TypeParameters`), dynamic ports (`HasDynamicPorts`) outside a plugin, ports resolved elsewhere
 (`PortsAreResolvedElsewhere`, `RunsWorkflowFrom`), suspension (`CanSuspend`) or an `Expression<T>` or scope-variable
 port is refused on its own: the plugin installs and its other blocks and types load, and the replica logs the refused
 block with every rule it breaks. A plugin's block may declare
@@ -336,8 +353,7 @@ and the version field in the frame, not the package version, is what a receiver 
 
 ## Multiple replicas
 
-Every replica offers every installed plugin type and reads its manifest, and what differs is where an instance runs. A native
-plugin has one copy: its instances run in the pool its type is assigned to, in that pool only, which every replica reaches
+Every replica offers every installed plugin type and reads its manifest, and what differs is where an instance runs. A plugin has one copy: its instances run in the pool its type is assigned to, in that pool only, which every replica reaches
 through its own client of the pool. The replicas read the loaded build of such an instance from the pool's
 report, and a call for it goes straight to the instance.
 
@@ -440,7 +456,7 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
   Pair it with a fixed-resource lease when mutual exclusion matters. Switching its backend to the
   filesystem makes it silently per-replica.
 - An operator's edit restarts your instance. The PUT advances a revision on the instance row, and the replica that runs
-  the instance (the pool, for a native plugin) rebuilds a copy still on an older one — so configuration read
+  the instance (the pool, for a plugin) rebuilds a copy still on an older one — so configuration read
   at start is applied within moments of the save. A newer
   edit supersedes a start still under way: the host cancels the token it gave `StartAsync` and discards the instance if
   it returns anyway. Writes your plugin makes to its own settings stay state: they advance nothing and restart nothing.
@@ -459,7 +475,7 @@ manifest stored on the installation record.
 A flat manifest has one build, at the root of the artifact. A `builds` list has one build per target framework, in
 `<framework>/`, and a replica chooses among them each time it registers the type, so a host whose runtime or version
 changes picks again after its restart without a new download. The choice is one pure function of the declared builds, the running runtime's
-major, the SDK version the host provides and the compatibility switch; nothing names a runtime major:
+major, the platform, the SDK version the host provides and the compatibility switch; nothing names a runtime major. For a .NET plugin:
 
 0. A list in which no build declares a `minSdkVersion` is refused `sdk_floor_missing` before anything else.
 1. Candidates are the builds whose framework major is at most the runtime's. None: `target_framework_unsupported`,
@@ -471,10 +487,14 @@ major, the SDK version the host provides and the compatibility switch; nothing n
    floor is preferred whenever one exists.
 3. The highest framework wins; frameworks compare as numbers (`net100.0` ranks above `net99.0`).
 
+A native plugin's list has one build per platform, in `linux-x64/` and `linux-arm64/`. The host takes the build of the
+platform the backend runs on and judges its floor as above. None: `runtime_identifier_unsupported`, with the platforms
+the plugin is built for; the `warn` switch does not reach it.
+
 The floor of a flat manifest is judged by the same rule. A refusal is applied before anything is registered: the type is
 not offered, its reason is recorded as the type's registration occurrence, a start of its instances fails with that text,
 and the replica that served the install audits `plugin.load.rejected` when a newer Reeve cures it. The refusals are named
-`target_framework_unsupported` (the framework), `sdk_too_old`, `sdk_major_mismatch` and `sdk_floor_missing` (the floor),
+`target_framework_unsupported` (the framework), `runtime_identifier_unsupported` (the platform), `sdk_too_old`, `sdk_major_mismatch` and `sdk_floor_missing` (the floor),
 `declaration_missing` and `invalid_declaration` (the `declared` section), `manifest_unreadable` (a manifest that cannot be
 read), `not_stored` (a record without a manifest or a digest: install the plugin again) and `reserved_plugin_type_id`. What
 an install reads for each is in
@@ -488,7 +508,7 @@ judged against the key that verified its install, unless that key has since been
 installation record and is offered without a signature check.
 
 The install gate and the auto-update pre-check run the same selection on a `builds` list, before any download, so the
-refusal and the floor it names are the selected ones. A `targetFramework` is `netN.0` with N below 1000.
+refusal and the floor it names are the selected ones. A `targetFramework` is `netN.0` with N below 1000, a `runtimeIdentifier` is `linux-x64` or `linux-arm64`.
 
 A development build is a plugin directory below `Plugins:PluginsDirectory` with a manifest that carries its `declared`
 section. The option is empty by default. A build found there wins over the installed type of the same id until it is

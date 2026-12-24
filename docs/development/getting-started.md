@@ -7,7 +7,8 @@ change must keep are in [constraints](../architecture/constraints.md), and the p
 ## Prerequisites
 
 The .NET 11 SDK, Node.js 26 and Docker with Compose. The Android head also needs the `maui-android` workload and
-JDK 21. Everything restores from nuget.org and npmjs.com, so no package feed or token is needed.
+JDK 21. The tests of the plugin host need a C compiler and the static C library on Linux, and the
+[tests of native plugins](backend-projects.md#tests-of-native-plugins) a few tools more. Everything restores from nuget.org and npmjs.com, so no package feed or token is needed.
 
 Every project targets `net11.0` only (the properties in the root `Directory.Build.props`) and compiles with runtime
 async. The plugin SDK packages come from [the SDK repository](https://github.com/reeve-iot/reeve-sdk) at the one
@@ -21,6 +22,8 @@ version in `ReeveSdkVersion`.
 | `backend/src/Reeve.Application` | Use cases and interfaces. No infrastructure |
 | `backend/src/Reeve.Infrastructure` | EF Core over TimescaleDB, MQTT, authentication, plugin host, workflow engine |
 | `backend/src/Reeve.Api` | Controllers, SignalR hubs, composition root |
+| `backend/src/Reeve.PluginHost`, `.Runtime`, `.Native` | The pool process, the code that runs a plugin, and the library a native plugin links |
+| `backend/native/launch` | The launcher that starts a native plugin, in C |
 | `backend/src/Reeve.Api.Contracts` | The DTOs shared across the backend and the mobile core and mirrored in the SPA; not published |
 | `frontend/src` | `features/` (domain slices), `lib/` (HTTP, query, stores), `contracts/` (DTO mirrors), `test/` (fixtures, handlers, render helpers) |
 | `mobile/Reeve.Mobile.Core` | Pure MVVM. No MAUI dependency, fully testable |
@@ -48,7 +51,7 @@ echo "COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml:docker-compose.do
 docker compose up -d --build    # TimescaleDB, backend, frontend
 ```
 
-The stack runs no plugin pool, so no native plugin runs yet. A pool is a Reeve application that the workload provider
+The stack runs no plugin pool, so no plugin runs yet. A pool is a Reeve application that the workload provider
 runs ([plugin pools](../operations/plugin-pools.md)), and it should run the backend's own build, so a development stack
 deploys a pool built from the same checkout:
 
@@ -66,7 +69,7 @@ deploys a pool built from the same checkout:
    and `Workloads__ProductImages__Components__plugin-pool__Digest=<the digest the push printed>` in a Compose override
    of the backend's environment, or with `Workloads__ProductImages__Components__plugin-pool__Tag=dev`
    ([workloads configuration](../operations/workloads-configuration.md)).
-3. In Extensions > Plugins > Pools deploy a pool, make it the default and assign the native types the backend's start
+3. In Extensions > Plugins > Pools deploy a pool, make it the default and assign the plugin types the backend's start
    lists.
 
 Rebuild and push the pool image whenever you rebuild the backend: a pool of another build is served, calls between the
@@ -103,7 +106,7 @@ deploys has to reach the backend:
 - Set the Docker provider's gateway URL to `ws://<bridge address>:5299`, then deploy the pool as above, from an image
   built from the same checkout. The web app and `reeve-plugindev watch` keep using `http://localhost:5299`.
 
-The simplest road to native plugins remains the Compose stack above with the backend in its container.
+The simplest road to plugins remains the Compose stack above with the backend in its container.
 
 [Deployment](../operations/deployment.md) and [configuration](../operations/configuration.md) describe every setting.
 

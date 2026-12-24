@@ -6,8 +6,8 @@ NuGet packages at the one version in `ReeveSdkVersion`. MSBuild targets in
 `backend/Directory.Build.targets` enforce the layering: a project reference a layer has not declared fails that
 project's build.
 
-The workflow engine (`ReeveWorkflow.*`), the workload engine (`Reeve.Workloads.*`) and the cluster and locking
-libraries (`Reeve.Cluster.*`, `Reeve.EntityFrameworkCore.AdvisoryLocks`) are NuGet packages built in their own
+The workflow engine (`ReeveWorkflow.*`), the workload engine (`Reeve.Workloads.*`) and the locking
+library (`Reeve.EntityFrameworkCore.AdvisoryLocks`) are NuGet packages built in their own
 repositories. They are listed in `Directory.Packages.props` and are never referenced as projects.
 
 ## The projects
@@ -31,7 +31,9 @@ builds.
 | `Reeve.MatterBridge.Protocol` | The wire protocol between the host and the Matter bridge sidecar. Not published. | the SDK `Reeve.Adapters.Protocol` and `Reeve.Contracts` packages | `services/adapter-protocol/` |
 | `Reeve.Egress` | The outbound-HTTP code both the backend and the pool process load: the redirect handler (including the rule that keeps a GitLab request inside its project), recorded-path redaction, certificate pinning, the listed-root certificate check, the record of a rejected certificate, the cap of a request's HTTP version at HTTP/2 and TLS options without session resumption. | the SDK `Reeve.PluginAbstractions` package | `Serialization/` |
 | `Reeve.PluginHost.Protocol` | The private protocol between the backend and a pool process: the envelope (the dispatcher that runs a call against a handler registry and the gate that bounds the calls a caller has outstanding), the build identity, the deadlines and payload limits, the device state feed queue, and the records of the `plugin.*` and `host.*` targets, which carry plugin SDK types where those are plain data. | the SDK `Reeve.PluginAbstractions` and `Reeve.PluginPackaging` packages | `Messages/`, `Session/`, `Feeds/`, `Plugins/` |
-| `Reeve.PluginHost` | The pool process, an executable assembly: it runs one Orleans silo of the pool's cluster (`Cluster/`; see [the pool's silo](../architecture/plugins.md#the-pools-silo)); it starts with no argument and the variables `REEVE_POOL_ID`, `REEVE_POOL_URL`, `REEVE_POOL_FILES_DIR`, `REEVE_POOL_SILO_PORT`, `REEVE_POOL_GATEWAY_PORT` and one of `REEVE_POOL_TOKEN` and `REEVE_POOL_TOKEN_FILE`, which the `plugin-pool` application sets on its workload, and refuses any argument and a start without them. It runs plugin instances and type scopes: it answers the `plugin.*` targets and gives each plugin a host-services facade whose members call the backend through the `host.*` targets, the ordered baseline calls (log, audit, device events, issues) on a lane per binding and every other call with `PoolOwners.Instance` or `PoolOwners.Type` as its owner and no lane (`Instances/`, `Types/`, `Facade/`), including the vended HTTP client that sends a pooled plugin's requests to the backend's proxy (`Egress/`), after loading the plugin assembly into a load context of its own (`Loading/`), and fetching an offered plugin build into the pool's files directory (`Files/`; see [plugins](../architecture/plugins.md)). Exit codes: 0 after a signal, 1 after an unexpected failure, 2 for an argument, missing or invalid connect settings, a files directory that cannot be prepared or no address to advertise for the silo, 5 when the backend answered 401 to a call of the pool cluster's store. A call the backend does not answer is retried and ends the process with no exit code of its own. | Reeve.PluginHost.Protocol, Egress, the SDK `Reeve.PluginAbstractions` and `Reeve.PluginPackaging` packages | `Instances/`, `Types/`, `Facade/`, `Egress/`, `Loading/`, `Files/` |
+| `Reeve.PluginHost.Runtime` | What runs a plugin, shared by the pool process and the library of a native plugin: the host-services facade, instances and type scopes, feeds, cameras, storage, metrics, the vended HTTP client, and the link that carries envelope calls over a socket. Compiles ahead of time (`IsAotCompatible`). | PluginHost.Protocol, Egress, the SDK `Reeve.PluginAbstractions` and `Reeve.PluginPackaging` packages | `Facade/`, `Instances/`, `Types/`, `Feeds/`, `Egress/`, `Link/`, `Storage/`, `Metrics/` |
+| `Reeve.PluginHost.Native` | The library `libreeve.so.1` that a native plugin links, published with NativeAOT: the functions of the SDK's `reeve.h`, and the operations that turn a plugin's JSON into the calls of the runtime and back. Only the pool image contains it. | PluginHost.Runtime, the SDK `Reeve.PluginNative` package | `Exports.cs`, `Operations/` |
+| `Reeve.PluginHost` | The pool process, an executable assembly: it runs one Orleans silo of the pool's cluster (`Cluster/`; see [the pool's silo](../architecture/plugins.md#the-pools-silo)); it starts with no argument and the variables `REEVE_POOL_ID`, `REEVE_POOL_URL`, `REEVE_POOL_FILES_DIR`, `REEVE_POOL_SILO_PORT`, `REEVE_POOL_GATEWAY_PORT` and one of `REEVE_POOL_TOKEN` and `REEVE_POOL_TOKEN_FILE`, which the `plugin-pool` application sets on its workload, and refuses any argument and a start without them. It runs plugin instances and type scopes: it answers the `plugin.*` targets and gives each plugin a host-services facade whose members call the backend through the `host.*` targets, the ordered baseline calls (log, audit, device events, issues) on a lane per binding and every other call with `PoolOwners.Instance` or `PoolOwners.Type` as its owner and no lane (in `Reeve.PluginHost.Runtime`), including the vended HTTP client that sends a pooled plugin's requests to the backend's proxy, after loading the plugin assembly into a load context of its own (`Loading/`) or starting the program of a native plugin (`NativePlugins/`), and fetching an offered plugin build into the pool's files directory (`Files/`; see [plugins](../architecture/plugins.md)). Exit codes: 0 after a signal, 1 after an unexpected failure, 2 for an argument, missing or invalid connect settings, a files directory that cannot be prepared or no address to advertise for the silo, 5 when the backend answered 401 to a call of the pool cluster's store. A call the backend does not answer is retried and ends the process with no exit code of its own. | PluginHost.Runtime, PluginHost.Protocol, PluginHost.Grains, Egress, the SDK `Reeve.PluginAbstractions` and `Reeve.PluginPackaging` packages | `Cluster/`, `Supervision/`, `Lifecycle/`, `Envelope/`, `Loading/`, `Files/`, `NativePlugins/` |
 
 The repository also holds projects outside the backend solution folders: the benchmark and conformance generator tools
 under `tools/` and the mobile projects under `mobile/`. `mobile/Reeve.Mobile` and `mobile/Reeve.MatterAndroid.Bindings`
@@ -48,8 +50,9 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
   backend adopts it by raising `ReeveSdkVersion`.
 - Domain carries no persistence concerns. No EF Core attributes or annotations; mapping lives in
   Infrastructure's `Persistence/`.
-- Plugins never see Application or Domain. The pool process, `Reeve.PluginHost`, loads native plugins into
-  collectible assembly load contexts and hands them only PluginAbstractions and Contracts types.
+- Plugins never see Application or Domain. The pool process, `Reeve.PluginHost`, loads .NET plugins into
+  collectible assembly load contexts and hands them only PluginAbstractions and Contracts types, and starts native
+  plugins as processes that reach it only through `libreeve.so.1`.
 - Vendor translation is a plugin concern. The host holds no vendor-protocol code; see
   [the constraints](../architecture/constraints.md).
 
@@ -117,9 +120,9 @@ registration. A new options type gets a row there.
 `backend/tests/Fixtures/` holds small plugin projects that the plugin-host tests load. `Reeve.TestInfrastructure`
 is the shared test harness.
 
-A test that installs a plugin or runs a native type needs a pool, because an install is refused while no pool exists and a
-native type that is in no pool does not run. `Reeve.Api.IntegrationTests` seeds the pool `default`, makes it the default
-and places the native types the factory knows in `Support/PoolSeeding.cs`, which `ReeveApiFactory.ResetDatabaseAsync`
+A test that installs a plugin or runs a plugin type needs a pool, because an install is refused while no pool exists and a
+plugin type that is in no pool does not run. `Reeve.Api.IntegrationTests` seeds the pool `default`, makes it the default
+and places the plugin types the factory knows in `Support/PoolSeeding.cs`, which `ReeveApiFactory.ResetDatabaseAsync`
 calls after every reset. The unit tests that install into an in-memory database call `TestPoolRows.AddDefault(db)`
 and the integration tests of `Reeve.Infrastructure.IntegrationTests` add the pool rows they need. A test of the refusal
 without a pool deletes the pool rows first.
@@ -172,6 +175,27 @@ another test host. Both steps write TRX results with the prefix `unit`. A failed
 out-of-memory records and the memory in use. A test process that was killed from outside shows in the log as
 `[FATAL ERROR] Xunit.Sdk.TestPipelineException`; its TRX file carries `Test process crashed with exit code N.`, and
 exit code 137 is SIGKILL.
+
+#### Tests of native plugins
+
+`Reeve.PluginHost.Native.Tests` runs the library in a real plugin, a Rust program in
+`backend/tests/Fixtures/native-plugin`, started by the launcher, and asks a .NET twin of that plugin the same things, so
+both have to behave alike. It runs on Linux and needs the .NET SDK with `clang` and the headers of zlib for NativeAOT,
+a C compiler with the static C library, and Rust. A run publishes the library first, which takes minutes; to reuse one,
+publish it once and name its directory:
+
+```bash
+dotnet publish backend/src/Reeve.PluginHost.Native/Reeve.PluginHost.Native.csproj -c Release --use-current-runtime -o /tmp/libreeve
+```
+
+```bash
+REEVE_LIBRARY_DIR=/tmp/libreeve dotnet test backend/tests/Reeve.PluginHost.Native.Tests/Reeve.PluginHost.Native.Tests.csproj
+```
+
+`Reeve.PluginHost.Tests` holds the tests of the launcher and of the processes in the pool. Its build compiles the
+launcher and a test program with `cc`. A test that needs a newer Landlock than the kernel has is skipped.
+`backend/native/launch/test-in-pool-image.sh` runs the launcher's tests in the runtime image of the pool. In CI the job
+`native-plugins` runs both on each architecture, and the unit-test job leaves `Reeve.PluginHost.Native.Tests` out.
 
 The unit-test job arms the runtime's crash report for every process of its test step, and writes no dump file. When one
 of them crashes (a fault in native code, an abort, `Environment.FailFast` or an unhandled managed exception), the failed
@@ -233,7 +257,7 @@ installed again at the full stop, and a package bump that leaves the scripts as 
 `ServiceId` `backend`, and the plugin pools' clusters use `pool:{pool id}`. A test fails when the Orleans assembly of the build is not the tag the scripts come from (`OrleansStoreScripts.Tag`), so a package bump stays red
 until the scripts are replaced, and Renovate leaves `Microsoft.Orleans.*` to a manual pull request. The installer
 recreates only while `LiveBackends` finds no other replica: no other silo of the backend cluster with a heartbeat of the last
-30 seconds and no other unexpired lease in `reeve_cluster.member`. Changing the scripts or `StoreVersion.Revision` therefore
+30 seconds, and on a database that a release before 1.6.0 still uses no other unexpired lease in `reeve_cluster.member`. Changing the scripts or `StoreVersion.Revision` therefore
 makes the release a full stop. The test reset of the integration suites leaves the
 schema `cluster` out of its truncation (`TestResetTablePolicy`).
 

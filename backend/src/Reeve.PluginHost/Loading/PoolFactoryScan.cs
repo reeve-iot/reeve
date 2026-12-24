@@ -41,9 +41,6 @@ public static partial class PoolFactoryScan
     internal static Type[] TypesAssignableTo(Assembly assembly, Type contract) =>
         PoolLoadFailures.Translate(() => PluginFactoryScan.TypesAssignableTo(assembly, contract));
 
-    internal static PoolCallException RegistrationFailed(Type registration, Exception exception) =>
-        PoolLoadFailures.ToCall(PluginFactoryScan.RegistrationFailed(registration, exception));
-
     internal static bool LogIfNotLoadable(PoolCallException exception, ILogger logger)
     {
         if (exception.Code == PluginCallCodes.AssemblyNotLoadable && exception.InnerException is { } cause)

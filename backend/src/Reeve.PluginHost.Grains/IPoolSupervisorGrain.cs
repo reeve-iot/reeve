@@ -24,6 +24,9 @@ public interface IPoolSupervisorGrain : IGrainWithStringKey
     [Alias("Operate")]
     Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation);
 
+    [Alias("Ended")]
+    Task Ended(Guid instanceId, long incarnation, Fault fault);
+
     [ResponseTimeout(Envelope.EnvelopeTimeouts.ResponseCeiling)]
     [Alias("Describe")]
     Task<CallResult> Describe(TypeDescribe request);

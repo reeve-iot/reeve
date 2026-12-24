@@ -1,6 +1,8 @@
 # Plugin pools
 
-Every native plugin runs in a pool: a process that loads plugin code and that every backend replica talks to. A
+Every plugin runs in a pool: a process that runs plugin code and that every backend replica talks to. The code of a .NET
+plugin runs in that process; a native plugin, a Linux program, runs in [a process of its own beside
+it](#native-plugins-in-a-pool). A
 pool is a Reeve [application](../architecture/applications.md) of the built-in type `plugin-pool`. You deploy it in the
 Pools tab, and Reeve runs it through its workload provider: Docker beside a Compose stack, Kubernetes for the Helm chart,
 or Manual, where you apply what Reeve renders ([where Reeve runs a pool](#where-reeve-runs-a-pool)). Reeve generates the
@@ -8,10 +10,10 @@ pool's token, keeps it, gives it to the pool's workload and brings the pool to i
 no pool you start by hand. A plugin that needs hardware of a machine asks for it as a
 [workload](../architecture/workloads.md), not through a pool.
 
-A plugin type runs in the pool it is **placed** in, and only there. An install of a native type places it in the pool
+A plugin type runs in the pool it is **placed** in, and only there. An install of a plugin type places it in the pool
 the install names, or else in the pool that is the **default**; an update keeps the pool, and a pool that becomes the
 default later moves nothing that is placed already. The default is a switch of one pool in the panel (exactly one pool
-or none), and it is only the pool that new installs choose when they name none. A native type that is in no pool does
+or none), and it is only the pool that new installs choose when they name none. A plugin type that is in no pool does
 not run until you assign it in the panel ([a type that is in no pool](#a-type-that-is-in-no-pool)). [Plugin
 trust](../architecture/security/plugin-trust.md) states what a plugin of a pool shares with the backend. A pool gives a
 plugin type a process and a container limit of its own. How the connection works inside is in [the connection of a
@@ -36,7 +38,7 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
   ([what "not connected" means](#what-not-connected-means)).
 - **The workload provider runs it.** The backend does not start the pool's process itself: it deploys the pool's
   workload, and the provider starts it, restarts it after every exit and tears it down when the pool is deleted. The
-  container has its own memory limit and environment. It has no init process, so a child process a plugin started and
+  container has its own memory limit and environment. It has no init process, so a child process a .NET plugin started and
   left behind is not reaped until the container restarts ([what a pool does not get from the backend][not-get]).
 - **It keeps its own copy of the plugin files.** The backend does not share its file system with the pool. It lists
   a plugin's build, and the pool fetches the files from a backend replica into its files directory and loads from that
@@ -45,8 +47,9 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
   refuses a build whose copy holds a file that is not one of the build's own files, with the text in
   [a pool's file refusals](troubleshooting.md#a-pool-refuses-a-plugins-files). Use a release of the plugin that
   does not write there.
-- **No pool is a security boundary between its types.** All the types of one pool share its process
-  ([plugin trust](../architecture/security/plugin-trust.md)).
+- **No pool is a security boundary between its types.** All the .NET types of one pool share its process, and a native
+  type is separated from them against accidents only
+  ([plugin trust](../architecture/security/plugin-trust.md#what-separates-a-native-plugin)).
 - **A pool has one process or several.** A pool has a replica count from 1 to 20. Kubernetes and the `kubernetes` and
   `helm-values` artifacts of the Manual provider run that many processes, Docker and the Compose artifact run one
   ([a pool's replicas](#a-pools-replicas)). The gaps a pool accepts, such as an instance that can briefly run twice
@@ -75,7 +78,7 @@ alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)
 3. Deploy it. Reeve creates the pool's row with a new token, deploys its workload with that token, and the pool connects
    once the provider runs it. A deployment the backend refuses removes the row again, and the dialog shows the backend's
    text.
-4. Make the pool the default. The default is the pool that a native install chooses when it names none, and there is at
+4. Make the pool the default. The default is the pool that a plugin install chooses when it names none, and there is at
    most one. Clear it, or make another pool the default, whenever you like: nothing that is placed moves.
 5. Assign the types that are in no pool ([below](#a-type-that-is-in-no-pool)). Each type starts without a restart.
 
@@ -91,12 +94,12 @@ Each pool's card has its workload's state, Start or Stop, the settings the pool 
 Delete. The settings form changes the pool's parameters, and the pool restarts with them. Replicas changes [the replica
 count](#a-pools-replicas).
 
-In the install dialog of a native plugin a pool picker offers the pools with the default preselected; with no default
+In the install dialog of a plugin a pool picker offers the pools with the default preselected; with no default
 pool it has no selection and the install button waits for a choice. The update of a type that is placed shows its pool
 read-only, and one of a type that is in no pool asks for the pool. With no pool,
 installing or updating a plugin from a repository, by hand or automatically, is refused with `no_plugin_pool`, and
 the marketplace and repository pages show the reason and offer no install or update; while the pool list cannot be
-read they do the same. Uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
+read they do the same. Uninstalling, the instances and the Pools tab keep working. With pools and no default, a plugin
 install must name its pool and is refused with `install_pool_required` otherwise. A pool that still holds an installed plugin type cannot be deleted: move the types to another pool or
 uninstall them first (`pool_has_types`). The default pool can be deleted, and then no pool is the default. Deleting a
 pool revokes its token, erases what it stored and then tears down its workload, its files directory included, and
@@ -151,7 +154,7 @@ An unknown pool is refused with `pool_unknown` (404).
 
 ## A type that is in no pool
 
-A native type has a pool only when a row says so: the install writes it, and so does an assignment in the panel. A type
+A plugin type has a pool only when a row says so: the install writes it, and so does an assignment in the panel. A type
 that has no row, which is every development build that was never assigned and any type installed before
 placement existed, is **not in a pool** and does not run. Its instances show the health `Faulted` with the text "The
 plugin type '<type>' is not assigned to a pool, so it does not run. Assign it to a pool in Extensions > Plugins > Pools
@@ -256,12 +259,42 @@ Reeve gives the workload its environment; none of it is a parameter.
 | `XDG_CACHE_HOME` | `/tmp/.cache` |
 
 The pool process also reads the optional `REEVE_POOL_ADVERTISED_ADDRESS`, with `REEVE_POOL_ADVERTISED_SILO_PORT` and
-`REEVE_POOL_ADVERTISED_GATEWAY_PORT`; no workload sets them. The pool process reads them once
+`REEVE_POOL_ADVERTISED_GATEWAY_PORT`, and `REEVE_POOL_NATIVE_MEMORY_LIMIT_MB`, the memory one native plugin may use as a
+whole number of MiB, 512 by default and 0 for no limit; no workload sets them. The pool process reads them once
 at start. A setting that is wrong or missing ends the process with exit code 2 and a text on its standard error that
 names the variable and never the token. Every log line the pool writes starts with a UTC time. A call to the backend that is not
 answered within its deadline is a failed attempt and is retried ([the
 start](../architecture/plugins.md#what-the-pool-process-does-at-start)). The pool's own output is in its workload's log, not
 in the backend's.
+
+## Native plugins in a pool
+
+A native plugin is a Linux program that the pool starts as a process of its own, one for each installed build that is in
+use, for all instances of the type on that replica. How it is started and separated is in [a native plugin runs in a
+process of its own](../architecture/plugins.md#a-native-plugin-runs-in-a-process-of-its-own). What an operator should
+know:
+
+- **The platform.** The plugin needs a build for the platform the backend runs on, `linux-x64` or `linux-arm64`, and the
+  pools have to run on the same one. The version list of a plugin shows its platforms and says when none fits.
+- **The kernel.** Run the pools on Linux 6.12 or later with Landlock turned on. An older kernel or one without it starts
+  native plugins too. Without Landlock they can read the files, the environment and the token of the pool, and the pool's
+  log says so in one Warning when the first native plugin starts.
+- **The memory.** The process of a native plugin may allocate 512 MiB. The limit is per process and counts its data:
+  processes the plugin starts have the same limit each, and shared memory and the files in its private directory are not
+  counted. Everything counts toward the memory limit of the pool's container, 1024 MiB, together with the pool process.
+  When that runs out, Docker lets the kernel end one process, a native plugin first, while Kubernetes may end the whole
+  container with every plugin in it.
+- **When it ends.** A crash ends the plugin's process and no other. Its instances read `Faulted` with "The plugin's
+  process ended with exit code …" or "… was ended by the signal …" and the last lines it wrote to its standard error. The
+  pool starts them again with growing delays ([starts that fail](#starts-that-fail)).
+- **The log.** What the plugin logs and prints is in the pool's log. Printed lines start with the plugin type id, and more than
+  20 in 10 seconds are left out and counted.
+- **What it leaves behind.** The private directory of a process is deleted when it ends, and what an earlier run left when
+  the pool starts. When that fails, the pool runs all the same and logs a Warning with the directory to delete.
+- **The network.** Nothing limits the hosts and ports of its own sockets, the same as for a .NET plugin ([network egress
+  of a pool](#network-egress-of-a-pool)).
+
+A native plugin has no workloads: its publisher cannot ship a sidecar with it.
 
 ## The pool's ports
 
@@ -291,8 +324,7 @@ that says so.
 ### What the backend does with a pool's gateways
 
 Every replica of the backend holds one client per pool, built from the pool rows, never from a count
-you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A fenced replica, one that has lost
-contact with the others or the database and stops taking work until it is back, keeps them. The client reads the
+you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). The client reads the
 addresses to connect to from the list of the pool's running replicas, connects with the backend's certificate and
 accepts only a pool replica whose certificate carries the pool row's current token. A rotated token rebuilds the client
 at once, and a pool that is started with the new token is reachable again without a restart of the backend. The
@@ -453,7 +485,7 @@ row, so installing it again places it anew; deleting the last instance of a type
 or a declaration left behind for a type that is not installed goes with the pool when you delete the pool.
 
 A type's card on the Available plugins tab shows a chip with its pool, which leads to the tab, and a warning chip when a
-native type is in no pool.
+plugin type is in no pool.
 
 The request is refused before anything changes in these cases, each with a code and a text the dialog shows:
 `pool_not_connected` (the pool has no connected client on this replica: start it, or wait until its workload runs),
@@ -689,7 +721,8 @@ pool's log names them in a Warning when it is back. If it happens again, disable
 
 - **A failed start** is tried again with growing delays: at the next pass, then after 30 seconds, 90 seconds and so on,
   at most 15 minutes.
-- **A refused start** (the build does not match its manifest, or the assembly holds no plugin of the type) is tried
+- **A native plugin whose process ended** counts as a failed start. Five minutes of running clear the count.
+- **A refused start** (the build does not match its manifest, or its code holds no plugin of the type) is tried
   again every 5 minutes.
 - **At once.** Either is tried again at once when the type's build, the instance's configuration or the type's grant
   changes, and when you disable the instance and enable it again.

@@ -25,11 +25,7 @@ internal static class PermissivePluginGenerationGuardServices
         services.RemoveAll<IPluginGenerationGuard>();
         services.RemoveAll<IPoolAssignments>();
         services.AddSingleton<IPoolAssignments>(FixedPoolAssignments.Placing(placedInDefault));
-        if (services.All(service => service.ServiceType != typeof(Reeve.Cluster.IClusterGenerations)))
-        {
-            services.RemoveAll<IConfigView<PluginConfig>>();
-        }
-
+        services.RemoveAll<IConfigView<PluginConfig>>();
         services.TryAddSingleton<IConfigView<PluginConfig>>(new NoPluginConfig());
         return services.AddSingleton<IPluginGenerationGuard>(PermissivePluginGenerationGuard.Instance);
     }

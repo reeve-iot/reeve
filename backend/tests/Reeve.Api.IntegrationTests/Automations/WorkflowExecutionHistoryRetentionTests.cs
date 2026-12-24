@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Reeve.Api.IntegrationTests.ClusterAcceptance;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
@@ -23,8 +22,6 @@ namespace Reeve.Api.IntegrationTests.Automations;
 public sealed class WorkflowExecutionHistoryRetentionTests
 {
     private const int RetentionDays = 90;
-
-    private static readonly TimeSpan ServingBound = TimeSpan.FromMinutes(3);
 
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
@@ -128,7 +125,6 @@ public sealed class WorkflowExecutionHistoryRetentionTests
                 completedAt: factory.Clock.UtcNow.AddDays(-1));
             await SeedRunAsync(control, workflowId, versionId, WorkflowExecutionStatus.Succeeded,
                 completedAt: factory.Clock.UtcNow.AddDays(-(RetentionDays + 1)));
-            await ReplicaPhases.WaitForPhaseAsync(factory.Services, ReplicaPhase.Serving, ServingBound);
 
             await registered.RunSweepTickAsync(CancellationToken.None);
 

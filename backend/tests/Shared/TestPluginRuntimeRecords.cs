@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;

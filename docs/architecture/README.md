@@ -32,7 +32,6 @@ version every plugin manifest declares, and the plugin index.
 |---|---|---|
 | reeve | platform | the backend, the clients, the Matter bridge, the deployment artefacts |
 | [reeve-sdk](https://github.com/reeve-iot/reeve-sdk) | library (NuGet, npm) | the plugin SDK: the ABI packages a plugin compiles against, the adapter and discovery protocols, the packaging contract, the `reeve-plugindev` tool, the plugin template, the test kit; one version line, which a manifest's `minSdkVersion` names |
-| [reeve-cluster](https://github.com/reeve-iot/reeve-cluster) | library (NuGet) | single-replica semantics over 1..N replicas on one PostgreSQL: membership, placed units, held slots ([cluster](cluster.md)) |
 | [reeve-workloads](https://github.com/reeve-iot/reeve-workloads) | library (NuGet) | the workload engine: manifest grammar, providers, reconciler ([workloads](workloads.md)) |
 | [reeve-workflow](https://github.com/reeve-iot/reeve-workflow) | library (NuGet, npm) | the workflow engine and the graph editor ([automation](automation.md)) |
 | [reeve-pipeline](https://github.com/reeve-iot/reeve-pipeline) | library (NuGet) | ordered stages with compensation, walked from a durable journal (the plugin update pipeline) |
@@ -62,7 +61,7 @@ plugins in pool processes, sidecar workloads it deploys and supervises, and the 
 |---|---|---|
 | Clients | the web SPA, the Android companion, and any Matter controller paired with the bridge | presentation and local UI state; nothing another client could disagree about ([clients](clients.md)) |
 | Backend | one ASP.NET Core application, N interchangeable replicas | identity and access, the device model, automations, persistence, real time, the estate's lifecycle |
-| Estate | plugins in pool processes (every pool is a cluster of processes of its own, the workload of a Reeve application the workload provider runs, that every backend replica connects to; a native plugin has one copy, in its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
+| Estate | plugins in pool processes (every pool is a cluster of processes of its own, the workload of a Reeve application the workload provider runs, that every backend replica connects to; a plugin has one copy, in its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
 
 The backend is layered, with one-way dependencies
 ([layering and dependencies](constraints.md#layering-and-dependencies)):
@@ -119,13 +118,13 @@ priority (the lowest priority number, ties broken by source id), whichever sourc
 
 A plugin is a driver plus whatever it chooses to contribute: devices, workflow blocks, discovery
 matchers, configuration flows and server-driven views. It is installed from an OCI registry behind the publisher index,
-verified by content, and run as a .NET assembly in a collectible load context of a pool process. What it declares
+verified by content, and run in a pool: a .NET assembly in a collectible load context of the pool process, or a native program in a process of its own. What it declares
 it needs is a set of permission codes the operator grants. A plugin contributes no code to either client. Detail: [plugins](plugins.md), [plugin
 trust](security/plugin-trust.md).
 
 ### Where workloads attach
 
-A plugin that needs code outside the backend process declares a `deployment` section in its manifest: a
+A .NET plugin that needs code outside the backend and its pool declares a `deployment` section in its manifest: a
 closed, versioned schema of managed workloads, each pinned by image digest. A reconciler renders it for the
 installation's provider (Kubernetes, a local Docker daemon, or manual, where the operator applies rendered
 artefacts) and checks on every pass that the desired spec stays inside the profile the operator consented
@@ -146,8 +145,8 @@ security-sensitive ones. Detail: [data](data.md).
 
 Each client holds one hub connection, opened without negotiation, so any replica can take it and no session
 affinity is needed. Replicas are
-interchangeable: nothing correctness-critical lives in one replica's memory, PostgreSQL arbitrates ownership
-and liveness, the cluster library places work that must run once, and the hints between replicas may be lost. Configuration-derived state is
+interchangeable: nothing correctness-critical lives in one replica's memory, PostgreSQL decides what
+must happen once, a grain of the backend cluster runs work that must run on one replica, and the hints between replicas may be lost. Configuration-derived state is
 reloaded from the database on every replica after a write has committed. A release with a migration needs every replica
 stopped; builds overlap only while a release without one replaces the replicas. Detail: [cluster](cluster.md).
 
@@ -205,7 +204,7 @@ Each produces a system that looks healthy and is wrong, with no error to follow:
 | [baby-monitor.md](baby-monitor.md) | the baby monitor: alarms, sessions, delivery |
 | [automation.md](automation.md) | workflows, triggers, runs, helpers, scenes, utility metering, blueprints |
 | [data.md](data.md) | persistence, time series, retention, object storage, alerts and system status |
-| [cluster.md](cluster.md) | active-active replicas: ownership, background work, the hint bus, fencing, start and stop |
+| [cluster.md](cluster.md) | active-active replicas: exclusive work, background work, the hint bus, start and stop |
 | [clients.md](clients.md) | the web application and the Android companion |
 | [security/](security/authentication.md) | [authentication](security/authentication.md), [authorization](security/authorization.md), [network egress](security/network-egress.md), [plugin trust](security/plugin-trust.md), [secrets and audit](security/secrets-and-audit.md), [known limitations](security/known-limitations.md) |
 | [glossary.md](glossary.md) | the vocabulary, and what separates the confusable terms |

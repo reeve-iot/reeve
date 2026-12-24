@@ -7,7 +7,7 @@ plugin pool and the media plane.
 
 Applications and plugins do not mix. An application has its own table (`core.workload_applications`), its own
 consent, its own enforcement and its own API. A plugin never owns an application's workloads. The one application
-that runs plugin code is a plugin pool, whose process runs the native plugin types placed in it; it is still deployed,
+that runs plugin code is a plugin pool, whose process runs the plugin types placed in it; it is still deployed,
 consented and updated as an application, and no plugin owns it.
 
 ## Types
@@ -19,7 +19,7 @@ one Matter bridge integration, and so is the media plane, whose sessions live in
 | Type | Single | What it runs |
 | --- | --- | --- |
 | `matter-bridge` | yes | the [Matter bridge](../operations/matter-bridge.md) sidecar |
-| `plugin-pool` | no | a [plugin pool](../operations/plugin-pools.md), the process that runs native plugin types |
+| `plugin-pool` | no | a [plugin pool](../operations/plugin-pools.md), the process that runs plugin types |
 | `media-plane` | yes | the [camera media plane](../operations/media-plane.md): MediaMTX and the go2rtc remux in one container |
 
 A plugin type whose id equals an application type id gets no instance: creating one is refused with `409` and the

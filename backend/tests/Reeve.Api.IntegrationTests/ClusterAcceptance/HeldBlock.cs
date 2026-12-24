@@ -2,10 +2,9 @@ using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Abstractions;
 
@@ -97,7 +96,7 @@ internal sealed class RunJournal
 
 internal sealed class HeldBlockFactory(IServiceProvider host, string blockTypeId, RunJournal journal) : IWorkflowBlockFactory
 {
-    private readonly string replicaId = host.GetRequiredService<IOptions<ClusterOptions>>().Value.ReplicaId!;
+    private readonly string replicaId = host.GetRequiredService<IReplicaIdentity>().ReplicaId;
 
     internal RunJournal Journal => journal;
 
@@ -255,7 +254,7 @@ internal sealed class HeldWorkflow : IDisposable
 
             try
             {
-                await Task.Delay(ConnectionHolder.RetryInterval, cancellation.Token);
+                await Task.Delay(TimeSpan.FromMilliseconds(250), cancellation.Token);
             }
             catch (OperationCanceledException) when (!stop.IsCancellationRequested)
             {

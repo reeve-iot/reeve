@@ -34,9 +34,10 @@ internal static class PoolHostProgram
             return PoolHostExitCodes.BadArguments;
         }
 
+        string? left;
         try
         {
-            settings.FilesDirectory.Prepare();
+            left = settings.FilesDirectory.Prepare();
         }
         catch (PoolFileDirectoryException exception)
         {
@@ -46,6 +47,11 @@ internal static class PoolHostProgram
 
         return await RunUntilStoppedAsync(utcTimestamp: true, async (loggerFactory, stop) =>
         {
+            if (left is not null)
+            {
+                loggerFactory.CreateLogger("Reeve.PluginHost").LogWarning("{LeftBehind}", left);
+            }
+
             if (!PoolProcess.TryCreate(settings, PoolAdvertisement.ReadHostAddresses(), TimeProvider.System, loggerFactory, exitBound, null, null, out var process, out var error))
             {
                 await Console.Error.WriteLineAsync(error);

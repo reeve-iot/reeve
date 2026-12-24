@@ -31,7 +31,6 @@ public sealed class PoolEnvelopeTests : IClassFixture<PoolClusterHost>
     {
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
         rig = new PoolClusterRig(factory, host);
-        rig.Host.Services.WaitUntilServingAsync().GetAwaiter().GetResult();
     }
 
     private IServiceProvider Services => rig.Host.Services;

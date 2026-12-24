@@ -8,7 +8,6 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Application.Repairs;
 using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.Infrastructure.Plugins.OAuth;
@@ -32,8 +31,7 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Application.Workflows.ILiveRunsUsingBlocks>(),
             TimeProvider.System,
             sp.GetRequiredService<IHostApplicationLifetime>(),
-            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.NativeBlockRetirements>>(),
-            sp.GetRequiredService<IOptions<Reeve.Cluster.ClusterOptions>>().Value.ActionTimeBudget));
+            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.NativeBlockRetirements>>()));
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(
             sp.GetRequiredService<ReeveWorkflow.Core.Compilation.IWorkflowTypeRegistry>(),
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber>>()));

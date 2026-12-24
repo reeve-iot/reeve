@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Net.Http.Headers;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -52,6 +54,22 @@ public sealed class AuthApiTests
         var options = await response.Content.ReadFromJsonAsync<LoginOptionsResponse>();
         options.Should().NotBeNull();
         options!.LocalLoginEnabled.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("https://localhost", true)]
+    [InlineData("http://localhost", false)]
+    public async Task The_session_cookie_is_secure_only_when_the_sign_in_arrived_over_https(string address, bool secure)
+    {
+        await factory.CreateUserWithPasswordAsync("cookie-user", SeedIds.HouseholdMemberRoleId, "Correct!Horse9");
+        using var browser = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri(address) });
+
+        using var response = await browser.PostAsJsonAsync("/api/auth/login", new LoginRequest("cookie-user", "Correct!Horse9"));
+
+        response.EnsureSuccessStatusCode();
+        var cookie = SetCookieHeaderValue.ParseList([.. response.Headers.GetValues("Set-Cookie")])
+            .Should().ContainSingle(c => c.Name == SessionCookieDefaults.CookieName).Which;
+        cookie.Secure.Should().Be(secure);
     }
 
     [Fact]

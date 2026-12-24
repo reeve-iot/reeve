@@ -5,7 +5,6 @@ using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Secrets;
-using Reeve.Infrastructure.Tests.Cluster.Units;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Auditing;
 using Reeve.Application.Auditing;

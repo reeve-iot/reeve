@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Hosting;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -20,10 +19,10 @@ internal sealed class WorkflowBlockPools(IPoolAssignments assignments, GrainPool
 }
 
 internal sealed class WorkflowRunEligibility(
-    ReplicaEligibility replica, IWorkflowBlocks blocks, IWorkflowBlockPools pools, IHostApplicationLifetime lifetime)
+    IWorkflowBlocks blocks, IWorkflowBlockPools pools, IHostApplicationLifetime lifetime)
     : IMachineRunEligibility
 {
-    public bool HostEligible => replica.IsEligible && !lifetime.ApplicationStopping.IsCancellationRequested;
+    public bool HostEligible => !lifetime.ApplicationStopping.IsCancellationRequested;
 
     public ValueTask<MachineEligibility> CheckAsync(string blockTypeId, CancellationToken cancellationToken) =>
         ValueTask.FromResult(Answer(blockTypeId));

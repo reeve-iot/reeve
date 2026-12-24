@@ -36,7 +36,8 @@ internal static class InstanceMachine
         InstanceEvent.OperatorStart => Known(entry, current => Reconcile(current with { Want = Want.Wanted, Phase = Cleared(current.Phase) }, now, sweep: false)),
         InstanceEvent.OperatorReload => Known(entry, Reload),
         InstanceEvent.Moved moved => Known(entry, current => Moved(current, moved.Incarnation)),
-        InstanceEvent.StartSettled settled => Known(entry, current => StartSettled(current, settled.Result, now)),
+        InstanceEvent.Ended ended => Known(entry, current => Ended(current, ended, now)),
+        InstanceEvent.StartSettled settled => Known(entry, current => WithEarlyEnd(StartSettled(current with { EarlyEnd = null }, settled.Result, now), current.EarlyEnd, now)),
         InstanceEvent.StopSettled settled => Known(entry, current => StopSettled(current, settled.Failure, now)),
         _ => throw new InvalidOperationException($"The instance event {@event.GetType().Name} is not a known case."),
     };
@@ -165,20 +166,42 @@ internal static class InstanceMachine
 
     private static InstanceStep StartSettled(InstanceEntry entry, InstanceState result, DateTimeOffset now) => entry.Phase switch
     {
-        InstancePhase.Starting starting => Settle(entry, starting.On, starting.Attempts, false, result, now),
-        InstancePhase.Reloading reloading => Settle(entry, reloading.On, 0, false, result, now),
+        InstancePhase.Starting starting => Settle(entry, starting.On, starting.Attempts, false, starting.Attempts > 0 ? new Recovery(starting.Attempts, now) : null, result, now),
+        InstancePhase.Reloading reloading => Settle(entry, reloading.On, 0, false, null, result, now),
         InstancePhase.Confirming { Moved: true, ReloadAfter: false } confirming when entry.Want == Want.Wanted && result is InstanceState.Running same && same.Incarnation == confirming.Previous.Observed.Incarnation => BeginMoved(entry),
-        InstancePhase.Confirming confirming => Settle(entry, confirming.Previous.Observed.LoadedBuild, 0, confirming.ReloadAfter, result, now),
+        InstancePhase.Confirming confirming => Settle(entry, confirming.Previous.Observed.LoadedBuild, 0, confirming.ReloadAfter, RecoveryAfter(confirming.Previous, result, now), result, now),
         _ => Keep(entry),
     };
 
-    private static InstanceStep Settle(InstanceEntry entry, InstanceBuild started, int attempts, bool reloadAfter, InstanceState result, DateTimeOffset now) => result switch
+    private static InstanceStep Settle(InstanceEntry entry, InstanceBuild started, int attempts, bool reloadAfter, Recovery? recovery, InstanceState result, DateTimeOffset now) => result switch
     {
         InstanceState.Running running when reloadAfter && entry.Want == Want.Wanted => Restart(entry with { Phase = new InstancePhase.Running(running) }),
-        InstanceState.Running running => Reconcile(entry with { Phase = new InstancePhase.Running(running) }, now, sweep: false),
+        InstanceState.Running running => Reconcile(entry with { Phase = new InstancePhase.Running(running, recovery) }, now, sweep: false),
         InstanceState.Failed failed => Failed(entry with { Phase = Failure(started, attempts, failed.Fault, now) }, now),
         _ => Failed(entry with { Phase = Failure(started, attempts, Unexpected(result), now) }, now),
     };
+
+    private static Recovery? RecoveryAfter(InstancePhase.Running previous, InstanceState result, DateTimeOffset now) =>
+        result is InstanceState.Running running && running.Incarnation != previous.Observed.Incarnation && previous.Recovery is { } recovery
+            ? recovery with { Since = now }
+            : previous.Recovery;
+
+    private static InstanceStep Ended(InstanceEntry entry, InstanceEvent.Ended ended, DateTimeOffset now) => entry.Phase switch
+    {
+        InstancePhase.Running running when running.Observed.Incarnation == ended.Incarnation => EndedRunning(entry, running, ended.Fault, now),
+        InstancePhase.Confirming confirming when confirming.Previous.Observed.Incarnation == ended.Incarnation => EndedRunning(entry, confirming.Previous, ended.Fault, now),
+        InstancePhase.Starting or InstancePhase.Reloading or InstancePhase.Confirming => Keep(entry with { EarlyEnd = ended }),
+        _ => Keep(entry),
+    };
+
+    private static InstanceStep EndedRunning(InstanceEntry entry, InstancePhase.Running running, Fault fault, DateTimeOffset now)
+    {
+        var failures = running.Recovery is { } recovery && now - recovery.Since < StartBackoff.ForgivenAfter ? recovery.Failures : 0;
+        return Reconcile(entry with { Phase = NextBackOff(failures, running.Observed.LoadedBuild, fault, now) }, now, sweep: false);
+    }
+
+    private static InstanceStep WithEarlyEnd(InstanceStep step, InstanceEvent.Ended? early, DateTimeOffset now) =>
+        early is not null && step.Entry is { Phase: InstancePhase.Running } entry ? Ended(entry, early, now) : step;
 
     private static InstanceStep Failed(InstanceEntry entry, DateTimeOffset now) =>
         Reconcile(entry, now, sweep: entry.Phase is InstancePhase.Unknown unknown && IsDue(unknown.After, now));

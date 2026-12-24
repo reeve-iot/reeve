@@ -5,6 +5,7 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
+using Reeve.Application.Versioning;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -157,7 +158,7 @@ internal sealed partial class PluginRepositoryAdministration(
     private static PluginInstallFailedException RepositoryNotFound(Guid repositoryId) =>
         new(PluginRepositoryService.RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
 
-    public async Task<IReadOnlyCollection<PluginRepositoryReleaseDto>> ListReleasesAsync(Guid actorUserId, Guid repositoryId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyCollection<PluginRepositoryReleaseDto>> ListReleasesAsync(Guid actorUserId, Guid repositoryId, IHostRuntimeVersion hostRuntime, CancellationToken cancellationToken = default)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
@@ -166,7 +167,7 @@ internal sealed partial class PluginRepositoryAdministration(
             .Where(r => r.RepositoryId == repositoryId)
             .ToListAsync(cancellationToken);
 
-        return PluginReleaseOrdering.OrderBySemverDesc(releases).Select(MapReleaseToDto).ToArray();
+        return PluginReleaseOrdering.OrderBySemverDesc(releases).Select(release => MapReleaseToDto(release, hostRuntime)).ToArray();
     }
 
     public async Task<PluginRepositoryDto> SetSigningKeyAsync(Guid actorUserId, Guid repositoryId, SetPluginRepositorySigningKeyRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
@@ -258,7 +259,8 @@ internal sealed partial class PluginRepositoryAdministration(
                 && trusted.Trusted.Any(k => string.Equals(k.PublicKeyMlDsa65, repo.ProposedPublicKeyMlDsa65, StringComparison.Ordinal)),
             trusted.Trusted.Count);
 
-    private static PluginRepositoryReleaseDto MapReleaseToDto(PluginRepositoryRelease r) =>
+    private static PluginRepositoryReleaseDto MapReleaseToDto(PluginRepositoryRelease r, IHostRuntimeVersion hostRuntime) =>
         new(r.Id, r.RepositoryId, r.Version, r.ReleasedAtUtc, r.ManifestJson,
-            r.AssetDownloadUrl, r.Sha256, r.IsYanked, r.CreatedAtUtc);
+            r.AssetDownloadUrl, r.Sha256, r.IsYanked, r.CreatedAtUtc,
+            PluginReleaseManifest.PlatformRefusal(r.ManifestJson, hostRuntime));
 }

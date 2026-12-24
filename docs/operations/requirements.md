@@ -24,6 +24,11 @@ Bring your own; see [Observability](observability.md) and [Backup and restore](b
 - **Images.** The published images (`ghcr.io/reeve-iot/reeve-backend`, `reeve-frontend`, `reeve-matter-bridge` and `reeve-media-plane`) are multi-architecture images for linux/amd64 and linux/arm64. The backend image is built on Microsoft's
   `aspnet:11.0` image, whose userland is Ubuntu 26.04 LTS (glibc 2.43, OpenSSL 3.5); an image you derive from it
   installs Ubuntu 26.04 packages. The machine's own distribution does not matter to the containers.
+- **Kernel.** Linux 6.12 or later with Landlock is recommended on the machines that run plugin pools, because it is what
+  keeps [native plugins](plugin-pools.md#native-plugins-in-a-pool) from the files and processes of the pool and of each
+  other. They run without it, and the pool logs a Warning.
+- **One architecture for backend and pools.** A native plugin is installed for the platform of the backend, so in a
+  Kubernetes cluster with amd64 and arm64 nodes keep the backend and the pools on one of them.
 - **Docker Compose.** Linux with Docker Engine and the Compose plugin, and `openssl` for the setup script. Reeve
   runs pools and plugin containers through the daemon's socket, which `setup.sh` sets up; rootless Docker works too. See [The Docker socket](deployment.md#the-docker-socket). Podman works best-effort through its
   Docker-compatible socket.
@@ -88,8 +93,7 @@ install or update holds its new artifact beside what is already resident. Raise 
 running, none of them attached to a real device, the pool process held about 160 MiB, flat over two hours, and the
 container's memory, which is what the limit counts, was between 434 and 552 MiB in the samples, about half of the
 chart's 1 GiB limit; the measured stack set no limit. Devices and their traffic add to that, and this is one
-measurement, not a guarantee. The cluster library's default timings are sized for a small node of the Raspberry Pi 4
-class; see [Running multiple replicas](running-multiple-replicas.md#timings). Disk use is dominated by telemetry history
+measurement, not a guarantee. Disk use is dominated by telemetry history
 and its retention; see [History and retention](configuration.md#history-and-retention).
 
 ## Database
@@ -103,8 +107,8 @@ and its retention; see [History and retention](configuration.md#history-and-rete
   schema `cluster` of the application database, installs and replaces its tables itself, and needs no backup for it. It
   can live in another database instead (`ConnectionStrings:ClusterStore`), which needs no TimescaleDB. See
   [the cluster store](deployment.md#the-cluster-store).
-- `transaction_timeout` and `statement_timeout` at 0 for the application role, the database and the server;
-  the backend refuses a connection that has either.
+- `transaction_timeout` and `statement_timeout` at 0 for the application role, the database and the server:
+  a timeout cuts a long migration or the upload of a large object.
 - With a standby, asynchronous replication, or synchronous replication that prefers availability; see
   [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg).
 - Enough `max_connections` for every replica's pools; see [Database](configuration.md#database).

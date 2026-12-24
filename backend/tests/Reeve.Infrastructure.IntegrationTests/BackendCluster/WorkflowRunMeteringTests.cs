@@ -37,16 +37,16 @@ public sealed class WorkflowRunMeteringTests : IAsyncLifetime
         var second = world.Board.HoldFirst("b", honorsCancellation: true);
         var id = await world.AdmitAsync();
         await world.Grain(world.Cluster.Silos[0], id).Run();
-        var fenced = await first.Entered.WaitAsync(WorkflowRunWorld.Generous);
+        var stopping = await first.Entered.WaitAsync(WorkflowRunWorld.Generous);
         world.Meter.Executing.Should().Be(1);
-        world.Meter.ExecutingOn(fenced).Should().Be(1);
+        world.Meter.ExecutingOn(stopping).Should().Be(1);
 
-        world.EligibilityOf(fenced).Fence();
+        world.AnnounceStop(stopping);
         first.Release();
         var taker = await second.Entered.WaitAsync(WorkflowRunWorld.Generous);
 
-        taker.Should().NotBe(fenced);
-        await UntilAsync(() => world.Meter.ExecutingOn(fenced) == 0, "the silo that handed the run over still counts it");
+        taker.Should().NotBe(stopping);
+        await UntilAsync(() => world.Meter.ExecutingOn(stopping) == 0, "the silo that handed the run over still counts it");
         world.Meter.ExecutingOn(taker).Should().Be(1);
         world.Meter.Executing.Should().Be(1);
         second.Release();

@@ -76,7 +76,6 @@ Deployment do.
 | Brute-force protection allows several times the configured attempts | Limits and the failed-sign-in lock count per replica | Lower `Auth:Lockout:MaxAttempts` or the policy's limit if the number of replicas makes them too generous |
 | A change made in the web application shows on some requests and not on others | The message of the change does not reach a replica, which works with its earlier state until it does | Check the backend replicas' connections to each other ([ports](running-multiple-replicas.md#requests-between-replicas)) |
 | Requests answer 503 "The configuration ... is not loaded on this replica yet", or the alert `configuration.not_loaded` is open | The replica cannot load the named group from the primary database. It tries again every 5 seconds and works with the last state it loaded, if it has one | Read the error in the replica's log and check its path to the primary database. A restart does not help while the load fails |
-| Every replica logs that an acknowledged write may be lost on a failover | The cluster library's synchronous-replication check: the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`. It is a warning in the log and the `replication` status section; readiness is not affected | Nothing to do when you chose asynchronous replication: set `Cluster:CheckSynchronousReplication` to `false` to silence it. Otherwise make the standby synchronous; see [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg) |
 | A host just added to the egress allowlist is still refused, but only sometimes | A replica has not reloaded the allowlist yet, which takes moments unless the other replicas cannot reach it | Retry after a minute. If it is still refused, look for the alert `configuration.not_loaded` for `Egress` |
 | A paused debugger session vanishes, or its run goes on past breakpoints | The session lives in one replica's memory, and a run that loses its replica goes on without its debugger | Start the debug run again |
 | A command fails although the device carried it out | The replica that held the adapter's session stopped, or did not answer, before the response came back; a command is sent once and never repeated | Read the device's state, then send the command again if it is still needed |
@@ -179,8 +178,12 @@ Matter bridge symptoms are in [the Matter bridge guide](matter-bridge.md#trouble
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| A plugin installs successfully and never starts | The loaded factory's plugin type identifier differs from the manifest's, or the artifact is not a real managed assembly | Read the instance error and the identity-mismatch audit entry. The publisher must fix the manifest or the build |
+| A plugin installs successfully and never starts | The loaded factory's plugin type identifier differs from the manifest's, or the artifact is neither a managed assembly nor a program the pool can start | Read the instance error and the identity-mismatch audit entry. The publisher must fix the manifest or the build |
 | A plugin's instances are *Faulted* with "The files of the plugin '…' … are not available: …" | Object storage has no usable copy of the installed artifact, and the plugin's repository cannot supply the same bytes | Read the reason in the text. Repair the object storage or the repository; when neither can supply the files, install the plugin again ([where an installed artifact lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)) |
+| An instance is *Faulted* with "The plugin's process ended with exit code …" or "The plugin's process was ended by the signal …" | The program of a native plugin ended. The text holds the last lines it wrote to its standard error. `SIGKILL` without such a line often means that the container ran out of memory | The pool starts it again with growing delays, and the other plugins go on. If it repeats, read the plugin's lines in the pool's log, update or disable the plugin and report it to its publisher. A plugin that needs more than 512 MiB needs a higher [memory limit](plugin-pools.md#settings-of-the-pool) |
+| An instance is *Faulted* with "The plugin's process was not ready within 15 s." | The program of a native plugin did not connect to the pool in time: it hangs before it calls the library, or the machine is overloaded | The start is tried again. If it repeats, report it to the publisher |
+| A release offers no install and reads "The plugin is built for … ; this host runs on …" (`runtime_identifier_unsupported`) | A native plugin has no build for the platform of the backend | Ask the publisher for a build for that platform |
+| The pool logs "The kernel of this machine has no Landlock, so native plugins of this pool can read each other's files and the pool's", or names an old version of Landlock | The kernel is older than Linux 6.12, or Landlock is not among its active security modules | Native plugins run all the same. Update the kernel, or add `landlock` to the kernel's `lsm=` list, and restart the pool |
 | A newly published plugin never appears in the marketplace | An index refresh returned unchanged, or one bad entry failed the whole materialisation pass | Re-pointing an index keeps the old validator and can produce a false unchanged |
 | Every release of a repository suddenly reports verification failed | The wrong public key is pinned | Verify a real release offline before pinning. The signed payload is the manifest's artifact hash, not the release row's stored digest — checking the wrong one fails for every release and looks exactly like a wrong key |
 | A previously verified plugin drops to unsigned after a key change | Setting or clearing a key immediately revalidates that repository's installed instances | Deliberate. A stale verified status would make the next update look like a dropped signature |
@@ -229,10 +232,10 @@ Matter bridge symptoms are in [the Matter bridge guide](matter-bridge.md#trouble
 | Deleting a plugin instance answers 409, saying some of its workload instances did not reach Terminating | A workload row could not be moved to Terminating, and deleting the instance would orphan it: the teardown faulted, an operator-owned row's credential could not be revoked, or the row's write lost a race three times in a row | The delete retries the teardown up to three times first. The instance is then disabled and marked Deleting, and no replica starts it again: enabling, updating and reloading it answer 409, and the plugin list offers only Delete. Retry the delete, which continues the teardown. If it keeps refusing, look for the workload library's "Failed to begin uninstall of workload instance" error for each blocked row |
 | A workload stays in `Terminating` and its teardown never finishes (the provider is gone, or the runtime cannot be reached) | The platform deletes the row only after the provider confirms the runtime is gone, and it keeps retrying. When the provider can never answer, the `.stuck` Repairs issue is raised after `Workloads:Repairs:StuckWarningAfterSeconds` (15 minutes by default) | On the plugin's Deployment page choose **Forget workload** (it needs the integration-management permission and the workload operations switch on). The platform then stops tracking the workload, deletes its record and revokes its credentials once, calls no provider, and audits `workloads.forget`. Remove the leftover runtime and volumes yourself (containers carry the label `dev.reeve-iot.workload-instance`, pods `reeve-iot.dev/workload-instance`). It is refused with 409 for a row that is not stuck in `Terminating` and while the plugin has an update in progress (`POST /api/workloads/{id}/forget`) |
 
-### A native plugin type the backend refuses
+### A plugin type the backend refuses
 
-The backend reads a native plugin's factory, workflow blocks and alert subscribers from the `declared`
-section of its `reeve-plugin.json` and loads no assembly to do so; the pool describes the assembly at the first use of
+The backend reads a plugin's factory, workflow blocks and alert subscribers from the `declared`
+section of its `reeve-plugin.json` and runs no plugin code to do so; the pool describes the plugin at the first use of
 the type on each pool process and the backend compares the answer with the section. A type that is refused stays
 installed with its grant, consent, files and workloads, and only its code does not run. The stored refusal has one code
 and one text. Every instance of the type reads `Faulted` with the failure that carries it, which ends with a sentence
@@ -259,13 +262,15 @@ code. What to do for each:
 - `block_declaration_refused`: the release declares a workflow block this host's workflow library refuses. The text
   names the block ids and a fixed reason per block. The publisher builds against this host's workflow library.
 - `declaration_mismatch`: the assembly beside the manifest differs from the section. The text names the first differing
-  member path, for example `parts.blocks[1].inputs[0].type`, and no value. The stored text ends with the pool that
+  member path, for example `parts.blocks[1].inputs[0].type`, and no value. For a native plugin it says which operation
+  its program does not answer. The stored text ends with the pool that
   refused, and an instance reads it followed by the sentence above. Reinstall the plugin or update it. A plugin whose
   declared text is built from its runtime environment can differ on some hosts, so it is refused at the first use on
   those: the publisher builds declared texts from constants.
 - `type_not_found`, `assembly_not_loadable`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`,
-  `response_too_large`, `malformed_response`: the pool could not describe the assembly or the assembly does not export
-  the type. The stored text is the pool's, names a file, never a directory, and ends with the pool that refused, and an
+  `response_too_large`, `malformed_response`: the pool could not describe the plugin or its code does not hold
+  the type. For a native plugin `assembly_not_loadable` says that its program could not be started, ended at once or
+  brought its own `libreeve.so.1`. The stored text is the pool's, names a file, never a directory, and ends with the pool that refused, and an
   instance reads it followed by the sentence above; for `preflight_host_type_missing` it names the host types the plugin
   lacks and needs a release built for this host. Reinstall or update the plugin.
 - `pool_not_running`: the pool was not up for the verification. The report is the one described under [what "not
@@ -323,7 +328,7 @@ Two starts are refused before the first migration step, and the log says what to
 
 - `Plugins:Pools:Default:Token and Plugins:Pools:Default:RequiredProcesses are not read` names the leftover settings
   (and `Plugins__Pools__Default__Token_FILE`): remove them, start, then deploy a pool in the panel, make it the default
-  and assign the native types the start lists ([upgrading](upgrading.md#plugin-pools-are-reeve-applications)).
+  and assign the plugin types the start lists ([upgrading](upgrading.md#plugin-pools-are-reeve-applications)).
 - `Managed:Pools is not read` names a leftover `Managed:Pools` section: remove it and every `Managed__Pools__`
   variable, start, then deploy the pools in Extensions > Plugins > Pools.
 
@@ -351,15 +356,15 @@ dialog that sent the request, which stays open.
 | `pool_delete_timed_out` | 409 | The delete did not finish within 53 s (the workload's teardown or the cluster database was slow); what it removed stays removed, and the pool's token is revoked | Delete the pool again, or give it a new token |
 | `pool_default_changed` | 409 | Another change of the default pool committed first | Reload the pools and make the pool the default again |
 | `no_plugin_pool` | 409 | An install or an update from a repository was refused because no pool exists | Deploy a pool in the Pools tab and make it the default |
-| `install_pool_required` | 409 | No pool is the default and the install of a native type named no pool | Choose a pool in the install dialog, or make a pool the default |
+| `install_pool_required` | 409 | No pool is the default and the install of a plugin type named no pool | Choose a pool in the install dialog, or make a pool the default |
 | `install_pool_unknown` | 422 | The pool the install named does not exist, or was deleted while the install ran | Choose an existing pool |
 | `install_pool_differs` | 409 | An update named another pool than the one its type runs in | Move the type in the Pools tab; an update keeps its pool |
-| `plugin_type_unplaced` | none (the health text of an instance) | A native type is in no pool, so its instances do not run | Assign the type to a pool in the Pools tab; it starts without a restart |
+| `plugin_type_unplaced` | none (the health text of an instance) | A plugin type is in no pool, so its instances do not run | Assign the type to a pool in the Pools tab; it starts without a restart |
 | `type_not_offered` | 409 | The type is installed at a version this host does not offer | The type's registration record and its instances say why |
-| `type_not_pooled` | 409 | The type is not a native type that runs in a pool | Nothing to move |
+| `type_not_pooled` | 409 | The type is not a plugin type that runs in a pool | Nothing to move |
 | `pool_not_connected` | 409 | The target pool has no connected client on this replica; the text says the pool is "not connected" | Start the pool on its card in the Pools tab, or wait for the workload provider to start it again, and read its own log, see [a pool does not connect](#a-pool-does-not-connect) |
 | `egress_proxy_not_configured` | 409 | The type uses network egress and the backend has no `Plugins:Pools:EgressProxy` | See below |
-| `verification_refused` | 409 | The target pool described the build and refused it; the text ends with the pool's name and "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it." | Read the cause in the text ([a native plugin type the backend refuses](#a-native-plugin-type-the-backend-refuses)). When the pool's image was repaired, install the type again at the same version or restart the backend: restarting the pool clears nothing |
+| `verification_refused` | 409 | The target pool described the build and refused it; the text ends with the pool's name and "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it." | Read the cause in the text ([a plugin type the backend refuses](#a-plugin-type-the-backend-refuses)). When the pool's image was repaired, install the type again at the same version or restart the backend: restarting the pool clears nothing |
 | `pool_not_answering` | 409 | The pool could not complete the verification (it ended, overran 30 seconds or could not fetch the build); nothing changed | Try again |
 | `assignment_changed` | 409 | Another request changed the type's assignment at the same moment; nothing changed | Read the tab and try again |
 | `plugin_files_unreadable` | 409 | The backend cannot list the type's files, or the list is over 768 KiB; the text says what is wrong | Update the plugin; a build of several thousand files cannot run in an extra pool |
@@ -528,7 +533,7 @@ Media plane symptoms (MediaMTX, the remux, switched-off transports, STUN) are in
 | A parked run does not go on | For a trigger wait, the referenced trigger belongs to a disabled automation or has a type that does not exist. A block of the run may be unregistered | Check the run history and the backend log |
 | A woken run behaves as though it were the old graph | It is. Runs are pinned to the version tree current when they started | Edits reach only new runs |
 | A run fails naming an unavailable pinned version | The pinned version, or a sub-workflow that was unpublished when the run started, is gone | Publish the child and re-run. There is deliberately no fallback |
-| Runs pile up in a running state, or a sleeping run never wakes | The database does not answer, every replica is fenced (it has lost contact with the others or the database and stops taking work until it is back), or a block of the run is not registered | Check the path to the primary database and the backend log |
+| Runs pile up in a running state, or a sleeping run never wakes | The database does not answer, or a block of the run is not registered | Check the path to the primary database and the backend log |
 | An expression wait polls a device every few seconds for hours | It references a raw device value; even a constant expression polls | Wrap the condition in a helper. That is the one lever over polling cadence |
 | An automation never fires, and System status shows `automation.trigger_unarmed`: "Automation '{name}': triggers that can never fire: {n} ({reasons})" | The type of a trigger does not exist, or its schedule or configuration is invalid. The message names each reason | Correct the trigger, remove it or choose another type. The alert clears within a minute |
 | A scheduled automation did not run, and System status shows `automation.schedule_missed`: "Automation '{name}' did not run at {time}: Reeve was not available." | No replica could start it within 10 minutes of its due time (the backend or PostgreSQL was away), or its start failed or took longer than 30 seconds. The time is the first missed one | Start the automation by hand if it still matters, and look in the backend log for the reason. An occurrence at most 10 minutes late runs by itself |

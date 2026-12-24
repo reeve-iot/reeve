@@ -26,7 +26,13 @@ certificate, the cap of a request's HTTP version at HTTP/2, so no request leaves
 The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a project reference to
 `Reeve.PluginAbstractions` only and a compile closure of the `Reeve.*` assemblies that project reaches
 (`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.PluginHost.Protocol`, `Reeve.PluginHost.Grains`, `Reeve.Egress` and `Reeve.PluginPackaging`; `Reeve.Infrastructure`
-has no list.
+has no list. `Reeve.PluginHost` admits `Reeve.PluginHost.Runtime` as well.
+
+`Reeve.PluginHost.Runtime` holds what runs a plugin and is the same in the pool process and in the library of a native
+plugin: the facades, the egress client, feeds, flows, blocks and metrics. It references `Reeve.PluginHost.Protocol` and
+`Reeve.Egress` only, no Orleans and no ASP.NET Core, and it compiles ahead of time, so it uses no reflection that
+trimming breaks. `Reeve.PluginHost.Native` is that library, `libreeve.so.1`, and references `Reeve.PluginHost.Runtime`
+only. No project but its tests references `Reeve.PluginHost.Native`.
 
 `Reeve.PluginHost.Grains` holds the Orleans grain interfaces and the `[GenerateSerializer]` records of a plugin pool's
 cluster, and the wire records, routes and certificate validator of the pool cluster's HTTP store. The build enforces its own references: it takes no `Reeve.*` project and compiles against no `Reeve.*`
@@ -46,10 +52,12 @@ the alert subscribers of a plugin are read from the `declared` section of its ma
 
 ### The plugin reference set
 
-A plugin references only the plugin-abstractions package, the contracts package, the plugin-authoring helpers,
+A .NET plugin references only the plugin-abstractions package, the contracts package, the plugin-authoring helpers,
 the shared adapter wire-protocol contracts and NuGet packages, never the application, infrastructure, domain or
 API-contracts assemblies. Those are the only assemblies shared with a plugin's load context. Anything else a plugin
-ships loads isolated, and a shared type whose identity splits fails with a missing-method error at first use.
+ships loads isolated, and a shared type whose identity splits fails with a missing-method error at first use. A native
+plugin references `reeve.h` of the SDK and links `libreeve.so.1`; it never ships that library, and the install and the
+pool refuse a build that does.
 
 The plugin SDK is not in this repository. Its projects live in the SDK repository and reach the host as NuGet packages
 at the one version in `ReeveSdkVersion` (`Directory.Packages.props`), and the build refuses a package downgrade
@@ -97,21 +105,22 @@ A plugin owns all vendor-to-canonical translation in both directions. It emits c
 canonical commands. No framework, API or client code parses a vendor key, coerces a wire value or branches on
 vendor identity.
 
-### A native plugin is trusted code, not a sandbox
+### A plugin is trusted code, not a sandbox
 
-For a native plugin the permission model is consent, least privilege and an audit trail, not containment. It can
+For a plugin the permission model is consent, least privilege and an audit trail, not containment. It can
 reach past its grants by reflection or its own socket. A plugin escaping its grants is not a vulnerability in itself.
 
 ### The backend loads no plugin assembly, and the manifest's section is the only source
 
-The backend never loads the assembly of a plugin into its own process. It builds a native plugin's factory, discovery
+The backend never loads the assembly of a plugin into its own process and never starts the program of a native one. It builds a plugin's factory, discovery
 matchers, workflow blocks and alert subscribers from the `declared` section of the plugin's
 `reeve-plugin.json`: when it reads the installation records, when an instance starts and when a flow opens a scope. The install gate
 judges the section and reads no code. The pool reads the assembly, and it does so to check the claim, not to supply it:
 a type is described on each pool process before its first use, and the backend refuses the type when the description
 differs from the section. The assembly is hashed once per file, length and write time, never read whole to open a scope
 or start an instance. A manifest without a section, or with one the backend refuses, makes its type unavailable and its
-instances fault with the refusal's text, which for a missing declaration says to update the plugin. The code that reads
+instances fault with the refusal's text, which for a missing declaration says to update the plugin. For a native plugin the pool starts the program and compares
+what it can do with the section. The code that reads
 the assembly does not step in for it: no code path falls back to loading the plugin, and a development build without a
 manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement and the
 update gates) read it whatever its declaration says; the points that
@@ -171,7 +180,7 @@ A plugin's code runs in one pool. A pool process is
 replaced or moved, and a frozen or cut-off process can outlive its replacement until it learns that its silo was declared
 dead, so a plugin keeps no device state in memory. It takes the connection-ownership lease before opening a long-lived
 connection, polls it, and self-fences when it is lost. A probe failure counts as lease loss. A pooled plugin gets the
-same lease from its pool, which grants it for the run of the instance, with no cluster mutex behind it. Only two things
+same lease from its pool, which grants it for the run of the instance, with no lock on the backend behind it. Only two things
 bound an overlap of two copies of a pooled instance: the backend does not start an instance in a pool while the pool it
 left answers that it may hold a copy ([the move of a type](plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)), and a
 pool process whose silo was declared dead stops that silo with its instances and starts a new one. The differences are
@@ -196,7 +205,7 @@ unique indexes on installations and auto-update subscriptions stay as a backstop
 ### A plugin's entry, hash, signature and floor come from one resolver
 
 Everything the host reads off a release manifest goes through `PluginEntryResolver`: the hash, signature and
-compatibility floor for every manifest kind, and the entry file for a native manifest. No other code reads `dllAssetName`, `signature` or `minSdkVersion`, so no two gates disagree. A release's build is chosen at load time by `PluginBuildSelector` from the declared builds, the running runtime and the SDK version the host provides, and every floor is judged by the SDK's `SdkCompatibility.Judge`: a plugin's floor is compared with the SDK this host provides, never with the application version. A manifest that was signed with a retired algorithm is told apart from the manifest text alone, before any strict reader parses it (`signature_retired`).
+compatibility floor for every manifest kind, and the entry file for a plugin manifest. No other code reads `dllAssetName`, `executable`, `signature` or `minSdkVersion`, so no two gates disagree. A release's build is chosen at load time by `PluginBuildSelector` from the declared builds, the running runtime, the platform and the SDK version the host provides, and every floor is judged by the SDK's `SdkCompatibility.Judge`: a plugin's floor is compared with the SDK this host provides, never with the application version. A manifest that was signed with a retired algorithm is told apart from the manifest text alone, before any strict reader parses it (`signature_retired`).
 
 ### The install order is fixed and non-bypassable
 
@@ -328,7 +337,7 @@ backend, and nothing but that image and the pool process that presents a token t
 a frame or message needs no compatibility shim: a call between two builds that cannot carry it fails and is repeated by the side that made it. While a pool runs a build other than the replica's, a describe failure that would judge a type's build is not kept as a verdict, and the next ensure repeats it. The sides can also differ for much longer than one rollout, as a pool that was forgotten on an old image, and that is the case the fault `BuildMismatch` names.
 
 One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the
-parts descriptor and every record they reach, are persisted in a native plugin's `reeve-plugin.json` under
+parts descriptor and every record they reach, are persisted in a plugin's `reeve-plugin.json` under
 `declared.schemaVersion`, and a plugin author's tool writes them for a release that is read long after the build that
 wrote it. They are SDK types, and their growth rules and the test that pins them against drift are in
 [the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/architecture/constraints.md); the host reads
@@ -345,7 +354,7 @@ next retire of any context releases the caches, and a pool restarts instances fa
 runs plugin instances](plugins.md#the-pool-runs-plugin-instances), [type
 scopes](plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)). The release is not replaced by
 serializer options or a resolver that keep the pool's own calls out of the cache: the plugin's calls fill the same
-caches ([the release](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)).
+caches ([the release](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-plugin-code-ends)).
 
 ### A pool's cluster store is scoped by its token and nothing the request says
 
@@ -669,7 +678,7 @@ may add a key or an index on one, so the library chain runs first. The boot orde
 workflow migrator, the host migrations, then the workloads migrator.
 
 The API applies pending migrations at startup, then runs seeders. One replica takes the
-boot lock (`BootLock`, a session advisory lock) while the others wait for it, so operators need no separate
+boot lock (`SessionLocks`, a session advisory lock) while the others wait for it, so operators need no separate
 migration step. The [start check](cluster.md#the-start-check) decides whether a build may migrate: it refuses a database
 that is newer than the build, and a pending migration while another backend runs.
 
@@ -697,11 +706,11 @@ lock mode and single-statement atomicity, and `tools/sql-plan-compare` compares 
 ### Advisory locks
 
 The host takes an advisory lock through `Reeve.EntityFrameworkCore.AdvisoryLocks` (`AdvisoryXactLockAsync` on the
-context's transaction, `AdvisorySessionLock` in `BootLock`), never a hand-written `pg_advisory_*` statement. The
+context's transaction, `AdvisorySessionLock` in `SessionLocks`), never a hand-written `pg_advisory_*` statement. The
 package throws outside a transaction, so a call site that may run on the in-memory provider keeps its provider
 guard. `ObjectStorageAuthority` stays raw.
 
-The host passes its own keys explicitly: a SHA-256 name hash (`BootLock.KeyOf`, the `*AdvisoryLock.Key` classes)
+The host passes its own keys explicitly: a SHA-256 name hash (`SessionLocks.KeyOf`, the `*AdvisoryLock.Key` classes)
 through `FromRaw`, and a prefixed text name through `FromHashedText`. A key already in use is never moved to a
 namespace. Namespace ids are part of the lock identity and are never reused or renumbered. A new namespaced key
 registers its namespace in the composition root.
@@ -709,15 +718,14 @@ registers its namespace in the composition root.
 | Id | Name | Owner |
 |---|---|---|
 | 1 | `reeve.host` | this repository |
-| 2 | `reeve.cluster` | the cluster library |
+| 2 | none | not to be used again |
 | 3 | `reeve.workflow` | the workflow library |
 | 4 | `reeve.workloads` | the workloads library |
-| 21061 | `reeve.cluster.raw-keys` | the cluster library (its raw ASCII keys `REEVCLOG` and `REEVMIGR`) |
+| 21061 | none | not to be used again |
 
-No code takes a session advisory lock outside `BootLock`. A session lock
-outlives the work that took it and knows nothing of a fence or a drain, so a fenced replica would keep exclusive
-work while a peer takes it over. Owned work takes a cluster mutex (`IClusterMutexProvider`), and a short critical
-section takes the transaction-scoped form.
+No code takes a session advisory lock outside `SessionLocks`, which the start and the workflow sweeps use. A session lock
+ends with its connection, and the work under it does not notice, so it guards only work that another replica may repeat.
+Exclusive work is a [grain](#exclusive-work-is-a-grain), and a short critical section takes the transaction-scoped form.
 
 ### A lost race is told apart from contention only by `DatabaseContention`
 
@@ -810,8 +818,7 @@ The host registers one `TimeProvider`, the workflow clock, and code that schedul
 
 ### Hosted services stop in reverse registration order
 
-Requests the replica took finish before the cluster library publishes its `draining` row for peers to adopt. A hosted service that must
-finish before peers adopt the replica's work registers after the library's (`ClusterHostRegistration`).
+The backend silo stops after every other hosted service, so a service can still call grains while it stops.
 
 ### A grain decides nothing about a run's or a budget's state
 
@@ -914,53 +921,17 @@ Persist correctness-critical state to shared infrastructure. A local cache is fi
 
 What a user may see or do is decided from the `access` state the replica holds, through `IConfigView<AccessState>`. The rules live on `AccessState` alone; `IAuthorizationService` and `DeviceAccessContextProvider` ask it, and a feature service neither repeats a rule nor keeps a copy, so a change is visible as soon as the replica has reloaded the state. A user the state does not hold has no rights; only the session's grant source asks the database for such a user. The household time zone is the one input from another state, the home. A replica without a loaded state refuses an access check with 503 and skips a push. A replica cut off from the database decides from the last state it loaded.
 
-### Exclusive work is placed by the cluster library
+### Exclusive work is a grain
 
-Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Exclusive work that is bound to the tenure of a serving replica is a unit kind registered with the library, which places it on one serving replica. New periodic work is not a unit kind but a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step). Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
+Every replica, a single replica included, is a silo of the backend cluster. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Work that must run on one replica is a grain, whose one activation Orleans places: periodic work is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), and work that has to keep state or connections is a home singleton. An exclusion per key is a grain per key. No feature brings a lease or a lock table of its own.
 
-The tenures, the leases and the wait set of a configuration write follow the library's members. What a person sees of the replicas, their builds included, comes from the membership of the backend cluster through [the fleet reader](cluster.md#replica-status-and-alerting). Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`, never on the library's epoch, which also changes on an in-process fence and rejoin.
+A holder cannot learn in time that it was replaced, so two activations can overlap for a moment while a silo is dying. Database effects are therefore conditioned on the stored row, and an effect outside the database is claimed there first or is safe to repeat. A workflow run's every commit is conditioned on its stored row. A plugin's connection lease is granted by the pool and ends when the instance's run ends. A flow step holds a turn of the flow's dialog grain, and what it writes after the turn or the flow ended is refused.
 
-### A per-key mutex is a held slot that its holder checks
+What a person sees of the replicas, their builds included, comes from the membership of the backend cluster through [the fleet reader](cluster.md#replica-status-and-alerting). Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`.
 
-`IClusterMutexProvider` is the per-key mutex. It lives for `ClusterMutex:TimeToLive` (default 30 s) and renews every `ClusterMutex:RenewInterval` (default 10 s). `TryAcquireAsync` answers `null` when the key is held or the replica is not serving, and a database error throws. Treat both as transient and retry. There is no re-entry.
+### A replica that stops starts no further block
 
-`Lost` is final and never re-arms. It fires at fence step 0, at drain start, on a renewal answered `Ended` or `NotServing`, when the validity deadline passes, and on disposal. Code that holds a mutex checks `Lost` or `IsValidAsync` before each effect and releases when `Lost` fires. `RemainingValidity` is the time until the validity deadline, counted from the start of the acquire or of the last successful renewal, and zero once `Lost` fires; a peer cannot take the slot while it is above zero. A read at or past the deadline fires `Lost` on the reading thread, so `IsValidAsync` and `RemainingValidity` are never read under a lock. A mutex that read invalid stays invalid, so the holder acquires a new one. A crashed holder's key frees at its time to live.
-
-### The tenure contract
-
-A tenure is a unit kind's ownership with its fencing token, or a held mutex. A holder cannot learn from the database in time that it lost a tenure, so the work is bound to the tenure and not the other way round.
-
-1. `Lost` is final and fires early: at fence step 0 and at drain start for a unit and a mutex alike. Every validity check includes it.
-2. Readmission takes a new tenure: a new placement and token for a unit, a new acquire for a mutex.
-3. A fenced member's tenures end at fence step 3. Nothing extends them.
-4. A draining member's slot stays held, and peers stay excluded, until its holder releases it or its renewal lapses.
-5. Database effects are fenced writes or compare-and-sets, so they never overlap. An external effect may overlap a peer's by at most its holder's bound, and every new holder states that bound where it acts.
-
-| Event | Tenure ends | A peer may take it |
-|---|---|---|
-| Fence step 0 (stalled renewal or fault) | not yet, but `Lost` is already set | no |
-| Fence step 3 | yes, at most 3 s after step 0, or within 30 s if the lease release goes unanswered | a unit at the next placement pass, a mutex at its next acquire |
-| Drain start | a unit once its stop returned or after `StopBudget`, a mutex when its holder releases it | after the release |
-| Crash | a unit at lease expiry (failover within 41 s), a mutex at its time to live | yes |
-| Pause, then resume | the mutex reads invalid at once and the member fences | as for a crash |
-
-How each kind of holder learns of the loss:
-
-- A unit with an external effect calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
-- Idempotent units rely on the stop token.
-- A workflow run takes no tenure: every commit is conditioned on its stored row, and a fenced replica starts no further block of it.
-- A plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
-- Plugin flows are not a tenure. A step holds a turn of the flow's dialog grain, and what it writes after the turn or the flow ended is refused.
-
-### Exclusive work stops while the replica is fenced
-
-The cluster library stops every unit kind at fence step 0, and every held mutex fires `Lost` there. The workflow run grain reads the singleton `ReplicaEligibility` before each leaf, which is turned off at fence step 4; a leaf that is running when the replica is fenced finishes. Every commit of a run is conditioned on the run's row, so a fenced replica cannot overwrite what another one wrote. The activation then moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)). Only `ReplicaReadmissionHostedService` turns it on again, after a `Serving` read of the cluster phase taken after the latest fence. Readiness is not an input.
-
-The start of a run by a trigger does not read the flag. The run is stored, and its run grain starts no block on a fenced replica but moves to another one.
-
-A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Nothing outside the workflow engine reads the phase or the flag: a fence says that this replica lost its lease, not that its other work is wrong. Such work is made safe where it writes, as plugin dispatch (the pool's supervisor grain), helper evaluation (a lock per helper) and the device-model jobs (each can run again, [model jobs](device-model.md#model-jobs-and-retention)) are.
-
-The workflow grain and the two boot sweeps do not read the flag. Every decision of theirs is a transaction under the lock on the workflow's budget row and conditioned on the run's row, so a fenced replica decides nothing another one cannot see, and what they start is a run grain, which reads the flag.
+The workflow run grain asks `WorkflowRunEligibility` before each leaf, which answers no from `ApplicationStopping` on. A leaf that is running then finishes, and the activation moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)). The start of a run by a trigger does not ask: the run is stored, and its run grain runs it where it can.
 
 ### A request that stays open ends when the host stops
 
@@ -968,7 +939,7 @@ An endpoint that holds a request open until its client leaves (a WebSocket, a li
 
 ### Postgres arbitrates ownership
 
-Every ownership and liveness decision goes through PostgreSQL, judged on the database's clock. A unit kind's owner is its row in `reeve_cluster.owned` with a fencing token, and a held mutex is its row in `reeve_cluster.slot`. A new at-most-once or concurrency-limit decision uses one of the cluster library's primitives, and each use states its store and what it does when the store does not answer.
+What must happen at most once is decided by a conditional write in PostgreSQL, judged on the database's clock. Each use states its store and what it does when the store does not answer. The liveness of a replica is the membership of the backend cluster, whose table is in PostgreSQL too.
 
 The budget of a workflow's run mode is decided in the workflow library's run store under a lock on the workflow's budget row.
 
@@ -976,15 +947,15 @@ The camera motion gate keeps the motion stretch and the pan-tilt-zoom quiet wind
 
 The app always runs as a cluster, with one replica or many: the Matter bridge's state messages run at every replica count, and no setting declares a single replica. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
-Rate limits are not a cluster primitive. The named policies, the failed-login gate and the workload handshake limiter count in the memory of each replica. The workflow library's retention sweeps ask the host which replica runs them, and Reeve answers with a held mutex (`IWorkflowLeaderGate`), because the library's default lets every replica sweep.
+Rate limits are not shared. The named policies, the failed-login gate and the workload handshake limiter count in the memory of each replica. The workflow library's retention sweeps ask the host which replica runs them, and Reeve answers with a session lock (`IWorkflowLeaderGate`), because the library's default lets every replica sweep.
 
 ### A request to another replica goes through a port
 
 A replica's report, its log lines, its stop, the Matter bridge's pairing actions and its resync are asked through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it".
 
-### Every process has one replica id and a role that can read replication
+### Every process has one replica id
 
-Every process resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:ReplicaId`) and refuses to start without it. No component generates a fallback, since plugins, the backend cluster, the cluster library and the workflow store must name the same replica. Two processes with one id are an operator's mistake that nothing detects. The database is PostgreSQL 18 or newer, and the migration runner refuses an older server. The database role must be able to read replication state. Otherwise the library's replication check reports the view unreadable, `/health/ready` stays unhealthy and the probes restart the pod.
+Every process resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:ReplicaId`) and refuses to start without it. No component generates a fallback, since plugins, the backend cluster and the workflow store must name the same replica. Two processes with one id are an operator's mistake that nothing detects. The database is PostgreSQL 18 or newer.
 
 ### Configuration writes are announced from the statements themselves
 
@@ -1033,7 +1004,7 @@ A backend that cannot start writes one line, `[start] <type>: <message>`, and ex
 
 ### Readiness says that the replica has started
 
-`/health/live` answers as long as the process answers. `/health/ready` is healthy once the host has started, which includes an active silo, until it begins to stop. It does not cover a fence, which the cluster status page shows, or a configuration group that cannot be loaded, which the alert `configuration.not_loaded` reports. PostgreSQL and the read replica are degraded-tagged: they appear in `/health/details` but never pull a replica out of rotation, because an outage of a shared dependency would take out all of them at once. Alert on the details endpoint, not on readiness. Code that must react to the replica serving or not reads `IReplicaPhase`, never the readiness status.
+`/health/live` answers as long as the process answers. `/health/ready` is healthy once the host has started, which includes an active silo, until it begins to stop. It does not cover a configuration group that cannot be loaded, which the alert `configuration.not_loaded` reports. PostgreSQL and the read replica are degraded-tagged: they appear in `/health/details` but never pull a replica out of rotation, because an outage of a shared dependency would take out all of them at once. Alert on the details endpoint, not on readiness.
 
 ### Transport and proxies
 
@@ -1043,9 +1014,9 @@ Nothing in a deployment may depend on which replica a client reaches.
 
 Every hub client opens its WebSocket without a negotiate call, so any replica can take the connection and the cluster bus carries messages to the one that holds it. Nothing requires session affinity at the load balancer. Route messages by deserialised type, not per channel. Every broker client id is replica-unique, because the broker disconnects the older of two connections sharing one. Anything that depends on a retained snapshot stays broadcast, and a correlated request/response stream is never sharded.
 
-#### Proxies resend only a 503 and read for at least `ProxyReadTimeout`
+#### Proxies resend only a 503 and read for at least 120 s
 
-A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a long request is cut off although it completes. The grace period (60 s in the chart, 55 s in Compose) is longer than `Hosting:ShutdownTimeoutSeconds` (default 45, range 5 to 600), so a request that outlives the shutdown timeout is cut off. The chart's render guard checks that the grace period covers the timeout and the preStop sleep, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
+A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least 120 s, otherwise a long request is cut off although it completes. The grace period (60 s in the chart, 55 s in Compose) is longer than `Hosting:ShutdownTimeoutSeconds` (default 45, range 5 to 600), so a request that outlives the shutdown timeout is cut off. The chart's render guard checks that the grace period covers the timeout and the preStop sleep, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
 
 #### A replica keeps no plugin files
 
@@ -1065,8 +1036,8 @@ An older build does not start on the migrated database. `Down` is not a way back
 
 A release without a migration may replace the replicas one at a time, so two builds share the database and the cluster for as long as that takes. What one replica sends another, or leaves for another to read, therefore changes only by addition: a grain interface and its serialized types, a request to a replica and its answer, a bus or hub message, a value stored in a column.
 
-- Additive is an optional field, a new message, a new unit kind that a build without it can ignore. It ships as is.
-- Anything else ships in a release with a migration, an empty one if the release has no other. The migration makes the start check stop the older build first. That covers a changed key formula, a new value an older build misreads, the cluster timings in `ClusterHostRegistration`, the grain directory, and a library or Orleans package whose notes do not say that two versions may meet.
+- Additive is an optional field, a new message that a build without it can ignore. It ships as is.
+- Anything else ships in a release with a migration, an empty one if the release has no other. The migration makes the start check stop the older build first. That covers a changed key formula, a new value an older build misreads, the timings of the backend silo, the grain directory, and a library or Orleans package whose notes do not say that two versions may meet.
 
 The reasons are concrete: an older replica that loads a dropped column fails to load that configuration group and keeps its last state, and a key formula or channel name that differs between builds lets two builds win one event or hear none.
 
@@ -1076,8 +1047,7 @@ The adapter frame targets `plugin.adapter.discovered`, `plugin.adapter.state` an
 
 These are shared between replicas by name and are never renamed or reshaped in a release that may roll:
 
-- owned-unit kinds, keyed-resource kinds and their keys, capability names and eligibility filters
-- held-slot keys
+- the names of session locks
 - grain aliases, and the requests and answers of `IReplicaRequests`
 - bus channels, hub types and method names
 - the members of a replica's report, the entry fields of its `poolClientFaults` (`poolId`, `kind`, `sinceUtc`, `gateways`, `reason`, `expectedBuild`, `actualBuild`) and the numbers of `PoolClientFaultKind` (`NoGateway` 0, `GatewayUnreachable` 1, `BuildMismatch` 2, `MembershipUnreadable` 3, `ClientNotCreated` 4, `CertificateRefused` 5; a reader that meets another number words it generically), the process-identity keys and the Data Protection purposes
@@ -1085,9 +1055,8 @@ These are shared between replicas by name and are never renamed or reshaped in a
 The kind `BuildMismatch` (2) means that the client of the pool is connected and the pool runs a build other than the
 replica's for more than 10 minutes.
 
-A renamed unit kind runs twice, a renamed slot key excludes nothing, and a renamed hub type splits the live updates. Nothing
-compares the names automatically. An owned-unit kind whose work no build needs any more may go in any release, because the
-placer places a kind only on replicas that register it. Its row in `reeve_cluster.owned` stays behind.
+A renamed grain runs twice, a renamed lock excludes nothing, and a renamed hub type splits the live updates. Nothing
+compares the names automatically.
 
 ### Releases and libraries
 
@@ -1132,7 +1101,7 @@ The backend (`Reeve.Api.csproj`) and the pool process (`Reeve.PluginHost.csproj`
 
 ### Scripting is unsandboxed and the permission is the control
 
-The workflow scripting block runs user code with full privileges of the process that runs it. The host ships no script block: the native plugin type `csharp-script` registers the block id `CSharpScript` and runs scripts in its pool, where a script's calls to the script host targets act as the workflow owner and the script otherwise holds whatever the pool process holds. The block needs a dedicated permission held by administrators alone, checked at author time and again at execution against the workflow owner, and the id counts as privileged whether or not a plugin has registered it. Sandboxing inside a process is not achievable, so treat that permission as equivalent to deploy access to the process that runs the script and never feed untrusted input into a script. `Managed:Capabilities:CSharpScripting` turns the block off and refuses the plugin's registration of the id. The registry gives the id only to a privileged block of the plugin type `csharp-script`, compared exactly, and a host block that claims it stops the start. A workflow that holds the block does not start until the plugin has registered it. Any other user-authored expression surface (the tariff formula, for example) gets a hand-written parser, never a script host.
+The workflow scripting block runs user code with full privileges of the process that runs it. The host ships no script block: the plugin type `csharp-script` registers the block id `CSharpScript` and runs scripts in its pool, where a script's calls to the script host targets act as the workflow owner and the script otherwise holds whatever the pool process holds. The block needs a dedicated permission held by administrators alone, checked at author time and again at execution against the workflow owner, and the id counts as privileged whether or not a plugin has registered it. Sandboxing inside a process is not achievable, so treat that permission as equivalent to deploy access to the process that runs the script and never feed untrusted input into a script. `Managed:Capabilities:CSharpScripting` turns the block off and refuses the plugin's registration of the id. The registry gives the id only to a privileged block of the plugin type `csharp-script`, compared exactly, and a host block that claims it stops the start. A workflow that holds the block does not start until the plugin has registered it. Any other user-authored expression surface (the tariff formula, for example) gets a hand-written parser, never a script host.
 
 ### Sign-in rules
 

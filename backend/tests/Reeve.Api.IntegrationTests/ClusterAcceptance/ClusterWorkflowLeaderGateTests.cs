@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.ClusterHost;
-using Reeve.Infrastructure.Automations.Seams;
 using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -42,24 +41,26 @@ public sealed class ClusterWorkflowLeaderGateTests(ClusterAcceptanceFactory fact
     }
 
     [Fact]
-    public async Task The_work_of_a_fenced_holder_is_cancelled_and_named_and_a_peer_can_then_do_it()
+    public async Task The_key_of_a_holder_that_loses_its_database_connection_is_free_for_a_peer()
     {
-        await RunAsync("gate-fence", async holder =>
+        await RunAsync("gate-lost", async holder =>
         {
             var key = NewKey();
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var work = GateOf(holder.Services).RunUnderLeaderAsync(key, async held =>
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var work = GateOf(holder.Services).RunUnderLeaderAsync(key, async _ =>
             {
                 entered.SetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, held);
+                await release.Task;
             }, CancellationToken.None);
             await entered.Task.WaitAsync(Bound);
 
-            await holder.FenceAsync();
+            factory.Kill(holder.Services);
 
-            var run = () => work.WaitAsync(Bound);
-            await run.Should().ThrowAsync<WorkflowSweepLeadershipLostException>();
-            await Waits.UntilAsync(() => RunsAsync(factory.Services, key), "a peer takes the key of the fenced holder", Bound);
+            await Waits.UntilAsync(() => RunsAsync(factory.Services, key), "a peer takes the key of the lost holder", Bound);
+            factory.Reconnect(holder.Services);
+            release.SetResult();
+            await work.WaitAsync(Bound);
         });
     }
 
@@ -74,9 +75,8 @@ public sealed class ClusterWorkflowLeaderGateTests(ClusterAcceptanceFactory fact
         return ran;
     }
 
-    private async Task RunAsync(string name, Func<FencedReplica, Task> scenario)
+    private async Task RunAsync(string name, Func<ReplicaHost, Task> scenario)
     {
-        await factory.AssertAllServingAsync(Bound);
         var replica = await factory.StartReplicaAsync(name);
         Exception? failure = null;
         try

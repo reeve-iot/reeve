@@ -464,6 +464,7 @@ refuses "(be-7) databaseMigration.enabled=true is refused" "databaseMigration wa
 refuses "(be-7) cluster.fullStopUpgrade=false is refused, naming backend.strategy" "cluster.fullStopUpgrade was removed in 1.6.0: .*backend.strategy=RollingUpdate" "${SETS[@]}" --set cluster.fullStopUpgrade=false
 refuses "(be-7) cluster.rollingUpdate.partition is refused" "cluster.rollingUpdate was removed in 1.6.0" "${SETS[@]}" --set cluster.rollingUpdate.partition=0
 refuses "(be-7) a cluster.ask block left in the values is refused" "cluster.ask was removed in 1.6.0: .*Remove the cluster.ask block" "${SETS[@]}" --set cluster.ask.allowNoKey=true
+refuses "(be-7) a left-over timing of the cluster block is refused" "cluster was removed in 1.6.0: .*Remove the cluster block" "${SETS[@]}" --set cluster.leaseTtlSeconds=30
 printf 'redis: {}\n' >"$TMP"/removed-redis.yaml
 refuses "(be-7) an empty redis block left in the values is refused" "redis was removed in 1.6.0: .*Remove the redis block" "${SETS[@]}" -f "$TMP"/removed-redis.yaml
 refuses "(be-7) redis.builtin.enabled=false is refused" "redis was removed in 1.6.0" "${SETS[@]}" --set redis.builtin.enabled=false
@@ -1241,9 +1242,7 @@ refuses "CA source accepts only one Kubernetes object" "accepts only one of conf
   --set-json 'secretProviders=[{"id":"bad","type":"vault","parameters":{"address":"https://vault","kvMount":"kv","caBundle":{"configMap":"ca","secret":"ca-secret","key":"ca.crt"},"auth":{"method":"token","token":{"existingSecret":{"name":"t","key":"token"}}}}}]'
 
 if want cl; then
-echo "== (cl) the cluster library: replica id, timings, drain budget, ingress retries =="
-clenv() { printf '%s\n' "$1" | grep -A1 "name: $2\$" | sed -n 's/^ *value: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' | head -n1; }
-clsecs() { IFS=: read -r h m x <<<"$1"; echo $((10#$h * 3600 + 10#$m * 60 + 10#$x)); }
+echo "== (cl) replica id, drain budget, ingress retries =="
 clreplica() { grep -A4 "$K_REPLICA_ID_NAME" <<<"$1" | grep -q "$K_FIELD_PATH_NAME"; }
 
 cl_one="$(tmpl backend-deployment.yaml --set replicaCount=1)"
@@ -1291,22 +1290,6 @@ refuses "(cl-7) a digest that is not sha256:<64 hex> is refused" "must read sha2
 refuses "(cl-7) a truncated digest is refused" "must read sha256" \
   "${SETS[@]}" --set image.frontend.digest=sha256:0123
 
-cl_proxy="$(clsecs "$(clenv "$cl_three" Cluster__ProxyReadTimeout)")"
-refuses "(cl-4) a proxy read timeout past the frontend's own is refused" "cluster.proxyReadTimeoutSeconds must not exceed" \
-  "${SETS[@]}" --set cluster.proxyReadTimeoutSeconds=121
-refuses "(cl-4) a much longer proxy read timeout is refused" "cluster.proxyReadTimeoutSeconds must not exceed" \
-  "${SETS[@]}" --set cluster.proxyReadTimeoutSeconds=300
-cl_short="$(tmpl backend-deployment.yaml --set cluster.proxyReadTimeoutSeconds=60)"
-[[ "$(clsecs "$(clenv "$cl_short" Cluster__ProxyReadTimeout)")" = 60 ]] \
-  && ok "(cl-4) a shorter proxy read timeout renders as hh:mm:ss" \
-  || bad "(cl-4) a proxy read timeout of 60 s should render as 00:01:00"
-cl_sync_off="$(tmpl backend-deployment.yaml --set cluster.checkSynchronousReplication=false)"
-[[ "$(clenv "$cl_three" Cluster__CheckSynchronousReplication)" = true ]] && [[ "$(clenv "$cl_sync_off" Cluster__CheckSynchronousReplication)" = false ]] \
-  && ok "(cl-5) the synchronous-replication check is on unless the deployment turns it off" \
-  || bad "(cl-5) Cluster__CheckSynchronousReplication must default to true and follow checkSynchronousReplication"
-refuses "(cl-5) a timing that is not a whole number of seconds is refused" "cluster.reconcileTimeoutSeconds" \
-  "${SETS[@]}" --set-string cluster.reconcileTimeoutSeconds=soon
-
 cl_ing="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=true --set-string 'ingress.annotations.cert-manager\.io/cluster-issuer=le' -s templates/ingress.yaml)"
 cl_main="$(doc "$cl_ing" Ingress '^rel-reeve$')"
 cl_hubs="$(doc "$cl_ing" Ingress -long$)"
@@ -1316,11 +1299,11 @@ cl_retries() {
     && [[ "$(ann "$1" proxy-next-upstream-tries)" = 3 ]] && [[ "$(ann "$1" proxy-next-upstream-timeout)" = 5 ]]
 }
 if cl_retries "$cl_main" \
-  && [[ "$(ann "$cl_main" proxy-read-timeout)" = "$cl_proxy" ]] && grep -q 'path: /api$' <<<"$cl_main" \
+  && [[ "$(ann "$cl_main" proxy-read-timeout)" = 120 ]] && grep -q 'path: /api$' <<<"$cl_main" \
   && ! grep -q 'path: /hubs' <<<"$cl_main" && ! grep -q 'path: /ws/workloads' <<<"$cl_main"; then
-  ok "(cl-6) /api gives a backend 2 s to accept, tries another one within 5 s, and reads as long as the library declared"
+  ok "(cl-6) /api gives a backend 2 s to accept, tries another one within 5 s, and reads for 120 s"
 else
-  bad "(cl-6) the /api Ingress needs the connect timeout, the retries of 5 s and the declared read timeout, without the hub paths"
+  bad "(cl-6) the /api Ingress needs the connect timeout, the retries of 5 s and the read timeout of 120 s, without the hub paths"
 fi
 if cl_retries "$cl_hubs" && [[ "$(ann "$cl_hubs" proxy-read-timeout)" -ge 3600 ]] \
   && grep -q 'path: /hubs$' <<<"$cl_hubs" && grep -q 'path: /ws/workloads$' <<<"$cl_hubs" && ! grep -q 'path: /api' <<<"$cl_hubs"; then
@@ -1338,12 +1321,6 @@ cl_ing_user="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=tru
   && [[ "$(ann "$(doc "$cl_ing_user" Ingress -long$)" proxy-next-upstream-timeout)" = 9 ]] \
   && ok "(cl-6) a longer read timeout and a retry time the operator sets win over the chart's" \
   || bad "(cl-6) an operator's annotations must win"
-refuses "(cl-6) an operator read timeout below the declared proxy read timeout is refused" "ingress.annotations nginx.ingress.kubernetes.io/proxy-read-timeout" \
-  "${SETS[@]}" --set ingress.enabled=true --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-read-timeout='$((cl_proxy - 1))
-cl_ing_short="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=true --set cluster.proxyReadTimeoutSeconds=60 -s templates/ingress.yaml)"
-[[ "$(ann "$(doc "$cl_ing_short" Ingress '^rel-reeve$')" proxy-read-timeout)" = 60 ]] \
-  && ok "(cl-6) the /api read timeout follows cluster.proxyReadTimeoutSeconds" \
-  || bad "(cl-6) the /api read timeout must equal cluster.proxyReadTimeoutSeconds"
 fi
 
 echo "== (managed) the managed configuration directory =="

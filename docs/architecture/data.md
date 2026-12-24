@@ -39,7 +39,7 @@ the workloads migrator. The host's keys and indexes point at library tables, so 
 ([rule](constraints.md#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock)).
 
 Migrations apply at boot, followed by reference-data seeders, the bootstrap administrator and repository seeds.
-In a fleet one replica takes the boot lock (`BootLock`, a PostgreSQL session advisory lock on
+In a fleet one replica takes the boot lock (`SessionLocks`, a PostgreSQL session advisory lock on
 its own unpooled connection) and initialises while the others wait for it, without a limit and with a log line every 30
 seconds. Before it migrates, the start check refuses a database that is newer than the build, and a pending migration
 while another replica is alive ([the start check](cluster.md#the-start-check)).
@@ -874,7 +874,7 @@ per-workflow or bundle export, and automation patterns by blueprints. See
 ## See also
 
 - [Device model](device-model.md): what device state and telemetry contain.
-- [Cluster](cluster.md): coordination, unit-kind ownership, fencing and the object-storage contract across replicas.
+- [Cluster](cluster.md): coordination, exclusive work and the object-storage contract across replicas.
 - [Workloads](workloads.md): retained volumes and the topology signal.
 - [Reference: alerts](../reference/alerts.md): the alert catalogue, transitions, delivery and the System status page.
 - [Operations: backup and restore](../operations/backup-and-restore.md), [observability](../operations/observability.md).

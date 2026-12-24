@@ -154,7 +154,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         });
     }
 
-    private static async Task<Guid> CreateWorkflowAsync(PoolHostArrangement rig, FencedReplica at, string definition)
+    private static async Task<Guid> CreateWorkflowAsync(PoolHostArrangement rig, ReplicaHost at, string definition)
     {
         await rig.WaitConnectedAtEveryHostAsync();
         var created = await PoolHostArrangement.Within(
@@ -165,7 +165,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         return (await created.Content.ReadCreatedWorkflowAsync()).Id;
     }
 
-    private Task RunPlacedOn(FencedReplica replica, ManualWorkflowRun start)
+    private Task RunPlacedOn(ReplicaHost replica, ManualWorkflowRun start)
     {
         RequestContext.Set(IPlacementDirector.PlacementHintKey, SiloOf(replica)!);
         try
@@ -187,7 +187,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         return (await grains.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics()).Single(active => active.GrainId == grain).SiloAddress;
     }
 
-    private static SiloAddress? SiloOf(FencedReplica replica)
+    private static SiloAddress? SiloOf(ReplicaHost replica)
     {
         var replicas = replica.Services.GetRequiredService<BackendReplicas>();
         return replicas.AddressOf(replicas.Self.ReplicaId);
@@ -244,7 +244,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
     });
 
     private static async Task<JsonElement> DebugRunAsync(
-        PoolHostArrangement rig, FencedReplica at, string definition, Func<WorkflowResponse, Task>? inspectStored = null)
+        PoolHostArrangement rig, ReplicaHost at, string definition, Func<WorkflowResponse, Task>? inspectStored = null)
     {
         var run = await StartDebugRunAsync(rig, at, definition, breakpoint: "after", inspectStored);
         try
@@ -258,7 +258,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
     }
 
     private static async Task<DebugRun> StartDebugRunAsync(
-        PoolHostArrangement rig, FencedReplica at, string definition, string breakpoint, Func<WorkflowResponse, Task>? inspectStored = null)
+        PoolHostArrangement rig, ReplicaHost at, string definition, string breakpoint, Func<WorkflowResponse, Task>? inspectStored = null)
     {
         await rig.WaitConnectedAtEveryHostAsync();
         var client = at.Client;
@@ -286,7 +286,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         return new DebugRun(rig, at, workflow.Id, sessionId);
     }
 
-    private sealed class DebugRun(PoolHostArrangement rig, FencedReplica at, Guid workflowId, Guid sessionId)
+    private sealed class DebugRun(PoolHostArrangement rig, ReplicaHost at, Guid workflowId, Guid sessionId)
     {
         public async Task<JsonElement> WaitPausedAsync()
         {
@@ -320,7 +320,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         }
     }
 
-    private static async Task<string> RunErrorAsync(PoolHostArrangement rig, FencedReplica at, Guid? executionLogId)
+    private static async Task<string> RunErrorAsync(PoolHostArrangement rig, ReplicaHost at, Guid? executionLogId)
     {
         if (executionLogId is null)
         {
@@ -350,7 +350,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         }
     }
 
-    private static async Task<PooledScope> OpenRunScopeAsync(FencedReplica at)
+    private static async Task<PooledScope> OpenRunScopeAsync(ReplicaHost at)
     {
         await using var services = at.Services.CreateAsyncScope();
         var owner = at.Services.GetRequiredService<PooledPartsRegistrar>().CurrentOf(PoolHostArrangement.PluginTypeId)
