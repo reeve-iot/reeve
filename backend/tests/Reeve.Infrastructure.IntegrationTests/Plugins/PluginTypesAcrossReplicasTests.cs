@@ -29,6 +29,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 public sealed class PluginTypesAcrossReplicasTests : IAsyncLifetime
 {
     private const string TypeId = "acme.driver";
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
 
     private readonly string database = Guid.NewGuid().ToString("n");
     private readonly FakeTimeProvider clock = new(DateTimeOffset.UtcNow);
@@ -49,6 +50,8 @@ public sealed class PluginTypesAcrossReplicasTests : IAsyncLifetime
     [Fact]
     public async Task An_installation_written_on_one_replica_is_offered_on_the_other_when_the_change_arrives()
     {
+        await Peer.GetRequiredService<SignalledInstallationRecords>().FirstRead.WaitAsync(HangGuard, TestContext.Current.CancellationToken);
+
         await InstallAsync();
         Registry(Installing).IsLoaded(TypeId).Should().BeTrue();
         Registry(Peer).IsLoaded(TypeId).Should().BeFalse();
@@ -85,7 +88,9 @@ public sealed class PluginTypesAcrossReplicasTests : IAsyncLifetime
         services
             .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
             .AddScoped(_ => TestDbContextFactory.Create(database, ensureFresh: false))
-            .AddSingleton<IPluginInstallationRecords, EfPluginInstallationRecords>()
+            .AddSingleton<EfPluginInstallationRecords>()
+            .AddSingleton<SignalledInstallationRecords>()
+            .AddSingleton<IPluginInstallationRecords>(provider => provider.GetRequiredService<SignalledInstallationRecords>())
             .AddSingleton(options)
             .AddSingleton<PluginDevelopmentDirectory>()
             .AddSingleton(new NativePluginCatalogue(HostRuntimeVersion.Current, options))
@@ -104,5 +109,19 @@ public sealed class PluginTypesAcrossReplicasTests : IAsyncLifetime
             .AddSingleton<IConfigView<PluginConfig>>(provider => provider.GetRequiredService<FakePluginConfigView>())
             .AddSingleton<IPluginTypeView, PluginTypeView>()
             .AddHostedService<PluginTypeRefresher>();
+    }
+
+    private sealed class SignalledInstallationRecords(EfPluginInstallationRecords stored) : IPluginInstallationRecords
+    {
+        private readonly TaskCompletionSource firstRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task FirstRead => firstRead.Task;
+
+        public async Task<IReadOnlyList<PluginInstallation>> ReadAllAsync(CancellationToken cancellationToken)
+        {
+            var installations = await stored.ReadAllAsync(cancellationToken);
+            firstRead.TrySetResult();
+            return installations;
+        }
     }
 }
