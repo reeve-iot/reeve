@@ -5,7 +5,7 @@ using Reeve.Infrastructure.Plugins.Pools.Clients;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Clients;
 
-internal sealed class FakePoolClient(string poolId, string fingerprint, DateTimeOffset now) : IPoolClient
+internal sealed class FakePoolClient(string poolId, string fingerprint, DateTimeOffset now, Action<FakePoolClient>? whenStatusIsFirstRead = null) : IPoolClient
 {
     public string PoolId { get; } = poolId;
 
@@ -15,7 +15,20 @@ internal sealed class FakePoolClient(string poolId, string fingerprint, DateTime
 
     public IClusterClient Client { get; } = Substitute.For<IClusterClient>();
 
-    public PoolClientStatus Status { get; set; } = new(new PoolClientState.Connecting(), now);
+    public PoolClientStatus Status
+    {
+        get
+        {
+            var read = status;
+            Interlocked.Exchange(ref whenFirstRead, null)?.Invoke(this);
+            return read;
+        }
+        set => status = value;
+    }
+
+    private PoolClientStatus status = new(new PoolClientState.Connecting(), now);
+
+    private Action<FakePoolClient>? whenFirstRead = whenStatusIsFirstRead;
 
     public CancellationToken Lost { get; set; }
 
@@ -78,6 +91,10 @@ internal sealed class FakePoolClientFactory(TimeProvider clock) : IPoolClientFac
 
     public Func<string, Exception?> Refusal { get; set; } = _ => null;
 
+    public Action<FakePoolClient>? WhenStatusIsFirstRead { get; set; }
+
+    public Action<FakePoolClient>? WhenCreated { get; set; }
+
     public Task<IPoolClient> CreateAsync(string poolId, string tokenFingerprint, CancellationToken cancellationToken)
     {
         if (Refusal(poolId) is { } refusal)
@@ -85,7 +102,8 @@ internal sealed class FakePoolClientFactory(TimeProvider clock) : IPoolClientFac
             return Task.FromException<IPoolClient>(refusal);
         }
 
-        var client = new FakePoolClient(poolId, tokenFingerprint, clock.GetUtcNow());
+        var client = new FakePoolClient(poolId, tokenFingerprint, clock.GetUtcNow(), WhenStatusIsFirstRead);
+        WhenCreated?.Invoke(client);
         lock (created)
         {
             created.Add(client);
