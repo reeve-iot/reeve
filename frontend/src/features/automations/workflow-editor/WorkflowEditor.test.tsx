@@ -88,6 +88,8 @@ const { debugSessionCalls } = vi.hoisted(() => ({
     createSession: vi.fn(),
     startExecution: vi.fn(),
     setBreakpoints: vi.fn(),
+    kill: vi.fn(),
+    deleteSession: vi.fn(),
     session: null as { status: string } | null,
   },
 }))
@@ -105,8 +107,8 @@ vi.mock('./hooks/useWorkflowDebugSession', () => ({
     stepInto: vi.fn(),
     stepOver: vi.fn(),
     resume: vi.fn(),
-    kill: vi.fn(),
-    deleteSession: vi.fn(),
+    kill: debugSessionCalls.kill,
+    deleteSession: debugSessionCalls.deleteSession,
     setBreakpoints: debugSessionCalls.setBreakpoints,
   }),
 }))
@@ -1947,6 +1949,43 @@ describe('starting the debugger from the editor', () => {
 
     await waitFor(() => expect(debugPanelProps.at(-1)?.startRefusal).toMatchObject({ detail: 'Network Error' }))
     expect(deleteSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('stopping the debugger', () => {
+  beforeEach(() => {
+    debugPanelProps.length = 0
+    debugSessionCalls.createSession.mockResolvedValue({ id: DEBUG_SESSION_ID })
+    debugSessionCalls.startExecution.mockResolvedValue(undefined)
+    debugSessionCalls.deleteSession.mockReset()
+  })
+
+  afterEach(() => { debugSessionCalls.session = null })
+
+  const startAndStop = async () => {
+    const user = setupUser()
+    renderDebugEditor('[]')
+    await user.click(await startButton())
+    await waitFor(() => expect(debugPanelProps.at(-1)?.open).toBe(true))
+    await act(async () => { await (debugPanelProps.at(-1)!.onKill as () => Promise<void>)() })
+  }
+
+  it('closes the panel and deletes the session', async () => {
+    debugSessionCalls.kill.mockResolvedValue('answered')
+
+    await startAndStop()
+
+    expect(debugSessionCalls.deleteSession).toHaveBeenCalledOnce()
+    expect(debugPanelProps.at(-1)?.open).toBe(false)
+  })
+
+  it('keeps the panel open, which then says so, when the session is lost', async () => {
+    debugSessionCalls.kill.mockResolvedValue('sessionLost')
+
+    await startAndStop()
+
+    expect(debugSessionCalls.deleteSession).not.toHaveBeenCalled()
+    expect(debugPanelProps.at(-1)?.open).toBe(true)
   })
 })
 

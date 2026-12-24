@@ -924,6 +924,8 @@ hold.
 > its breakpoints, and really commands devices. So does a retried attempt after the first.
 
 Sessions and their newest 50 snapshots live in memory for 24 hours after the last use and are lost with their replica.
+When the session is gone, the panel says that it was lost and that the run goes on without the debugger. It notices
+when its connection comes back, on its regular read of the session, or when a command answers `NotFound`.
 Any replica answers a command. A pause nobody answers within 300 seconds (`Debug:OrphanedSessionTimeoutSeconds`) cancels
 the run, because an unattended half-stepped workflow can leave devices and external services mid-state. A second
 `execute` of a session answers 409.

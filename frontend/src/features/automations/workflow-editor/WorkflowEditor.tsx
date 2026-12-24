@@ -1137,7 +1137,7 @@ async function stopDebugSession(
   targets: Pick<DebugStartTargets, 'setDebugSessionId' | 'setDebugStartRefusal' | 'setIsDebugPanelOpen'>,
 ) {
   try {
-    await debugSession.kill()
+    if (await debugSession.kill() === 'sessionLost') return
     await debugSession.deleteSession()
   } catch {
   }
@@ -1629,6 +1629,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
         draftDiffers={!!workflow?.draftVersionId || isDirty}
         isConnected={debugSession.isConnected}
         commandError={debugSession.commandError}
+        sessionLost={debugSession.isSessionLost}
         commandPending={debugSession.isCommandPending}
         startRefusal={debugStartRefusal}
         onStep={debugSession.step}

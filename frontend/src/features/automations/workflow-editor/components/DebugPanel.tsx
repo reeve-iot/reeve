@@ -41,6 +41,7 @@ interface DebugPanelProps {
   isConnected: boolean
   commandError?: string | null
   commandPending?: boolean
+  sessionLost?: boolean
   startRefusal?: DebugStartRefusal | null
 
   onStep: () => void
@@ -65,6 +66,7 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
   isConnected,
   commandError,
   commandPending = false,
+  sessionLost = false,
   startRefusal,
   onStep,
   onStepInto,
@@ -109,7 +111,9 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
         <Typography variant="subtitle1" sx={{ fontWeight: 'bold', flexGrow: 1 }}>
           Debugger
         </Typography>
-        {isConnected ? (
+        {sessionLost ? (
+          <Chip label="Session lost" size="small" color="warning" sx={{ mr: 1 }} />
+        ) : isConnected ? (
           <Chip label="Connected" size="small" color="success" sx={{ mr: 1 }} />
         ) : (
           <Chip label="Disconnected" size="small" color="error" sx={{ mr: 1 }} />
@@ -126,6 +130,14 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
         <Alert severity="error" data-testid="debug-start-refusal" sx={{ borderRadius: 0 }}>
           {startRefusal.detail}
           <CompilationDiagnosticList diagnostics={startRefusal.diagnostics} />
+        </Alert>
+      )}
+
+      {sessionLost && (
+        <Alert severity="warning" data-testid="debug-session-lost" sx={{ borderRadius: 0 }}>
+          The debugger lost this run, most likely because Reeve restarted. The run goes on without the debugger and does not
+          stop at breakpoints any more. Its result is in the run history of this workflow. To step through it again, start a
+          new debug session.
         </Alert>
       )}
 
