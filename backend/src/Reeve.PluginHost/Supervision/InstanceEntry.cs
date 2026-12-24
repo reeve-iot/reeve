@@ -8,7 +8,7 @@ internal enum Want
     Unwanted,
 }
 
-internal sealed record InstanceEntry(Want Want, InstanceBuild Build, InstancePhase Phase, InstanceEvent.Ended? EarlyEnd = null);
+internal sealed record InstanceEntry(Want Want, InstanceBuild Build, InstancePhase Phase, InstanceEvent.Ended? EarlyEnd = null, bool SweepKept = false);
 
 internal sealed record Recovery(int Failures, DateTimeOffset Since);
 

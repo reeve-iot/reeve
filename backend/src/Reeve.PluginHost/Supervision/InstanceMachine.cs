@@ -28,10 +28,13 @@ internal static class InstanceMachine
 
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
-    public static InstanceStep Transition(InstanceEntry? entry, InstanceEvent @event, DateTimeOffset now) => @event switch
+    public static InstanceStep Transition(InstanceEntry? entry, InstanceEvent @event, DateTimeOffset now) =>
+        WithoutSpentSweep(Next(entry, @event, now));
+
+    private static InstanceStep Next(InstanceEntry? entry, InstanceEvent @event, DateTimeOffset now) => @event switch
     {
         InstanceEvent.Desire desire => Reconcile(Desired(entry, desire.Build), now, sweep: true),
-        InstanceEvent.Sweep => Known(entry, current => Reconcile(current, now, sweep: true)),
+        InstanceEvent.Sweep => Known(entry, current => Reconcile(current with { SweepKept = IsInFlight(current.Phase) }, now, sweep: true)),
         InstanceEvent.Dismiss => Known(entry, current => Reconcile(current with { Want = Want.Unwanted }, now, sweep: true)),
         InstanceEvent.OperatorStart => Known(entry, current => Reconcile(current with { Want = Want.Wanted, Phase = Cleared(current.Phase) }, now, sweep: false)),
         InstanceEvent.OperatorReload => Known(entry, Reload),
@@ -126,7 +129,7 @@ internal static class InstanceMachine
     private static InstanceStep Reconcile(InstanceEntry entry, DateTimeOffset now, bool sweep) => entry.Phase switch
     {
         InstancePhase.Absent => WhenAbsent(entry),
-        InstancePhase.Starting or InstancePhase.Reloading or InstancePhase.Stopping or InstancePhase.Confirming => Keep(entry),
+        var phase when IsInFlight(phase) => Keep(entry),
         InstancePhase.Running running => WhenRunning(entry, running, sweep),
         InstancePhase.BackingOff backingOff => WhenBackingOff(entry, backingOff, now, sweep),
         InstancePhase.Refused refused => WhenRefused(entry, refused, now, sweep),
@@ -211,9 +214,17 @@ internal static class InstanceMachine
     private static InstanceStep StopSettled(InstanceEntry entry, Fault? failure, DateTimeOffset now) => (entry.Phase, failure) switch
     {
         (InstancePhase.Stopping stopping, null) => Reconcile(entry with { Phase = stopping.After }, now, sweep: IsDue(stopping.After, now)),
-        (InstancePhase.Stopping stopping, { } fault) => Keep(entry with { Phase = new InstancePhase.Unknown(fault, stopping.After) }),
+        (InstancePhase.Stopping stopping, { } fault) => StopFailed(entry with { Phase = new InstancePhase.Unknown(fault, stopping.After) }),
         _ => Keep(entry),
     };
+
+    private static InstanceStep StopFailed(InstanceEntry entry) => entry.SweepKept ? Halt(entry with { SweepKept = false }) : Keep(entry);
+
+    private static bool IsInFlight(InstancePhase phase) =>
+        phase is InstancePhase.Starting or InstancePhase.Reloading or InstancePhase.Stopping or InstancePhase.Confirming;
+
+    private static InstanceStep WithoutSpentSweep(InstanceStep step) =>
+        step.Entry is { SweepKept: true } entry && !IsInFlight(entry.Phase) ? step with { Entry = entry with { SweepKept = false } } : step;
 
     private static InstanceStep Moved(InstanceEntry entry, long incarnation) => (entry.Want, entry.Phase) switch
     {
@@ -223,7 +234,7 @@ internal static class InstanceMachine
     };
 
     private static InstanceStep BeginMoved(InstanceEntry entry) =>
-        new(entry with { Phase = new InstancePhase.Starting(0, entry.Build, Moved: true) }, [new InstanceEffect.Start(entry.Build)]);
+        new(entry with { Phase = new InstancePhase.Starting(0, entry.Build, Moved: true), SweepKept = false }, [new InstanceEffect.Start(entry.Build)]);
 
     private static InstanceStep Reload(InstanceEntry entry) => entry.Phase switch
     {
@@ -264,7 +275,7 @@ internal static class InstanceMachine
     private static InstanceStep Keep(InstanceEntry entry) => new(entry, NoEffects);
 
     private static InstanceStep Begin(InstanceEntry entry, int attempts) =>
-        new(entry with { Phase = new InstancePhase.Starting(attempts, entry.Build) }, [new InstanceEffect.Start(entry.Build)]);
+        new(entry with { Phase = new InstancePhase.Starting(attempts, entry.Build), SweepKept = false }, [new InstanceEffect.Start(entry.Build)]);
 
     private static InstanceStep Confirm(InstanceEntry entry, InstancePhase.Running running) =>
         new(entry with { Phase = new InstancePhase.Confirming(running) }, [new InstanceEffect.Start(entry.Build)]);
