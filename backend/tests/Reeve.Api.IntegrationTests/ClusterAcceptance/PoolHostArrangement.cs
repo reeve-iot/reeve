@@ -477,20 +477,41 @@ internal sealed class PoolHostArrangement
         return deviceId;
     }
 
-    public static Task WaitRunningAsync(IServiceProvider host, Guid instanceId, Func<Task>? alsoEachPoll = null) =>
-        Waits.UntilAsync(
-            async () =>
-            {
-                if (alsoEachPoll is not null)
+    public static async Task WaitRunningAsync(IServiceProvider host, Guid instanceId, Func<Task>? alsoEachPoll = null)
+    {
+        try
+        {
+            await Waits.UntilAsync(
+                async () =>
                 {
-                    await alsoEachPoll();
-                }
+                    if (alsoEachPoll is not null)
+                    {
+                        await alsoEachPoll();
+                    }
 
-                var manager = ManagerOf(host);
-                return manager.IsInstanceRunning(instanceId) && manager.GetInputPlugin(instanceId) is not null;
-            },
-            "the instance manager of the replica registers the instance as running",
-            PoolHostBounds.Registered);
+                    var manager = ManagerOf(host);
+                    return manager.IsInstanceRunning(instanceId) && manager.GetInputPlugin(instanceId) is not null;
+                },
+                "the instance manager of the replica registers the instance as running",
+                PoolHostBounds.Registered);
+        }
+        catch (TimeoutException exception)
+        {
+            throw new TimeoutException($"{exception.Message} {DescribeStart(host, instanceId)}", exception);
+        }
+    }
+
+    private static string DescribeStart(IServiceProvider host, Guid instanceId)
+    {
+        var seen = host.GetRequiredService<PooledProxies>().StateOf(instanceId) switch
+        {
+            null => "no state",
+            InstanceState.Failed failed => $"Failed with {failed.Fault.Code}: {failed.Fault.Message}",
+            var state => state.GetType().Name,
+        };
+        var pools = string.Join(", ", host.GetRequiredService<IPoolClientRoster>().Connected().Select(pool => pool.PoolId));
+        return $"The replica has seen {seen} of the instance and is connected to the pools [{pools}].";
+    }
 
     public static Task WaitRemoteAsync(IServiceProvider host, Guid instanceId) =>
         Waits.UntilAsync(
