@@ -29,6 +29,10 @@ outputs ("Get Property → Value") and inserts `${previous.<id>.<output>}` at th
 under `previous`. A node whose id an expression cannot read (a UUID, a blueprint's `light-on`) is listed disabled with
 "add the block again".
 
+An open workflow has the address `/app/workflows?edit=<workflow id>`, so a reload or a bookmark opens it again and the
+browser's Back leaves the editor. Leaving with unsaved changes asks first. An address of a workflow that does not exist
+shows the list with a message.
+
 ## Graph rules that hard-block a save
 
 The rules are enforced on import and again before execution, not only in the editor.
