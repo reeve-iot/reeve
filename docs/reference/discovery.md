@@ -70,7 +70,7 @@ All endpoints require the `integrations.manage` permission.
 |---|---|---|
 | GET | `/api/discovery/candidates` | Filters: `?type=`, `?dismissed=true` (include dismissed candidates) |
 | POST | `/api/discovery/candidates/{id}/dismiss` | Kept until the time-to-live expires |
-| POST | `/api/discovery/scan` | Runs a scan and answers when it is over: `200` with `completedAtUtc` and `candidatesSeen`, `502` with the reason when it failed, `503` while the replica has no silo in the backend cluster. Rate-limited to 5 per hour per user. |
+| POST | `/api/discovery/scan` | Runs a scan and answers when it is over: `200` with `completedAtUtc` and `candidatesSeen`, `502` with the reason when it failed, `503` while the replica has not joined the other replicas. Rate-limited to 5 per hour per user. |
 
 The candidate list defaults to showing only candidates a matcher claimed; its empty state offers a switch to the
 unfiltered view when devices were found but none are claimed.

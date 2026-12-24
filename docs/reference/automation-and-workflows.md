@@ -134,6 +134,11 @@ run that waited for its place says so, and since when it has been running. The l
 also while other runs of the same workflow are under way. The page of a running run refreshes until
 the run ends.
 
+The HTTP Request block adds a log entry for each call: the method, the host, the path without the query, the status or
+that no response came, and the duration. The entry is there also when the run does not record its log entries. It is
+stored when the block's result is, so a call whose replica stops or dies before that leaves none. A cancelled run keeps
+the entry of the call it interrupted.
+
 ### A called workflow has no run policy of its own
 
 The execution timeout and the retry policy are settings of a workflow that is started. For a workflow that a
@@ -767,7 +772,7 @@ seconds to finish: its runs move to another replica, or on the only one wait for
 lost is brought back. A block that was cut off, by a loss or after the 20 seconds, runs again only if it is idempotent;
 otherwise it fails, and its error policy applies. A run that a restart interrupted waits for the plugins, and after a
 restart of every backend also for the adapters, at most 2 minutes, before its next block; a new run does not wait
-([the run grain](../architecture/cluster.md#the-workflow-run-grain)).
+([how a run is driven](../architecture/cluster.md#the-workflow-run-grain)).
 
 ## Wait blocks
 

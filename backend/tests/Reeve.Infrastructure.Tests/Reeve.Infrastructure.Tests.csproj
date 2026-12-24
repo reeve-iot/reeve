@@ -93,7 +93,6 @@
     <Compile Include="..\Shared\ClusterComposition.cs" Link="Shared\ClusterComposition.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
     <Compile Include="..\Shared\OidcConfigFromStore.cs" Link="Shared\OidcConfigFromStore.cs" />
-    <Compile Include="..\Shared\TestOwnedContext.cs" Link="Shared\TestOwnedContext.cs" />
     <Compile Include="..\Shared\WorkloadsTestContext.cs" Link="Shared\WorkloadsTestContext.cs" />
     <Compile Include="..\Shared\HostModuleStore.cs" Link="Shared\HostModuleStore.cs" />
     <Compile Include="..\Shared\TrustedKeysTestDoubles.cs" Link="Shared\TrustedKeysTestDoubles.cs" />

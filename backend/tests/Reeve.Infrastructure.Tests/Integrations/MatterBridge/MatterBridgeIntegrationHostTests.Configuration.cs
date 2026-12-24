@@ -4,7 +4,6 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Units;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 using Xunit;

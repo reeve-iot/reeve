@@ -182,7 +182,7 @@ A non-null, unacknowledged `Episode` means ring. A null `Episode` means calm.
 
 ## How alarms are decided
 
-Each profile is watched by one grain in the cluster. It judges every sound at once and looks at motion, the camera and the
+Each profile is watched by one replica at a time. It judges every sound at once and looks at motion, the camera and the
 timers once per second while the profile has a live session or an open episode, and for one session lifetime after it started. An open episode
 and the recent events are stored, so another replica continues with them. Messages are sent at most once per transition and
 before the state is stored. A message that is lost is not repeated, because the phone also learns the state from its next

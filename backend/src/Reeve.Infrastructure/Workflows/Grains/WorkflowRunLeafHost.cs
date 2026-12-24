@@ -1,11 +1,12 @@
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScopeFactory scopes, WorkflowRunScripting scripting, WorkflowRunExecutionCount execution,
-    InterruptedRunHold hold)
+    InterruptedRunHold hold, WorkflowRunHttpCalls httpCalls)
     : IMachineLeafHost, IAsyncDisposable
 {
     private AsyncServiceScope? segment;
@@ -17,7 +18,15 @@ internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScop
     {
         await hold.WaitAsync(image.Clock.StartedAt, cancellationToken).ConfigureAwait(false);
         execution.Executing();
-        return await runner.RunAsync(program, image, invoke, Services, cancellationToken).ConfigureAwait(false);
+        var recorder = Services.GetRequiredService<IWorkflowHttpCallRecorder>();
+        try
+        {
+            return await runner.RunAsync(program, image, invoke, Services, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            httpCalls.Add(recorder.Drain(), image.Frames.OfType<RunImageLoopFrame>().LastOrDefault()?.Index);
+        }
     }
 
     public Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken) =>

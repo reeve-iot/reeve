@@ -217,8 +217,7 @@ was raised. A sink that is not running keeps its alerts waiting for the same 24 
 the replica fails before recording the send.
 
 Every 30 seconds Reeve asks each active replica for its status and raises `plugin.load_fault`,
-`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy` and `secrets.references_unresolved` from
-the answers and the pools' membership, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when every active replica has answered and none shows the condition, except `plugin.pool_degraded`, which clears when the pool's membership shows every replica active.
+`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy` and `secrets.references_unresolved` from the answers and the lists of the pools' running replicas, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when every active replica has answered and none shows the condition, except `plugin.pool_degraded`, which clears when every replica of the pool is listed as active.
 
 A release with a migration needs every replica stopped. A release without one may replace the replicas one at a time; see
 [upgrading](../operations/upgrading.md#which-releases-need-every-replica-stopped). The chart stops every backend pod
@@ -836,8 +835,8 @@ exists. Any existing Docker network can be named, the platform's own included.
 Several backend replicas can run behind a load balancer with no session affinity. See
 [Multi-replica cluster](../architecture/cluster.md).
 
-- PostgreSQL 18 or newer is required. PostgreSQL decides ownership, liveness and held slots, and
-  holds the sessions. The replicas send each other hints over the backend cluster, and a lost hint is made up for by
+- PostgreSQL 18 or newer is required. PostgreSQL decides what must happen once, and
+  holds the membership of the replicas and the sessions. The replicas send each other hints over the backend cluster, and a lost hint is made up for by
   reading the database again.
 - Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica
   included. Startup is refused when neither is set.
@@ -1276,15 +1275,13 @@ Migrations apply at boot behind a boot lock, followed by reference seeds and the
 
 ### A replica that is not serving
 
-A replica that is starting or stopping fails `/health/ready`, so a load balancer that follows readiness sends it no requests. A fenced one stays ready, keeps its open connections and answers requests.
-
-A fenced replica runs no unit kind and starts no automation run, so an automation fired by an event that only this replica receives does not run. Plugins, helpers and device-model jobs go on. The replica resumes once the cluster reports it serving again.
+A replica that is starting or stopping fails `/health/ready`, so a load balancer that follows readiness sends it no requests.
 
 See [running multiple replicas](../operations/running-multiple-replicas.md).
 
 ### Health and observability
 
-A liveness probe answers while the process runs. Readiness gates on the primary database and the cluster library's check. A details endpoint exposes degraded-tagged checks without pulling a pod from rotation.
+A liveness probe answers while the process runs. Readiness says that the replica has started and is not stopping. A details endpoint exposes degraded-tagged checks without pulling a pod from rotation.
 
 Observability is exported, never bundled: a Prometheus scrape endpoint (optionally bearer-protected) and OTLP trace push to the operator's collector. Prometheus scraping and OTLP metrics are off unless enabled, and tracing is registered only when a collector endpoint is set. Dashboards and alert rules ship as importable files. Spans carry no workflow values, tokens or connection strings. The backend and the browser app can each report errors to a Sentry-protocol service, each with its own project DSN, both off by default. See [observability](../operations/observability.md).
 

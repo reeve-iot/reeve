@@ -9,7 +9,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Cameras;
 using Reeve.Application.Integrations;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Adapters.Protocol;
@@ -1102,13 +1101,13 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     [Fact]
-    public async Task A_lost_ownership_the_send_itself_reports_is_answered_as_a_rejection()
+    public async Task A_send_that_fails_is_answered_as_a_rejection()
     {
         var deviceId = Guid.NewGuid();
         var control = Substitute.For<IDeviceControlAccess>();
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<Reeve.Contracts.Devices.DeviceCommandResult>(new OwnershipLostException()));
+            .Returns(Task.FromException<Reeve.Contracts.Devices.DeviceCommandResult>(new InvalidOperationException("the send failed")));
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false);
         var responses = new List<MatterBridgeCommandResponse>();
         link.SetPublishObserverForTest((_, payload) =>
@@ -1116,7 +1115,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             if (payload is MatterBridgeCommandResponse r) responses.Add(r);
         });
 
-        await link.InvokeMessageAsync(MatterBridgeTopics.CommandsCanonical(link.Instance), LightOn("corr-send-lost", deviceId));
+        await link.InvokeMessageAsync(MatterBridgeTopics.CommandsCanonical(link.Instance), LightOn("corr-send-failed", deviceId));
 
         responses.Should().ContainSingle().Which.Success.Should().BeFalse();
     }

@@ -267,7 +267,7 @@ egress: back to the backend.
 
 **Full stop** — an upgrade in which every replica of the old build stops before the first replica of the new one starts. A release with a migration needs it, and the start check refuses to migrate while another replica is alive ([the full stop](../operations/upgrading.md#the-full-stop)). A release without a migration may replace the replicas one at a time.
 
-**Frozen name** — a name two builds share by spelling (a unit kind, a bus channel, a claim or slot key formula, a hub method); it is renamed only by a release with a migration ([constraints](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)).
+**Frozen name** — a name two builds share by spelling (a grain alias, a bus channel, a claim or lock key formula, a hub method); it is renamed only by a release with a migration ([constraints](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)).
 
 **Session plane** (workload gateway) — the backend-terminated WebSocket over which a sidecar talks to
 the backend. The authority on whether a workload is present.
@@ -301,22 +301,11 @@ evidence is verified.
 **Configuration group** — a part of the configuration (the devices, the access data, the workflows) that a replica loads,
 holds in memory and replaces as a whole. A change reloads it on every replica.
 
-**Fenced replica** — a replica that has stopped its exclusive work because its lease could not be renewed, a fatal fault
-occurred or the database moved to a new timeline. It fails its readiness check and rejoins by itself.
-
-**Running replica** — one whose member row in the cluster library reads `joining` or `active` with a valid lease, or
-`fenced`. A stopped replica keeps a `draining` row and a crashed one an expired lease, and neither is running.
+**Running replica** — an active silo of the backend cluster. A replica that stops leaves the membership at once, and one that
+crashed leaves it when Orleans declares it dead.
 
 **Process id** — the id `ReplicaProcessIdentity` draws once per process. It names one run of a replica for
-requests between replicas, and unlike the library's epoch it survives a fence and rejoin.
-
-**Keyed resource** — a unit kind whose keys the application creates and ends instead of the placer.
-
-**Unit kind** — a named piece of exclusive background work that the cluster library places on one serving replica
-and moves when that replica drains, fences or dies. Its row in `reeve_cluster.owned` names the holder.
-**Unit host** — Reeve's adapter between its own work and a unit kind: `ReeveUnit` starts a Reeve unit when the replica
-takes the kind and stops it when the kind is lost, and `JobUnit` runs a periodic job's loop only while the kind is
-owned. Both retry a start that throws, with a growing backoff, until the kind is lost.
+requests between replicas.
 
 **Maintenance step** (also background step) — one piece of periodic work of the home, such as a clean-up or the repository
 sync: a class that does the work once, with a period and a time limit. **Maintenance grain** — the one grain that runs all
@@ -327,13 +316,8 @@ steps for the whole home, on one replica at a time. The box "Background work" on
 **Storage switch** — the move of all objects from the active object storage provider to another one. While it is open, writes
 to the object storage are refused.
 
-**Held mutex** (`ClusterMutex`) — a per-key exclusion whose holder lives outside a unit: a held slot of the cluster
-library with a limit of one, a 30 s time to live and a renewal every 10 s. Its `Lost` token fires, for good, at a fence,
-at drain start, when its renewal is refused or overdue, and at disposal; the holder stops its work and then releases.
-A drain does not end its slot. The lock of a workflow sweep is a held mutex.
-
-**Tenure** — one holding of exclusive work: a unit kind's ownership, with its fencing token, or a held mutex. It is never
-extended, and a readmitted replica takes a new one.
+**Session lock** — a PostgreSQL advisory lock that lasts as long as its connection (`SessionLocks`). The start of a replica and
+the workflow sweeps take one.
 
 ## Alerts and system status
 
@@ -377,8 +361,7 @@ sign-in. "Dismiss for now" hides one from this user's bubble only; "dismiss fore
 **Replica status report** — what a replica says about itself when it is asked: its faulted plugin instances and plugin health,
 secret health, refused managed configuration, declared snapshots and faulted pool clients, with its build and start time. `IFleetReports` asks
 every active replica of the backend cluster and waits at most 4 seconds; nothing is stored. The [health pass](../reference/alerts.md#the-health-pass) turns the reports into alerts and
-clears them only on positive evidence that a condition is gone. **Status registry** — the cluster library's per-member status
-sections on PostgreSQL, read through `IClusterStatus` and at `/api/admin/cluster/status`. **Silent replica** — an active
+clears them only on positive evidence that a condition is gone. **Silent replica** — an active
 replica that did not answer in time; the Cluster tab says "Did not answer", and no alert clears meanwhile.
 
 ## Interface

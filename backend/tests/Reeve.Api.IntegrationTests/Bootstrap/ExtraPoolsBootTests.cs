@@ -58,7 +58,6 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
         });
 
         using var client = booted.CreateClient();
-        await booted.Services.WaitUntilServingAsync();
 
         (await client.GetAsync("/health/ready")).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
     }
@@ -87,7 +86,6 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
         using var leftover = factory.WithWebHostBuilder(builder => builder.UseSetting("Plugins:Pools:Default:Launch", "Child"));
 
         using var client = leftover.CreateClient();
-        await leftover.Services.WaitUntilServingAsync();
 
         (await client.GetAsync("/health/ready")).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
     }

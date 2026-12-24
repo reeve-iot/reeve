@@ -26,7 +26,6 @@ public sealed class DeviceAccessRevocationCrossReplicaApiTests : IAsyncLifetime
         replicas = [new TotpReplicaApiFactory(fixture, sharedEncryptor: null), new TotpReplicaApiFactory(fixture, sharedEncryptor: null)];
         foreach (var replica in replicas)
         {
-            await replica.Services.WaitUntilServingAsync();
         }
 
         (userId, _) = await replicas[0].SeedTestUserWithPasswordAsync(

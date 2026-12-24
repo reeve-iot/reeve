@@ -45,7 +45,7 @@ internal sealed class PoolHostArrangement
     private readonly List<RunningSilo> addedSilos = [];
     private readonly List<Guid> instances = [];
     private readonly List<string> pools = [];
-    private readonly HashSet<FencedReplica> stopped = [];
+    private readonly HashSet<ReplicaHost> stopped = [];
     private readonly List<string> installedTypes = [];
 
     private readonly string name;
@@ -55,7 +55,7 @@ internal sealed class PoolHostArrangement
 
     private PoolHostArrangement(
         ClusterAcceptanceFactory factory, string name, Action<IServiceCollection>? servicesAtC, IReadOnlyDictionary<string, string> settings,
-        FencedReplica b, FencedReplica c)
+        ReplicaHost b, ReplicaHost c)
     {
         this.factory = factory;
         this.name = name;
@@ -66,9 +66,9 @@ internal sealed class PoolHostArrangement
         C = c;
     }
 
-    public FencedReplica B { get; }
+    public ReplicaHost B { get; }
 
-    public FencedReplica C { get; private set; }
+    public ReplicaHost C { get; private set; }
 
     public ProbeFile Probe => probe;
 
@@ -77,11 +77,10 @@ internal sealed class PoolHostArrangement
         IReadOnlyDictionary<string, string>? settings = null)
     {
         await factory.ResetDatabaseAsync();
-        await factory.AssertAllServingAsync(Waits.Deferred);
         await AcceptanceSupport.AdministratorAsync(factory, name);
         settings ??= new Dictionary<string, string>();
-        FencedReplica? b = null;
-        FencedReplica? c = null;
+        ReplicaHost? b = null;
+        ReplicaHost? c = null;
         try
         {
             b = await factory.StartReplicaAsync($"{name}-b", Quickly(servicesAtB), settings);
@@ -207,11 +206,11 @@ internal sealed class PoolHostArrangement
             $"replica {index} connects its client to the silo of {pool.Id}",
             PoolHostBounds.Admission)));
 
-    public Task WaitConnectedAtFactoryHostAsync() =>
-        Waits.UntilAsync(
-            () => pools.All(poolId => factory.Services.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == poolId)),
-            "the factory host connects its client to the silo of the pool",
-            PoolHostBounds.Admission);
+    public Task WaitConnectedAtEveryHostAsync() =>
+        Task.WhenAll(factory.Hosts.Select((host, index) => Waits.UntilAsync(
+            () => pools.All(poolId => host.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == poolId)),
+            $"live host {index} connects its client to the silo of the pool",
+            PoolHostBounds.Admission)));
 
     public async Task AddSiloAsync(HostedPool pool) => addedSilos.Add(await StartSiloAsync(pool));
 
@@ -254,7 +253,7 @@ internal sealed class PoolHostArrangement
         await WaitConnectedOnAllReplicasAsync(pool);
     }
 
-    public async Task<HttpResponseMessage> DeletePoolAsync(HostedPool pool, FencedReplica? at = null)
+    public async Task<HttpResponseMessage> DeletePoolAsync(HostedPool pool, ReplicaHost? at = null)
     {
         var response = await Within((at ?? B).Client.DeleteAsync($"/api/plugins/pools/{pool.Id}"), PoolHostBounds.Rest, "the pool is deleted");
         if (response.StatusCode == HttpStatusCode.NoContent)
@@ -346,13 +345,13 @@ internal sealed class PoolHostArrangement
         }
     }
 
-    public async Task AssignAsync(FencedReplica at, HostedPool pool, string typeId = PluginTypeId)
+    public async Task AssignAsync(ReplicaHost at, HostedPool pool, string typeId = PluginTypeId)
     {
         using var response = await TryAssignAsync(at, pool, typeId);
         response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
     }
 
-    public Task<HttpResponseMessage> TryAssignAsync(FencedReplica at, HostedPool pool, string typeId = PluginTypeId) =>
+    public Task<HttpResponseMessage> TryAssignAsync(ReplicaHost at, HostedPool pool, string typeId = PluginTypeId) =>
         Within(
             at.Client.PutAsync($"/api/plugins/pools/{pool.Id}/types/{typeId}", null),
             PoolHostBounds.Assign,
@@ -360,7 +359,7 @@ internal sealed class PoolHostArrangement
 
     public async Task WaitPlacedEverywhereAsync(HostedPool pool, string typeId)
     {
-        await Task.WhenAll(new[] { factory.Services, B.Services, C.Services }.Select(host => Waits.UntilAsync(
+        await Task.WhenAll(factory.Hosts.Select(host => Waits.UntilAsync(
             () => host.GetRequiredService<IPoolAssignments>().PoolOf(typeId) == pool.Id,
             $"a replica reads the type {typeId} as placed in {pool.Id}",
             PoolHostBounds.Convergence)));
@@ -368,7 +367,7 @@ internal sealed class PoolHostArrangement
 
     public async Task WaitAssignedEverywhereAsync(HostedPool pool, string typeId = PluginTypeId)
     {
-        await Task.WhenAll(new[] { factory.Services, B.Services, C.Services }.Select(host => Waits.UntilAsync(
+        await Task.WhenAll(factory.Hosts.Select(host => Waits.UntilAsync(
             () => host.GetRequiredService<PluginRegistry>().Find(typeId) is PooledPluginFactory pooled && pooled.AssignedPool == pool.Id,
             $"a replica reads the type {typeId} as assigned to {pool.Id}",
             PoolHostBounds.Convergence)));
@@ -389,7 +388,7 @@ internal sealed class PoolHostArrangement
         return created.Id;
     }
 
-    public async Task<Guid> SeedWorkloadAsync(FencedReplica at, Guid pluginInstanceId, string pluginTypeId, string workloadId)
+    public async Task<Guid> SeedWorkloadAsync(ReplicaHost at, Guid pluginInstanceId, string pluginTypeId, string workloadId)
     {
         var workloadInstanceId = Guid.NewGuid();
         await using var scope = at.Services.CreateAsyncScope();
@@ -399,36 +398,36 @@ internal sealed class PoolHostArrangement
         return workloadInstanceId;
     }
 
-    public static Task<PoolHostGatewaySession> ConnectGatewayAsync(FencedReplica at, Guid workloadInstanceId) =>
+    public static Task<PoolHostGatewaySession> ConnectGatewayAsync(ReplicaHost at, Guid workloadInstanceId) =>
         PoolHostGatewaySession.ConnectAsync(at, workloadInstanceId, PoolHostBounds.Rest);
 
     public void Track(Guid instanceId) => instances.Add(instanceId);
 
-    public Task<HttpResponseMessage> StartConfigFlowAsync(FencedReplica at, string typeId) =>
+    public Task<HttpResponseMessage> StartConfigFlowAsync(ReplicaHost at, string typeId) =>
         Within(
             at.Client.PostAsJsonAsync("/api/plugins/config-flow/start", new ConfigFlowStartRequest(typeId)),
             PoolHostBounds.PoolStart,
             "the configuration flow start is answered");
 
-    public Task<HttpResponseMessage> StartActionFlowAsync(FencedReplica at, Guid instanceId, string actionId) =>
+    public Task<HttpResponseMessage> StartActionFlowAsync(ReplicaHost at, Guid instanceId, string actionId) =>
         Within(
             at.Client.PostAsync($"/api/plugins/{instanceId}/actions/{actionId}/start", null),
             PoolHostBounds.PoolStart,
             "the action flow start is answered");
 
-    public Task<HttpResponseMessage> SubmitFlowAsync(FencedReplica at, string flowId, string stepId, IReadOnlyDictionary<string, object?> answers) =>
+    public Task<HttpResponseMessage> SubmitFlowAsync(ReplicaHost at, string flowId, string stepId, IReadOnlyDictionary<string, object?> answers) =>
         Within(
             at.Client.PostAsJsonAsync($"/api/plugins/config-flow/{flowId}/submit", new ConfigFlowSubmitRequest(stepId, answers)),
             PoolHostBounds.PoolStart,
             "the flow step is answered");
 
-    public Task<HttpResponseMessage> StartRepairFlowAsync(FencedReplica at, Guid alertId) =>
+    public Task<HttpResponseMessage> StartRepairFlowAsync(ReplicaHost at, Guid alertId) =>
         Within(
             at.Client.PostAsync($"/api/alerts/{alertId}/repair/start", null),
             PoolHostBounds.PoolStart,
             "the repair flow start is answered");
 
-    public Task<HttpResponseMessage> SubmitRepairFlowAsync(FencedReplica at, Guid alertId, string flowId, string stepId) =>
+    public Task<HttpResponseMessage> SubmitRepairFlowAsync(ReplicaHost at, Guid alertId, string flowId, string stepId) =>
         Within(
             at.Client.PostAsJsonAsync($"/api/alerts/{alertId}/repair/{flowId}/submit", new RepairFlowSubmitRequest(stepId, new Dictionary<string, object?>())),
             PoolHostBounds.PoolStart,
@@ -491,27 +490,27 @@ internal sealed class PoolHostArrangement
         Waits.UntilAsync(
             () => ManagerOf(host).GetPlugin(instanceId) is not null,
             "the instance manager of the replica hands out the proxy of the instance that runs in its pool",
-            PoolHostBounds.StatusView(host));
+            PoolHostBounds.Admission);
 
-    public Task<HttpResponseMessage> PostEndpointAsync(FencedReplica at, string typeId, string body) =>
+    public Task<HttpResponseMessage> PostEndpointAsync(ReplicaHost at, string typeId, string body) =>
         Within(
             at.Client.PostAsync($"/api/plugins/{typeId}/probe", new StringContent(body, System.Text.Encoding.UTF8, "text/plain")),
             PoolHostBounds.Rest,
             "the plugin endpoint is answered");
 
-    public Task<HttpResponseMessage> GetViewAsync(FencedReplica at, Guid instanceId) =>
+    public Task<HttpResponseMessage> GetViewAsync(ReplicaHost at, Guid instanceId) =>
         Within(
             at.Client.GetAsync($"/api/plugins/instances/{instanceId}/views/status"),
             PoolHostBounds.Rest,
             "the plugin view is answered");
 
-    public Task<HttpResponseMessage> TestNotificationAsync(FencedReplica at, Guid instanceId) =>
+    public Task<HttpResponseMessage> TestNotificationAsync(ReplicaHost at, Guid instanceId) =>
         Within(
             at.Client.PostAsJsonAsync($"/api/integrations/{instanceId}/test-notification", new TestNotificationRequest("Pool fixture", "Pool fixture test")),
             PoolHostBounds.Rest,
             "the test notification is answered");
 
-    public Task<HttpResponseMessage> ReloadAsync(FencedReplica at, Guid instanceId) =>
+    public Task<HttpResponseMessage> ReloadAsync(ReplicaHost at, Guid instanceId) =>
         Within(
             at.Client.PostAsync($"/api/plugins/instances/{instanceId}/reload", null),
             PoolHostBounds.PoolStart,
@@ -556,7 +555,7 @@ internal sealed class PoolHostArrangement
         return (await samples.SingleOrDefaultAsync(sample => sample.LogicalDeviceId == deviceId && sample.MetricName == metric))?.RecordedAtUtc;
     }
 
-    public Task<HttpResponseMessage> SendEchoAsync(FencedReplica at, Guid deviceId) =>
+    public Task<HttpResponseMessage> SendEchoAsync(ReplicaHost at, Guid deviceId) =>
         Within(
             at.Client.PostAsJsonAsync(
                 $"/api/devices/{deviceId}/raw-properties",
@@ -564,7 +563,7 @@ internal sealed class PoolHostArrangement
             PoolHostBounds.Rest,
             "the device command is answered");
 
-    public async Task<PluginPoolResponse> PoolOfAsync(FencedReplica at, string poolId)
+    public async Task<PluginPoolResponse> PoolOfAsync(ReplicaHost at, string poolId)
     {
         var listed = await Within(at.Client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools"), PoolHostBounds.Rest, "the pools are listed");
         return listed!.Single(pool => pool.Id == poolId);
@@ -590,7 +589,7 @@ internal sealed class PoolHostArrangement
     public static InstanceState.Running? RunningOf(IServiceProvider host, Guid instanceId) =>
         host.GetRequiredService<PooledProxies>().StateOf(instanceId) as InstanceState.Running;
 
-    public async Task StopAsync(FencedReplica replica)
+    public async Task StopAsync(ReplicaHost replica)
     {
         if (stopped.Add(replica))
         {
@@ -598,7 +597,7 @@ internal sealed class PoolHostArrangement
         }
     }
 
-    public async Task KillAsync(FencedReplica replica)
+    public async Task KillAsync(ReplicaHost replica)
     {
         factory.Kill(replica.Services);
         using var noGrace = new CancellationTokenSource();
@@ -618,27 +617,27 @@ internal sealed class PoolHostArrangement
         factory.OnRestore(() => registrar.StartAsync(CancellationToken.None));
     }
 
-    public static async Task LeavePoolAsync(FencedReplica replica, HostedPool pool)
+    public static async Task LeavePoolAsync(ReplicaHost replica, HostedPool pool)
     {
         await replica.Services.GetRequiredService<PoolObserverRegistrar>().StopAsync(CancellationToken.None);
         await RegistryOf(replica, pool).Unregister(replica.ReplicaId);
     }
 
-    public static Task ReturnToPoolAsync(FencedReplica replica) =>
+    public static Task ReturnToPoolAsync(ReplicaHost replica) =>
         replica.Services.GetRequiredService<PoolObserverRegistrar>().StartAsync(CancellationToken.None);
 
-    public static Task WaitPoolListsAsync(FencedReplica at, HostedPool pool, params FencedReplica[] expected) =>
+    public static Task WaitPoolListsAsync(ReplicaHost at, HostedPool pool, params ReplicaHost[] expected) =>
         Waits.UntilAsync(
             async () => (await RegistryOf(at, pool).Live()) is { Complete: true } live
                 && live.Replicas.Select(replica => replica.ReplicaId).ToHashSet().SetEquals(expected.Select(replica => replica.ReplicaId)),
             $"the registry of the pool lists {expected.Length} live replicas",
             HostRegistryTimings.Expiry + PoolHostBounds.Settled);
 
-    private static IHostRegistryGrain RegistryOf(FencedReplica at, HostedPool pool) =>
+    private static IHostRegistryGrain RegistryOf(ReplicaHost at, HostedPool pool) =>
         at.Services.GetRequiredService<IPoolClientRoster>().Connected().Single(connected => connected.PoolId == pool.Id)
             .Client.GetGrain<IHostRegistryGrain>(pool.Id);
 
-    public static Task WaitRegistryKnowsLiveReplicasAsync(FencedReplica at) =>
+    public static Task WaitRegistryKnowsLiveReplicasAsync(ReplicaHost at) =>
         Waits.UntilAsync(
             async () =>
             {

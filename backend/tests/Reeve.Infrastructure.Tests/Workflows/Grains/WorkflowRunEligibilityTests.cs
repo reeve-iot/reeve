@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
 using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workflows.Grains;
@@ -20,7 +19,6 @@ public sealed class WorkflowRunEligibilityTests
 {
     private const string PluginTypeId = "acme.plugin";
 
-    private readonly ReplicaEligibility replica = new();
     private readonly IWorkflowBlockPools pools = Substitute.For<IWorkflowBlockPools>();
     private readonly IHostApplicationLifetime lifetime = Substitute.For<IHostApplicationLifetime>();
 
@@ -31,14 +29,6 @@ public sealed class WorkflowRunEligibilityTests
     [Fact]
     public async Task A_block_that_is_not_registered_is_unavailable() =>
         (await CheckAsync("unknown")).Should().BeOfType<MachineEligibility.BlockUnavailable>();
-
-    [Fact]
-    public async Task A_fenced_replica_is_ineligible_whatever_the_block()
-    {
-        replica.Fence();
-
-        (await CheckAsync("unknown")).Should().BeOfType<MachineEligibility.HostIneligible>();
-    }
 
     [Fact]
     public async Task A_stopping_replica_is_ineligible_whatever_the_block()
@@ -68,6 +58,6 @@ public sealed class WorkflowRunEligibilityTests
         var pooled = new PooledWorkflowBlockFactory(owner, new BlockTypeDescriptor(
             "pooled-block", "Pooled", "", "test", [], [], [], false, false, null, false, false, false, [], [], false, false, false, null));
         var registry = new WorkflowBlockRegistry([host, pooled], [], scriptingOn: true);
-        return await new WorkflowRunEligibility(replica, registry, pools, lifetime).CheckAsync(blockTypeId, CancellationToken.None);
+        return await new WorkflowRunEligibility(registry, pools, lifetime).CheckAsync(blockTypeId, CancellationToken.None);
     }
 }

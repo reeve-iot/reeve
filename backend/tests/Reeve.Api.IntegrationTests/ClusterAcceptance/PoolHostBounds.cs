@@ -1,6 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using Reeve.Cluster;
 using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -24,7 +21,4 @@ internal static class PoolHostBounds
     public static readonly TimeSpan PoolStart = StartOverrun + PoolDeadlines.Call;
 
     public static readonly TimeSpan Settled = Registered;
-
-    public static TimeSpan StatusView(IServiceProvider host) =>
-        2 * host.GetRequiredService<IOptions<ClusterOptions>>().Value.StatusReportInterval + Convergence;
 }

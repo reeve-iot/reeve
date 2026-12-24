@@ -506,13 +506,14 @@ a success, and 5, 10, 20 minutes and so on, up to six hours, after failures in a
 whose manifest digest is the one the previous walk recorded is checked with one manifest `HEAD` and keeps its
 release row; only a new or re-pushed tag is fetched again. The memory of walked digests lives in the process of the
 replica that runs the repository's sync, so a restart or a sync that runs on another replica walks every tag once.
-One grain per repository runs every sync of it, the periodic one, a manual one and one a resource index starts, and
-auto-update runs inside it, so replicas never double-sync or double-install one repository while different repositories
-proceed in parallel ([cluster](../architecture/cluster.md#one-grain-syncs-a-repository)). A sync asked for while another
-one of the repository runs waits, runs its own pass and answers after it, so the releases read that follows is current.
-A sync that takes longer than ten minutes ends and is recorded as failed. A manual sync whose call lasts that long
-answers `202`; the repository row shows how it ended.
-An install takes no cluster lock: its open [operation](plugin-installs.md#one-operation-per-install) refuses a second one of
+One replica at a time runs every sync of a repository, the periodic one, a manual one and one a resource index starts,
+and auto-update runs inside it, so replicas never double-sync or double-install one repository while different
+repositories proceed in parallel ([how the replicas share the
+syncs](../architecture/cluster.md#one-grain-syncs-a-repository)). A sync asked for
+while another one of the repository runs waits, runs its own pass and answers after it, so the releases read that
+follows is current. A sync that takes longer than ten minutes ends and is recorded as failed. A manual sync whose call
+lasts that long answers `202`; the repository row shows how it ended. An install takes no cluster lock: its open
+[operation](plugin-installs.md#one-operation-per-install) refuses a second one of
 the type with `409 install_in_progress`.
 A release that fails manifest validation is skipped and logged — one poisoned release must never abort a whole sync or a
 whole index materialization. A release signed before the SDK split

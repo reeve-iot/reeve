@@ -113,8 +113,8 @@ test.describe('Plugin Marketplace E2E', () => {
       await page.goto('/app/admin/plugin-marketplace')
 
       await expect(page.getByRole('heading', { name: /plugin marketplace/i })).toBeVisible()
-      const cards = page.locator('[data-testid^="marketplace-card-"]')
-      await expect(cards).toHaveCount(2, { timeout: 10_000 })
+      await expect(page.getByTestId(`marketplace-card-pm-a-1/${suffix}-alpha`)).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByTestId(`marketplace-card-pm-a-1/${suffix}-beta`)).toBeVisible()
 
       const search = await json<{ items: Array<{ slug: string; capabilities: string[] }> }>(
         await api.get('/api/plugins/marketplace/search'),
@@ -175,7 +175,7 @@ test.describe('Plugin Marketplace E2E', () => {
       await loginThroughUi(page)
       await page.goto('/app/admin/plugin-marketplace')
 
-      const card = page.locator('[data-testid^="marketplace-card-"]').first()
+      const card = page.getByTestId(`marketplace-card-pm-a-1/${suffix}`)
       await expect(card).toBeVisible({ timeout: 10_000 })
       const installButton = card.getByRole('button', { name: /install/i })
       await expect(installButton).toBeEnabled()

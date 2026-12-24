@@ -79,17 +79,6 @@ resources:
       cpu: 100m
       memory: 128Mi
 
-cluster:
-  leaseTtlSeconds: 30
-  safetyMarginSeconds: 3
-  stopBudgetSeconds: 5
-  renewTimeoutSeconds: 3
-  renewIntervalSeconds: 3
-  reconcileTimeoutSeconds: 15
-  proxyReadTimeoutSeconds: 120
-  actionTimeBudgetSeconds: 55
-  checkSynchronousReplication: true
-
 podDisruptionBudget:
   enabled: null
   minAvailable: 1

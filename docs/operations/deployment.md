@@ -30,14 +30,11 @@ and a length of at least 32 characters, and the initial password for presence on
 | `BootstrapAdmin:InitialPassword` | The first administrator. Flagged must-change, so the first sign-in issues a password-change token rather than a session |
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
 | `ConnectionStrings:ClusterStore` (optional) | Another database for the cluster store (the plugin pools' clusters and the backend cluster); without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
-| `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership and the workflow store. Required on every start, a single replica included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
+| `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the backend cluster's membership and the workflow store. Required on every start, a single replica included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
 | An MQTT broker, if an integration needs one | Reeve ships none. Run your own (any MQTT 3.1.1 or 5 broker) and name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
 
-The cluster library checks every database connection it opens and refuses a non-zero
-`transaction_timeout` or `statement_timeout` with `TransactionTimeoutNotZero` or
-`StatementTimeoutNotZero`. That fails the boot migration, and a replica that does not migrate never
-joins. A server-level value counts too, and the application role is held to `statement_timeout` as
-well: its fenced and claim transactions refuse at begin.
+Reeve does not check the two timeouts. A non-zero one, set at the server too, cuts a long migration or the upload of a
+large object.
 
 Reeve needs one writable PostgreSQL primary that every backend replica connects to. Standbys are for failover and for the
 optional read-only connection (`ConnectionStrings:ReplicaDatabase`). Multi-primary PostgreSQL is not supported, and
@@ -161,13 +158,13 @@ instead of pulling them.
 
 ### The cluster store
 
-The backend keeps the state of its Orleans clusters in the PostgreSQL schema `cluster`: each plugin pool's membership and
-grain state, and the membership and reminders of the backend cluster, whose silos are the backend replicas themselves
-([the backend cluster](../architecture/cluster.md#the-backend-cluster)). By default that schema is in the application database, beside the application's own tables, and
-`ConnectionStrings:ClusterStore` is not set. The backend creates the schema if it is missing and installs everything the store
-needs into it (the tables and functions of Microsoft.Orleans' PostgreSQL scripts and one version table) by itself at
-boot under the boot lock, so the store needs no migration. The application's role needs `CREATE` on the database; in
-the default layout it owns the database, which is enough.
+The cluster store is the PostgreSQL schema `cluster`. The backend keeps in it which backend replicas and which replicas
+of each plugin pool are running, the state the pools save and the scheduled wake-ups of its own work ([the backend
+cluster](../architecture/cluster.md#the-backend-cluster)). By default that schema is in the application database, beside
+the application's own tables, and `ConnectionStrings:ClusterStore` is not set. The backend creates the schema if it is
+missing and installs everything the store needs into it (the tables and functions of Microsoft Orleans, the library the
+cluster is built on, and one version table) by itself at boot under the boot lock, so the store needs no migration. The
+application's role needs `CREATE` on the database; in the default layout it owns the database, which is enough.
 
 Set `ConnectionStrings:ClusterStore` to keep the store in another database, on this server or another one. The schema is
 still `cluster`. The role in that string needs `CREATE` on that database, and it has a password of
@@ -191,13 +188,13 @@ backend installs it again at its start ([after a restore](backup-and-restore.md#
 The Compose stacks use the default layout and set nothing for the store. On Helm the default is the same; a database of
 its own is `postgresql.clusterStore.database` ([the cluster store on Helm](helm-values.md#the-cluster-store)).
 
-Every replica is a silo and listens on `BackendCluster:SiloPort` (11111), which the replicas must reach on each other. The
-Compose stacks need nothing, because the replicas share a network and each advertises its container address; the chart sets the
-pod address and `backend.silo.port`. Set `BackendCluster:AdvertisedAddress` to an IP address (never a host name) when a replica has
-more than one non-loopback address and the first is not the one its peers reach.
+The replicas talk to each other on the port `BackendCluster:SiloPort` (11111), which every replica must reach on every
+other. The Compose stacks need nothing, because the replicas share a network and each advertises its container address;
+the chart sets the pod address and `backend.silo.port`. Set `BackendCluster:AdvertisedAddress` to an IP address (never a
+host name) when a replica has more than one non-loopback address and the lowest is not the one its peers reach.
 
-A change of Microsoft.Orleans' PostgreSQL scripts or of Reeve's store revision changes the store, and the release that carries it is a
-full stop ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
+Some releases change the tables of the store, and such a release is a full stop
+([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
 replicas are running refuses to change it.
 
 ### Two traps on Compose
@@ -312,14 +309,6 @@ pools](plugin-pools.md#with-the-manual-provider)).
 The backend stops within 45 s (`Hosting:ShutdownTimeoutSeconds`), and its `stop_grace_period` is 55 s. Docker's default of
 10 s is shorter than the host's stop window, so a stack without it is killed part-way through stopping. Set both on a
 backend you add or in a Compose file you write.
-
-### Single-replica coordination costs
-
-A single-replica installation runs as a cluster like any other. The
-cluster library's lease, its unit kinds and its held mutexes run at every replica count: a single node
-starts its unit kinds one placement pass after it serves, grants no mutex before it serves or while it is
-fenced, and a PostgreSQL outage long enough to fence it stops its unit kinds. Read
-[Running multiple replicas](running-multiple-replicas.md) before scaling out.
 
 ## Kubernetes and Helm
 
@@ -540,7 +529,7 @@ either end.
 | Matter bridge | Backend pods | TCP 8080 (the bridge dials the backend; it runs on the host network, so the traffic leaves from the node and pod-selector rules do not match it) | The bridge application is deployed |
 | Matter bridge | Cluster DNS | UDP and TCP 53 | The bridge application is deployed |
 | Prometheus | Backend pods | TCP 8080, path `/metrics` | `prometheus.enabled` and `prometheus.serviceMonitor.enabled` |
-| Backend pods | Other backend pods | TCP 11111 (`backend.silo.port`): the backend cluster's silo, mutual TLS, dialled by every replica to every other, to the pod address | Always |
+| Backend pods | Other backend pods | TCP 11111 (`backend.silo.port`): the port the replicas use to talk to each other, mutual TLS, dialled by every replica to every other, to the pod address | Always |
 | Backend pods | PostgreSQL | The port in the CNPG Secret with `useCnpgSecret`, else `postgresql.external.port` (default TCP 5432) | Always |
 | Backend pods | MQTT broker the integrations name | TCP 1883 and 8883 (a broker on another port needs its own rule) | An MQTT integration |
 | Backend pods | Cluster DNS (the `kube-system` namespace) | UDP and TCP 53 | Always |
@@ -554,13 +543,13 @@ either end.
 | Viewers and cameras | Media plane workload pod | 8189, UDP and TCP, from any source | The media plane application is deployed and published |
 | Media plane workload pod | Cameras and STUN servers | Addresses and ports your plugins and the plane's `stunUrls` choose; STUN queries are UDP egress and the answers return on 8189 | The media plane application is deployed |
 | Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend replica that holds the binding | A pool is deployed |
-| Backend pods | Pool workload pods | TCP 30000, the pool's Orleans gateway port | A pool is deployed |
-| Pool workload pods | Pool workload pods of the same pool | TCP 11111, the silo port, and TCP 30000, the gateway port | A pool is deployed |
+| Backend pods | Pool workload pods | TCP 30000, the pool's gateway port, which the backend connects to | A pool is deployed |
+| Pool workload pods | Pool workload pods of the same pool | TCP 11111, the port the pool's replicas use to talk to each other, and TCP 30000, the gateway port | A pool is deployed |
 | Pool workload pods | Cluster DNS | UDP and TCP 53 | A pool is deployed |
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
 
-The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other's silo and gateway ports; both ports speak mTLS ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)). The readiness probe of a pool pod on TCP 8081 comes from the kubelet of its node, which a network policy does not block, so it needs no rule. The proxy listens on every address of each backend pod and a pool dials the pod address of
+The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other on 11111 and on the gateway port; both ports speak mTLS ([the pool's ports](plugin-pools.md#the-pools-ports)). The readiness probe of a pool pod on TCP 8081 comes from the kubelet of its node, which a network policy does not block, so it needs no rule. The proxy listens on every address of each backend pod and a pool dials the pod address of
 the backend replica that holds the binding, so the pool hop is to a backend pod's address on the proxy port, not to the backend
 Service, which does not carry the port. A host-network pod (the Matter bridge, a host-network adapter) egresses from the
 node's own namespace, and pod-selector rules do not cover it. The chart ships no policy and sets none.
@@ -616,7 +605,7 @@ spec:
 
 Select the pool alone and give it the traffic it needs. A pool dials the backend pods' port and the backend's egress
 proxy (`backend.poolEgressProxy.port`, 1080 by default) on the pod address of the backend replica that holds the
-binding, cluster DNS, the silo and gateway ports of the other pool pods, and every device and MQTT broker its plugins
+binding, cluster DNS, ports 11111 and 30000 of the other pool pods, and every device and MQTT broker its plugins
 talk to directly, so a default-deny installation adds a rule for each of them: the example opens the MQTT ports to a
 broker address and leaves the plugins' device ports to you. It accepts the backend pods on the gateway port and the
 other pool pods on both ports; the pool's certificates keep the pods of another pool out.
@@ -770,7 +759,7 @@ everything else to the frontend. Your `ingress.annotations` win on both.
 | Give a backend about 2 s to accept a connection | A backend on a machine that lost its power refuses nothing, it only stays silent. Common defaults wait 5 to 60 s |
 | Send the request to another backend when the connection failed, or when the answer is a 503 and the method is idempotent (a GET) | In both cases nothing was done yet: the request never arrived, or the backend refused it. Three tries are enough |
 | Never send a request again after a few seconds (the shipped files use 5 s), and never after a read timeout | A slow request may still be running, and one that timed out may have been carried out. Sent again, it happens twice |
-| Wait for an answer on `/api` for at least `cluster.proxyReadTimeoutSeconds` (120 s), and keep `/hubs` and `/ws/workloads` open for an hour | A shorter wait cuts off a change that was saved |
+| Wait for an answer on `/api` for at least 120 s, and keep `/hubs` and `/ws/workloads` open for an hour | A shorter wait cuts off a change that was saved |
 
 The balancer of the multi-replica Compose overlay (`deploy/balancer/nginx.conf`) follows these rules. The nginx of the
 frontend has a single backend address, so it has the 2 s and nothing to send a request to again.
@@ -783,7 +772,7 @@ The chart sets the rules as annotations of ingress-nginx on both of its Ingress 
 | `proxy-next-upstream` | `error timeout http_503` |
 | `proxy-next-upstream-tries` | `3` |
 | `proxy-next-upstream-timeout` | `5` |
-| `proxy-read-timeout` | `cluster.proxyReadTimeoutSeconds`; `3600` for `/hubs` and `/ws/workloads` |
+| `proxy-read-timeout` | `120`; `3600` for `/hubs` and `/ws/workloads` |
 
 ingress-nginx is no longer maintained, and every other controller ignores its annotations. With another controller, or a
 load balancer of your own, set the same rules in the way that product offers.
@@ -816,14 +805,8 @@ unavailable, including CloudNativePG's own restart of it during an operator upgr
 
 - **`wal_receiver_status_interval: "1s"`** belongs to synchronous replication. With PostgreSQL's default of 10 seconds
   a synchronous commit stalls for about that long, and every write waits behind it.
-- **The replication warning.** With asynchronous replication every replica logs a warning and shows it in its
-  `replication` status section, because `synchronous_standby_names` is empty. It changes nothing else, readiness
-  included. Set `cluster.checkSynchronousReplication: false` to turn it off.
-- **No extra role for the application.** The library's synchronous-replication check reads only what every
-  role may read; the application role needs no `pg_read_all_stats` and should not hold it.
-- **A failover is a short pause.** The library detects the promotion within about the renewal interval
-  plus its timeout, 6 s with the defaults, then fences and rejoins; the pause lasts until
-  it has rejoined.
+- **A failover is a short pause.** Requests that need the database fail until the standby is promoted, and succeed again
+  after that.
 - **A network split can lose more than a crash.** When the primary's node is cut off from the other nodes but clients
   still reach it, changes confirmed in about the first 10 seconds after the cut may be lost when the standby takes
   over. This holds for asynchronous replication and for `dataDurability: preferred`, because the cut-off primary has

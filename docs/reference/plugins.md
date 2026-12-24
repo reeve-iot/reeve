@@ -86,9 +86,9 @@ until the pool process ends, which costs one context per reload of such a plugin
 
 ### Instance operations
 
-An instance runs in its pool, where its grain runs one lifecycle step at a time and the pool's supervisor decides which step
-is next ([who drives the supervisor](../architecture/plugins.md#who-drives-the-supervisor)). Different instances run in
-parallel, so a slow `StartAsync` delays only the next step of its own instance.
+An instance runs in its pool, which runs one lifecycle step of it at a time, and the pool's supervisor decides which
+step is next ([who drives the supervisor](../architecture/plugins.md#who-drives-the-supervisor)). Different instances
+run in parallel, so a slow `StartAsync` delays only the next step of its own instance.
 
 - Each lifecycle call is bounded at 30 seconds. An overrun start faults the instance with the reason.
 - A failed start is retried by the supervisor with back-off. An operator's start or reload ends the back-off.

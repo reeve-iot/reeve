@@ -194,20 +194,20 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_run_of_a_fenced_replica_moves_and_the_fenced_one_starts_no_further_leaf()
+    public async Task A_run_of_a_stopping_replica_moves_and_the_stopping_one_starts_no_further_leaf()
     {
         world = await WorkflowRunWorld.StartAsync(2, TwoProbes);
         var hold = world.Board.HoldFirst("a", honorsCancellation: true);
         var id = await world.AdmitAsync();
         await world.Grain(world.Cluster.Silos[0], id).Run();
-        var fenced = await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
+        var stopping = await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
 
-        world.EligibilityOf(fenced).Fence();
+        world.AnnounceStop(stopping);
         hold.Release();
 
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         world.Board.Executions.Should().HaveCount(2);
-        world.Board.Executions[1].Silo.Should().NotBe(fenced);
+        world.Board.Executions[1].Silo.Should().NotBe(stopping);
     }
 
     [Fact]
@@ -347,14 +347,14 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_parked_run_given_a_delivery_while_every_silo_is_fenced_waits_and_finishes_after_readmission()
+    public async Task A_parked_run_given_a_delivery_while_every_silo_is_stopping_waits_and_finishes_on_a_silo_that_serves_again()
     {
         world = await WorkflowRunWorld.StartAsync(2, AroundAWait, new WorkflowRunWorldSettings { RetryInterval = TimeSpan.FromHours(1) });
         world.Waits.Trigger("w", ["k"]);
         var id = await world.AdmitAsync();
         await world.Grain(world.Cluster.Silos[0], id).Run();
         var parked = await world.ParkedAsync(id);
-        world.FenceAll();
+        world.AnnounceStopOfAll();
 
         await world.Grain(world.Cluster.Silos[0], id).Deliver(new WorkflowRunDelivery("k", parked.WaitSequence, null, null));
         await world.LoadedAsync(id, 2);
@@ -362,7 +362,7 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         await world.RunOthersAsync(5);
 
         world.LoadsOf(id).Should().Be(settled);
-        world.ReadmitAll();
+        world.TakeBackStopOfAll();
         await world.Grain(world.Cluster.Silos[0], id).AsReference<IGrainManagementExtension>().DeactivateOnIdle();
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         (await world.StepNodesAsync(id)).Should().Equal("a", "w", "b");
@@ -372,7 +372,7 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
     public async Task A_run_activated_on_an_ineligible_host_does_not_step_until_a_cancel_pulls_the_step_forward()
     {
         world = await WorkflowRunWorld.StartAsync(2, TwoProbes, new WorkflowRunWorldSettings { RetryInterval = TimeSpan.FromHours(1) });
-        world.FenceAll();
+        world.AnnounceStopOfAll();
         var id = await world.AdmitAsync();
 
         await world.Grain(world.Cluster.Silos[0], id).Run();
@@ -389,14 +389,14 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
     [InlineData(CheckedWaitBlock.FlagAndNumber, true, "\"item\":true,\"value\":7")]
     [InlineData(CheckedWaitBlock.TextAndNumber, "on", "\"item\":\"on\",\"value\":7")]
     [InlineData(CheckedWaitBlock.Unchecked, "on", "\"level\":3")]
-    public async Task A_fenced_silo_hands_a_delivery_with_its_data_and_variables_to_another_one(string waitBlock, object item, string applied)
+    public async Task A_stopping_silo_hands_a_delivery_with_its_data_and_variables_to_another_one(string waitBlock, object item, string applied)
     {
         world = await WorkflowRunWorld.StartAsync(2, [("w", waitBlock), ("b", Probe)]);
         var id = await world.AdmitAsync();
         await world.Grain(world.Cluster.Silos[0], id).Run();
         var parked = await world.ParkedAsync(id);
         var holder = world.Board.Executions.Single(execution => execution.Node == "w").Silo;
-        world.EligibilityOf(holder).Fence();
+        world.AnnounceStop(holder);
         var variables = new Dictionary<string, object?> { ["item"] = item, ["value"] = 7 };
 
         await world.Grain(world.Cluster.Silos[0], id)
@@ -495,7 +495,7 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         var only = world.Cluster.Silos[0];
         await world.Grain(only, id).Run();
         var parked = await world.ParkedAsync(id);
-        world.FenceAll();
+        world.AnnounceStopOfAll();
         await world.Grain(only, id).Deliver(new WorkflowRunDelivery("k", parked.WaitSequence, null, null));
         await world.LoadedAsync(id, 2);
         await world.RunOthersAsync(1);

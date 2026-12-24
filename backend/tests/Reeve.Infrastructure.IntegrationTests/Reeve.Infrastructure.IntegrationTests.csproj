@@ -87,7 +87,6 @@
     <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
     <Compile Include="..\Shared\HotPathComparison.cs" Link="Shared\HotPathComparison.cs" />
     <Compile Include="..\Shared\RoundTripCounter.cs" Link="Shared\RoundTripCounter.cs" />
-    <Compile Include="..\Shared\TestOwnedContext.cs" Link="Shared\TestOwnedContext.cs" />
     <Compile Include="..\Shared\GatewaySettingsRowData.cs" Link="Shared\GatewaySettingsRowData.cs" />
     <Compile Include="..\Shared\FakeClusterBus.cs" Link="Shared\FakeClusterBus.cs" />
     <Compile Include="..\Shared\SettableConfigView.cs" Link="Shared\SettableConfigView.cs" />
@@ -125,7 +124,6 @@
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\TestHostApplicationLifetime.cs" Link="Shared\Pools\TestHostApplicationLifetime.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\RecordingLoggerProvider.cs" Link="Shared\Pools\RecordingLoggerProvider.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\ObservedTimeProvider.cs" Link="Shared\Pools\ObservedTimeProvider.cs" />
-    <Compile Include="..\Reeve.Infrastructure.Tests\Cluster\Mutex\FakeSlots.cs" Link="Shared\Pools\FakeSlots.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\Fakes\InMemoryOidcHandoffStore.cs" Link="Shared\Fakes\InMemoryOidcHandoffStore.cs" />

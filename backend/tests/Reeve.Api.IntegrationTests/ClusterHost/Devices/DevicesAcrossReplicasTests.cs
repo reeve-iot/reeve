@@ -22,7 +22,7 @@ public sealed class DevicesAcrossReplicasTests(ReeveApiFactory factory)
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin");
         var target = await factory.CreateLogicalDeviceAsync("Light", "Target", null, plugin, "ext-1");
         var absorbed = await factory.CreateLogicalDeviceAsync("Light", "Absorbed", null, plugin, "ext-2");
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
 
         (await client.PostAsync($"api/logical-devices/{target}/merge/{absorbed}", null)).EnsureSuccessStatusCode();
 
@@ -40,7 +40,7 @@ public sealed class DevicesAcrossReplicasTests(ReeveApiFactory factory)
         var absorbed = await factory.CreateLogicalDeviceAsync("Light", "Absorbed", null, plugin, "ext-2");
         (await client.PostAsync($"api/logical-devices/{target}/merge/{absorbed}", null)).EnsureSuccessStatusCode();
         var sourceId = (await client.GetFromJsonAsync<LogicalDeviceDto>($"api/logical-devices/{target}"))!.Sources.Single(s => s.ExternalId == "ext-2").Id;
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
 
         var response = await client.PostAsync($"api/logical-devices/{target}/sources/{sourceId}/detach", null);
         response.EnsureSuccessStatusCode();
@@ -58,7 +58,7 @@ public sealed class DevicesAcrossReplicasTests(ReeveApiFactory factory)
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin");
         var doomed = await factory.CreateLogicalDeviceAsync("Light", "Doomed", null, plugin, "ext-1");
         var kept = await factory.CreateLogicalDeviceAsync("Light", "Kept", null, plugin, "ext-2");
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
 
         (await client.DeleteAsync($"api/logical-devices/{doomed}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
@@ -75,7 +75,7 @@ public sealed class DevicesAcrossReplicasTests(ReeveApiFactory factory)
         var second = await factory.CreatePluginInstanceAsync("test", "Second Plugin");
         var firstDevice = await factory.CreateLogicalDeviceAsync("Light", "First", null, first, "shared");
         var secondDevice = await factory.CreateLogicalDeviceAsync("Light", "Second", null, second, "shared");
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
 
         await EventuallyAsync(replica, index =>
             index.TryGet(first, "shared", out var a) && a.LogicalDeviceId == firstDevice
@@ -88,7 +88,7 @@ public sealed class DevicesAcrossReplicasTests(ReeveApiFactory factory)
         await PrepareAsync();
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin");
         var device = await factory.CreateLogicalDeviceAsync("Light", "kitchen", null, plugin, "ext-1");
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         var devices = replica.Services.GetRequiredService<IConfigView<DeviceState>>();
         await EventuallyAsync(() => devices.TryGet()?.NameOf(device) == "kitchen");
 
@@ -109,7 +109,7 @@ public sealed class DevicesAcrossReplicasTests(ReeveApiFactory factory)
         var absorbed = await factory.CreateLogicalDeviceAsync("Light", "Absorbed", null, plugin, "ext-2");
         (await client.PostAsync($"api/logical-devices/{target}/merge/{absorbed}", null)).EnsureSuccessStatusCode();
         var sourceId = (await client.GetFromJsonAsync<LogicalDeviceDto>($"api/logical-devices/{target}"))!.Sources.Single(s => s.ExternalId == "ext-2").Id;
-        await using var replica = await FencedReplica.StartServingAsync(factory);
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
         var views = replica.Services.GetRequiredService<DeviceIngestViewCache>();
         var devices = replica.Services.GetRequiredService<IConfigView<DeviceState>>();
         await EventuallyAsync(() => SourcesOf(target) == 2);
@@ -131,10 +131,10 @@ public sealed class DevicesAcrossReplicasTests(ReeveApiFactory factory)
         await factory.GrantDevicesManageAsync();
     }
 
-    private static T Read<T>(FencedReplica replica, Func<DeviceState, T> read) =>
+    private static T Read<T>(ReplicaHost replica, Func<DeviceState, T> read) =>
         read(replica.Services.GetRequiredService<IConfigView<DeviceState>>().Current);
 
-    private static Task EventuallyAsync(FencedReplica replica, Func<IPluginDeviceOwnershipIndex, bool> condition)
+    private static Task EventuallyAsync(ReplicaHost replica, Func<IPluginDeviceOwnershipIndex, bool> condition)
     {
         var index = replica.Services.GetRequiredService<IPluginDeviceOwnershipIndex>();
         return EventuallyAsync(() => condition(index));
@@ -142,7 +142,7 @@ public sealed class DevicesAcrossReplicasTests(ReeveApiFactory factory)
 
     private static async Task EventuallyAsync(Func<bool> condition)
     {
-        using var bound = new CancellationTokenSource(FencedReplica.Wait);
+        using var bound = new CancellationTokenSource(ReplicaHost.Wait);
         while (!condition())
         {
             await Task.Delay(TimeSpan.FromMilliseconds(25), bound.Token);

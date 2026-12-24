@@ -102,7 +102,7 @@ describe('Cluster tab · replicas', () => {
     await open()
 
     const card = await row('reeve-0')
-    expect(card).toHaveTextContent(/build 5\.4\.1 · 10\.0\.0\.10 · started May 2[12]/)
+    expect(card).toHaveTextContent(/build 5\.4\.1 · 192\.0\.2\.10 · started May 2[12]/)
     expect(card).not.toHaveTextContent('this one')
     expect(card).not.toHaveTextContent('Did not answer')
     expect(screen.getAllByTestId(/^replica-/)).toHaveLength(1)
