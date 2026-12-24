@@ -136,7 +136,7 @@ public sealed class HelperSetValueLatencyTests
         return (row.ValueJson, row.UpdatedAtUtc);
     }
 
-    private sealed class PerfHarness : IAsyncDisposable
+    private sealed class PerfHarness
     {
         public required HelperService Service { get; init; }
         public required Guid HelperId { get; init; }
@@ -166,7 +166,6 @@ public sealed class HelperSetValueLatencyTests
                 clock,
                 options,
                 NullLogger<HelperService>.Instance,
-                NullLogger<HelperCoalescer>.Instance,
                 ExpressionDependencyWalker.Instance,
                 new NoOpHelperEvaluationQueue(),
                 new HelperTypedTreeCache(),
@@ -198,11 +197,6 @@ public sealed class HelperSetValueLatencyTests
                 Clock = clock,
                 DbOptions = dbOptions,
             };
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await Service.DisposeAsync();
         }
     }
 

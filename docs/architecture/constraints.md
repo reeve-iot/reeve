@@ -895,7 +895,7 @@ when its silo cannot start or is declared dead. No code restarts a silo inside a
 
 ### Replica-local singletons are deliberate
 
-A singleton that outlives requests on one replica does so by design. The accepted cases are the camera codec memory, the media plane's hardware probe and decorator, the repairs orchestrator and the helper coalescer's pending state. Anything else kept in one replica's memory is a
+A singleton that outlives requests on one replica does so by design. The accepted cases are the camera codec memory, the media plane's hardware probe and decorator and the repairs orchestrator. Anything else kept in one replica's memory is a
 [multi-replica hazard](#no-correctness-critical-state-in-one-replicas-memory). A mutable per-process coordination
 dictionary in the infrastructure layer is either propagated through the cluster or safe to lose with its replica.
 

@@ -45,13 +45,12 @@ public sealed class HelperServiceLatencyBenchmark
             NullLogger<InfrastructureDeviceStateFeed>.Instance);
         var options = Options.Create(new HelpersOptions { MaxHelpers = 500 });
 
-        await using var service = new HelperService(
+        var service = new HelperService(
             scopeFactory,
             stateFeed,
             clock,
             options,
             NullLogger<HelperService>.Instance,
-            NullLogger<HelperCoalescer>.Instance,
             ExpressionDependencyWalker.Instance,
             new NoOpHelperEvaluationQueue(),
             new HelperTypedTreeCache(),

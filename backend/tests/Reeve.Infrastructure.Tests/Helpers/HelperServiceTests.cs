@@ -26,7 +26,6 @@ public sealed class HelperServiceTests : IAsyncDisposable
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 5, 21, 10, 0, 0, TimeSpan.Zero));
 
     private readonly ReeveDbContext _dbContext;
-    private readonly SaveChangesCountingInterceptor _saveChangesInterceptor;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly InfrastructureDeviceStateFeed _stateFeed;
 
@@ -43,7 +42,6 @@ public sealed class HelperServiceTests : IAsyncDisposable
             _clock,
             opts,
             NullLogger<HelperService>.Instance,
-            NullLogger<HelperCoalescer>.Instance,
             ExpressionDependencyWalker.Instance,
             queue ?? new NoOpHelperEvaluationQueue(),
             treeCache ?? new HelperTypedTreeCache(),
@@ -56,12 +54,10 @@ public sealed class HelperServiceTests : IAsyncDisposable
         new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(_dbName)
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .AddInterceptors(_saveChangesInterceptor)
             .Options;
 
     public HelperServiceTests()
     {
-        _saveChangesInterceptor = new SaveChangesCountingInterceptor();
         _dbContext = new ReeveDbContext(BuildDbOptions());
 
         _scopeFactory = Substitute.For<IServiceScopeFactory>();
@@ -559,9 +555,9 @@ public sealed class HelperServiceTests : IAsyncDisposable
             CounterInput("wrap_counter", "10", """{"min":0,"max":10,"wrapAround":true}"""),
             CancellationToken.None);
 
-        await svc.IncrementAsync(created.Id, 1, CancellationToken.None);
-        await svc.FlushCoalescerAsync();
+        var answer = await svc.IncrementAsync(created.Id, 1, CancellationToken.None);
 
+        answer.ValueJson.Should().Be("0");
         var dto = await svc.GetAsync(created.Id, CancellationToken.None);
         dto!.ValueJson.Should().Be("0");
     }
@@ -574,9 +570,12 @@ public sealed class HelperServiceTests : IAsyncDisposable
             CounterInput("clamp_counter", "10", """{"min":0,"max":10,"wrapAround":false}"""),
             CancellationToken.None);
 
-        await svc.IncrementAsync(created.Id, 5, CancellationToken.None);
-        await svc.FlushCoalescerAsync();
+        _capturedEvents.Clear();
 
+        var answer = await svc.IncrementAsync(created.Id, 5, CancellationToken.None);
+
+        answer.ValueJson.Should().Be("10");
+        _capturedEvents.Should().BeEmpty("the value did not change");
         var dto = await svc.GetAsync(created.Id, CancellationToken.None);
         dto!.ValueJson.Should().Be("10");
     }
@@ -670,80 +669,6 @@ public sealed class HelperServiceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task IncrementAsync_1000_concurrent_calls_coalesce_correctly()
-    {
-        _capturedEvents.Clear();
-
-        var svc = CreateService();
-        var created = await svc.CreateAsync(
-            CounterInput("big_counter", "0", """{"min":0,"max":100000}"""),
-            CancellationToken.None);
-
-        _saveChangesInterceptor.Reset();
-        _capturedEvents.Clear();
-
-        const int n = 1000;
-        var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        var tasks = new Task[n];
-        for (int i = 0; i < n; i++)
-        {
-            tasks[i] = svc.IncrementAsync(created.Id, 1, CancellationToken.None);
-        }
-
-        await Task.WhenAll(tasks);
-
-        await svc.FlushCoalescerAsync();
-        elapsed.Stop();
-
-        var dto = await svc.GetAsync(created.Id, CancellationToken.None);
-        dto!.ValueJson.Should().Be("1000", "all 1000 increments of delta=1 should be applied");
-
-        var flushes = 1 + (int)(elapsed.Elapsed / HelperCoalescer.Window) + 1;
-        _saveChangesInterceptor.SaveChangesCount.Should().BeLessThanOrEqualTo(flushes,
-            $"coalescing must collapse 1000 increments over {elapsed.Elapsed} into one save per debounce window");
-
-        _capturedEvents.Count.Should().BeGreaterThanOrEqualTo(1,
-            "at least one event must be emitted");
-        _capturedEvents.Count.Should().BeLessThanOrEqualTo(flushes,
-            "coalescing must limit event volume to one event per flush");
-    }
-
-    [Fact]
-    public async Task Counter_increments_with_no_loss_under_concurrent_load()
-    {
-        var svc = CreateService();
-        var created = await svc.CreateAsync(
-            CounterInput("stress_counter", "0", """{"min":0,"max":100000}"""),
-            CancellationToken.None);
-        _saveChangesInterceptor.Reset();
-        _capturedEvents.Clear();
-
-        const int outerIterations = 2;
-        const int innerConcurrency = 200;
-        const int expectedTotal = outerIterations * innerConcurrency;
-
-        var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        for (int outer = 0; outer < outerIterations; outer++)
-        {
-            var tasks = new Task[innerConcurrency];
-            for (int inner = 0; inner < innerConcurrency; inner++)
-                tasks[inner] = svc.IncrementAsync(created.Id, 1, CancellationToken.None);
-            await Task.WhenAll(tasks);
-            await svc.FlushCoalescerAsync();
-        }
-        elapsed.Stop();
-
-        var dto = await svc.GetAsync(created.Id, CancellationToken.None);
-        var actualSaves = _saveChangesInterceptor.SaveChangesCount;
-        dto!.ValueJson.Should().Be(
-            expectedTotal.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            $"all {expectedTotal} increments of delta=1 must be applied with zero loss (saves={actualSaves})");
-        var windows = (int)(elapsed.Elapsed / HelperCoalescer.Window);
-        actualSaves.Should().BeLessThanOrEqualTo(outerIterations + windows + 1,
-            $"coalescing must collapse {expectedTotal} increments over {elapsed.Elapsed} into one save per burst plus at most one per debounce window; a synchronous flush cancels armed timers");
-    }
-
-    [Fact]
     public void HelperType_enum_reserved_values_are_stable()
     {
         ((int)HelperType.Boolean).Should().Be(0);
@@ -777,7 +702,6 @@ public sealed class HelperServiceTests : IAsyncDisposable
             _clock.UtcNow);
         _dbContext.LogicalDevices.Add(logicalDevice);
         await _dbContext.SaveChangesAsync();
-        _saveChangesInterceptor.Reset();
 
         var svc = CreateService();
 
@@ -842,24 +766,6 @@ public sealed class HelperServiceTests : IAsyncDisposable
 
     private HelperCreateInput CounterInput(string name, string valueJson, string configJson) =>
         new(Guid.NewGuid(), HelperType.Counter, name, name, valueJson, configJson, null, _userId);
-}
-
-internal sealed class SaveChangesCountingInterceptor : SaveChangesInterceptor
-{
-    private int _saveChangesCount;
-
-    public int SaveChangesCount => _saveChangesCount;
-
-    public void Reset() => Interlocked.Exchange(ref _saveChangesCount, 0);
-
-    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-        DbContextEventData eventData,
-        InterceptionResult<int> result,
-        CancellationToken cancellationToken = default)
-    {
-        Interlocked.Increment(ref _saveChangesCount);
-        return base.SavingChangesAsync(eventData, result, cancellationToken);
-    }
 }
 
 internal static class TestHelperMetrics

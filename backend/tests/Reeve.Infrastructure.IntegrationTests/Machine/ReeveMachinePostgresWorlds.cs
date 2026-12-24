@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -164,7 +163,6 @@ internal sealed class DatabaseScopeFactory(string connectionString) : IServiceSc
 
 internal sealed class ReeveMachineHelpers(string databaseName, Guid helperId, string initialValueJson)
 {
-    private ConcurrentQueue<HelperService> built = new();
     private bool begun;
 
     public List<string> Finished { get; } = [];
@@ -182,28 +180,20 @@ internal sealed class ReeveMachineHelpers(string databaseName, Guid helperId, st
         if (!begun)
             return;
         begun = false;
-        foreach (var service in built)
-            service.FlushCoalescerAsync().GetAwaiter().GetResult();
-        built = new();
         using var db = TestDbContextFactory.Create(databaseName, ensureFresh: false, ensureCreated: false);
         Finished.Add(db.Helpers.AsNoTracking().Single(helper => helper.Id == helperId).ValueJson);
     }
 
     public void Register(IServiceCollection services, ReeveMachineEffects effects) =>
         services.AddSingleton<IHelperService>(provider =>
-        {
-            var service = new HelperService(
+            new HelperService(
                 new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName)),
                 new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
                 provider.GetRequiredService<Reeve.Application.Abstractions.ISystemClock>(),
                 Options.Create(new HelpersOptions { MaxHelpers = 500 }),
                 NullLogger<HelperService>.Instance,
-                NullLogger<HelperCoalescer>.Instance,
                 ExpressionDependencyWalker.Instance,
                 new NoOpHelperEvaluationQueue(),
                 new HelperTypedTreeCache(),
-                HomeConfigs.Default);
-            built.Enqueue(service);
-            return service;
-        });
+                HomeConfigs.Default));
 }

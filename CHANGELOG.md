@@ -92,6 +92,9 @@ Changed:
 - **Declared workload settings are written into the ordinary workload settings.** Changed values apply without a restart,
   and a declaration that cannot be applied raises `configuration.pending` at once
   ([managed workload settings](docs/operations/workloads-configuration.md#managed-workload-settings)).
+- **Each counter increment is stored and announced by itself.** An automation sees every value of a counter, and an
+  increment is no longer lost when its replica stops. The increment endpoint and the block "Increment Helper" answer with
+  the new value, so a workflow that added the delta to the answer must stop doing so.
 
 Fixed:
 
