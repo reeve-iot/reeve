@@ -115,8 +115,6 @@ Removed:
 
 Fixed:
 
-- **A backend no longer ignores a plugin pool for up to 30 seconds after connecting to it.** In rare cases a replica
-  missed its own connection, and assigning a plugin type to the pool was refused because the replica was not registered.
 - **Workloads on the host network connect on a Compose install.** The Matter bridge and the adapters of the Matter and
   Bluetooth plugins were given an address that exists only inside the Docker network. With the Docker gateway URL blank
   they now dial the backend's published port. An install that keeps its own copy of `docker-compose.docker-workloads.yml`
@@ -127,6 +125,8 @@ Fixed:
 - **A killed backend is back sooner on Compose.** A container in two networks advertised one or the other address after a
   restart, and with the other one it waited about 50 seconds for its own former entry in the cluster. It now always
   advertises the lowest of its IPv4 addresses.
+- **A backend no longer ignores a plugin pool for up to 30 seconds after connecting to it.** In rare cases a replica
+  missed its own connection, and assigning a plugin type to the pool was refused because the replica was not registered.
 - **A plugin moved to another pool no longer runs twice for a moment.** A replica whose view of the old pool was
   missing or old could start the plugin in the new pool while the old copy still ran.
 - **A restart or an update no longer cuts off a plugin block that is about to finish.** A replica that stops waits up to
