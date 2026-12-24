@@ -617,7 +617,8 @@ Rules for the class:
   moment while a replica is dying, may run twice. An effect that must not happen twice claims it with a conditional
   `UPDATE` first.
 - **It throws on failure.** It does not catch an error to log it. A step that works through a list finishes the other
-  items first and then throws one error that names the ones that failed.
+  items first and then throws one error that names the ones that failed. A failed device-model job is the exception: it
+  is stored in its own row and does not fail the step.
 - **It passes `stop` on.** The token fires at the time limit and when the replica stops.
 - **It limits one run.** A long backlog is worked off in parts with `MoreToDo`. `device-model-jobs` and
   `device-redescribe` are the exception: a person waits for their jobs, so a run ends only when no job is due.
@@ -630,8 +631,8 @@ Rules for the class:
 - After the grain has started, the first runs of all steps are spread over one minute.
 - "Run now" is a call to `IMaintenanceGrain`. `RunNowAsync(name)` waits for the run and answers `Completed`, `Failed` with
   the error, or `UnknownStep`. `StartNowAsync(name)` does not wait. A call that comes while the step runs waits for that
-  run and then for one more, which all such calls share. The network scan, the refresh of secrets and the storage switch
-  are started this way.
+  run and then for one more, which all such calls share. The network scan, the refresh of secrets, the storage switch and
+  the two device-model steps are started this way.
 - A step that has failed for one hour without a success raises the alert `background.step_failing`. The next success
   clears it.
 - `GET /api/system/background-work` (`home.manage`) answers the last success, the last error, since when the step fails

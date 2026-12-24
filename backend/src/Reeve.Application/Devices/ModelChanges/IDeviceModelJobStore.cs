@@ -13,10 +13,10 @@ public interface IDeviceModelJobStore
         TimeSpan deadlineAfter, CancellationToken cancellationToken);
     Task<DeviceModelJob?> TryClaimAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken);
     Task<int> FailExpiredRedescribeAsync(CancellationToken cancellationToken);
-    Task<bool> TryCompleteAsync(Guid jobId, string state, string? reason, Guid? modelEventId, CancellationToken cancellationToken);
+    Task<bool> TryCompleteAsync(Guid jobId, int attempt, string state, string? reason, Guid? modelEventId, CancellationToken cancellationToken);
     Task<bool> TryCompleteRedescribeAsync(Guid jobId, string state, string? reason, Guid? modelEventId, CancellationToken cancellationToken);
-    Task<bool> SetRedescribeRetryReasonAsync(Guid jobId, string reason, CancellationToken cancellationToken);
-    Task<DeviceModelJobRetryOutcome> ScheduleRetryAsync(Guid jobId, TimeSpan delay, CancellationToken cancellationToken);
+    Task<bool> SetRedescribeRetryReasonAsync(Guid jobId, int attempt, string reason, CancellationToken cancellationToken);
+    Task<DeviceModelJobRetryOutcome> ScheduleRetryAsync(Guid jobId, int attempt, TimeSpan delay, CancellationToken cancellationToken);
     Task<int> DeleteExpiredAsync(TimeSpan retention, CancellationToken cancellationToken);
     Task<DeviceModelJobRead?> ReadWithRevalidationAsync(Guid jobId, CancellationToken cancellationToken);
 }

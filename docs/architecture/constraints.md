@@ -958,7 +958,7 @@ The cluster library stops every unit kind at fence step 0, and every held mutex 
 
 The start of a run by a trigger does not read the flag. The run is stored, and its run grain starts no block on a fenced replica but moves to another one.
 
-A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Nothing outside the workflow engine reads the phase or the flag: a fence says that this replica lost its lease, not that its other work is wrong. Such work is made safe where it writes, as plugin dispatch (the pool's supervisor grain), helper evaluation (a lock per helper) and the device-model jobs (each can run again, and its outcome is stored only while its row is `running`) are.
+A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Nothing outside the workflow engine reads the phase or the flag: a fence says that this replica lost its lease, not that its other work is wrong. Such work is made safe where it writes, as plugin dispatch (the pool's supervisor grain), helper evaluation (a lock per helper) and the device-model jobs (each can run again, [model jobs](device-model.md#model-jobs-and-retention)) are.
 
 The workflow grain and the two boot sweeps do not read the flag. Every decision of theirs is a transaction under the lock on the workflow's budget row and conditioned on the run's row, so a fenced replica decides nothing another one cannot see, and what they start is a run grain, which reads the flag.
 

@@ -47,7 +47,7 @@ public sealed class DeviceModelJobStoreCasTests
         var eventId = Guid.NewGuid();
         var id = await SeedAsync(db, modelEventId: eventId);
 
-        (await Store(db).TryCompleteAsync(id, DeviceModelJobStates.Done, "why", null, CancellationToken.None)).Should().BeTrue();
+        (await Store(db).TryCompleteAsync(id, 1, DeviceModelJobStates.Done, "why", null, CancellationToken.None)).Should().BeTrue();
 
         var after = await ReadAsync(db, id);
         after.State.Should().Be(DeviceModelJobStates.Done);
@@ -62,7 +62,7 @@ public sealed class DeviceModelJobStoreCasTests
         var id = await SeedAsync(db);
         var eventId = Guid.NewGuid();
 
-        (await Store(db).TryCompleteAsync(id, DeviceModelJobStates.Applied, null, eventId, CancellationToken.None)).Should().BeTrue();
+        (await Store(db).TryCompleteAsync(id, 1, DeviceModelJobStates.Applied, null, eventId, CancellationToken.None)).Should().BeTrue();
 
         var after = await ReadAsync(db, id);
         after.State.Should().Be(DeviceModelJobStates.Applied);
@@ -80,7 +80,7 @@ public sealed class DeviceModelJobStoreCasTests
         var (seeded, call) = await ArrangeAsync(db, miss);
         var before = await ReadAsync(db, seeded);
 
-        (await Store(db).TryCompleteAsync(call, DeviceModelJobStates.Done, "late", withEvent ? Guid.NewGuid() : null,
+        (await Store(db).TryCompleteAsync(call, 1, DeviceModelJobStates.Done, "late", withEvent ? Guid.NewGuid() : null,
             CancellationToken.None)).Should().BeFalse();
 
         (await ReadAsync(db, seeded)).Should().BeEquivalentTo(before);
@@ -92,7 +92,7 @@ public sealed class DeviceModelJobStoreCasTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var id = await SeedAsync(db, kind: DeviceModelJobKinds.Redescribe);
 
-        (await Store(db).SetRedescribeRetryReasonAsync(id, "relay", CancellationToken.None)).Should().BeTrue();
+        (await Store(db).SetRedescribeRetryReasonAsync(id, 1, "relay", CancellationToken.None)).Should().BeTrue();
 
         var after = await ReadAsync(db, id);
         after.ResultReason.Should().Be("relay");
@@ -108,7 +108,7 @@ public sealed class DeviceModelJobStoreCasTests
         var (seeded, call) = await ArrangeAsync(db, miss, DeviceModelJobKinds.Redescribe);
         var before = await ReadAsync(db, seeded);
 
-        (await Store(db).SetRedescribeRetryReasonAsync(call, "relay", CancellationToken.None)).Should().BeFalse();
+        (await Store(db).SetRedescribeRetryReasonAsync(call, 1, "relay", CancellationToken.None)).Should().BeFalse();
 
         (await ReadAsync(db, seeded)).Should().BeEquivalentTo(before);
     }
@@ -120,7 +120,7 @@ public sealed class DeviceModelJobStoreCasTests
         var id = await SeedAsync(db, kind: DeviceModelJobKinds.Collapse);
         var before = await ReadAsync(db, id);
 
-        (await Store(db).SetRedescribeRetryReasonAsync(id, "relay", CancellationToken.None)).Should().BeFalse();
+        (await Store(db).SetRedescribeRetryReasonAsync(id, 1, "relay", CancellationToken.None)).Should().BeFalse();
 
         (await ReadAsync(db, id)).Should().BeEquivalentTo(before);
     }

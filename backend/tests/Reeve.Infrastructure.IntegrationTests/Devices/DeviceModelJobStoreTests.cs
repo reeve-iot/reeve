@@ -104,7 +104,7 @@ public sealed class DeviceModelJobStoreTests
         var store = new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
 
         (await store.TryClaimAsync([DeviceModelJobKinds.Settle], CancellationToken.None))!.Id.Should().Be(settle.Id);
-        await store.TryCompleteAsync(settle.Id, DeviceModelJobStates.Done, null, null, CancellationToken.None);
+        await store.TryCompleteAsync(settle.Id, 1, DeviceModelJobStates.Done, null, null, CancellationToken.None);
         (await store.TryClaimAsync([DeviceModelJobKinds.Settle], CancellationToken.None)).Should().BeNull();
 
         var others = await db.DeviceModelJobs.AsNoTracking().Where(job => job.Id != settle.Id).ToListAsync();
@@ -415,7 +415,7 @@ public sealed class DeviceModelJobStoreTests
         var deviceId = Guid.NewGuid();
         await store.EnqueueSettleAsync(deviceId, CancellationToken.None);
         var claimed = await store.TryClaimAsync(EveryKind, CancellationToken.None);
-        await store.ScheduleRetryAsync(claimed!.Id, TimeSpan.FromHours(1), CancellationToken.None);
+        await store.ScheduleRetryAsync(claimed!.Id, claimed.Attempts, TimeSpan.FromHours(1), CancellationToken.None);
         (await store.TryClaimAsync(EveryKind, CancellationToken.None)).Should().BeNull();
         signal.ClearReceivedCalls();
 
@@ -451,7 +451,7 @@ public sealed class DeviceModelJobStoreTests
         var (runningId, siblingId) = await RunningWithQueuedSiblingAsync(store, db, kind);
 
         (await store.TryClaimAsync(EveryKind, CancellationToken.None))!.Id.Should().Be(runningId);
-        await store.TryCompleteAsync(runningId, DeviceModelJobStates.Done, null, null, CancellationToken.None);
+        await store.TryCompleteAsync(runningId, 2, DeviceModelJobStates.Done, null, null, CancellationToken.None);
         (await store.TryClaimAsync(EveryKind, CancellationToken.None))!.Id.Should().Be(siblingId);
     }
 
@@ -462,7 +462,7 @@ public sealed class DeviceModelJobStoreTests
         var store = new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
         var (runningId, siblingId) = await RunningWithQueuedSiblingAsync(store, db, DeviceModelJobKinds.Revalidate);
 
-        (await store.ScheduleRetryAsync(runningId, TimeSpan.FromHours(1), CancellationToken.None)).Should().Be(DeviceModelJobRetryOutcome.Merged);
+        (await store.ScheduleRetryAsync(runningId, 1, TimeSpan.FromHours(1), CancellationToken.None)).Should().Be(DeviceModelJobRetryOutcome.Merged);
 
         var rows = await db.DeviceModelJobs.AsNoTracking().ToListAsync();
         rows.Single(j => j.Id == runningId).State.Should().Be(DeviceModelJobStates.Done);
@@ -482,7 +482,7 @@ public sealed class DeviceModelJobStoreTests
         var running = await store.TryClaimAsync(EveryKind, CancellationToken.None);
         await store.EnqueueRevalidateAsync(deviceId, null, new HashSet<string> { "beta" }, CancellationToken.None);
 
-        await store.ScheduleRetryAsync(running!.Id, TimeSpan.Zero, CancellationToken.None);
+        await store.ScheduleRetryAsync(running!.Id, running.Attempts, TimeSpan.Zero, CancellationToken.None);
 
         (await db.DeviceModelJobs.AsNoTracking().SingleAsync(j => j.State == DeviceModelJobStates.Queued)).ChangedKeys.Should().BeNull();
     }
@@ -494,7 +494,7 @@ public sealed class DeviceModelJobStoreTests
         var store = new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
         var (runningId, siblingId) = await RunningWithQueuedSiblingAsync(store, db, DeviceModelJobKinds.Settle);
 
-        (await store.ScheduleRetryAsync(runningId, TimeSpan.FromHours(1), CancellationToken.None)).Should().Be(DeviceModelJobRetryOutcome.Merged);
+        (await store.ScheduleRetryAsync(runningId, 1, TimeSpan.FromHours(1), CancellationToken.None)).Should().Be(DeviceModelJobRetryOutcome.Merged);
 
         var rows = await db.DeviceModelJobs.AsNoTracking().ToListAsync();
         rows.Single(j => j.Id == runningId).State.Should().Be(DeviceModelJobStates.Done);
@@ -516,7 +516,7 @@ public sealed class DeviceModelJobStoreTests
         await new EfDeviceModelJobStore(producer, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System)
             .EnqueueRevalidateInTransactionAsync(deviceId, null, new HashSet<string> { "beta" }, CancellationToken.None);
 
-        var retry = store.ScheduleRetryAsync(running!.Id, TimeSpan.FromHours(1), CancellationToken.None);
+        var retry = store.ScheduleRetryAsync(running!.Id, running.Attempts, TimeSpan.FromHours(1), CancellationToken.None);
         await WaitForBlockedStatementAsync(observer);
         await pending.CommitAsync();
 
@@ -537,7 +537,7 @@ public sealed class DeviceModelJobStoreTests
         await store.EnqueueSettleAsync(deviceId, CancellationToken.None);
         await store.EnqueueRevalidateAsync(Guid.NewGuid(), null, new HashSet<string> { "gamma" }, CancellationToken.None);
 
-        await store.ScheduleRetryAsync(running!.Id, TimeSpan.FromHours(1), CancellationToken.None);
+        await store.ScheduleRetryAsync(running!.Id, running.Attempts, TimeSpan.FromHours(1), CancellationToken.None);
 
         var rows = await db.DeviceModelJobs.AsNoTracking().ToListAsync();
         rows.Should().HaveCount(3).And.OnlyContain(j => j.State == DeviceModelJobStates.Queued);
@@ -553,7 +553,7 @@ public sealed class DeviceModelJobStoreTests
         await db.SaveChangesAsync();
         var store = new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
         await store.TryClaimAsync(EveryKind, CancellationToken.None);
-        (await store.ScheduleRetryAsync(job.Id, TimeSpan.Zero, CancellationToken.None)).Should().Be(DeviceModelJobRetryOutcome.Requeued);
+        (await store.ScheduleRetryAsync(job.Id, 1, TimeSpan.Zero, CancellationToken.None)).Should().Be(DeviceModelJobRetryOutcome.Requeued);
 
         (await store.TryClaimAsync(EveryKind, CancellationToken.None))!.Id.Should().Be(job.Id);
     }
@@ -567,7 +567,7 @@ public sealed class DeviceModelJobStoreTests
         await db.SaveChangesAsync();
         var store = new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
         await store.TryClaimAsync(EveryKind, CancellationToken.None);
-        await store.ScheduleRetryAsync(job.Id, TimeSpan.FromHours(1), CancellationToken.None);
+        await store.ScheduleRetryAsync(job.Id, 1, TimeSpan.FromHours(1), CancellationToken.None);
 
         (await store.TryClaimAsync(EveryKind, CancellationToken.None)).Should().BeNull();
     }
@@ -604,11 +604,62 @@ public sealed class DeviceModelJobStoreTests
         await db.SaveChangesAsync();
         var store = new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
         await store.TryClaimAsync(EveryKind, CancellationToken.None);
-        var first = await store.TryCompleteAsync(job.Id, DeviceModelJobStates.Done, null, null, CancellationToken.None);
-        var second = await store.TryCompleteAsync(job.Id, DeviceModelJobStates.Failed, "late", null, CancellationToken.None);
+        var first = await store.TryCompleteAsync(job.Id, 1, DeviceModelJobStates.Done, null, null, CancellationToken.None);
+        var second = await store.TryCompleteAsync(job.Id, 1, DeviceModelJobStates.Failed, "late", null, CancellationToken.None);
         first.Should().BeTrue();
         second.Should().BeFalse();
         (await db.DeviceModelJobs.AsNoTracking().SingleAsync()).State.Should().Be(DeviceModelJobStates.Done);
+    }
+
+    [Fact]
+    public async Task Superseded_run_cannot_complete_a_reclaimed_job()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var store = new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
+        var (stale, current) = await ClaimTwiceAsync(store, db, Job());
+
+        (await store.TryCompleteAsync(stale.Id, stale.Attempts, DeviceModelJobStates.Done, null, null, CancellationToken.None)).Should().BeFalse();
+        (await store.TryCompleteAsync(stale.Id, stale.Attempts, DeviceModelJobStates.Done, null, Guid.NewGuid(), CancellationToken.None)).Should().BeFalse();
+        (await db.DeviceModelJobs.AsNoTracking().SingleAsync()).State.Should().Be(DeviceModelJobStates.Running);
+
+        (await store.TryCompleteAsync(current.Id, current.Attempts, DeviceModelJobStates.Done, null, null, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Superseded_run_cannot_schedule_a_retry_of_a_reclaimed_job()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var store = new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
+        var (stale, current) = await ClaimTwiceAsync(store, db, Job());
+
+        (await store.ScheduleRetryAsync(stale.Id, stale.Attempts, TimeSpan.Zero, CancellationToken.None)).Should().Be(DeviceModelJobRetryOutcome.NotRunning);
+        (await db.DeviceModelJobs.AsNoTracking().SingleAsync()).State.Should().Be(DeviceModelJobStates.Running);
+
+        (await store.ScheduleRetryAsync(current.Id, current.Attempts, TimeSpan.Zero, CancellationToken.None)).Should().Be(DeviceModelJobRetryOutcome.Requeued);
+    }
+
+    [Fact]
+    public async Task Superseded_run_cannot_set_the_retry_reason_of_a_reclaimed_redescribe()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var store = new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
+        var (stale, current) = await ClaimTwiceAsync(store, db, new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Redescribe,
+            Guid.NewGuid(), Guid.NewGuid(), "{}", Guid.NewGuid(), null, [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5)));
+
+        (await store.SetRedescribeRetryReasonAsync(stale.Id, stale.Attempts, "late", CancellationToken.None)).Should().BeFalse();
+        (await db.DeviceModelJobs.AsNoTracking().SingleAsync()).ResultReason.Should().BeNull();
+
+        (await store.SetRedescribeRetryReasonAsync(current.Id, current.Attempts, "plugin-not-running", CancellationToken.None)).Should().BeTrue();
+    }
+
+    private static async Task<(DeviceModelJob Stale, DeviceModelJob Current)> ClaimTwiceAsync(
+        EfDeviceModelJobStore store, ReeveDbContext db, DeviceModelJob job)
+    {
+        db.DeviceModelJobs.Add(job);
+        await db.SaveChangesAsync();
+        var stale = await store.TryClaimAsync(EveryKind, CancellationToken.None);
+        var current = await store.TryClaimAsync(EveryKind, CancellationToken.None);
+        return (stale!, current!);
     }
 
     private static DeviceModelJob Job()

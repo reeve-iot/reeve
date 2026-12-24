@@ -573,6 +573,9 @@ transaction it was handed. A new writer of several workflow or automation rows m
 - A job is `running` while its handler works. A job that a stopped replica left `running` is taken again by the next run,
   so every handler can be repeated. While replicas of an older build run, a job one of them holds is left alone until
   its lease ends.
+- Every claim counts up `attempts`, and a run ends or reschedules its job only while the row still holds the number of
+  its own claim. Only a redescribe that was applied ends its job without that check, in the transaction that stores the
+  descriptor.
 - A failed job is queued again after 10 seconds, and each further failure doubles the delay, up to an hour. A failed
   redescribe ends as failed; it is tried again only while the pool of its plugin is not connected.
 - A job kind written by a newer build stays queued for that build.

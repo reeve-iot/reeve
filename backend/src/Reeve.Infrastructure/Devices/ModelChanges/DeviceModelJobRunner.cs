@@ -35,7 +35,6 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
         }
         catch (Exception exception) when (!stop.IsCancellationRequested)
         {
-            LogJobFailed(logger, exception, job.Kind, job.Id, job.Attempts);
             await StoreFailureAsync(services, store, job, exception, stop).ConfigureAwait(false);
             return true;
         }
@@ -71,28 +70,31 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
     {
         if (job.Kind == DeviceModelJobKinds.Redescribe)
         {
-            await store.TryCompleteAsync(job.Id, DeviceModelJobStates.Failed, HandlerFailed, null, stop).ConfigureAwait(false);
+            await store.TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Failed, HandlerFailed, null, stop).ConfigureAwait(false);
             return;
         }
 
-        await store.TryCompleteAsync(job.Id, DeviceModelJobStates.Done, null, modelEventId, stop).ConfigureAwait(false);
+        await store.TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Done, null, modelEventId, stop).ConfigureAwait(false);
         if (job.Kind == DeviceModelJobKinds.Collapse)
         {
             await services.GetRequiredService<ICollapseStuckAlerts>().ClearAsync(job, stop).ConfigureAwait(false);
         }
     }
 
-    private static async Task StoreFailureAsync(
+    private async Task StoreFailureAsync(
         IServiceProvider services, IDeviceModelJobStore store, DeviceModelJob job, Exception exception, CancellationToken stop)
     {
         if (job.Kind == DeviceModelJobKinds.Redescribe)
         {
+            LogJobFailed(logger, exception, job.Kind, job.Id, job.Attempts);
             var reason = exception is NotSupportedException ? "not-supported" : HandlerFailed;
-            await store.TryCompleteAsync(job.Id, DeviceModelJobStates.Failed, reason, null, stop).ConfigureAwait(false);
+            await store.TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Failed, reason, null, stop).ConfigureAwait(false);
             return;
         }
 
-        var outcome = await store.ScheduleRetryAsync(job.Id, RetryDelay(job.Attempts), stop).ConfigureAwait(false);
+        var delay = RetryDelay(job.Attempts);
+        LogJobTriedAgain(logger, exception, job.Kind, job.Id, job.Attempts, delay);
+        var outcome = await store.ScheduleRetryAsync(job.Id, job.Attempts, delay, stop).ConfigureAwait(false);
         if (job.Kind == DeviceModelJobKinds.Collapse && outcome == DeviceModelJobRetryOutcome.Requeued)
         {
             await services.GetRequiredService<ICollapseStuckAlerts>().RaiseAsync(job, exception.Message, stop).ConfigureAwait(false);
@@ -103,4 +105,7 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The {Kind} job {JobId} of the device model failed on attempt {Attempt}.")]
     private static partial void LogJobFailed(ILogger logger, Exception exception, string kind, Guid jobId, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The {Kind} job {JobId} of the device model failed on attempt {Attempt}. It is tried again in {Delay}.")]
+    private static partial void LogJobTriedAgain(ILogger logger, Exception exception, string kind, Guid jobId, int attempt, TimeSpan delay);
 }

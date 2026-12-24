@@ -175,17 +175,17 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
                 .SetProperty(j => j.ResultReason, j => j.ResultReason ?? "no-owner")
                 .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken);
 
-    private static Expression<Func<DeviceModelJob, bool>> Running(Guid jobId)
-        => j => j.Id == jobId && j.State == DeviceModelJobStates.Running;
+    private static Expression<Func<DeviceModelJob, bool>> Running(Guid jobId, int attempt)
+        => j => j.Id == jobId && j.State == DeviceModelJobStates.Running && j.Attempts == attempt;
 
-    public async Task<bool> TryCompleteAsync(Guid jobId, string state, string? reason, Guid? modelEventId, CancellationToken cancellationToken)
+    public async Task<bool> TryCompleteAsync(Guid jobId, int attempt, string state, string? reason, Guid? modelEventId, CancellationToken cancellationToken)
     {
         if (modelEventId is null)
-            return await db.DeviceModelJobs.Where(Running(jobId)).ExecuteUpdateAsync(s => s
+            return await db.DeviceModelJobs.Where(Running(jobId, attempt)).ExecuteUpdateAsync(s => s
                 .SetProperty(j => j.State, state)
                 .SetProperty(j => j.ResultReason, reason)
                 .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false) == 1;
-        return await db.DeviceModelJobs.Where(Running(jobId)).ExecuteUpdateAsync(s => s
+        return await db.DeviceModelJobs.Where(Running(jobId, attempt)).ExecuteUpdateAsync(s => s
             .SetProperty(j => j.State, state)
             .SetProperty(j => j.ResultReason, reason)
             .SetProperty(j => j.ModelEventId, modelEventId)
@@ -203,22 +203,22 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
                 .SetProperty(j => j.ModelEventId, modelEventId)
                 .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false) == 1;
 
-    public async Task<bool> SetRedescribeRetryReasonAsync(Guid jobId, string reason, CancellationToken cancellationToken)
-        => await db.DeviceModelJobs.Where(Running(jobId)).Where(j => j.Kind == DeviceModelJobKinds.Redescribe).ExecuteUpdateAsync(s => s
+    public async Task<bool> SetRedescribeRetryReasonAsync(Guid jobId, int attempt, string reason, CancellationToken cancellationToken)
+        => await db.DeviceModelJobs.Where(Running(jobId, attempt)).Where(j => j.Kind == DeviceModelJobKinds.Redescribe).ExecuteUpdateAsync(s => s
             .SetProperty(j => j.ResultReason, reason)
             .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false) == 1;
 
-    public async Task<DeviceModelJobRetryOutcome> ScheduleRetryAsync(Guid jobId, TimeSpan delay, CancellationToken cancellationToken)
+    public async Task<DeviceModelJobRetryOutcome> ScheduleRetryAsync(Guid jobId, int attempt, TimeSpan delay, CancellationToken cancellationToken)
     {
         var delaySeconds = Math.Max(0, delay.TotalSeconds);
-        for (var attempt = 0; ; attempt++)
+        for (var round = 0; ; round++)
         {
             try
             {
                 var states = await db.Database.SqlQuery<string>($"""
                     WITH mine AS (
                         SELECT id, kind, device_id, model_event_id, changed_keys FROM core.device_model_jobs
-                        WHERE id = {jobId} AND state = 'running'
+                        WHERE id = {jobId} AND state = 'running' AND attempts = {attempt}
                         FOR UPDATE
                     ), folded AS (
                         UPDATE core.device_model_jobs AS sibling
@@ -244,7 +244,7 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
                 return states.Count == 0 ? DeviceModelJobRetryOutcome.NotRunning
                     : states[0] == DeviceModelJobStates.Done ? DeviceModelJobRetryOutcome.Merged : DeviceModelJobRetryOutcome.Requeued;
             }
-            catch (Exception ex) when (attempt < 2 && IsQueuedSlotViolation(ex)) { }
+            catch (Exception ex) when (round < 2 && IsQueuedSlotViolation(ex)) { }
         }
     }
 

@@ -36,7 +36,7 @@ public sealed class DeviceModelJobRunnerTests
         var job = await EnqueueAsync(db);
         var store = Store(db);
         handler.HandleAsync(Arg.Any<DeviceModelJob>(), Arg.Any<CancellationToken>())
-            .Returns(call => store.ScheduleRetryAsync(job.Id, TimeSpan.FromSeconds(30), call.Arg<CancellationToken>()));
+            .Returns(call => store.ScheduleRetryAsync(job.Id, call.Arg<DeviceModelJob>().Attempts, TimeSpan.FromSeconds(30), call.Arg<CancellationToken>()));
 
         await DrainAsync(store);
 

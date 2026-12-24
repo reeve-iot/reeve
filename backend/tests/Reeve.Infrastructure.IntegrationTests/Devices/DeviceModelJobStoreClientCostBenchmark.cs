@@ -33,9 +33,9 @@ public sealed class DeviceModelJobStoreClientCostBenchmark
             ("TryComplete",
                 async () => await db.Database.ExecuteSqlAsync($"""
                     UPDATE core.device_model_jobs SET state = {"done"}, result_reason = {(string?)null}, updated_at = now()
-                    WHERE id = {id} AND state = 'running'
+                    WHERE id = {id} AND state = 'running' AND attempts = {1}
                     """) == 1,
-                () => store.TryCompleteAsync(id, "done", null, null, CancellationToken.None)),
+                () => store.TryCompleteAsync(id, 1, "done", null, null, CancellationToken.None)),
         };
 
         foreach (var (name, raw, ef) in cases)
