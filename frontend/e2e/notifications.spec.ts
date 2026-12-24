@@ -112,7 +112,6 @@ test.describe('Notifications', () => {
 
       await expect(page.getByText('Block Palette')).toBeVisible()
       await page.getByLabel('Search blocks').fill('notification')
-      await page.getByRole('button', { name: 'Communication' }).click()
       const sendNotification = page.getByTestId('workflow-block-SendNotification')
       await expect(sendNotification).toBeVisible()
       await expect(sendNotification.getByText('Send Notification')).toBeVisible()
