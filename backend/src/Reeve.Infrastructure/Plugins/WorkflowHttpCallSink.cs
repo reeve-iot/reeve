@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Security;
 using ReeveWorkflow.Core.Model;
@@ -6,6 +7,8 @@ namespace Reeve.Infrastructure.Plugins;
 
 public sealed class WorkflowHttpCallSink : IHttpCallSink
 {
+    private static readonly JsonSerializerOptions DataOptions = new(JsonSerializerDefaults.Web);
+
     private readonly IWorkflowHttpCallRecorder _recorder;
     private readonly string _nodeId;
     private readonly string _blockTypeId;
@@ -39,9 +42,7 @@ public sealed class WorkflowHttpCallSink : IHttpCallSink
     {
         var status = call.StatusCode is int s ? s.ToString() : (call.Error ?? "error");
         var message = $"HTTP {call.Method} {call.Host}{call.Path} -> {status} in {call.DurationMs}ms";
-        var dataJson =
-            $"{{\"method\":\"{call.Method}\",\"host\":\"{call.Host}\",\"path\":\"{JsonEscape(call.Path)}\"," +
-            $"\"status\":{(call.StatusCode is int sc ? sc.ToString() : "null")},\"durationMs\":{call.DurationMs}}}";
+        var dataJson = JsonSerializer.Serialize(new CallData(call.Method, call.Host, call.Path, call.StatusCode, call.DurationMs), DataOptions);
         _recorder.Append(new RecordedHttpCall(_nodeId, _blockTypeId, message, dataJson,
             call.Error is not null ? LogEntryLevel.Warning : LogEntryLevel.Info));
 
@@ -58,6 +59,5 @@ public sealed class WorkflowHttpCallSink : IHttpCallSink
         }
     }
 
-    private static string JsonEscape(string s) =>
-        s.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+    private sealed record CallData(string Method, string Host, string Path, int? Status, long DurationMs);
 }

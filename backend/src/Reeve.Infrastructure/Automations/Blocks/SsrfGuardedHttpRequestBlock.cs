@@ -23,7 +23,7 @@ public sealed class SsrfGuardedHttpRequestBlock : HttpRequestBlock
             openAlerts: context.Services.GetRequiredService<OpenEgressAlerts>(),
             blockedEgress: context.Services.GetService<IBlockedEgressRecorder>(), subsystem: Subsystem,
             workflowExecutionId: context.ExecutionId, actorUserId: context.UserId);
-        var logging = new LoggingHttpHandler(sink, HttpCallPathPolicy.Verbatim)
+        var logging = new LoggingHttpHandler(sink, HttpCallPathPolicy.Verbatim, recordUnanswered: true)
         { InnerHandler = new ClientBridgeHandler(httpClientFactory.CreateClient("workflow-http-request")) };
         return new HttpClientLease(new HttpClient(logging), CallerOwnsClient: true);
     }
