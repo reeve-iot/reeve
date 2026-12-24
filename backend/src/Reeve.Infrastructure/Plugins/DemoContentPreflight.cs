@@ -18,6 +18,7 @@ public sealed class DemoContentPreflight(
     IResourceIndexService resourceIndexService,
     IDemoWorkloadPreflight workloadPreflight,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
+    Func<Pools.Clients.IPoolClientRoster> pools,
     ILogger<DemoContentPreflight> logger) : IDemoContentPreflight
 {
     public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
@@ -61,6 +62,11 @@ public sealed class DemoContentPreflight(
             return NotReady("No built-in administrator exists to authorize the virtual-devices plugin install.");
         }
 
+        if (await FindPoolBlockerAsync(cancellationToken) is { } poolBlocker)
+        {
+            return poolBlocker;
+        }
+
         if (await VirtualDevicesRelease.FindInstallationAsync(dbContext, cancellationToken) is { } installed)
         {
             return await JudgeAsync(installed.RepositoryId, installed.InstalledVersion, cancellationToken).ConfigureAwait(false);
@@ -100,6 +106,31 @@ public sealed class DemoContentPreflight(
         return await JudgeAsync(latest.RepositoryId.Value, latest.Version, cancellationToken).ConfigureAwait(false);
     }
 
+    private async Task<DemoContentPreflightResponse?> FindPoolBlockerAsync(CancellationToken cancellationToken)
+    {
+        var known = await dbContext.PluginPools.AsNoTracking()
+            .Select(pool => new { pool.Id, pool.Name, pool.IsDefault })
+            .ToListAsync(cancellationToken);
+        if (known.Count == 0)
+        {
+            return NotReady("Demo devices run in a plugin pool, and none is deployed yet.", DemoContentBlockers.NoPluginPool);
+        }
+
+        var assigned = await dbContext.PluginPoolAssignments.AsNoTracking()
+            .Where(assignment => assignment.PluginTypeId == VirtualDevicesRelease.PluginTypeId)
+            .Select(assignment => assignment.PoolId)
+            .SingleOrDefaultAsync(cancellationToken);
+        var target = known.SingleOrDefault(pool => assigned is null ? pool.IsDefault : pool.Id == assigned);
+        if (target is null)
+        {
+            return NotReady("Demo devices run in the default plugin pool, and no pool is the default.", DemoContentBlockers.PluginPoolNotReady);
+        }
+
+        return pools().Connected().Any(pool => string.Equals(pool.PoolId, target.Id, StringComparison.Ordinal))
+            ? null
+            : NotReady($"The plugin pool '{target.Name}' is not running yet.", DemoContentBlockers.PluginPoolNotReady);
+    }
+
     private Task<VirtualDevicesRelease.LatestLoadable> FindLatestAsync(Guid officialIndexId, CancellationToken cancellationToken) =>
         VirtualDevicesRelease.FindLatestAsync(
             dbContext, officialIndexId, release => VirtualDevicesRelease.HostRefusal(release, hostRuntime), cancellationToken);
@@ -110,5 +141,5 @@ public sealed class DemoContentPreflight(
         return blocker is null ? new DemoContentPreflightResponse(Ready: true) : NotReady(blocker);
     }
 
-    private static DemoContentPreflightResponse NotReady(string reason) => new(Ready: false, Reason: reason);
+    private static DemoContentPreflightResponse NotReady(string reason, string? blocker = null) => new(Ready: false, reason, blocker);
 }
