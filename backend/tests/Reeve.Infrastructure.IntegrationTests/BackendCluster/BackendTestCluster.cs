@@ -139,23 +139,33 @@ internal sealed class BackendTestCluster : IAsyncDisposable
         await silo.KillAsync();
     }
 
-    public Task EnsureRunningAsync<TGrain>()
-        where TGrain : IHomeSingletonGrain =>
-        Spin.UntilAsync(
-            async () =>
-            {
-                try
+    public async Task EnsureRunningAsync<TGrain>()
+        where TGrain : IHomeSingletonGrain
+    {
+        Exception? last = null;
+        try
+        {
+            await Spin.UntilAsync(
+                async () =>
                 {
-                    await Silos[0].Grains.GetGrain<TGrain>(0).EnsureRunning();
-                    return true;
-                }
-                catch (Exception)
-                {
-                    return false;
-                }
-            },
-            StartBudget,
-            $"{typeof(TGrain).Name} did not answer");
+                    try
+                    {
+                        await Silos[0].Grains.GetGrain<TGrain>(0).EnsureRunning();
+                        return true;
+                    }
+                    catch (Exception exception)
+                    {
+                        last = exception;
+                        return false;
+                    }
+                },
+                StartBudget);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"{typeof(TGrain).Name} did not answer: {last?.Message}", last);
+        }
+    }
 
     public async Task<IReadOnlyList<string>> ActiveSiloNamesAsync()
     {

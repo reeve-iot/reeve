@@ -166,7 +166,7 @@ The Matter bridge link is not one of these jobs: it runs on the replica the brid
 
 ### Background steps
 
-Periodic clean-up and refresh work is a list of steps. One replica runs them all for the whole home. Another one takes over within a minute after that replica stopped, or after Orleans has declared it dead, which is about 75 seconds after a power cut. After such a move, and after a restart, every step runs once within the first minute. That is safe, because every step can be repeated.
+Periodic clean-up and refresh work is a list of steps. One replica runs them all for the whole home. Another one takes over within a minute after that replica stopped or was declared dead by Orleans; after a power cut that is about 75 seconds in all. After such a move, and after a restart, every step runs once within the first minute. That is safe, because every step can be repeated.
 
 System status, tab Cluster, box "Background work" shows each step with its last success, its next run and its last error. The times start again when the work moves to another replica. A step that keeps failing is tried again after five minutes at the latest, and after an hour without a success it raises the alert `background.step_failing` ([alerts](../reference/alerts.md)). How the steps work inside is in [the cluster architecture](../architecture/cluster.md#background-work).
 
@@ -207,7 +207,7 @@ The workload library's reconciler, watch plane, retained-volume scan and repairs
 itself. That leadership makes a node the leader of nothing else: the node that leads plugin communication does not have
 to lead the workloads. The orphan sweep is a [background step](#background-steps).
 
-The leadership follows a home singleton grain of the backend cluster. The replica on which the grain is active runs the engine, and the engine starts there within 5 s. When that replica stops, the grain leaves it and the engine stops its units. The grain activates on another replica within a minute after the replica stopped, or after Orleans has declared it dead, which is about 75 seconds after a power cut. Running containers are not affected in between. For seconds after a network split two engines may run; their steps are journaled and a workload row refuses a lost update.
+The leadership follows a home singleton grain of the backend cluster. The replica on which the grain is active runs the engine, and the engine starts there within 5 s. When that replica stops, the grain leaves it and the engine stops its units. The grain activates on another replica within a minute after its replica stopped or was declared dead by Orleans; after a power cut that is about 75 seconds in all. Running containers are not affected in between. For seconds after a network split two engines may run; their steps are journaled and a workload row refuses a lost update.
 
 A replica that has begun shutting down hands its unit kinds over at the start of its drain, while they still run, and the library places them on a peer within its failover bound.
 
@@ -352,7 +352,7 @@ No trigger belongs to a replica, so nothing has to be moved or registered again.
 | Trigger | What happens |
 |---|---|
 | Device, helper and camera triggers | The reports go to another replica, which holds the same triggers in memory. A change that happened in between is seen at the next report, because the previous value is the state stored in PostgreSQL. |
-| Schedules and sun triggers | The clock starts on another replica within a minute after the replica stopped, or after Orleans has declared it dead, which is about 75 seconds after a power cut. It runs what was due in between once, if it is at most 10 minutes old. An older occurrence is not run and raises `automation.schedule_missed` ([schedules](../reference/automation-and-workflows.md#schedules-and-missed-occurrences)). |
+| Schedules and sun triggers | The clock starts on another replica within a minute after its replica stopped or was declared dead by Orleans; after a power cut that is about 75 seconds in all. It runs what was due in between once, if it is at most 10 minutes old. An older occurrence is not run and raises `automation.schedule_missed` ([schedules](../reference/automation-and-workflows.md#schedules-and-missed-occurrences)). |
 | Geofences | The phone sends its next report to another replica. The zone a phone was in is stored, so a crossing that was not stored yet is seen then. |
 | Webhooks | A call whose connection breaks got no 202 and has to be repeated by its caller. Any replica answers it. A stored call without a run can remain in the history. |
 

@@ -212,8 +212,8 @@ seconds ahead. It also evaluates helpers that depend on the time ([evaluation](#
 - **Catching up.** The newest occurrence that is at most 10 minutes old runs once. When every open one is older, the mark
   moves to now and `automation.schedule_missed` is raised with the first missed time. A start that fails or is not decided
   within 30 seconds is reported the same way. The 10 minutes are a constant: a field per trigger would serve few people.
-- **Failover.** The grain activates on another replica within a minute after the replica stopped, or after Orleans has
-  declared it dead, which is about 75 seconds after a power cut. The marks make it run what was due in between.
+- **Failover.** The grain activates on another replica within a minute after its replica stopped or was declared dead by
+  Orleans; after a power cut that is about 75 seconds in all. The marks make it run what was due in between.
 - **Plugins first.** A clock that has just activated starts nothing until every enabled plugin instance runs, for at most
   2 minutes, because a run that starts earlier could not command a device. When every backend has
   just started, it also waits for the adapters, within the same 2 minutes.

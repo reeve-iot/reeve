@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Orleans;
@@ -175,12 +176,16 @@ public sealed class HomeSingletonTests : IAsyncLifetime
                 running = recorder.Activations.LastOrDefault(activation => activation != except);
                 return running is not null
                     && recorder.Count(running, HomeSingletonStep.Quick) > 0
-                    && recorder.Count(running, HomeSingletonStep.EndlessBegan) > 0;
+                    && recorder.Count(running, HomeSingletonStep.EndlessBegan) > 0
+                    && cluster.Silos.All(StarterHasEnded);
             },
             Generous,
-            "no silo runs the singleton");
+            "no silo runs the singleton, or a starter has not ended");
         return running!;
     }
+
+    private static bool StarterHasEnded(ClusterSilo silo) =>
+        silo.Main.GetServices<IHostedService>().OfType<HomeSingletonStarter>().Single().ExecuteTask is { IsCompleted: true };
 
     private ClusterSilo SiloOf(LocalProbeAnswer activation) => cluster.Silos.Single(silo => silo.Name == activation.Silo);
 
