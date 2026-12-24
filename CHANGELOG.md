@@ -466,6 +466,23 @@ Upgrading:
   ingest address, and takes it over only when that replica drains, stops or restarts at another address
   ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
 
+## [1.6.0-rc.1] - 2026-12-24
+
+A release candidate of 1.6.0, for testing and for plugin authors who rebuild a plugin before 1.6.0. It is not meant for
+production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-rc.1/CHANGELOG.md#unreleased)
+  lists. Its Upgrading part has steps to take before the upgrade, and every replica has to be stopped for it.
+- New since 1.6.0-alpha.7: Reeve runs on ReeveWorkflow 2.0.0, and the previous workflow engine is gone. The upgrade ends
+  the runs that engine left unfinished ([upgrading](docs/operations/upgrading.md#runs-in-progress-at-the-upgrade)).
+- New since 1.6.0-alpha.7: Reeve needs no Redis, and the chart refuses a `redis` block.
+- Fixed since 1.6.0-alpha.7: a replica that stops lets its running blocks finish for up to 20 seconds, so a planned
+  restart no longer fails a run inside a plugin's block.
+- A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.14.1. A widget's `minBackendVersion` is
+  compared with the application version: a prerelease sorts below its release, so this build does not meet `1.6.0`. A
+  widget to be tested on this build declares `1.6.0-rc.1` or lower.
+- The images carry only the tag `1.6.0-rc.1`, and `latest` stays on 1.5.1. Use this prerelease on a test installation.
+
 ## [1.6.0-alpha.7] - 2026-12-23
 
 An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
