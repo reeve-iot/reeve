@@ -7,6 +7,18 @@ checked against.
 
 ## [Unreleased]
 
+Fixed:
+
+- **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in
+  between made the next one cost more time and memory until the run ended.
+- **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's
+  `X-Forwarded-Proto` with `http`. Afterwards a browser that signed in over HTTPS cannot sign in over plain HTTP on the
+  same host name; use the HTTPS address, or the IP address on the local network.
+- **A session renewed by a WebSocket behind Traefik keeps its `Secure` cookie.** Traefik sends `X-Forwarded-Proto: wss`
+  for a WebSocket, and the backend did not count it as HTTPS.
+
+## [1.6.0] - 2026-12-24
+
 Added:
 
 - **A shorter installation.** `deploy/scripts/setup.sh` prepares a Compose install, rootless Docker included, and
@@ -138,8 +150,6 @@ Fixed:
   time ran out, it could stay and cover the buttons beneath it. Its time now starts again when the overlay closes.
 - **Device states no longer stand still after a node drops out of the network.** When the answer to a plugin's report was
   lost, the reports of that plugin instance could wait for up to 30 minutes.
-- **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in
-  between made the next one cost more time and memory until the run ended.
 - **The first state change after a restart starts its automation**, and a state-change trigger on one channel of a device
   sees every reported change.
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
@@ -149,14 +159,9 @@ Fixed:
   skip a backend that does not accept a connection in that time. The Compose balancer sends a GET once more when its
   replica left while the request waited.
 - **`docker compose up --wait` waits for the backend.** The Compose backend has a health check.
-- **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's
-  `X-Forwarded-Proto` with `http`. Afterwards a browser that signed in over HTTPS cannot sign in over plain HTTP on the
-  same host name; use the HTTPS address, or the IP address on the local network.
 - **A replica that lost the database for a while keeps working.** It still sends commands and notifications to plugins, an
   expression helper no longer keeps an old value afterwards, and automations go on once the database answers.
 - **A database outage no longer disconnects open clients.**
-- **A session renewed by a WebSocket behind Traefik keeps its `Secure` cookie.** Traefik sends `X-Forwarded-Proto: wss`
-  for a WebSocket, and the backend did not count it as HTTPS.
 - **One failing device no longer stops a scene.** Commands, scenes and location reports finish even if the client
   disconnects, and answer 504 after 30 seconds.
 - **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
@@ -176,8 +181,11 @@ Fixed:
 - **"Previous container" no longer reports a restart that never happened.** Without a previous container the page says
   that the lines are the log of the current one, and a long current log no longer hides the previous one.
 
-Upgrading:
+Upgrading from 1.5.x:
 
+- **A full stop.** No older build serves beside this release: stop every replica and start the fleet on this release
+  ([the full stop](docs/operations/upgrading.md#the-full-stop)). Do the same when you come from a 1.6.0 prerelease.
+- The images carry the tags `1.6.0`, `1.6` and `1`, and `latest` moves to 1.6.0.
 - **The Compose stack runs the published images.** `docker compose build` no longer builds a release: check the release out
   and run `docker compose pull` ([Compose](docs/operations/upgrading.md#compose)).
 - **If you declare `Managed:WorkloadProviders` or `Managed:WorkloadOrchestrator`, act before this upgrade**
@@ -510,6 +518,43 @@ Upgrading:
   replica that registered it, known from a new `media-plane` cluster status section that advertises each replica's
   ingest address, and takes it over only when that replica drains, stops or restarts at another address
   ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
+
+## [1.6.0-rc.3] - 2026-12-24
+
+A release candidate of 1.6.0, for testing and for plugin authors who rebuild a plugin before 1.6.0. It is not meant for
+production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-rc.3/CHANGELOG.md#unreleased)
+  lists. Its Upgrading part has steps to take before the upgrade, and every replica has to be stopped for it, also when
+  it comes from an earlier release candidate.
+- New since 1.6.0-rc.2: plugins written in Rust, C and other compiled languages install and run
+  ([native plugins in a pool](docs/operations/plugin-pools.md#native-plugins-in-a-pool)).
+- New since 1.6.0-rc.2: schedules go on within a minute when the replica that runs them stops, and each counter
+  increment is stored by itself. The increment endpoint and the block "Increment Helper" now answer with the new value,
+  so a workflow that added the delta to the answer must stop doing so.
+- Fixed since 1.6.0-rc.2: on Compose, a workload on the host network, such as the Matter adapter, reaches the backend.
+- A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.14.1. A widget's `minBackendVersion` is
+  compared with the application version: a prerelease sorts below its release, so this build does not meet `1.6.0`. A
+  widget to be tested on this build declares `1.6.0-rc.3` or lower.
+- The images carry only the tag `1.6.0-rc.3`, and `latest` stays on 1.5.1. Use this prerelease on a test installation.
+
+## [1.6.0-rc.2] - 2026-12-24
+
+A release candidate of 1.6.0, for testing and for plugin authors who rebuild a plugin before 1.6.0. It is not meant for
+production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-rc.2/CHANGELOG.md#unreleased)
+  lists. Its Upgrading part has steps to take before the upgrade, and every replica has to be stopped for it, also when
+  it comes from 1.6.0-rc.1.
+- New since 1.6.0-rc.1: the replicas have one membership, that of the backend cluster, and the chart refuses a `cluster`
+  block ([steps](docs/operations/upgrading.md#the-replicas-have-one-membership)).
+- Fixed since 1.6.0-rc.1: the history of a run shows the calls of the HTTP Request block again.
+- Fixed since 1.6.0-rc.1: a killed backend on Compose no longer waits about 50 seconds for its own former entry in the
+  cluster.
+- A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.14.1. A widget's `minBackendVersion` is
+  compared with the application version: a prerelease sorts below its release, so this build does not meet `1.6.0`. A
+  widget to be tested on this build declares `1.6.0-rc.2` or lower.
+- The images carry only the tag `1.6.0-rc.2`, and `latest` stays on 1.5.1. Use this prerelease on a test installation.
 
 ## [1.6.0-rc.1] - 2026-12-24
 
