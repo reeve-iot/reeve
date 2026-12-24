@@ -171,7 +171,7 @@ public sealed partial class HelperService : IHelperService
     private async Task PublishDependencyRegistrationAsync(
         Guid entityId, Guid? actorUserId, IReadOnlySet<string> dependencies, CancellationToken cancellationToken)
     {
-        _evaluationRequests.Request(entityId);
+        _ = _evaluationRequests.RequestAsync(entityId);
 
         using var auditScope = scopeFactory.CreateScope();
         var auditWriter = auditScope.ServiceProvider.GetService<IAuditWriter>();

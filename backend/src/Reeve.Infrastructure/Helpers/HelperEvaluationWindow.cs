@@ -1,21 +1,21 @@
 namespace Reeve.Infrastructure.Helpers;
 
-internal sealed class HelperEvaluationWindow
+internal sealed class HelperEvaluationWindow(TimeProvider time)
 {
     private bool isRequested;
     private bool isEvaluating;
-    private DateTimeOffset lastStart = DateTimeOffset.MinValue;
+    private long? lastStart;
     private TimeSpan debounce;
 
-    public DateTimeOffset? NextStart => isRequested && !isEvaluating ? lastStart + debounce : null;
+    public TimeSpan? Wait => isRequested && !isEvaluating ? RestOfWindow() : null;
 
     public void Request() => isRequested = true;
 
-    public void Start(DateTimeOffset now)
+    public void Start()
     {
         isRequested = false;
         isEvaluating = true;
-        lastStart = now;
+        lastStart = time.GetTimestamp();
     }
 
     public void End(TimeSpan debounceOfHelper)
@@ -25,4 +25,10 @@ internal sealed class HelperEvaluationWindow
     }
 
     public void End() => isEvaluating = false;
+
+    private TimeSpan RestOfWindow()
+    {
+        var rest = lastStart is { } start ? debounce - time.GetElapsedTime(start) : TimeSpan.Zero;
+        return rest > TimeSpan.Zero ? rest : TimeSpan.Zero;
+    }
 }

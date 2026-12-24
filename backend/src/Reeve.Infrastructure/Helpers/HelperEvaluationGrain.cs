@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Placement;
 using Orleans.Runtime;
+using Orleans.Runtime.Placement;
 using Reeve.Infrastructure.BackendCluster;
 
 namespace Reeve.Infrastructure.Helpers;
@@ -13,20 +14,23 @@ internal sealed partial class HelperEvaluationGrain(
     IHelperEvaluator evaluator,
     IApplicationScopes scopes,
     IApplicationClock clock,
-    ILogger<HelperEvaluationGrain> logger) : Grain, IHelperEvaluationGrain
+    ISiloStatusOracle silos,
+    ILogger<HelperEvaluationGrain> logger) : Grain, IHelperEvaluationGrain, IGrainMigrationParticipant
 {
-    private readonly HelperEvaluationWindow window = new();
+    private const string WaitingRequest = "waitingRequest";
+
+    private readonly HelperEvaluationWindow window = new(clock.Time);
     private readonly CancellationTokenSource deactivating = new();
     private CancellationToken hostStopping;
     private Task pass = Task.CompletedTask;
     private IGrainTimer? windowEnd;
-
-    private DateTimeOffset Now => clock.Time.GetUtcNow();
+    private bool hasMoved;
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.Open();
         hostStopping = scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+        EvaluateWhenDue();
     }
 
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
@@ -34,6 +38,17 @@ internal sealed partial class HelperEvaluationGrain(
         await deactivating.CancelAsync();
         await pass.WaitAsync(cancellationToken);
         deactivating.Dispose();
+    }
+
+    public void OnDehydrate(IDehydrationContext dehydrationContext) => dehydrationContext.TryAddValue(WaitingRequest, true);
+
+    public void OnRehydrate(IRehydrationContext rehydrationContext)
+    {
+        if (rehydrationContext.TryGetValue(WaitingRequest, out bool isWaiting) && isWaiting)
+        {
+            hasMoved = true;
+            window.Request();
+        }
     }
 
     public Task InputsChangedAsync()
@@ -45,24 +60,47 @@ internal sealed partial class HelperEvaluationGrain(
 
     private void EvaluateWhenDue()
     {
-        if (window.NextStart is not { } start || deactivating.IsCancellationRequested)
+        if (window.Wait is not { } wait || deactivating.IsCancellationRequested)
         {
             return;
         }
 
         if (hostStopping.IsCancellationRequested)
         {
+            LeaveStoppingReplica();
+        }
+        else if (wait == TimeSpan.Zero)
+        {
+            pass = EvaluateAsync();
+        }
+        else
+        {
+            EvaluateAfter(wait);
+        }
+    }
+
+    private void LeaveStoppingReplica()
+    {
+        var others = silos.GetApproximateSiloStatuses(onlyActive: true).Keys.Where(silo => !silo.Equals(silos.SiloAddress)).ToArray();
+        if (hasMoved || others.Length == 0)
+        {
             DeactivateOnIdle();
             return;
         }
 
-        var wait = start - Now;
-        if (wait <= TimeSpan.Zero)
+        RequestContext.Set(IPlacementDirector.PlacementHintKey, others[Random.Shared.Next(others.Length)]);
+        try
         {
-            pass = EvaluateAsync();
-            return;
+            MigrateOnIdle();
         }
+        finally
+        {
+            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
+        }
+    }
 
+    private void EvaluateAfter(TimeSpan wait)
+    {
         DelayDeactivation(wait);
         if (windowEnd is null)
         {
@@ -82,7 +120,8 @@ internal sealed partial class HelperEvaluationGrain(
 
     private async Task EvaluateAsync()
     {
-        window.Start(Now);
+        hasMoved = false;
+        window.Start();
         try
         {
             window.End(await evaluator.EvaluateAsync(this.GetPrimaryKey(), deactivating.Token));

@@ -163,7 +163,11 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
     {
         private readonly ConcurrentQueue<Guid> requests = new();
 
-        public void Request(Guid helperId) => requests.Enqueue(helperId);
+        public Task<bool> RequestAsync(Guid helperId)
+        {
+            requests.Enqueue(helperId);
+            return Task.FromResult(true);
+        }
 
         public Guid[] TakeAll()
         {

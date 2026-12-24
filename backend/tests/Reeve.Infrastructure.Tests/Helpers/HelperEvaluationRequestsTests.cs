@@ -22,30 +22,28 @@ public sealed class HelperEvaluationRequestsTests
     }
 
     [Fact]
-    public void A_request_reaches_the_grain_of_the_helper()
+    public async Task A_request_reaches_the_grain_of_the_helper()
     {
-        new HelperEvaluationRequests(cluster, logger).Request(helper);
+        (await new HelperEvaluationRequests(cluster, logger).RequestAsync(helper)).Should().BeTrue();
 
-        grain.Received(1).InputsChangedAsync();
+        await grain.Received(1).InputsChangedAsync();
     }
 
     [Fact]
-    public void A_request_before_the_silo_is_open_does_nothing()
+    public async Task A_request_before_the_silo_is_open_does_nothing()
     {
-        var request = () => new HelperEvaluationRequests(new BackendClusterGate(), logger).Request(helper);
+        (await new HelperEvaluationRequests(new BackendClusterGate(), logger).RequestAsync(helper)).Should().BeFalse();
 
-        request.Should().NotThrow();
         Logged().Should().Be(0);
     }
 
     [Fact]
-    public void A_grain_that_does_not_answer_does_not_fail_the_caller()
+    public async Task A_grain_that_does_not_answer_does_not_fail_the_caller()
     {
         grain.InputsChangedAsync().ThrowsAsync(new TimeoutException("gone"));
 
-        var request = () => new HelperEvaluationRequests(cluster, logger).Request(helper);
+        (await new HelperEvaluationRequests(cluster, logger).RequestAsync(helper)).Should().BeFalse();
 
-        request.Should().NotThrow();
         Logged().Should().Be(1);
     }
 

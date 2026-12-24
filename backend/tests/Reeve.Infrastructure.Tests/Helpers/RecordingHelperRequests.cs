@@ -9,5 +9,11 @@ internal sealed class RecordingHelperRequests : IHelperEvaluationRequests
 
     public IReadOnlyCollection<Guid> Requested => requested;
 
-    public void Request(Guid helperId) => requested.Enqueue(helperId);
+    public bool AreReached { get; set; } = true;
+
+    public Task<bool> RequestAsync(Guid helperId)
+    {
+        requested.Enqueue(helperId);
+        return Task.FromResult(AreReached);
+    }
 }

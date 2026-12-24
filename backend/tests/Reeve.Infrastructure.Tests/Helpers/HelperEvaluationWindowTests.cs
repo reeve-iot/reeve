@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Helpers;
 using Xunit;
 
@@ -6,20 +7,23 @@ namespace Reeve.Infrastructure.Tests.Helpers;
 
 public sealed class HelperEvaluationWindowTests
 {
-    private static readonly DateTimeOffset Now = new(2026, 9, 23, 12, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan Debounce = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
 
-    private readonly HelperEvaluationWindow window = new();
+    private readonly FakeTimeProvider time = new();
+    private readonly HelperEvaluationWindow window;
+
+    public HelperEvaluationWindowTests() => window = new HelperEvaluationWindow(time);
 
     [Fact]
-    public void Nothing_starts_without_a_request() => window.NextStart.Should().BeNull();
+    public void Nothing_waits_without_a_request() => window.Wait.Should().BeNull();
 
     [Fact]
     public void The_first_request_starts_at_once()
     {
         window.Request();
 
-        window.NextStart.Should().BeBefore(Now);
+        window.Wait.Should().Be(TimeSpan.Zero);
     }
 
     [Fact]
@@ -27,64 +31,81 @@ public sealed class HelperEvaluationWindowTests
     {
         window.Request();
         window.Request();
-        window.Start(Now);
+        window.Start();
         window.End(Debounce);
 
-        window.NextStart.Should().BeNull();
+        window.Wait.Should().BeNull();
     }
 
     [Fact]
-    public void A_request_within_the_window_starts_at_its_end()
+    public void A_request_within_the_window_waits_for_its_end()
     {
-        Evaluate(Now);
+        Evaluate();
+        time.Advance(Second);
 
         window.Request();
         window.Request();
 
-        window.NextStart.Should().Be(Now + Debounce);
+        window.Wait.Should().Be(Debounce - Second);
+        time.Advance(Debounce);
+        window.Wait.Should().Be(TimeSpan.Zero);
     }
 
     [Fact]
     public void A_request_during_a_pass_waits_for_the_pass_and_for_the_window_it_opened()
     {
         window.Request();
-        window.Start(Now);
+        window.Start();
 
         window.Request();
-        window.NextStart.Should().BeNull();
+        window.Wait.Should().BeNull();
+        time.Advance(Second);
         window.End(Debounce);
 
-        window.NextStart.Should().Be(Now + Debounce);
+        window.Wait.Should().Be(Debounce - Second);
     }
 
     [Fact]
     public void Each_pass_opens_a_window_of_its_own()
     {
-        Evaluate(Now);
-        Evaluate(Now + Debounce);
+        Evaluate();
+        time.Advance(Debounce);
+        Evaluate();
 
         window.Request();
 
-        window.NextStart.Should().Be(Now + (2 * Debounce));
+        window.Wait.Should().Be(Debounce);
     }
 
     [Fact]
     public void A_failed_pass_keeps_the_request_made_during_it_and_the_known_debounce()
     {
-        Evaluate(Now);
+        Evaluate();
+        time.Advance(Debounce);
         window.Request();
-        window.Start(Now + Debounce);
+        window.Start();
         window.Request();
 
         window.End();
 
-        window.NextStart.Should().Be(Now + (2 * Debounce));
+        window.Wait.Should().Be(Debounce);
     }
 
-    private void Evaluate(DateTimeOffset at)
+    [Fact]
+    public void A_wall_clock_that_is_set_back_does_not_lengthen_the_window()
+    {
+        Evaluate();
+        window.Request();
+
+        time.AdjustTime(time.GetUtcNow() - TimeSpan.FromHours(1));
+
+        window.Wait.Should().Be(Debounce);
+    }
+
+    private void Evaluate()
     {
         window.Request();
-        window.Start(at);
+        window.Start();
         window.End(Debounce);
     }
 }

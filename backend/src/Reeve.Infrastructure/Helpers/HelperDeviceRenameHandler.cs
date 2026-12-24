@@ -35,7 +35,7 @@ public sealed partial class HelperDeviceRenameHandler : IHelperDeviceRenameHandl
 
         foreach (var helperId in dependents)
         {
-            _requests.Request(helperId);
+            _ = _requests.RequestAsync(helperId);
         }
 
         LogDeviceRenamed(_logger, oldFriendlyName, newFriendlyName, dependents.Count);

@@ -11,6 +11,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Core.Expressions;
+using Reeve.Infrastructure.Tests.Plugins;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
@@ -49,6 +50,53 @@ public sealed class HelperEvaluatorRowTests
         (await ReadAsync(id)).ValueJson.Should().Be("7");
     }
 
+    [Fact]
+    public async Task A_helper_that_is_deleted_during_its_evaluation_stays_deleted()
+    {
+        var id = await SeedAsync("${helper.current}");
+        var services = Services(new RecordingResolver { Reading = () => DeleteAsync(id) });
+        var evaluator = Evaluator(services.GetRequiredService<IServiceScopeFactory>(), HelperTestGraphs.Empty());
+
+        await evaluator.EvaluateAsync(id, CancellationToken.None);
+
+        await using var db = Open();
+        (await db.Helpers.AnyAsync(helper => helper.Id == id)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task No_more_helpers_than_configured_are_evaluated_at_once()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = 0;
+        var services = Services(new RecordingResolver
+        {
+            Reading = () =>
+            {
+                Interlocked.Increment(ref running);
+                return gate.Task;
+            },
+        });
+        var evaluator = Evaluator(
+            services.GetRequiredService<IServiceScopeFactory>(), HelperTestGraphs.Empty(), new HelpersOptions { WorkerMaxParallel = 2 });
+        var ids = new List<Guid>();
+        for (var index = 0; index < 4; index++) ids.Add(await SeedAsync("${helper.current}"));
+
+        var evaluations = ids.Select(id => evaluator.EvaluateAsync(id, CancellationToken.None)).ToArray();
+
+        await Spin.UntilAsync(() => Volatile.Read(ref running) == 2);
+        evaluations.Should().OnlyContain(evaluation => !evaluation.IsCompleted);
+        gate.SetResult();
+        await Task.WhenAll(evaluations);
+        running.Should().Be(4);
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        await using var db = Open();
+        db.Helpers.Remove(await db.Helpers.SingleAsync(helper => helper.Id == id));
+        await db.SaveChangesAsync();
+    }
+
     private ServiceProvider Services(IHelperResolver? resolver = null) => new ServiceCollection()
         .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_databaseName))
         .AddSingleton<IHelperResolver>(resolver ?? new RecordingResolver())
@@ -74,11 +122,11 @@ public sealed class HelperEvaluatorRowTests
         return await db.Helpers.AsNoTracking().SingleAsync(helper => helper.Id == id);
     }
 
-    private static HelperEvaluator Evaluator(IServiceScopeFactory scopes, HelperGraphs graphs) => new(
+    private static HelperEvaluator Evaluator(IServiceScopeFactory scopes, HelperGraphs graphs, HelpersOptions? options = null) => new(
         scopes,
         new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
         new TestClock(Now),
-        Options.Create(new HelpersOptions()),
+        Options.Create(options ?? new HelpersOptions()),
         graphs,
         new HelperTypedTreeCache(),
         HomeConfigs.Default,
@@ -88,17 +136,23 @@ public sealed class HelperEvaluatorRowTests
     {
         public List<string> ReadKeys { get; } = [];
 
+        public Func<Task> Reading { get; init; } = () => Task.CompletedTask;
+
         public ValueTask<IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer>> CheckAsync(
             IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer>>(
                 paths.ToDictionary(path => path, _ => new NamespacePathCheckAnswer(NamespacePathCheck.Yes, "Number")));
 
-        public ValueTask<IReadOnlyDictionary<HelperPath, object?>> ReadAsync(
+        public async ValueTask<IReadOnlyDictionary<HelperPath, object?>> ReadAsync(
             IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken)
         {
-            ReadKeys.AddRange(paths.Select(path => path.ToString()));
-            return ValueTask.FromResult<IReadOnlyDictionary<HelperPath, object?>>(
-                paths.ToDictionary(path => path, _ => (object?)7d));
+            lock (ReadKeys)
+            {
+                ReadKeys.AddRange(paths.Select(path => path.ToString()));
+            }
+
+            await Reading();
+            return paths.ToDictionary(path => path, _ => (object?)7d);
         }
     }
 }

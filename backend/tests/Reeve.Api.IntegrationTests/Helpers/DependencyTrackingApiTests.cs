@@ -332,8 +332,9 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
             "${device.bedroom.sensor.temperature} > 22");
         createResp.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        await PublishDeviceSnapshotAsync(deviceId, "{\"temperature\": 20}");
-        var initial = await WaitForHelperAsync(helperDto!.Id, h => h.ValueJson == "false");
+        await WaitForEvaluationsAsync(helperDto!.Id, atLeast: 1, deviceId, "bedroom");
+        var initial = await WaitForHelperAsync(
+            helperDto.Id, h => h.ValueJson == "false" && h.LastEvaluationStatus == nameof(HelperEvaluationStatus.Ok));
         initial.Should().NotBeNull("helper should evaluate to false at temp 20");
 
         var initialUpdateTime = initial!.UpdatedAtUtc;

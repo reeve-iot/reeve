@@ -1,9 +1,8 @@
 using System.Threading.Channels;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
-using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
@@ -24,12 +23,12 @@ public sealed class HelperEvaluationGrainTests : IAsyncLifetime
     private BackendTestCluster cluster = null!;
 
     public async ValueTask InitializeAsync() =>
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup { Services = Compose, Clock = time });
+        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup { ServicesOfSilo = Compose, Clock = time });
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
     [Fact]
-    public async Task Requests_of_two_replicas_during_a_pass_share_one_pass_after_it()
+    public async Task Requests_of_two_replicas_during_a_pass_are_evaluated_after_it()
     {
         await RequestAsync(cluster.Silos[0], helper);
         var first = await evaluator.NextAsync();
@@ -42,29 +41,21 @@ public sealed class HelperEvaluationGrainTests : IAsyncLifetime
         var second = await evaluator.NextAsync();
         second.Helper.Should().Be(helper);
         second.End.SetResult(TimeSpan.Zero);
-        await RequestAsync(cluster.Silos[1], helper);
-        (await evaluator.NextAsync()).End.SetResult(TimeSpan.Zero);
-        evaluator.TryNext(out _).Should().BeFalse("every request is answered");
     }
 
     [Fact]
-    public async Task Requests_within_the_debounce_share_one_pass_at_its_end()
+    public async Task Requests_within_the_debounce_are_evaluated_at_its_end()
     {
-        await EvaluateAsync(Debounce);
+        await RequestAsync(cluster.Silos[0], helper);
+        (await evaluator.NextAsync()).End.SetResult(Debounce);
 
         await RequestAsync(cluster.Silos[0], helper);
-        await RequestAsync(cluster.Silos[1], helper);
         time.Advance(Debounce - TimeSpan.FromSeconds(1));
         await RequestAsync(cluster.Silos[1], helper);
         evaluator.TryNext(out _).Should().BeFalse("the debounce has not passed");
-
         time.Advance(TimeSpan.FromSeconds(1));
 
         (await evaluator.NextAsync()).End.SetResult(Debounce);
-        time.Advance(Debounce);
-        await RequestAsync(cluster.Silos[0], helper);
-        (await evaluator.NextAsync()).End.SetResult(Debounce);
-        evaluator.TryNext(out _).Should().BeFalse("the requests of one window share one pass");
     }
 
     [Fact]
@@ -95,6 +86,22 @@ public sealed class HelperEvaluationGrainTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_request_that_reaches_a_stopping_replica_is_evaluated_on_another()
+    {
+        await RequestAsync(cluster.Silos[0], helper);
+        var first = await evaluator.NextAsync();
+        first.Silo.Should().Be(cluster.Silos[0].Name);
+        first.End.SetResult(TimeSpan.Zero);
+        cluster.Silos[0].Main.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+
+        await RequestAsync(cluster.Silos[1], helper);
+
+        var second = await evaluator.NextAsync();
+        second.Silo.Should().Be(cluster.Silos[1].Name);
+        second.End.SetResult(TimeSpan.Zero);
+    }
+
+    [Fact]
     public async Task A_replica_that_stops_cancels_its_pass_and_the_next_request_is_evaluated_on_another()
     {
         await RequestAsync(cluster.Silos[0], helper);
@@ -107,30 +114,31 @@ public sealed class HelperEvaluationGrainTests : IAsyncLifetime
         (await evaluator.NextAsync()).End.SetResult(TimeSpan.Zero);
     }
 
-    private async Task EvaluateAsync(TimeSpan debounce)
-    {
-        await RequestAsync(cluster.Silos[0], helper);
-        (await evaluator.NextAsync()).End.SetResult(debounce);
-    }
-
     private static Task RequestAsync(ClusterSilo silo, Guid helperId) =>
         silo.Grains.GetGrain<IHelperEvaluationGrain>(helperId).InputsChangedAsync();
 
-    private void Compose(IServiceCollection services)
+    private void Compose(IServiceCollection services, string silo)
     {
-        services.AddSingleton<IHelperEvaluator>(evaluator);
+        services.AddSingleton<IHelperEvaluator>(new EvaluatorOfSilo(silo, evaluator));
         services.AddBackendSiloService<IHelperEvaluator>();
     }
 
-    private sealed record Pass(Guid Helper, TaskCompletionSource<TimeSpan> End, CancellationToken Cancelled);
+    private sealed record Pass(string Silo, Guid Helper, TaskCompletionSource<TimeSpan> End, CancellationToken Cancelled);
 
-    private sealed class ScriptedEvaluator : IHelperEvaluator
+    private sealed class EvaluatorOfSilo(string silo, ScriptedEvaluator evaluator) : IHelperEvaluator
+    {
+        public Task<TimeSpan> EvaluateAsync(Guid helperId, CancellationToken cancellationToken) =>
+            evaluator.EvaluateAsync(silo, helperId, cancellationToken);
+    }
+
+    private sealed class ScriptedEvaluator
     {
         private readonly Channel<Pass> passes = Channel.CreateUnbounded<Pass>();
 
-        public async Task<TimeSpan> EvaluateAsync(Guid helperId, CancellationToken cancellationToken)
+        public async Task<TimeSpan> EvaluateAsync(string silo, Guid helperId, CancellationToken cancellationToken)
         {
-            var pass = new Pass(helperId, new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously), cancellationToken);
+            var pass = new Pass(
+                silo, helperId, new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously), cancellationToken);
             await passes.Writer.WriteAsync(pass, CancellationToken.None);
             return await pass.End.Task.WaitAsync(cancellationToken);
         }

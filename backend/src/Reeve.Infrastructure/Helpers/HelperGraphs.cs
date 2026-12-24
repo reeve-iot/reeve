@@ -41,7 +41,7 @@ public sealed class HelperGraphs(
         }
         foreach (var released in previousCycles.SelectMany(cycle => cycle.HelperIds).Distinct()
                      .Where(id => !graph.IsCycleMember(id) && graph.ContainsHelper(id)))
-            requests.Request(released);
+            _ = requests.RequestAsync(released);
     }
 
     private sealed record Built(HelperState Helpers, DeviceState Devices, HelperGraph Graph)

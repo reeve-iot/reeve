@@ -13,12 +13,12 @@ public sealed class HelperClockTests
     private readonly RecordingHelperRequests _requests = new();
 
     [Fact]
-    public void Every_helper_that_reads_the_time_is_evaluated()
+    public async Task Every_helper_that_reads_the_time_is_evaluated()
     {
         var hourly = Helper("now:hour");
         var daily = Helper("now:dayofweek", "helper:vacation_mode");
 
-        Clock().RequestClockDependents().Should().BeTrue();
+        (await Clock().RequestClockDependentsAsync()).Should().BeTrue();
 
         _requests.Requested.Should().BeEquivalentTo([hourly, daily]);
     }
@@ -29,33 +29,42 @@ public sealed class HelperClockTests
     [InlineData("nowcast")]
     [InlineData("nowhere:value")]
     [InlineData("device:now:temperature")]
-    public void A_helper_that_does_not_read_the_time_is_left_alone(string key)
+    public async Task A_helper_that_does_not_read_the_time_is_left_alone(string key)
     {
         Helper(key);
 
-        Clock().RequestClockDependents();
+        await Clock().RequestClockDependentsAsync();
 
         _requests.Requested.Should().BeEmpty();
     }
 
     [Fact]
-    public void Every_helper_with_a_dependency_is_evaluated_when_all_are_asked_for()
+    public async Task Every_helper_with_a_dependency_is_evaluated_when_all_are_asked_for()
     {
         var onDevice = Helper("device:kitchen:temperature");
         var onTime = Helper("now:minute");
 
-        Clock().RequestAllWithDependencies().Should().BeTrue();
+        (await Clock().RequestAllWithDependenciesAsync()).Should().BeTrue();
 
         _requests.Requested.Should().BeEquivalentTo([onDevice, onTime]);
     }
 
     [Fact]
-    public void Helpers_that_are_not_loaded_are_reported_as_not_asked_for()
+    public async Task Helpers_that_are_not_loaded_are_reported_as_not_asked_for()
     {
-        Clock().RequestClockDependents().Should().BeFalse();
-        Clock().RequestAllWithDependencies().Should().BeFalse();
+        (await Clock().RequestClockDependentsAsync()).Should().BeFalse();
+        (await Clock().RequestAllWithDependenciesAsync()).Should().BeFalse();
 
         _requests.Requested.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_request_that_reaches_nobody_is_reported()
+    {
+        Helper("now:minute");
+        _requests.AreReached = false;
+
+        (await Clock().RequestAllWithDependenciesAsync()).Should().BeFalse();
     }
 
     private Guid Helper(params string[] keys)

@@ -120,7 +120,7 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     {
         foreach (var helperId in affectedHelpers)
         {
-            _requests.Request(helperId);
+            _ = _requests.RequestAsync(helperId);
             _metrics.RecordEvaluationTriggered(triggerSource);
         }
 

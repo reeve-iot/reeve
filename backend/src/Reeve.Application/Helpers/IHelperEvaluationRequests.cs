@@ -2,5 +2,5 @@ namespace Reeve.Application.Helpers;
 
 public interface IHelperEvaluationRequests
 {
-    void Request(Guid helperId);
+    Task<bool> RequestAsync(Guid helperId);
 }

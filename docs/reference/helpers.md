@@ -187,16 +187,15 @@ member makes the members evaluate again.
 
 ### Evaluation timing
 
-One evaluation of a helper runs at a time in the whole installation, and the last request is always evaluated. A request
-for a helper that is already being evaluated is kept, and one more pass then runs on freshly read state, however many
-requests arrived. The debounce is trailing-edge: the first request runs at once, and a request inside the window of the
+One evaluation of a helper runs at a time in the whole installation. A request for a helper that is already being
+evaluated is kept, and one more pass then runs on freshly read state, however many requests arrived. The debounce is trailing-edge: the first request runs at once, and a request inside the window of the
 previous evaluation is kept and runs when the window ends. A helper therefore evaluates at most once per window and
 always ends on the last value, at the cost of up to one window of delay. With a device publishing at high frequency, a
 100 ms debounce caps the helper at ten evaluations per second.
 
 Every helper has one evaluator in the installation, and requests from every replica go to it. The debounce therefore
 counts for all replicas together, and a new value emits one change event, after the commit. When the replica that holds
-the evaluator stops, the next request starts it on another one.
+the evaluator stops, the evaluator moves to another one.
 
 ### Configuration
 

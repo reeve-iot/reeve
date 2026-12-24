@@ -12,22 +12,18 @@ internal sealed class HelperClock(
 {
     public TimeSpan Interval => options.Value.TimeTickInterval;
 
-    public bool RequestClockDependents() => Request(graph => graph.ClockDependents);
+    public Task<bool> RequestClockDependentsAsync() => RequestAsync(graph => graph.ClockDependents);
 
-    public bool RequestAllWithDependencies() => Request(graph => graph.Dependents);
+    public Task<bool> RequestAllWithDependenciesAsync() => RequestAsync(graph => graph.Dependents);
 
-    private bool Request(Func<HelperGraph, IReadOnlySet<Guid>> select)
+    private async Task<bool> RequestAsync(Func<HelperGraph, IReadOnlySet<Guid>> select)
     {
         if (graphs.TryGet() is not { } graph)
         {
             return false;
         }
 
-        foreach (var helperId in select(graph))
-        {
-            requests.Request(helperId);
-        }
-
-        return true;
+        var reached = await Task.WhenAll(select(graph).Select(requests.RequestAsync));
+        return Array.TrueForAll(reached, isReached => isReached);
     }
 }
