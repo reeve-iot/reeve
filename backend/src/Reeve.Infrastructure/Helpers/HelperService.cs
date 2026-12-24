@@ -4,7 +4,6 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
@@ -42,7 +41,6 @@ public sealed partial class HelperService : IHelperService
     private readonly InfrastructureDeviceStateFeed stateFeed;
     private readonly ISystemClock clock;
     private readonly IOptions<HelpersOptions> options;
-    private readonly ILogger<HelperService> logger;
     private readonly IExpressionDependencyWalker _dependencyWalker;
     private readonly IHelperEvaluationQueue _evaluationQueue;
     private readonly HelperTypedTreeCache _treeCache;
@@ -53,7 +51,6 @@ public sealed partial class HelperService : IHelperService
         InfrastructureDeviceStateFeed stateFeed,
         ISystemClock clock,
         IOptions<HelpersOptions> options,
-        ILogger<HelperService> logger,
         IExpressionDependencyWalker dependencyWalker,
         IHelperEvaluationQueue evaluationQueue,
         HelperTypedTreeCache treeCache,
@@ -63,7 +60,6 @@ public sealed partial class HelperService : IHelperService
         this.stateFeed = stateFeed;
         this.clock = clock;
         this.options = options;
-        this.logger = logger;
         _dependencyWalker = dependencyWalker;
         _evaluationQueue = evaluationQueue;
         _treeCache = treeCache;
@@ -614,7 +610,7 @@ public sealed partial class HelperService : IHelperService
         }
 
         entity.SetValue(newValue, now);
-        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await tx.CommitAsync(CancellationToken.None).ConfigureAwait(false);
 
         await AnnounceIncrementAsync(entity, previousValue).ConfigureAwait(false);
         return entity;

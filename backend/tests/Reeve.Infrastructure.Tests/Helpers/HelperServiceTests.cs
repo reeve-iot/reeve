@@ -41,7 +41,6 @@ public sealed class HelperServiceTests : IAsyncDisposable
             _stateFeed,
             _clock,
             opts,
-            NullLogger<HelperService>.Instance,
             ExpressionDependencyWalker.Instance,
             queue ?? new NoOpHelperEvaluationQueue(),
             treeCache ?? new HelperTypedTreeCache(),

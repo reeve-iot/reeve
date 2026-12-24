@@ -69,7 +69,6 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
             _feed,
             clock,
             Options.Create(new HelpersOptions { MaxHelpers = 500 }),
-            NullLogger<HelperService>.Instance,
             ExpressionDependencyWalker.Instance,
             new NoOpHelperEvaluationQueue(),
             new HelperTypedTreeCache(),

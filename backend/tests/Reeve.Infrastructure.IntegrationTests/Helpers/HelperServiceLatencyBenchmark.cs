@@ -50,7 +50,6 @@ public sealed class HelperServiceLatencyBenchmark
             stateFeed,
             clock,
             options,
-            NullLogger<HelperService>.Instance,
             ExpressionDependencyWalker.Instance,
             new NoOpHelperEvaluationQueue(),
             new HelperTypedTreeCache(),

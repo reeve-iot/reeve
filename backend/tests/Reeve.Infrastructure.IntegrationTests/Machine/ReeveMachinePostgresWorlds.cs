@@ -191,7 +191,6 @@ internal sealed class ReeveMachineHelpers(string databaseName, Guid helperId, st
                 new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
                 provider.GetRequiredService<Reeve.Application.Abstractions.ISystemClock>(),
                 Options.Create(new HelpersOptions { MaxHelpers = 500 }),
-                NullLogger<HelperService>.Instance,
                 ExpressionDependencyWalker.Instance,
                 new NoOpHelperEvaluationQueue(),
                 new HelperTypedTreeCache(),

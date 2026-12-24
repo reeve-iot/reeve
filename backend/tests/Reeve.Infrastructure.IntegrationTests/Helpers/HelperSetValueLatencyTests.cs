@@ -165,7 +165,6 @@ public sealed class HelperSetValueLatencyTests
                 stateFeed,
                 clock,
                 options,
-                NullLogger<HelperService>.Instance,
                 ExpressionDependencyWalker.Instance,
                 new NoOpHelperEvaluationQueue(),
                 new HelperTypedTreeCache(),

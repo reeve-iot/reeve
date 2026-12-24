@@ -383,7 +383,6 @@ public sealed class HelperServiceTests
             stateFeed,
             clock,
             options,
-            NullLogger<HelperService>.Instance,
             ExpressionDependencyWalker.Instance,
             new NoOpHelperEvaluationQueue(),
             new HelperTypedTreeCache(),
