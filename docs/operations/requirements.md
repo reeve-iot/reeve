@@ -88,6 +88,11 @@ The limits of the Compose stack are ceilings, not what it uses:
 | Matter bridge | 512 MiB |
 | Media plane (MediaMTX and the go2rtc remux in one container) | 1 GiB limit, 128 MiB requested |
 
+A plugin that runs a container of its own, such as Matter, adds that container and its limit.
+
+In one measurement of a small home on Compose, over two hours of steady use, the backend held 580 to 650 MB, PostgreSQL
+130 to 160 MB and a plugin pool with one active plugin 160 to 180 MB.
+
 The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in a
 [pool](plugin-pools.md), a workload of its own that requests 100m CPU and 256 MiB and is limited to 2 CPU and 1 GiB
 ([its settings](plugin-pools.md#settings-of-the-pool)), so one backend replica and a pool of one replica request 350m
