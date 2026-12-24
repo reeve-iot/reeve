@@ -9,7 +9,8 @@ using ReeveWorkflow.Machine.Kernel;
 namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed partial class WorkflowRunObserver(
-    int warningBytes, WorkflowRunExecutionCount execution, IWorkflowRunMetrics metrics, IWorkflowExecutionNotifier notifier, ILogger logger)
+    int warningBytes, WorkflowRunExecutionCount execution, IWorkflowRunMetrics metrics, IWorkflowExecutionNotifier notifier, ILogger logger,
+    WorkflowRunHttpCalls httpCalls)
     : IMachineRunObserver
 {
     public const string WarningSetting = "Workflow:Engine:RunImageWarningBytes";
@@ -26,6 +27,8 @@ internal sealed partial class WorkflowRunObserver(
 
     public ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken)
     {
+        foreach (var started in committed.Events.OfType<NodeStarted>())
+            httpCalls.Started(started);
         WorkflowId = committed.Row.WorkflowId;
         if (!warned && committed.ImageSizeBytes > warningBytes)
         {

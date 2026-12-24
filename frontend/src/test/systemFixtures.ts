@@ -22,7 +22,7 @@ export function alertPage(items: Record<string, unknown>[], total = items.length
 
 export function wireReplica(overrides: Record<string, unknown> = {}) {
   return {
-    replicaId: 'reeve-0', build: '5.4.1', address: '10.0.0.10', startedAtUtc: '2026-05-22T10:00:00Z', isCurrent: false, answered: true, ...overrides,
+    replicaId: 'reeve-0', build: '5.4.1', address: '192.0.2.10', startedAtUtc: '2026-05-22T10:00:00Z', isCurrent: false, answered: true, ...overrides,
   }
 }
 
