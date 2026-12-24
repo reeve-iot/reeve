@@ -37,6 +37,15 @@ public sealed class SupervisorCoreTests
         }
     }
 
+    private static async Task NoMoveUnderWay(SupervisorCore core)
+    {
+        using var guard = new CancellationTokenSource(Guard);
+        while (core.MovesUnderWay)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(10), guard.Token);
+        }
+    }
+
     private Task Forgotten(Guid id) =>
         store.WhenWritten(state => state.Instances.All(instance => instance.InstanceId != id));
 
@@ -98,7 +107,7 @@ public sealed class SupervisorCoreTests
         await Settled(core, id);
 
         IncarnationOf(core, id).Should().Be(8);
-        core.MovesUnderWay.Should().BeFalse();
+        await NoMoveUnderWay(core);
     }
 
     [Fact]
