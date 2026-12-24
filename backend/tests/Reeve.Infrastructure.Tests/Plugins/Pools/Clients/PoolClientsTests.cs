@@ -43,6 +43,24 @@ public sealed class PoolClientsTests
     }
 
     [Fact]
+    public async Task A_client_that_connects_while_it_is_being_added_is_listed_when_its_connection_is_signalled()
+    {
+        var listed = new List<bool>();
+        var signal = clients.NextConnectionAsync(CancellationToken.None);
+        factory.WhenStatusIsFirstRead = client =>
+        {
+            client.Status = new PoolClientStatus(new PoolClientState.Connected(), clock.GetUtcNow());
+            client.RaiseConnected();
+            listed.Add(clients.Connected().Any(pool => pool.PoolId == "garage"));
+        };
+
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+
+        await signal.WaitAsync(TimeSpan.FromSeconds(30));
+        listed.Should().Equal(true);
+    }
+
+    [Fact]
     public async Task A_deleted_pool_loses_and_disposes_its_client_and_becomes_unknown()
     {
         await clients.ApplyAsync(Wanted(("garage", "f1"), ("edge", "e1")), CancellationToken.None);
