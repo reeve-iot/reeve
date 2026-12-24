@@ -22,6 +22,11 @@ Fixed:
   that new text replaces all of it, and a value that mixes `***` with other text is refused.
 - **Stopping a plugin pool asks first** and names the plugins that stop with it. A stopped pool raises one alert that says
   so, instead of several about missing replicas and failed plugins.
+- **The debugger says when its session is lost**, for example after a restart of Reeve. It kept showing a paused run whose
+  buttons did nothing.
+- **An open workflow has its own address**, so a reload keeps it open and the browser's Back leaves the editor.
+- **The question about unsaved changes no longer flickers or loses its buttons** while the workflow editor redraws.
+- **`${value}` and `${item}` are no longer shown as an error** in an expression of a block that provides them.
 
 ## [1.6.0] - 2026-12-24
 

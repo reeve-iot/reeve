@@ -1,4 +1,4 @@
-import { act, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { createMemoryRouter, RouterProvider, Link } from 'react-router-dom'
@@ -34,11 +34,14 @@ function renderApp(isDirty: boolean) {
 
 describe('useUnsavedChanges', () => {
   it('keeps the open dialog, and the click on it, when the editor renders again', async () => {
-    let renderAgain = () => {}
     function BusyEditorPage() {
       const [renders, setRenders] = useState(0)
-      renderAgain = () => setRenders((count) => count + 1)
-      return <><p>rendered {renders}</p><EditorPage isDirty /></>
+      return (
+        <>
+          <button type="button" onClick={() => setRenders((count) => count + 1)}>rendered {renders}</button>
+          <EditorPage isDirty />
+        </>
+      )
     }
     const router = createMemoryRouter(
       [{ path: '/', element: <BusyEditorPage /> }, { path: '/other', element: <OtherPage /> }],
@@ -48,7 +51,7 @@ describe('useUnsavedChanges', () => {
     fireEvent.click(screen.getByText('Go to other page'))
     const stay = await screen.findByRole('button', { name: /stay/i })
 
-    act(() => renderAgain())
+    fireEvent.click(screen.getByText('rendered 0'))
 
     expect(screen.getByText('rendered 1')).toBeInTheDocument()
     expect(stay).toBeInTheDocument()
