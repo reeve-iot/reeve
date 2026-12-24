@@ -94,12 +94,16 @@ public sealed class HelperEvaluationWindowTests
     [Fact]
     public void A_wall_clock_that_is_set_back_does_not_lengthen_the_window()
     {
-        Evaluate();
-        window.Request();
+        var clock = new SettableWallClock { Wall = time.GetUtcNow() };
+        var onWallClock = new HelperEvaluationWindow(clock);
+        onWallClock.Request();
+        onWallClock.Start();
+        onWallClock.End(Debounce);
+        onWallClock.Request();
 
-        time.AdjustTime(time.GetUtcNow() - TimeSpan.FromHours(1));
+        clock.Wall -= TimeSpan.FromHours(1);
 
-        window.Wait.Should().Be(Debounce);
+        onWallClock.Wait.Should().Be(Debounce);
     }
 
     private void Evaluate()
@@ -107,5 +111,14 @@ public sealed class HelperEvaluationWindowTests
         window.Request();
         window.Start();
         window.End(Debounce);
+    }
+
+    private sealed class SettableWallClock : TimeProvider
+    {
+        public DateTimeOffset Wall { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Wall;
+
+        public override long GetTimestamp() => 0;
     }
 }
