@@ -55,7 +55,7 @@ public sealed class ReeveWorkloadHostBootstrapSource : IWorkloadHostBootstrapSou
         }
         else
         {
-            baseUrl = gatewayBaseUrls.BaseUrlFor(request.Provider, row);
+            baseUrl = gatewayBaseUrls.BaseUrlFor(request.Provider, row, request.HostNetwork);
         }
 
         var mediaPlane = !pool.IsPool && await IsMediaPlaneAsync(request.InstanceId, cancellationToken).ConfigureAwait(false);

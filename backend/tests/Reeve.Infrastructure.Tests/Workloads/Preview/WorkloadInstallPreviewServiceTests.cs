@@ -1140,6 +1140,21 @@ public sealed class WorkloadInstallPreviewServiceTests
     }
 
     [Fact]
+    public async Task Docker_preflight_passes_a_host_network_workload_on_the_published_port()
+    {
+        var svc = Build(ManifestJson(WorkloadJson(id: "svc", imageRef: "ghcr.io/acme/svc",
+                networkJson: """ "network": { "hostNetwork": true }, """)), pluginArtifactRegistryHost: "ghcr.io",
+            effectiveProvider: DockerProvider.Id,
+            gatewayEndpoint: new GatewayEndpointOptions { BackendPublishedPort = 9080 });
+
+        var result = await svc.GetPreflightAsync(RepoId, Version, DockerProvider.Id, parameters: null);
+
+        result.Workloads.Single().Checks.Should().ContainSingle(c => c.Id == "docker-gateway-reachable")
+            .Which.Should().Match<WorkloadPreflightCheckDto>(c => c.Passed && c.Message.Contains("127.0.0.1:9080"));
+        result.AllPassed.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Docker_preflight_falls_back_to_the_manual_url_as_the_reference_resolves_it()
     {
         var svc = Build(ManifestJson(WorkloadJson(id: "svc", imageRef: "ghcr.io/acme/svc")), pluginArtifactRegistryHost: "ghcr.io",
@@ -1268,6 +1283,7 @@ public sealed class WorkloadInstallPreviewServiceTests
         INetworkAttachmentEvaluator? evaluator = null,
         WorkloadProviderId? effectiveProvider = null,
         IWorkloadGatewaySettingsReader? gatewaySettings = null,
+        GatewayEndpointOptions? gatewayEndpoint = null,
         ProductImageOptions? productImages = null)
     {
         var source = Substitute.For<IWorkloadReleaseManifestSource>();
@@ -1319,7 +1335,7 @@ public sealed class WorkloadInstallPreviewServiceTests
                 .Returns(NetworkAttachmentEvaluation.NotEvaluated);
         }
 
-        return new WorkloadInstallPreviewService(source, settings, registry, new WorkloadResourceNamerRegistry([DockerResourceNamer.Instance]), enumerationService, evaluatorService, Options.Create(new Reeve.Infrastructure.Configuration.TlsOptions()), gatewaySettings ?? GatewayRow(), new GatewayBaseUrlBuilder(Options.Create(new GatewayEndpointOptions()), () => null), NullLogger<WorkloadInstallPreviewService>.Instance, Options.Create(productImages ?? new ProductImageOptions()));
+        return new WorkloadInstallPreviewService(source, settings, registry, new WorkloadResourceNamerRegistry([DockerResourceNamer.Instance]), enumerationService, evaluatorService, Options.Create(new Reeve.Infrastructure.Configuration.TlsOptions()), gatewaySettings ?? GatewayRow(), new GatewayBaseUrlBuilder(Options.Create(gatewayEndpoint ?? new GatewayEndpointOptions()), () => null), NullLogger<WorkloadInstallPreviewService>.Instance, Options.Create(productImages ?? new ProductImageOptions()));
     }
 
 

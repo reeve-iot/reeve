@@ -693,7 +693,7 @@ A sidecar dials the backend over a base address, the gateway URL, onto which Ree
 | Provider | Property | Fallback when blank |
 |---|---|---|
 | Kubernetes | `gatewayUrl` (an override) | derived from `Workloads:GatewayEndpoint` |
-| Docker | `gatewayUrl` | Manual's external URL, then `ws://<BackendServiceName>:<BackendPort>` inside the Docker network |
+| Docker | `gatewayUrl` | Manual's external URL, then `ws://<BackendServiceName>:<BackendPort>` inside the Docker network, or `ws://127.0.0.1:<BackendPublishedPort>` for a workload on the host network |
 | Manual | `externalGatewayUrl` | none |
 
 ### Reeve stores them in the provider entries

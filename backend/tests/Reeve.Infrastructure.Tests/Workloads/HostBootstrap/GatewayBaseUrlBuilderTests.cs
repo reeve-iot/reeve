@@ -45,6 +45,30 @@ public sealed class GatewayBaseUrlBuilderTests
     public void An_unknown_provider_has_no_base()
         => Builder(null).BaseUrlFor(WorkloadProviderId.Parse("nomad"), GatewaySettingsRow.Empty).Should().BeNull();
 
+    [Theory]
+    [InlineData(true, 9080, "ws://127.0.0.1:9080")]
+    [InlineData(false, 9080, "ws://reeve-backend:8080")]
+    [InlineData(true, null, "ws://reeve-backend:8080")]
+    public void A_Docker_workload_on_the_host_network_dials_the_published_port(
+        bool hostNetwork, int? publishedPort, string expected)
+        => Builder(null, new GatewayEndpointOptions { BackendPublishedPort = publishedPort })
+            .BaseUrlFor(DockerProvider.Id, GatewaySettingsRow.Empty, hostNetwork)
+            .Should().Be(expected);
+
+    [Theory]
+    [InlineData("ws://docker", null, "ws://docker")]
+    [InlineData(null, "wss://external", "wss://external")]
+    public void A_stored_gateway_url_beats_the_published_port(string? docker, string? external, string expected)
+        => Builder(null, new GatewayEndpointOptions { BackendPublishedPort = 9080 })
+            .BaseUrlFor(DockerProvider.Id, new GatewaySettingsRow(docker, null, null, external), hostNetwork: true)
+            .Should().Be(expected);
+
+    [Fact]
+    public void Kubernetes_ignores_the_published_port()
+        => Builder("pod-ns", new GatewayEndpointOptions { BackendPublishedPort = 9080 })
+            .BaseUrlFor(KubernetesProvider.Id, GatewaySettingsRow.Empty, hostNetwork: true)
+            .Should().Be("ws://reeve-backend.pod-ns.svc.cluster.local");
+
     [Fact]
     public void Docker_and_Manual_ignore_the_pod_namespace()
     {

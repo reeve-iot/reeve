@@ -1,6 +1,7 @@
 services:
   backend:
     environment:
+      Workloads__GatewayEndpoint__BackendPublishedPort: ${BACKEND_PORT:-8080}
       Plugins__Pools__EgressProxy__AdvertisedHost: reeve-backend
       Cameras__MediaPlane__IngestAddress: http://reeve-backend:8080/
     group_add:
