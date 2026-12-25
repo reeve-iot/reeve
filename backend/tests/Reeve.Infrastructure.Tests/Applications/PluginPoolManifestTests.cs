@@ -78,6 +78,8 @@ public sealed class PluginPoolManifestTests
 
     private static WorkloadManifest PreviousPoolWorkload() => PoolWorkload() with
     {
+        Parameters = PoolWorkload().Parameters.Where(parameter => !parameter.Name.StartsWith("python", StringComparison.Ordinal)).ToList(),
+        Env = PoolWorkload().Env.Where(env => !env.From.StartsWith("parameter:python", StringComparison.Ordinal)).ToList(),
         Volumes =
         [
             new WorkloadVolume
@@ -136,6 +138,29 @@ public sealed class PluginPoolManifestTests
         offered.EnumValues.Should().BeEquivalentTo([PythonChoice.None, .. PythonChoice.All.Select(static choice => choice.Name)]);
         offered.Default.Should().Be(PythonChoice.None);
         PythonChoice.All.Should().OnlyContain(choice => offered.EnumLabels![choice.Name].Contains(choice.Minor == null ? "Latest" : choice.Minor.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_pool_that_was_deployed_before_the_python_settings_updates_to_no_python()
+    {
+        var environment = Compute(PoolWorkload(), Provider("kubernetes"), "1").Env;
+
+        environment.Should().ContainSingle(env => env.Name == PythonRuntime.ChoiceVariable).Which.Value.Should().Be(PythonChoice.None);
+        environment.Should().NotContain(env => env.Name == PythonRuntime.SourceVariable);
+    }
+
+    [Theory]
+    [InlineData("http://mirror.test/python", true)]
+    [InlineData("", true)]
+    [InlineData("mirror.test/python", false)]
+    public void An_address_for_python_that_the_pool_would_not_start_with_is_refused(string address, bool accepted)
+    {
+        var parameter = PoolWorkload().Env.Should().ContainSingle(env => env.Name == PythonRuntime.SourceVariable).Subject.From["parameter:".Length..];
+        var values = new Dictionary<string, string?> { [parameter] = address };
+
+        PoolWorkload().Parameters.Should().Contain(offered => offered.Name == parameter);
+        (ApplicationParameterRules.Refusal(PluginPoolApplication.TypeId, values) is null).Should().Be(accepted);
+        ApplicationParameterRules.Refusal("matter-bridge", values).Should().BeNull();
     }
 
     [Fact]

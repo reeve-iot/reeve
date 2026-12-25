@@ -22,9 +22,12 @@ public static class ApplicationParameterRules
             return $"'{notOffered}' is not a parameter Reeve offers: an application runs one copy of each workload. Leave it out.";
         }
 
-        return string.Equals(typeId, MediaPlaneApplication.TypeId, StringComparison.Ordinal)
-            ? MediaPlaneParameterRules.Refusal(values)
-            : null;
+        return typeId switch
+        {
+            MediaPlaneApplication.TypeId => MediaPlaneParameterRules.Refusal(values),
+            PluginPoolApplication.TypeId => PluginPoolParameterRules.Refusal(values),
+            _ => null,
+        };
     }
 
     private static bool IsPoolReplicas(string? typeId, string name)

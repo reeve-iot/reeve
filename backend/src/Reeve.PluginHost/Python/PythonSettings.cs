@@ -19,11 +19,9 @@ internal sealed record PythonSettings(PythonChoice? Choice, PythonSource Source,
             return false;
         }
 
-        Uri? mirror = null;
-        if (lookup(PythonRuntime.SourceVariable) is { Length: > 0 } address
-            && !(Uri.TryCreate(address, UriKind.Absolute, out mirror) && mirror is { Scheme: "http" or "https", UserInfo: "" }))
+        if (!PythonMirror.TryRead(lookup(PythonRuntime.SourceVariable), out var mirror))
         {
-            error = $"{PythonRuntime.SourceVariable} must be the http or https address of a directory that holds SHA256SUMS and the archives it names, without a user name and password.";
+            error = $"{PythonRuntime.SourceVariable} {PythonMirror.Rule}.";
             return false;
         }
 
