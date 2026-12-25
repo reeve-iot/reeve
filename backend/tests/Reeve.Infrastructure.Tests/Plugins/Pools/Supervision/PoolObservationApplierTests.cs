@@ -227,6 +227,16 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     }
 
     [Fact]
+    public void The_fault_of_an_instance_whose_pool_is_lost_names_that_pool_as_the_one_that_is_away()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+
+        applier.Lose(Lost(Pool));
+
+        manager.FaultedPlugins[instance].AwayPoolId.Should().Be(Pool);
+    }
+
+    [Fact]
     public void The_alert_staying_open_keeps_the_fault_through_passes_that_still_list_the_instance_running()
     {
         applier.Apply(Pool, Observed(Running(1)));

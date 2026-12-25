@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
@@ -95,5 +96,47 @@ describe('PluginConfigFields select', () => {
     render(<PluginConfigFields fields={[selectField]} config={{ mode: 'classic' }} onChange={() => {}} />)
 
     expect(screen.getByRole('combobox', { name: /Mode/ })).toHaveTextContent('classic')
+  })
+})
+
+describe('PluginConfigFields multi-line secret', () => {
+  const keys = { ...field, name: 'keys', label: 'Device keys', type: 'LargeText', required: true }
+
+  function Editable({ onChange }: { onChange: (value: string) => void }) {
+    const [value, setValue] = useState('***')
+    return (
+      <PluginConfigFields
+        fields={[keys]}
+        config={{ keys: value }}
+        onChange={(_name, next) => { setValue(next); onChange(next) }}
+        isEditingExisting
+      />
+    )
+  }
+
+  it('shows a saved value as unchanged instead of the mask, and what is typed replaces all of it', async () => {
+    const onChange = vi.fn()
+    const user = setupUser()
+    render(<Editable onChange={onChange} />)
+    const box = screen.getByRole('textbox', { name: /^Device keys/ })
+    expect(box).toHaveValue('')
+    expect(box).not.toBeRequired()
+    expect(screen.getByText(/What you type here replaces all of it/)).toBeInTheDocument()
+
+    await user.type(box, 'ab')
+
+    expect(box).toHaveValue('ab')
+    expect(onChange).toHaveBeenLastCalledWith('ab')
+    expect(screen.getByText(/What you type here replaces all of it/)).toBeInTheDocument()
+  })
+
+  it('clears a saved value on request', async () => {
+    const onChange = vi.fn()
+    const user = setupUser()
+    render(<Editable onChange={onChange} />)
+
+    await user.click(screen.getByRole('button', { name: 'Clear stored secret' }))
+
+    expect(onChange).toHaveBeenCalledWith('')
   })
 })

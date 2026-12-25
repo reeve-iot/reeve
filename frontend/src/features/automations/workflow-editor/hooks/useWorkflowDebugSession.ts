@@ -3,6 +3,7 @@ import * as signalR from '@microsoft/signalr'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createRestartLoop, hubConnectionBuilder, IMMEDIATE_RECONNECT, type RestartLoop } from '../../../../lib/hubConnection'
 import { api } from '../../../../lib/api'
+import { ApiError } from '../../../../lib/http'
 
 export type DebugSessionStatus =
   | 'Idle'
@@ -46,6 +47,8 @@ export interface DebugCommandAnswer {
   status: DebugSessionStatus | null
 }
 
+export type DebugCommandEnd = 'answered' | 'sessionLost'
+
 export class DebugCommandRefusedError extends Error {
   readonly answer: DebugCommandAnswer
 
@@ -59,6 +62,8 @@ export class DebugCommandRefusedError extends Error {
     this.answer = answer
   }
 }
+
+const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404
 
 const debugKeys = {
   session: (sessionId: string) => ['workflow-debug-session', sessionId] as const,
@@ -84,11 +89,12 @@ export interface UseWorkflowDebugSessionResult {
   stepInto: () => Promise<void>
   stepOver: () => Promise<void>
   resume: () => Promise<void>
-  kill: () => Promise<void>
+  kill: () => Promise<DebugCommandEnd>
   setBreakpoints: (nodeIds: string[]) => Promise<void>
   deleteSession: () => Promise<void>
 
   commandError: string | null
+  isSessionLost: boolean
   isCommandPending: boolean
   isConnected: boolean
   isLoading: boolean
@@ -107,16 +113,28 @@ export function useWorkflowDebugSession({
   const [isPaused, setIsPaused] = useState(false)
   const [currentPauseNodeId, setCurrentPauseNodeId] = useState<string | null>(null)
   const [latestSnapshot, setLatestSnapshot] = useState<DebugSnapshotResponse | null>(null)
+  const [commandFoundNoSession, setCommandFoundNoSession] = useState(false)
 
-  const { data: session, isLoading } = useQuery({
+  const [watchedSessionId, setWatchedSessionId] = useState(sessionId)
+  if (watchedSessionId !== sessionId) {
+    setWatchedSessionId(sessionId)
+    setCommandError(null)
+    setIsPaused(false)
+    setCurrentPauseNodeId(null)
+    setLatestSnapshot(null)
+    setCommandFoundNoSession(false)
+  }
+
+  const { data: session, error: sessionError, isLoading } = useQuery({
     queryKey: sessionId ? debugKeys.session(sessionId) : ['workflow-debug-session', 'none'],
     queryFn: async ({ signal }): Promise<DebugSessionResponse | null> => {
       if (!sessionId) return null
       return await api.workflowDebug.getSession(sessionId, signal) as DebugSessionResponse
     },
     enabled: enabled && sessionId !== null,
-    refetchInterval: isPaused ? false : 5000,
+    refetchInterval: ({ state }) => (isPaused || commandFoundNoSession || isNotFound(state.error) ? false : 5000),
   })
+  const isSessionLost = sessionId !== null && (commandFoundNoSession || isNotFound(sessionError))
 
   const { data: snapshots = [] } = useQuery({
     queryKey: sessionId ? debugKeys.snapshots(sessionId) : ['workflow-debug-snapshots', 'none'],
@@ -141,8 +159,12 @@ export function useWorkflowDebugSession({
       connectionRef.current = connection
 
       const join = () => connection.invoke('JoinDebugSession', sessionId)
+      const readSessionAgain = () => {
+        void queryClient.invalidateQueries({ queryKey: debugKeys.session(sessionId) })
+        void queryClient.invalidateQueries({ queryKey: debugKeys.snapshots(sessionId) })
+      }
       const restartLoop = createRestartLoop(() => {
-        void open()
+        void open(readSessionAgain)
       })
       restartLoopRef.current = restartLoop
 
@@ -187,6 +209,7 @@ export function useWorkflowDebugSession({
         if (isMounted) {
           setIsConnected(true)
           join().catch(console.error)
+          readSessionAgain()
         }
       })
       connection.onreconnecting(() => {
@@ -199,7 +222,7 @@ export function useWorkflowDebugSession({
         }
       })
 
-      const open = async () => {
+      const open = async (onConnected?: () => void) => {
         if (!isMounted) return
         try {
           await connection.start()
@@ -210,6 +233,7 @@ export function useWorkflowDebugSession({
         }
         if (!isMounted) return
         setIsConnected(true)
+        onConnected?.()
         await join().catch((err) => console.error('WorkflowDebugHub: join failed', err))
       }
       await open()
@@ -300,9 +324,13 @@ export function useWorkflowDebugSession({
   })
 
   const deleteSessionMutation = useMutation({
-    mutationFn: () => {
-      if (!sessionId) return Promise.resolve()
-      return api.workflowDebug.deleteSession(sessionId)
+    mutationFn: async () => {
+      if (!sessionId) return
+      try {
+        await api.workflowDebug.deleteSession(sessionId)
+      } catch (error) {
+        if (!isNotFound(error)) throw error
+      }
     },
     onSuccess: () => {
       if (sessionId) {
@@ -320,20 +348,26 @@ export function useWorkflowDebugSession({
     await executeSessionMutation.mutateAsync({ sid, inputParametersJson })
   }, [executeSessionMutation])
 
-  const reportRefusal = useCallback(async (command: Promise<unknown>) => {
+  const reportRefusal = useCallback(async (command: Promise<unknown>): Promise<DebugCommandEnd> => {
     try {
       await command
       setCommandError(null)
     } catch (error) {
       if (!(error instanceof DebugCommandRefusedError)) throw error
+      if (error.answer.outcome === 'NotFound') {
+        setCommandError(null)
+        setCommandFoundNoSession(true)
+        return 'sessionLost'
+      }
       setCommandError(error.message)
     }
+    return 'answered'
   }, [])
 
-  const step = useCallback(() => reportRefusal(stepMutation.mutateAsync()), [reportRefusal, stepMutation])
-  const stepInto = useCallback(() => reportRefusal(stepIntoMutation.mutateAsync()), [reportRefusal, stepIntoMutation])
-  const stepOver = useCallback(() => reportRefusal(stepOverMutation.mutateAsync()), [reportRefusal, stepOverMutation])
-  const resume = useCallback(() => reportRefusal(resumeMutation.mutateAsync()), [reportRefusal, resumeMutation])
+  const step = useCallback(async () => { await reportRefusal(stepMutation.mutateAsync()) }, [reportRefusal, stepMutation])
+  const stepInto = useCallback(async () => { await reportRefusal(stepIntoMutation.mutateAsync()) }, [reportRefusal, stepIntoMutation])
+  const stepOver = useCallback(async () => { await reportRefusal(stepOverMutation.mutateAsync()) }, [reportRefusal, stepOverMutation])
+  const resume = useCallback(async () => { await reportRefusal(resumeMutation.mutateAsync()) }, [reportRefusal, resumeMutation])
   const kill = useCallback(() => reportRefusal(killMutation.mutateAsync()), [reportRefusal, killMutation])
 
   const setBreakpoints = useCallback(async (nodeIds: string[]) => {
@@ -355,10 +389,10 @@ export function useWorkflowDebugSession({
     || resumeMutation.isPending || killMutation.isPending
 
   return {
-    session: session ?? null,
+    session: isSessionLost ? null : session ?? null,
     snapshots,
-    isPaused,
-    currentPauseNodeId,
+    isPaused: isPaused && !isSessionLost,
+    currentPauseNodeId: isSessionLost ? null : currentPauseNodeId,
     latestSnapshot,
     createSession,
     startExecution,
@@ -370,6 +404,7 @@ export function useWorkflowDebugSession({
     setBreakpoints,
     deleteSession,
     commandError,
+    isSessionLost,
     isCommandPending,
     isConnected,
     isLoading,

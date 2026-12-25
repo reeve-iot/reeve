@@ -153,7 +153,7 @@ describe a state, not a transition. Time windows are not `All` siblings.
   ([access filtering](constraints.md#access-is-filtered-in-sql-and-an-inaccessible-resource-is-not-found)).
 - A field a trigger type declares Sensitive is stored in an `enc:` envelope and shown
   as `***`. A mask on a new trigger is refused, and on an existing trigger the stored value is restored before
-  validation. An edit preserving an envelope the active key ring cannot decrypt is refused, and a value that cannot be
+  validation. A value that holds the mask together with other text is refused. An edit preserving an envelope the active key ring cannot decrypt is refused, and a value that cannot be
   decrypted at run time becomes a random string, so a webhook check refuses every caller. See
   [secrets and audit](security/secrets-and-audit.md).
 - Automation row writes take a transaction, lock the rows in ascending id order (after any device advisory lock),

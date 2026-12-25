@@ -911,6 +911,37 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
+    public async Task A_stopped_pool_raises_one_alert_that_says_it_is_stopped_and_still_counts_as_lost()
+    {
+        poolFacts.Pools.Add(new ConnectingPoolFact("garage", 1, 3, null) { Stopped = true, StartingInstances = ["Heat pump"] });
+        reports.Set(Report(Own, clientFaults: [NoGateway("garage")]));
+        reports.Set(Report("reeve-1", clientFaults: [NoGateway("garage")]));
+        await PassAtOffset(TimeSpan.Zero);
+
+        await PassAtOffset(PoolClientFaultText.AlertAfter + TimeSpan.FromSeconds(1));
+
+        var alert = PoolAlert("garage")!;
+        alert.Payload.Message.Should().Be("The pool 'garage' is stopped, so its plugins do not run and their devices do not answer. Start it in Extensions > Plugins > Pools.");
+        alert.Payload.MetadataJson.Should().Contain("\"lostEverywhere\":true");
+        alerts.RowCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Stopping_a_degraded_pool_clears_its_degraded_alert()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", replicas: 3, active: 1));
+        reports.Set(Report(Own));
+        await PassAtOffset(TimeSpan.Zero);
+        await PassAtOffset(TimeSpan.FromMinutes(3));
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(1);
+
+        poolFacts.Pools[0] = new ConnectingPoolFact("garage", 1, 3, null) { Stopped = true };
+        await PassAtOffset(TimeSpan.FromMinutes(4));
+
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(0);
+    }
+
+    [Fact]
     public async Task Both_pool_alerts_list_the_instances_last_seen_starting_in_the_pool()
     {
         poolFacts.Pools.Add(ConnectingPool("garage", replicas: 3, active: 0) with { StartingInstances = ["Garage door", "Heat pump"] });

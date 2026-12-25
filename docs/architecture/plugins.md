@@ -3953,7 +3953,7 @@ waiting instance and works on a single-replica install as on a multi-replica one
 fault, and its metadata `lostEverywhere` is true when every replica that serves reports a
 fault for the pool, which opens, once the pool does not answer, the gate of [a type moved to another pool](#a-type-moved-to-another-pool-waits-for-the-copy-it-left).
 The text is the sentences of the faults, one per replica, and ends with "Last seen starting there: ..." and the names of the
-instances that the last observation of the pool showed starting, when there are any (`PoolAlertFactsReader`). A pool whose count is 0 raises nothing, a build mismatch of it included (only the log names it). The alert clears at the
+instances that the last observation of the pool showed starting, when there are any (`PoolAlertFactsReader`). For a pool whose application is switched off (`ConnectingPoolFact.Stopped`) the text is one sentence that says so, and `lostEverywhere` is filled as for any other pool, so its types can still be moved away. A pool whose count is 0 raises nothing, a build mismatch of it included (only the log names it). The alert clears at the
 reconciler's first pass in which no replica reports a fault for the pool, under the rule that clears `plugin.load_fault`
 (no silent replica, faults known); the reconciler runs every 30 s, so it outlives the reconnect by up to that long. A
 report without the member raises nothing, and while one is present no pool alert clears.
@@ -3977,7 +3977,7 @@ replicas.", followed by the instances last seen starting there, as in the alert 
 judges it from the facts it reads once per pass (`IPoolAlertFacts`, implemented by `PoolAlertFactsReader`): each pool's
 `replicas` and `requiredProcesses` from the pool row, and the count of the silos that `PoolSiloLiveness.IsAlive` accepts
 in the pool cluster's membership, read through `IPoolMembership`, the same count as `activeReplicas` of the pool list. A
-pool whose `requiredProcesses` is 0 is not judged. A membership that cannot be read is `PoolSilos.Unreadable` and does
+pool whose `requiredProcesses` is 0 or whose application is switched off is not judged. A membership that cannot be read is `PoolSilos.Unreadable` and does
 not fail the pass; a pool whose `requiredProcesses` is 0 is not read and not judged, and a deleted pool has no entry at
 all.
 
@@ -3990,7 +3990,7 @@ replica that runs the replica status alert job holds. The job empties them when 
 so every new start of it, on a replica that restarted or not, starts every pool `Unobserved` and restarts the 2 minutes.
 
 The alert is raised for `Degraded` and, as for the other kinds, cleared by the pass that no longer
-wants it, with its own rule: it clears when the pool's state is `Full` or the pool is not judged any more (deleted, or
+wants it, with its own rule: it clears when the pool's state is `Full` or the pool is not judged any more (deleted, stopped, or
 its required process count is 0), and it does not wait for silent replicas, because no replica report enters it. A
 state that is not yet known keeps a standing alert open.
 

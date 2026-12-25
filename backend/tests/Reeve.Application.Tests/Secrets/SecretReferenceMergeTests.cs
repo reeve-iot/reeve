@@ -62,6 +62,28 @@ public sealed class SecretReferenceMergeTests
         merged.PreserveStoredForm.Should().Be(expectedPreserve);
     }
 
+    [Theory]
+    [InlineData("***\n1000000001, key")]
+    [InlineData("***more")]
+    public void A_secret_that_mixes_the_mask_with_other_text_is_refused_by_name(string value)
+    {
+        var act = () => SecretMask.RefuseMixed(new Dictionary<string, string> { ["deviceKeys"] = value }, ["devicekeys"]);
+
+        act.Should().Throw<ArgumentException>().WithMessage("*'deviceKeys'*enter the whole value again*");
+    }
+
+    [Theory]
+    [InlineData("deviceKeys", "***")]
+    [InlineData("deviceKeys", "1000000001, key")]
+    [InlineData("deviceKeys", "")]
+    [InlineData("notes", "*** bold ***")]
+    public void The_mask_alone_a_new_value_and_a_field_that_is_no_secret_are_accepted(string field, string value)
+    {
+        var act = () => SecretMask.RefuseMixed(new Dictionary<string, string> { [field] = value }, ["deviceKeys"]);
+
+        act.Should().NotThrow();
+    }
+
     [Fact]
     public async Task Resolution_failure_does_not_return_a_configuration_with_a_blank_secret()
     {

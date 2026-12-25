@@ -40,6 +40,17 @@ function useCompileFindings(fieldName: string): readonly string[] | undefined {
   )
 }
 
+function useScopeVariables(fieldName: string): readonly string[] | undefined {
+  const selectedNodeId = useWorkflowEditorStore((s) => s.selectedNodeId)
+  const nodes = useWorkflowEditorStore((s) => s.nodes)
+  const blockTypes = useWorkflowEditorStore((s) => s.blockTypes)
+  return useMemo(() => {
+    const blockTypeId = nodes.find((n) => n.id === selectedNodeId)?.blockTypeId
+    const input = blockTypes.find((bt) => bt.blockTypeId === blockTypeId)?.inputs.find((i) => i.name === fieldName)
+    return input?.scopeVariables?.map((variable) => variable.name)
+  }, [selectedNodeId, nodes, blockTypes, fieldName])
+}
+
 export function ReeveExpressionEditor({
   label, fieldName, expressionBody, onChange, contextScope,
 }: PortValueEditorContext & { expressionBody: string; contextScope: string }) {
@@ -50,6 +61,7 @@ export function ReeveExpressionEditor({
   })
   const upstream = useUpstreamNodes()
   const compileFindings = useCompileFindings(fieldName)
+  const scopeVariables = useScopeVariables(fieldName)
   return (
     <ExpressionEditor
       value={expressionBody}
@@ -59,6 +71,7 @@ export function ReeveExpressionEditor({
       ariaLabel={`${label} expression`}
       upstream={upstream}
       compileFindings={compileFindings}
+      scopeVariables={scopeVariables}
     />
   )
 }

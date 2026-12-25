@@ -109,7 +109,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         var manager = managerOf();
         foreach (var (id, before) in recorded.Where(pair => poolIds.Contains(pair.Value.PoolId) && pair.Value.Phase is Phase.Starting or Phase.Running or Phase.Stopping).ToList())
         {
-            manager.FaultedPlugins[id] = new StandingFault(before.TypeId, PooledProxies.PoolUnreachable);
+            manager.FaultedPlugins[id] = new StandingFault(before.TypeId, PooledProxies.PoolUnreachable, before.PoolId);
             manager.SupervisorStates[id] = SupervisorState.PoolUnreachable;
             manager.RuntimeRecords.SetFinal(id, before.TypeId, null, InstanceStatus.Faulted);
             recorded[id] = new Recorded(before.PoolId, before.TypeId, Phase.Unreachable, before.Incarnation, PooledProxies.PoolUnreachable);

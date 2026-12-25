@@ -50,6 +50,8 @@ internal sealed class PluginInstanceConfigMerge(
         IReadOnlyDictionary<string, string> priorConfig, IReadOnlyCollection<Reeve.PluginAbstractions.PluginConfigField> targetSchema,
         IReadOnlyCollection<string> persistedNames, CancellationToken ct)
     {
+        var fields = SecretBearingFields.Of(targetSchema, persistedNames);
+        SecretMask.RefuseMixed(submittedConfig, fields.Names);
         var requireReferences = secretReferenceOptions?.CurrentValue.RequireReferences == true;
         IReadOnlyDictionary<string, string> priorReadableConfig = new Dictionary<string, string>();
         if (requireReferences && secretProviderRegistry.Providers.Count > 0)
@@ -64,7 +66,6 @@ internal sealed class PluginInstanceConfigMerge(
         if (SecretReferenceMerge.HasBindingChanges(
                 SecretReferenceMerge.WithNullableValues(priorConfig), SecretReferenceMerge.WithNullableValues(merged)))
             await authorizationService.EnsurePermissionAsync(actorUserId, Reeve.Domain.Permissions.PermissionCodes.SecretsBind, ct);
-        var fields = SecretBearingFields.Of(targetSchema, persistedNames);
         RequireSecretReferencesPolicy.ValidateSubmittedValues(merged, fields.Names,
             secretReferenceOptions?.CurrentValue.RequireReferences == true, secretProviderRegistry,
             priorConfig, priorReadableConfig);

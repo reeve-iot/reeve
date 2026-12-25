@@ -157,7 +157,8 @@ describe('PropertyTargetSection', () => {
 
     await waitFor(() => expect(screen.getByRole('combobox', { name: /Target \(device\)/ })).toHaveTextContent('Kitchen Light'))
     expect(screen.getByRole('combobox', { name: /Target \(property\)/ })).toHaveTextContent('On')
-    expect(screen.getByTestId('property-target-type')).toHaveTextContent('T is Boolean')
+    expect(screen.getByTestId('property-target-type')).toHaveTextContent(
+      'Only properties that hold an on/off value are listed. To pick another kind, clear the target first.')
 
     const listbox = await openProperties(user)
     expect(listbox.getAllByRole('option').map((o) => o.textContent)).toEqual(['On'])
@@ -209,7 +210,8 @@ describe('PropertyTargetSection', () => {
     const user = setupUser()
     render(<NodeConfigPanel />)
 
-    expect(await screen.findByTestId('property-target-type')).toHaveTextContent(/T is still Boolean/)
+    expect(await screen.findByTestId('property-target-type')).toHaveTextContent(
+      /still expects an on\/off value from the property chosen here before/)
     await user.click(screen.getByTestId('property-target-clear'))
 
     expect(nodeN1().typeArguments).toBeUndefined()
