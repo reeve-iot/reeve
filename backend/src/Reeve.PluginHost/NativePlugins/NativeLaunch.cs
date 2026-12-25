@@ -5,6 +5,7 @@ using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Link;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Python;
 
 namespace Reeve.PluginHost.NativePlugins;
 
@@ -20,6 +21,7 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
 
     public static async Task<NativeLaunch> StartAsync(NativePluginSettings settings, string homes, NativeStarter starter, string pluginTypeId, string buildDirectory, string executable, TimeProvider clock, ILogger logger, CancellationToken cancellationToken)
     {
+        var python = await PythonPluginFile.HomeForAsync(buildDirectory, settings.Python, cancellationToken).ConfigureAwait(false);
         var privateDirectory = Path.Combine(homes, Path.GetRandomFileName());
         PoolFileDirectory.CreateForOwner(privateDirectory);
         NativeProcess? process = null;
@@ -31,7 +33,7 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
             listener.Listen(1);
             var program = Path.Combine(buildDirectory, executable);
             MakeExecutable(program);
-            var command = new NativeCommand(settings.Launcher, privateDirectory, buildDirectory, settings.Directory, settings.MemoryLimitBytes, EnvironmentOf(path), program, []);
+            var command = new NativeCommand(settings.Launcher, privateDirectory, buildDirectory, settings.Directory, settings.MemoryLimitBytes, EnvironmentOf(path, python), program, []);
             process = NativeProcess.Start(starter, command, pluginTypeId, clock, logger);
             var stream = new NetworkStream(await AcceptAsync(listener, process, logger, cancellationToken).ConfigureAwait(false), ownsSocket: true);
             File.Delete(path);
@@ -106,9 +108,14 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
         }
     }
 
-    private static Dictionary<string, string> EnvironmentOf(string socket)
+    private static Dictionary<string, string> EnvironmentOf(string socket, string? python)
     {
         var environment = new Dictionary<string, string> { [LinkTargets.SocketVariable] = socket };
+        if (python is not null)
+        {
+            environment[PythonRuntime.HomeVariable] = python;
+        }
+
         foreach (var name in new[] { "TZ", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT" })
         {
             if (Environment.GetEnvironmentVariable(name) is { } value)

@@ -41,6 +41,8 @@
 #define SCOPE_ABSTRACT_UNIX_SOCKET (1ULL << 0)
 #define SCOPE_SIGNAL (1ULL << 1)
 
+#define PYTHON_HOME "REEVE_PYTHON_HOME="
+
 #if defined(__x86_64__)
 #define OWN_MACHINE EM_X86_64
 #define OWN_CALLS AUDIT_ARCH_X86_64
@@ -179,7 +181,7 @@ static void allow_each(int rules, const char *const *paths, uint64_t allowed) {
   }
 }
 
-static void restrict_access(const char *private_directory, const char *build, const char *library) {
+static void restrict_access(const char *private_directory, const char *build, const char *library, const char *python) {
   int version = landlock_version();
   if (version == 0) {
     return;
@@ -196,6 +198,9 @@ static void restrict_access(const char *private_directory, const char *build, co
   allow_each(rules, writable_files, FS_READ_FILE | FS_WRITE_FILE);
   allow(rules, library, FS_READ_ONLY, 1);
   allow(rules, build, FS_READ_ONLY, 1);
+  if (python != NULL) {
+    allow(rules, python, FS_READ_ONLY, 1);
+  }
   allow(rules, private_directory, all, 1);
   if (syscall(LANDLOCK_RESTRICT_SELF, rules, 0) != 0) {
     fail("the access rules cannot be applied");
@@ -269,9 +274,13 @@ int main(int count, char **values) {
   const char *library = values[3];
   char **variables = values + 5;
   char **separator = variables;
+  const char *python = NULL;
   while (*separator != NULL && strcmp(*separator, "--") != 0) {
     if (strchr(*separator, '=') == NULL) {
       refuse_arguments();
+    }
+    if (strncmp(*separator, PYTHON_HOME, strlen(PYTHON_HOME)) == 0) {
+      python = *separator + strlen(PYTHON_HOME);
     }
     separator++;
   }
@@ -289,7 +298,7 @@ int main(int count, char **values) {
     fail("new privileges cannot be refused");
   }
   keep_in_the_group();
-  restrict_access(private_directory, build, library);
+  restrict_access(private_directory, build, library, python);
   check_program(program[0]);
   set_environment(private_directory, build, library, variables, separator);
   execv(program[0], program);

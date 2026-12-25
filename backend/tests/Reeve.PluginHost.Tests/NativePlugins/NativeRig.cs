@@ -12,6 +12,7 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Python;
 using Reeve.PluginHost.Tests.Files;
 using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Declarations;
@@ -36,7 +37,7 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
     private readonly PoolPluginFiles files;
     private readonly NativePluginSettings settings;
 
-    public NativeRig(long memoryLimitBytes = 0, string? launcherDirectory = null)
+    public NativeRig(long memoryLimitBytes = 0, string? launcherDirectory = null, PythonRuntime? python = null)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Native plugins run on Linux only.");
         var handlers = new PoolHandlerRegistry();
@@ -45,7 +46,7 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
         backend = new EnvelopeDispatcher(handlers, TimeProvider.System, Logs.CreateLogger("backend"));
         var prepared = Prepared();
         files = new PoolPluginFiles(prepared, this, TimeProvider.System, Logs.CreateLogger("files"));
-        settings = new NativePluginSettings(launcherDirectory ?? Path.GetDirectoryName(NativeTestTools.Launcher)!, memoryLimitBytes);
+        settings = new NativePluginSettings(launcherDirectory ?? Path.GetDirectoryName(NativeTestTools.Launcher)!, memoryLimitBytes) { Python = python };
         Native = new NativePluginHost(settings, prepared.PluginHomes, files, new LinkedServices(this, null!, null!, new NoReplicas(), new BindingHomes(), Logs), Time);
     }
 

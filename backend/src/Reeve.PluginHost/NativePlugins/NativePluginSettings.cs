@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Reeve.PluginHost.Python;
 
 namespace Reeve.PluginHost.NativePlugins;
 
@@ -10,6 +11,8 @@ internal sealed record NativePluginSettings(string Directory, long MemoryLimitBy
     private const int DefaultMemoryLimit = 512;
 
     public static NativePluginSettings Default { get; } = Of(DefaultMemoryLimit);
+
+    public PythonRuntime? Python { get; init; }
 
     public string Launcher => Path.Combine(Directory, "reeve-launch");
 

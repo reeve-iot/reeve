@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Workloads.Consent;
+using Reeve.PluginHost.Python;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -122,6 +123,18 @@ public sealed class PluginPoolManifestTests
         workload.Volumes.Should().BeEmpty();
         workload.Scratch.Should().ContainSingle(mount => mount.MountPath == path)
             .Which.Medium.Should().Be(ScratchMedium.Disk);
+    }
+
+    [Fact]
+    public void The_pool_accepts_every_python_the_settings_offer_and_the_settings_offer_every_python_it_can_install()
+    {
+        var workload = PoolWorkload();
+        var source = workload.Env.Should().ContainSingle(env => env.Name == PythonRuntime.ChoiceVariable).Subject.From;
+        var offered = workload.Parameters.Should().ContainSingle(parameter => "parameter:" + parameter.Name == source).Subject;
+
+        offered.EnumValues.Should().BeEquivalentTo([PythonRuntime.None, .. PythonChoice.All.Select(static choice => choice.Name)]);
+        offered.Default.Should().Be(PythonRuntime.None);
+        PythonChoice.All.Should().OnlyContain(choice => offered.EnumLabels![choice.Name].Contains(choice.Minor == null ? "Latest" : choice.Minor.ToString(), StringComparison.Ordinal));
     }
 
     [Fact]

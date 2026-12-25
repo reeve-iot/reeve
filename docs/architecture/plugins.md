@@ -1751,6 +1751,11 @@ gives to a .NET plugin, compiled to a native library with a C interface. The int
 [the SDK](https://github.com/reeve-iot/reeve-sdk/blob/main/native/README.md). The backend does not see the difference:
 its calls and the plugin's `host.*` calls are the same envelope, and the pool passes them on.
 
+**A plugin in Python.** The build has a `reeve-python.json` that names the Python it needs, `{ "python": "3.14" }` for that
+version only or `{ "python": ">=3.14" }` for that one and every later one, and its program loads the interpreter that [the pool installed](../operations/plugin-pools.md#python-plugins-in-a-pool). The
+pool refuses to start the plugin when it has no Python that fits. The program gets the interpreter's directory as
+`REEVE_PYTHON_HOME`, and may read it.
+
 **One process per build.** All instances and type scopes of one build of a type on one pool replica share a process. It starts with
 the first use and has 15 s to get ready. It ends 30 s after the last use, or at once when the type is released. An
 update starts a second process for the new build, and the old one ends with its last instance.
@@ -1761,7 +1766,7 @@ becomes the program:
 | | |
 |---|---|
 | Files | With Landlock in the kernel: its build, `/usr`, `/bin`, `/lib`, `/lib64`, `/etc` and `/sys` to read, a few entries of `/proc` and `/dev`, and one private directory to write, which is its working directory, `HOME` and `TMPDIR` and is deleted when the process ends |
-| Environment | `HOME`, `TMPDIR`, `LD_LIBRARY_PATH`, `REEVE_SOCKET`, `TZ` and `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`. Nothing of the pool's environment, so not the pool's token |
+| Environment | `HOME`, `TMPDIR`, `LD_LIBRARY_PATH`, `REEVE_SOCKET`, `TZ` and `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`, and `REEVE_PYTHON_HOME` for a plugin in Python. Nothing of the pool's environment, so not the pool's token |
 | Memory | 512 MiB of data, or the value of [`REEVE_POOL_NATIVE_MEMORY_LIMIT_MB`](../operations/plugin-pools.md#settings-of-the-pool). The limit counts each process by itself and its data only. When the container runs out of memory, the kernel prefers a native plugin to the pool where it ends single processes; on Kubernetes it may end the whole container |
 | Processes | A process group of its own, which no program of it can leave: `setsid`, `setpgid` and every system call of another architecture, such as a 32-bit program makes, fail with `EPERM`, except on a kernel without seccomp filters. What it started ends with it, and it ends with the pool. No core dump, no new privileges, a lower CPU priority than the pool |
 | Signals | With Landlock 6 or later (Linux 6.12) it cannot signal the pool or another plugin |

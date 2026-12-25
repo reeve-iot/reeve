@@ -63,6 +63,11 @@ internal sealed partial class PoolProcess
         var readiness = new PoolReadiness();
         await using var health = await PoolHealthServer.StartAsync(settings.Health.Port, readiness, linked.Token).ConfigureAwait(false);
         using var stopping = linked.Token.Register(() => exitBound.Arm(PoolHostExitCodes.Ok));
+        if (settings.Native.Python is { } python)
+        {
+            await python.PrepareAsync(logger, linked.Token).ConfigureAwait(false);
+        }
+
         var supervisor = new PoolSiloSupervisor(
             token => launcher(backend, token),
             readiness,

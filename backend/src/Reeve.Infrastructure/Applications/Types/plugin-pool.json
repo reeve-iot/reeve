@@ -66,6 +66,24 @@
           "type": "boolean",
           "default": "true",
           "displayName": "Read-only root filesystem"
+        },
+        {
+          "name": "python",
+          "type": "enum",
+          "required": true,
+          "default": "none",
+          "enumValues": ["none", "recommended", "latest", "3.15", "3.14", "3.13", "3.12"],
+          "enumLabels": {
+            "none": "No Python",
+            "recommended": "Recommended (3.14)",
+            "latest": "Latest",
+            "3.15": "Python 3.15",
+            "3.14": "Python 3.14",
+            "3.13": "Python 3.13",
+            "3.12": "Python 3.12"
+          },
+          "displayName": "Python",
+          "description": "The Python of the pool. Plugins written in Python run only in a pool that has a version they accept. Each start installs the newest patch. Latest moves to a new version such as 3.16 by itself, Recommended with an update of Reeve."
         }
       ],
       "env": [
@@ -74,6 +92,7 @@
         { "name": "REEVE_POOL_SILO_PORT", "from": "literal:11111" },
         { "name": "REEVE_POOL_GATEWAY_PORT", "from": "literal:30000" },
         { "name": "REEVE_POOL_HEALTH_PORT", "from": "literal:8081" },
+        { "name": "REEVE_POOL_PYTHON", "from": "parameter:python" },
         { "name": "XDG_CACHE_HOME", "from": "literal:/tmp/.cache" }
       ],
       "extensions": {

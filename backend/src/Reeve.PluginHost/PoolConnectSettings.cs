@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.NativePlugins;
+using Reeve.PluginHost.Python;
 
 namespace Reeve.PluginHost;
 
@@ -83,12 +84,13 @@ internal sealed partial class PoolConnectSettings
 
         if (!PoolSiloEndpointSettings.TryRead(lookup, out var silo, out error)
             || !PoolHealthSettings.TryRead(lookup, silo, out var health, out error)
-            || !NativePluginSettings.TryRead(lookup, out var native, out error))
+            || !NativePluginSettings.TryRead(lookup, out var native, out error)
+            || !PythonRuntime.TryRead(lookup, poolId, filesBase, out var python, out error))
         {
             return false;
         }
 
-        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase), silo, health, native);
+        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase), silo, health, native with { Python = python });
         return true;
     }
 

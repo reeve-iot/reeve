@@ -154,6 +154,21 @@ public sealed class LauncherTests : IDisposable
     }
 
     [Fact]
+    public async Task A_python_plugin_reads_the_python_of_the_pool_and_cannot_change_it()
+    {
+        RequireLandlock(1);
+        var python = Directory.CreateDirectory(Path.Combine(root, "python")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(python, "module"), "from python");
+        const string Script = "cat \"$1/module\" && echo && { echo changed > \"$1/module\" || echo python is read-only; }";
+
+        var given = await LaunchAsync(0, [$"REEVE_PYTHON_HOME={python}"], Shell, "-c", Script, "sh", python);
+        var without = await LaunchAsync(0, [], Shell, "-c", Script, "sh", python);
+
+        given.Lines.Should().Equal("from python", "python is read-only");
+        without.Lines.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task The_plugin_cannot_read_the_environment_of_the_pool()
     {
         RequireLandlock(1);
