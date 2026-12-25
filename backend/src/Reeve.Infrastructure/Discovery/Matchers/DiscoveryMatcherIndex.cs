@@ -43,6 +43,12 @@ public sealed class DiscoveryMatcherIndex
 
     public IReadOnlyDictionary<string, IReadOnlyList<DiscoveryMatcher>> ByType => byType;
 
+    public IEnumerable<string> ServiceTypesOf(string type) =>
+        byType.GetValueOrDefault(type, [])
+            .SelectMany(matcher => matcher.Criteria)
+            .Where(criterion => string.Equals(criterion.Key, "serviceType", StringComparison.OrdinalIgnoreCase))
+            .Select(criterion => criterion.Value);
+
     public bool HasMatchersFor(string pluginTypeId) => all.Any(m => IsOwnedBy(m, pluginTypeId));
 
     public DiscoveryMatcherIndex WithMatchersOf(string pluginTypeId, IReadOnlyList<DiscoveryMatcher> matchers)

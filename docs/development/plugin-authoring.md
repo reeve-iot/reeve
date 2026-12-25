@@ -1016,7 +1016,7 @@ A factory may declare matchers that prefill the install form from a discovery ca
 
 | Type | Criteria keys |
 |---|---|
-| `mdns` | Service type and TXT-record fields |
+| `mdns` | `serviceType`, such as `_http._tcp.local`, which a scan then browses for. For the prefill, `address` is the IPv4 address and `host` the name under `.local`, which a pool often cannot resolve |
 | `ssdp` | `serviceType` (exact), `serverPattern` (regex over the server string) |
 | `usb` | `vendor`, `product` (four-digit hex, exact), `serialPattern` (regex) |
 | `ble` | `manufacturerDataPrefix` (hex prefix against any company id's data), `serviceUuid`, `namePattern` |
