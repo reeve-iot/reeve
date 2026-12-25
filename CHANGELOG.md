@@ -22,6 +22,11 @@ Fixed:
   same host name; use the HTTPS address, or the IP address on the local network.
 - **A session renewed by a WebSocket behind Traefik keeps its `Secure` cookie.** Traefik sends `X-Forwarded-Proto: wss`
   for a WebSocket, and the backend did not count it as HTTPS.
+
+## [1.6.1] - 2026-12-24
+
+Fixed:
+
 - **The first-run wizard helps when no plugin pool exists.** It offered demo devices that could not start. It now deploys
   the first pool and makes it the default, and says when a pool is not running yet.
 - **Adding a line to a saved multi-line secret no longer destroys it.** The field shows that the saved value is hidden and

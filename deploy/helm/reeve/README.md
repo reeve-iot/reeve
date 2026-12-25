@@ -164,7 +164,7 @@ version upgrades the images with it (see [Images](../../../docs/operations/helm-
 
 ```bash
 helm install reeve oci://ghcr.io/reeve-iot/charts/reeve \
-  --version 1.6.0 \
+  --version 1.6.1 \
   --namespace reeve \
   -f values.yaml
 ```
@@ -257,7 +257,7 @@ More in [Troubleshooting](../../../docs/operations/troubleshooting.md).
 High availability, three replicas (each on its own node where possible, with a disruption budget):
 
 ```bash
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.0 \
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.1 \
   --namespace reeve \
   -f values.yaml \
   --set replicaCount=3
@@ -266,7 +266,7 @@ helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.0 \
 An external PostgreSQL:
 
 ```bash
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.0 \
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.1 \
   --namespace reeve \
   -f values.yaml \
   --set postgresql.external.useCnpgSecret=false \
