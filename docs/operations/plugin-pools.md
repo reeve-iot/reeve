@@ -532,7 +532,7 @@ plugin type is in no pool.
 The request is refused before anything changes in these cases, each with a code and a text the dialog shows:
 `pool_not_connected` (the pool has no connected client on this replica: start it, or wait until its workload runs),
 `type_not_offered`, `type_not_pooled`, `pool_unknown`, `egress_proxy_not_configured` (a type that uses network egress,
-below), `verification_refused`, `pool_not_answering`, `assignment_changed` (another request changed the type at the same
+below), `pool_python_unfit` (a plugin in Python that does not run on the pool's), `verification_refused`, `pool_not_answering`, `assignment_changed` (another request changed the type at the same
 moment: read the tab and try again), `capability_switched_off`, and `plugin_files_unreadable` when the
 backend cannot list the type's files. [What each means and what the backend
 does](../architecture/plugins.md#a-move-reports) is in the architecture; [what to
