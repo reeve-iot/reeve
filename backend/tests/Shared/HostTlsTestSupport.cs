@@ -18,6 +18,7 @@ internal sealed class TestCa : IDisposable
         var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        AddKeyIdentifiers(request, issuer);
         var from = DateTimeOffset.UtcNow.AddDays(issuer is null ? -10 : -9);
         var to = DateTimeOffset.UtcNow.AddDays(issuer is null ? 10 : 9);
         using var created = issuer is null
@@ -51,6 +52,7 @@ internal sealed class TestCa : IDisposable
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         var usage = clientAuthOnly ? "1.3.6.1.5.5.7.3.2" : "1.3.6.1.5.5.7.3.1";
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(usage)], false));
+        AddKeyIdentifiers(request, _certificate);
         var from = DateTimeOffset.UtcNow.AddDays(expired ? -4 : -1);
         var to = DateTimeOffset.UtcNow.AddDays(expired ? -2 : 1);
         using var signed = request.Create(_certificate, from, to, RandomNumberGenerator.GetBytes(16));
@@ -58,6 +60,15 @@ internal sealed class TestCa : IDisposable
     }
 
     public void Dispose() => _certificate.Dispose();
+
+    private static void AddKeyIdentifiers(CertificateRequest request, X509Certificate2? issuer)
+    {
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+        if (issuer is not null)
+        {
+            request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(issuer, includeKeyIdentifier: true, includeIssuerAndSerial: false));
+        }
+    }
 }
 
 internal sealed class LoopbackTlsServer : IAsyncDisposable

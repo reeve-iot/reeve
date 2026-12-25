@@ -197,6 +197,24 @@ launcher and a test program with `cc`. A test that needs a newer Landlock than t
 `backend/native/launch/test-in-pool-image.sh` runs the launcher's tests in the runtime image of the pool. In CI the job
 `native-plugins` runs both on each architecture, and the unit-test job leaves `Reeve.PluginHost.Native.Tests` out.
 
+`backend/tests/Reeve.PluginHost.Tests/Python/test-upstream-python.sh` runs plugins in Python with what a pool really
+downloads. It builds the image of the pool, and in it the pool's code installs every Python version a pool offers from
+python-build-standalone and runs two plugins on each: the example of `reeve-sdk`, and a probe that uses two compiled
+packages, `orjson` and `cryptography`, and HTTPS. A server of the test has a certificate the probe is told to trust, and
+`github.com` one that only the certificate store of the image can vouch for. When upstream renames its files, the test
+fails with the version a pool does not find and the names upstream has. The script needs Docker, the .NET SDK,
+[`uv`](https://docs.astral.sh/uv/) 0.14 or newer, a C compiler and the internet, and takes
+two options:
+
+| Option | |
+| --- | --- |
+| `--sdk` | A checkout of `reeve-sdk`, whose last commit is taken, or a branch, tag or commit of it on GitHub. Without the option it is the release this repository uses |
+| `--image` | An image of the pool that is there already, built from the same sources. Without the option the script builds one |
+
+`.github/workflows/upstream-python.yml` runs the script every Wednesday on x64 and arm64, and by hand with
+`gh workflow run upstream-python.yml --ref <branch> -f sdk=<revision>`. It never runs on a pull request, because it
+depends on what others publish. Elsewhere these tests are skipped.
+
 The unit-test job arms the runtime's crash report for every process of its test step, and writes no dump file. When one
 of them crashes (a fault in native code, an abort, `Environment.FailFast` or an unhandled managed exception), the failed
 job uploads that process's `*.crashreport.json` as the artifact `unit-crash-reports-<arch>`, kept for 7 days. The

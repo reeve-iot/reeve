@@ -92,6 +92,8 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
 
     public void StartPoolAgain() => Prepared();
 
+    public string OfferBuild(string pluginTypeId, string directory) => offered.OfferDirectory(pluginTypeId, directory);
+
     public string OfferForeign() => offered.Offer(TypeId, ("Plugin.dll", [1, 2, 3]));
 
     public static string Json<T>(T value, JsonTypeInfo<T> info) => JsonSerializer.Serialize(value, info);
