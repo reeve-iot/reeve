@@ -292,7 +292,7 @@ public sealed class HelperCycleDetectionTests
     }
 
     [Fact]
-    public async Task Worker_does_not_evaluate_a_member_of_a_stored_cycle()
+    public async Task A_member_of_a_stored_cycle_is_not_evaluated()
     {
         var databaseName = Guid.NewGuid().ToString("N");
         var dbOptions = new DbContextOptionsBuilder<ReeveDbContext>()
@@ -314,37 +314,34 @@ public sealed class HelperCycleDetectionTests
         await using var provider = new ServiceCollection()
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(databaseName))
             .BuildServiceProvider();
-        var queue = Substitute.For<IHelperEvaluationQueue>();
-        var graph = HelperWorkerTestGraphs.WithHelpers(new TestClock(Now), queue,
+        var graph = HelperTestGraphs.WithHelpers(
             (a, "a", ["helper:b"]), (b, "b", ["helper:a"]), (outside, "outside", ["helper:a"]));
-        var worker = new HelperEvaluationWorker(
-            queue,
+        var evaluator = new HelperEvaluator(
             provider.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new TestClock(Now),
             Options.Create(new HelpersOptions()),
             graph.Graphs,
-            new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
+            new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluator>.Instance);
 
-        await worker.ProcessRequestForTestAsync(
-            new HelperEvaluationRequest(a, "test", Now), CancellationToken.None);
-        await worker.ProcessRequestForTestAsync(
-            new HelperEvaluationRequest(outside, "test", Now), CancellationToken.None);
-
-        worker.GetEvaluationsForHelper(a).Should().Be(0);
-        worker.GetEvaluationsForHelper(outside).Should().BeGreaterThan(0);
+        await evaluator.EvaluateAsync(a, CancellationToken.None);
+        await evaluator.EvaluateAsync(outside, CancellationToken.None);
 
         await using (var db = new ReeveDbContext(dbOptions))
         {
+            (await StatusOfAsync(db, a)).Should().Be(HelperEvaluationStatus.Unknown);
+            (await StatusOfAsync(db, outside)).Should().NotBe(HelperEvaluationStatus.Unknown);
             var edge = await db.HelperExpressionDependencies.SingleAsync(row => row.HelperId == a);
             db.HelperExpressionDependencies.Remove(edge);
             await db.SaveChangesAsync();
         }
-        graph.Helpers.Publish(HelperWorkerTestGraphs.StateOf(
+        graph.Helpers.Publish(HelperTestGraphs.StateOf(
             (a, "a", []), (b, "b", ["helper:a"]), (outside, "outside", ["helper:a"])));
-        await worker.ProcessRequestForTestAsync(
-            new HelperEvaluationRequest(a, "cycle-broken", Now), CancellationToken.None);
-        worker.GetEvaluationsForHelper(a).Should().Be(1);
+        await evaluator.EvaluateAsync(a, CancellationToken.None);
+        await using (var db = new ReeveDbContext(dbOptions))
+        {
+            (await StatusOfAsync(db, a)).Should().NotBe(HelperEvaluationStatus.Unknown);
+        }
     }
 
     [Fact]
@@ -359,7 +356,7 @@ public sealed class HelperCycleDetectionTests
     }
 
     [Fact]
-    public async Task Repeated_worker_requests_evaluate_a_busy_acyclic_chain()
+    public async Task A_busy_acyclic_chain_is_evaluated_every_time()
     {
         var dbName = Guid.NewGuid().ToString("N");
         var dbOptions = new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(dbName).Options;
@@ -376,22 +373,28 @@ public sealed class HelperCycleDetectionTests
         await using var services = new ServiceCollection()
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(dbName))
             .BuildServiceProvider();
-        var queue = Substitute.For<IHelperEvaluationQueue>();
-        var graph = HelperWorkerTestGraphs.WithHelpers(new TestClock(Now), queue,
+        var graph = HelperTestGraphs.WithHelpers(
             ids.Select((id, index) => (id, $"h{index}", index == ids.Length - 1
                 ? Array.Empty<string>() : new[] { $"helper:h{index + 1}" })).ToArray());
-        var worker = new HelperEvaluationWorker(
-            queue, services.GetRequiredService<IServiceScopeFactory>(),
+        var evaluator = new HelperEvaluator(
+            services.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new TestClock(Now), Options.Create(new HelpersOptions()), graph.Graphs,
-            new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
+            new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluator>.Instance);
 
         for (var tick = 0; tick < 25; tick++)
-            await worker.ProcessRequestForTestAsync(new HelperEvaluationRequest(ids[0], "busy", Now), CancellationToken.None);
+            await evaluator.EvaluateAsync(ids[0], CancellationToken.None);
 
-        worker.GetEvaluationsForHelper(ids[0]).Should().Be(25);
+        await using (var db = new ReeveDbContext(dbOptions))
+        {
+            (await StatusOfAsync(db, ids[0])).Should().NotBe(HelperEvaluationStatus.Unknown);
+        }
+
         var current = graph.Graphs.TryGet();
         current.Should().NotBeNull();
         ids.Should().NotBeEmpty().And.OnlyContain(id => !current!.IsCycleMember(id));
     }
+
+    private static async Task<HelperEvaluationStatus> StatusOfAsync(ReeveDbContext db, Guid helperId) =>
+        (await db.Helpers.AsNoTracking().SingleAsync(helper => helper.Id == helperId)).LastEvaluationStatus;
 }

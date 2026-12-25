@@ -227,5 +227,5 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
     }
 
     private static void RecordHelperEvaluations(IServiceCollection services) =>
-        services.AddSingleton<IHelperEvaluationQueue>(new HelpersAcrossReplicasTests.RecordingHelperQueue());
+        services.AddSingleton<IHelperEvaluationRequests>(new HelpersAcrossReplicasTests.RecordingHelperRequests());
 }

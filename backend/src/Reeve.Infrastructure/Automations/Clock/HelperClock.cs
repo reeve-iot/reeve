@@ -7,29 +7,25 @@ namespace Reeve.Infrastructure.Automations.Clock;
 
 internal sealed class HelperClock(
     HelperGraphs graphs,
-    IHelperEvaluationQueue queue,
-    IOptions<HelpersOptions> options,
-    TimeProvider time)
+    IHelperEvaluationRequests requests,
+    IOptions<HelpersOptions> options)
 {
     public TimeSpan Interval => options.Value.TimeTickInterval;
 
-    public bool EnqueueClockDependents() => Enqueue(graph => graph.ClockDependents);
+    public Task<bool> RequestClockDependentsAsync(CancellationToken cancellationToken) =>
+        RequestAsync(graph => graph.ClockDependents, cancellationToken);
 
-    public bool EnqueueAllWithDependencies() => Enqueue(graph => graph.Dependents);
+    public Task<bool> RequestAllWithDependenciesAsync(CancellationToken cancellationToken) =>
+        RequestAsync(graph => graph.Dependents, cancellationToken);
 
-    private bool Enqueue(Func<HelperGraph, IReadOnlySet<Guid>> select)
+    private async Task<bool> RequestAsync(Func<HelperGraph, IReadOnlySet<Guid>> select, CancellationToken cancellationToken)
     {
         if (graphs.TryGet() is not { } graph)
         {
             return false;
         }
 
-        var now = time.GetUtcNow();
-        foreach (var helperId in select(graph))
-        {
-            queue.Enqueue(new HelperEvaluationRequest(helperId, HelperTriggerSource.Time, now));
-        }
-
-        return true;
+        var reached = await Task.WhenAll(select(graph).Select(requests.RequestAsync)).WaitAsync(cancellationToken);
+        return Array.TrueForAll(reached, isReached => isReached);
     }
 }

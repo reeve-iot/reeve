@@ -153,7 +153,7 @@ describe a state, not a transition. Time windows are not `All` siblings.
   ([access filtering](constraints.md#access-is-filtered-in-sql-and-an-inaccessible-resource-is-not-found)).
 - A field a trigger type declares Sensitive is stored in an `enc:` envelope and shown
   as `***`. A mask on a new trigger is refused, and on an existing trigger the stored value is restored before
-  validation. An edit preserving an envelope the active key ring cannot decrypt is refused, and a value that cannot be
+  validation. A value that holds the mask together with other text is refused. An edit preserving an envelope the active key ring cannot decrypt is refused, and a value that cannot be
   decrypted at run time becomes a random string, so a webhook check refuses every caller. See
   [secrets and audit](security/secrets-and-audit.md).
 - Automation row writes take a transaction, lock the rows in ascending id order (after any device advisory lock),
@@ -447,15 +447,19 @@ Expressions are parsed and size-checked at write time.
 
 ### Evaluation
 
+- Every helper has one `HelperEvaluationGrain`, keyed by the helper's id, so its evaluations run one at a time in the
+  whole installation. The grain starts on the replica that first asks for it. On a replica that is stopping it evaluates
+  nothing and moves to another one with the request that waits. A device or helper change whose request does not reach
+  the grain is logged and not repeated.
 - Evaluation is trailing-edge debounced: a request inside a helper's debounce window is kept and one evaluation runs
-  when the window ends. A request during an evaluation marks the helper dirty and one more pass follows.
+  when the window ends. A request during an evaluation is kept and one more pass follows. The window is measured from
+  the start of the last pass, with the debounce that pass read, and does not depend on the wall clock.
 - Helpers that read the clock are requested by the [clock grain](#one-clock-grain-serves-every-schedule) every
-  `Helpers:TimeTickIntervalSeconds`, and evaluated on its replica. When the clock starts and when the set of replicas
-  changes, it requests every helper with a dependency once, so a change that a dead replica had not evaluated is caught
-  up.
-- Every pass takes a per-helper PostgreSQL advisory lock before it reads the helper, its inputs and its stored value,
-  because every replica runs a dispatcher and a worker. The change event is emitted after the commit, and the value is
-  written only when it changed.
+  `Helpers:TimeTickIntervalSeconds`. Once the clock's replica has started, and when the set of replicas changes, the
+  clock requests every helper with a dependency, again until each was reached, so a change that a dead replica had not
+  evaluated is caught up.
+- Every pass reads the helper, its inputs and its stored value from PostgreSQL. The change event is emitted after the
+  commit, and the value is written only when it changed.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.

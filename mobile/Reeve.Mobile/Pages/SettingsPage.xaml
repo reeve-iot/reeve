@@ -355,11 +355,15 @@
                     </Grid>
                     <BoxView Style="{StaticResource SettingsDivider}" />
 
-                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="*">
+                    <Grid AutomationId="SettingsPrivacyRow" Style="{StaticResource SettingsRow}" ColumnDefinitions="*,Auto">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnPrivacyTapped" />
+                        </Grid.GestureRecognizers>
                         <VerticalStackLayout Spacing="2" VerticalOptions="Center">
-                            <Label Text="Privacy" Style="{StaticResource BodyText}" />
-                            <Label Text="Nothing leaves your house" Style="{StaticResource MetaText}" />
+                            <Label Text="Privacy policy" Style="{StaticResource BodyText}" />
+                            <Label Text="Your data stays on your own Reeve server" Style="{StaticResource MetaText}" />
                         </VerticalStackLayout>
+                        <Path Grid.Column="1" Style="{StaticResource SettingsChevron}" Data="{StaticResource IconChevron}" />
                     </Grid>
                     <BoxView Style="{StaticResource SettingsDivider}" />
 

@@ -53,20 +53,42 @@ public sealed class PropertyLiteralCompileTests
         result.Diagnostics.Should().ContainSingle().Which.NodeId.Should().Be("sink");
     }
 
-    private static CompilationResult CompileLiteral(string literalJson)
+    [Theory]
+    [InlineData("false")]
+    [InlineData("\"expr:1 < 2\"")]
+    public void A_value_in_the_node_configuration_feeds_the_value_input(string value)
     {
-        using var literal = JsonDocument.Parse(literalJson);
-        var mappings = new Dictionary<string, object?>
-        {
-            ["Target"] = new { type = "literal", literalValue = literal.RootElement },
-            ["Value"] = new { type = "literal", literalValue = true },
-        };
+        CompileConfiguredValue(value).Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_configured_value_of_another_type_is_refused_on_the_value_input()
+    {
+        var finding = CompileConfiguredValue("\"warm\"").Diagnostics.Should().ContainSingle().Which;
+
+        finding.RuleId.Should().Be(CompilationRules.LiteralPortValueInvalid);
+        finding.PortName.Should().Be("Value");
+    }
+
+    private static CompilationResult CompileConfiguredValue(string valueJson) =>
+        Compile(
+            new() { ["Target"] = Literal("{\"deviceId\":\"" + Device + "\",\"key\":\"light.isOn\"}") },
+            new() { ["Value"] = JsonSerializer.Deserialize<JsonElement>(valueJson) });
+
+    private static CompilationResult CompileLiteral(string literalJson) =>
+        Compile(new() { ["Target"] = Literal(literalJson), ["Value"] = Literal("true") }, []);
+
+    private static object Literal(string json) =>
+        new { type = "literal", literalValue = JsonSerializer.Deserialize<JsonElement>(json) };
+
+    private static CompilationResult Compile(Dictionary<string, object> mappings, Dictionary<string, JsonElement> configuration)
+    {
         var definition = new WorkflowDefinition
         {
             Nodes =
             [
                 new() { Id = "start", BlockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId },
-                new() { Id = "sink", BlockTypeId = "SetProperty", TypeArguments = new Dictionary<string, string> { ["T"] = "Boolean" } },
+                new() { Id = "sink", BlockTypeId = "SetProperty", Config = configuration, TypeArguments = new Dictionary<string, string> { ["T"] = "Boolean" } },
             ],
             Edges =
             [

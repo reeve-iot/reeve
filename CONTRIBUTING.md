@@ -272,7 +272,8 @@ and a platform release that adopts a new SDK raises `ReeveSdkVersion` in `Direct
 `latest` moves to the stable tag pushed last. Releasing a patch for an older line moves `latest` to that patch.
 
 The tag sets the version of the images, chart and APK. The Android `versionCode` is the workflow run number,
-so renaming `release.yml` restarts it at 1. The build artifacts are kept for 7 days. Within that window, *Re-run failed jobs* repeats
+so renaming `release.yml` restarts it at 1. The app bundle for Google Play is the artifact `android-app-bundle` of the
+release run, kept for 30 days. The other build artifacts are kept for 7 days. Within that window, *Re-run failed jobs* repeats
 only the jobs that failed. After 7 days the artifacts are gone, so a failed publish job cannot be repeated on its own. *Re-run all jobs* then
 rebuilds everything and pushes the image tags again over the published ones, so use it only when nothing was published
 yet.

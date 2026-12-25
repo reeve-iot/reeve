@@ -95,6 +95,9 @@ public static class MauiProgram
         builder.Services.AddSingleton<IAppNavigator>(provider => provider.GetRequiredService<HostNavigator>());
         builder.Services.AddSingleton<IGeolocationService, MauiGeolocationService>();
         builder.Services.AddSingleton<ILocationPermissionService, MauiLocationPermissionService>();
+        builder.Services.AddSingleton<ILocalNetworkPermission, MauiLocalNetworkPermission>();
+        builder.Services.AddSingleton<IHostAddressResolver, DnsHostAddressResolver>();
+        builder.Services.AddSingleton<ILocalNetworkAccess, LocalNetworkAccess>();
         builder.Services.AddSingleton<IDialogService, HostDialogService>();
         builder.Services.AddSingleton<ISignOutSheet, HostSignOutSheet>();
         builder.Services.AddSingleton<IAppVersionProvider, MauiAppVersionProvider>();

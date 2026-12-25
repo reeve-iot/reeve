@@ -7,8 +7,33 @@ checked against.
 
 ## [Unreleased]
 
+Changed:
+
+- **The Android app asks before it shares your location.** After you sign in it explains what the location is used for,
+  and sharing stays off until you agree. If you never changed the switch, the app asks once after the update. It no
+  longer needs the "Allow all the time" permission.
+- **The baby monitor asks for permission to set exact alarms.** Open **Check readiness** after the update and allow it,
+  or a stopped monitor may not be reported on time.
+- **A helper's debounce counts for all replicas together.** Every expression helper is evaluated in one place of the
+  installation, one evaluation at a time.
+
+Removed:
+
+- **The metrics `reeve_helper_evaluation_dropped_total` and `reeve_helper_evaluation_queue_depth`.** Remove them from
+  your dashboards and alerts.
+
 Fixed:
 
+- **The Android app reaches a server on the home network on Android 17.** It asks for the "Nearby devices" permission
+  that Android 17 requires, and the sign-in names the permission when it is missing.
+- **Settings in the Android app open without an error for everyone.** A user who may not add devices got "You do not have
+  permission to perform this action".
+- **The first-run wizard says when the plugin list is loading for the first time.** It kept saying that the pool was not
+  running, although it was.
+- **Deploying the first plugin pool asks only for a name.** The other settings have suggested values under **Advanced
+  settings**, and the button to the next step is always in view.
+- **Workflow problems and the debugger name blocks as you see them**, for example "Compare (2 of 3)", not by an internal
+  id, and ask you to choose a property or a helper while one is missing.
 - **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in
   between made the next one cost more time and memory until the run ended.
 - **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's
@@ -17,10 +42,34 @@ Fixed:
 - **A session renewed by a WebSocket behind Traefik keeps its `Secure` cookie.** Traefik sends `X-Forwarded-Proto: wss`
   for a WebSocket, and the backend did not count it as HTTPS.
 
-Upgrading from 1.6.0:
+Upgrading from 1.6.1:
 
 - **A full stop.** This release has a database migration: stop every replica and start the fleet on this release
   ([the full stop](docs/operations/upgrading.md#the-full-stop)).
+
+## [1.6.1] - 2026-12-24
+
+Fixed:
+
+- **The first-run wizard helps when no plugin pool exists.** It offered demo devices that could not start. It now deploys
+  the first pool and makes it the default, and says when a pool is not running yet.
+- **Adding a line to a saved multi-line secret no longer destroys it.** The field shows that the saved value is hidden and
+  that new text replaces all of it, and a value that mixes `***` with other text is refused.
+- **Stopping a plugin pool asks first** and names the plugins that stop with it. A stopped pool raises one alert that says
+  so, instead of several about missing replicas and failed plugins.
+- **The debugger says when its session is lost**, for example after a restart of Reeve. It kept showing a paused run whose
+  buttons did nothing.
+- **An open workflow has its own address**, so a reload keeps it open and the browser's Back leaves the editor.
+- **The question about unsaved changes no longer flickers or loses its buttons** while the workflow editor redraws.
+- **`${value}` and `${item}` are no longer shown as an error** in an expression of a block that provides them.
+- **The value of Set Property is chosen in the block's own panel.** It was hidden in the window behind the connection
+  line. Workflows you already have keep working.
+- **The predicate of Wait For Property and Filter opens in Expression mode**, the only one in which it can be valid.
+- **Searching for a block opens the groups with matches.**
+- **The settings panel of a block is wide enough** for its "Connection" tab and no longer scrolls sideways.
+- **The workflow editor lists each problem once and no longer covers the blocks with them.** A bar below the drawing area
+  counts the problems, and a click opens the list.
+- **Plain words when you choose a property** instead of texts such as "T is Number".
 
 ## [1.6.0] - 2026-12-24
 

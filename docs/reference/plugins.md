@@ -291,7 +291,8 @@ resolved hosts as `configHosts`. A field holding a secret reference is not liste
 **Validation on save.** Every owner write of instance config refuses a value that does not parse in its token's mode
 with `plugin_config_field_invalid` and the field in `invalidFields` (HTTP 400). This covers creating or editing an
 instance through the API, the end of a config or options flow, and an install or update that carries config. A masked
-secret that is not being changed (`***`) and a secret reference are not checked on save.
+secret that is not being changed (`***`) and a secret reference are not checked on save. A secret that holds `***`
+together with other text is refused with HTTP 400, and the stored value stays.
 
 **Where tokens apply.** The resolved hosts feed the HTTP allowlist of the instance's vended client, which re-checks
 every redirect hop. Workflow blocks, alert subscribers, config

@@ -5,6 +5,8 @@ import type { PortValueEditorContext } from '@reeve-iot/workflow-mui'
 import { ExpressionEditor, type ExpressionAutocompleteNode } from '../components/ExpressionEditor'
 import { useWorkflowEditorStore } from '../store/workflowEditorStore'
 import { expressionFindings, upstreamNodes, type UpstreamNode } from './upstreamOutputs'
+import { problemText } from '../utils/problemText'
+import { rootCanvasNodes } from '../utils/findingCanvas'
 import { apiClient } from '../../../../lib/api'
 import { queryKeys } from '../../../../lib/queryKeys'
 
@@ -32,12 +34,29 @@ function useCompileFindings(fieldName: string): readonly string[] | undefined {
   const canvasStack = useWorkflowEditorStore((s) => s.canvasStack)
   const analysis = useWorkflowEditorStore((s) => s.analysis)
   const revision = useWorkflowEditorStore((s) => s.revision)
+  const nodes = useWorkflowEditorStore((s) => s.nodes)
+  const edges = useWorkflowEditorStore((s) => s.edges)
+  const blockTypes = useWorkflowEditorStore((s) => s.blockTypes)
   return useMemo(
     () => (selectedNodeId === null
       ? undefined
-      : expressionFindings({ analysis, revision, canvasStack, nodeId: selectedNodeId, fieldName })),
-    [selectedNodeId, canvasStack, analysis, revision, fieldName],
+      : expressionFindings({
+        analysis, revision, canvasStack, nodeId: selectedNodeId, fieldName,
+        wordProblem: (problem) => problemText(problem, rootCanvasNodes(nodes, edges, canvasStack), blockTypes),
+      })),
+    [selectedNodeId, canvasStack, analysis, revision, fieldName, nodes, edges, blockTypes],
   )
+}
+
+function useScopeVariables(fieldName: string): readonly string[] | undefined {
+  const selectedNodeId = useWorkflowEditorStore((s) => s.selectedNodeId)
+  const nodes = useWorkflowEditorStore((s) => s.nodes)
+  const blockTypes = useWorkflowEditorStore((s) => s.blockTypes)
+  return useMemo(() => {
+    const blockTypeId = nodes.find((n) => n.id === selectedNodeId)?.blockTypeId
+    const input = blockTypes.find((bt) => bt.blockTypeId === blockTypeId)?.inputs.find((i) => i.name === fieldName)
+    return input?.scopeVariables?.map((variable) => variable.name)
+  }, [selectedNodeId, nodes, blockTypes, fieldName])
 }
 
 export function ReeveExpressionEditor({
@@ -50,6 +69,7 @@ export function ReeveExpressionEditor({
   })
   const upstream = useUpstreamNodes()
   const compileFindings = useCompileFindings(fieldName)
+  const scopeVariables = useScopeVariables(fieldName)
   return (
     <ExpressionEditor
       value={expressionBody}
@@ -59,6 +79,7 @@ export function ReeveExpressionEditor({
       ariaLabel={`${label} expression`}
       upstream={upstream}
       compileFindings={compileFindings}
+      scopeVariables={scopeVariables}
     />
   )
 }

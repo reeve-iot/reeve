@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { Box } from '@mui/material'
 import { NodeConfigCustomizationContext, NodeConfigPanel as LibraryNodeConfigPanel } from '@reeve-iot/workflow-mui'
 import { EditorStoreBridge } from '../library/EditorStoreBridge'
 import { useReeveNodeConfigCustomization } from '../library/nodeConfigCustomization'
@@ -6,25 +7,25 @@ import { portValueEditorSeams } from '../library/portValueEditorSeams'
 import { renderConfigProjectionControl } from '../projection/projectionCustomization'
 import { describeUnavailableScriptBlock } from '../../scriptingSwitch'
 
-export { NODE_CONFIG_PANEL_WIDTH } from '@reeve-iot/workflow-mui'
+const PANEL_WIDTH = 360
 
 export interface NodeConfigPanelProps {
   workflowId?: string
 }
 
 function Panel({ workflowId }: NodeConfigPanelProps) {
-  const reeveCustomization = useReeveNodeConfigCustomization()
+  const contextScope = workflowId ? `workflow:${workflowId}` : 'global'
+  const reeveCustomization = useReeveNodeConfigCustomization(contextScope)
   const customization = useMemo(
     () => ({ ...reeveCustomization, renderProjectionControl: renderConfigProjectionControl }),
     [reeveCustomization],
   )
-  const seams = useMemo(
-    () => portValueEditorSeams(workflowId ? `workflow:${workflowId}` : 'global'),
-    [workflowId],
-  )
+  const seams = useMemo(() => portValueEditorSeams(contextScope), [contextScope])
   return (
     <NodeConfigCustomizationContext.Provider value={customization}>
-      <LibraryNodeConfigPanel portValueEditor={seams} showWireLiterals describeUnavailableBlock={describeUnavailableScriptBlock} />
+      <Box sx={{ display: 'contents', '& > [data-testid="node-config-panel"]': { width: PANEL_WIDTH } }}>
+        <LibraryNodeConfigPanel portValueEditor={seams} showWireLiterals describeUnavailableBlock={describeUnavailableScriptBlock} />
+      </Box>
     </NodeConfigCustomizationContext.Provider>
   )
 }

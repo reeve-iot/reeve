@@ -154,6 +154,22 @@ public partial class ShellHostPage : ContentPage, IAuthGate, ISheetOverlayHost, 
         }
     }
 
+    private static async Task EnsureLocalNetworkAccessAsync()
+    {
+        try
+        {
+            var configuration = ServiceProviderAccessor.GetRequiredService<IApiConfigurationStore>();
+            if (await configuration.GetBaseUrlAsync() is { Length: > 0 } baseUrl)
+            {
+                await ServiceProviderAccessor.GetRequiredService<ILocalNetworkAccess>().EnsureAsync(baseUrl, CancellationToken.None);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"ShellHostPage: local network permission not settled — {ex.Message}");
+        }
+    }
+
     private async Task InitializeSessionOnceAsync()
     {
         if (initialized)
@@ -168,6 +184,8 @@ public partial class ShellHostPage : ContentPage, IAuthGate, ISheetOverlayHost, 
         try
         {
             var session = sessionService ??= ServiceProviderAccessor.GetRequiredService<ISessionService>();
+
+            await EnsureLocalNetworkAccessAsync();
 
             await session.InitializeAsync();
 

@@ -31,6 +31,7 @@ import { featureKeys } from '../../contracts/featureKeys'
 import { LazyLocationPicker } from '../location/LazyLocationPicker'
 import type { DemoContentSeedStatusResponse, OnboardingStatusResponse } from '../../contracts/generated/ops'
 import { ReeveMark } from '../../components/ReeveMark'
+import { PoolBlockerNotice } from './PoolBlockerNotice'
 import { WORKLOAD_SETTINGS_PATH } from '../workloads/workloadSettingsPath'
 import { DecimalField } from '../../components/DecimalField'
 import { DecimalGuardContext, useDecimalGuard } from '../../lib/decimalGuard'
@@ -60,6 +61,8 @@ function getBrowserLocale(): { timezone: string; locale: string } {
     return { timezone: '', locale: '' }
   }
 }
+
+const PLUGIN_POOLS_PATH = '/app/admin/plugin-pools'
 
 const DEMO_PREFLIGHT_RECHECK_MS = 5_000
 
@@ -456,7 +459,7 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
                 How would you like to start?
               </Typography>
 
-              <Card variant="outlined" sx={{ '&:hover': { borderColor: 'primary.main' } }}>
+              <Card variant="outlined" sx={demoUnavailable ? { opacity: 0.6 } : { '&:hover': { borderColor: 'primary.main' } }}>
                 <CardActionArea
                   onClick={() => handleComplete(true)}
                   disabled={submitting || demoUnavailable}
@@ -478,7 +481,15 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
                 </CardActionArea>
               </Card>
 
-              {demoBlocked ? (
+              {demoBlocked && demoPreflight.data?.blocker ? (
+                <PoolBlockerNotice
+                  preflight={demoPreflight.data}
+                  disabled={submitting}
+                  onOpenPools={() => handleComplete(false, PLUGIN_POOLS_PATH)}
+                />
+              ) : null}
+
+              {demoBlocked && !demoPreflight.data?.blocker ? (
                 <Alert
                   severity="warning"
                   data-testid="demo-preflight-blocked"
@@ -505,7 +516,7 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
                 </Alert>
               ) : null}
 
-              {demoPreflight.isError && !demoForbidden ? (
+              {demoPreflight.isError && !demoForbidden && !demoBlocked ? (
                 <Alert severity="info" data-testid="demo-preflight-unknown">
                   Could not check whether demo content can be deployed. If it cannot, the reason is shown once
                   setup finishes.

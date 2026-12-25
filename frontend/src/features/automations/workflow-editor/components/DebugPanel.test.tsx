@@ -39,6 +39,8 @@ const defaultProps = {
   currentPauseNodeId: null,
   breakpoints: [] as string[],
   isConnected: false,
+  labelNode: (nodeId: string) => `Block ${nodeId}`,
+  describeProblem: (problem: { message: string }) => problem.message,
   onStep: vi.fn(),
   onStepInto: vi.fn(),
   onStepOver: vi.fn(),
@@ -183,7 +185,7 @@ describe('DebugPanel', () => {
     render(
       <DebugPanel {...defaultProps} currentPauseNodeId="node-42" isPaused={true} />,
     )
-    expect(screen.getByText('node-42')).toBeInTheDocument()
+    expect(screen.getByText('Block node-42')).toBeInTheDocument()
     expect(screen.getByText(/Paused at:/i)).toBeInTheDocument()
   })
 
@@ -222,8 +224,8 @@ describe('DebugPanel', () => {
   it('renders trace entries for each snapshot', () => {
     const snapshots = [makeSnapshot('n1', 'snap-1'), makeSnapshot('n2', 'snap-2')]
     render(<DebugPanel {...defaultProps} snapshots={snapshots} />)
-    expect(screen.getByText('n1')).toBeInTheDocument()
-    expect(screen.getByText('n2')).toBeInTheDocument()
+    expect(screen.getByText('Block n1')).toBeInTheDocument()
+    expect(screen.getByText('Block n2')).toBeInTheDocument()
   })
 
   it('clicking trace entry calls onFocusNode', async () => {
@@ -233,7 +235,7 @@ describe('DebugPanel', () => {
     render(
       <DebugPanel {...defaultProps} snapshots={snapshots} onFocusNode={onFocusNode} />,
     )
-    await user.click(screen.getByText('node-clicked'))
+    await user.click(screen.getByText('Block node-clicked'))
     expect(onFocusNode).toHaveBeenCalledWith('node-clicked')
   })
 
@@ -255,8 +257,8 @@ describe('DebugPanel', () => {
     render(<DebugPanel {...defaultProps} breakpoints={['bp-node-1', 'bp-node-2']} />)
     expect(screen.getByText(/Breakpoints \(2\)/i)).toBeInTheDocument()
     await user.click(screen.getByText(/Breakpoints \(2\)/i))
-    expect(screen.getByText('bp-node-1')).toBeInTheDocument()
-    expect(screen.getByText('bp-node-2')).toBeInTheDocument()
+    expect(screen.getByText('Block bp-node-1')).toBeInTheDocument()
+    expect(screen.getByText('Block bp-node-2')).toBeInTheDocument()
   })
 
   it('calls onClose when close button clicked', async () => {
@@ -270,6 +272,15 @@ describe('DebugPanel', () => {
   it('says why the last command did not take effect', () => {
     render(<DebugPanel {...defaultProps} commandError="The debugger did not apply the command: WrongState while Completed." />)
     expect(screen.getByTestId('debug-command-error')).toHaveTextContent(/WrongState/)
+  })
+
+  it('says that a lost session no longer follows the run, and claims no state for it', () => {
+    render(<DebugPanel {...defaultProps} session={null} isConnected sessionLost />)
+
+    expect(screen.getByTestId('debug-session-lost')).toHaveTextContent(/A run that was paused either goes on or is cancelled/)
+    expect(screen.queryByText('Connected')).not.toBeInTheDocument()
+    expect(screen.queryByText('Running')).not.toBeInTheDocument()
+    expect(screen.getByTestId('debug-kill-button')).toBeDisabled()
   })
 
   it('shows no refusal when the last command took effect', () => {

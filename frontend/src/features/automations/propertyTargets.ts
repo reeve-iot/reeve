@@ -50,6 +50,17 @@ export function propertyArgumentOfKind(kind: CapabilityKind): PropertyArgument |
   }
 }
 
+const ARGUMENT_IN_WORDS: Record<PropertyArgument, string> = {
+  Boolean: 'an on/off value',
+  Number: 'a number',
+  String: 'a text',
+  'Collection<String>': 'a list of texts',
+}
+
+export function argumentInWords(argument: string): string {
+  return ARGUMENT_IN_WORDS[argument as PropertyArgument] ?? argument
+}
+
 export function propertyTerm(argument: PropertyArgument): string {
   return `Property<${argument}>`
 }

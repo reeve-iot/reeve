@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
 
 namespace Reeve.Infrastructure.Helpers;
@@ -7,19 +6,16 @@ namespace Reeve.Infrastructure.Helpers;
 public sealed partial class HelperDeviceRenameHandler : IHelperDeviceRenameHandler
 {
     private readonly HelperGraphs _graphs;
-    private readonly IHelperEvaluationQueue _queue;
-    private readonly ISystemClock _clock;
+    private readonly IHelperEvaluationRequests _requests;
     private readonly ILogger<HelperDeviceRenameHandler> _logger;
 
     public HelperDeviceRenameHandler(
         HelperGraphs graphs,
-        IHelperEvaluationQueue queue,
-        ISystemClock clock,
+        IHelperEvaluationRequests requests,
         ILogger<HelperDeviceRenameHandler> logger)
     {
         _graphs = graphs;
-        _queue = queue;
-        _clock = clock;
+        _requests = requests;
         _logger = logger;
     }
 
@@ -37,10 +33,9 @@ public sealed partial class HelperDeviceRenameHandler : IHelperDeviceRenameHandl
         if (dependents.Count == 0)
             return;
 
-        var now = _clock.UtcNow;
         foreach (var helperId in dependents)
         {
-            _queue.Enqueue(new HelperEvaluationRequest(helperId, HelperTriggerSource.Device, now));
+            _ = _requests.RequestAsync(helperId);
         }
 
         LogDeviceRenamed(_logger, oldFriendlyName, newFriendlyName, dependents.Count);

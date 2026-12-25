@@ -29,7 +29,6 @@ test.describe('Workflow editor host integrations', () => {
       const node = page.getByTestId('workflow-canvas').getByTestId('workflow-node-WaitTemplate')
       await node.locator('> rect').first().click({ force: true })
       const expressionField = page.getByTestId('node-config-panel')
-      await expressionField.getByTestId('mode-expression-Expression').click()
       const editor = expressionField.getByLabel('Expression expression')
       await editor.fill('jsonPath(${trigger.someField}, "$.value", "Boolean")')
       await expect(editor).toHaveValue('jsonPath(${trigger.someField}, "$.value", "Boolean")')

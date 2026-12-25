@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import Accordion from '@mui/material/Accordion'
+import AccordionDetails from '@mui/material/AccordionDetails'
+import AccordionSummary from '@mui/material/AccordionSummary'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
@@ -12,10 +15,12 @@ import Divider from '@mui/material/Divider'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
 import { errorMessage } from '../workloads/deployment/deploymentErrors'
@@ -44,6 +49,7 @@ function parseReplicas(text: string): number | null {
 
 const ID_MAX_LENGTH = 256
 const NAME_MAX_LENGTH = 200
+const SETTINGS_FORM_ID = 'pool-deploy-settings'
 
 function poolLabels(poolId: string): ApplicationLabels {
   return { subject: 'pool', testId: `pool-${poolId}`, formTestId: `pool-${poolId}` }
@@ -63,14 +69,21 @@ interface Review {
   preview: ApplicationPreviewResponse
 }
 
+interface PoolIdentity {
+  id: string
+  name: string
+}
+
 export function DeployPoolDialog({
   open,
   type,
+  suggested,
   onClose,
   onDeployed,
 }: {
   open: boolean
   type: ApplicationType | null
+  suggested?: PoolIdentity
   onClose: () => void
   onDeployed: (pool: PluginPoolResponse) => void
 }) {
@@ -79,7 +92,7 @@ export function DeployPoolDialog({
       <DialogTitle id="deploy-pool-title">Deploy a pool</DialogTitle>
       {open ? (
         type ? (
-          <DeployPoolSteps type={type} onClose={onClose} onDeployed={onDeployed} />
+          <DeployPoolSteps type={type} suggested={suggested} onClose={onClose} onDeployed={onDeployed} />
         ) : (
           <>
             <DialogContent>
@@ -97,10 +110,12 @@ export function DeployPoolDialog({
 
 function DeployPoolSteps({
   type,
+  suggested,
   onClose,
   onDeployed,
 }: {
   type: ApplicationType
+  suggested?: PoolIdentity
   onClose: () => void
   onDeployed: (pool: PluginPoolResponse) => void
 }) {
@@ -108,11 +123,12 @@ function DeployPoolSteps({
   const canApprove = hasPermission('workloads.approve', permissions)
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
   const manifestJson = useMemo(() => manifestJsonOf(type.deploymentJson), [type.deploymentJson])
-  const [id, setId] = useState('')
-  const [name, setName] = useState('')
+  const [id, setId] = useState(suggested?.id ?? '')
+  const [name, setName] = useState(suggested?.name ?? '')
   const [replicasText, setReplicasText] = useState('1')
   const replicas = parseReplicas(replicasText)
   const [missingIdentity, setMissingIdentity] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [chosen, setChosen] = useState<Record<string, string | null>>({})
   const [review, setReview] = useState<Review | null>(null)
 
@@ -157,6 +173,7 @@ function DeployPoolSteps({
   }, [chosen])
 
   const submitSettings = (parameters: Record<string, string | null>) => {
+    if (id.trim() === '' || replicas === null) setAdvancedOpen(true)
     if (id.trim() === '' || name.trim() === '') {
       setMissingIdentity(true)
       return
@@ -167,45 +184,84 @@ function DeployPoolSteps({
   }
 
   if (review === null) {
+    const idField = (
+      <TextField
+        label="Pool id"
+        size="small"
+        fullWidth
+        value={id}
+        onChange={(e) => setId(e.target.value)}
+        helperText="Lowercase letters, digits and hyphens, up to 63 characters, beginning and ending with a letter or digit."
+        slotProps={{ htmlInput: { maxLength: ID_MAX_LENGTH, spellCheck: false, autoCapitalize: 'none' } }}
+      />
+    )
+    const nameField = (
+      <TextField
+        label="Pool name"
+        size="small"
+        fullWidth
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        slotProps={{ htmlInput: { maxLength: NAME_MAX_LENGTH } }}
+      />
+    )
+    const settings = (
+      <>
+        <TextField
+          label="Replicas"
+          size="small"
+          fullWidth
+          type="number"
+          value={replicasText}
+          onChange={(e) => setReplicasText(e.target.value)}
+          error={replicas === null}
+          helperText={replicas === null ? REPLICAS_BOUNDS_TEXT : 'How many copies of the pool run.'}
+          slotProps={{ htmlInput: { min: REPLICAS_MIN, max: REPLICAS_MAX, step: 1 } }}
+        />
+        {baselineQuery.isSuccess ? (
+          <WorkloadParameterEditForm
+            manifestJson={manifestJson}
+            workloadId={PLUGIN_POOL_WORKLOAD_ID}
+            currentValues={currentValues}
+            canApprove
+            onSubmit={submitSettings}
+            submitting={previewMutation.isPending}
+            testIdSuffix="pool-deploy"
+            reservedParameters={reservedParameters}
+            formId={SETTINGS_FORM_ID}
+          />
+        ) : null}
+      </>
+    )
     return (
       <>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Typography variant="body2" color="textSecondary">
-              Reeve runs the pool through its workload provider, from the image of this build, and gives it its
-              token. Choose its id, name and settings, then review what it needs.
+              {suggested
+                ? 'A plugin pool runs the plugins of this home. The suggested settings suit most homes: review what the pool needs, then deploy it.'
+                : 'Reeve runs the pool through its workload provider, from the image of this build, and gives it its token. Choose its id, name and settings, then review what it needs.'}
             </Typography>
-            <TextField
-              label="Pool id"
-              size="small"
-              fullWidth
-              value={id}
-              onChange={(e) => setId(e.target.value)}
-              helperText="Lowercase letters, digits and hyphens, up to 63 characters, beginning and ending with a letter or digit."
-              slotProps={{ htmlInput: { maxLength: ID_MAX_LENGTH, spellCheck: false, autoCapitalize: 'none' } }}
-            />
-            <TextField
-              label="Pool name"
-              size="small"
-              fullWidth
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              slotProps={{ htmlInput: { maxLength: NAME_MAX_LENGTH } }}
-            />
-            <TextField
-              label="Replicas"
-              size="small"
-              fullWidth
-              type="number"
-              value={replicasText}
-              onChange={(e) => setReplicasText(e.target.value)}
-              error={replicas === null}
-              helperText={replicas === null ? REPLICAS_BOUNDS_TEXT : 'How many copies of the pool run.'}
-              slotProps={{ htmlInput: { min: REPLICAS_MIN, max: REPLICAS_MAX, step: 1 } }}
-            />
-            {baselineQuery.isLoading ? (
-              <CircularProgress size={24} />
-            ) : baselineQuery.error ? (
+            {suggested ? null : idField}
+            {nameField}
+            {suggested ? (
+              <Accordion
+                disableGutters
+                variant="outlined"
+                expanded={advancedOpen}
+                onChange={(_, expanded) => setAdvancedOpen(expanded)}
+              >
+                <AccordionSummary expandIcon={<ExpandMoreIcon />}>Advanced settings</AccordionSummary>
+                <AccordionDetails>
+                  <Stack spacing={2}>
+                    {idField}
+                    {settings}
+                  </Stack>
+                </AccordionDetails>
+              </Accordion>
+            ) : settings}
+            {baselineQuery.isLoading ? <CircularProgress size={24} /> : null}
+            {baselineQuery.error ? (
               <Alert
                 severity="error"
                 role="alert"
@@ -217,38 +273,30 @@ function DeployPoolSteps({
               >
                 {errorMessage(baselineQuery.error, 'What a pool needs could not be read.')}
               </Alert>
-            ) : (
-              <WorkloadParameterEditForm
-                manifestJson={manifestJson}
-                workloadId={PLUGIN_POOL_WORKLOAD_ID}
-                currentValues={currentValues}
-                canApprove
-                onSubmit={submitSettings}
-                submitting={previewMutation.isPending}
-                testIdSuffix="pool-deploy"
-                reservedParameters={reservedParameters}
-                submitLabel="Review deployment"
-                feedback={
-                  <>
-                    {missingIdentity ? (
-                      <Alert severity="error" role="alert">
-                        The pool needs an id and a name.
-                      </Alert>
-                    ) : null}
-                    {previewMutation.error ? (
-                      <Alert severity="error" role="alert">
-                        {errorMessage(previewMutation.error, 'The deployment could not be reviewed.')}
-                      </Alert>
-                    ) : null}
-                  </>
-                }
-              />
-            )}
+            ) : null}
+            {missingIdentity ? (
+              <Alert severity="error" role="alert">
+                The pool needs an id and a name.
+              </Alert>
+            ) : null}
+            {previewMutation.error ? (
+              <Alert severity="error" role="alert">
+                {errorMessage(previewMutation.error, 'The deployment could not be reviewed.')}
+              </Alert>
+            ) : null}
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose} variant="outlined" disabled={previewMutation.isPending}>
             Cancel
+          </Button>
+          <Button
+            type="submit"
+            form={SETTINGS_FORM_ID}
+            variant="contained"
+            disabled={!baselineQuery.isSuccess || previewMutation.isPending}
+          >
+            Review deployment
           </Button>
         </DialogActions>
       </>
@@ -361,6 +409,13 @@ export function PoolReplicasDialog({ pool, onClose }: { pool: PluginPoolResponse
   )
 }
 
+function stopMessage(pool: PluginPoolResponse): string {
+  const plugins = (pool.types ?? []).map((type) => type.displayName ?? type.pluginTypeId)
+  return plugins.length === 0
+    ? `Stop the pool ${pool.name}? No plugin runs in it.`
+    : `Stop the pool ${pool.name}? These plugins stop with it, and their devices do not answer until you start the pool again: ${plugins.join(', ')}.`
+}
+
 export function PoolApplicationSection({
   pool,
   application,
@@ -372,12 +427,14 @@ export function PoolApplicationSection({
 }) {
   const invalidate = useInvalidatePools()
   const [showSettings, setShowSettings] = useState(false)
+  const [confirmingStop, setConfirmingStop] = useState(false)
   const labels = poolLabels(pool.id)
   const manifestJson = useMemo(() => manifestJsonOf(application?.deploymentJson), [application?.deploymentJson])
 
   const enabledMutation = useMutation({
     mutationFn: (target: Application) => apiClient.applications.setEnabled(target.id, !target.enabled),
     onSuccess: invalidate,
+    onSettled: () => setConfirmingStop(false),
   })
 
   if (pool.applicationId === null) {
@@ -418,7 +475,7 @@ export function PoolApplicationSection({
         <Button
           size="small"
           variant="outlined"
-          onClick={() => enabledMutation.mutate(application)}
+          onClick={() => (application.enabled ? setConfirmingStop(true) : enabledMutation.mutate(application))}
           disabled={enabledMutation.isPending || updating}
           aria-label={`${application.enabled ? 'Stop' : 'Start'} ${pool.name}`}
         >
@@ -435,6 +492,15 @@ export function PoolApplicationSection({
           </Button>
         ) : null}
       </Stack>
+      <ConfirmDialog
+        open={confirmingStop}
+        title="Stop pool"
+        message={stopMessage(pool)}
+        confirmLabel="Stop"
+        busy={enabledMutation.isPending}
+        onConfirm={() => enabledMutation.mutate(application)}
+        onCancel={() => setConfirmingStop(false)}
+      />
       {enabledMutation.error ? (
         <Alert severity="error" role="alert">
           {errorMessage(enabledMutation.error, 'The pool could not be started or stopped.')}

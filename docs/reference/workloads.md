@@ -100,6 +100,11 @@ an operator, the configured value is never applied again, so a class set or empt
 
 ## Demo content preflight
 
+The virtual-devices plugin runs in a plugin pool, so the preflight first looks at the pool it would start in: the pool the
+type is assigned to, or the default pool. With no pool at all the answer carries `blocker: "noPluginPool"`, and the
+onboarding wizard offers to deploy one and makes it the default. With no default pool, or while the pool is not
+connected, it carries `blocker: "pluginPoolNotReady"`.
+
 Demo content installs the virtual-devices plugin and waits on its simulator workload, so before it creates the plugin
 instance it runs the workload install preview for that release with the effective provider.
 These findings block it:

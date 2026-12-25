@@ -76,9 +76,15 @@ public sealed class MauiSettingsService : ISettingsService, IInstallationIdFallb
         return Task.CompletedTask;
     }
 
+    public Task<bool?> GetShareLocationChoiceAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<bool?>(
+            Preferences.Default.ContainsKey(ShareLocationKey) ? Preferences.Default.Get(ShareLocationKey, false) : null);
+    }
+
     public Task<bool> GetShareLocationEnabledAsync(CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(Preferences.Default.Get(ShareLocationKey, true));
+        return Task.FromResult(Preferences.Default.Get(ShareLocationKey, false));
     }
 
     public Task SetShareLocationEnabledAsync(bool enabled, CancellationToken cancellationToken = default)

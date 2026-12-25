@@ -1,8 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
-using Reeve.Application.Abstractions;
-using Reeve.Application.Helpers;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Helpers.Reconciling;
@@ -14,14 +12,14 @@ public sealed class HelperGraphsTests
 {
     private readonly FakeConfigView<HelperState> helpers = new(HelperState.Load([], []));
     private readonly FakeConfigView<DeviceState> devices = new(DeviceState.Load([]));
-    private readonly IHelperEvaluationQueue queue = Substitute.For<IHelperEvaluationQueue>();
+    private readonly RecordingHelperRequests requests = new();
     private readonly ILogger<HelperGraphs> logger = Substitute.For<ILogger<HelperGraphs>>();
     private readonly Guid first = Guid.NewGuid();
     private readonly Guid second = Guid.NewGuid();
 
-    private HelperGraphs Graphs() => new(helpers, devices, queue, Substitute.For<ISystemClock>(), logger);
+    private HelperGraphs Graphs() => new(helpers, devices, requests, logger);
 
-    private HelperState Cyclic() => HelperWorkerTestGraphs.StateOf(
+    private HelperState Cyclic() => HelperTestGraphs.StateOf(
         (first, "first", [$"helper:{second}"]), (second, "second", [$"helper:{first}"]));
 
     [Fact]
@@ -41,7 +39,7 @@ public sealed class HelperGraphsTests
         var graphs = Graphs();
         graphs.TryGet()!.ContainsHelper(first).Should().BeFalse();
 
-        helpers.Publish(HelperWorkerTestGraphs.StateOf((first, "first", [])));
+        helpers.Publish(HelperTestGraphs.StateOf((first, "first", [])));
 
         graphs.TryGet()!.ContainsHelper(first).Should().BeTrue();
     }
@@ -59,17 +57,16 @@ public sealed class HelperGraphsTests
     }
 
     [Fact]
-    public void Breaking_a_cycle_enqueues_each_surviving_member()
+    public void Breaking_a_cycle_evaluates_each_surviving_member()
     {
         helpers.Publish(Cyclic());
         var graphs = Graphs();
         graphs.TryGet();
 
-        helpers.Publish(HelperWorkerTestGraphs.StateOf((first, "first", [$"helper:{second}"]), (second, "second", [])));
+        helpers.Publish(HelperTestGraphs.StateOf((first, "first", [$"helper:{second}"]), (second, "second", [])));
         graphs.TryGet();
 
-        queue.Received(1).Enqueue(Arg.Is<HelperEvaluationRequest>(request => request.HelperId == first && request.TriggerSource == "cycle-released"));
-        queue.Received(1).Enqueue(Arg.Is<HelperEvaluationRequest>(request => request.HelperId == second && request.TriggerSource == "cycle-released"));
+        requests.Requested.Should().BeEquivalentTo([first, second]);
     }
 
     [Fact]

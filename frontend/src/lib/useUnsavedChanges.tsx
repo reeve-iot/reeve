@@ -37,32 +37,30 @@ export function useUnsavedChanges(
     if (blocker.state === 'blocked') blocker.proceed()
   }, [blocker])
 
-  function ConfirmDialog() {
-    return (
-      <Dialog
-        open={blocker.state === 'blocked'}
-        onClose={handleStay}
-        maxWidth="xs"
-        fullWidth
-        data-testid="unsaved-changes-dialog"
-      >
-        <DialogTitle>Unsaved changes</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="textSecondary">
-            You have unsaved changes in the {context}. If you leave now, your changes will be lost.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleStay} variant="contained" autoFocus>
-            Stay
-          </Button>
-          <Button onClick={handleLeave} color="warning">
-            Leave anyway
-          </Button>
-        </DialogActions>
-      </Dialog>
-    )
-  }
+  const confirmDialog = (
+    <Dialog
+      open={blocker.state === 'blocked'}
+      onClose={handleStay}
+      maxWidth="xs"
+      fullWidth
+      data-testid="unsaved-changes-dialog"
+    >
+      <DialogTitle>Unsaved changes</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="textSecondary">
+          You have unsaved changes in the {context}. If you leave now, your changes will be lost.
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={handleStay} variant="contained" autoFocus>
+          Stay
+        </Button>
+        <Button onClick={handleLeave} color="warning">
+          Leave anyway
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
 
-  return { ConfirmDialog }
+  return { confirmDialog }
 }

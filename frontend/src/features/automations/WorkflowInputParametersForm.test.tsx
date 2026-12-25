@@ -194,11 +194,11 @@ describe('WorkflowInputParametersForm — Property parameter', () => {
     await waitFor(() => expect(lastBinding(onChange)).toEqual({ deviceId: OUTLET_ID, key: 'outlet.power.power' }))
   })
 
-  it('says a device with no descriptor declares no canonical properties', async () => {
+  it('says that nothing is known of a device with no descriptor', async () => {
     serveDevices()
     renderForm('Property<Boolean>', { deviceId: LAMP_ID, key: '' })
 
-    expect(await screen.findByText('This device declares no canonical properties.')).toBeInTheDocument()
+    expect(await screen.findByText('Reeve knows no properties of this device.')).toBeInTheDocument()
   })
 
   it('shows a saved binding as stored, without judging it, while the device list loads', async () => {

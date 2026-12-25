@@ -1,6 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Reeve.Application.Abstractions;
-using Reeve.Application.Helpers;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Helpers.Reconciling;
@@ -8,15 +6,16 @@ using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
-internal static class HelperWorkerTestGraphs
+internal static class HelperTestGraphs
 {
-    public static HelperGraphs Empty(ISystemClock clock, IHelperEvaluationQueue queue) => WithHelpers(clock, queue).Graphs;
+    public static HelperGraphs Empty() => WithHelpers().Graphs;
 
-    public static (HelperGraphs Graphs, FakeConfigView<HelperState> Helpers) WithHelpers(
-        ISystemClock clock, IHelperEvaluationQueue queue, params (Guid Id, string Name, string[] Keys)[] helpers)
+    public static (HelperGraphs Graphs, FakeConfigView<HelperState> Helpers) WithHelpers(params (Guid Id, string Name, string[] Keys)[] helpers)
     {
         var view = new FakeConfigView<HelperState>(StateOf(helpers));
-        return (new HelperGraphs(view, new FakeConfigView<DeviceState>(DeviceState.Load([])), queue, clock, NullLogger<HelperGraphs>.Instance), view);
+        var graphs = new HelperGraphs(
+            view, new FakeConfigView<DeviceState>(DeviceState.Load([])), new RecordingHelperRequests(), NullLogger<HelperGraphs>.Instance);
+        return (graphs, view);
     }
 
     public static HelperState StateOf(params (Guid Id, string Name, string[] Keys)[] helpers) =>

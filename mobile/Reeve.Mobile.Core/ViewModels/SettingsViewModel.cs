@@ -45,6 +45,8 @@ public partial class SettingsViewModel : ObservableObject
 
     private bool loadingPreferences;
 
+    private bool revertingShareLocation;
+
     [ObservableProperty]
     public partial double? Latitude { get; set; }
 
@@ -111,6 +113,9 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasLocationReportProblem))]
     public partial string LocationReportProblem { get; set; } = string.Empty;
+
+    public const string LocationPermissionMissingMessage =
+        "Android does not let Reeve use your location. Allow it in this phone's app settings.";
 
     public bool HasLocationReportProblem => LocationReportProblem.Length > 0;
 
@@ -421,6 +426,12 @@ public partial class SettingsViewModel : ObservableObject
     {
         OnboardingDefaults.Clear();
 
+        if (!MobilePermissions.MayAddDevices(sessionService?.CurrentUser))
+        {
+            HasOnboardingDefaults = false;
+            return;
+        }
+
         var offers = await onboardingApiClient.GetOffersAsync(cancellationToken);
         var groups = offers
             .GroupBy(offer => offer.Kind, StringComparer.OrdinalIgnoreCase)
@@ -565,7 +576,7 @@ public partial class SettingsViewModel : ObservableObject
             ThemePreference = await settingsService.GetThemeAsync(cancellationToken);
             ShareLocation = await settingsService.GetShareLocationEnabledAsync(cancellationToken);
             WatchLocationReportStatus();
-            LocationReportProblem = locationReportStatus?.Refusal ?? string.Empty;
+            LocationReportProblem = locationReportStatus?.Refusal ?? await DescribeMissingLocationPermissionAsync(cancellationToken);
             ShowInQuickSettings = await settingsService.GetShowInQuickSettingsEnabledAsync(cancellationToken);
             NotifyWhenClosed = await settingsService.GetNotifyWhenClosedEnabledAsync(cancellationToken);
             AutoPreviewCameras = await settingsService.GetAutoPreviewCamerasEnabledAsync(cancellationToken);
@@ -575,6 +586,11 @@ public partial class SettingsViewModel : ObservableObject
             loadingPreferences = false;
         }
     }
+
+    private async Task<string> DescribeMissingLocationPermissionAsync(CancellationToken cancellationToken) =>
+        ShareLocation && locationSharing is not null && !await locationSharing.CanReadLocationAsync(cancellationToken)
+            ? LocationPermissionMissingMessage
+            : string.Empty;
 
     public void Deactivate()
     {
@@ -660,16 +676,36 @@ public partial class SettingsViewModel : ObservableObject
         _ = settingsService.SetThemeAsync(value);
     }
 
+    private async Task ApplyShareLocationAsync(ILocationSharingController sharing, bool requested)
+    {
+        var enabled = await sharing.SetSharingEnabledAsync(requested, CancellationToken.None);
+        LocationReportProblem = string.Empty;
+        if (enabled == ShareLocation)
+        {
+            return;
+        }
+
+        revertingShareLocation = true;
+        try
+        {
+            ShareLocation = enabled;
+        }
+        finally
+        {
+            revertingShareLocation = false;
+        }
+    }
+
     partial void OnShareLocationChanged(bool value)
     {
-        if (loadingPreferences)
+        if (loadingPreferences || revertingShareLocation)
         {
             return;
         }
 
         if (locationSharing is not null)
         {
-            _ = locationSharing.SetSharingEnabledAsync(value, CancellationToken.None);
+            _ = ApplyShareLocationAsync(locationSharing, value);
             return;
         }
 

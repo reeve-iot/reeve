@@ -564,6 +564,7 @@ public sealed class AutomationService(
     {
         if (TryParseObject(configurationJson) is not { } incoming) return configurationJson;
 
+        RefuseMixedMask(SensitiveTriggerFieldNames(triggerTypeId), incoming);
         var unresolved = SensitiveTriggerFieldNames(triggerTypeId)
             .Where(name => incoming[name] is JsonValue value
                            && value.TryGetValue<string>(out var text)
@@ -1042,7 +1043,7 @@ public sealed class AutomationService(
     private static bool ReferencesMissing(AutomationTrigger trigger, IEnumerable<MissingReference> missing)
         => missing.Any(item => item.Location == $"trigger:{trigger.Id}");
 
-    private const string SensitiveMaskSentinel = "***";
+    private const string SensitiveMaskSentinel = Reeve.Application.Secrets.SecretMask.Value;
 
     private IReadOnlyCollection<string> SensitiveTriggerFieldNames(string triggerTypeId) =>
         triggerConfigProtector.SensitiveFieldNames(triggerTypeId);
@@ -1070,6 +1071,7 @@ public sealed class AutomationService(
         var sensitive = SensitiveTriggerFieldNames(triggerTypeId);
         if (sensitive.Count == 0 || string.IsNullOrWhiteSpace(incomingJson) || TryParseObject(incomingJson) is not { } incoming)
             return incomingJson;
+        RefuseMixedMask(sensitive, incoming);
         var existing = TryParseObject(existingJson);
 
         var restored = false;
@@ -1087,6 +1089,12 @@ public sealed class AutomationService(
         }
         return restored ? incoming.ToJsonString() : incomingJson;
     }
+
+    private static void RefuseMixedMask(IReadOnlyCollection<string> sensitive, JsonObject incoming) =>
+        Reeve.Application.Secrets.SecretMask.RefuseMixed(
+            sensitive.Where(name => incoming[name] is JsonValue value && value.TryGetValue<string>(out _))
+                .Select(name => KeyValuePair.Create(name, incoming[name]!.GetValue<string>())),
+            sensitive);
 
     private static JsonObject? TryParseObject(string json)
     {
