@@ -1729,7 +1729,7 @@ it retries any start.
 
 A failure that does not judge the artifact keeps nothing: a `PluginFilesUnreadableException` (this host cannot list the
 build, so no describe is sent and the use fails with the text that names the file), `plugin_files_unavailable` (the pool
-could not fetch or check the files), `pool_not_running` (the replica's client of the pool is not connected when the describe is to be
+could not fetch or check the files), `pool_python_unfit` (the pool has no Python the plugin runs on), `pool_not_running` (the replica's client of the pool is not connected when the describe is to be
 sent), `deadline_exceeded` (the pool '{id}' did not describe the type within 30 s),
 `session_ended` (the pool ended while the build was listed or the describe was running, or this replica was not
 registered with the pool within 10 seconds; the text names the pool), `busy` and `handler_failed`, a fault of the pool's handler, fail the use that asked, and the next use
@@ -1751,10 +1751,12 @@ gives to a .NET plugin, compiled to a native library with a C interface. The int
 [the SDK](https://github.com/reeve-iot/reeve-sdk/blob/main/native/README.md). The backend does not see the difference:
 its calls and the plugin's `host.*` calls are the same envelope, and the pool passes them on.
 
-**A plugin in Python.** The build has a `reeve-python.json` that names the Python it needs, `{ "python": "3.14" }` for that
-version only or `{ "python": ">=3.14" }` for that one and every later one, and its program loads the interpreter that [the pool installed](../operations/plugin-pools.md#python-plugins-in-a-pool). The
-pool refuses to start the plugin when it has no Python that fits. The program gets the interpreter's directory as
-`REEVE_PYTHON_HOME`, and may read it.
+**A plugin in Python.** The member `python` of the build's `reeve-native.json` says which Python it runs on:
+`{ "versions": ["3.14", "3.15"] }` for these versions only, or `{ "minimum": "3.13" }` for that one and every later one.
+Its program loads the interpreter that [the pool installed](../operations/plugin-pools.md#python-plugins-in-a-pool). A
+pool without a Python that fits refuses to start the plugin with `pool_python_unfit`. That is no verdict on the build:
+an instance that was refused starts by itself within 5 minutes after the pool got a fitting Python, or at once when it is
+started by hand. The program gets the interpreter's directory as `REEVE_PYTHON_HOME`, and may read it.
 
 **One process per build.** All instances and type scopes of one build of a type on one pool replica share a process. It starts with
 the first use and has 15 s to get ready. It ends 30 s after the last use, or at once when the type is released. An
