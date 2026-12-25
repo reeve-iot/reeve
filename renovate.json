@@ -212,6 +212,18 @@
       ],
       "depNameTemplate": "helm/helm",
       "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "The uv version that the workflows install.",
+      "managerFilePatterns": [
+        "/^\\.github\\/workflows\\/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "UV_VERSION: (?<currentValue>\\d+(?:\\.\\d+)+)"
+      ],
+      "depNameTemplate": "astral-sh/uv",
+      "datasourceTemplate": "github-releases"
     }
   ]
 }
