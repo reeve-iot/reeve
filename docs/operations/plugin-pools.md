@@ -247,8 +247,9 @@ the ones the deploy dialog and the pool's settings form show.
 | `security.runAsUser`, `security.fsGroup` | 1654, the image's own user |
 | `security.readOnlyRootFilesystem` | `true` |
 | `python` | [The Python the pool installs](#python-plugins-in-a-pool): `none`, `recommended`, `latest`, `3.15`, `3.14`, `3.13` or `3.12` |
+| `pythonSource` | The address of [a mirror for Python](#python-plugins-in-a-pool), empty for `github.com` |
 
-Reeve gives the workload its environment. Only `REEVE_POOL_PYTHON` comes from a parameter.
+Reeve gives the workload its environment. `REEVE_POOL_PYTHON` and `REEVE_POOL_PYTHON_SOURCE` come from parameters.
 
 | Variable | Source |
 |---|---|
@@ -260,6 +261,7 @@ Reeve gives the workload its environment. Only `REEVE_POOL_PYTHON` comes from a 
 | `REEVE_POOL_GATEWAY_PORT` | `30000`, the gateway port: the one the backend connects to. The workload exposes it |
 | `REEVE_POOL_HEALTH_PORT` | `8081`, the port of the pool's health endpoint, which answers `GET /healthz` with 200 while the process is an active replica of the pool and 503 otherwise ([the health endpoint](#the-pools-health-endpoint)). The workload exposes it |
 | `REEVE_POOL_PYTHON` | The parameter `python`. Without the variable the pool has no Python |
+| `REEVE_POOL_PYTHON_SOURCE` | The parameter `pythonSource`, left out when it is empty |
 | `XDG_CACHE_HOME` | `/tmp/.cache` |
 
 The pool process also reads the optional `REEVE_POOL_ADVERTISED_ADDRESS`, with `REEVE_POOL_ADVERTISED_SILO_PORT` and
@@ -312,20 +314,27 @@ settings form, and the pool restarts with it.
 | Latest | The newest Python that is not a preview. It moves to a new version, such as 3.16, at the first start after its release |
 | Python 3.15, 3.14, 3.13 or 3.12 | The newest patch of that version |
 
-- **Which plugins fit.** A plugin names either one version, which is usual when it brings compiled packages, or the
-  earliest version it runs on. A plugin of the first kind stops working in a pool that moves on, so give it a pool with
-  that version.
-- **The installation.** Each time the pool starts, before it takes any instance, it looks up the newest patch in the
-  latest release of [python-build-standalone](https://github.com/astral-sh/python-build-standalone) and downloads it
-  unless it has it already. A running pool does not change its Python. A firewall has to let the pool reach `github.com`
+- **Which plugins fit.** A plugin names either the versions it runs on, which is usual when it brings compiled packages,
+  or the earliest one. A plugin of the first kind needs a pool that stays on one of its versions, so it does not fit
+  *Latest*.
+- **The installation.** Each time the pool starts it looks up the newest patch in the latest release of
+  [python-build-standalone](https://github.com/astral-sh/python-build-standalone) and downloads it unless it has it already. A running pool does not change its Python. A firewall has to let the pool reach `github.com`
   and `release-assets.githubusercontent.com`. The pool compares the download with the SHA-256 in the list of the same
   release. This finds a damaged file; it does not protect against a release that is itself malicious. The download is
   about 30 MB and takes about 100 MB of `/var/lib/reeve`. Every replica does this for itself, and again in a new
-  container or pod.
+  container or pod. The pool deletes every other version.
+- **The wait.** The pool takes no instance before Python is there, for at most 90 seconds. A pool that has a Python then
+  keeps it for this run. A pool without one starts and goes on installing; its Python plugins start when that is done.
+- **A mirror.** The setting **Python download address** is for a pool that does not reach GitHub: the address of a
+  directory, over `http` or `https`, with `SHA256SUMS` and the archives it names, copied from a release of
+  python-build-standalone. The pool needs the file
+  `cpython-<version>+<release>-<x86_64 or aarch64>-unknown-linux-gnu-install_only_stripped.tar.gz` and takes the newest
+  one the directory lists for the chosen version. It then asks no other address.
 - **Without internet access** a pool that already has a fitting Python in its container keeps it and logs a Warning. A
   pool without one logs the reason as an Error and runs all the same. Its other plugins are not affected. A Python plugin
   does not start and gives the reason, and each new start tries the download again.
-- **A plugin in a pool without a fitting Python** does not start. Its instances say which version to choose.
+- **A plugin in a pool without a fitting Python** does not start. Its instances say which version to choose, and start
+  by themselves within 5 minutes after the pool has it.
 - **The separation** is that of a native plugin. The process can read the pool's Python and cannot change it.
 
 ## The pool's ports

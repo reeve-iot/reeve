@@ -84,6 +84,12 @@
           },
           "displayName": "Python",
           "description": "The Python of the pool. Plugins written in Python run only in a pool that has a version they accept. Each start installs the newest patch. Latest moves to a new version such as 3.16 by itself, Recommended with an update of Reeve."
+        },
+        {
+          "name": "pythonSource",
+          "type": "text",
+          "displayName": "Python download address",
+          "description": "Only for a pool without internet access: the http or https address of a directory with SHA256SUMS and the Python archives it names. Empty means github.com."
         }
       ],
       "env": [
@@ -93,6 +99,7 @@
         { "name": "REEVE_POOL_GATEWAY_PORT", "from": "literal:30000" },
         { "name": "REEVE_POOL_HEALTH_PORT", "from": "literal:8081" },
         { "name": "REEVE_POOL_PYTHON", "from": "parameter:python" },
+        { "name": "REEVE_POOL_PYTHON_SOURCE", "from": "parameter:pythonSource" },
         { "name": "XDG_CACHE_HOME", "from": "literal:/tmp/.cache" }
       ],
       "extensions": {
