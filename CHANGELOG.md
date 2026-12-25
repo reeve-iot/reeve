@@ -64,6 +64,16 @@ Upgrading from 1.6.1:
 - **A full stop.** This release has a database migration: stop every replica and start the fleet on this release
   ([the full stop](docs/operations/upgrading.md#the-full-stop)).
 
+## [1.7.0-alpha.1] - 2026-12-25
+
+An early prerelease of 1.7.0, for testing. It is not meant for production: what it introduces can still change before
+1.7.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.7.0-alpha.1/CHANGELOG.md#unreleased)
+  lists. It has a database migration, so every replica has to be stopped for the upgrade.
+- A plugin pool can run plugins written in Python
+  ([Python plugins in a pool](docs/operations/plugin-pools.md#python-plugins-in-a-pool)).
+
 ## [1.6.1] - 2026-12-24
 
 Fixed:
