@@ -166,7 +166,7 @@ public sealed class HelperSetValueLatencyTests
                 clock,
                 options,
                 ExpressionDependencyWalker.Instance,
-                new NoOpHelperEvaluationQueue(),
+                new NoOpHelperEvaluationRequests(),
                 new HelperTypedTreeCache(),
                 HomeConfigs.Default);
 

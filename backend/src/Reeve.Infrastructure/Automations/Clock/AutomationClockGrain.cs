@@ -18,6 +18,8 @@ internal sealed class AutomationClockGrain(
 {
     public const string Schedules = "schedules";
 
+    public const string StaleHelpers = "stale helpers";
+
     public static readonly TimeSpan Step = TimeSpan.FromSeconds(1);
 
     public static readonly TimeSpan LongestWaitForPlugins = PluginStartWait.Longest;
@@ -29,6 +31,7 @@ internal sealed class AutomationClockGrain(
     private IBackendReplicas replicas = null!;
     private DateTimeOffset startsWithoutPluginsAt;
     private bool waitsForPlugins = true;
+    private CancellationToken hostStarted;
     private CancellationToken hostStopping;
     private IReadOnlyList<ClockTrigger> triggers = [];
     private DateTimeOffset nextTick = DateTimeOffset.MinValue;
@@ -43,7 +46,9 @@ internal sealed class AutomationClockGrain(
         automations = scope.ServiceProvider.GetRequiredService<IConfigView<AutomationState>>();
         replicas = scope.ServiceProvider.GetRequiredService<IBackendReplicas>();
         startsWithoutPluginsAt = time.GetUtcNow() + LongestWaitForPlugins;
-        hostStopping = scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+        var host = scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>();
+        hostStarted = host.ApplicationStarted;
+        hostStopping = host.ApplicationStopping;
         automations.Changed += OnAutomationsChanged;
         replicas.Changed += OnReplicasChanged;
     }
@@ -58,10 +63,10 @@ internal sealed class AutomationClockGrain(
     protected override void Configure()
     {
         Every(Schedules, Step, RunSchedulesAsync);
-        Every("stale helpers", Step, RefreshStaleHelpersAsync);
+        Every(StaleHelpers, Step, RefreshStaleHelpersAsync);
         if (helpers.Interval > TimeSpan.Zero)
         {
-            Every("helpers that read the time", helpers.Interval, EnqueueClockDependentsAsync);
+            Every("helpers that read the time", helpers.Interval, RequestClockDependentsAsync);
         }
     }
 
@@ -92,34 +97,29 @@ internal sealed class AutomationClockGrain(
         return await scope.ServiceProvider.GetRequiredService<IEnabledPlugins>().AreReadyAsync(waitsForAdapters, cancellationToken);
     }
 
-    private Task EnqueueClockDependentsAsync(CancellationToken cancellationToken)
-    {
-        helpers.EnqueueClockDependents();
-        return Task.CompletedTask;
-    }
+    private Task RequestClockDependentsAsync(CancellationToken cancellationToken) =>
+        hostStarted.IsCancellationRequested ? helpers.RequestClockDependentsAsync(cancellationToken) : Task.CompletedTask;
 
-    private Task RefreshStaleHelpersAsync(CancellationToken cancellationToken)
+    private async Task RefreshStaleHelpersAsync(CancellationToken cancellationToken)
     {
-        if (!helpersAreStale)
+        if (!helpersAreStale || !hostStarted.IsCancellationRequested)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         helpersAreStale = false;
-        var isEnqueued = false;
+        var areRequested = false;
         try
         {
-            isEnqueued = helpers.EnqueueAllWithDependencies();
+            areRequested = await helpers.RequestAllWithDependenciesAsync(cancellationToken);
         }
         finally
         {
-            if (!isEnqueued)
+            if (!areRequested)
             {
                 helpersAreStale = true;
             }
         }
-
-        return Task.CompletedTask;
     }
 
     private void OnAutomationsChanged() => automationsChanged = true;

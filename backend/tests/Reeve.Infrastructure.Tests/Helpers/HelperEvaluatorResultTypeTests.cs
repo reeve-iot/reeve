@@ -15,13 +15,13 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
-public sealed class HelperEvaluationWorkerResultTypeTests : IAsyncLifetime
+public sealed class HelperEvaluatorResultTypeTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
 
     private readonly string _databaseName = Guid.NewGuid().ToString("N");
     private ServiceProvider _services = null!;
-    private HelperEvaluationWorker _worker = null!;
+    private HelperEvaluator _evaluator = null!;
 
     public ValueTask InitializeAsync()
     {
@@ -29,14 +29,13 @@ public sealed class HelperEvaluationWorkerResultTypeTests : IAsyncLifetime
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_databaseName))
             .AddSingleton<IHelperResolver>(new SourceNumber())
             .BuildServiceProvider();
-        _worker = new HelperEvaluationWorker(
-            Substitute.For<IHelperEvaluationQueue>(),
+        _evaluator = new HelperEvaluator(
             _services.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new FixedClock(Now),
             Options.Create(new HelpersOptions()),
-            HelperWorkerTestGraphs.Empty(new FixedClock(Now), Substitute.For<IHelperEvaluationQueue>()),
-            new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
+            HelperTestGraphs.Empty(),
+            new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluator>.Instance);
         return ValueTask.CompletedTask;
     }
 
@@ -58,7 +57,7 @@ public sealed class HelperEvaluationWorkerResultTypeTests : IAsyncLifetime
     {
         var id = await SeedAsync(body, resultType, valueJson);
 
-        await _worker.ProcessRequestForTestAsync(new HelperEvaluationRequest(id, HelperTriggerSource.Device, Now), CancellationToken.None);
+        await _evaluator.EvaluateAsync(id, CancellationToken.None);
         await using var read = Open();
         return await read.Helpers.AsNoTracking().SingleAsync(h => h.Id == id);
     }
@@ -109,11 +108,7 @@ public sealed class HelperEvaluationWorkerResultTypeTests : IAsyncLifetime
     {
         var id = await SeedAsync(body, declared, debounceMs: 60_000);
 
-        foreach (var offsetMs in new[] { 0, 50, 120, 1_999 })
-            await _worker.ProcessRequestForTestAsync(
-                new HelperEvaluationRequest(id, HelperTriggerSource.Device, Now.AddMilliseconds(offsetMs)), CancellationToken.None);
-
-        _worker.GetEvaluationsForHelper(id).Should().Be(1, "every request inside the window after the first is held for the trailing pass");
+        (await _evaluator.EvaluateAsync(id, CancellationToken.None)).Should().Be(TimeSpan.FromMinutes(1));
     }
 
     [Fact]

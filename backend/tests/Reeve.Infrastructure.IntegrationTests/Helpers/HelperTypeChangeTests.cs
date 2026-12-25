@@ -70,7 +70,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
             clock,
             Options.Create(new HelpersOptions { MaxHelpers = 500 }),
             ExpressionDependencyWalker.Instance,
-            new NoOpHelperEvaluationQueue(),
+            new NoOpHelperEvaluationRequests(),
             new HelperTypedTreeCache(),
             HomeConfigs.Default);
 

@@ -46,6 +46,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     private readonly FakeConfigView<HelperState> helpers = new();
     private readonly FakeConfigView<DeviceState> devices = new();
 
+    private volatile bool reachesHelpers = true;
     private ReeveDbContext db = null!;
     private BackendTestCluster cluster = null!;
 
@@ -206,13 +207,63 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         evaluated.Should().AllBeEquivalentTo(dependent);
     }
 
+    [Fact]
+    public async Task Helpers_that_were_not_reached_are_asked_again()
+    {
+        reachesHelpers = false;
+        PublishHelper();
+        await cluster.AddSiloAsync();
+        await Spin.UntilAsync(() => !evaluated.IsEmpty, Generous, "the start did not ask for the helper");
+        var asked = evaluated.Count;
+        reachesHelpers = true;
+
+        await Spin.UntilAsync(() => evaluated.Count > asked, Generous, "the helper was not asked for again");
+    }
+
+    [Fact]
+    public async Task Helpers_are_not_asked_for_before_their_replica_has_started()
+    {
+        PublishHelper();
+        var askedBeforeStart = -1;
+
+        await cluster.AddSiloAsync(new SiloSetup
+        {
+            Services = services =>
+            {
+                Compose(services);
+                services.AddSingleton<IHostedService>(provider => new StartStep(async () =>
+                {
+                    var starting = provider.GetRequiredService<IBackendCluster>().Grains.GetGrain<IAutomationClock>(0);
+                    await Spin.UntilAsync(
+                        async () => (await starting.Report()).Any(work => work.Name == AutomationClockGrain.StaleHelpers && work.LastSuccess is not null),
+                        Generous,
+                        "the clock did not tick");
+                    askedBeforeStart = evaluated.Count;
+                }));
+            },
+        });
+
+        askedBeforeStart.Should().Be(0);
+        await Spin.UntilAsync(() => !evaluated.IsEmpty, Generous, "the start did not ask for the helper");
+    }
+
+    private void PublishHelper()
+    {
+        var dependent = Guid.NewGuid();
+        devices.Publish(DeviceState.Load([]));
+        helpers.Publish(HelperState.Load([new HelperRow(dependent, "status", null)], [(dependent, "device:Lamp:Light:state")]));
+    }
+
     private void Compose(IServiceCollection services)
     {
         var connectionString = db.Database.GetConnectionString()!;
         var home = HomeConfigs.Provider(new HomeConfig("Home", 52.23, 21.01, 100, "UTC", null, null));
-        var queue = Substitute.For<IHelperEvaluationQueue>();
-        queue.When(target => target.Enqueue(Arg.Any<HelperEvaluationRequest>()))
-            .Do(call => evaluated.Enqueue(call.Arg<HelperEvaluationRequest>().HelperId));
+        var requests = Substitute.For<IHelperEvaluationRequests>();
+        requests.RequestAsync(Arg.Any<Guid>()).Returns(call =>
+        {
+            evaluated.Enqueue(call.Arg<Guid>());
+            return reachesHelpers;
+        });
         var openAlerts = Substitute.For<IOpenAlertReader>();
         openAlerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
 
@@ -222,9 +273,9 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         services.AddSingleton<IAutomationFires>(provider => new RecordedFires(provider.GetRequiredService<BackendSiloName>().Format(), fired));
         services.AddSingleton(home);
         services.AddSingleton<IConfigView<AutomationState>>(automations);
-        services.AddSingleton(queue);
+        services.AddSingleton(requests);
         services.AddSingleton(new HelperGraphs(
-            helpers, devices, queue, Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance));
+            helpers, devices, requests, NullLogger<HelperGraphs>.Instance));
         services.AddSingleton(Options.Create(new HelpersOptions { TimeTickIntervalSeconds = 0 }));
         services.AddSingleton(new TriggerArmAlerts(
             Substitute.For<ITriggerArmAlertFacts>(), Substitute.For<IAlertRegistry>(), openAlerts, Substitute.For<ISystemClock>(),
@@ -274,6 +325,13 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
             fired.Enqueue((silo, fire));
             return Task.FromResult(AutomationFireResult.Started);
         }
+    }
+
+    private sealed class StartStep(Func<Task> step) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => step();
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class SwitchedPlugins : IEnabledPlugins

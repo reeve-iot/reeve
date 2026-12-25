@@ -95,7 +95,7 @@ Before it applies a change of term, Reeve checks what depends on the helper and 
 A change that keeps the term (Counter and DateTime) is not held up by compile checks or by the helpers that read it.
 
 Nothing is rewritten when a change is applied. A value helper emits a value change when the stored text moved. An
-expression helper keeps its body, is queued for evaluation, and its stored value is reset to null and emitted as a
+expression helper keeps its body, is evaluated again, and its stored value is reset to null and emitted as a
 value change. A value write or counter increment that loses a race to a type change is refused.
 
 The check is a snapshot taken before the change commits. A version published, a run admitted or a run parked
@@ -138,11 +138,11 @@ An expression helper is event-driven and is never polled.
    `${deviceRaw.lamp}` becomes `deviceRaw:lamp` and `${helper.vacation_mode}` becomes `helper:vacation_mode`. The
    expression is also typed against the helper scope. A result that is not the declared type (or, for a nullable
    declaration, its non-null form) is refused with `expression-result-type-mismatch`.
-2. When a device or helper it depends on changes, the dependent helper is queued for evaluation.
-3. A worker debounces per helper (trailing edge) and writes only when the value actually changes.
-4. A change cascades. The new value is emitted as a synthetic event, so helpers that depend on this one are queued in
+2. When a device or helper it depends on changes, an evaluation of the dependent helper is requested.
+3. Evaluations are debounced per helper (trailing edge), and a value is written only when it actually changes.
+4. A change cascades. The new value is emitted as a synthetic event, so helpers that depend on this one are evaluated in
    turn. Expressions that read `now.*` are re-evaluated on a clock tick.
-5. A device rename breaks every reference to the old name, so the rename queues every helper registered under the old
+5. A device rename breaks every reference to the old name, so the rename re-evaluates every helper registered under the old
    name, which then reports the unresolved reference. This happens for every committed change of a friendly name. A save
    that resubmits the unchanged name, a failed save and a rolled-back transaction wake nothing.
 
@@ -187,17 +187,15 @@ member makes the members evaluate again.
 
 ### Evaluation timing
 
-One evaluation of a helper runs at a time on a replica, and the last request is always evaluated. A request for a helper
-that is already being evaluated is kept as the newest, and one more pass then runs on freshly read state, however many
-requests arrived. The debounce is trailing-edge: the first request runs at once, and a request inside the window of the
+One evaluation of a helper runs at a time in the whole installation. A request for a helper that is already being
+evaluated is kept, and one more pass then runs on freshly read state, however many requests arrived. The debounce is trailing-edge: the first request runs at once, and a request inside the window of the
 previous evaluation is kept and runs when the window ends. A helper therefore evaluates at most once per window and
 always ends on the last value, at the cost of up to one window of delay. With a device publishing at high frequency, a
 100 ms debounce caps the helper at ten evaluations per second.
 
-Across replicas, each evaluation takes a per-helper advisory lock and reads the helper, the device state and evaluates,
-compares and writes in one transaction. A second replica evaluating the same helper waits and sees what the first
-committed, so two evaluations that computed the same new value emit one change event. The change event is emitted after
-commit.
+Every helper has one evaluator in the installation, and requests from every replica go to it. The debounce therefore
+counts for all replicas together, and a new value emits one change event, after the commit. When the replica that holds
+the evaluator stops, the evaluator moves to another one.
 
 ### Configuration
 
