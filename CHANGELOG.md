@@ -37,6 +37,8 @@ Fixed:
   step, and Edit configuration shows the saved values there. Passwords stay empty.
 - **mDNS discovery finds the devices of every installed plugin.** It looked only for the service types in
   `Discovery:Mdns:ServiceTypes`, and now also for those the plugins name.
+- **A native plugin keeps its connection between the steps of its setup.** The steps ran in any replica of the pool, and
+  the plugin's process ended after 30 seconds, so a device showed a new pairing code when the first one was entered late.
 - **The failure of a plugin in Rust or C reads as its message.** The general code `FAILED` no longer stands before it; a
   code that says more still does.
 - **The Android app reaches a server on the home network on Android 17.** It asks for the "Nearby devices" permission

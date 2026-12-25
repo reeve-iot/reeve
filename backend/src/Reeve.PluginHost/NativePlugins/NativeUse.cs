@@ -16,6 +16,7 @@ internal sealed class NativeUse(NativePluginHost host, NativePlugin plugin, Nati
     private readonly ConcurrentDictionary<Guid, Guid> viewers = new();
     private Guid? subject;
     private Guid? scope;
+    private volatile bool ranFlowStep;
 
     public NativePlugin Plugin => plugin;
 
@@ -51,7 +52,7 @@ internal sealed class NativeUse(NativePluginHost host, NativePlugin plugin, Nati
             EndViewer(sessionId);
         }
 
-        host.Release(plugin);
+        host.Release(plugin, ranFlowStep);
     }
 
     public async Task<TResponse> ManageAsync<TRequest, TResponse>(string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, JsonTypeInfo<TResponse> responseInfo, CancellationToken cancellationToken, TimeSpan? deadline = null)
@@ -91,8 +92,15 @@ internal sealed class NativeUse(NativePluginHost host, NativePlugin plugin, Nati
         FlowTargets.InstanceActionSubmit or FlowTargets.InstanceRepairSubmit => StepAsync(context, payload, cancellationToken),
         CameraTargets.Open => OpenViewerAsync(context, payload, cancellationToken),
         CameraTargets.Close => CloseViewerAsync(context, payload, cancellationToken),
+        FlowTargets.ConfigStart or FlowTargets.ConfigSubmit or FlowTargets.RepairStart or FlowTargets.RepairSubmit => FlowStepAsync(context, payload, cancellationToken),
         _ => SendAsync(context, payload, cancellationToken),
     };
+
+    private Task<JsonElement> FlowStepAsync(PoolRequestContext context, JsonElement payload, CancellationToken cancellationToken)
+    {
+        ranFlowStep = true;
+        return SendAsync(context, payload, cancellationToken);
+    }
 
     private async Task<JsonElement> StepAsync(PoolRequestContext context, JsonElement payload, CancellationToken cancellationToken)
     {

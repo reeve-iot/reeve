@@ -41,6 +41,7 @@ public interface IPluginFlows
         string pluginTypeId,
         IPluginFactory factory,
         string flowId,
+        Guid subjectId,
         ConfigFlowEndReason reason,
         CancellationToken cancellationToken);
 

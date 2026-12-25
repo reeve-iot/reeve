@@ -933,9 +933,10 @@ Rules to keep in mind:
 - Flow state is ephemeral.
 - An options flow reconfigures an existing instance. On every submit, including after the operator goes back a step, `context.PriorStepAnswers[OptionsFlow.PriorAnswersKey]` holds the instance's current configuration keyed by field name. A sensitive field's value there is `OptionsFlow.RedactedValue`, and a field that your `Finish` returns with that value keeps its stored value.
 
-Which pool process runs a submit depends on the flow. Every submit of a configuration or options flow opens a scope of its
-own, and a pool with several replicas can open it on any of them, so a step can reach a process that holds nothing of the
-flow. An action step, and a repair step served by the factory of a running instance, run on the process where that
+Which pool process runs a submit depends on the flow. The submits of a configuration or options flow go to one replica of
+the pool as long as no replica joins or leaves, and its process of a native plugin lasts at least 10 minutes after a step,
+so a pairing can keep its connection between two steps. After a change of replicas, a restart or a longer pause a step can
+reach a process that holds nothing of the flow. An action step, and a repair step served by the factory of a running instance, run on the process where that
 instance runs. In a pool with one replica every step reaches the same process until it restarts. Keep work that has to
 last between submits (a commissioning run, an open connection) in something every replica reaches, such as your adapter or
 a shared store, keyed by the flow id. Treat a submit for a flow you hold nothing for as a fresh start from the answers in

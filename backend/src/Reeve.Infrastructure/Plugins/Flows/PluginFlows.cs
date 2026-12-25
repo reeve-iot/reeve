@@ -32,10 +32,11 @@ internal sealed class PluginFlows(
         string pluginTypeId,
         IPluginFactory factory,
         string flowId,
+        Guid subjectId,
         ConfigFlowEndReason reason,
         CancellationToken cancellationToken) =>
         PooledFactoryOf(pluginTypeId) is { } type
-            ? pooled.ConfigEndedAsync(type, flowId, reason, cancellationToken)
+            ? pooled.ConfigEndedAsync(type, flowId, subjectId, reason, cancellationToken)
             : Task.CompletedTask;
 
     public Task<FlowAnswer<ConfigFlowStep>> RepairStartAsync(

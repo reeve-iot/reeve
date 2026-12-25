@@ -1,4 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using Orleans;
+using Orleans.Runtime;
+using Orleans.Runtime.Placement;
 using Reeve.PluginHost.Grains;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -37,9 +41,32 @@ internal interface IPoolScopeGrains
 
 internal sealed class ClusterClientScopeGrains(IGrainFactory grains) : IPoolScopeGrains
 {
-    public Task<CallResult> OpenAsync(string key, ScopeOpen open) => grains.GetGrain<ITypeScopeGrain>(key).Open(open);
+    public async Task<CallResult> OpenAsync(string key, ScopeOpen open)
+    {
+        var scope = grains.GetGrain<ITypeScopeGrain>(key);
+        if (open.Kind is not ScopeKind.Flow)
+        {
+            return await scope.Open(open).ConfigureAwait(false);
+        }
+
+        var active = await grains.GetGrain<IManagementGrain>(0).GetHosts(onlyActive: true).ConfigureAwait(false);
+        RequestContext.Set(IPlacementDirector.PlacementHintKey, ReplicaOfFlow(open.Subject, active.Keys)!);
+        try
+        {
+            return await scope.Open(open).ConfigureAwait(false);
+        }
+        finally
+        {
+            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
+        }
+    }
 
     public Task CloseAsync(string key, Guid binding) => grains.GetGrain<ITypeScopeGrain>(key).Close(binding);
 
     public Task<bool> IsOpenAsync(string key, Guid binding) => grains.GetGrain<ITypeScopeGrain>(key).IsOpen(binding);
+
+    private static SiloAddress? ReplicaOfFlow(Guid subjectId, IEnumerable<SiloAddress> active) =>
+        active.MaxBy(
+            replica => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{subjectId:N}@{replica.ToParsableString()}"))),
+            StringComparer.Ordinal);
 }

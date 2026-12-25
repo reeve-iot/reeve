@@ -1777,7 +1777,8 @@ only when a release in it is in Python. `GET api/plugins/pools` gives the Python
 `pythonRefusal` for each type in it.
 
 **One process per build.** All instances and type scopes of one build of a type on one pool replica share a process. It starts with
-the first use and has 15 s to get ready. It ends 30 s after the last use, or at once when the type is released. An
+the first use and has 15 s to get ready. It ends 30 s after the last use, or 10 minutes after the last step of a
+configuration or repair flow, whichever is later, and at once when the type is released. An
 update starts a second process for the new build, and the old one ends with its last instance.
 
 **What the process may do.** The pool starts it through a small launcher, `reeve-launch`, which sets the limits and then
@@ -2567,6 +2568,7 @@ path is proven by the rows that name `GrainRunScopeBlockTests`, `ScopeGrainOpeni
 | A block of a run on either replica executes in the pool through the scope grain, and a secret input is revealed by the replica that runs the workflow even when another replica is registered | `GrainRunScopeBlockTests` |
 | A workflow run at either replica runs a block of a pooled type and gets a secret input revealed, and a run scope whose home replica stopped is closed and answers `NotRunning` | `PoolHostBlocksAcrossReplicasTests` (the integration project) |
 | A scope whose home leaves the live replicas is closed in the pool, an open scope is not collected while idle, and a scope closed while its open runs is closed again when the open completes | `ScopeGrainOpeningTests` |
+| The scopes of one flow open on the same replica of a pool with several | `FlowReplicaTests` |
 | A block call after the pool closed the scope fails as the retryable `plugin-pool-lost` and the next attempt opens a new scope | `GrainRunScopeBlockTests` |
 | A script host call of a block is served by the replica that runs the workflow as the run's owner and execution | `GrainRunScopeBlockTests` |
 
@@ -4277,8 +4279,10 @@ action submit for an instance that is not running answers `NotRunning` without o
 no pooled factory in the registry fails with an `InvalidOperationException` that names the type.
 
 **Any replica runs the flow.** A flow of a pooled type keeps its work in the pool, in the type's factory of one pool
-process. In a pool with several replicas the next configuration step can open its scope on another process, whose
-factory holds none of it. The replica opens the scope of the call through `ITypeScopeGrain`, whose key is the type id
+process. In a pool with several replicas the scopes of one flow open on one of them, which the backend picks by the
+subject from the active replicas (`ClusterClientScopeGrains`), so the next step finds what the step before kept, such as
+an open connection to a device that shows a pairing code. When a replica joins or leaves between two steps, the next one can
+open on another replica, whose factory holds none of it. The replica opens the scope of the call through `ITypeScopeGrain`, whose key is the type id
 and the binding's id, so no two calls share a scope. `Open` carries the binding, the subject (the pending instance of a
 configuration or options flow, the instance of an action or repair flow), the grant of the restricted host services and
 the replica's id, so the pool's host calls of the step return to the replica that issued it. `Close` names the binding
@@ -4303,7 +4307,7 @@ the caller does not wait for that. Whoever built the host services still owns an
 | --- | --- | --- |
 | Configuration start | none (a grant with no facade and no egress) | the caller's subject |
 | Configuration submit | the context's host services | the caller's subject |
-| Configuration ended | none | a new id |
+| Configuration ended | none | the pending instance of the flow |
 | Repair start | none | the instance id |
 | Repair submit | the context's host services | the instance id |
 | Action submit | the context's host services | the instance id |

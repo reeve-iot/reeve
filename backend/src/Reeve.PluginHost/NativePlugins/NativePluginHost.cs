@@ -9,6 +9,7 @@ namespace Reeve.PluginHost.NativePlugins;
 internal sealed class NativePluginHost : IAsyncDisposable
 {
     public static readonly TimeSpan IdleTime = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan FlowTime = TimeSpan.FromMinutes(10);
 
     private readonly Lock gate = new();
     private readonly PoolPluginFiles files;
@@ -38,18 +39,30 @@ internal sealed class NativePluginHost : IAsyncDisposable
         }
         catch
         {
-            Release(plugin);
+            Release(plugin, ranFlowStep: false);
             throw;
         }
     }
 
-    public void Release(NativePlugin plugin)
+    public void Release(NativePlugin plugin, bool ranFlowStep)
     {
         lock (gate)
         {
-            if (entries.Find(entry => entry.Plugin == plugin) is { } entry && --entry.Uses == 0)
+            if (entries.Find(entry => entry.Plugin == plugin) is not { } entry)
             {
-                entry.Idle = surroundings.Clock.CreateTimer(_ => EndUnused(entry), null, IdleTime, Timeout.InfiniteTimeSpan);
+                return;
+            }
+
+            var now = surroundings.Clock.GetUtcNow();
+            if (ranFlowStep)
+            {
+                entry.FlowsUntil = now + FlowTime;
+            }
+
+            if (--entry.Uses == 0)
+            {
+                var flows = entry.FlowsUntil - now;
+                entry.Idle = surroundings.Clock.CreateTimer(_ => EndUnused(entry), null, flows > IdleTime ? flows : IdleTime, Timeout.InfiniteTimeSpan);
             }
         }
     }
@@ -138,6 +151,8 @@ internal sealed class NativePluginHost : IAsyncDisposable
         public int Uses { get; set; }
 
         public bool Ending { get; set; }
+
+        public DateTimeOffset FlowsUntil { get; set; }
 
         public ITimer? Idle { get; set; }
     }

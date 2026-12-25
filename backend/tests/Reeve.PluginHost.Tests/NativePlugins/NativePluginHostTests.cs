@@ -301,6 +301,35 @@ public sealed class NativePluginHostTests : IAsyncLifetime
         (await instances.HealthAsync(second, Token)).Should().Be(Healthy);
     }
 
+    [Theory]
+    [InlineData(FlowTargets.ConfigStart)]
+    [InlineData(FlowTargets.ConfigSubmit)]
+    [InlineData(FlowTargets.RepairStart)]
+    [InlineData(FlowTargets.RepairSubmit)]
+    public async Task The_next_step_of_a_flow_finds_the_process_of_the_step_before(string step)
+    {
+        var digest = rig.Offer();
+        var first = await StepAsync(step, digest);
+        rig.Time.Advance(NativePluginHost.FlowTime - TimeSpan.FromSeconds(1));
+
+        var second = await StepAsync(step, digest);
+
+        second.Should().BeSameAs(first);
+    }
+
+    [Fact]
+    public async Task A_process_ends_once_no_flow_can_need_it()
+    {
+        var digest = rig.Offer();
+        var plugin = await StepAsync(FlowTargets.ConfigSubmit, digest);
+        rig.Time.Advance(NativePluginHost.FlowTime - TimeSpan.FromSeconds(10));
+        await DescribeAsync(digest);
+
+        rig.Time.Advance(NativePluginHost.IdleTime);
+
+        (await plugin.Ended.WaitAsync(NativeRig.HangGuard)).Text.Should().Be("The plugin's process ended with exit code 0.");
+    }
+
     [Fact]
     public async Task A_released_type_ends_its_idle_process_at_once()
     {
@@ -524,6 +553,16 @@ public sealed class NativePluginHostTests : IAsyncLifetime
 
     private static ReadOnlyMemory<byte> Opening(Guid binding, string digest, Guid? subject = null) =>
         JsonSerializer.SerializeToUtf8Bytes(new OpenScopeRequest(binding, subject ?? Guid.NewGuid(), Grant(digest)), PoolPluginJson.Default.OpenScopeRequest);
+
+    private async Task<NativePlugin> StepAsync(string step, string digest)
+    {
+        var binding = Guid.NewGuid();
+        await scopes.OpenAsync(Opening(binding, digest), describe: false, Token);
+        await CallAsync(Handlers(scopes.Find, step), Context(null, binding, step), "{}");
+        var plugin = scopes.Find(Context(null, binding))!.Plugin;
+        await scopes.CloseAsync(binding, Token);
+        return plugin;
+    }
 
     private Task<PluginTypeDescriptor?> DescribeAsync(string digest) =>
         instances.DescribeAsync(new InstanceBuild(NativeRig.TypeId, string.Empty, digest, 0, "plugin"), null, Token);
