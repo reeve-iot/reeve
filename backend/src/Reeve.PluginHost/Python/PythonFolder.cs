@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Protocol.Python;
 
 namespace Reeve.PluginHost.Python;
 

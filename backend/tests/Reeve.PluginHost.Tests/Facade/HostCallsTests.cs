@@ -463,6 +463,7 @@ public sealed class HostCallsTests
     [
         PluginCallCodes.AssemblyNotLoadable,
         PluginCallCodes.FilesUnavailable,
+        PluginCallCodes.PythonUnfit,
         PluginCallCodes.TypeNotFound,
         PluginCallCodes.FactoryFailed,
         PluginCallCodes.HostTypeMissing,

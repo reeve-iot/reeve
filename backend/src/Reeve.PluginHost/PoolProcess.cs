@@ -76,7 +76,7 @@ internal sealed partial class PoolProcess
             await python.PrepareAsync().ConfigureAwait(false);
         }
 
-        var native = settings.Native with { Python = python };
+        var native = settings.Native with { PoolId = settings.PoolId, Python = python };
         var launch = launcher ?? ((client, cancellationToken) => PoolSilo.LaunchAsync(settings.Silo, advertisement, client, settings.FilesDirectory, native, loggerFactory, cancellationToken));
         var supervisor = new PoolSiloSupervisor(
             token => launch(backend, token),

@@ -1,113 +1,120 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Python;
 using Reeve.PluginHost.Tests.Files;
+using Reeve.PluginHost.Tests.NativePlugins;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Python;
 
 public sealed class PythonPluginTests : IDisposable
 {
+    private const string From314 = """{"minimum":"3.14"}""";
+    private const string Only314 = """{"versions":["3.14"]}""";
+    private const string Target = "plugin.python";
+
+    private static readonly (string, string) Tells = (Target, "python");
+
     private readonly FilesTestDirectory directory = new();
     private readonly PythonTestArchive archive = new() { Published = ["3.12.16", "3.13.18", "3.14.11", "3.15.3"] };
-    private readonly string build;
-
-    public PythonPluginTests()
-    {
-        build = Directory.CreateDirectory(Path.Combine(directory.Root, "build")).FullName;
-    }
 
     public void Dispose() => directory.Dispose();
 
     [Fact]
-    public async Task A_plugin_that_needs_no_python_gets_none()
+    public async Task A_plugin_that_needs_no_python_is_not_told_of_the_one_the_pool_has()
     {
-        (await HomeAsync(archive.RuntimeIn(directory.Combine("python")))).Should().BeNull();
+        await using var rig = new NativeRig(python: Python("3.14"));
+
+        (await HomeAsync(rig, rig.Offer(Tells))).Should().BeEmpty();
         archive.Requests.Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData("3.14", "3.14")]
-    [InlineData(">=3.14", "3.14")]
-    [InlineData(">=3.9", "3.14")]
-    [InlineData(">=3.14", "3.15")]
-    public async Task A_plugin_gets_a_python_that_fits_its_need(string needed, string offered)
+    [InlineData(Only314, "3.14")]
+    [InlineData(From314, "3.14")]
+    [InlineData(From314, "3.15")]
+    [InlineData(From314, "latest")]
+    public async Task A_plugin_starts_with_a_python_that_fits(string needed, string offered)
     {
-        await NeedAsync($$"""{"python":"{{needed}}"}""");
-        var python = archive.RuntimeIn(directory.Combine("python"), offered);
+        var python = Python(offered);
+        await using var rig = new NativeRig(python: python);
 
-        (await HomeAsync(python)).Should().Be((await python.InstallationAsync()).Home);
+        (await HomeAsync(rig, rig.OfferPython(needed, Tells))).Should().Be((await python.InstallationAsync()).Home);
     }
 
     [Theory]
-    [InlineData("3.14", null, "Python 3.14")]
-    [InlineData("3.14", "3.13", "Python 3.14")]
-    [InlineData("3.14", "3.15", "Python 3.14")]
-    [InlineData(">=3.14", null, "Python 3.14 or later")]
-    [InlineData(">=3.14", "3.12", "Python 3.14 or later")]
-    public async Task A_pool_without_a_fitting_python_refuses_and_names_the_need(string needed, string? offered, string named)
+    [InlineData(Only314, null, "has no Python")]
+    [InlineData(Only314, "3.13", "has Python 3.13.18")]
+    [InlineData(Only314, "3.15", "has Python 3.15.3")]
+    [InlineData(From314, null, "has no Python")]
+    [InlineData(From314, "3.12", "has Python 3.12.16")]
+    public async Task A_plugin_is_refused_by_a_pool_without_a_fitting_python(string needed, string? offered, string has)
     {
-        await NeedAsync($$"""{"python":"{{needed}}"}""");
+        await using var rig = new NativeRig(python: offered is null ? null : Python(offered));
 
-        var refused = await RefusalAsync(offered is null ? null : archive.RuntimeIn(directory.Combine("python"), offered));
+        var refused = await RefusalAsync(rig, rig.OfferPython(needed));
 
-        refused.Message.Should().Contain(named);
+        refused.Code.Should().Be(PluginCallCodes.PythonUnfit);
+        refused.Message.Should().Contain($"The pool '{NativeRig.PoolId}' {has}.");
     }
 
     [Theory]
-    [InlineData("{}")]
-    [InlineData("""{"python":""}""")]
-    [InlineData("3.14")]
-    [InlineData("no json")]
-    [InlineData("""{"python":"3"}""")]
-    [InlineData("""{"python":"3.14.2"}""")]
-    [InlineData("""{"python":"<3.14"}""")]
-    [InlineData("""{"python":"latest"}""")]
-    public async Task A_file_that_names_no_version_is_refused(string text)
+    [InlineData("""{"minimum":"3"}""")]
+    [InlineData("\"3.14\"")]
+    public async Task A_build_whose_file_is_damaged_is_refused_as_a_build_that_cannot_be_loaded(string needed)
     {
-        await NeedAsync(text);
+        await using var rig = new NativeRig(python: Python("3.14"));
 
-        (await RefusalAsync(archive.RuntimeIn(directory.Combine("python")))).Message.Should().Contain(PythonPluginFile.FileName);
+        (await RefusalAsync(rig, rig.OfferPython(needed))).Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
     }
 
     [Fact]
-    public async Task A_failed_installation_is_the_reason_the_plugin_gives()
+    public async Task A_failed_installation_is_the_reason_the_plugin_gives_and_the_next_start_tries_again()
     {
-        await NeedAsync("""{"python":"3.14"}""");
         archive.Offline = true;
+        await using var rig = new NativeRig(python: Python("3.14"));
+        var digest = rig.OfferPython(Only314, Tells);
 
-        (await RefusalAsync(archive.RuntimeIn(directory.Combine("python")), PoolCallCodes.HandlerFailed)).Message.Should().Contain("no route to the host");
+        var refused = await RefusalAsync(rig, digest);
+        archive.Offline = false;
+
+        refused.Code.Should().Be(PoolCallCodes.HandlerFailed);
+        refused.Message.Should().Contain("no route to the host");
+        (await HomeAsync(rig, digest)).Should().NotBeEmpty();
     }
 
     [Fact]
     public async Task A_plugin_whose_python_is_still_being_installed_says_so_and_starts_when_it_is_there()
     {
-        await NeedAsync("""{"python":"3.14"}""");
         archive.HeldArchive = new PythonTestArchive.Held();
         var clock = new ObservedTimeProvider();
-        var python = archive.RuntimeIn(directory.Combine("python"), clock: clock);
-        var refusal = RefusalAsync(python, PoolCallCodes.HandlerFailed);
+        await using var rig = new NativeRig(python: Python("3.14", clock));
+        var digest = rig.OfferPython(Only314, Tells);
+        var refusal = RefusalAsync(rig, digest);
         await archive.HeldArchive.WaitAsync();
         await clock.WhenTimerCreated(PythonRuntime.PluginPatience);
 
         clock.Advance(PythonRuntime.PluginPatience);
-        (await refusal).Message.Should().Contain("still installing Python 3.14");
+        var refused = await refusal;
         archive.HeldArchive.Released.SetResult();
 
-        (await HomeAsync(python)).Should().NotBeNull();
+        refused.Code.Should().Be(PoolCallCodes.HandlerFailed);
+        refused.Message.Should().Contain("still installing Python 3.14");
+        (await HomeAsync(rig, digest)).Should().NotBeEmpty();
         archive.Downloads.Should().ContainSingle();
     }
 
-    private async Task<PoolCallException> RefusalAsync(PythonRuntime? python, string code = PluginCallCodes.AssemblyNotLoadable)
+    private PythonRuntime Python(string choice, TimeProvider? clock = null) => archive.RuntimeIn(directory.Combine("python"), choice, clock: clock);
+
+    private static async Task<string?> HomeAsync(NativeRig rig, string digest)
     {
-        var refused = (await this.Awaiting(test => test.HomeAsync(python)).Should().ThrowAsync<PoolCallException>()).Which;
-        refused.Code.Should().Be(code);
-        return refused;
+        using var plugin = (await rig.Native.UseAsync(NativeRig.TypeId, digest, null, TestContext.Current.CancellationToken))!;
+        var told = await plugin.ForwardAsync(new PoolRequestContext(Target, new Dictionary<string, string>()), JsonDocument.Parse("{}").RootElement, TestContext.Current.CancellationToken);
+        return told.GetString();
     }
 
-    private Task<string?> HomeAsync(PythonRuntime? python) =>
-        PythonPluginFile.HomeForAsync(build, python, TestContext.Current.CancellationToken);
-
-    private Task NeedAsync(string text) => File.WriteAllTextAsync(Path.Combine(build, PythonPluginFile.FileName), text);
+    private static async Task<PoolCallException> RefusalAsync(NativeRig rig, string digest) =>
+        (await rig.Awaiting(rig => rig.Native.UseAsync(NativeRig.TypeId, digest, null, TestContext.Current.CancellationToken)).Should().ThrowAsync<PoolCallException>()).Which;
 }

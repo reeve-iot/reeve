@@ -12,6 +12,8 @@ internal sealed record NativePluginSettings(string Directory, long MemoryLimitBy
 
     public static NativePluginSettings Default { get; } = Of(DefaultMemoryLimit);
 
+    public string PoolId { get; init; } = "";
+
     public PythonRuntime? Python { get; init; }
 
     public string Launcher => Path.Combine(Directory, "reeve-launch");

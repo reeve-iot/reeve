@@ -391,6 +391,20 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
+    public async Task A_start_the_pool_refuses_for_its_python_is_a_refusal_with_that_text_and_a_later_start_can_succeed()
+    {
+        runtime.FailWith("describe", new PoolCallException(PluginCallCodes.PythonUnfit, "The pool 'main' has no Python."));
+        var lifecycle = Lifecycle();
+
+        var refused = await lifecycle.StartAsync(V1);
+        runtime.FailOn(null);
+        var started = await lifecycle.StartAsync(V1);
+
+        refused.Should().BeOfType<InstanceState.Failed>().Which.Fault.Should().BeEquivalentTo(new { Code = InstanceFaults.NotStartable, Message = "The pool 'main' has no Python." });
+        started.Should().BeOfType<InstanceState.Running>();
+    }
+
+    [Fact]
     public async Task A_description_that_fails_for_another_reason_is_a_failure_that_is_retried_and_asks_for_no_spec()
     {
         runtime.FailWith("describe", new PoolCallException(PoolCallCodes.SessionEnded, "The call was cut."));

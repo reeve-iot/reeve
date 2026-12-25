@@ -4,6 +4,7 @@ using System.Net;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.PluginHost.Protocol.Python;
 using Reeve.PluginHost.Python;
 
 namespace Reeve.PluginHost.Tests.Python;
@@ -43,7 +44,7 @@ internal sealed class PythonTestArchive : HttpMessageHandler
     public PythonRuntime RuntimeIn(string folder, string choice = "3.14", PythonSource? source = null, TimeProvider? clock = null, ILogger? logger = null, PythonLimits? limits = null, CancellationToken stop = default)
     {
         logger ??= NullLogger.Instance;
-        return new PythonRuntime(PythonChoice.All.Single(known => known.Name == choice), source ?? new PythonSource(null), new PythonFolder(folder, logger), limits ?? PythonLimits.Default, clock ?? TimeProvider.System, logger, () => this, stop);
+        return new PythonRuntime(PythonChoice.Find(choice)!, source ?? new PythonSource(null), new PythonFolder(folder, logger), limits ?? PythonLimits.Default, clock ?? TimeProvider.System, logger, () => this, stop);
     }
 
     public async Task<byte[]> ReadAsync(Uri address, CancellationToken cancellationToken)

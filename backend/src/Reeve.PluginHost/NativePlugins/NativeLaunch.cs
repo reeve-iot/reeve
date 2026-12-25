@@ -6,6 +6,7 @@ using Reeve.PluginHost.Link;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Python;
+using Reeve.PluginPackaging;
 
 namespace Reeve.PluginHost.NativePlugins;
 
@@ -19,9 +20,9 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
 
     public Stream Stream => stream;
 
-    public static async Task<NativeLaunch> StartAsync(NativePluginSettings settings, string homes, NativeStarter starter, string pluginTypeId, string buildDirectory, string executable, TimeProvider clock, ILogger logger, CancellationToken cancellationToken)
+    public static async Task<NativeLaunch> StartAsync(NativePluginSettings settings, string homes, NativeStarter starter, NativePluginFile file, string buildDirectory, TimeProvider clock, ILogger logger, CancellationToken cancellationToken)
     {
-        var python = await PythonPluginFile.HomeForAsync(buildDirectory, settings.Python, cancellationToken).ConfigureAwait(false);
+        var python = await PluginPython.HomeForAsync(file, settings, cancellationToken).ConfigureAwait(false);
         var privateDirectory = Path.Combine(homes, Path.GetRandomFileName());
         PoolFileDirectory.CreateForOwner(privateDirectory);
         NativeProcess? process = null;
@@ -31,10 +32,10 @@ internal sealed partial class NativeLaunch(NativeProcess process, Stream stream,
             using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
             listener.Bind(new UnixDomainSocketEndPoint(path));
             listener.Listen(1);
-            var program = Path.Combine(buildDirectory, executable);
+            var program = Path.Combine(buildDirectory, file.Executable);
             MakeExecutable(program);
             var command = new NativeCommand(settings.Launcher, privateDirectory, buildDirectory, settings.Directory, settings.MemoryLimitBytes, EnvironmentOf(path, python), program, []);
-            process = NativeProcess.Start(starter, command, pluginTypeId, clock, logger);
+            process = NativeProcess.Start(starter, command, file.PluginTypeId, clock, logger);
             var stream = new NetworkStream(await AcceptAsync(listener, process, logger, cancellationToken).ConfigureAwait(false), ownsSocket: true);
             File.Delete(path);
             return new NativeLaunch(process, stream, privateDirectory, logger);

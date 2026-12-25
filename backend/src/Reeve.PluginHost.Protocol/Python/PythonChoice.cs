@@ -1,7 +1,9 @@
-namespace Reeve.PluginHost.Python;
+namespace Reeve.PluginHost.Protocol.Python;
 
-internal sealed record PythonChoice(string Name, Version? Minor)
+public sealed record PythonChoice(string Name, Version? Minor)
 {
+    public const string None = "none";
+
     public static IReadOnlyList<PythonChoice> All { get; } =
     [
         new("recommended", new Version(3, 14)),
@@ -11,6 +13,8 @@ internal sealed record PythonChoice(string Name, Version? Minor)
         new("3.13", new Version(3, 13)),
         new("3.12", new Version(3, 12)),
     ];
+
+    public static PythonChoice? Find(string? name) => All.FirstOrDefault(choice => choice.Name == name);
 
     public bool Accepts(Version version) => Minor is null || (version.Major == Minor.Major && version.Minor == Minor.Minor);
 

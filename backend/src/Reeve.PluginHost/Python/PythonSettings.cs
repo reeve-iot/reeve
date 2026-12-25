@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Reeve.PluginHost.Protocol.Python;
 
 namespace Reeve.PluginHost.Python;
 
@@ -10,11 +11,11 @@ internal sealed record PythonSettings(PythonChoice? Choice, PythonSource Source,
     {
         settings = null;
         error = null;
-        var name = lookup(PythonRuntime.ChoiceVariable) ?? PythonRuntime.None;
-        var choice = PythonChoice.All.FirstOrDefault(choice => choice.Name == name);
-        if (choice is null && name != PythonRuntime.None)
+        var name = lookup(PythonRuntime.ChoiceVariable) ?? PythonChoice.None;
+        var choice = PythonChoice.Find(name);
+        if (choice is null && name != PythonChoice.None)
         {
-            error = $"{PythonRuntime.ChoiceVariable} must be {PythonRuntime.None} or a Python this pool can install: {string.Join(", ", PythonChoice.All.Select(static choice => choice.Name))}.";
+            error = $"{PythonRuntime.ChoiceVariable} must be {PythonChoice.None} or a Python this pool can install: {string.Join(", ", PythonChoice.All.Select(static choice => choice.Name))}.";
             return false;
         }
 

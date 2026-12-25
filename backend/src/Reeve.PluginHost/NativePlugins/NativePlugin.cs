@@ -92,7 +92,7 @@ internal sealed partial class NativePlugin
         using var patience = new CancellationTokenSource(StartPatience, clock);
         using var starting = CancellationTokenSource.CreateLinkedTokenSource(patience.Token, stopping.Token);
         await surroundings.Landlock.WarnOnceAsync().ConfigureAwait(false);
-        await using var launch = await NativeLaunch.StartAsync(surroundings.Settings, surroundings.Homes, surroundings.Starter, file.PluginTypeId, build.Location, file.Executable, clock, logger, starting.Token).ConfigureAwait(false);
+        await using var launch = await NativeLaunch.StartAsync(surroundings.Settings, surroundings.Homes, surroundings.Starter, file, build.Location, clock, logger, starting.Token).ConfigureAwait(false);
         var guard = new NativeGuard(file.PluginTypeId, surroundings.Services);
         using var receiver = new PoolLinkReceiver(guard.Services, file.PluginTypeId, clock);
         using var link = new FrameLink(launch.Stream, receiver, clock, logger, LinkLimits.OfPlugin);

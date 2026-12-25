@@ -21,6 +21,7 @@ public static class PluginCallCodes
     public const string SubscriberUnknown = "subscriber_unknown";
     public const string SessionUnknown = "session_unknown";
     public const string FilesUnavailable = "plugin_files_unavailable";
+    public const string PythonUnfit = "pool_python_unfit";
 }
 
 public static class PluginCallData

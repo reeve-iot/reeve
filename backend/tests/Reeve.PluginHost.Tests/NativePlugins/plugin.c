@@ -161,6 +161,13 @@ static struct frame ask(const char *target, const char *payload, uint32_t length
     }
 }
 
+static void tell(long id, const char *variable)
+{
+    char text[4200];
+    const char *value = getenv(variable);
+    send_frame(OK, id, NULL, text, (uint32_t)snprintf(text, sizeof text, "\"%s\"", value == NULL ? "" : value));
+}
+
 static void serve(struct frame frame)
 {
     if (frame.kind == OK || frame.kind == FAILED)
@@ -198,8 +205,9 @@ static void serve(struct frame frame)
         struct frame answer = other == NULL ? ask(does + 5, frame.payload, frame.length) : ask(does + 5, other, (uint32_t)strlen(other));
         send_frame(answer.kind, frame.id, NULL, answer.payload, answer.length);
     } else if (strcmp(does, "home") == 0) {
-        char home[4200];
-        send_frame(OK, frame.id, NULL, home, (uint32_t)snprintf(home, sizeof home, "\"%s\"", getenv("HOME")));
+        tell(frame.id, "HOME");
+    } else if (strcmp(does, "python") == 0) {
+        tell(frame.id, "REEVE_PYTHON_HOME");
     } else if (strcmp(does, "wait") != 0)
         send_frame(OK, frame.id, NULL, does, (uint32_t)strlen(does));
 }

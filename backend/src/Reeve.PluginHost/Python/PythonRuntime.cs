@@ -2,6 +2,7 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Protocol.Python;
 
 namespace Reeve.PluginHost.Python;
 
@@ -19,7 +20,6 @@ internal sealed partial class PythonRuntime : IAsyncDisposable
     public const string ChoiceVariable = "REEVE_POOL_PYTHON";
     public const string SourceVariable = "REEVE_POOL_PYTHON_SOURCE";
     public const string HomeVariable = "REEVE_PYTHON_HOME";
-    public const string None = "none";
 
     public static readonly TimeSpan JoinPatience = TimeSpan.FromSeconds(90);
     public static readonly TimeSpan ListPatience = TimeSpan.FromSeconds(15);
