@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -50,6 +50,7 @@ export interface WorkloadParameterEditFormProps {
   provider?: WorkloadProviderName | null
   feedback?: ReactNode
   submitLabel?: string
+  formId?: string
 }
 
 function seed(parameters: ParsedParameter[], current: Record<string, string>): Record<string, string> {
@@ -80,6 +81,7 @@ export function WorkloadParameterEditForm({
   reservedParameters,
   provider = null,
   submitLabel = 'Save parameters',
+  formId,
 }: WorkloadParameterEditFormProps) {
   const deviceSlots = useMemo(
     () => parseDeviceSlotsForWorkload(manifestJson, workloadId),
@@ -245,7 +247,19 @@ export function WorkloadParameterEditForm({
   }
 
   return (
-    <Stack spacing={2} data-testid={`workload-parameter-edit-form${suffix}`}>
+    <Stack
+      spacing={2}
+      data-testid={`workload-parameter-edit-form${suffix}`}
+      {...(formId === undefined ? {} : {
+        component: 'form',
+        id: formId,
+        noValidate: true,
+        onSubmit: (event: FormEvent) => {
+          event.preventDefault()
+          if (!submitting && !saveBlocked) handleSubmit()
+        },
+      })}
+    >
       {sections.map((section, index) => {
         const fields = section.parameters.map((p) => (
           <Stack key={p.name} spacing={1}>
@@ -304,17 +318,19 @@ export function WorkloadParameterEditForm({
 
       {feedback}
 
-      <Box>
-        <Button
-          variant="contained"
-          onClick={handleSubmit}
-          disabled={submitting || saveBlocked}
-          title={saveBlocked ? CAPABILITY_SWITCHED_OFF_TITLE : undefined}
-          data-testid={`workload-param-save${suffix}`}
-        >
-          {submitting ? 'Saving…' : submitLabel}
-        </Button>
-      </Box>
+      {formId === undefined ? (
+        <Box>
+          <Button
+            variant="contained"
+            onClick={handleSubmit}
+            disabled={submitting || saveBlocked}
+            title={saveBlocked ? CAPABILITY_SWITCHED_OFF_TITLE : undefined}
+            data-testid={`workload-param-save${suffix}`}
+          >
+            {submitting ? 'Saving…' : submitLabel}
+          </Button>
+        </Box>
+      ) : null}
     </Stack>
   )
 }

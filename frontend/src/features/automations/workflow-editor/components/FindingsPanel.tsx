@@ -4,6 +4,7 @@ import ErrorOutlinedIcon from '@mui/icons-material/ErrorOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import type { CanvasPathSegment } from '@reeve-iot/workflow-core'
 import { validationMessage, type ValidationSummary } from '../utils/validationSummary'
+import type { ProblemToWord } from '../utils/problemText'
 
 export interface CompileProblem {
   ruleId: string
@@ -13,6 +14,7 @@ export interface CompileProblem {
   canvasPath: readonly CanvasPathSegment[]
 }
 
+type WordProblem = (problem: ProblemToWord) => string
 type Focus = (nodeId: string | null, canvasPath: readonly CanvasPathSegment[]) => void
 
 interface Row {
@@ -24,15 +26,19 @@ interface Row {
   canvasPath: readonly CanvasPathSegment[]
 }
 
-function rowsOfGroups(groups: ValidationSummary['groupedByNode']): Row[] {
+function rowsOfGroups(groups: ValidationSummary['groupedByNode'], wordProblem: WordProblem): Row[] {
   return groups.flatMap((group, g) => group.findings.map((finding, i) => ({
-    key: `check:${g}:${i}`, label: group.nodeLabel, message: validationMessage(finding), nodeId: group.nodeId, canvasPath: group.canvasPath,
+    key: `check:${g}:${i}`, label: group.nodeLabel,
+    message: wordProblem({ ruleId: finding.ruleId, nodeId: finding.nodeId, message: validationMessage(finding) }),
+    nodeId: group.nodeId, canvasPath: group.canvasPath,
   })))
 }
 
-function rowsOfProblems(problems: readonly CompileProblem[], labelProblem: (problem: CompileProblem) => string): Row[] {
+function rowsOfProblems(
+  problems: readonly CompileProblem[], labelProblem: (problem: CompileProblem) => string, wordProblem: WordProblem,
+): Row[] {
   return problems.map((problem, i) => ({
-    key: `compile:${i}`, label: labelProblem(problem), message: problem.message, ruleId: problem.ruleId,
+    key: `compile:${i}`, label: labelProblem(problem), message: wordProblem(problem), ruleId: problem.ruleId,
     nodeId: problem.nodeId, canvasPath: problem.canvasPath,
   }))
 }
@@ -72,11 +78,12 @@ export interface FindingsPanelProps {
   open: boolean
   onToggle: () => void
   labelProblem: (problem: CompileProblem) => string
+  wordProblem: WordProblem
   onFocus: Focus
 }
 
 export function FindingsPanel({
-  summary, compile, saved, modelFindingCount, modelFindings, checking, checkFailure, open, onToggle, labelProblem, onFocus,
+  summary, compile, saved, modelFindingCount, modelFindings, checking, checkFailure, open, onToggle, labelProblem, wordProblem, onFocus,
 }: FindingsPanelProps) {
   const problemCount = summary.uniqueErrorCount + compile.length + saved.length
   const parts = [
@@ -115,13 +122,13 @@ export function FindingsPanel({
           )}
           <Section
             testId="workflow-live-problems" title="To fix before this workflow can run"
-            rows={[...rowsOfGroups(summary.groupedByNode), ...rowsOfProblems(compile, labelProblem)]} onFocus={onFocus}
+            rows={[...rowsOfGroups(summary.groupedByNode, wordProblem), ...rowsOfProblems(compile, labelProblem, wordProblem)]} onFocus={onFocus}
           />
-          <Section testId="workflow-compile-markers" title="From the last save" rows={rowsOfProblems(saved, labelProblem)} onFocus={onFocus} />
+          <Section testId="workflow-compile-markers" title="From the last save" rows={rowsOfProblems(saved, labelProblem, wordProblem)} onFocus={onFocus} />
           {modelFindings}
           <Section
             testId="workflow-warnings" title="Warnings: saving is still allowed"
-            rows={rowsOfGroups(summary.groupedWarningsByNode)} onFocus={onFocus}
+            rows={rowsOfGroups(summary.groupedWarningsByNode, wordProblem)} onFocus={onFocus}
           />
         </Box>
       </Collapse>
