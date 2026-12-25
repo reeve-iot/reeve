@@ -634,6 +634,59 @@ describe('PluginsPage options-flow entry', () => {
     ).toBeInTheDocument()
   }, 20000)
 
+  const addressStep = {
+    id: 'device',
+    title: 'Thermostat',
+    mode: 'Form' as const,
+    fields: [
+      { name: 'host', label: 'Address', type: 'Text' as const, required: true, sensitive: false, defaultValue: null, description: null },
+      { name: 'verify', label: 'Check the certificate', type: 'Boolean' as const, required: false, sensitive: false, defaultValue: 'true', description: null },
+      { name: 'token', label: 'Token', type: 'Password' as const, required: false, sensitive: true, defaultValue: null, description: null },
+    ],
+    allowBack: false,
+  }
+
+  it('"Edit configuration" opens the first step with the saved values, but not with a secret', async () => {
+    vi.spyOn(apiClient.optionsFlow, 'start').mockResolvedValue({ flowId: 'opts-1', step: addressStep })
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([configFlowPluginType])
+    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([
+      { ...configFlowPluginInstance, config: { host: '192.0.2.20', verify: 'False', token: '***' } },
+    ])
+
+    await renderApp({ path: '/app/admin/plugins' })
+    await userEvent.click(await screen.findByRole('button', { name: /edit configuration/i }))
+
+    expect(await screen.findByLabelText(/^Address/, undefined, { timeout: 10000 })).toHaveValue('192.0.2.20')
+    expect(screen.getByRole('checkbox', { name: /check the certificate/i })).not.toBeChecked()
+    expect(screen.getByLabelText(/^Token/)).toHaveValue('')
+  }, 20000)
+
+  it('a discovered device opens the config flow of its plugin with the address that was found', async () => {
+    vi.spyOn(apiClient.configFlow, 'start').mockResolvedValue({ flowId: 'flow-1', step: addressStep })
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([configFlowPluginType])
+    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([])
+    vi.spyOn(apiClient.discovery, 'getCandidates').mockResolvedValue([
+      {
+        id: idA,
+        type: 'ssdp',
+        identifier: 'hallway',
+        suggestedPluginTypeId: configFlowPluginType.pluginTypeId,
+        metadataJson: '{}',
+        firstSeenUtc: '2026-06-26T00:00:00Z',
+        lastSeenUtc: '2026-06-26T00:00:00Z',
+        expiresAtUtc: '2030-01-01T00:00:00Z',
+        dismissedAtUtc: null,
+        prefillConfig: { host: '192.0.2.21' },
+      },
+    ])
+
+    await renderApp({ path: '/app/discovered-devices' })
+    await userEvent.click(await screen.findByRole('button', { name: /configure with smart-thermostat/i }, { timeout: 10000 }))
+
+    expect(await screen.findByLabelText(/^Address/, undefined, { timeout: 10000 })).toHaveValue('192.0.2.21')
+    expect(screen.getByRole('checkbox', { name: /check the certificate/i })).toBeChecked()
+  }, 30000)
+
   it('Try again after an options-flow error starts a new options flow and shows its first step', async () => {
     const step = (id: string, title: string) => ({ id, title, mode: 'Form' as const, fields: [], allowBack: false })
     const startSpy = vi

@@ -33,6 +33,8 @@ Removed:
 
 Fixed:
 
+- **The setup of a plugin with steps starts with what is known.** A discovered device brings its address into the first
+  step, and Edit configuration shows the saved values there. Passwords stay empty.
 - **The failure of a plugin in Rust or C reads as its message.** The general code `FAILED` no longer stands before it; a
   code that says more still does.
 - **The Android app reaches a server on the home network on Android 17.** It asks for the "Nearby devices" permission

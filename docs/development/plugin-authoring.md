@@ -1012,7 +1012,7 @@ The host refreshes the token when the plugin asks for it and it is about to expi
 
 ## Discovery matchers
 
-A factory may declare matchers that prefill the install form from a discovery candidate. Matching is AND across criteria, case-insensitive, and the first match wins in registration order. An unknown matcher type rejects the whole plugin at load. Discovery never installs anything by itself: an operator always reviews.
+A factory may declare matchers that prefill the install form from a discovery candidate. Matching is AND across criteria, case-insensitive, and the first match wins in registration order. An unknown matcher type rejects the whole plugin at load. Discovery never installs anything by itself: an operator always reviews. When the plugin has a config flow, the values go into the fields of its first step with the same names, except secret ones. Edit configuration fills the first step with the saved values in the same way. A later step gets its defaults from the plugin.
 
 | Type | Criteria keys |
 |---|---|
