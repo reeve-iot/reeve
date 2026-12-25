@@ -16,10 +16,35 @@ Added:
   Python than the pool has is refused with what to choose, and its automatic update waits until the pool has it. The
   version list, the pool choice of the install dialog and the Pools tab show which Python is needed and which pools fit.
 
+Changed:
+
+- **The Android app asks before it shares your location.** After you sign in it explains what the location is used for,
+  and sharing stays off until you agree. If you never changed the switch, the app asks once after the update. It no
+  longer needs the "Allow all the time" permission.
+- **The baby monitor asks for permission to set exact alarms.** Open **Check readiness** after the update and allow it,
+  or a stopped monitor may not be reported on time.
+- **A helper's debounce counts for all replicas together.** Every expression helper is evaluated in one place of the
+  installation, one evaluation at a time.
+
+Removed:
+
+- **The metrics `reeve_helper_evaluation_dropped_total` and `reeve_helper_evaluation_queue_depth`.** Remove them from
+  your dashboards and alerts.
+
 Fixed:
 
 - **The failure of a plugin in Rust or C reads as its message.** The general code `FAILED` no longer stands before it; a
   code that says more still does.
+- **The Android app reaches a server on the home network on Android 17.** It asks for the "Nearby devices" permission
+  that Android 17 requires, and the sign-in names the permission when it is missing.
+- **Settings in the Android app open without an error for everyone.** A user who may not add devices got "You do not have
+  permission to perform this action".
+- **The first-run wizard says when the plugin list is loading for the first time.** It kept saying that the pool was not
+  running, although it was.
+- **Deploying the first plugin pool asks only for a name.** The other settings have suggested values under **Advanced
+  settings**, and the button to the next step is always in view.
+- **Workflow problems and the debugger name blocks as you see them**, for example "Compare (2 of 3)", not by an internal
+  id, and ask you to choose a property or a helper while one is missing.
 - **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in
   between made the next one cost more time and memory until the run ended.
 - **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's
@@ -27,6 +52,16 @@ Fixed:
   same host name; use the HTTPS address, or the IP address on the local network.
 - **A session renewed by a WebSocket behind Traefik keeps its `Secure` cookie.** Traefik sends `X-Forwarded-Proto: wss`
   for a WebSocket, and the backend did not count it as HTTPS.
+
+Upgrading from 1.6.1:
+
+- **A full stop.** This release has a database migration: stop every replica and start the fleet on this release
+  ([the full stop](docs/operations/upgrading.md#the-full-stop)).
+
+## [1.6.1] - 2026-12-24
+
+Fixed:
+
 - **The first-run wizard helps when no plugin pool exists.** It offered demo devices that could not start. It now deploys
   the first pool and makes it the default, and says when a pool is not running yet.
 - **Adding a line to a saved multi-line secret no longer destroys it.** The field shows that the saved value is hidden and

@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223210942_DropClusterLibrarySchema";
+    public override string LastMigrationId => "20261224211423_DropDeviceModelJobLease";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1251,11 +1251,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text[]")
                     .HasColumnName("changed_keys");
 
-                b.Property<string>("ClaimedBy")
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)")
-                    .HasColumnName("claimed_by");
-
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
@@ -1273,10 +1268,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(24)
                     .HasColumnType("character varying(24)")
                     .HasColumnName("kind");
-
-                b.Property<DateTimeOffset?>("LeaseUntilUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("lease_until");
 
                 b.Property<Guid?>("ModelEventId")
                     .HasColumnType("uuid")
@@ -5963,7 +5954,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.SetNull);
 
                 b.HasOne("Reeve.Domain.Entities.LogicalDevice", "LogicalDevice")
-                    .WithMany("CommandLogEntries")
+                    .WithMany()
                     .HasForeignKey("LogicalDeviceId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
@@ -6575,8 +6566,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Capabilities");
 
                 b.Navigation("ChannelLabels");
-
-                b.Navigation("CommandLogEntries");
 
                 b.Navigation("Sources");
             });

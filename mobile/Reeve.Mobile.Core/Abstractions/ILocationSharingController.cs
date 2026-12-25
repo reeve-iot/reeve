@@ -7,13 +7,13 @@ public interface ILocationReportingHost
     void StartPolling();
 
     void StopPolling();
-
-    void RequestBackgroundAccess();
 }
 
 public interface ILocationSharingController
 {
     Task ApplyAsync(CancellationToken cancellationToken);
 
-    Task SetSharingEnabledAsync(bool enabled, CancellationToken cancellationToken);
+    Task<bool> SetSharingEnabledAsync(bool enabled, CancellationToken cancellationToken);
+
+    Task<bool> CanReadLocationAsync(CancellationToken cancellationToken);
 }

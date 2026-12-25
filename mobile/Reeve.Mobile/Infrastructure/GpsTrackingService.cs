@@ -65,13 +65,7 @@ public sealed class GpsTrackingService
 
     private async Task TrackAsync(CancellationToken cancellationToken)
     {
-        var hasPermission = await locationPermissionService.HasFineLocationPermissionAsync(cancellationToken);
-        if (!hasPermission)
-        {
-            hasPermission = await locationPermissionService.RequestLocationPermissionsAsync(cancellationToken);
-        }
-
-        if (!hasPermission)
+        if (!await locationPermissionService.HasFineLocationPermissionAsync(cancellationToken))
         {
             System.Diagnostics.Debug.WriteLine("GPS Tracking: location permission not granted — tracking not started.");
             return;

@@ -6,7 +6,7 @@ use Docker.
 ## 1. Start Reeve
 
 ```bash
-git clone --depth 1 --branch v1.6.0 https://github.com/reeve-iot/reeve.git
+git clone --depth 1 --branch v1.6.1 https://github.com/reeve-iot/reeve.git
 cd reeve/deploy
 ./scripts/setup.sh
 docker compose up -d --wait

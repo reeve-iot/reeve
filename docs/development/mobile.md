@@ -25,7 +25,7 @@ dotnet test mobile/Reeve.Mobile.Tests
 
 Tests use xUnit v3, AwesomeAssertions and hand-written fakes (the shared ones are in `mobile/Reeve.Mobile.Tests/TestDoubles.cs`, plus `FakeTimeProvider` for time). There is no mocking library.
 
-CI runs the Core tests and does not build the Android head. The release workflow builds the signed Release APK on a version tag (`vX.Y.Z` or `vX.Y.Z-rc.N`) and attaches it to the GitHub Release. The tag sets the app version and the workflow run number is the Android `versionCode`. A local build has no release signature, because the release keystore is a secret of the `release` GitHub environment, which only a version tag can use. A green CI run therefore says nothing about the head: when you change it, build it locally in Release configuration and run it on a device or emulator, uninstalling the previous build first.
+CI runs the Core tests and does not build the Android head. The release workflow builds the signed Release APK on a version tag (`vX.Y.Z` or `vX.Y.Z-rc.N`) and attaches it to the GitHub Release. The same run keeps the signed app bundle for Google Play as the artifact `android-app-bundle`. The tag sets the app version and the workflow run number is the Android `versionCode`. A local build has no release signature, because the release keystore is a secret of the `release` GitHub environment, which only a version tag can use. A green CI run therefore says nothing about the head: when you change it, build it locally in Release configuration and run it on a device or emulator, uninstalling the previous build first.
 
 ### On-device UI tests
 
@@ -68,7 +68,7 @@ A slip in any of these still builds cleanly and logs nothing, so look at them yo
 - Nothing validates permission strings or manifest attribute names. A typo compiles and silently disables the surface, and a bind permission the platform does not define makes the system list zero candidate services. Confirm a permission exists on a real image before adding it.
 - Keep both sides equal for a component declared by an attribute and in the hand-written manifest. The manifest merger unions them and does not reconcile.
 - To debug a dead OS surface, dump the built app's compiled resource XML, check the permission is real, then check what the system accepted and what the package manager sees. If the package manager finds the service and the system reports zero, the permission filter is the cause.
-- The baby monitor needs `SCHEDULE_EXACT_ALARM` with `maxSdkVersion="32"` next to `USE_EXACT_ALARM`, because `USE_EXACT_ALARM` exists only from API 33.
+- The baby monitor uses `SCHEDULE_EXACT_ALARM`, which the user grants from the readiness check. Do not declare `USE_EXACT_ALARM`: Google Play allows it only in alarm clock and calendar apps.
 - Resolve the live host page explicitly. After an activity re-creation (a font-scale or locale change too), window index zero is the dying window for about a second.
 - Keep the main activity single-top and give it an explicit class name. Without single-top a plain start discards the intent or pushes a second activity, and pinned shortcuts store the component name.
 - Rehydrate the session before an external surface (widget, shortcut, controls panel, tile, notification receiver) decides the user is signed out. These start in a cold process with no activity. Latch a session probe only on an authoritative outcome (a real HTTP status or an explicit login or sign-out), never on a cancelled wait, an offline failure or a deadline.
@@ -80,7 +80,9 @@ A slip in any of these still builds cleanly and logs nothing, so look at them yo
 ### Location and networking
 
 - Start a foreground service while the app is visible, never from the background. A `location`-typed service is checked against runtime permissions at start, so a revoked permission throws on the main thread. Drop the location job instead.
-- Declare both coarse and fine location. The framework's permission wrapper throws when coarse is missing. Request fine location first, then background location as a separate request that opens a system settings page.
+- Declare both coarse and fine location. The framework's permission wrapper throws when coarse is missing. Do not declare background location. A location service that starts while the app is visible keeps the grant for use of the app.
+- Explain the use of location in the app before the system prompt, and mention that it goes on with the app closed. `LocationSharingController` is the only place that asks.
+- A blocked local network looks like a timeout, not like a refused permission. Go through `ILocalNetworkAccess` before contacting a server at a new address.
 - Do not read a missing speed on a GPS fix as standing still. The fused provider omits speed on nearly every fix.
 - The app refuses cleartext HTTP, including embedded web views. Use HTTPS.
 - Seed the platform cookie manager explicitly for an embedded web view, which has its own cookie jar. Build embed URLs by appending to the configured base so a server under a path prefix is not rewritten to the root.
@@ -159,7 +161,7 @@ There are three scene slots (one tile per manifest-declared component), numbered
 - One loop in `DeviceUpdatesClient` holds the device hub connection and never gives up. SignalR's automatic reconnect stays off, so nothing else opens a connection. Every reason to try now (foreground, network, a screen) goes through the loop's one wake signal.
 - The server mutes the device stream while the app is hidden and unheld, and the client retries unmuting on a timer. Automation notifications arrive either way, and `AutomationNotificationPresenter` reads the ones missed while disconnected. After a mute, reconnect or restart, raise "frames may have been missed" so screens reload, but not for a first connection made at the first try.
 - "Notify me when the app is closed" is opt-in and off by default. The hub stays up in the background only when the preference reads true or a baby-monitor session is live. An unreadable preference hangs up.
-- Location sharing consent defaults on, and the GPS loop and foreground service start and stop with it. Polling slows when the battery is low or the phone is not moving.
+- Location sharing is off until the user accepts the explanation, and the GPS loop and foreground service start and stop with it. Polling slows when the battery is low or the phone is not moving.
 
 ### Device sheets
 

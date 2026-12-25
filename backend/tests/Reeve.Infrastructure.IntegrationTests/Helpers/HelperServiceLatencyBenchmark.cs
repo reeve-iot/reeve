@@ -51,7 +51,7 @@ public sealed class HelperServiceLatencyBenchmark
             clock,
             options,
             ExpressionDependencyWalker.Instance,
-            new NoOpHelperEvaluationQueue(),
+            new NoOpHelperEvaluationRequests(),
             new HelperTypedTreeCache(),
                 HomeConfigs.Default);
 

@@ -18,7 +18,7 @@ public sealed class HelperReevaluationDispatcherTests
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 5, 21, 10, 0, 0, TimeSpan.Zero));
 
     [Fact]
-    public async Task Device_snapshot_enqueues_helpers_depending_on_named_key()
+    public async Task Device_snapshot_requests_helpers_depending_on_named_key()
     {
         var registry = new HelperGraphTestState();
         var helperId = Guid.NewGuid();
@@ -31,9 +31,9 @@ public sealed class HelperReevaluationDispatcherTests
         var deviceId = Guid.NewGuid();
         registry.Name(deviceId, "kitchen");
 
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
@@ -45,8 +45,7 @@ public sealed class HelperReevaluationDispatcherTests
 
         await stateFeed.PublishAsync(snapshot, CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().ContainSingle(r => r.HelperId == helperId);
-        queue.EnqueuedRequests[0].TriggerSource.Should().Be(HelperTriggerSource.Device);
+        requests.Requested.Should().ContainSingle(id => id == helperId);
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -65,9 +64,9 @@ public sealed class HelperReevaluationDispatcherTests
         var deviceId = Guid.NewGuid();
         registry.Name(deviceId, "bedroom");
 
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
@@ -75,14 +74,14 @@ public sealed class HelperReevaluationDispatcherTests
             new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow),
             CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().HaveCount(1);
-        queue.EnqueuedRequests[0].HelperId.Should().Be(helperId);
+        requests.Requested.Should().HaveCount(1);
+        requests.Requested.Should().Equal(helperId);
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
 
     [Fact]
-    public async Task Device_snapshot_enqueues_all_helpers_under_prefix()
+    public async Task Device_snapshot_requests_all_helpers_under_prefix()
     {
         var registry = new HelperGraphTestState();
         var helper1 = Guid.NewGuid();
@@ -99,9 +98,9 @@ public sealed class HelperReevaluationDispatcherTests
         var deviceId = Guid.NewGuid();
         registry.Name(deviceId, "living_room");
 
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
@@ -109,7 +108,7 @@ public sealed class HelperReevaluationDispatcherTests
             new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow),
             CancellationToken.None);
 
-        queue.EnqueuedRequests.Select(r => r.HelperId).Should().BeEquivalentTo(new[] { helper1, helper2 });
+        requests.Requested.Should().BeEquivalentTo(new[] { helper1, helper2 });
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -126,9 +125,9 @@ public sealed class HelperReevaluationDispatcherTests
         var deviceId = Guid.NewGuid();
         registry.Name(deviceId, "garage");
 
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
@@ -136,7 +135,7 @@ public sealed class HelperReevaluationDispatcherTests
             new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow),
             CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().BeEmpty();
+        requests.Requested.Should().BeEmpty();
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -153,9 +152,9 @@ public sealed class HelperReevaluationDispatcherTests
         });
         var deviceId = Guid.NewGuid();
         registry.Name(deviceId, deviceName);
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
         await dispatcher.StartAsync(CancellationToken.None);
         var handler = stateFeed.SingleHandler;
         var snapshot = new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow);
@@ -173,7 +172,7 @@ public sealed class HelperReevaluationDispatcherTests
 
         completedAsynchronously.Should().Be(0);
         allocated.Should().Be(0, "the warm dispatch path is allocation-free");
-        queue.EnqueuedRequests.Should().BeEmpty();
+        requests.Requested.Should().BeEmpty();
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -188,21 +187,21 @@ public sealed class HelperReevaluationDispatcherTests
             "device:kitchen:temperature",
         });
         var deviceId = Guid.NewGuid();
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
         await dispatcher.StartAsync(CancellationToken.None);
         var snapshot = new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow);
 
         var cold = stateFeed.SingleHandler(snapshot, CancellationToken.None);
 
         cold.IsCompletedSuccessfully.Should().BeTrue();
-        queue.EnqueuedRequests.Should().BeEmpty();
+        requests.Requested.Should().BeEmpty();
 
         registry.Name(deviceId, "kitchen");
         await stateFeed.SingleHandler(snapshot, CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().ContainSingle(r => r.HelperId == helperId);
+        requests.Requested.Should().ContainSingle(id => id == helperId);
         await dispatcher.StopAsync(CancellationToken.None);
     }
 
@@ -211,14 +210,14 @@ public sealed class HelperReevaluationDispatcherTests
     {
         var registry = new HelperGraphTestState();
         var deviceId = Guid.NewGuid();
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
         await dispatcher.StartAsync(CancellationToken.None);
 
         await stateFeed.PublishAsync(new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow), CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().BeEmpty();
+        requests.Requested.Should().BeEmpty();
         await dispatcher.StopAsync(CancellationToken.None);
     }
 
@@ -232,9 +231,9 @@ public sealed class HelperReevaluationDispatcherTests
         registry.SetDependencies(pantryHelper, new HashSet<string>(StringComparer.Ordinal) { "device:pantry:temperature" });
         var deviceId = Guid.NewGuid();
         registry.Name(deviceId, "kitchen");
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
         await dispatcher.StartAsync(CancellationToken.None);
         var snapshot = new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow);
 
@@ -242,7 +241,7 @@ public sealed class HelperReevaluationDispatcherTests
         registry.Name(deviceId, "pantry");
         await stateFeed.PublishAsync(snapshot, CancellationToken.None);
 
-        queue.EnqueuedRequests.Select(r => r.HelperId).Should().Equal(kitchenHelper, pantryHelper);
+        requests.Requested.Should().Equal(kitchenHelper, pantryHelper);
         await dispatcher.StopAsync(CancellationToken.None);
     }
 
@@ -257,9 +256,9 @@ public sealed class HelperReevaluationDispatcherTests
 
         var unknownDeviceId = Guid.NewGuid();
 
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
@@ -267,13 +266,13 @@ public sealed class HelperReevaluationDispatcherTests
             new DeviceStateSnapshot(unknownDeviceId, "src", "{}", _clock.UtcNow),
             CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().BeEmpty();
+        requests.Requested.Should().BeEmpty();
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
 
     [Fact]
-    public async Task Helper_snapshot_enqueues_helpers_depending_on_named_key()
+    public async Task Helper_snapshot_requests_helpers_depending_on_named_key()
     {
         var registry = new HelperGraphTestState();
         var dependentId = Guid.NewGuid();
@@ -283,9 +282,9 @@ public sealed class HelperReevaluationDispatcherTests
         });
 
         var changedHelperId = Guid.NewGuid();
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
@@ -302,8 +301,7 @@ public sealed class HelperReevaluationDispatcherTests
                 CapturedAtUtc: _clock.UtcNow),
             CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().ContainSingle(r => r.HelperId == dependentId);
-        queue.EnqueuedRequests[0].TriggerSource.Should().Be(HelperTriggerSource.Helper);
+        requests.Requested.Should().ContainSingle(id => id == dependentId);
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -319,9 +317,9 @@ public sealed class HelperReevaluationDispatcherTests
         });
 
         var changedHelperId = Guid.NewGuid();
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
@@ -338,7 +336,7 @@ public sealed class HelperReevaluationDispatcherTests
                 CapturedAtUtc: _clock.UtcNow),
             CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().ContainSingle(r => r.HelperId == dependentId);
+        requests.Requested.Should().ContainSingle(id => id == dependentId);
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -357,9 +355,9 @@ public sealed class HelperReevaluationDispatcherTests
         var changedHelperId = Guid.NewGuid();
         registry.Name(deviceId, "kitchen");
 
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
@@ -376,7 +374,7 @@ public sealed class HelperReevaluationDispatcherTests
                 CapturedAtUtc: _clock.UtcNow),
             CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().ContainSingle(r => r.HelperId == dependentId);
+        requests.Requested.Should().ContainSingle(id => id == dependentId);
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -384,7 +382,7 @@ public sealed class HelperReevaluationDispatcherTests
     private static readonly DateTimeOffset FreshnessNow = new(2026, 5, 21, 10, 0, 0, TimeSpan.Zero);
     private static readonly AutomationFreshnessOptions Ttl120 = new() { StaleTtlSeconds = 120 };
 
-    private (StubStateFeed Feed, TestQueue Queue, HelperReevaluationDispatcher Dispatcher) BuildKitchenDeviceDispatcher(
+    private (StubStateFeed Feed, RecordingHelperRequests Requests, HelperReevaluationDispatcher Dispatcher) BuildKitchenDeviceDispatcher(
         Guid deviceId, Guid helperId, ISystemClock clock, AutomationFreshnessOptions freshness)
     {
         var registry = new HelperGraphTestState();
@@ -393,10 +391,10 @@ public sealed class HelperReevaluationDispatcherTests
             "device:kitchen:temperature",
         });
         registry.Name(deviceId, "kitchen");
-        var queue = new TestQueue();
+        var requests = new RecordingHelperRequests();
         var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue, clock, freshness);
-        return (stateFeed, queue, dispatcher);
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests, clock, freshness);
+        return (stateFeed, requests, dispatcher);
     }
 
     private static DeviceStateSnapshot KitchenDeviceSnapshot(Guid deviceId, DateTimeOffset? sourceTimestampUtc) =>
@@ -413,13 +411,13 @@ public sealed class HelperReevaluationDispatcherTests
         var clock = new TestClock(FreshnessNow);
         var deviceId = Guid.NewGuid();
         var helperId = Guid.NewGuid();
-        var (feed, queue, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
+        var (feed, requests, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
         await feed.PublishAsync(KitchenDeviceSnapshot(deviceId, FreshnessNow.AddMinutes(-5)), CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().BeEmpty(
+        requests.Requested.Should().BeEmpty(
             "a device state observed 5 minutes ago must NOT trigger a helper recompute (gated, not persisted-blocked)");
 
         await dispatcher.StopAsync(CancellationToken.None);
@@ -431,13 +429,13 @@ public sealed class HelperReevaluationDispatcherTests
         var clock = new TestClock(FreshnessNow);
         var deviceId = Guid.NewGuid();
         var helperId = Guid.NewGuid();
-        var (feed, queue, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
+        var (feed, requests, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
         await feed.PublishAsync(KitchenDeviceSnapshot(deviceId, FreshnessNow.AddSeconds(-10)), CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().ContainSingle(r => r.HelperId == helperId);
+        requests.Requested.Should().ContainSingle(id => id == helperId);
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -448,13 +446,13 @@ public sealed class HelperReevaluationDispatcherTests
         var clock = new TestClock(FreshnessNow);
         var deviceId = Guid.NewGuid();
         var helperId = Guid.NewGuid();
-        var (feed, queue, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
+        var (feed, requests, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
         await feed.PublishAsync(KitchenDeviceSnapshot(deviceId, sourceTimestampUtc: null), CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().ContainSingle(r => r.HelperId == helperId,
+        requests.Requested.Should().ContainSingle(id => id == helperId,
             "a snapshot with no source timestamp has unknown age and must fail open (recompute)");
 
         await dispatcher.StopAsync(CancellationToken.None);
@@ -466,13 +464,13 @@ public sealed class HelperReevaluationDispatcherTests
         var clock = new TestClock(FreshnessNow);
         var deviceId = Guid.NewGuid();
         var helperId = Guid.NewGuid();
-        var (feed, queue, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
+        var (feed, requests, dispatcher) = BuildKitchenDeviceDispatcher(deviceId, helperId, clock, Ttl120);
 
         await dispatcher.StartAsync(CancellationToken.None);
 
         await feed.PublishAsync(KitchenDeviceSnapshot(deviceId, FreshnessNow.AddMinutes(10)), CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().ContainSingle(r => r.HelperId == helperId,
+        requests.Requested.Should().ContainSingle(id => id == helperId,
             "a future-dated (skewed) source time yields negative age and must fail open (recompute)");
 
         await dispatcher.StopAsync(CancellationToken.None);
@@ -484,14 +482,14 @@ public sealed class HelperReevaluationDispatcherTests
         var clock = new TestClock(FreshnessNow);
         var deviceId = Guid.NewGuid();
         var helperId = Guid.NewGuid();
-        var (feed, queue, dispatcher) = BuildKitchenDeviceDispatcher(
+        var (feed, requests, dispatcher) = BuildKitchenDeviceDispatcher(
             deviceId, helperId, clock, new AutomationFreshnessOptions { StaleTtlSeconds = 0 });
 
         await dispatcher.StartAsync(CancellationToken.None);
 
         await feed.PublishAsync(KitchenDeviceSnapshot(deviceId, FreshnessNow.AddYears(-1)), CancellationToken.None);
 
-        queue.EnqueuedRequests.Should().ContainSingle(r => r.HelperId == helperId,
+        requests.Requested.Should().ContainSingle(id => id == helperId,
             "with the gate disabled (TTL 0) staleness is ignored and the recompute is dispatched");
 
         await dispatcher.StopAsync(CancellationToken.None);
@@ -500,13 +498,13 @@ public sealed class HelperReevaluationDispatcherTests
     private HelperReevaluationDispatcher BuildDispatcher(
         StubStateFeed stateFeed,
         HelperGraphTestState registry,
-        TestQueue queue,
+        RecordingHelperRequests requests,
         ISystemClock? clock = null,
         AutomationFreshnessOptions? freshness = null) =>
         new HelperReevaluationDispatcher(
             stateFeed,
             registry.Graphs,
-            queue,
+            requests,
             TestHelperMetrics.Create(),
             clock ?? _clock,
             Options.Create(freshness ?? new AutomationFreshnessOptions()),
@@ -527,20 +525,5 @@ public sealed class HelperReevaluationDispatcherTests
             foreach (var h in _handlers.ToList())
                 await h(snapshot, ct).ConfigureAwait(false);
         }
-    }
-
-    private sealed class TestQueue : IHelperEvaluationQueue
-    {
-        public List<HelperEvaluationRequest> EnqueuedRequests { get; } = new();
-
-        public int Count => EnqueuedRequests.Count;
-
-        public void Enqueue(HelperEvaluationRequest request)
-        {
-            EnqueuedRequests.Add(request);
-        }
-
-        public ValueTask<HelperEvaluationRequest> DequeueAsync(CancellationToken cancellationToken)
-            => throw new NotSupportedException("TestQueue does not support dequeue.");
     }
 }

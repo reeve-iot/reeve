@@ -164,6 +164,30 @@ public sealed class SettingsThemeSignOutTests
     }
 
     [Fact]
+    public void ShareLocation_goes_back_off_when_the_user_declines()
+    {
+        var sharing = new RecordingSharingController { Refuse = true };
+        var sut = BuildSut(new FakeSettingsService(), sharing: sharing);
+        sut.ShareLocation = false;
+
+        sut.ShareLocation = true;
+
+        sut.ShareLocation.Should().BeFalse();
+        sharing.Calls.Should().Be(2, "showing the refusal is not a new request");
+    }
+
+    [Fact]
+    public async Task ShareLocation_says_when_android_withholds_the_location()
+    {
+        var sharing = new RecordingSharingController { CanReadLocation = false };
+        var sut = BuildSut(new FakeSettingsService(), sharing: sharing);
+
+        await sut.InitializeAsync();
+
+        sut.LocationReportProblem.Should().Be(SettingsViewModel.LocationPermissionMissingMessage);
+    }
+
+    [Fact]
     public void ShareLocation_still_persists_when_no_controller_is_wired()
     {
         var settings = new FakeSettingsService();

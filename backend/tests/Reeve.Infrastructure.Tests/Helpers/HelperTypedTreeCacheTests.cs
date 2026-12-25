@@ -24,7 +24,7 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     private readonly string _databaseName = Guid.NewGuid().ToString("N");
     private readonly HelperTypedTreeCache _cache = new();
     private ServiceProvider _services = null!;
-    private HelperEvaluationWorker _worker = null!;
+    private HelperEvaluator _evaluator = null!;
 
     public ValueTask InitializeAsync()
     {
@@ -32,16 +32,15 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_databaseName))
             .AddSingleton<IHelperResolver>(new SourceNumber())
             .BuildServiceProvider();
-        _worker = new HelperEvaluationWorker(
-            Substitute.For<IHelperEvaluationQueue>(),
+        _evaluator = new HelperEvaluator(
             _services.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new FixedClock(Now),
             Options.Create(new HelpersOptions()),
-            HelperWorkerTestGraphs.Empty(new FixedClock(Now), Substitute.For<IHelperEvaluationQueue>()),
+            HelperTestGraphs.Empty(),
             _cache,
             HomeConfigs.Default,
-            NullLogger<HelperEvaluationWorker>.Instance);
+            NullLogger<HelperEvaluator>.Instance);
         return ValueTask.CompletedTask;
     }
 
@@ -64,7 +63,7 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
 
     private async Task<string?> EvaluateAsync(Guid id)
     {
-        await _worker.ProcessRequestForTestAsync(new HelperEvaluationRequest(id, HelperTriggerSource.Device, Now), CancellationToken.None);
+        await _evaluator.EvaluateAsync(id, CancellationToken.None);
         await using var read = Open();
         return (await read.Helpers.AsNoTracking().SingleAsync(h => h.Id == id)).ValueJson;
     }
@@ -101,7 +100,7 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_helper_that_no_longer_exists_loses_its_tree_when_its_request_is_processed()
+    public async Task A_helper_that_no_longer_exists_loses_its_tree_when_it_is_evaluated()
     {
         var id = await SeedAsync("1 + 2", "Int");
         await EvaluateAsync(id);
@@ -111,7 +110,7 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
 
-        await _worker.ProcessRequestForTestAsync(new HelperEvaluationRequest(id, HelperTriggerSource.Device, Now), CancellationToken.None);
+        await _evaluator.EvaluateAsync(id, CancellationToken.None);
 
         _cache.HeldFor(id).Should().BeNull();
     }

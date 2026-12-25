@@ -64,8 +64,6 @@ public sealed class DeviceModelJob
     public string State { get; private set; } = DeviceModelJobStates.Queued;
     public string? ResultReason { get; private set; }
     public int Attempts { get; private set; }
-    public string? ClaimedBy { get; private set; }
-    public DateTimeOffset? LeaseUntilUtc { get; private set; }
     public DateTimeOffset? DeadlineUtc { get; private set; }
     public Guid? ModelEventId { get; private set; }
     public string[]? ChangedKeys { get; private set; }

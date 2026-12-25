@@ -154,8 +154,9 @@ dominated by telemetry history and its retention; see [History and retention](co
 - **Android app.** Android 8.0 (API 26) or newer, with Google Play services: passkeys need its credential
   provider, and Matter and Thread onboarding use its Home and Thread network services.
   - Quick Settings tiles work on every supported version. From Android 13 the app can also offer to add one for you.
-  - Location reporting with "Allow all the time" is granted in two steps on Android 11 and newer: fine
-    location first, then a separate request that opens the settings page. The app asks in that order.
+  - Location reporting needs precise location "While using the app". It goes on in the background after you leave
+    the app, with a permanent notification.
+  - On Android 17 and newer the app needs the "Nearby devices" permission to reach a server on the local network.
   - The baby monitor needs full-screen notifications, exact alarms, exemption from battery optimisation and
     access to Do Not Disturb, which the app requests when the feature is enabled.
   - Matter commissioning from the phone needs the Bluetooth scan and connect permissions (and fine location

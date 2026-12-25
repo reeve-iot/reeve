@@ -5,6 +5,8 @@ import type { PortValueEditorContext } from '@reeve-iot/workflow-mui'
 import { ExpressionEditor, type ExpressionAutocompleteNode } from '../components/ExpressionEditor'
 import { useWorkflowEditorStore } from '../store/workflowEditorStore'
 import { expressionFindings, upstreamNodes, type UpstreamNode } from './upstreamOutputs'
+import { problemText } from '../utils/problemText'
+import { rootCanvasNodes } from '../utils/findingCanvas'
 import { apiClient } from '../../../../lib/api'
 import { queryKeys } from '../../../../lib/queryKeys'
 
@@ -32,11 +34,17 @@ function useCompileFindings(fieldName: string): readonly string[] | undefined {
   const canvasStack = useWorkflowEditorStore((s) => s.canvasStack)
   const analysis = useWorkflowEditorStore((s) => s.analysis)
   const revision = useWorkflowEditorStore((s) => s.revision)
+  const nodes = useWorkflowEditorStore((s) => s.nodes)
+  const edges = useWorkflowEditorStore((s) => s.edges)
+  const blockTypes = useWorkflowEditorStore((s) => s.blockTypes)
   return useMemo(
     () => (selectedNodeId === null
       ? undefined
-      : expressionFindings({ analysis, revision, canvasStack, nodeId: selectedNodeId, fieldName })),
-    [selectedNodeId, canvasStack, analysis, revision, fieldName],
+      : expressionFindings({
+        analysis, revision, canvasStack, nodeId: selectedNodeId, fieldName,
+        wordProblem: (problem) => problemText(problem, rootCanvasNodes(nodes, edges, canvasStack), blockTypes),
+      })),
+    [selectedNodeId, canvasStack, analysis, revision, fieldName, nodes, edges, blockTypes],
   )
 }
 

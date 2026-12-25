@@ -459,7 +459,7 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
                 How would you like to start?
               </Typography>
 
-              <Card variant="outlined" sx={{ '&:hover': { borderColor: 'primary.main' } }}>
+              <Card variant="outlined" sx={demoUnavailable ? { opacity: 0.6 } : { '&:hover': { borderColor: 'primary.main' } }}>
                 <CardActionArea
                   onClick={() => handleComplete(true)}
                   disabled={submitting || demoUnavailable}
@@ -516,7 +516,7 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
                 </Alert>
               ) : null}
 
-              {demoPreflight.isError && !demoForbidden ? (
+              {demoPreflight.isError && !demoForbidden && !demoBlocked ? (
                 <Alert severity="info" data-testid="demo-preflight-unknown">
                   Could not check whether demo content can be deployed. If it cannot, the reason is shown once
                   setup finishes.

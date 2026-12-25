@@ -384,7 +384,7 @@ public sealed class HelperServiceTests
             clock,
             options,
             ExpressionDependencyWalker.Instance,
-            new NoOpHelperEvaluationQueue(),
+            new NoOpHelperEvaluationRequests(),
             new HelperTypedTreeCache(),
                 HomeConfigs.Default);
     }

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
+import CircularProgress from '@mui/material/CircularProgress'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import type { DemoContentPreflightResponse } from '../../contracts/generated/ops'
@@ -41,6 +42,14 @@ export function PoolBlockerNotice({ preflight, disabled, onOpenPools }: PoolBloc
 
   const deployable = mayDeploy && type !== null
 
+  if (preflight.blocker === 'pluginListLoading') {
+    return (
+      <Alert severity="info" icon={<CircularProgress size={20} />} data-testid="demo-preflight-loading">
+        {preflight.reason} This takes a minute or two. Demo content can be chosen as soon as it is done.
+      </Alert>
+    )
+  }
+
   return (
     <>
       <Alert
@@ -61,7 +70,7 @@ export function PoolBlockerNotice({ preflight, disabled, onOpenPools }: PoolBloc
         {preflight.reason}{' '}
         {deployable
           ? 'Deploy one here. Demo content can be chosen as soon as the pool runs.'
-          : 'Opening the plugin pools finishes setup without demo content; you can add it later from System → Home settings.'}
+          : `${preflight.blocker === 'pluginPoolNotReady' ? 'A pool that was just deployed needs a minute to start, and this page follows it. ' : ''}Opening the plugin pools finishes setup without demo content; you can add it later from System → Home settings.`}
       </Alert>
       {defaultMutation.error ? (
         <Alert severity="error" role="alert">

@@ -14,6 +14,8 @@ public partial class LoginPage : ContentPage
         BindingContext = viewModel = ServiceProviderAccessor.GetRequiredService<LoginViewModel>();
     }
 
+    private void OnPrivacyTapped(object? sender, TappedEventArgs e) => PrivacyPolicy.Open();
+
     protected override async void OnAppearing()
     {
         base.OnAppearing();

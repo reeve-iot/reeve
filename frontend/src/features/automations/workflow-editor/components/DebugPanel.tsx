@@ -25,6 +25,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import type { DebugSessionResponse, DebugSnapshotResponse } from '../hooks/useWorkflowDebugSession'
 import type { DebugStartRefusal } from '../debugStartRefusal'
 import { CompilationDiagnosticList } from '../../WorkflowSaveAnswerSummary'
+import type { CompilationDiagnosticResponse } from '../../../../contracts/generated/automations'
 import { Timestamp } from '../../../../lib/Timestamp'
 import { pluralize } from '../../../../lib/plural'
 
@@ -43,6 +44,8 @@ interface DebugPanelProps {
   commandPending?: boolean
   sessionLost?: boolean
   startRefusal?: DebugStartRefusal | null
+  labelNode: (nodeId: string) => string
+  describeProblem: (problem: CompilationDiagnosticResponse) => string
 
   onStep: () => void
   onStepInto: () => void
@@ -68,6 +71,8 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
   commandPending = false,
   sessionLost = false,
   startRefusal,
+  labelNode,
+  describeProblem,
   onStep,
   onStepInto,
   onStepOver,
@@ -129,7 +134,7 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
       {startRefusal && (
         <Alert severity="error" data-testid="debug-start-refusal" sx={{ borderRadius: 0 }}>
           {startRefusal.detail}
-          <CompilationDiagnosticList diagnostics={startRefusal.diagnostics} />
+          <CompilationDiagnosticList diagnostics={startRefusal.diagnostics} describe={describeProblem} />
         </Alert>
       )}
 
@@ -225,10 +230,10 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
           </Typography>
           <Typography
             variant="body2"
-            sx={{ fontFamily: 'monospace', cursor: onFocusNode ? 'pointer' : 'default', wordBreak: 'break-all' }}
+            sx={{ cursor: onFocusNode ? 'pointer' : 'default', wordBreak: 'break-all' }}
             onClick={() => onFocusNode?.(currentPauseNodeId)}
           >
-            {currentPauseNodeId}
+            {labelNode(currentPauseNodeId)}
           </Typography>
         </Box>
       )}
@@ -309,8 +314,8 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
                   >
                     <ListItemText
                       primary={
-                        <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: 12 }}>
-                          {snap.nodeId}
+                        <Typography variant="body2">
+                          {labelNode(snap.nodeId)}
                         </Typography>
                       }
                       secondary={<Timestamp value={snap.capturedAtUtc} variant="timeSeconds" />}
@@ -363,8 +368,8 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
                               flexShrink: 0,
                             }}
                           />
-                          <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: 12 }}>
-                            {nodeId}
+                          <Typography variant="body2">
+                            {labelNode(nodeId)}
                           </Typography>
                         </Stack>
                       }

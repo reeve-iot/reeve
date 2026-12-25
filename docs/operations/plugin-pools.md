@@ -84,6 +84,10 @@ alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)
    most one. Clear it, or make another pool the default, whenever you like: nothing that is placed moves.
 5. Assign the types that are in no pool ([below](#a-type-that-is-in-no-pool)). Each type starts without a restart.
 
+The first-run wizard offers the same steps when no pool exists. It suggests the id `main`, the name `Main` and one
+replica, keeps the id, the replica count and the workload's settings under **Advanced settings**, and makes the pool the
+default once it is deployed.
+
 The same request is `POST /api/plugins/pools` with the `id`, the `name`, the `parameters`, the optional
 `replicas` and `requiredProcesses`, and the `requirementsFingerprint` of the preview
 `POST /api/applications/types/plugin-pool/preview`.

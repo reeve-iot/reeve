@@ -35,9 +35,9 @@ test.describe('Workflow editor breakpoints', () => {
       await page.getByTestId('workflow-debug-start-button').click()
 
       const pausedAt = page.getByText('Paused at:').locator('..')
-      await expect(pausedAt).toContainText('second', { timeout: 20_000 })
+      await expect(pausedAt).toContainText('Math (2 of 3)', { timeout: 20_000 })
       await page.getByTestId('debug-step-button').click()
-      await expect(pausedAt).toContainText('third', { timeout: 20_000 })
+      await expect(pausedAt).toContainText('Math (3 of 3)', { timeout: 20_000 })
       await page.getByTestId('debug-resume-button').click()
       await expect(page.getByText('Completed', { exact: true })).toBeVisible({ timeout: 20_000 })
     } finally {

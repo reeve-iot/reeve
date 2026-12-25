@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Helpers;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
 using ReeveWorkflow.Core.Expressions;
@@ -25,16 +26,7 @@ public static partial class ServiceCollectionExtensions
             return metrics;
         });
         services.AddSingleton<Reeve.Infrastructure.Helpers.HelperGraphs>();
-        services.AddSingleton<Reeve.Infrastructure.Helpers.HelperEvaluationQueue>(sp =>
-        {
-            var meterFactory = sp.GetRequiredService<IMeterFactory>();
-            var queue = new Reeve.Infrastructure.Helpers.HelperEvaluationQueue(meterFactory);
-            var metrics = sp.GetRequiredService<Reeve.Infrastructure.Helpers.HelperMetrics>();
-            metrics.SetQueueDepthProvider(() => queue.Count);
-            return queue;
-        });
-        services.AddSingleton<Reeve.Application.Helpers.IHelperEvaluationQueue>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Helpers.HelperEvaluationQueue>());
+        services.AddSingleton<IHelperEvaluationRequests, HelperEvaluationRequests>();
 
         services.AddSingleton<ReeveWorkflow.Core.Expressions.IExpressionDependencyWalker,
             ReeveWorkflow.Core.Expressions.ExpressionDependencyWalker>();
@@ -60,9 +52,8 @@ public static partial class ServiceCollectionExtensions
 
 
         services.AddSingleton<Reeve.Infrastructure.Helpers.HelperTypedTreeCache>();
-        services.AddSingleton<Reeve.Infrastructure.Helpers.HelperEvaluationWorker>();
-        services.AddHostedService(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Helpers.HelperEvaluationWorker>());
+        services.AddSingleton<IHelperEvaluator, HelperEvaluator>();
+        services.AddBackendSiloService<IHelperEvaluator>();
 
         services.AddSingleton<HelperService>();
         services.AddSingleton<IHelperService>(sp => sp.GetRequiredService<HelperService>());

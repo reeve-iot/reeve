@@ -516,8 +516,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(j => j.State).HasColumnName("state").HasMaxLength(24).IsRequired();
             builder.Property(j => j.ResultReason).HasColumnName("result_reason").HasMaxLength(96);
             builder.Property(j => j.Attempts).HasColumnName("attempts");
-            builder.Property(j => j.ClaimedBy).HasColumnName("claimed_by").HasMaxLength(128);
-            builder.Property(j => j.LeaseUntilUtc).HasColumnName("lease_until");
             builder.Property(j => j.DeadlineUtc).HasColumnName("deadline");
             builder.Property(j => j.ModelEventId).HasColumnName("model_event_id");
             builder.PrimitiveCollection(j => j.ChangedKeys).HasColumnName("changed_keys").HasColumnType("text[]");

@@ -20,6 +20,7 @@ You download the app from the project's page on GitHub.
    ends in `.apk`. Take the same version as your Reeve.
 2. Open the file. Android asks whether the browser may install apps. Allow it.
 3. Start Reeve and enter the address of your server, for example `https://reeve.example.com`.
+   On Android 17, allow Reeve to find nearby devices when the phone asks. It needs this to reach a server at home.
 4. Sign in with your own account. If you have none yet, see [people and access](people-and-access.md#add-somebody).
 
 For an update, download the newer file and install it over the old one.
@@ -57,7 +58,9 @@ through plugins and not through the app.
 ## Location and "who is home"
 
 1. In the app, switch on **Settings > Share my location**.
-2. When Android asks, choose **Allow all the time**, so that Reeve notices when you leave with the phone in your pocket.
+2. Read what Reeve does with the location and tap **Share location**. When Android asks, choose the precise location and
+   **While using the app**. Reeve also notices when you leave with the phone in your pocket: a permanent notification
+   shows that sharing is on.
 3. In the browser, switch to **Advanced**, open **Home control > Geofences** and choose **New geofence**. Draw a circle
    around your home.
 
