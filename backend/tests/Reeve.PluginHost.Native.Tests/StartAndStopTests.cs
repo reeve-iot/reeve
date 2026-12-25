@@ -1,5 +1,7 @@
 using AwesomeAssertions;
+using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Native.Tests.Suite;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginNative;
 using Xunit;
 
@@ -55,6 +57,21 @@ public sealed class StartAndStopTests
 
         await starting.Awaiting(static start => start).Should().ThrowAsync<NativeFailure>();
         await stopping.WaitAsync(ScriptedPlugin.HangGuard);
+        await DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(NativeErrorCodes.Failed, "no such device")]
+    [InlineData("OUT_OF_PAPER", "OUT_OF_PAPER: no such device")]
+    public async Task The_failure_of_a_start_reads_as_its_message_after_a_code_that_says_more_than_failed(string code, string expected)
+    {
+        var starting = plugin.StartAsync(CancellationToken.None);
+        (await scripted.NextAsync("start")).Fail("no such device", code);
+
+        var failure = (await starting.Awaiting(static start => start).Should().ThrowAsync<NativeFailure>()).Which;
+
+        PluginFailures.ToCallException(failure).Message.Should().Be(expected);
+        PluginFailures.ToCommandException(failure).Data[PluginCallData.ExceptionType].Should().Be(code);
         await DisposeAsync();
     }
 

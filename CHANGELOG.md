@@ -17,6 +17,8 @@ Added:
 
 Fixed:
 
+- **The failure of a plugin in Rust or C reads as its message.** The general code `FAILED` no longer stands before it; a
+  code that says more still does.
 - **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in
   between made the next one cost more time and memory until the run ended.
 - **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's

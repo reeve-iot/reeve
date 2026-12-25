@@ -16,7 +16,7 @@ internal sealed record ScriptedCall(string Name, nint Host, JsonElement Request,
 {
     public void Answer(string? json = null) => NativeReply.TrySettle(Reply, new NativeAnswer(json, null));
 
-    public void Fail(string message) => NativeReply.TrySettle(Reply, new NativeAnswer(null, new NativeError(NativeErrorCodes.Failed, message)));
+    public void Fail(string message, string code = NativeErrorCodes.Failed) => NativeReply.TrySettle(Reply, new NativeAnswer(null, new NativeError(code, message)));
 }
 
 internal sealed class ScriptedPlugin
