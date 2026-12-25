@@ -26,7 +26,6 @@ import { ConfirmDialog as AppConfirmDialog } from '../../ui/ConfirmDialog'
 import { useShallow } from 'zustand/react/shallow'
 import {
   setAnalysedWorkflowId, useNodesIgnoringPositions, useWorkflowEditorFindings, useWorkflowEditorStore,
-  WORKFLOW_INPUT_NODE_ID, WORKFLOW_OUTPUT_NODE_ID,
 } from './store/workflowEditorStore'
 import { WorkflowCanvas } from './components/WorkflowCanvas'
 import { BlockPalette } from './components/BlockPalette'
@@ -50,6 +49,8 @@ import { buildValidationSummary } from './utils/validationSummary'
 import { FindingsPanel } from './components/FindingsPanel'
 import type { CompileProblem, FindingsPanelProps } from './components/FindingsPanel'
 import { describeNodePort, describeWorkflowParameter } from './utils/problemPortLabel'
+import { blockLabel, canvasLabel, describeCanvas, labelOfBlockId } from './utils/blockLabels'
+import { problemText, type ProblemToWord } from './utils/problemText'
 import { LoadedDocumentFaultNotice } from './components/LoadedDocumentFaultNotice'
 import {
   canvasNodesAt,
@@ -412,10 +413,11 @@ interface RenderStructuralBlockDialogContext {
   structuralFindings: ReturnType<typeof useWorkflowEditorFindings>['structure']
   removeEdge: ReturnType<typeof useWorkflowEditorStore.getState>['removeEdge']
   isStructuralBlockOpen: boolean
+  wordProblem: FindingsPanelProps['wordProblem']
 }
 
 function renderStructuralBlockDialog(ctx: RenderStructuralBlockDialogContext) {
-  const { setIsStructuralBlockOpen, focusFinding, structuralFindings, removeEdge, isStructuralBlockOpen } = ctx
+  const { setIsStructuralBlockOpen, focusFinding, structuralFindings, removeEdge, isStructuralBlockOpen, wordProblem } = ctx
   return (
   <Dialog open={isStructuralBlockOpen} onClose={() => setIsStructuralBlockOpen(false)} maxWidth="sm" fullWidth>
     <DialogTitle>Cannot save — fix the workflow structure</DialogTitle>
@@ -426,7 +428,7 @@ function renderStructuralBlockDialog(ctx: RenderStructuralBlockDialogContext) {
       <ul>
         {structuralFindings.map((finding, i) => (
           <li key={`${findingKey(finding.nodeId, finding.canvasPath ?? ROOT_CANVAS)}:${finding.edgeId ?? ''}:${i}`}>
-            <Typography variant="body2">{finding.message}</Typography>
+            <Typography variant="body2">{wordProblem(finding)}</Typography>
             {finding.nodeId !== null && (
               <Button
                 size="small"
@@ -512,40 +514,6 @@ function loadDraftVersion(
   targets.setReloadAccepted(false)
 }
 
-function resolveValidationLabel(
-  nodeId: string | null,
-  canvasPath: readonly CanvasPathSegment[],
-  rootNodes: RootNodes,
-  blockTypes: BlockTypes,
-): string {
-  if (nodeId === null) return 'General'
-  if (nodeId === WORKFLOW_OUTPUT_NODE_ID) return 'Workflow output'
-  if (nodeId === WORKFLOW_INPUT_NODE_ID) return 'Workflow input'
-  const canvasNodes = canvasNodesAt(rootNodes, canvasPath) ?? []
-  const node = canvasNodes.find((n) => n.id === nodeId)
-  if (!node) return 'Unknown block'
-  const typeName = blockTypes.find((b) => b.blockTypeId === node.blockTypeId)?.displayName ?? node.blockTypeId
-  const sameType = canvasNodes.filter((n) => n.blockTypeId === node.blockTypeId)
-  if (sameType.length <= 1) return typeName
-  const ordinal = sameType.findIndex((n) => n.id === nodeId) + 1
-  return `${typeName} (${ordinal} of ${sameType.length})`
-}
-
-function describeCanvas(canvasPath: readonly CanvasPathSegment[], rootNodes: RootNodes, blockTypes: BlockTypes): string {
-  return canvasPath.length === 0
-    ? ''
-    : ` in ${canvasPath.map((step, i) => step.branchName + ' of ' + resolveValidationLabel(step.nodeId, canvasPath.slice(0, i), rootNodes, blockTypes)).join(' → ')}`
-}
-
-function canvasLabel(
-  nodeId: string | null,
-  canvasPath: readonly CanvasPathSegment[],
-  rootNodes: RootNodes,
-  blockTypes: BlockTypes,
-): string {
-  return `${resolveValidationLabel(nodeId, canvasPath, rootNodes, blockTypes)}${describeCanvas(canvasPath, rootNodes, blockTypes)}`
-}
-
 function problemLabel(
   problem: CompileProblem,
   rootNodes: RootNodes,
@@ -561,7 +529,7 @@ function problemLabel(
   }
   const node = (canvasNodesAt(rootNodes, canvasPath) ?? []).find((n) => n.id === nodeId)
   const type = node === undefined ? undefined : blockTypes.find((b) => b.blockTypeId === node.blockTypeId)
-  return `${resolveValidationLabel(nodeId, canvasPath, rootNodes, blockTypes)}, ${describeNodePort(ruleId, portName, node, type)}${describeCanvas(canvasPath, rootNodes, blockTypes)}`
+  return `${blockLabel(nodeId, canvasPath, rootNodes, blockTypes)}, ${describeNodePort(ruleId, portName, node, type)}${describeCanvas(canvasPath, rootNodes, blockTypes)}`
 }
 
 function absentBlockLabelOf(workflow: WorkflowResponse | undefined, blockId: string, blockTypes: BlockTypes): string {
@@ -1213,6 +1181,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     canvasLabel(nodeId, canvasPath, rootNodes, blockTypes)
   const labelProblemOnCanvas = (problem: CompileProblem) =>
     problemLabel(problem, rootNodes, blockTypes, inputParameters, outputParameters)
+  const wordProblem = (problem: ProblemToWord) => problemText(problem, rootNodes, blockTypes)
 
   const validationSummary = buildValidationSummary(
     validationErrorFindings,
@@ -1487,6 +1456,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
               open={problemsOpen}
               onToggle={() => setProblemsOpen((open) => !open)}
               labelProblem={labelProblemOnCanvas}
+              wordProblem={wordProblem}
               onFocus={focusFinding}
             />
           )}
@@ -1527,7 +1497,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
 
       <SaveWarningDialog setIsSaveWarningOpen={setIsSaveWarningOpen} validationSummary={validationSummary} pendingAutoPublish={pendingAutoPublish} performSave={performSave} isSaveWarningOpen={isSaveWarningOpen} />
 
-      {renderStructuralBlockDialog({ setIsStructuralBlockOpen, focusFinding, structuralFindings, removeEdge, isStructuralBlockOpen })}
+      {renderStructuralBlockDialog({ setIsStructuralBlockOpen, focusFinding, structuralFindings, removeEdge, isStructuralBlockOpen, wordProblem })}
 
       <VersionPanels workflow={workflow} savable={savable} isSaving={isSaving} submit={submit} isHistoryOpen={isHistoryOpen} setIsHistoryOpen={setIsHistoryOpen} setDiffTarget={setDiffTarget} setRollbackConfirm={setRollbackConfirm} readDocument={readDocument} diffTarget={diffTarget} blockTypes={blockTypes} />
 
@@ -1546,6 +1516,8 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
         sessionLost={debugSession.isSessionLost}
         commandPending={debugSession.isCommandPending}
         startRefusal={debugStartRefusal}
+        labelNode={(nodeId) => labelOfBlockId(nodeId, rootNodes, blockTypes) ?? absentBlockLabel(nodeId)}
+        describeProblem={(problem) => `${labelProblemOnCanvas(problem)}: ${wordProblem(problem)}`}
         onStep={debugSession.step}
         onStepInto={debugSession.stepInto}
         onStepOver={debugSession.stepOver}

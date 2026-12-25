@@ -53,8 +53,8 @@ MQTT brokers at home. Put them on the machine you trust most, because the Zigbee
 On Kubernetes, set the number of copies and update Reeve. For the quick installation:
 
 ```bash
-helm upgrade reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.0 --namespace reeve \
-  -f https://raw.githubusercontent.com/reeve-iot/reeve/v1.6.0/deploy/helm/quickstart/values.yaml \
+helm upgrade reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.1 --namespace reeve \
+  -f https://raw.githubusercontent.com/reeve-iot/reeve/v1.6.1/deploy/helm/quickstart/values.yaml \
   --set replicaCount=2
 ```
 

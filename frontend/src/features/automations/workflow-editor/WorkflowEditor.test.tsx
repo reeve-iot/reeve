@@ -2208,6 +2208,7 @@ describe('compile problems before a save', () => {
         { name: 'Value', displayName: 'Value to write', type: '$T', isRequired: true },
       ],
       outputs: [{ name: 'Written', displayName: 'Written value', type: '$T', isRequired: false }],
+      typeParameters: [{ name: 'T' }],
     }
     const renderSetProperty = (diagnostic: object) => {
       compiled = [{ ...typeMismatch, message: 'the server says no', ...diagnostic }]
@@ -2242,11 +2243,19 @@ describe('compile problems before a save', () => {
     })
 
     it('names an output of the block as an output', async () => {
-      renderSetProperty({ ruleId: 'type-parameter-unbound', nodeId: 'set', portName: 'Written' })
+      renderSetProperty({ ruleId: 'port-type-unresolved', nodeId: 'set', portName: 'Written' })
 
       const row = await problemRow()
       expect(row).toHaveTextContent("Set Property, output 'Written value'")
       expect(row).not.toHaveTextContent('input')
+    })
+
+    it('asks for the property instead of naming a type parameter', async () => {
+      renderSetProperty({ ruleId: 'type-parameter-unbound', nodeId: 'set', portName: 'Value' })
+
+      const panel = await openPanel()
+      expect(panel).toHaveTextContent('Choose a property in this block first')
+      expect(panel).not.toHaveTextContent('the server says no')
     })
 
     it('names a port the block lacks neutrally, even when an input of the block has that name', async () => {

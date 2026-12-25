@@ -21,6 +21,12 @@ Fixed:
   that Android 17 requires, and the sign-in names the permission when it is missing.
 - **Settings in the Android app open without an error for everyone.** A user who may not add devices got "You do not have
   permission to perform this action".
+- **The first-run wizard says when the plugin list is loading for the first time.** It kept saying that the pool was not
+  running, although it was.
+- **Deploying the first plugin pool asks only for a name.** The other settings have suggested values under **Advanced
+  settings**, and the button to the next step is always in view.
+- **Workflow problems and the debugger name blocks as you see them**, for example "Compare (2 of 3)", not by an internal
+  id, and ask you to choose a property or a helper while one is missing.
 - **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in
   between made the next one cost more time and memory until the run ended.
 - **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's
@@ -28,6 +34,11 @@ Fixed:
   same host name; use the HTTPS address, or the IP address on the local network.
 - **A session renewed by a WebSocket behind Traefik keeps its `Secure` cookie.** Traefik sends `X-Forwarded-Proto: wss`
   for a WebSocket, and the backend did not count it as HTTPS.
+
+## [1.6.1] - 2026-12-24
+
+Fixed:
+
 - **The first-run wizard helps when no plugin pool exists.** It offered demo devices that could not start. It now deploys
   the first pool and makes it the default, and says when a pool is not running yet.
 - **Adding a line to a saved multi-line secret no longer destroys it.** The field shows that the saved value is hidden and

@@ -34,6 +34,23 @@ afterEach(() => {
   queryClient.clear()
 })
 
+function poolTypeHandlers() {
+  return [
+    http.get('/api/applications/types', () => HttpResponse.json([{
+      typeId: 'plugin-pool', displayName: 'Plugin pool', version: '1.0.0', singleton: false,
+      deploymentJson: JSON.stringify({ schemaVersion: 1, workloads: [{ id: 'plugin-pool', displayName: 'Plugin pool', parameters: [{ name: 'security.runAsUser', type: 'integer', required: true, default: 1654, displayName: 'User ID' }] }] }),
+    }])),
+    http.post('/api/applications/types/plugin-pool/preview', () => HttpResponse.json({
+      consent: {
+        ok: true, error: null, repositoryId: '00000000-0000-0000-0000-000000000000', version: '1.0.0',
+        pluginTypeId: 'plugin-pool', provider: 'docker', requiresApprove: true, workloads: [],
+      },
+      requirementsFingerprint: 'fingerprint-1',
+      requiresPrivilegedInstall: false,
+    })),
+  ]
+}
+
 describe('OnboardingWizard', () => {
   it('renders step 1 by default', () => {
     render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
@@ -189,18 +206,7 @@ describe('OnboardingWizard', () => {
           ? { ready: true }
           : { ready: false, reason: 'No pool is deployed yet.', blocker: 'noPluginPool' })),
       http.get('/api/applications', () => HttpResponse.json([])),
-      http.get('/api/applications/types', () => HttpResponse.json([{
-        typeId: 'plugin-pool', displayName: 'Plugin pool', version: '1.0.0', singleton: false,
-        deploymentJson: JSON.stringify({ schemaVersion: 1, workloads: [{ id: 'plugin-pool', displayName: 'Plugin pool', parameters: [{ name: 'security.runAsUser', type: 'integer', required: true, default: 1654, displayName: 'User ID' }] }] }),
-      }])),
-      http.post('/api/applications/types/plugin-pool/preview', () => HttpResponse.json({
-        consent: {
-          ok: true, error: null, repositoryId: '00000000-0000-0000-0000-000000000000', version: '1.0.0',
-          pluginTypeId: 'plugin-pool', provider: 'docker', requiresApprove: true, workloads: [],
-        },
-        requirementsFingerprint: 'fingerprint-1',
-        requiresPrivilegedInstall: false,
-      })),
+      ...poolTypeHandlers(),
       http.post('/api/plugins/pools', async ({ request }) => {
         deployed = await request.json()
         calls.push('deploy')
@@ -219,12 +225,57 @@ describe('OnboardingWizard', () => {
     expect(screen.getByTestId('demo-path-card')).toBeDisabled()
 
     await user.click(await screen.findByRole('button', { name: 'Deploy a pool' }))
-    await user.click(await screen.findByRole('button', { name: 'Review deployment' }))
+    const settings = await screen.findByRole('button', { name: 'Advanced settings' })
+    expect(settings).toHaveAttribute('aria-expanded', 'false')
+    const review = screen.getByRole('button', { name: 'Review deployment' })
+    await waitFor(() => expect(review).toBeEnabled())
+    await user.click(review)
     await user.click(await screen.findByRole('button', { name: 'Deploy the pool' }))
 
     await waitFor(() => expect(screen.getByTestId('demo-path-card')).toBeEnabled())
     expect(calls).toEqual(['deploy', 'default'])
     expect(deployed).toMatchObject({ id: 'main', name: 'Main', replicas: 1 })
+  })
+
+  it('opens the advanced settings of the first pool when a value there stops the review', async () => {
+    useAuthStore.setState({ user: buildUser([...buildUser().permissions, 'workloads.approve']), status: 'authenticated' })
+    server.use(
+      http.get('/api/users/me/onboarding/demo-preflight', () =>
+        HttpResponse.json({ ready: false, reason: 'No pool is deployed yet.', blocker: 'noPluginPool' })),
+      http.get('/api/applications', () => HttpResponse.json([])),
+      ...poolTypeHandlers(),
+    )
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+    const user = setupUser()
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+    await user.click(await screen.findByRole('button', { name: 'Deploy a pool' }))
+
+    const settings = await screen.findByRole('button', { name: 'Advanced settings' })
+    await user.click(settings)
+    await user.clear(screen.getByLabelText('Replicas'))
+    await user.click(settings)
+    const review = screen.getByRole('button', { name: 'Review deployment' })
+    await waitFor(() => expect(review).toBeEnabled())
+    await user.click(review)
+
+    await waitFor(() => expect(settings).toHaveAttribute('aria-expanded', 'true'))
+    expect(screen.getByText('The replica count is a whole number from 1 to 20.')).toBeInTheDocument()
+  })
+
+  it('asks to wait while the plugin list loads for the first time, without a way out of the wizard', async () => {
+    server.use(
+      http.get('/api/users/me/onboarding/demo-preflight', () =>
+        HttpResponse.json({ ready: false, reason: 'Reeve is loading the plugin list for the first time.', blocker: 'pluginListLoading' })),
+    )
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+    const user = setupUser()
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+
+    expect(await screen.findByTestId('demo-preflight-loading')).toHaveTextContent('Reeve is loading the plugin list for the first time.')
+    expect(screen.getByTestId('demo-path-card')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Open plugin pools' })).not.toBeInTheDocument()
   })
 
   it('leads to the plugin pools when a pool exists but the demo cannot start in it', async () => {

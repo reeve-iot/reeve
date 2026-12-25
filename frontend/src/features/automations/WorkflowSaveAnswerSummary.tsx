@@ -9,13 +9,19 @@ function describeDiagnosticSite(diagnostic: CompilationDiagnosticResponse): stri
   return `${node}${port}${branches}`
 }
 
-export function CompilationDiagnosticList({ diagnostics }: { diagnostics: readonly CompilationDiagnosticResponse[] }) {
+const describeDiagnostic = (diagnostic: CompilationDiagnosticResponse) =>
+  `${diagnostic.message} (${diagnostic.ruleId}, ${describeDiagnosticSite(diagnostic)})`
+
+export function CompilationDiagnosticList({ diagnostics, describe = describeDiagnostic }: {
+  diagnostics: readonly CompilationDiagnosticResponse[]
+  describe?: (diagnostic: CompilationDiagnosticResponse) => string
+}) {
   if (diagnostics.length === 0) return null
   return (
     <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }} data-testid="compilation-diagnostics">
       {diagnostics.map((diagnostic, i) => (
         <Typography key={`${diagnostic.ruleId}:${i}`} component="li" variant="body2">
-          {diagnostic.message} ({diagnostic.ruleId}, {describeDiagnosticSite(diagnostic)})
+          {describe(diagnostic)}
         </Typography>
       ))}
     </Box>

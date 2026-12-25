@@ -81,6 +81,11 @@ public sealed class DemoContentPreflight(
         var latest = await FindLatestAsync(officialIndexId, cancellationToken);
         if (latest.RepositoryId is null)
         {
+            if (await IsFirstLoadRunningAsync(officialIndexId, cancellationToken))
+            {
+                return NotReady("Reeve is loading the plugin list for the first time.", DemoContentBlockers.PluginListLoading);
+            }
+
             try
             {
                 await resourceIndexService.SyncIndexAsync(administratorId, officialIndexId, cancellationToken);
@@ -130,6 +135,13 @@ public sealed class DemoContentPreflight(
             ? null
             : NotReady($"The plugin pool '{target.Name}' is not running yet.", DemoContentBlockers.PluginPoolNotReady);
     }
+
+    private async Task<bool> IsFirstLoadRunningAsync(Guid officialIndexId, CancellationToken cancellationToken) =>
+        await dbContext.ResourceIndexes.AnyAsync(
+            index => index.Id == officialIndexId && index.Enabled && index.LastSyncedAtUtc == null, cancellationToken)
+        || await dbContext.PluginRepositories.AnyAsync(
+            repository => repository.OwnerIndexId == officialIndexId && repository.IsEnabled && repository.LastSyncedAtUtc == null,
+            cancellationToken);
 
     private Task<VirtualDevicesRelease.LatestLoadable> FindLatestAsync(Guid officialIndexId, CancellationToken cancellationToken) =>
         VirtualDevicesRelease.FindLatestAsync(
