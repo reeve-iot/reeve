@@ -194,7 +194,8 @@ REEVE_LIBRARY_DIR=/tmp/libreeve dotnet test backend/tests/Reeve.PluginHost.Nativ
 
 `PythonPluginInPoolTests` in `Reeve.Api.IntegrationTests` takes a signed Python plugin through the backend and a real pool
 process: refused by a pool without Python, installed, started, commanded, held back at an update that needs a newer Python,
-and uninstalled. The test serves the package and the pool's Python itself and downloads nothing. It runs on linux-x64,
+and uninstalled. No workflow runs it, so run it by hand after a change to how plugins in Python are installed or started.
+The test serves the package and the pool's Python itself and downloads nothing. It runs on linux-x64,
 needs a C compiler with the static C library, and is skipped unless these variables name its parts:
 
 | Variable | Directory |
