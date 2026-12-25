@@ -30,6 +30,15 @@ internal sealed record PoolPython(string PoolId, bool HasSetting, PythonChoice? 
         return await ReadAsync(workloads, poolId, applicationId, cancellationToken);
     }
 
+    public static async Task<PoolPython> ReadAsync(
+        IWorkloadInstanceRepository workloads, string poolId, Guid? applicationId, CancellationToken cancellationToken)
+    {
+        var rows = applicationId is { } id ? await workloads.ListByPluginInstanceAsync(id, cancellationToken) : [];
+        return rows.Count == 0
+            ? new PoolPython(poolId, HasSetting: false, Choice: null)
+            : new PoolPython(poolId, HasSetting: true, PythonChoice.Find(rows[0].GetResolvedParameters().GetValueOrDefault(Parameter)));
+    }
+
     public static async Task<IReadOnlyList<PoolPython>> ReadDeployedAsync(
         ReeveDbContext db, IWorkloadInstanceRepository workloads, CancellationToken cancellationToken)
     {
@@ -45,14 +54,5 @@ internal sealed record PoolPython(string PoolId, bool HasSetting, PythonChoice? 
         }
 
         return pools;
-    }
-
-    public static async Task<PoolPython> ReadAsync(
-        IWorkloadInstanceRepository workloads, string poolId, Guid? applicationId, CancellationToken cancellationToken)
-    {
-        var rows = applicationId is { } id ? await workloads.ListByPluginInstanceAsync(id, cancellationToken) : [];
-        return rows.Count == 0
-            ? new PoolPython(poolId, HasSetting: false, Choice: null)
-            : new PoolPython(poolId, HasSetting: true, PythonChoice.Find(rows[0].GetResolvedParameters().GetValueOrDefault(Parameter)));
     }
 }

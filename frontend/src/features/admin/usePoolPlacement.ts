@@ -23,7 +23,14 @@ export interface PoolPlacement {
   blocked: boolean
   blockedTitle: string | undefined
   python: PluginReleasePython | null
+  pythonRefusal: string | null
   unfitReasonOf: (poolId: string) => string | undefined
+}
+
+function blockedTitleOf(reading: boolean, unreadable: boolean, refusal: string | null): string {
+  if (reading) return READING_POOLS_TITLE
+  if (unreadable) return POOLS_UNREADABLE_TEXT
+  return refusal ?? CHOOSE_POOL_TITLE
 }
 
 export function usePoolPlacement(
@@ -40,7 +47,7 @@ export function usePoolPlacement(
   const poolList = usePluginPoolList(active)
   const { python, pending: pythonPending } = useReleasePython(release, manifest, active)
   const unfitReasonOf = (poolId: string) => python?.unfitPools.find((unfit) => unfit.poolId === poolId)?.reason
-  const refusal = python?.refusal ?? undefined
+  const pythonRefusal = python?.refusal ?? null
   const typesQuery = useQuery({
     queryKey: queryKeys.pluginTypes,
     queryFn: ({ signal }) => apiClient.plugins.getTypes(signal),
@@ -60,14 +67,8 @@ export function usePoolPlacement(
   const poolsPending = needsChoice && !poolList.loaded && !poolList.failed
   const pending = typesPending || pythonPending
   const blocked =
-    active && (pending || refusal !== undefined || (needsChoice && (poolList.failed || poolsPending || selectedPoolId === '')))
-  const blockedTitle = !blocked
-    ? undefined
-    : pending || poolsPending
-      ? READING_POOLS_TITLE
-      : poolList.failed
-        ? POOLS_UNREADABLE_TEXT
-        : (refusal ?? CHOOSE_POOL_TITLE)
+    active && (pending || pythonRefusal !== null || (needsChoice && (poolList.failed || poolsPending || selectedPoolId === '')))
+  const blockedTitle = blocked ? blockedTitleOf(pending || poolsPending, poolList.failed, pythonRefusal) : undefined
 
   return {
     applies: active,
@@ -82,6 +83,7 @@ export function usePoolPlacement(
     blocked,
     blockedTitle,
     python,
+    pythonRefusal,
     unfitReasonOf,
   }
 }

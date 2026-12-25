@@ -66,7 +66,7 @@ internal sealed partial class PythonRuntime : IAsyncDisposable
         {
             if (installation is null || installation.IsFaulted)
             {
-                installation = Task.Run(InstallAsync);
+                installation = Task.Run(InstallAsync, stopped);
             }
 
             return installation;
@@ -139,8 +139,9 @@ internal sealed partial class PythonRuntime : IAsyncDisposable
                 }
             }
 
-            LogInstalled(logger, newest.Build.Version, folder.HomeOf(newest.Build));
-            return InstallationOf(newest.Build);
+            var installed = InstallationOf(newest.Build);
+            LogInstalled(logger, installed.Version, installed.Home);
+            return installed;
         }
         catch (PythonInstallException exception) when (present is not null)
         {
@@ -154,24 +155,6 @@ internal sealed partial class PythonRuntime : IAsyncDisposable
             throw;
         }
     }
-
-    private PythonInstallation InstallationOf(PythonBuild build) => new(build.Version, folder.HomeOf(build));
-
-    private async Task<PythonArchive> FindAsync()
-    {
-        var list = string.Empty;
-        await WithinAsync(ListPatience, $"The newest build of {choice} cannot be found in {source.List}", async token =>
-        {
-            using var http = new HttpClient(network()) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = limits.List };
-            list = await http.GetStringAsync(source.List, token).ConfigureAwait(false);
-        }).ConfigureAwait(false);
-        return PythonArchive.Newest(list, choice) ?? throw new PythonInstallException(NotListed());
-    }
-
-    private string NotListed() =>
-        source.Mirror is null && choice.Minor is not null
-            ? $"{choice} is no longer built: {source.List} has none for {PythonArchive.Machine}. Choose a newer version in the settings of the pool."
-            : $"{source.List} has no build of {choice} for {PythonArchive.Machine}.";
 
     private Task InstallAsync(PythonArchive newest, TimeSpan patience)
     {
@@ -193,6 +176,24 @@ internal sealed partial class PythonRuntime : IAsyncDisposable
             }
         });
     }
+
+    private PythonInstallation InstallationOf(PythonBuild build) => new(build.Version, folder.HomeOf(build));
+
+    private async Task<PythonArchive> FindAsync()
+    {
+        var list = string.Empty;
+        await WithinAsync(ListPatience, $"The newest build of {choice} cannot be found in {source.List}", async token =>
+        {
+            using var http = new HttpClient(network()) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = limits.List };
+            list = await http.GetStringAsync(source.List, token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return PythonArchive.Newest(list, choice) ?? throw new PythonInstallException(NotListed());
+    }
+
+    private string NotListed() =>
+        source.Mirror is null && choice.Minor is not null
+            ? $"{choice} is no longer built: {source.List} has none for {PythonArchive.Machine}. Choose a newer version in the settings of the pool."
+            : $"{source.List} has no build of {choice} for {PythonArchive.Machine}.";
 
     private async Task DownloadAsync(Uri address, string expected, string path, CancellationToken cancellationToken)
     {

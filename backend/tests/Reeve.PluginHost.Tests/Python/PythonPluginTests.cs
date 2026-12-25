@@ -111,7 +111,7 @@ public sealed class PythonPluginTests : IDisposable
     private static async Task<string?> HomeAsync(NativeRig rig, string digest)
     {
         using var plugin = (await rig.Native.UseAsync(NativeRig.TypeId, digest, null, TestContext.Current.CancellationToken))!;
-        var told = await plugin.ForwardAsync(new PoolRequestContext(Target, new Dictionary<string, string>()), JsonDocument.Parse("{}").RootElement, TestContext.Current.CancellationToken);
+        var told = await plugin.ForwardAsync(new PoolRequestContext(Target, new Dictionary<string, string>()), JsonElement.Parse("{}"), TestContext.Current.CancellationToken);
         return told.GetString();
     }
 

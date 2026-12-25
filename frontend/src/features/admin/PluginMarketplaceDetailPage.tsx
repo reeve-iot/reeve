@@ -736,7 +736,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
   const operationTitle = operationRunning ? PLUGIN_OPERATION_RUNNING_TITLE : undefined
   const updateAvailable = isPluginUpdateAvailable(installedVersion, latestVersion)
   const placement = usePoolPlacement(latestManifest, canManage && updateAvailable, true, { repositoryId, version: latestVersion })
-  const pythonRefusal = placement.python?.refusal ?? null
+  const pythonRefusal = placement.pythonRefusal
   const updateViaDialog = deploymentBearing || placement.unplaced
   const updateButtonRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
