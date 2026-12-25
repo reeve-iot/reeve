@@ -106,6 +106,7 @@ export interface ExpressionFindingsInput {
   readonly canvasStack: readonly CanvasFrame[]
   readonly nodeId: string
   readonly fieldName: string
+  readonly wordProblem?: (problem: DraftAnalysisDiagnostic) => string
 }
 
 const isExpressionFinding = (d: DraftAnalysisDiagnostic, fieldName: string) =>
@@ -113,14 +114,14 @@ const isExpressionFinding = (d: DraftAnalysisDiagnostic, fieldName: string) =>
   && (d.portName === null || d.portName === fieldName)
 
 export function expressionFindings(input: ExpressionFindingsInput): readonly string[] | undefined {
-  const { analysis, revision, canvasStack, nodeId, fieldName } = input
+  const { analysis, revision, canvasStack, nodeId, fieldName, wordProblem = (problem) => problem.message } = input
   if (analysis === null || draftAnalysisFreshness(analysis, revision) !== 'current') return undefined
   const path = canvasPathOf(canvasStack)
   const samePath = (other: readonly CanvasPathSegment[]) => other.length === path.length
     && other.every((s, i) => s.nodeId === path[i]?.nodeId && s.branchName === path[i]?.branchName)
   return analysis.diagnostics
     .filter((d) => d.nodeId === nodeId && samePath(d.canvasPath) && isExpressionFinding(d, fieldName))
-    .map((d) => d.message)
+    .map(wordProblem)
 }
 
 const PREVIOUS_READ = /\$\{\s*previous\.([^.[\]}]+)\.([^.[\]}]+)/g

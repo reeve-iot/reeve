@@ -72,8 +72,12 @@ export function canvasPathOfNode(root: readonly WorkflowNode[], nodeId: string):
   return null
 }
 
+export function allNodes(root: readonly WorkflowNode[]): WorkflowNode[] {
+  return root.flatMap((node) => [node, ...Object.values(node.subCanvases ?? {}).flatMap((branch) => allNodes(branch.nodes))])
+}
+
 export function allNodeIds(root: readonly WorkflowNode[]): string[] {
-  return root.flatMap((node) => [node.id, ...Object.values(node.subCanvases ?? {}).flatMap((branch) => allNodeIds(branch.nodes))])
+  return allNodes(root).map((node) => node.id)
 }
 
 function escapeReferencePart(text: string): string {

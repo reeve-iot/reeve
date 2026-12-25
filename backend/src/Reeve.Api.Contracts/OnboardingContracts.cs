@@ -52,8 +52,12 @@ public static class DemoContentBlockers
 
     /// <summary>A plugin pool exists, but the demo plugin cannot start in it yet.</summary>
     public const string PluginPoolNotReady = "pluginPoolNotReady";
+
+    /// <summary>The official plugin list is being loaded for the first time; waiting clears the way.</summary>
+    public const string PluginListLoading = "pluginListLoading";
 }
 
 /// <summary>Whether demo content can be deployed here. When <paramref name="Ready"/> is false, <paramref name="Reason"/>
-/// says why, and <paramref name="Blocker"/> names a plugin pool as the cause; without it the workload settings fix it.</summary>
+/// says why, and <paramref name="Blocker"/> names the cause when it is one of <see cref="DemoContentBlockers"/>; without it the
+/// workload settings fix it.</summary>
 public sealed record DemoContentPreflightResponse(bool Ready, string? Reason = null, string? Blocker = null);

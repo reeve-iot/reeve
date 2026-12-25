@@ -124,7 +124,7 @@ export const completeOnboardingResponseSchema = z.object({
 })
 export type CompleteOnboardingResponse = z.infer<typeof completeOnboardingResponseSchema>
 
-export const demoContentBlockerSchema = z.enum(['noPluginPool', 'pluginPoolNotReady'])
+export const demoContentBlockerSchema = z.enum(['noPluginPool', 'pluginPoolNotReady', 'pluginListLoading'])
 export type DemoContentBlocker = z.infer<typeof demoContentBlockerSchema>
 
 export const demoContentPreflightResponseSchema = z.object({
