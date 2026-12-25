@@ -100,18 +100,6 @@ public sealed class PluginPythonRefusalTests : IDisposable
         InstalledVersion().Should().Be(Candidate);
     }
 
-    [Fact]
-    public async Task An_install_into_a_pool_run_by_hand_is_left_to_the_answer_of_the_pool()
-    {
-        TestPoolRows.AddDefault(db);
-        AddRelease(Candidate, Needs315);
-
-        await InstallAsync();
-
-        InstalledVersion().Should().Be(Candidate);
-        await pool.Received(1).EnsureAsync(TestPoolRows.DefaultPoolId, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -227,8 +215,6 @@ public sealed class PluginPythonRefusalTests : IDisposable
     {
         AddPool("3.14");
         AddPoolBeside("newer", "3.15");
-        db.PluginPools.Add(new PluginPool("by-hand", "By hand", "hash", DateTimeOffset.UnixEpoch));
-        db.SaveChanges();
         AddRelease(Candidate, Needs315);
 
         var python = (await ReleaseAsync(Candidate)).Python!;
@@ -243,6 +229,7 @@ public sealed class PluginPythonRefusalTests : IDisposable
     {
         AddPool("none");
         AddPoolBeside("newer", "3.14");
+        AddPoolThatCannotConnect();
         AddRelease(Candidate, """{"versions":["3.13","3.15"]}""");
 
         var python = (await ReleaseAsync(Candidate)).Python!;
@@ -285,6 +272,12 @@ public sealed class PluginPythonRefusalTests : IDisposable
         db.PluginPools.Add(PluginPool.ForApplication(poolId, poolId, "hash", "protected", OtherApplication, DateTimeOffset.UnixEpoch));
         db.SaveChanges();
         PoolPythonSetting.Set(workloads, OtherApplication, setting);
+    }
+
+    private void AddPoolThatCannotConnect()
+    {
+        db.PluginPools.Add(new PluginPool("undeployed", "Undeployed", "hash", DateTimeOffset.UnixEpoch));
+        db.SaveChanges();
     }
 
     private Task HeldOnceAsync() => audit.Received(1).WriteAsync(

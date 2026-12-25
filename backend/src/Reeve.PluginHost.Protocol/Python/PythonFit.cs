@@ -26,15 +26,23 @@ public static class PythonFit
     public static string RefusalByEveryPool(PythonPlugin plugin)
     {
         ArgumentNullException.ThrowIfNull(plugin);
-        return $"No pool has a Python this version runs on. Choose {Listed(plugin.Needed, "or")} in the settings of a pool.";
+        return $"No pool has a Python this version runs on. {Advice(plugin.Needed, "a pool")}";
     }
 
     private static string Refusal(PythonPlugin plugin, string poolId, string offered) =>
-        $"The plugin '{plugin.PluginTypeId}' {plugin.Version} runs on {Listed(plugin.Needed, "and")}. The pool '{poolId}' {offered}. "
-        + $"Choose {Listed(plugin.Needed, "or")} in the settings of the pool, or run the plugin in a pool that has it.";
+        $"The plugin '{plugin.PluginTypeId}' {plugin.Version} runs on {(plugin.Needed.Minimum is null ? Listed(plugin.Needed.Versions, "and") : plugin.Needed)}. The pool '{poolId}' {offered}. "
+        + Advice(plugin.Needed, "the pool, or run the plugin in a pool that has it");
 
-    private static string Listed(PythonRequirement needed, string joint) =>
-        needed.Versions.Count > 1
-            ? $"Python {string.Join(", ", needed.Versions.SkipLast(1))} {joint} {needed.Versions[^1]}"
-            : needed.ToString();
+    private static string Advice(PythonRequirement needed, string where)
+    {
+        var offered = PythonChoice.All.Select(static choice => choice.Minor).OfType<Version>().Where(needed.Includes).Distinct().Order().ToList();
+        return offered.Count > 0 ? $"Choose {Listed(offered, "or")} in the settings of {where}."
+            : needed.Minimum is null ? "This Reeve offers no such Python, so this version of the plugin cannot run here."
+            : "No setting of a pool names such a Python. Latest installs it at the first start of the pool after its release.";
+    }
+
+    private static string Listed(IReadOnlyList<Version> versions, string joint) =>
+        versions.Count > 1
+            ? $"Python {string.Join(", ", versions.SkipLast(1))} {joint} {versions[^1]}"
+            : $"Python {versions[0]}";
 }

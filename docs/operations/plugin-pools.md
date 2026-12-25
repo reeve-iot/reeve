@@ -324,8 +324,7 @@ settings form, and the pool restarts with it.
 - **Where the panel shows it.** The version list of a plugin says which Python each version runs on, and offers no install
   when no pool fits. The install dialog shows the Python of each pool, and a pool that does not fit cannot be chosen and
   says why; the default pool is preselected only when it fits. A pool's card shows its Python and a warning with what to
-  do at each plugin that does not fit. A pool that was not deployed by Reeve has no setting to read, so it shows no
-  Python and is not refused here.
+  do at each plugin that does not fit.
 - **The installation.** Each time the pool starts it looks up the newest patch in the latest release of
   [python-build-standalone](https://github.com/astral-sh/python-build-standalone) and downloads it unless it has it already. A running pool does not change its Python. A firewall has to let the pool reach `github.com`
   and `release-assets.githubusercontent.com`. The pool compares the download with the SHA-256 in the list of the same
@@ -333,19 +332,24 @@ settings form, and the pool restarts with it.
   about 30 MB and takes about 100 MB of `/var/lib/reeve`. Every replica does this for itself, and again in a new
   container or pod. The pool deletes every other version.
 - **The wait.** The pool takes no instance before Python is there, for at most 90 seconds. A pool that has a Python then
-  keeps it for this run. A pool without one starts and goes on installing; its Python plugins start when that is done.
+  keeps it for this run. A pool without one starts and goes on installing; its Python plugins start within 5 minutes
+  after that is done.
 - **A mirror.** The setting **Python download address** is for a pool that does not reach GitHub: the address of a
   directory, over `http` or `https`, with `SHA256SUMS` and the archives it names, copied from a release of
-  python-build-standalone. The pool needs the file
+  python-build-standalone. An address with a user name, a password, a query or a fragment is refused. The pool needs the
+  file
   `cpython-<version>+<release>-<x86_64 or aarch64>-unknown-linux-gnu-install_only_stripped.tar.gz` and takes the newest
   one the directory lists for the chosen version. It then asks no other address.
 - **Without internet access** a pool that already has a fitting Python in its container keeps it and logs a Warning. A
   pool without one logs the reason as an Error and runs all the same. Its other plugins are not affected. A Python plugin
-  does not start and gives the reason, and each new start tries the download again.
-- **A plugin in a pool without a fitting Python** does not start. Its instances say which version to choose, and start
+  does not start and gives the reason, and each new start, at most 5 minutes later, tries the download again. Meanwhile
+  an install, an update or a move of a Python plugin into the pool is refused with the same reason, and an automatic
+  update is held with it.
+- **A plugin in a pool without a fitting Python** does not start. Its instances say what to do, and start
   by themselves within 5 minutes after the pool has it. An automatic update to a version that does not fit is held; the
   plugin's page says what to change, and the update installs by itself once the pool fits.
-- **The separation** is that of a native plugin. The process can read the pool's Python and cannot change it.
+- **The separation** is that of a native plugin. The process can read the pool's Python. With Landlock in
+  the kernel it cannot change it; without Landlock it can, because it runs as the user of the pool.
 
 ## The pool's ports
 
@@ -774,8 +778,8 @@ pool's log names them in a Warning when it is back. If it happens again, disable
 - **A failed start** is tried again with growing delays: at the next pass, then after 30 seconds, 90 seconds and so on,
   at most 15 minutes.
 - **A native plugin whose process ended** counts as a failed start. Five minutes of running clear the count.
-- **A refused start** (the build does not match its manifest, or its code holds no plugin of the type) is tried
-  again every 5 minutes.
+- **A refused start** (the build does not match its manifest, its code holds no plugin of the type, or the pool has no
+  Python it runs on) is tried again every 5 minutes.
 - **At once.** Either is tried again at once when the type's build, the instance's configuration or the type's grant
   changes, and when you disable the instance and enable it again.
 - **Not ready.** An instance whose type the backend has not loaded in the installed version yet, as during an upgrade,

@@ -323,7 +323,7 @@ shows the same code and text. A refused install changes nothing: the version bef
 | `no_plugin_pool` | 409 | No plugin pool exists | Deploy a pool in Extensions > Plugins > Pools and make it the default, then install again |
 | `install_pool_required` | 409 | The type has no placement, no pool is the default, and the request names none | Name a pool, or make one the default |
 | `install_pool_differs` | 409 | The request names a pool other than the one the type runs in | Leave the pool out: an update keeps it. Move the type in Extensions > Plugins > Pools |
-| `pool_python_unfit` | 409 | The plugin is written in Python and the pool has no version it runs on. The text names what the plugin needs and what the pool has | Choose a fitting Python in the settings of the pool, or use a pool that has it |
+| `pool_python_unfit` | 409 | The plugin is written in Python and the pool has no version it runs on, or is still installing its Python or could not. The text says which | Choose a fitting Python in the settings of the pool, use a pool that has it, or remove the reason the installation failed |
 | `install_pool_unknown` | 422 | The pool the request names does not exist, or was deleted while the install ran | Name an existing pool |
 | `requires_confirmation` | 409 | The release differs from the installed one in a way that needs a person's decision; the answer lists the [anomalies](plugin-distribution.md#update) | Review them, then install again with the acknowledgement |
 | `instance_not_named` | 400 | The type has instances and the request names none | Name the instance to update |

@@ -153,6 +153,7 @@ public sealed class PluginPoolManifestTests
     [InlineData("http://mirror.test/python", true)]
     [InlineData("", true)]
     [InlineData("mirror.test/python", false)]
+    [InlineData("http://mirror.test/python?key=1", false)]
     public void An_address_for_python_that_the_pool_would_not_start_with_is_refused(string address, bool accepted)
     {
         var parameter = PoolWorkload().Env.Should().ContainSingle(env => env.Name == PythonRuntime.SourceVariable).Subject.From["parameter:".Length..];

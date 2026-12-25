@@ -574,13 +574,21 @@ public sealed partial class PluginPoolService(
     private async Task<Dictionary<string, PythonPlugin>> PythonByTypeAsync(CancellationToken cancellationToken)
     {
         var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
-        return installations
-            .GroupBy(installation => PluginTypeState.Fold(installation.PluginTypeId), StringComparer.Ordinal)
-            .Select(ofType => (TypeId: ofType.Key,
-                PluginReleaseManifest.TryParseManifest(PluginInstallationPrecedence.Pick(ofType, ofType.Key)?.ArtifactManifestJson, logger)?.PythonPlugin))
-            .Where(ofType => ofType.PythonPlugin is not null)
-            .ToDictionary(ofType => ofType.TypeId, ofType => ofType.PythonPlugin!, StringComparer.Ordinal);
+        var python = new Dictionary<string, PythonPlugin>(StringComparer.Ordinal);
+        foreach (var typeId in installations.Select(installation => PluginTypeState.Fold(installation.PluginTypeId)).Distinct(StringComparer.Ordinal))
+        {
+            if (await PythonOfAsync(installations, typeId, cancellationToken) is { } plugin)
+            {
+                python.Add(typeId, plugin);
+            }
+        }
+
+        return python;
     }
+
+    private async Task<PythonPlugin?> PythonOfAsync(
+        IReadOnlyList<PluginInstallation> installations, string typeId, CancellationToken cancellationToken) =>
+        (await PluginReleaseManifest.OfInstalledAsync(db, PluginInstallationPrecedence.Pick(installations, typeId), logger, cancellationToken))?.PythonPlugin;
 
     private static List<HeldType> TypesOf(Dictionary<string, List<HeldType>> types, string poolId) =>
         types.TryGetValue(poolId, out var held) ? held : [];
@@ -793,9 +801,8 @@ public sealed partial class PluginPoolService(
 
     private async Task RefusePythonAsync(string typeId, string poolId, CancellationToken cancellationToken)
     {
-        var installation = PluginInstallationPrecedence.Pick(await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), typeId);
-        var installed = await PluginReleaseManifest.OfInstalledAsync(db, installation, logger, cancellationToken);
-        if (installed?.PythonPlugin is not { } plugin)
+        var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
+        if (await PythonOfAsync(installations, typeId, cancellationToken) is not { } plugin)
         {
             return;
         }

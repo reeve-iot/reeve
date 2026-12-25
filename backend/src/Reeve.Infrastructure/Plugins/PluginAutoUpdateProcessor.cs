@@ -7,7 +7,6 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Operations;
-using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Workloads.Abstractions;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using SignatureStatus = Reeve.Domain.Entities.SignatureStatus;
@@ -222,23 +221,8 @@ internal sealed partial class PluginAutoUpdateProcessor(
         return parkAnomalies;
     }
 
-    private async Task<string?> PythonRefusalAsync(PluginRepositoryRelease release, CancellationToken cancellationToken)
-    {
-        if (PluginReleaseManifest.TryParseManifest(release.ManifestJson, logger)?.PythonPlugin is not { } plugin)
-            return null;
-
-        var poolId = await db.PluginPoolAssignments.AsNoTracking()
-                .Where(assignment => assignment.PluginTypeId == plugin.PluginTypeId)
-                .Select(assignment => assignment.PoolId)
-                .SingleOrDefaultAsync(cancellationToken)
-            ?? await db.PluginPools.AsNoTracking()
-                .Where(pool => pool.IsDefault)
-                .Select(pool => pool.Id)
-                .SingleOrDefaultAsync(cancellationToken);
-        return poolId is null
-            ? null
-            : (await PoolPython.ReadAsync(db, workloadInstances, poolId, cancellationToken)).RefusalOf(plugin);
-    }
+    private async Task<string?> PythonRefusalAsync(PluginRepositoryRelease release, CancellationToken cancellationToken) =>
+        (await PluginReleasePython.ReadAsync(db, workloadInstances, [release], logger, cancellationToken)).GetValueOrDefault(release.Id)?.Refusal;
 
     private static PluginUpdateAnomaly PythonUnfit(string refusal) =>
         new(PluginInstallFailedException.PoolPythonUnfitReason, PluginAnomalySeverity.Critical, null, refusal);

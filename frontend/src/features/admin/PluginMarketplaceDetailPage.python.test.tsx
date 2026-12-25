@@ -103,8 +103,8 @@ describe('PluginMarketplaceDetailPage — a version that needs another Python', 
   it('says what to change instead of offering an approval that is refused', async () => {
     const alert = await renderHeld([unfit])
 
-    expect(within(alert).getByText('Needs another Python')).toBeInTheDocument()
-    expect(alert).toHaveTextContent('the next check then installs the update by itself')
+    expect(within(alert).getByText('No fitting Python in the pool')).toBeInTheDocument()
+    expect(alert).toHaveTextContent('the next check installs the update by itself')
     expect(alert).toHaveTextContent(refusal)
     expect(alert).not.toHaveTextContent('→')
     expect(within(alert).getByRole('link', { name: 'Open the Pools tab' })).toHaveAttribute('href', '/app/admin/plugin-pools')
@@ -113,6 +113,15 @@ describe('PluginMarketplaceDetailPage — a version that needs another Python', 
     await waitFor(() => expect(screen.getByTestId('user-update-btn')).toHaveAttribute('title', refusal))
     expect(screen.getByTestId('user-update-btn')).toBeDisabled()
     expect(screen.queryByTestId('python-refusal')).not.toBeInTheDocument()
+  }, 30_000)
+
+  it('gives the reason of the pool without advice that would not help', async () => {
+    const reason = 'The pool is still installing Python 3.15. The plugin can start when that is done.'
+
+    const alert = await renderHeld([{ ...unfit, candidate: reason }])
+
+    expect(alert).toHaveTextContent(reason)
+    expect(alert).not.toHaveTextContent('settings of the pool')
   }, 30_000)
 
   it('does not promise an update by itself when something else needs an approval too', async () => {

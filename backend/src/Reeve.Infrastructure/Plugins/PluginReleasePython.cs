@@ -25,7 +25,7 @@ internal static class PluginReleasePython
         if (plugins.Count == 0)
             return new Dictionary<Guid, PluginReleasePythonDto>();
 
-        var pools = await PoolPython.ReadAllAsync(db, workloads, cancellationToken);
+        var pools = await PoolPython.ReadDeployedAsync(db, workloads, cancellationToken);
         var typeIds = plugins.Values.Select(plugin => plugin.PluginTypeId).Distinct(StringComparer.Ordinal).ToList();
         var placed = await db.PluginPoolAssignments.AsNoTracking()
             .Where(assignment => typeIds.Contains(assignment.PluginTypeId))

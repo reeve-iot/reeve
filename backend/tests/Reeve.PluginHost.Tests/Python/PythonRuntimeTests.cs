@@ -244,6 +244,24 @@ public sealed class PythonRuntimeTests : IDisposable
         logs.Entries.Should().ContainSingle(static entry => entry.Level == LogLevel.Error).Which.Message.Should().Contain("no route to the host");
     }
 
+    [Fact]
+    public async Task A_plugin_that_waits_for_another_try_is_told_why_the_one_before_failed()
+    {
+        archive.Offline = true;
+        await using var python = Runtime();
+        await python.PrepareAsync().WaitAsync(HangGuard);
+        archive.Offline = false;
+        archive.HeldArchive = new PythonTestArchive.Held();
+        var start = python.ForPluginAsync(TestContext.Current.CancellationToken);
+        await archive.HeldArchive.WaitAsync();
+        await clock.WhenTimerCreated(PythonRuntime.PluginPatience).WaitAsync(HangGuard);
+
+        clock.Advance(PythonRuntime.PluginPatience);
+
+        (await start.Awaiting(static start => start).Should().ThrowAsync<PythonInstallException>())
+            .Which.Message.Should().Contain("still installing Python 3.14").And.Contain("no route to the host");
+    }
+
     private async Task KeepsTheInstallationAsync(PythonLimits limits, string reason, Action fail)
     {
         var before = await InstalledAsync();

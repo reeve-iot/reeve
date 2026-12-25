@@ -40,6 +40,7 @@ internal sealed partial class PythonRuntime : IAsyncDisposable
     private readonly CancellationTokenSource ending;
     private readonly CancellationToken stopped;
     private Task<PythonInstallation>? installation;
+    private volatile string? lastFailure;
 
     public PythonRuntime(PythonChoice choice, PythonSource source, PythonFolder folder, PythonLimits limits, TimeProvider clock, ILogger logger, Func<HttpMessageHandler> network, CancellationToken stop)
     {
@@ -99,7 +100,8 @@ internal sealed partial class PythonRuntime : IAsyncDisposable
         }
         catch (TimeoutException exception)
         {
-            throw new PythonInstallException($"The pool is still installing {choice}. The plugin can start when that is done.", exception);
+            var before = lastFailure is { } reason ? $" The try before this one failed. {reason}" : "";
+            throw new PythonInstallException($"The pool is still installing {choice}. The plugin can start when that is done.{before}", exception);
         }
     }
 
@@ -147,6 +149,7 @@ internal sealed partial class PythonRuntime : IAsyncDisposable
         }
         catch (PythonInstallException exception)
         {
+            lastFailure = exception.Message;
             LogNotInstalled(logger, exception.Message);
             throw;
         }

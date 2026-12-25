@@ -30,10 +30,11 @@ internal sealed record PoolPython(string PoolId, bool HasSetting, PythonChoice? 
         return await ReadAsync(workloads, poolId, applicationId, cancellationToken);
     }
 
-    public static async Task<IReadOnlyList<PoolPython>> ReadAllAsync(
+    public static async Task<IReadOnlyList<PoolPython>> ReadDeployedAsync(
         ReeveDbContext db, IWorkloadInstanceRepository workloads, CancellationToken cancellationToken)
     {
         var rows = await db.PluginPools.AsNoTracking()
+            .Where(pool => pool.ApplicationId != null)
             .OrderBy(pool => pool.Id)
             .Select(pool => new { pool.Id, pool.ApplicationId })
             .ToListAsync(cancellationToken);

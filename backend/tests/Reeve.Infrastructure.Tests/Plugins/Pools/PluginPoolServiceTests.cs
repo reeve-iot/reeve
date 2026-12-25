@@ -336,19 +336,6 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_type_that_needs_a_python_is_assigned_to_a_pool_run_by_hand_when_the_pool_accepts_it()
-    {
-        PublishPool("far");
-        db.PluginPools.Add(new PluginPool("far", "Far", "hash", Now));
-        await InstallWithPythonAsync(NeedsPython315);
-
-        await AssignAsync("far");
-
-        await verification.Received(1).EnsureAsync("far", Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("far");
-    }
-
-    [Fact]
     public async Task A_pool_whose_installed_python_does_not_fit_refuses_the_type_with_its_own_text()
     {
         var edge = PublishPool("edge");
@@ -419,15 +406,33 @@ public sealed class PluginPoolServiceTests : IDisposable
             .Which.Should().Match<PluginPoolTypeView>(type => type.Python == "Python 3.15" && type.PythonRefusal == null);
     }
 
+    [Fact]
+    public async Task The_list_reads_the_python_of_a_type_installed_without_a_manifest_from_its_release()
+    {
+        var installation = new PluginInstallation(Guid.NewGuid(), TypeId, "1.0.0", actor, Now);
+        db.PluginInstallations.Add(installation);
+        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
+            Guid.NewGuid(), installation.RepositoryId, "1.0.0", Now, ManifestWithPython(NeedsPython315), "registry.example/acme:1.0.0", new string('0', 64), isYanked: false, Now));
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
+        await db.SaveChangesAsync();
+        SetPython("3.14");
+
+        var type = (await Sut().ListAsync(actor).WaitAsync(HangGuard)).Single().Types.Single();
+
+        type.Python.Should().Be("Python 3.15");
+        type.PythonRefusal.Should().Contain("The pool 'edge' has Python 3.14.");
+    }
+
     private async Task InstallWithPythonAsync(string? python)
     {
         var installation = new PluginInstallation(Guid.NewGuid(), TypeId, "1.0.0", actor, Now);
-        installation.SetArtifactSnapshot(
-            null,
-            $$"""{"pluginTypeId":"{{TypeId}}","version":"1.0.0","displayName":"Acme","executable":"acme","builds":[{"runtimeIdentifier":"linux-x64","sha256":"0000000000000000000000000000000000000000000000000000000000000000","minSdkVersion":"1.0.0"}]{{(python is null ? "" : $",\"python\":{python}")}}}""");
+        installation.SetArtifactSnapshot(null, ManifestWithPython(python));
         db.PluginInstallations.Add(installation);
         await db.SaveChangesAsync();
     }
+
+    private static string ManifestWithPython(string? python) =>
+        $$"""{"pluginTypeId":"{{TypeId}}","version":"1.0.0","displayName":"Acme","executable":"acme","builds":[{"runtimeIdentifier":"linux-x64","sha256":"0000000000000000000000000000000000000000000000000000000000000000","minSdkVersion":"1.0.0"}]{{(python is null ? "" : $",\"python\":{python}")}}}""";
 
     private void SetPython(string? setting) => PoolPythonSetting.Set(workloads, EdgeApplication, setting);
 

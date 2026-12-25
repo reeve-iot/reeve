@@ -80,7 +80,7 @@ public sealed class PythonPluginTests : IDisposable
         var refused = await RefusalAsync(rig, digest);
         archive.Offline = false;
 
-        refused.Code.Should().Be(PoolCallCodes.HandlerFailed);
+        refused.Code.Should().Be(PluginCallCodes.PythonUnfit);
         refused.Message.Should().Contain("no route to the host");
         (await HomeAsync(rig, digest)).Should().NotBeEmpty();
     }
@@ -100,7 +100,7 @@ public sealed class PythonPluginTests : IDisposable
         var refused = await refusal;
         archive.HeldArchive.Released.SetResult();
 
-        refused.Code.Should().Be(PoolCallCodes.HandlerFailed);
+        refused.Code.Should().Be(PluginCallCodes.PythonUnfit);
         refused.Message.Should().Contain("still installing Python 3.14");
         (await HomeAsync(rig, digest)).Should().NotBeEmpty();
         archive.Downloads.Should().ContainSingle();

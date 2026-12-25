@@ -58,7 +58,7 @@ public sealed class PythonPluginInPoolTests(ReeveApiFactory factory) : IDisposab
             using var refused = await InstallAsync(client, repository);
             refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
             (await refused.Content.ReadAsStringAsync()).Should().Contain("pool_python_unfit")
-                .And.Contain($"The pool '{PoolId}' has no Python. Choose Python {parts.Python} or later in the settings of the pool");
+                .And.Contain($"The pool '{PoolId}' has no Python. Choose Python {parts.Python}");
             (await withoutPython.StopAsync()).Should().Be(0, withoutPython.ErrorText);
         }
 
@@ -93,7 +93,7 @@ public sealed class PythonPluginInPoolTests(ReeveApiFactory factory) : IDisposab
         var held = await client.GetFromJsonAsync<AutoUpdateSubscriptionDto>($"/api/plugins/types/{NativePackage.TypeId}/auto-update");
         held!.PendingApprovalVersion.Should().Be("1.1.0");
         held.PendingApprovalAnomalies.Should().ContainSingle(anomaly => anomaly.Code == "pool_python_unfit")
-            .Which.Candidate.Should().Contain($"The pool '{PoolId}' has Python {parts.Python}. Choose Python {next} or later");
+            .Which.Candidate.Should().Contain($"The pool '{PoolId}' has Python {parts.Python}.");
         (await InstanceAsync(client, lamp)).InstalledVersion.Should().Be("1.0.0");
 
         await SendAsync(client, HttpMethod.Delete, $"/api/plugins/instances/{lamp}");

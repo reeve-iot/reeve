@@ -31,7 +31,7 @@ internal static class PluginPython
         }
         catch (PythonInstallException exception)
         {
-            throw new PoolCallException(PoolCallCodes.HandlerFailed, exception.Message, innerException: exception);
+            throw new PoolCallException(PluginCallCodes.PythonUnfit, exception.Message, innerException: exception);
         }
     }
 }

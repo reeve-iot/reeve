@@ -32,6 +32,8 @@ public sealed class PythonSettingsTests
     [InlineData("/srv/python")]
     [InlineData("mirror.test/python")]
     [InlineData("https://user:secret@mirror.test/python")]
+    [InlineData("https://mirror.test/python?key=secret")]
+    [InlineData("https://mirror.test/python#secret")]
     public void An_address_the_pool_cannot_read_from_is_refused_by_the_name_of_the_variable(string value) =>
         Read("3.14", value).Error.Should().Contain(PythonRuntime.SourceVariable).And.NotContain("secret");
 
