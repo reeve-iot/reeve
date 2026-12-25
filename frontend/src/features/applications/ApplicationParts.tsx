@@ -33,11 +33,13 @@ export function ApplicationWorkloadSettings({
   manifestJson,
   labels,
   onChanged,
+  showDescriptions = false,
 }: {
   workload: ApplicationWorkload
   manifestJson: string | null
   labels: ApplicationLabels
   onChanged: () => void
+  showDescriptions?: boolean
 }) {
   const invalidate = onChanged
   const permissions = usePermissions()
@@ -94,6 +96,7 @@ export function ApplicationWorkloadSettings({
         testIdSuffix={`${labels.formTestId}-settings`}
         reservedParameters={detail.reservedParameters}
         provider={detail.instance.provider ?? null}
+        showDescriptions={showDescriptions}
         feedback={
           <>
             {operationsOn ? null : <CapabilitySwitchedOffNotice />}

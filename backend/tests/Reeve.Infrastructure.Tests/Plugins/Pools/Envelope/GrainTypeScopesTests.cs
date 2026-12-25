@@ -110,6 +110,21 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_open_refused_for_the_python_of_the_pool_is_no_verdict_on_the_build()
+    {
+        var scopes = Scopes();
+        scopeHost.RefuseWith(new PoolCallException(PluginCallCodes.PythonUnfit, "The pool has no Python."));
+        var request = Request();
+
+        var open = () => scopes.OpenAsync(request, CancellationToken.None).WaitAsync(Guard);
+
+        var refused = (await open.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        refused.Code.Should().Be(PluginCallCodes.PythonUnfit);
+        refused.Message.Should().Be("The pool has no Python.");
+        judge.DidNotReceiveWithAnyArgs().Refuse(default!, default!, default!);
+    }
+
+    [Fact]
     public async Task A_build_refusal_while_the_pool_runs_two_builds_is_no_verdict_and_judges_nothing()
     {
         var scopes = Scopes();

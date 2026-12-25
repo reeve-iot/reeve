@@ -1,6 +1,4 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions;
@@ -41,31 +39,14 @@ internal static class AutoUpdateHostChange
         => RequestedPermissions(manifestJson, logger)?.Hosts;
 
     internal static PluginManifestPermissions? RequestedPermissions(string? manifestJson, ILogger logger)
-    {
-        if (string.IsNullOrWhiteSpace(manifestJson)) return null;
-        try
-        {
-            return PluginReleaseManifest.ParseManifest(manifestJson, logger).Permissions;
-        }
-        catch (PluginInstallFailedException)
-        {
-            return null;
-        }
-    }
+        => PluginReleaseManifest.TryParseManifest(manifestJson, logger)?.Permissions;
 
     internal static async Task<PluginManifestPermissions?> InstalledRequestAsync(
         ReeveDbContext db,
         PluginInstallation? installation,
         ILogger logger,
         CancellationToken cancellationToken)
-    {
-        if (installation is null) return null;
-        if (RequestedPermissions(installation.ArtifactManifestJson, logger) is { } snapshot) return snapshot;
-        var release = await db.PluginRepositoryReleases.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.RepositoryId == installation.RepositoryId
-                && r.Version == installation.InstalledVersion, cancellationToken);
-        return RequestedPermissions(release?.ManifestJson, logger);
-    }
+        => (await PluginReleaseManifest.OfInstalledAsync(db, installation, logger, cancellationToken))?.Permissions;
 
     private static IReadOnlyCollection<string> Baseline(
         string pluginTypeId,

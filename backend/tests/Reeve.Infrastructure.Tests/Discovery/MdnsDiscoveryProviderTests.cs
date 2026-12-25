@@ -5,7 +5,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Discovery.Mdns;
+using Reeve.Infrastructure.Plugins;
+using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Tests.Discovery;
@@ -37,13 +40,54 @@ public sealed class MdnsDiscoveryProviderTests
 
     public MdnsDiscoveryProviderTests()
     {
-        provider = new MdnsDiscoveryProvider(ScanOptions, NullLogger<MdnsDiscoveryProvider>.Instance, time, () =>
-        {
-            lock (transports)
-            {
-                return transports.Dequeue();
-            }
-        });
+        provider = Provider(ScanOptions);
+    }
+
+    [Fact]
+    public async Task A_scan_also_looks_for_the_service_types_that_plugins_match_and_asks_for_each_once()
+    {
+        var transport = new ScriptedTransport([], serviceTypes: 5);
+        transports.Enqueue(transport);
+        var scanning = Provider(
+            ScanOptions,
+            Matcher("wled", "mdns", ("serviceType", "_wled._tcp.local")),
+            Matcher("cast", "MDNS", ("ServiceType", "_GoogleCast._tcp")),
+            Matcher("television", "ssdp", ("serviceType", "urn:example:service:television:1")));
+
+        await ScanAsync(scanning, transport);
+
+        transport.Asked.Should().Equal("_esphomelib._tcp", "_hap._tcp", "_googlecast._tcp", "_workstation._tcp", "_wled._tcp");
+    }
+
+    [Fact]
+    public async Task A_setting_without_service_types_looks_for_none_of_a_plugin_either()
+    {
+        var transport = new ScriptedTransport([], serviceTypes: 1);
+        transports.Enqueue(transport);
+        var none = Options.Create(new DiscoveryOptions { Mdns = new MdnsDiscoveryOptions { ServiceTypes = [] } });
+        var scan = Provider(none, Matcher("wled", "mdns", ("serviceType", "_wled._tcp.local"))).DiscoverAsync(CancellationToken.None);
+        await transport.Started.WaitAsync(Bound);
+
+        time.Advance(MdnsDiscoveryProvider.ScanBudget);
+        await scan.WaitAsync(Bound);
+        await transport.Disposed.WaitAsync(Bound);
+
+        transport.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_address_of_a_candidate_is_its_IPv4_address()
+    {
+        var both = Announce("Lamp", "lamp.local", 8080, "192.168.1.10");
+        both.AdditionalRecords.Add(new AAAARecord { Name = "lamp.local", Address = IPAddress.Parse("2001:db8::10") });
+        var onlyV6 = new Message();
+        onlyV6.Answers.Add(new SRVRecord { Name = "Kettle._hap._tcp.local", Target = "kettle.local", Port = 80 });
+        onlyV6.AdditionalRecords.Add(new AAAARecord { Name = "kettle.local", Address = IPAddress.Parse("2001:db8::11") });
+
+        var candidates = await ScanAsync(Script(both, onlyV6));
+
+        candidates.Single(c => c.Identifier == "Lamp._hap._tcp.local").Metadata["address"].Should().Be("192.168.1.10");
+        candidates.Single(c => c.Identifier == "Kettle._hap._tcp.local").Metadata.Should().NotContainKey("address");
     }
 
     [Fact]
@@ -126,7 +170,7 @@ public sealed class MdnsDiscoveryProviderTests
         var candidates = await ScanAsync(Script(announce));
 
         var metadata = candidates.Should().ContainSingle().Subject.Metadata;
-        metadata.Keys.Should().BeEquivalentTo("host", "port", "addresses", "instanceName", "serviceType");
+        metadata.Keys.Should().BeEquivalentTo("host", "port", "addresses", "address", "instanceName", "serviceType");
         metadata["host"].Should().Be("lamp.local");
         metadata["port"].Should().Be(8080);
         metadata["instanceName"].Should().Be("Lamp");
@@ -160,9 +204,28 @@ public sealed class MdnsDiscoveryProviderTests
         return transport;
     }
 
-    private async Task<IReadOnlyList<DiscoveredCandidate>> ScanAsync(ScriptedTransport transport)
+    private MdnsDiscoveryProvider Provider(IOptions<DiscoveryOptions> options, params DiscoveryMatcher[] matchers) =>
+        new(
+            options,
+            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex(matchers)),
+            NullLogger<MdnsDiscoveryProvider>.Instance,
+            time,
+            () =>
+            {
+                lock (transports)
+                {
+                    return transports.Dequeue();
+                }
+            });
+
+    private static DiscoveryMatcher Matcher(string pluginTypeId, string type, (string Key, string Value) criterion) =>
+        new(pluginTypeId, type, new Dictionary<string, string> { [criterion.Key] = criterion.Value }, Prefill: null);
+
+    private Task<IReadOnlyList<DiscoveredCandidate>> ScanAsync(ScriptedTransport transport) => ScanAsync(provider, transport);
+
+    private async Task<IReadOnlyList<DiscoveredCandidate>> ScanAsync(MdnsDiscoveryProvider scanning, ScriptedTransport transport)
     {
-        var scan = provider.DiscoverAsync(CancellationToken.None);
+        var scan = scanning.DiscoverAsync(CancellationToken.None);
         await transport.Answered.WaitAsync(Bound);
         time.Advance(MdnsDiscoveryProvider.ScanBudget);
         return await scan.WaitAsync(Bound);
@@ -188,9 +251,14 @@ public sealed class MdnsDiscoveryProviderTests
     {
         private readonly TaskCompletionSource answered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int queries;
+        private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly List<string> asked = [];
 
         public event Action<Message>? AnswerReceived;
+
+        public IReadOnlyList<string> Asked => asked;
+
+        public Task Started => started.Task;
 
         public Task Answered => answered.Task;
 
@@ -198,13 +266,12 @@ public sealed class MdnsDiscoveryProviderTests
 
         public bool Stopped { get; private set; }
 
-        public void Start()
-        {
-        }
+        public void Start() => started.TrySetResult();
 
         public void QueryServiceInstances(string serviceType)
         {
-            if (++queries < serviceTypes)
+            asked.Add(serviceType);
+            if (asked.Count < serviceTypes)
             {
                 return;
             }

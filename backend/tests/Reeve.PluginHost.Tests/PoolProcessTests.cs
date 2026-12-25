@@ -1,11 +1,14 @@
 using System.Net;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Python;
 using Reeve.PluginHost.Tests.Files;
+using Reeve.PluginHost.Tests.Python;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests;
@@ -71,7 +74,76 @@ public sealed class PoolProcessTests : IAsyncDisposable
         (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.TokenRevoked);
     }
 
-    private (PoolProcess Process, List<int> Exits) StartAsync(ScriptedSilo silo, HttpStatusCode backendAnswer)
+    [Fact]
+    public async Task A_stop_signal_while_python_is_installed_ends_the_process_with_exit_code_zero()
+    {
+        var archive = new PythonTestArchive { HeldArchive = new PythonTestArchive.Held() };
+        await using var mirror = await PythonTestMirror.StartAsync(archive);
+        var silo = new ScriptedSilo();
+        var (process, exits) = StartAsync(silo, HttpStatusCode.NotFound, mirror: mirror.Address);
+        var run = process.RunAsync(stop.Token);
+        await archive.HeldArchive.WaitAsync();
+
+        await stop.CancelAsync();
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
+        exits.Should().BeEmpty();
+        silo.Read.IsCompleted.Should().BeFalse("the pool never joined");
+        PythonsOnDisk().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_pool_whose_python_takes_too_long_joins_without_it_and_gets_it_later()
+    {
+        var archive = new PythonTestArchive { HeldArchive = new PythonTestArchive.Held() };
+        await using var mirror = await PythonTestMirror.StartAsync(archive);
+        var silo = new ScriptedSilo();
+        var clock = new ObservedTimeProvider();
+        var logs = new RecordingLoggerFactory();
+        var (process, _) = StartAsync(silo, HttpStatusCode.NotFound, clock, mirror.Address, logs);
+        var run = process.RunAsync(stop.Token);
+        await archive.HeldArchive.WaitAsync();
+        await clock.WhenTimerCreated(PythonRuntime.JoinPatience).WaitAsync(HangGuard);
+        (await HealthAsync()).Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        clock.Advance(PythonRuntime.JoinPatience);
+        await silo.Read.WaitAsync(HangGuard);
+        (await HealthAsync()).Should().Be(HttpStatusCode.OK);
+        archive.HeldArchive.Released.SetResult();
+        await logs.WaitForAsync(static entry => entry.Message.StartsWith("Python 3.14.11 is ready", StringComparison.Ordinal));
+
+        await stop.CancelAsync();
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
+        PythonsOnDisk().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_pool_that_has_no_python_any_more_deletes_the_one_it_had()
+    {
+        Directory.CreateDirectory(files.Combine(PythonSettings.FolderName, "garage", "3.14.11-20261215", "bin"));
+        var silo = new ScriptedSilo();
+        var (process, _) = StartAsync(silo, HttpStatusCode.NotFound);
+        var run = process.RunAsync(stop.Token);
+        await silo.Read.WaitAsync(HangGuard);
+
+        PythonsOnDisk().Should().BeEmpty();
+        await stop.CancelAsync();
+        await run.WaitAsync(HangGuard);
+    }
+
+    private static async Task<HttpStatusCode> HealthAsync()
+    {
+        using var http = new HttpClient();
+        using var answer = await http.GetAsync(new Uri($"http://127.0.0.1:{HealthPort}{PoolHealthServer.Path}")).WaitAsync(HangGuard);
+        return answer.StatusCode;
+    }
+
+    private string[] PythonsOnDisk() =>
+        Directory.Exists(files.Combine(PythonSettings.FolderName, "garage"))
+            ? Directory.GetFileSystemEntries(files.Combine(PythonSettings.FolderName, "garage"))
+            : [];
+
+    private (PoolProcess Process, List<int> Exits) StartAsync(ScriptedSilo silo, HttpStatusCode backendAnswer, TimeProvider? clock = null, string? mirror = null, ILoggerFactory? loggers = null)
     {
         var variables = new Dictionary<string, string>
         {
@@ -83,14 +155,20 @@ public sealed class PoolProcessTests : IAsyncDisposable
             [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
             [PoolHealthSettings.PortVariable] = HealthPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
+        if (mirror is not null)
+        {
+            variables[PythonRuntime.ChoiceVariable] = "3.14";
+            variables[PythonRuntime.SourceVariable] = mirror;
+        }
+
         PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error).Should().BeTrue(error);
         var exits = new List<int>();
         var bound = new PoolExitBound(new FakeTimeProvider(), exits.Add, TextWriter.Null);
         var created = PoolProcess.TryCreate(
             settings!,
             [IPAddress.Parse("10.4.0.7")],
-            TimeProvider.System,
-            NullLoggerFactory.Instance,
+            clock ?? TimeProvider.System,
+            loggers ?? NullLoggerFactory.Instance,
             bound,
             (backend, _) => Task.FromResult<IPoolSiloRun>(silo.Bind(backend)),
             new AnsweringHandler(backendAnswer),

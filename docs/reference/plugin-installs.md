@@ -283,6 +283,10 @@ a rollback; and the update took only when every instance committed.
 | Failure for a version the baseline already reached | audited, the attempt cleared, nothing parked |
 | Refused by the workload library before it starts (`workload_update_refused`, for example a disabled or consent-held instance of the type) | the candidate is parked with that code and the library's reason, announced once; the sweep then skips it until it is approved, rejected or superseded |
 
+A candidate written in Python that does not fit the Python of the type's pool is held with `pool_python_unfit` and the
+reason, announced once. Every pass judges it again, and it installs by itself once the pool fits. The plugin's page
+offers no approval for it, because approving does not change the pool.
+
 A candidate of a type that has workloads is judged by the workload update review before anything is staged: when the
 review holds it back, it is parked with the review's reasons (refreshed when a later pass finds different ones) and the
 sweep stages nothing, writes no grant and counts no install for it; it goes ahead on the first pass the review clears
@@ -319,6 +323,7 @@ shows the same code and text. A refused install changes nothing: the version bef
 | `no_plugin_pool` | 409 | No plugin pool exists | Deploy a pool in Extensions > Plugins > Pools and make it the default, then install again |
 | `install_pool_required` | 409 | The type has no placement, no pool is the default, and the request names none | Name a pool, or make one the default |
 | `install_pool_differs` | 409 | The request names a pool other than the one the type runs in | Leave the pool out: an update keeps it. Move the type in Extensions > Plugins > Pools |
+| `pool_python_unfit` | 409 | The plugin is written in Python and the pool has no version it runs on, or is still installing its Python or could not. The text says which | Choose a fitting Python in the settings of the pool, use a pool that has it, or remove the reason the installation failed |
 | `install_pool_unknown` | 422 | The pool the request names does not exist, or was deleted while the install ran | Name an existing pool |
 | `requires_confirmation` | 409 | The release differs from the installed one in a way that needs a person's decision; the answer lists the [anomalies](plugin-distribution.md#update) | Review them, then install again with the acknowledgement |
 | `instance_not_named` | 400 | The type has instances and the request names none | Name the instance to update |

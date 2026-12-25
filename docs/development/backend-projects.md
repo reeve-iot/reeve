@@ -192,10 +192,40 @@ dotnet publish backend/src/Reeve.PluginHost.Native/Reeve.PluginHost.Native.cspro
 REEVE_LIBRARY_DIR=/tmp/libreeve dotnet test backend/tests/Reeve.PluginHost.Native.Tests/Reeve.PluginHost.Native.Tests.csproj
 ```
 
+`PythonPluginInPoolTests` in `Reeve.Api.IntegrationTests` takes a signed Python plugin through the backend and a real pool
+process: refused by a pool without Python, installed, started, commanded, held back at an update that needs a newer Python,
+and uninstalled. In CI the job `native-plugins` runs it on amd64 with the packages of the SDK version this repository uses.
+The test serves the package and the pool's Python itself and downloads nothing. It runs on linux-x64,
+needs a C compiler with the static C library, and is skipped unless these variables name its parts:
+
+| Variable | Directory |
+|---|---|
+| `REEVE_LIBRARY_DIR` | The library published above, from the same sources: a pool refuses the library of another build |
+| `REEVE_PYTHON_PACKAGES_DIR` | `reeve-plugin` and `reeve-plugin-dev`, installed with `uv pip install --target <directory> reeve-plugin reeve-plugin-dev` |
+| `REEVE_PYTHON_HOME_DIR` | A standalone Python that a pool offers, such as the one `uv python install 3.13` installs |
+
 `Reeve.PluginHost.Tests` holds the tests of the launcher and of the processes in the pool. Its build compiles the
 launcher and a test program with `cc`. A test that needs a newer Landlock than the kernel has is skipped.
 `backend/native/launch/test-in-pool-image.sh` runs the launcher's tests in the runtime image of the pool. In CI the job
 `native-plugins` runs both on each architecture, and the unit-test job leaves `Reeve.PluginHost.Native.Tests` out.
+
+`backend/tests/Reeve.PluginHost.Tests/Python/test-upstream-python.sh` runs plugins in Python with what a pool really
+downloads. It builds the image of the pool, and in it the pool's code installs every Python version a pool offers from
+python-build-standalone and runs two plugins on each: the example of `reeve-sdk`, and a probe that uses two compiled
+packages, `orjson` and `cryptography`, and HTTPS. A server of the test has a certificate the probe is told to trust, and
+`github.com` one that only the certificate store of the image can vouch for. When upstream renames its files, the test
+fails with the version a pool does not find and the names upstream has. The script needs Docker, the .NET SDK,
+[`uv`](https://docs.astral.sh/uv/) 0.14 or newer, a C compiler and the internet, and takes
+two options:
+
+| Option | |
+| --- | --- |
+| `--sdk` | A checkout of `reeve-sdk`, whose last commit is taken, or a branch, tag or commit of it on GitHub. Without the option it is the release this repository uses |
+| `--image` | An image of the pool that is there already, built from the same sources. Without the option the script builds one |
+
+`.github/workflows/upstream-python.yml` runs the script every Wednesday on x64 and arm64, and by hand with
+`gh workflow run upstream-python.yml --ref <branch> -f sdk=<revision>`. It never runs on a pull request, because it
+depends on what others publish. Elsewhere these tests are skipped.
 
 The unit-test job arms the runtime's crash report for every process of its test step, and writes no dump file. When one
 of them crashes (a fault in native code, an abort, `Environment.FailFast` or an unhandled managed exception), the failed

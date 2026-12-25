@@ -1,0 +1,27 @@
+{
+  "pluginTypeId": "probe",
+  "displayName": "Probe",
+  "version": "1.0.0",
+  "executable": "python-plugin",
+  "python": { "versions": ["3.12", "3.13", "3.14", "3.15"] },
+  "minSdkVersion": "1.15.0",
+  "permissions": [],
+  "declared": {
+    "schemaVersion": 1,
+    "factory": {
+      "displayName": "Probe",
+      "description": "Uses compiled packages and HTTPS.",
+      "category": "Input",
+      "configurationSchema": [
+        { "name": "authority", "label": "Authority", "type": "Text", "required": true, "sensitive": false, "defaultValue": null, "description": null, "options": null },
+        { "name": "port", "label": "Port", "type": "Integer", "required": true, "sensitive": false, "defaultValue": null, "description": null, "options": null }
+      ],
+      "discoveryMatchers": [],
+      "requestedPermissions": [],
+      "requestedDeviceTypes": [],
+      "requestedHosts": [],
+      "supportsConfigFlow": false
+    },
+    "parts": { "blocks": [], "alertSubscribers": [] }
+  }
+}

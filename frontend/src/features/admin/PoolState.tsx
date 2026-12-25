@@ -19,6 +19,7 @@ export function PoolState({ pool }: { pool: PluginPoolResponse }) {
           This backend replica holds no client for this pool
         </Typography>
       )}
+      {pool.python && <Typography variant="body2" color="textSecondary">{pool.python}</Typography>}
     </>
   )
 }

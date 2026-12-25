@@ -5,27 +5,36 @@ using Makaretu.Dns;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Mdns;
 
 public sealed partial class MdnsDiscoveryProvider : IDiscoveryProvider
 {
+    private const string Domain = ".local";
     internal static readonly TimeSpan ScanBudget = TimeSpan.FromSeconds(10);
     private readonly MdnsDiscoveryOptions options;
+    private readonly PluginRegistry plugins;
     private readonly ILogger<MdnsDiscoveryProvider> logger;
     private readonly TimeProvider timeProvider;
     private readonly Func<IMdnsScanTransport> transportFactory;
 
-    public MdnsDiscoveryProvider(IOptions<DiscoveryOptions> options, ILogger<MdnsDiscoveryProvider> logger, TimeProvider? timeProvider = null)
-        : this(options, logger, timeProvider ?? TimeProvider.System, static () => new MulticastScanTransport())
+    public MdnsDiscoveryProvider(
+        IOptions<DiscoveryOptions> options, PluginRegistry plugins, ILogger<MdnsDiscoveryProvider> logger, TimeProvider? timeProvider = null)
+        : this(options, plugins, logger, timeProvider ?? TimeProvider.System, static () => new MulticastScanTransport())
     {
     }
 
     internal MdnsDiscoveryProvider(
-        IOptions<DiscoveryOptions> options, ILogger<MdnsDiscoveryProvider> logger, TimeProvider timeProvider, Func<IMdnsScanTransport> transportFactory)
+        IOptions<DiscoveryOptions> options,
+        PluginRegistry plugins,
+        ILogger<MdnsDiscoveryProvider> logger,
+        TimeProvider timeProvider,
+        Func<IMdnsScanTransport> transportFactory)
     {
         this.options = options.Value.Mdns;
+        this.plugins = plugins;
         this.logger = logger;
         this.timeProvider = timeProvider;
         this.transportFactory = transportFactory;
@@ -68,15 +77,12 @@ public sealed partial class MdnsDiscoveryProvider : IDiscoveryProvider
         {
             mdns.Start();
 
-            foreach (var serviceType in options.ServiceTypes)
+            foreach (var serviceType in ServiceTypes())
             {
                 if (ct.IsCancellationRequested) break;
                 try
                 {
-                    var normalised = serviceType.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
-                        ? serviceType[..^6]
-                        : serviceType;
-                    mdns.QueryServiceInstances(normalised);
+                    mdns.QueryServiceInstances(serviceType);
                 }
                 catch (Exception ex)
                 {
@@ -90,6 +96,19 @@ public sealed partial class MdnsDiscoveryProvider : IDiscoveryProvider
         {
             try { mdns.Stop(); } catch { }
         }
+    }
+
+    private IEnumerable<string> ServiceTypes()
+    {
+        if (options.ServiceTypes.Length == 0)
+        {
+            return [];
+        }
+
+        return options.ServiceTypes
+            .Concat(plugins.MatcherIndex.ServiceTypesOf(ProviderType))
+            .Select(serviceType => serviceType.EndsWith(Domain, StringComparison.OrdinalIgnoreCase) ? serviceType[..^Domain.Length] : serviceType)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
     private static void ProcessAnswer(Message message, ConcurrentDictionary<string, MdnsServiceInfo> discovered)
@@ -145,6 +164,10 @@ public sealed partial class MdnsDiscoveryProvider : IDiscoveryProvider
         if (!info.Addresses.IsEmpty)
         {
             metadata["addresses"] = info.Addresses.Keys.Order(StringComparer.Ordinal).ToArray();
+        }
+        if (info.Addresses.Keys.Where(address => !address.Contains(':', StringComparison.Ordinal)).Min(StringComparer.Ordinal) is { } address)
+        {
+            metadata["address"] = address;
         }
 
         var parts = info.InstanceName.Split('.');

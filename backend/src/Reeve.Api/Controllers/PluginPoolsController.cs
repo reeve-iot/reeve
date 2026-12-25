@@ -266,13 +266,14 @@ public sealed partial class PluginPoolsController(
         new(
             view.Id, view.Name, view.Connected, view.Since, view.Build,
             [.. view.Types.Select(ToResponse)],
-            view.RequiredProcesses, view.IsDefault, view.ApplicationId, view.Replicas, view.ActiveReplicas);
+            view.RequiredProcesses, view.IsDefault, view.ApplicationId, view.Replicas, view.ActiveReplicas, view.Python);
 
     private static PluginPoolTypeResponse ToResponse(PluginPoolTypeView type) =>
         new(
             type.PluginTypeId, type.DisplayName,
             [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
-                instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId))]);
+                instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId))],
+            type.Python, type.PythonRefusal);
 
     private static PluginPoolDetailsResponse ToResponse(PluginPoolDetailsView view) =>
         new(
@@ -314,8 +315,8 @@ public sealed partial class PluginPoolsController(
                 or PoolAssignmentRefusals.PoolNotConnectedCode
                 or PoolAssignmentRefusals.PoolNotAnsweringCode or PoolAssignmentRefusals.VerificationRefusedCode
                 or PoolAssignmentRefusals.AssignmentChangedCode
-                or PoolAssignmentRefusals.EgressProxyNotConfiguredCode or FeatureManagedException.ErrorCode
-                or CapabilitySwitchedOffException.ErrorCode => StatusCodes.Status409Conflict,
+                or PoolAssignmentRefusals.EgressProxyNotConfiguredCode or PoolAssignmentRefusals.PythonUnfitCode
+                or FeatureManagedException.ErrorCode or CapabilitySwitchedOffException.ErrorCode => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));

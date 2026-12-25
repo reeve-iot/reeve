@@ -69,6 +69,7 @@ internal sealed class PluginInstallAdmission(
         await JudgeSecretBindingsAsync(attempt, cancellationToken);
         await JudgeConsentAsync(attempt, cancellationToken);
         await RefusePoolAsync(attempt, cancellationToken);
+        await RefusePythonAsync(attempt, cancellationToken);
         await EnforceApprovalGateAsync(attempt, cancellationToken);
         await DeriveGrantAsync(attempt, cancellationToken);
         await workloadGates.EnforceNetworkAttachmentGateAsync(
@@ -190,6 +191,16 @@ internal sealed class PluginInstallAdmission(
 
         attempt.PlacementPoolId = target;
         attempt.PoolId = target!;
+    }
+
+    private async Task RefusePythonAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    {
+        if (attempt.Manifest.PythonPlugin is not { } plugin)
+            return;
+
+        var pool = await Pools.PoolPython.ReadAsync(db, workloadInstanceRepository, attempt.PoolId, cancellationToken);
+        if (pool.RefusalOf(plugin) is { } unfit)
+            await RefusePlacementAsync(attempt, PluginInstallFailedException.PoolPythonUnfitReason, unfit, cancellationToken);
     }
 
     private async Task RefusePlacementAsync(PluginInstallAttempt attempt, string reason, string message, CancellationToken cancellationToken)

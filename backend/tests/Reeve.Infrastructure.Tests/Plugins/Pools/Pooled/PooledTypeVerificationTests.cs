@@ -264,6 +264,22 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
+    public async Task A_type_refused_for_the_python_of_its_pool_is_accepted_once_the_pool_has_a_fitting_one()
+    {
+        grains.Fail(new CallResult.Failed(new Fault(PluginCallCodes.PythonUnfit, "The pool 'garage' has no Python.", new Dictionary<string, string>())));
+
+        var refused = await Refusal(PooledFactories.MinimalDeclaration).GuardedAsync("the refusal");
+        grains.Answer(Described(PooledFactories.MinimalDeclaration));
+        await Ensure(PooledFactories.MinimalDeclaration).GuardedAsync("the verification after the pool got its Python");
+
+        refused.Code.Should().Be(PluginCallCodes.PythonUnfit);
+        refused.Message.Should().Be("The pool 'garage' has no Python.");
+        grains.Requests.Should().HaveCount(2);
+        raised.Should().BeEmpty("no part is withdrawn");
+        await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
+    }
+
+    [Fact]
     public async Task A_difference_refuses_and_names_the_member_path_and_no_value()
     {
         grains.Answer(Described(WithBlock(Block() with { DisplayName = "Changed Display Name" })));

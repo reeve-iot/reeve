@@ -250,8 +250,10 @@ the ones the deploy dialog and the pool's settings form show.
 | Health | `http`, `GET /healthz` on port 8081 as readiness probe only |
 | `security.runAsUser`, `security.fsGroup` | 1654, the image's own user |
 | `security.readOnlyRootFilesystem` | `true` |
+| `python` | [The Python the pool installs](#python-plugins-in-a-pool): `none`, `recommended`, `latest`, `3.15`, `3.14`, `3.13` or `3.12` |
+| `pythonSource` | The address of [a mirror for Python](#python-plugins-in-a-pool), empty for `github.com` |
 
-Reeve gives the workload its environment; none of it is a parameter.
+Reeve gives the workload its environment. `REEVE_POOL_PYTHON` and `REEVE_POOL_PYTHON_SOURCE` come from parameters.
 
 | Variable | Source |
 |---|---|
@@ -262,6 +264,8 @@ Reeve gives the workload its environment; none of it is a parameter.
 | `REEVE_POOL_SILO_PORT` | `11111`, the port the replicas of the pool use to talk to each other. The workload exposes it |
 | `REEVE_POOL_GATEWAY_PORT` | `30000`, the gateway port: the one the backend connects to. The workload exposes it |
 | `REEVE_POOL_HEALTH_PORT` | `8081`, the port of the pool's health endpoint, which answers `GET /healthz` with 200 while the process is an active replica of the pool and 503 otherwise ([the health endpoint](#the-pools-health-endpoint)). The workload exposes it |
+| `REEVE_POOL_PYTHON` | The parameter `python`. Without the variable the pool has no Python |
+| `REEVE_POOL_PYTHON_SOURCE` | The parameter `pythonSource`, left out when it is empty |
 | `XDG_CACHE_HOME` | `/tmp/.cache` |
 
 The pool process also reads the optional `REEVE_POOL_ADVERTISED_ADDRESS`, with `REEVE_POOL_ADVERTISED_SILO_PORT` and
@@ -301,6 +305,51 @@ know:
   of a pool](#network-egress-of-a-pool)).
 
 A native plugin has no workloads: its publisher cannot ship a sidecar with it.
+
+## Python plugins in a pool
+
+A plugin written in Python is a native plugin that brings its code and its packages but no interpreter. It runs only in
+a pool whose setting **Python** gives it a version it accepts. The setting is in the deploy dialog and in the pool's
+settings form, and the pool restarts with it.
+
+| Choice | The pool installs |
+|---|---|
+| Recommended | The newest patch of the version Reeve recommends, now 3.14. An update of Reeve can move it to a later version |
+| Latest | The newest Python that is not a preview. It moves to a new version, such as 3.16, at the first start after its release |
+| Python 3.15, 3.14, 3.13 or 3.12 | The newest patch of that version |
+
+- **Which plugins fit.** A plugin names either the versions it runs on, which is usual when it brings compiled packages,
+  or the earliest one. A plugin of the first kind needs a pool that stays on one of its versions, so it does not fit
+  *Latest*.
+- **Where the panel shows it.** The version list of a plugin says which Python each version runs on, and offers no install
+  when no pool fits. The install dialog shows the Python of each pool, and a pool that does not fit cannot be chosen and
+  says why; the default pool is preselected only when it fits. A pool's card shows its Python and a warning with what to
+  do at each plugin that does not fit.
+- **The installation.** Each time the pool starts it looks up the newest patch in the latest release of
+  [python-build-standalone](https://github.com/astral-sh/python-build-standalone) and downloads it unless it has it already. A running pool does not change its Python. A firewall has to let the pool reach `github.com`
+  and `release-assets.githubusercontent.com`. The pool compares the download with the SHA-256 in the list of the same
+  release. This finds a damaged file; it does not protect against a release that is itself malicious. The download is
+  about 30 MB and takes about 100 MB of `/var/lib/reeve`. Every replica does this for itself, and again in a new
+  container or pod. The pool deletes every other version.
+- **The wait.** The pool takes no instance before Python is there, for at most 90 seconds. A pool that has a Python then
+  keeps it for this run. A pool without one starts and goes on installing; its Python plugins start within 5 minutes
+  after that is done.
+- **A mirror.** The setting **Python download address** is for a pool that does not reach GitHub: the address of a
+  directory, over `http` or `https`, with `SHA256SUMS` and the archives it names, copied from a release of
+  python-build-standalone. An address with a user name, a password, a query or a fragment is refused. The pool needs the
+  file
+  `cpython-<version>+<release>-<x86_64 or aarch64>-unknown-linux-gnu-install_only_stripped.tar.gz` and takes the newest
+  one the directory lists for the chosen version. It then asks no other address.
+- **Without internet access** a pool that already has a fitting Python in its container keeps it and logs a Warning. A
+  pool without one logs the reason as an Error and runs all the same. Its other plugins are not affected. A Python plugin
+  does not start and gives the reason, and each new start, at most 5 minutes later, tries the download again. Meanwhile
+  an install, an update or a move of a Python plugin into the pool is refused with the same reason, and an automatic
+  update is held with it.
+- **A plugin in a pool without a fitting Python** does not start. Its instances say what to do, and start
+  by themselves within 5 minutes after the pool has it. An automatic update to a version that does not fit is held; the
+  plugin's page says what to change, and the update installs by itself once the pool fits.
+- **The separation** is that of a native plugin. The process can read the pool's Python. With Landlock in
+  the kernel it cannot change it; without Landlock it can, because it runs as the user of the pool.
 
 ## The pool's ports
 
@@ -497,7 +546,7 @@ plugin type is in no pool.
 The request is refused before anything changes in these cases, each with a code and a text the dialog shows:
 `pool_not_connected` (the pool has no connected client on this replica: start it, or wait until its workload runs),
 `type_not_offered`, `type_not_pooled`, `pool_unknown`, `egress_proxy_not_configured` (a type that uses network egress,
-below), `verification_refused`, `pool_not_answering`, `assignment_changed` (another request changed the type at the same
+below), `pool_python_unfit` (a plugin in Python that does not run on the pool's), `verification_refused`, `pool_not_answering`, `assignment_changed` (another request changed the type at the same
 moment: read the tab and try again), `capability_switched_off`, and `plugin_files_unreadable` when the
 backend cannot list the type's files. [What each means and what the backend
 does](../architecture/plugins.md#a-move-reports) is in the architecture; [what to
@@ -729,8 +778,8 @@ pool's log names them in a Warning when it is back. If it happens again, disable
 - **A failed start** is tried again with growing delays: at the next pass, then after 30 seconds, 90 seconds and so on,
   at most 15 minutes.
 - **A native plugin whose process ended** counts as a failed start. Five minutes of running clear the count.
-- **A refused start** (the build does not match its manifest, or its code holds no plugin of the type) is tried
-  again every 5 minutes.
+- **A refused start** (the build does not match its manifest, its code holds no plugin of the type, or the pool has no
+  Python it runs on) is tried again every 5 minutes.
 - **At once.** Either is tried again at once when the type's build, the instance's configuration or the type's grant
   changes, and when you disable the instance and enable it again.
 - **Not ready.** An instance whose type the backend has not loaded in the installed version yet, as during an upgrade,

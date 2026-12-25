@@ -421,9 +421,11 @@ moves.
 | The request | The pool has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
 | The request | The assignment already names the pool | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops. A type with no row is assigned like any other: the pool verifies it and the save writes the row, which starts the type's waiting instances on every replica |
 | The request | The host has no egress proxy address (`Plugins:Pools:EgressProxy` is not set), and the type's effective grant holds `http.outbound`: the type's requested permissions limited by the stored grant, resolved without building host services | `egress_proxy_not_configured`, 409; the text names the type and the pool and tells the operator to set the section, restart the backend and try again | Nothing is written and nothing stops; the pool's connection is not looked at |
+| The request | The installed version of the type is written in Python and the pool's setting `python`, as saved, offers no version it runs on | `pool_python_unfit`, 409; the text names the version, the Python it needs, what the pool has and what to choose | Nothing is written and nothing stops; the pool's connection is not looked at |
 | The request | This replica's client of the pool is not connected | `pool_not_connected`, 409; the text says the pool is "not connected" | Nothing is written and nothing stops |
 | The request | The type's assembly cannot be read on this replica, or its build cannot be listed for a pool | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 409), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
 | The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name and with the sentence that says what ends the kept refusal | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the backend's process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the backend's restart; a restart of a pool's process, the default pool's included, clears no refusal |
+| The request | The pool answered the verification with `pool_python_unfit`: the Python it has installed does not fit, or it has none because the installation failed or still runs | `pool_python_unfit`, 409, with the pool's text | Nothing is written and nothing stops |
 | The request | The verification call to the pool failed: the pool was not connected (`pool_not_running`), its client lost the connection (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`, or `plugin_files_unavailable` when it could not fetch or check the build's files) | `pool_not_answering`, 409, with the failure's text | Nothing is written and nothing stops |
 | The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed`, 409 | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
 | The request | The pool was deleted between this request's read and its save | `pool_unknown`, 404 | Nothing is written and no audit entry is made |
@@ -432,7 +434,7 @@ moves.
 | While the type moves | A flow call is in progress | Nothing is cut: the call finishes in the old pool, as the scope is a scope grain of it | The next call opens its scope in the assigned pool |
 
 The assignment answers `pool_unknown` as 404 and `type_not_offered`, `type_not_pooled`, `egress_proxy_not_configured`,
-`pool_not_connected`, `pool_not_answering`, `verification_refused`,
+`pool_python_unfit`, `pool_not_connected`, `pool_not_answering`, `verification_refused`,
 `assignment_changed`, `feature_managed` and `capability_switched_off` as 409, each with the code as `errorCode` and the
 refusal's text as the detail.
 A type that is not found is answered 404, as the permissions of a type are. Files of the type that this host cannot read
@@ -1729,7 +1731,7 @@ it retries any start.
 
 A failure that does not judge the artifact keeps nothing: a `PluginFilesUnreadableException` (this host cannot list the
 build, so no describe is sent and the use fails with the text that names the file), `plugin_files_unavailable` (the pool
-could not fetch or check the files), `pool_not_running` (the replica's client of the pool is not connected when the describe is to be
+could not fetch or check the files), `pool_python_unfit` (the pool has no Python the plugin runs on), `pool_not_running` (the replica's client of the pool is not connected when the describe is to be
 sent), `deadline_exceeded` (the pool '{id}' did not describe the type within 30 s),
 `session_ended` (the pool ended while the build was listed or the describe was running, or this replica was not
 registered with the pool within 10 seconds; the text names the pool), `busy` and `handler_failed`, a fault of the pool's handler, fail the use that asked, and the next use
@@ -1751,8 +1753,32 @@ gives to a .NET plugin, compiled to a native library with a C interface. The int
 [the SDK](https://github.com/reeve-iot/reeve-sdk/blob/main/native/README.md). The backend does not see the difference:
 its calls and the plugin's `host.*` calls are the same envelope, and the pool passes them on.
 
+**A plugin in Python.** The member `python` of the build's `reeve-native.json` says which Python it runs on:
+`{ "versions": ["3.14", "3.15"] }` for these versions only, or `{ "minimum": "3.13" }` for that one and every later one.
+Its program loads the interpreter that [the pool installed](../operations/plugin-pools.md#python-plugins-in-a-pool). A
+pool without a Python that fits, or whose installation failed or still runs, refuses to start the plugin with
+`pool_python_unfit` and the reason. That is no verdict on the build:
+an instance that was refused starts by itself within 5 minutes after the pool got a fitting Python, or at once when it is
+started by hand. The program gets the interpreter's directory as `REEVE_PYTHON_HOME`, and may read it.
+
+The backend refuses such a plugin earlier, with the same code. It reads the setting `python` from the parameters saved
+for the pool's application (`PoolPython`) and judges the manifest by the rule the pool uses (`PythonFit`): at an
+install and an update before anything is downloaded, and at an assignment. A setting that names a version accepts a
+plugin that includes that version; the latest Python accepts only a plugin with a `minimum`, because one that lists
+versions would stop at the next Python. When the
+pool answers `pool_python_unfit` to the check of an install, an update or an assignment, that is refused with the pool's
+text. An automatic update that does not fit is held in the subscription with the code and the text; every pass judges it
+again, so it installs by itself once the pool fits.
+
+The panel applies no rule of its own. Each release of `GET api/plugins/repositories/{id}/releases` that is in Python
+carries `python`: what it needs, the pools that do not fit with the reason for each, and `refusal` when it cannot be
+installed at all, because its type's pool or every pool does not fit. The pools are read once for the whole list, and
+only when a release in it is in Python. `GET api/plugins/pools` gives the Python of each pool, and `python` and
+`pythonRefusal` for each type in it.
+
 **One process per build.** All instances and type scopes of one build of a type on one pool replica share a process. It starts with
-the first use and has 15 s to get ready. It ends 30 s after the last use, or at once when the type is released. An
+the first use and has 15 s to get ready. It ends 30 s after the last use, or 10 minutes after the last step of a
+configuration or repair flow, whichever is later, and at once when the type is released. An
 update starts a second process for the new build, and the old one ends with its last instance.
 
 **What the process may do.** The pool starts it through a small launcher, `reeve-launch`, which sets the limits and then
@@ -1761,7 +1787,7 @@ becomes the program:
 | | |
 |---|---|
 | Files | With Landlock in the kernel: its build, `/usr`, `/bin`, `/lib`, `/lib64`, `/etc` and `/sys` to read, a few entries of `/proc` and `/dev`, and one private directory to write, which is its working directory, `HOME` and `TMPDIR` and is deleted when the process ends |
-| Environment | `HOME`, `TMPDIR`, `LD_LIBRARY_PATH`, `REEVE_SOCKET`, `TZ` and `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`. Nothing of the pool's environment, so not the pool's token |
+| Environment | `HOME`, `TMPDIR`, `LD_LIBRARY_PATH`, `REEVE_SOCKET`, `TZ` and `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`, and `REEVE_PYTHON_HOME` for a plugin in Python. Nothing of the pool's environment, so not the pool's token |
 | Memory | 512 MiB of data, or the value of [`REEVE_POOL_NATIVE_MEMORY_LIMIT_MB`](../operations/plugin-pools.md#settings-of-the-pool). The limit counts each process by itself and its data only. When the container runs out of memory, the kernel prefers a native plugin to the pool where it ends single processes; on Kubernetes it may end the whole container |
 | Processes | A process group of its own, which no program of it can leave: `setsid`, `setpgid` and every system call of another architecture, such as a 32-bit program makes, fail with `EPERM`, except on a kernel without seccomp filters. What it started ends with it, and it ends with the pool. No core dump, no new privileges, a lower CPU priority than the pool |
 | Signals | With Landlock 6 or later (Linux 6.12) it cannot signal the pool or another plugin |
@@ -2542,6 +2568,7 @@ path is proven by the rows that name `GrainRunScopeBlockTests`, `ScopeGrainOpeni
 | A block of a run on either replica executes in the pool through the scope grain, and a secret input is revealed by the replica that runs the workflow even when another replica is registered | `GrainRunScopeBlockTests` |
 | A workflow run at either replica runs a block of a pooled type and gets a secret input revealed, and a run scope whose home replica stopped is closed and answers `NotRunning` | `PoolHostBlocksAcrossReplicasTests` (the integration project) |
 | A scope whose home leaves the live replicas is closed in the pool, an open scope is not collected while idle, and a scope closed while its open runs is closed again when the open completes | `ScopeGrainOpeningTests` |
+| The scopes of one flow open on the same replica of a pool with several | `FlowReplicaTests` |
 | A block call after the pool closed the scope fails as the retryable `plugin-pool-lost` and the next attempt opens a new scope | `GrainRunScopeBlockTests` |
 | A script host call of a block is served by the replica that runs the workflow as the run's owner and execution | `GrainRunScopeBlockTests` |
 
@@ -4252,8 +4279,10 @@ action submit for an instance that is not running answers `NotRunning` without o
 no pooled factory in the registry fails with an `InvalidOperationException` that names the type.
 
 **Any replica runs the flow.** A flow of a pooled type keeps its work in the pool, in the type's factory of one pool
-process. In a pool with several replicas the next configuration step can open its scope on another process, whose
-factory holds none of it. The replica opens the scope of the call through `ITypeScopeGrain`, whose key is the type id
+process. In a pool with several replicas the scopes of one flow open on one of them, which the backend picks by the
+subject from the active replicas (`ClusterClientScopeGrains`), so the next step finds what the step before kept, such as
+an open connection to a device that shows a pairing code. When a replica joins or leaves between two steps, the next one can
+open on another replica, whose factory holds none of it. The replica opens the scope of the call through `ITypeScopeGrain`, whose key is the type id
 and the binding's id, so no two calls share a scope. `Open` carries the binding, the subject (the pending instance of a
 configuration or options flow, the instance of an action or repair flow), the grant of the restricted host services and
 the replica's id, so the pool's host calls of the step return to the replica that issued it. `Close` names the binding
@@ -4278,7 +4307,7 @@ the caller does not wait for that. Whoever built the host services still owns an
 | --- | --- | --- |
 | Configuration start | none (a grant with no facade and no egress) | the caller's subject |
 | Configuration submit | the context's host services | the caller's subject |
-| Configuration ended | none | a new id |
+| Configuration ended | none | the pending instance of the flow |
 | Repair start | none | the instance id |
 | Repair submit | the context's host services | the instance id |
 | Action submit | the context's host services | the instance id |

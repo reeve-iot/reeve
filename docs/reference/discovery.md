@@ -84,8 +84,9 @@ unfiltered view when devices were found but none are claimed.
 
 The values shown are the defaults. `InventoryTtlMinutes` is how long a hardware-inventory row counts as present.
 
-`MaxCandidates` is a hard cap; the oldest rows are evicted when it is exceeded. Setting `Mdns.ServiceTypes` to `[]`
-disables multicast discovery entirely.
+`MaxCandidates` is a hard cap; the oldest rows are evicted when it is exceeded. A scan browses the service types of
+`Mdns.ServiceTypes` and those that the `mdns` matchers of the installed plugins name as `serviceType`. Setting
+`Mdns.ServiceTypes` to `[]` disables multicast discovery entirely.
 
 ## Troubleshooting
 

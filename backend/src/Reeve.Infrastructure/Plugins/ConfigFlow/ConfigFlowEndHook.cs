@@ -96,7 +96,7 @@ public sealed class ConfigFlowEndHook(
 
         if (await ResolveFactoryAsync(flow.PluginTypeId, ct) is { } factory)
         {
-            await flows.ConfigEndedAsync(flow.PluginTypeId, factory, flow.FlowId, reason, ct);
+            await flows.ConfigEndedAsync(flow.PluginTypeId, factory, flow.FlowId, flow.PendingPluginInstanceId ?? Guid.NewGuid(), reason, ct);
         }
     }
 

@@ -204,6 +204,25 @@ describe('PluginRepositoryDetailPage', () => {
     expect(fitting.closest('tr')).toHaveTextContent('acme-fooPlatforms: linux-x64, linux-arm64')
   })
 
+  it('shows the Python a version needs and does not install one that no pool fits', async () => {
+    const refusal = 'No pool has a Python this version runs on. Choose Python 3.15 in the settings of a pool.'
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([
+      { ...releaseFixture, id: 'id-2.0.0', version: '2.0.0', python: { needed: 'Python 3.15', unfitPools: [{ poolId: 'default', reason: refusal }], refusal } },
+      { ...releaseFixture, python: { needed: 'Python 3.14, 3.15', unfitPools: [], refusal: null } },
+    ])
+
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+
+    const refused = await screen.findByTestId('release-action-2.0.0')
+    const fitting = screen.getByTestId('release-action-1.2.3')
+    await waitFor(() => expect(fitting).toBeEnabled())
+    expect(refused).toBeDisabled()
+    expect(refused).toHaveAttribute('title', refusal)
+    expect(refused.closest('tr')).toHaveTextContent(refusal)
+    expect(fitting.closest('tr')).toHaveTextContent('Runs on Python 3.14, 3.15')
+  })
+
   it('opens the install dialog and submits the right payload', async () => {
     vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
     vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])

@@ -5,8 +5,8 @@ internal static class PluginFailureText
     public static string Describe(Exception exception)
     {
         var cause = exception.GetBaseException();
-        return cause is FileNotFoundException or FileLoadException or BadImageFormatException
-            ? DescribeLoadFailure(cause)
+        return cause is FileNotFoundException or FileLoadException or BadImageFormatException ? DescribeLoadFailure(cause)
+            : exception is INamedFailure { IsNameGeneral: true } ? exception.Message
             : $"{NameOf(exception)}: {exception.Message}";
     }
 

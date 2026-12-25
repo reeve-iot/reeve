@@ -1,5 +1,6 @@
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
 
@@ -13,6 +14,7 @@ public static class PoolAssignmentRefusals
     public const string VerificationRefusedCode = "verification_refused";
     public const string AssignmentChangedCode = "assignment_changed";
     public const string EgressProxyNotConfiguredCode = PooledCallFailures.EgressProxyNotConfigured;
+    public const string PythonUnfitCode = PluginCallCodes.PythonUnfit;
 
     public static PoolAssignmentRefusedException TypeNotOffered(string pluginTypeId, string installedVersion) =>
         new(TypeNotOfferedCode, $"The plugin type '{pluginTypeId}' is installed at version {installedVersion}, but this host does not offer that release. The type's registration record and its instances say why.");
@@ -37,4 +39,6 @@ public static class PoolAssignmentRefusals
 
     public static PoolAssignmentRefusedException EgressProxyNotConfigured(string pluginTypeId, string poolId) =>
         new(EgressProxyNotConfiguredCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': it uses network egress and no egress proxy address is configured (Plugins:Pools:EgressProxy). Nothing was changed; set the section, restart the backend and try again.");
+
+    public static PoolAssignmentRefusedException PythonUnfit(string problem) => new(PythonUnfitCode, problem);
 }

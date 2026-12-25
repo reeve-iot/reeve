@@ -140,11 +140,11 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
                 auditWriter, pluginInstanceManager, pluginTypes, pluginRegistry, workloadInstanceRepository, logger, consentEnforcer, workloadLifecycle, workloadGates),
             installCounts);
         autoUpdates = new PluginAutoUpdateProcessor(
-            db, auditWriter, clock, logger, activeUpdates, hostRuntime, options, installer, snapshots, stager);
+            db, auditWriter, clock, logger, activeUpdates, hostRuntime, options, installer, snapshots, stager, workloadInstanceRepository);
         synchronizer = new PluginRepositorySynchronizer(
             db, auditWriter, clock, ociClient, credentialStore, logger, rejectedOciTags, options, downloader, autoUpdates);
         repositories = new PluginRepositoryAdministration(
-            db, trustedKeysSource, authorizationService, auditWriter, clock, hostPolicy, activeUpdates, indexesConfig, capabilities, signatureRevalidation, repositorySyncs);
+            db, trustedKeysSource, authorizationService, auditWriter, clock, hostPolicy, activeUpdates, indexesConfig, capabilities, signatureRevalidation, repositorySyncs, workloadInstanceRepository, logger);
         trustedKeys = new TrustedSigningKeyAdministration(
             db, trustedKeysSource, trustedKeysConfig, authorizationService, auditWriter, clock, logger);
     }

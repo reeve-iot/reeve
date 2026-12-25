@@ -41,7 +41,7 @@ internal sealed class DirectPluginFlows(PluginRegistry pluginRegistry, IPluginIn
     }
 
     public async Task ConfigEndedAsync(
-        string pluginTypeId, IPluginFactory factory, string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken)
+        string pluginTypeId, IPluginFactory factory, string flowId, Guid subjectId, ConfigFlowEndReason reason, CancellationToken cancellationToken)
     {
         if (PluginCapabilities.Of<IConfigFlowFactory>(factory) is { } flowFactory)
         {

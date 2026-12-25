@@ -13,6 +13,7 @@ internal static class DescribeFaults
         PluginCallCodes.FactoryFailed,
         PluginCallCodes.HostTypeMissing,
         PluginCallCodes.PluginFailed,
+        PluginCallCodes.PythonUnfit,
         PoolCallCodes.ResponseTooLarge,
         PoolCallCodes.MalformedResponse,
     ];

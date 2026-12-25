@@ -1,6 +1,7 @@
 using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Reeve.PluginAbstractions;
 using Reeve.PluginPackaging;
@@ -17,9 +18,9 @@ internal sealed class NativePackage
 
     private const string DisplayName = "Acme Switch";
 
-    private static PluginDeclaration Declaration(string displayName) => PluginDeclarations.Of(new PluginTypeDescriptor(
+    private static PluginDeclaration Declaration(string displayName, IReadOnlyList<PluginConfigField> configuration) => PluginDeclarations.Of(new PluginTypeDescriptor(
         TypeId,
-        new PluginFactoryDescriptor(displayName, "Switches over the network", PluginCategory.InputOutput, [], [], [], [], [], false),
+        new PluginFactoryDescriptor(displayName, "Switches over the network", PluginCategory.InputOutput, configuration, [], [], [], [], false),
         new PluginPartsDescriptor([], [])));
 
     private readonly SortedDictionary<string, byte[]> files = new(StringComparer.Ordinal);
@@ -29,6 +30,10 @@ internal sealed class NativePackage
     public string Name { get; init; } = Executable;
 
     public IReadOnlyList<string> RuntimeIdentifiers { get; init; } = [X64, Arm64];
+
+    public string? Python { get; init; }
+
+    public IReadOnlyList<PluginConfigField> Configuration { get; init; } = [];
 
     public static byte[] Elf(string runtimeIdentifier, byte marker = 0, string glibc = "2.34")
     {
@@ -86,8 +91,11 @@ internal sealed class NativePackage
         return output.ToArray();
     }
 
-    public static byte[] PluginFile(string pluginTypeId, string version, string executable, string displayName = DisplayName) =>
-        Encoding.UTF8.GetBytes(new NativePluginFile(pluginTypeId, version, executable, Declaration(displayName)).ToJson());
+    public static byte[] PluginFile(string pluginTypeId, string version, string executable, string displayName = DisplayName, string? python = null, IReadOnlyList<PluginConfigField>? configuration = null) =>
+        Encoding.UTF8.GetBytes(new NativePluginFile(pluginTypeId, version, executable, Declaration(displayName, configuration ?? [])) { Python = Requirement(python) }.ToJson());
+
+    private static PythonRequirement? Requirement(string? python) =>
+        python is null ? null : PythonRequirement.Read(JsonSerializer.SerializeToElement(new JsonObject { ["python"] = JsonNode.Parse(python) }));
 
     public NativePackage With(string path, byte[] content)
     {
@@ -101,12 +109,14 @@ internal sealed class NativePackage
         return this;
     }
 
-    public NativePackage Built(byte marker = 0)
+    public NativePackage Built(byte marker = 0) => Built(runtimeIdentifier => Elf(runtimeIdentifier, marker));
+
+    public NativePackage Built(Func<string, byte[]> executable)
     {
         foreach (var runtimeIdentifier in RuntimeIdentifiers)
         {
-            With($"{runtimeIdentifier}/{Name}", Elf(runtimeIdentifier, marker));
-            With($"{runtimeIdentifier}/{NativePluginFile.FileName}", PluginFile(TypeId, Version, Name));
+            With($"{runtimeIdentifier}/{Name}", executable(runtimeIdentifier));
+            With($"{runtimeIdentifier}/{NativePluginFile.FileName}", PluginFile(TypeId, Version, Name, python: Python, configuration: Configuration));
         }
 
         return this;
@@ -154,8 +164,13 @@ internal sealed class NativePackage
                 ["sha256"] = Hash(files[$"{runtimeIdentifier}/{Name}"]),
                 ["minSdkVersion"] = "1.0.0",
             })]),
-            [PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(Declaration(DisplayName)),
+            [PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(Declaration(DisplayName, Configuration)),
         };
+        if (Python is not null)
+        {
+            manifest["python"] = JsonNode.Parse(Python);
+        }
+
         if (key is not null)
         {
             Sign(manifest, key);

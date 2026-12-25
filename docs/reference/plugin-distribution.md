@@ -526,8 +526,8 @@ nothing, because unattended installation is exactly where a takeover would land.
 install itself can see, such as a signature that is present but does not verify: the install's verdict parks the
 subscription with the anomalies it reported. A candidate parked on an anomaly other than a grant question (missing
 required permissions, changed hosts, device types to choose) is not downloaded or tried again until the operator
-decides. The operator either
-approves, which re-runs the full verified install against the parked candidate, or rejects,
+decides. One held because its pool has no fitting Python (`pool_python_unfit`) is judged again on every pass. The
+operator either approves, which re-runs the full verified install against the parked candidate, or rejects,
 which advances the version baseline without installing so the same version is never re-proposed.
 
 Look in on parked updates from time to time: a plugin in `PendingApproval` stays at its old version until somebody

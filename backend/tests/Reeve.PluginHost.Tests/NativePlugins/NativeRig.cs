@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginAbstractions;
@@ -12,6 +13,7 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Python;
 using Reeve.PluginHost.Tests.Files;
 using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Declarations;
@@ -23,6 +25,8 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
 {
     public const string TypeId = "sonoff";
 
+    public const string PoolId = "garage";
+
     public static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     public static readonly PluginDeclaration Declared = PluginDeclarations.Of(new PluginTypeDescriptor(
@@ -30,13 +34,15 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
         new PluginFactoryDescriptor("Sonoff", "Switches in the local network", PluginCategory.InputOutput, [], [], [], [], [], false),
         new PluginPartsDescriptor([], [])));
 
+    private static readonly string PluginFile = new NativePluginFile(TypeId, "1.0.0", "plugin", Declared).ToJson();
+
     private readonly FilesTestDirectory directory = new();
     private readonly ScriptedPluginFiles offered = new();
     private readonly EnvelopeDispatcher backend;
     private readonly PoolPluginFiles files;
     private readonly NativePluginSettings settings;
 
-    public NativeRig(long memoryLimitBytes = 0, string? launcherDirectory = null)
+    public NativeRig(long memoryLimitBytes = 0, string? launcherDirectory = null, PythonRuntime? python = null)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Native plugins run on Linux only.");
         var handlers = new PoolHandlerRegistry();
@@ -45,7 +51,7 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
         backend = new EnvelopeDispatcher(handlers, TimeProvider.System, Logs.CreateLogger("backend"));
         var prepared = Prepared();
         files = new PoolPluginFiles(prepared, this, TimeProvider.System, Logs.CreateLogger("files"));
-        settings = new NativePluginSettings(launcherDirectory ?? Path.GetDirectoryName(NativeTestTools.Launcher)!, memoryLimitBytes);
+        settings = new NativePluginSettings(launcherDirectory ?? Path.GetDirectoryName(NativeTestTools.Launcher)!, memoryLimitBytes) { PoolId = PoolId, Python = python };
         Native = new NativePluginHost(settings, prepared.PluginHomes, files, new LinkedServices(this, null!, null!, new NoReplicas(), new BindingHomes(), Logs), Time);
     }
 
@@ -59,12 +65,21 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
 
     public string Offer(params (string Name, string Does)[] script) => Offer(PoolBuild.Current, script);
 
-    public string Offer(string libraryBuild, params (string Name, string Does)[] script)
+    public string Offer(string libraryBuild, params (string Name, string Does)[] script) => Offer(libraryBuild, PluginFile, script);
+
+    public string OfferPython(string needed, params (string Name, string Does)[] script)
+    {
+        var file = JsonNode.Parse(PluginFile)!.AsObject();
+        file["python"] = JsonNode.Parse(needed);
+        return Offer(PoolBuild.Current, file.ToJsonString(), script);
+    }
+
+    private string Offer(string libraryBuild, string pluginFile, (string Name, string Does)[] script)
     {
         Dictionary<string, byte[]> build = new()
         {
             ["plugin"] = File.ReadAllBytes(NativeTestTools.Plugin),
-            [NativePluginFile.FileName] = Bytes(new NativePluginFile(TypeId, "1.0.0", "plugin", Declared).ToJson()),
+            [NativePluginFile.FileName] = Bytes(pluginFile),
             ["on/hello"] = Bytes(Json(new LinkHello(libraryBuild, TypeId, null), LinkJson.Default.LinkHello)),
         };
         foreach (var (name, does) in script)
@@ -76,6 +91,8 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
     }
 
     public void StartPoolAgain() => Prepared();
+
+    public string OfferBuild(string pluginTypeId, string directory) => offered.OfferDirectory(pluginTypeId, directory);
 
     public string OfferForeign() => offered.Offer(TypeId, ("Plugin.dll", [1, 2, 3]));
 
@@ -137,7 +154,7 @@ internal sealed class NativeRig : IPoolCaller, IHostObservers, IPoolHostObserver
 
     private PoolFileDirectory Prepared()
     {
-        var prepared = PoolFileDirectory.Resolve("garage", directory.Root);
+        var prepared = PoolFileDirectory.Resolve(PoolId, directory.Root);
         prepared.Prepare();
         return prepared;
     }

@@ -8,6 +8,7 @@ using NSubstitute;
 using Orleans;
 using Orleans.Configuration;
 using Orleans.Hosting;
+using Orleans.Metadata;
 using Orleans.Providers;
 using Orleans.Runtime;
 using Orleans.Runtime.Hosting;
@@ -32,16 +33,19 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
     private IHost silo;
     private readonly int siloPort;
     private readonly Func<PoolLifecycle?, TimeProvider?, Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)>> build;
+    private readonly Func<IScopeHost, Task<IHost>> join;
+    private readonly List<IHost> joined = [];
     private readonly List<IHost> clientHosts = [];
     private readonly GatewayConnections connections;
     private readonly int gatewayPort;
 
-    private EnvelopeCluster(IHost silo, PoolHandlerRegistry handlers, PoolEnvelopeRuntime runtime, ObserverHostCaller host, HostReplicas replicas, int gatewayPort, RecordingGrainStorage storage, int siloPort, GatewayConnections connections, Func<PoolLifecycle?, TimeProvider?, Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)>> build)
+    private EnvelopeCluster(IHost silo, PoolHandlerRegistry handlers, PoolEnvelopeRuntime runtime, ObserverHostCaller host, HostReplicas replicas, int gatewayPort, RecordingGrainStorage storage, int siloPort, GatewayConnections connections, Func<PoolLifecycle?, TimeProvider?, Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)>> build, Func<IScopeHost, Task<IHost>> join)
     {
         this.silo = silo;
         this.siloPort = siloPort;
         this.connections = connections;
         this.build = build;
+        this.join = join;
         Storage = storage;
         Handlers = handlers;
         Runtime = runtime;
@@ -81,7 +85,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         lifecycleHandlers.Seal();
         var connections = new GatewayConnections();
         RecordingGrainStorage? storage = null;
-        async Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)> Build(PoolLifecycle? withLifecycle, TimeProvider? withClock)
+        async Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)> Build(PoolLifecycle? withLifecycle, TimeProvider? withClock, (int Silo, int Gateway) ports, IPEndPoint? primary, IScopeHost? withScopes)
         {
             ObserverHostCaller? host = null;
             HostReplicas? replicas = null;
@@ -90,7 +94,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
             builder.Services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
             builder.UseOrleans(orleans =>
             {
-                orleans.UseLocalhostClustering(siloPort, gatewayPort, null, Cluster, Cluster);
+                orleans.UseLocalhostClustering(ports.Silo, ports.Gateway, primary, Cluster, Cluster);
                 orleans.Configure<SiloMessagingOptions>(options => options.ClientDropTimeout = TimeSpan.FromSeconds(1));
                 orleans.Configure<SiloConnectionOptions>(options => options.ConfigureGatewayInboundConnection(connections.Observe));
                 orleans.Services.AddGrainStorage(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME, (services, _) =>
@@ -100,7 +104,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
                     var homes = new BindingHomes();
                     replicas = new HostReplicas(new RegistryHostObservers(services.GetRequiredService<IGrainFactory>(), PoolId), homes, hostClock ?? TimeProvider.System, NullLogger.Instance);
                     host = new ObserverHostCaller(replicas, homes, hostClock ?? TimeProvider.System, "silo-test");
-                    runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, withClock ?? TimeProvider.System, NullLogger.Instance, withLifecycle ?? ScriptedLifecycle.Idle(), scopes ?? InertScopeHost.Instance);
+                    runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, withClock ?? TimeProvider.System, NullLogger.Instance, withLifecycle ?? ScriptedLifecycle.Idle(), withScopes ?? InertScopeHost.Instance);
                     return runtime;
                 });
             });
@@ -111,8 +115,32 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
             return (started, runtime!, host!, replicas!);
         }
 
-        var first = await Build(lifecycle, runtimeClock);
-        return new EnvelopeCluster(first.Silo, handlers, first.Runtime, first.Host, first.Replicas, gatewayPort, storage!, siloPort, connections, Build);
+        var first = await Build(lifecycle, runtimeClock, (siloPort, gatewayPort), null, scopes);
+        return new EnvelopeCluster(first.Silo, handlers, first.Runtime, first.Host, first.Replicas, gatewayPort, storage!, siloPort, connections, (withLifecycle, withClock) => Build(withLifecycle, withClock, (siloPort, gatewayPort), null, scopes), JoinAsync);
+
+        async Task<IHost> JoinAsync(IScopeHost withScopes) =>
+            (await Build(lifecycle, runtimeClock, FreePortPair(), new IPEndPoint(IPAddress.Loopback, siloPort), withScopes)).Silo;
+    }
+
+    public async Task JoinSiloAsync(IScopeHost scopes)
+    {
+        var second = await join(scopes);
+        joined.Add(second);
+        var address = second.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var manifests = silo.Services.GetRequiredService<IClusterManifestProvider>();
+        if (manifests.Current.Silos.ContainsKey(address))
+        {
+            return;
+        }
+
+        await foreach (var manifest in manifests.Updates.WithCancellation(guard.Token))
+        {
+            if (manifest.Silos.ContainsKey(address))
+            {
+                return;
+            }
+        }
     }
 
     public async Task RestartSiloAsync(PoolLifecycle lifecycle, TimeProvider? runtimeClock = null)
@@ -178,6 +206,12 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         foreach (var host in clientHosts)
+        {
+            await host.StopAsync();
+            host.Dispose();
+        }
+
+        foreach (var host in joined)
         {
             await host.StopAsync();
             host.Dispose();

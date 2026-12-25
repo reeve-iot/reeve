@@ -3,6 +3,7 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -40,6 +41,10 @@ public sealed class PluginPoolCheck
             refusal.VerificationProblem is not null && PooledTypeVerification.RefusesTheBuild(refusal.Code))
         {
             throw new PluginInstallFailedException(refusal.Code, refusal.VerificationProblem!, refusal);
+        }
+        catch (PooledPluginCallException unfit) when (unfit.Code == PluginCallCodes.PythonUnfit)
+        {
+            throw new PluginInstallFailedException(PluginInstallFailedException.PoolPythonUnfitReason, unfit.Message, unfit);
         }
         catch (PluginFilesUnreadableException unreadable)
         {

@@ -183,6 +183,34 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     expect(dll).not.toHaveTextContent('Platforms')
   })
 
+  it('shows the Python a version needs, says when no pool fits, and shows nothing for a plugin without Python', async () => {
+    const refusal = 'No pool has a Python this version runs on. Choose Python 3.15 in the settings of a pool.'
+    mockApis()
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([
+      release({
+        version: '2.10.0',
+        python: { needed: 'Python 3.15', unfitPools: [{ poolId: 'default', reason: 'The pool has Python 3.14.' }], refusal },
+      }),
+      release({
+        version: '2.8.0',
+        python: { needed: 'Python 3.13 or later', unfitPools: [{ poolId: 'attic', reason: 'The pool has no Python.' }], refusal: null },
+      }),
+      release({ version: '2.7.0' }),
+    ])
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    const fitting = await screen.findByTestId('version-row-2.8.0')
+    await waitFor(() => expect(within(fitting).getByTestId('version-action-2.8.0')).toBeEnabled())
+    expect(fitting).toHaveTextContent('Runs on Python 3.13 or later')
+    expect(fitting).not.toHaveTextContent('no Python')
+    const refused = screen.getByTestId('version-row-2.10.0')
+    expect(refused).toHaveTextContent('Runs on Python 3.15')
+    expect(refused).toHaveTextContent(refusal)
+    expect(within(refused).getByTestId('version-action-2.10.0')).toBeDisabled()
+    expect(within(refused).getByTestId('version-action-2.10.0')).toHaveAttribute('title', refusal)
+    expect(screen.getByTestId('version-row-2.7.0')).not.toHaveTextContent('Python')
+  })
+
   const typeEntry = (poolId: string | null) => ({
     pluginTypeId: 'acme-foo',
     displayName: 'Acme Foo',

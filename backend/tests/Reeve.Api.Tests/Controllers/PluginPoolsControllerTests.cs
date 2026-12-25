@@ -29,7 +29,7 @@ public sealed class PluginPoolsControllerTests
         service.ListAsync(ActorId, Arg.Any<CancellationToken>()).Returns(new[]
         {
             new PluginPoolView("default", "Default", true, null, null, []),
-            new PluginPoolView("garage", "Garage", true, since, "1.2.3", []),
+            new PluginPoolView("garage", "Garage", true, since, "1.2.3", [], Python: "Python 3.14"),
         });
 
         var result = await CreateController(service).List(CancellationToken.None);
@@ -37,7 +37,7 @@ public sealed class PluginPoolsControllerTests
         var pools = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeAssignableTo<IReadOnlyList<PluginPoolResponse>>().Subject;
         pools.Select(p => p.Id).Should().Equal("default", "garage");
-        pools[1].Should().BeEquivalentTo(new PluginPoolResponse("garage", "Garage", true, since, "1.2.3", []));
+        pools[1].Should().BeEquivalentTo(new PluginPoolResponse("garage", "Garage", true, since, "1.2.3", [], Python: "Python 3.14"));
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class PluginPoolsControllerTests
             new PluginPoolView("garage", "Garage", true, null, null,
             [
                 new PluginPoolTypeView("acme-pooled", "Acme", [new PluginPoolInstanceView(instanceId, "Hall", true, "default")]),
-                new PluginPoolTypeView("acme-gone", null, []),
+                new PluginPoolTypeView("acme-gone", null, [], "Python 3.15", "Choose Python 3.15."),
             ]),
         });
 
@@ -98,7 +98,7 @@ public sealed class PluginPoolsControllerTests
         pools[1].Types.Should().BeEquivalentTo(new[]
         {
             new PluginPoolTypeResponse("acme-pooled", "Acme", [new PluginPoolInstanceResponse(instanceId, "Hall", true, "default")]),
-            new PluginPoolTypeResponse("acme-gone", null, []),
+            new PluginPoolTypeResponse("acme-gone", null, [], "Python 3.15", "Choose Python 3.15."),
         }, options => options.WithStrictOrdering());
     }
 
@@ -312,6 +312,7 @@ public sealed class PluginPoolsControllerTests
         { PoolAssignmentRefusals.VerificationRefusedCode, 409 },
         { PoolAssignmentRefusals.AssignmentChangedCode, 409 },
         { PoolAssignmentRefusals.EgressProxyNotConfiguredCode, 409 },
+        { PoolAssignmentRefusals.PythonUnfitCode, 409 },
         { FeatureManagedException.ErrorCode, 409 },
         { CapabilitySwitchedOffException.ErrorCode, 409 },
     };

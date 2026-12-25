@@ -64,7 +64,7 @@ internal sealed class ScriptedPluginFiles
     public (string Entry, string Digest) OfferBuildOf(string pluginTypeId, string assemblyPath) =>
         (Path.GetFileName(assemblyPath), OfferDirectory(pluginTypeId, Path.GetDirectoryName(assemblyPath)!));
 
-    private string OfferDirectory(string pluginTypeId, string root) =>
+    public string OfferDirectory(string pluginTypeId, string root) =>
         Offer(pluginTypeId, PluginBuildDigest.Files(root).Select(file => (file.RelativePath, File.ReadAllBytes(file.FullPath))).ToArray());
 
     private static string ListedDigest(IReadOnlyList<PluginFileEntry> entries)

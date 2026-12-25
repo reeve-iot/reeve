@@ -33,6 +33,7 @@ env:
   DOTNET_NOLOGO: "1"
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   DOTNET_VERSION: 11.0.x
+  UV_VERSION: 0.14.0
   NODE_VERSION: "26"
 
 jobs:
@@ -189,6 +190,23 @@ jobs:
         run: |
           dotnet build backend/tests/Reeve.PluginHost.Tests/Reeve.PluginHost.Tests.csproj -o "$RUNNER_TEMP/pool-tests"
           sh backend/native/launch/test-in-pool-image.sh "$RUNNER_TEMP/pool-tests"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: matrix.arch == 'amd64'
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Plugin in Python in a pool
+        if: matrix.arch == 'amd64'
+        env:
+          REEVE_LIBRARY_DIR: ${{ runner.temp }}/libreeve
+          REEVE_PYTHON_PACKAGES_DIR: ${{ runner.temp }}/python-packages
+        run: |
+          set -euo pipefail
+          sdk="$(sed -n 's:.*<ReeveSdkVersion>\(.*\)</ReeveSdkVersion>.*:\1:p' Directory.Packages.props)"
+          uv python install 3.13
+          python="$(uv python find --no-project --managed-python 3.13)"
+          uv pip install --python "$python" --target "$REEVE_PYTHON_PACKAGES_DIR" "reeve-plugin==$sdk" "reeve-plugin-dev==$sdk"
+          export REEVE_PYTHON_HOME_DIR="${python%/bin/*}"
+          dotnet test backend/tests/Reeve.Api.IntegrationTests/Reeve.Api.IntegrationTests.csproj --filter "FullyQualifiedName~PythonPluginInPoolTests" --verbosity=minimal --blame-hang-timeout 600s --blame-hang-dump-type none
 
   mobile-unit:
     name: Mobile unit tests
@@ -712,6 +730,7 @@ jobs:
               - 'backend/native/**'
               - 'backend/src/**'
               - 'backend/tests/Fixtures/**'
+              - 'backend/tests/Reeve.Api.IntegrationTests/**'
               - 'backend/tests/Reeve.PluginHost.Native.Tests/**'
               - 'backend/tests/Reeve.PluginHost.Tests/**'
               - 'backend/tests/Shared/**'

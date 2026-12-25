@@ -72,7 +72,8 @@ public sealed record AddPluginRepositoryRequest(
 
 /// <summary>A single release row cached for a plugin repository; <see cref="ManifestJson"/> is the raw
 /// <c>reeve-plugin.json</c> document fetched from GitHub. <c>PlatformRefusal</c> says why an executable does not run on
-/// the platform of this host, null when it does and for every .NET plugin.</summary>
+/// the platform of this host, null when it does and for every .NET plugin. <c>Python</c> says which Python a plugin written
+/// in Python needs and is null for every other plugin.</summary>
 public sealed record PluginRepositoryReleaseDto(
     Guid Id,
     Guid RepositoryId,
@@ -83,7 +84,20 @@ public sealed record PluginRepositoryReleaseDto(
     string Sha256,
     bool IsYanked,
     DateTimeOffset CreatedAtUtc,
-    string? PlatformRefusal = null);
+    string? PlatformRefusal = null,
+    PluginReleasePythonDto? Python = null);
+
+/// <summary>The Python a version of a plugin needs. <c>Needed</c> is the text to show, such as "Python 3.14, 3.15" or
+/// "Python 3.13 or later". <c>UnfitPools</c> lists each pool whose saved setting offers no such Python. <c>Refusal</c> says
+/// why the version cannot be installed now and what to do about it: the pool the plugin already runs in does not fit, or,
+/// for a plugin no pool holds yet, no pool does. It is null when the version can be installed.</summary>
+public sealed record PluginReleasePythonDto(
+    string Needed,
+    IReadOnlyList<PluginPoolPythonRefusalDto> UnfitPools,
+    string? Refusal = null);
+
+/// <summary>A pool that has no Python a version of a plugin runs on, and what to choose instead.</summary>
+public sealed record PluginPoolPythonRefusalDto(string PoolId, string Reason);
 
 public sealed record InstallPluginFromRepositoryRequest(
     [StringLength(256)] [NoControlCharacters] string Version,

@@ -59,6 +59,7 @@ function useInvalidatePools() {
   const queryClient = useQueryClient()
   return () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
     void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
     void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
   }
@@ -229,6 +230,7 @@ function DeployPoolSteps({
             testIdSuffix="pool-deploy"
             reservedParameters={reservedParameters}
             formId={SETTINGS_FORM_ID}
+            showDescriptions
           />
         ) : null}
       </>
@@ -514,6 +516,7 @@ export function PoolApplicationSection({
             manifestJson={manifestJson}
             labels={labels}
             onChanged={invalidate}
+            showDescriptions
           />
         </>
       ) : null}

@@ -50,6 +50,7 @@ export interface WorkloadParameterEditFormProps {
   provider?: WorkloadProviderName | null
   feedback?: ReactNode
   submitLabel?: string
+  showDescriptions?: boolean
   formId?: string
 }
 
@@ -81,6 +82,7 @@ export function WorkloadParameterEditForm({
   reservedParameters,
   provider = null,
   submitLabel = 'Save parameters',
+  showDescriptions = false,
   formId,
 }: WorkloadParameterEditFormProps) {
   const deviceSlots = useMemo(
@@ -235,7 +237,8 @@ export function WorkloadParameterEditForm({
       )
     }
     return <ParameterField key={p.name} param={p} value={value} onChange={onChange}
-      editing={Boolean(storedValuesAtMount[p.name])} />
+      editing={Boolean(storedValuesAtMount[p.name])}
+      description={showDescriptions ? (p.description ?? undefined) : undefined} />
   }
 
   if (parameters.length === 0) {
@@ -357,9 +360,10 @@ interface ParameterFieldProps {
   value: string
   onChange: (value: string) => void
   editing: boolean
+  description?: string
 }
 
-function ParameterField({ param, value, onChange, editing }: ParameterFieldProps) {
+function ParameterField({ param, value, onChange, editing, description }: ParameterFieldProps) {
   const testId = `param-field-${param.name}`
   const label = param.displayName
 
@@ -379,7 +383,7 @@ function ParameterField({ param, value, onChange, editing }: ParameterFieldProps
   }
 
   if (param.widget === 'enum' && param.enumValues.length > 0) {
-    return <EnumParameterField param={param} label={label} value={value} onChange={onChange} />
+    return <EnumParameterField param={param} label={label} value={value} onChange={onChange} helperText={description} />
   }
 
   const isNumber = param.widget === 'integer'
@@ -387,7 +391,7 @@ function ParameterField({ param, value, onChange, editing }: ParameterFieldProps
   const helperText =
     isPassword && value === MASK_SENTINEL
       ? 'Stored secret retained. Type a new value to replace it.'
-        : undefined
+        : description
 
   if (isPassword) {
     return <SecretField label={label} value={value} onChange={onChange} required={param.required}

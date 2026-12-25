@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Workloads.Consent;
+using Reeve.PluginHost.Protocol.Python;
+using Reeve.PluginHost.Python;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -76,6 +78,8 @@ public sealed class PluginPoolManifestTests
 
     private static WorkloadManifest PreviousPoolWorkload() => PoolWorkload() with
     {
+        Parameters = PoolWorkload().Parameters.Where(parameter => !parameter.Name.StartsWith("python", StringComparison.Ordinal)).ToList(),
+        Env = PoolWorkload().Env.Where(env => !env.From.StartsWith("parameter:python", StringComparison.Ordinal)).ToList(),
         Volumes =
         [
             new WorkloadVolume
@@ -122,6 +126,42 @@ public sealed class PluginPoolManifestTests
         workload.Volumes.Should().BeEmpty();
         workload.Scratch.Should().ContainSingle(mount => mount.MountPath == path)
             .Which.Medium.Should().Be(ScratchMedium.Disk);
+    }
+
+    [Fact]
+    public void The_pool_accepts_every_python_the_settings_offer_and_the_settings_offer_every_python_it_can_install()
+    {
+        var workload = PoolWorkload();
+        var source = workload.Env.Should().ContainSingle(env => env.Name == PythonRuntime.ChoiceVariable).Subject.From;
+        var offered = workload.Parameters.Should().ContainSingle(parameter => "parameter:" + parameter.Name == source).Subject;
+
+        offered.EnumValues.Should().BeEquivalentTo([PythonChoice.None, .. PythonChoice.All.Select(static choice => choice.Name)]);
+        offered.Default.Should().Be(PythonChoice.None);
+        PythonChoice.All.Should().OnlyContain(choice => offered.EnumLabels![choice.Name].Contains(choice.Minor == null ? "Latest" : choice.Minor.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_pool_that_was_deployed_before_the_python_settings_updates_to_no_python()
+    {
+        var environment = Compute(PoolWorkload(), Provider("kubernetes"), "1").Env;
+
+        environment.Should().ContainSingle(env => env.Name == PythonRuntime.ChoiceVariable).Which.Value.Should().Be(PythonChoice.None);
+        environment.Should().NotContain(env => env.Name == PythonRuntime.SourceVariable);
+    }
+
+    [Theory]
+    [InlineData("http://mirror.test/python", true)]
+    [InlineData("", true)]
+    [InlineData("mirror.test/python", false)]
+    [InlineData("http://mirror.test/python?key=1", false)]
+    public void An_address_for_python_that_the_pool_would_not_start_with_is_refused(string address, bool accepted)
+    {
+        var parameter = PoolWorkload().Env.Should().ContainSingle(env => env.Name == PythonRuntime.SourceVariable).Subject.From["parameter:".Length..];
+        var values = new Dictionary<string, string?> { [parameter] = address };
+
+        PoolWorkload().Parameters.Should().Contain(offered => offered.Name == parameter);
+        (ApplicationParameterRules.Refusal(PluginPoolApplication.TypeId, values) is null).Should().Be(accepted);
+        ApplicationParameterRules.Refusal("matter-bridge", values).Should().BeNull();
     }
 
     [Fact]

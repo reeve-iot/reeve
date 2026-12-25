@@ -1,0 +1,48 @@
+name: Python from upstream
+
+# A pool downloads its Python from python-build-standalone when it starts. This finds out within a week that a release
+# there does not fit any more. It depends on what others publish, so it never runs on a pull request.
+on:
+  schedule:
+    - cron: "37 4 * * 3"
+  workflow_dispatch:
+    inputs:
+      sdk:
+        description: A branch, tag or commit of reeve-sdk to take the Python packages from, instead of the version this repository uses
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_VERSION: 11.0.x
+  UV_VERSION: 0.14.0
+
+jobs:
+  pool:
+    name: Python plugins in the pool image (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Run the plugins on every Python a pool offers
+        env:
+          SDK: ${{ inputs.sdk }}
+        run: backend/tests/Reeve.PluginHost.Tests/Python/test-upstream-python.sh ${SDK:+--sdk "$SDK"}

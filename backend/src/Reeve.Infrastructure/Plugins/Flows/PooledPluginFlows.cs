@@ -75,11 +75,12 @@ internal sealed partial class PooledPluginFlows(
     public Task ConfigEndedAsync(
         PooledPluginFactory type,
         string flowId,
+        Guid subjectId,
         ConfigFlowEndReason reason,
         CancellationToken cancellationToken) =>
         RunAsync(
             type,
-            type.ScopeRequest(Guid.NewGuid(), DenyAllHostServices.Instance),
+            type.ScopeRequest(subjectId, DenyAllHostServices.Instance),
             PoolDeadlines.Call,
             null,
             (scope, token) => EndedCallAsync(

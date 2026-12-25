@@ -22,8 +22,8 @@ internal sealed class HostedPluginFlows(
         OfType(context.PluginTypeId).ConfigSubmitAsync(factory, stepId, answers, context, subjectId, bound, cancellationToken);
 
     public Task ConfigEndedAsync(
-        string pluginTypeId, IPluginFactory factory, string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken) =>
-        OfType(pluginTypeId).ConfigEndedAsync(pluginTypeId, factory, flowId, reason, cancellationToken);
+        string pluginTypeId, IPluginFactory factory, string flowId, Guid subjectId, ConfigFlowEndReason reason, CancellationToken cancellationToken) =>
+        OfType(pluginTypeId).ConfigEndedAsync(pluginTypeId, factory, flowId, subjectId, reason, cancellationToken);
 
     public Task<FlowAnswer<ConfigFlowStep>> RepairStartAsync(
         Guid instanceId, string pluginTypeId, string repairFlowId, CancellationToken cancellationToken) =>

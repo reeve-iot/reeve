@@ -13,7 +13,8 @@ namespace Reeve.Contracts;
 /// raises no alert. <c>ApplicationId</c> is the <c>plugin-pool</c> application Reeve runs the pool as; it is absent for a
 /// pool row Reeve did not deploy, which cannot connect. <c>Replicas</c> is the number of processes the pool is set to run,
 /// from 1 to 20, and <c>ActiveReplicas</c> is how many of them are active members of the pool's cluster now; it is absent
-/// when the membership could not be read.</summary>
+/// when the membership could not be read. <c>Python</c> is the Python the pool's saved setting gives it, as a text to show; it
+/// is absent for a pool Reeve did not deploy, which has no such setting.</summary>
 public sealed record PluginPoolResponse(
     string Id,
     string Name,
@@ -25,16 +26,21 @@ public sealed record PluginPoolResponse(
     bool IsDefault = false,
     Guid? ApplicationId = null,
     int Replicas = 1,
-    int? ActiveReplicas = null);
+    int? ActiveReplicas = null,
+    string? Python = null);
 
 /// <summary>A plugin type a pool holds, or, in the list of unplaced types, a native type this host offers that no pool
 /// holds and that therefore does not run. <c>DisplayName</c> and <c>Instances</c> are empty for a type with no pooled
 /// factory: an assignment of a type this host does not offer, and a native type that declares only workflow blocks, trigger
-/// types or alert subscribers.</summary>
+/// types or alert subscribers. <c>Python</c> is the Python the installed version needs, as a text to show, and is absent for
+/// a plugin that is not written in Python. <c>PythonRefusal</c> says that the pool's saved setting offers no such Python and
+/// what to choose; it is absent when the pool fits.</summary>
 public sealed record PluginPoolTypeResponse(
     string PluginTypeId,
     string? DisplayName,
-    IReadOnlyList<PluginPoolInstanceResponse> Instances);
+    IReadOnlyList<PluginPoolInstanceResponse> Instances,
+    string? Python = null,
+    string? PythonRefusal = null);
 
 /// <summary>An instance of a pooled type. <c>RunningPoolId</c> is the pool the running instance was started in and is
 /// absent when it does not run.</summary>

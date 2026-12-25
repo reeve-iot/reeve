@@ -7,6 +7,15 @@ checked against.
 
 ## [Unreleased]
 
+Added:
+
+- **A plugin pool can run plugins written in Python.** The pool's settings have a new choice, Python: the
+  recommended version, the latest one, or one from 3.12 to 3.15. The pool downloads its newest patch from `github.com`
+  when it starts
+  ([Python plugins in a pool](docs/operations/plugin-pools.md#python-plugins-in-a-pool)). A plugin that needs another
+  Python than the pool has is refused with what to choose, and its automatic update waits until the pool has it. The
+  version list, the pool choice of the install dialog and the Pools tab show which Python is needed and which pools fit.
+
 Changed:
 
 - **The Android app asks before it shares your location.** After you sign in it explains what the location is used for,
@@ -24,6 +33,14 @@ Removed:
 
 Fixed:
 
+- **The setup of a plugin with steps starts with what is known.** A discovered device brings its address into the first
+  step, and Edit configuration shows the saved values there. Passwords stay empty.
+- **mDNS discovery finds the devices of every installed plugin.** It looked only for the service types in
+  `Discovery:Mdns:ServiceTypes`, and now also for those the plugins name.
+- **A native plugin keeps its connection between the steps of its setup.** The steps ran in any replica of the pool, and
+  the plugin's process ended after 30 seconds, so a device showed a new pairing code when the first one was entered late.
+- **The failure of a plugin in Rust or C reads as its message.** The general code `FAILED` no longer stands before it; a
+  code that says more still does.
 - **The Android app reaches a server on the home network on Android 17.** It asks for the "Nearby devices" permission
   that Android 17 requires, and the sign-in names the permission when it is missing.
 - **Settings in the Android app open without an error for everyone.** A user who may not add devices got "You do not have
@@ -46,6 +63,16 @@ Upgrading from 1.6.1:
 
 - **A full stop.** This release has a database migration: stop every replica and start the fleet on this release
   ([the full stop](docs/operations/upgrading.md#the-full-stop)).
+
+## [1.7.0-alpha.1] - 2026-12-25
+
+An early prerelease of 1.7.0, for testing. It is not meant for production: what it introduces can still change before
+1.7.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.7.0-alpha.1/CHANGELOG.md#unreleased)
+  lists. It has a database migration, so every replica has to be stopped for the upgrade.
+- A plugin pool can run plugins written in Python
+  ([Python plugins in a pool](docs/operations/plugin-pools.md#python-plugins-in-a-pool)).
 
 ## [1.6.1] - 2026-12-24
 

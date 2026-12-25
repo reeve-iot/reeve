@@ -8,6 +8,8 @@ internal sealed class NativeFailure(string code, string message, JsonElement? de
 {
     public string Name { get; } = code;
 
+    public bool IsNameGeneral => Name == NativeErrorCodes.Failed;
+
     public NativeError Error => new(Name, Message, details);
 
     public static NativeFailure With<TDetails>(string code, string message, TDetails details) =>

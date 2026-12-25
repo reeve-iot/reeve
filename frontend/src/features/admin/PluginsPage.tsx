@@ -505,6 +505,7 @@ export function PluginsPage() {
   const [activeTab, setActiveTab] = useState<TabValue>('instances')
   const [formMode, setFormMode] = useState<FormMode>(null)
   const [configFlowPlugin, setConfigFlowPlugin] = useState<PluginTypeResponse | null>(null)
+  const [configFlowStartValues, setConfigFlowStartValues] = useState<Record<string, string> | null>(null)
   const [optionsFlowState, setOptionsFlowState] = useState<
     | { instance: PluginInstanceResponse; pluginType: PluginTypeResponse; flowId: string; step: ConfigFlowStepDtoForOptions }
     | null
@@ -663,6 +664,7 @@ export function PluginsPage() {
       if (pluginType.supportsConfigFlow) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot sync of a navigation hand-off once plugin types have loaded (cf. SceneForm)
         setConfigFlowPlugin(pluginType)
+        setConfigFlowStartValues(handoff.prefillConfig ?? null)
       } else {
         openForm({ kind: 'create', pluginType, initialConfigOverrides: handoff.prefillConfig ?? undefined })
         setActiveTab('instances')
@@ -797,7 +799,11 @@ export function PluginsPage() {
           open={configFlowPlugin !== null}
           pluginTypeId={configFlowPlugin.pluginTypeId}
           pluginDisplayName={configFlowPlugin.displayName}
-          onClose={() => setConfigFlowPlugin(null)}
+          startValues={configFlowStartValues}
+          onClose={() => {
+            setConfigFlowPlugin(null)
+            setConfigFlowStartValues(null)
+          }}
           onComplete={() => {
             setActiveTab('instances')
           }}
@@ -823,6 +829,7 @@ export function PluginsPage() {
           initialFlow={{ flowId: optionsFlowState.flowId, step: optionsFlowState.step }}
           restartFlow={() => apiClient.optionsFlow.start(optionsFlowState.instance.id)}
           editingExisting
+          startValues={optionsFlowState.instance.config}
           onClose={() => setOptionsFlowState(null)}
           onComplete={() => {
             setOptionsFlowState(null)

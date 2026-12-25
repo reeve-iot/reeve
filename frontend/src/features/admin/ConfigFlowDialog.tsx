@@ -41,6 +41,7 @@ interface ConfigFlowDialogProps {
   title?: string
   restartFlow?: () => Promise<{ flowId: string; step: ConfigFlowStep }>
   editingExisting?: boolean
+  startValues?: Readonly<Record<string, string>> | null
   consent?: {
     requestedPermissions: RequestedPermission[]
     requestedDeviceTypes: string[]
@@ -57,6 +58,18 @@ type FlowState =
   | { phase: 'done'; pluginInstanceId: string; actionResult?: Record<string, unknown> | null }
   | { phase: 'error'; message: string; flowId?: string }
   | { phase: 'expired' }
+
+function startStepWith(step: ConfigFlowStep, values: ConfigFlowDialogProps['startValues']): ConfigFlowStep {
+  if (!values || !step.fields) return step
+  return {
+    ...step,
+    fields: step.fields.map((field) =>
+      field.type === 'Password' || field.sensitive || !Object.hasOwn(values, field.name)
+        ? field
+        : { ...field, defaultValue: field.type === 'Boolean' ? values[field.name].toLowerCase() : values[field.name] },
+    ),
+  }
+}
 
 function historyFor(
   next: ConfigFlowStep,
@@ -318,6 +331,7 @@ export function ConfigFlowDialog({
   restartFlow,
   consent,
   editingExisting = false,
+  startValues,
   hostTokens,
 }: ConfigFlowDialogProps) {
   const [flowState, setFlowState] = useState<FlowState>({ phase: 'idle' })
@@ -364,7 +378,7 @@ export function ConfigFlowDialog({
           abortMutation.mutate(response.flowId)
           return
         }
-        setFlowState({ phase: 'step', flowId: response.flowId, currentStep: response.step, stepHistory: [] })
+        setFlowState({ phase: 'step', flowId: response.flowId, currentStep: startStepWith(response.step, startValues), stepHistory: [] })
       },
       (error: unknown) => {
         if (token !== startToken.current) return
@@ -379,7 +393,7 @@ export function ConfigFlowDialog({
       setFlowState({
         phase: 'step',
         flowId: initialFlow.flowId,
-        currentStep: initialFlow.step,
+        currentStep: startStepWith(initialFlow.step, startValues),
         stepHistory: [],
       })
       return
